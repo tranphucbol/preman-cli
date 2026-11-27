@@ -9,6 +9,9 @@ const COLLECTION_ID = "postman/collections/payment";
 const PING_ID = `${COLLECTION_ID}/Ping.request.yaml`;
 const ECHO_ID = `${COLLECTION_ID}/Echo.request.yaml`;
 const NESTED_ID = `${COLLECTION_ID}/nested`;
+// `Density::tokens().row` in rust/desktop/appearance, as `density.ts` has them.
+const COMPACT_ROW_PX = 24;
+const COMFORTABLE_ROW_PX = 32;
 
 /** The name of the row the tree has selected, or null. */
 function selectedName(): Promise<string | null> {
@@ -163,6 +166,7 @@ describe("the sidebar", () => {
   });
 
   it("givenARowDraggedOntoAFolder_whenDropped_thenTheMoveIsHandedToTheShell", async () => {
+    const tabsBefore = await $$("[role=tab]").length;
     const source = await row("Ping").getLocation();
     const size = await row("Ping").getSize();
     const target = await row("nested").getLocation();
@@ -182,6 +186,32 @@ describe("the sidebar", () => {
       ops: [{ op: "move", targetId: PING_ID, parentId: NESTED_ID }],
     });
     // The drop was the drag's own click, not a request to open Ping.
-    expect(await $(`[role=tab][title="Ping"]`).isExisting()).toBe(false);
+    expect(await $$("[role=tab]").length).toBe(tabsBefore);
+  });
+
+  it("givenADensityChange_whenTheTreeRepaints_thenRowsJumpToTheirNewOffsetsRatherThanSlide", async () => {
+    await $("#open-settings").click();
+    const before = await $("[id^=density-][aria-pressed=true]").getAttribute("id");
+    const next = before === "density-comfortable" ? "density-compact" : "density-comfortable";
+    await $(`#${next}`).click();
+    const row = next === "density-comfortable" ? COMFORTABLE_ROW_PX : COMPACT_ROW_PX;
+    // Read in the same task the new transform lands in: a row that slid would still be on its way.
+    const offset = await browser.waitUntil(
+      () =>
+        browser.execute(
+          (selector: string, height: number) => {
+            const second = [...document.querySelectorAll<HTMLElement>(selector)].find(
+              (candidate) => candidate.style.transform === `translateY(${height}px)`,
+            );
+            return second ? new DOMMatrixReadOnly(getComputedStyle(second).transform).m42 : false;
+          },
+          ROW_SELECTOR,
+          row,
+        ),
+      { timeoutMsg: "the tree never took the new row height" },
+    );
+    expect(offset).toBe(row);
+    await $(`#${before}`).click();
+    await closeSettings();
   });
 });

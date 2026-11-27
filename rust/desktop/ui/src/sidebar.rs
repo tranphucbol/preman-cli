@@ -97,7 +97,8 @@ pub fn Sidebar() -> Element {
                 {glyph(icons::IMPORT, ICON_SIZE, "")}
             }
         }
-        if let Some(root) = root {
+        // Keyed in a list so another workspace mounts a fresh box: Dioxus ignores a lone key.
+        for root in root {
             TreeFilterBox { key: "{root}" }
         }
         TreeView {}
@@ -728,17 +729,22 @@ fn TreeView() -> Element {
                 },
                 onpointerleave: move |_| drag.set(None),
                 onpointercancel: move |_| drag.set(None),
-                div {
-                    key: "{row}",
-                    class: "relative w-full",
-                    style: "height: {total as f64 * row}px",
-                    {painted}
-                    {indicator}
+                // A one-item keyed list, because Dioxus ignores a key outside a list: a new row
+                // height mounts fresh rows rather than sliding every row to its new offset.
+                for height in std::iter::once(row) {
+                    div {
+                        key: "{height}",
+                        class: "relative w-full",
+                        style: "height: {total as f64 * height}px",
+                        {painted.clone()}
+                        {indicator.clone()}
+                    }
                 }
             }
             {pill}
         }
-        if let Some((node, x, y)) = menu_node {
+        // A list, so a menu opened somewhere else mounts afresh and takes focus again.
+        for (node, x, y) in menu_node {
             ContextMenu {
                 key: "{node.id}-{x}-{y}",
                 x,
