@@ -6,11 +6,12 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use protocol::{GitFileStatus, GitStatus, Intent, sample};
+use protocol::{Catalog, GitFileStatus, GitStatus, Intent, sample};
 
 /// `ws`, `http-ws`, `big` or `big:N`; see `protocol::sample::named`.
 pub const SAMPLE_ENV: &str = "PREMAN_SAMPLE_CATALOG";
-/// The page's `bridge::CATALOG_EVENT`.
+/// The page's `bridge::CATALOG_EVENT`. Only the e2e sample switch pushes one until the engine does.
+#[cfg_attr(not(feature = "e2e"), expect(dead_code, reason = "pushed only by e2e_load_sample"))]
 pub const CATALOG_EVENT: &str = "catalog";
 const INTENT_LABEL: &str = "preman intent: ";
 
@@ -26,6 +27,8 @@ const SAMPLE_GIT: [(&str, GitFileStatus); 2] = [
 pub struct Workspace {
     /// The catalog's JSON, serialized once: every `catalog` call answers with the same bytes.
     catalog: Mutex<Option<Vec<u8>>>,
+    /// The same catalog, for the stub engine to find nodes and documents in.
+    parsed: Mutex<Option<Catalog>>,
     git: Mutex<Option<GitStatus>>,
     intents: Mutex<Vec<Intent>>,
 }
@@ -35,6 +38,7 @@ impl Workspace {
         let name = std::env::var(SAMPLE_ENV).ok();
         let workspace = Self {
             catalog: Mutex::new(None),
+            parsed: Mutex::new(None),
             git: Mutex::new(None),
             intents: Mutex::new(Vec::new()),
         };
@@ -59,12 +63,18 @@ impl Workspace {
             .map_err(|error| error.to_string())?;
         *lock(&self.git) = catalog.as_ref().filter(|_| name == "ws").map(|_| sample_git());
         *lock(&self.catalog) = json.clone().map(String::into_bytes);
+        *lock(&self.parsed) = catalog;
         Ok(json)
     }
 
     /// The JSON of the catalog, or of `null` when no workspace is open.
     pub fn catalog_bytes(&self) -> Vec<u8> {
         lock(&self.catalog).clone().unwrap_or_else(|| b"null".to_vec())
+    }
+
+    /// `f` over the open catalog, without copying five thousand nodes for one lookup.
+    pub fn with_catalog<R>(&self, f: impl FnOnce(Option<&Catalog>) -> R) -> R {
+        f(lock(&self.parsed).as_ref())
     }
 
     pub fn git_status(&self) -> Option<GitStatus> {
@@ -100,7 +110,7 @@ fn sample_git() -> GitStatus {
 }
 
 /// A poisoned lock still holds a whole value: every writer replaces it in one assignment.
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -112,6 +122,7 @@ mod tests {
     fn given_no_sample_when_catalog_is_read_then_it_is_null() {
         let workspace = Workspace {
             catalog: Mutex::new(None),
+            parsed: Mutex::new(None),
             git: Mutex::new(None),
             intents: Mutex::new(Vec::new()),
         };

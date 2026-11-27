@@ -1,6 +1,9 @@
 //! Catalogs to show before there is an engine to build one.
 
-use crate::{Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, ORDER_STEP, SnapshotEnvironment};
+use crate::{
+    Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, NodeDocument, ORDER_STEP,
+    SnapshotEnvironment,
+};
 
 /// What `scripts/fixtures.ts` writes in place of the machine's absolute root.
 pub const ROOT: &str = "/workspace";
@@ -24,13 +27,15 @@ const ENVIRONMENT_SUFFIX: &str = ".environment.yaml";
 const GRPC_LABEL: &str = "Measure";
 const HTTP_LABEL: &str = "POST";
 
-/// A sample by name: `ws` (test/fixtures/ws), `http-ws` (test/fixtures/http-ws), `big` (5000
-/// generated requests) or `big:N` (N of them). `None` for anything else.
+/// A sample by name: `ws` (test/fixtures/ws), `http-ws` (test/fixtures/http-ws), `responses` (see
+/// [`responses`]), `big` (5000 generated requests) or `big:N` (N of them). `None` for anything
+/// else.
 pub fn named(name: &str) -> Option<Catalog> {
     match name {
         "ws" => serde_json::from_str(WS).ok(),
         "http-ws" => serde_json::from_str(HTTP_WS).ok(),
         "big" => Some(big(BIG_REQUESTS)),
+        "responses" => Some(responses()),
         _ => name.strip_prefix("big:")?.parse().ok().map(big),
     }
 }
@@ -138,9 +143,149 @@ pub fn big(requests: usize) -> Catalog {
     }
 }
 
+/// The `responses` sample: one collection whose requests answer with what the fixture workspaces
+/// cannot, a body of `LARGE_BODY_BYTES` and an event stream. The shell's stub engine knows them by
+/// these ids.
+pub fn responses() -> Catalog {
+    let collection = RESPONSES_COLLECTION.to_owned();
+    let mut nodes = vec![group(
+        collection.clone(),
+        CatalogNodeKind::Collection,
+        RESPONSES_NAME.to_owned(),
+        None,
+        0,
+        0,
+    )];
+    for (index, (name, method)) in RESPONSES_REQUESTS.iter().enumerate() {
+        let id = format!("{collection}/{name}{REQUEST_SUFFIX}");
+        nodes.push(CatalogNode {
+            file: format!("{ROOT}/{id}"),
+            id,
+            kind: CatalogNodeKind::Request,
+            name: (*name).to_owned(),
+            parent_id: Some(collection.clone()),
+            depth: 1,
+            order: slot(index),
+            protocol: Some(CatalogProtocol::Http),
+            label: Some((*method).to_owned()),
+            auth: None,
+        });
+    }
+    Catalog {
+        root: ROOT.to_owned(),
+        revision: 1,
+        workspace_id: None,
+        environments: Vec::new(),
+        specs: Vec::new(),
+        nodes,
+    }
+}
+
+/// The `responses` request whose body is `LARGE_BODY_BYTES` of JSON.
+pub const LARGE_BODY_ID: &str = "postman/collections/responses/Large Body.request.yaml";
+/// The `responses` request that answers with `text/event-stream`.
+pub const EVENT_STREAM_ID: &str = "postman/collections/responses/Event Stream.request.yaml";
+/// What `docs/performance.md` opens a large response at.
+pub const LARGE_BODY_BYTES: usize = 5 * 1024 * 1024;
+const RESPONSES_COLLECTION: &str = "postman/collections/responses";
+const RESPONSES_NAME: &str = "responses";
+const RESPONSES_REQUESTS: [(&str, &str); 3] = [("Large Body", "GET"), ("Event Stream", "GET"), ("Created", "POST")];
+
+/// Every recorded engine push, in order: `scripts/run-events.ts` ran real requests through
+/// `runSelection` and wrote what the engine would have sent the window.
+pub fn recorded_pushes() -> Vec<EnginePush> {
+    RUN_EVENTS
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+const RUN_EVENTS: &str = include_str!("../fixtures/run-events.jsonl");
+const WS_DOCUMENTS: &str = include_str!("../fixtures/ws.documents.jsonl");
+const HTTP_WS_DOCUMENTS: &str = include_str!("../fixtures/http-ws.documents.jsonl");
+const HTTP_URL: &str = "{{http_url}}";
+const GRPC_URL: &str = "{{grpc_url}}";
+const SAMPLE_METHOD_PATH: &str = "test.echo.EchoService.Echo";
+
+/// The document `read-node` answers with for `node` of `catalog`: the fixture file as
+/// `scripts/fixtures.ts` read it for the two fixture workspaces, and a minimal request of the
+/// node's protocol for the generated ones. `None` for a group, or a node of another sample.
+pub fn document(catalog: &Catalog, node_id: &str) -> Option<NodeDocument> {
+    let node = catalog.nodes.iter().find(|node| node.id == node_id)?;
+    if node.kind != CatalogNodeKind::Request {
+        return None;
+    }
+    let recorded = [WS_DOCUMENTS, HTTP_WS_DOCUMENTS]
+        .into_iter()
+        .flat_map(str::lines)
+        .filter_map(|line| serde_json::from_str::<NodeDocument>(line).ok())
+        .find(|document| document.node_id == node_id && document.file == node.file);
+    if recorded.is_some() {
+        return recorded;
+    }
+    let order = node.order;
+    let (text, data) = if node.protocol == Some(CatalogProtocol::Grpc) {
+        (
+            format!(
+                "$kind: grpc-request\nurl: \"{GRPC_URL}\"\nmethodPath: {SAMPLE_METHOD_PATH}\nmessage:\n  content: \"{{}}\"\norder: {order}\n"
+            ),
+            serde_json::json!({
+                "$kind": "grpc-request",
+                "url": GRPC_URL,
+                "methodPath": SAMPLE_METHOD_PATH,
+                "message": { "content": "{}" },
+                "order": order,
+            }),
+        )
+    } else {
+        let method = node.label.clone().unwrap_or_else(|| "GET".to_owned());
+        let path = node.name.to_lowercase().replace(' ', "-");
+        (
+            format!("$kind: http-request\nurl: \"{HTTP_URL}/{path}\"\nmethod: {method}\norder: {order}\n"),
+            serde_json::json!({
+                "$kind": "http-request",
+                "url": format!("{HTTP_URL}/{path}"),
+                "method": method,
+                "order": order,
+            }),
+        )
+    };
+    Some(NodeDocument {
+        node_id: node.id.clone(),
+        file: node.file.clone(),
+        kind: DocumentKind::Request,
+        text,
+        data,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_the_samples_when_a_request_is_read_then_each_has_a_document() {
+        for name in ["ws", "http-ws", "responses", "big:20"] {
+            let catalog = named(name).unwrap();
+            for node in catalog
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CatalogNodeKind::Request)
+            {
+                let document = document(&catalog, &node.id).unwrap();
+                assert_eq!(document.file, node.file, "{name}");
+            }
+        }
+        let ws = named("ws").unwrap();
+        let echo = document(&ws, "postman/collections/payment/Echo.request.yaml").unwrap();
+        assert_eq!(echo.data["methodPath"], SAMPLE_METHOD_PATH);
+        assert_eq!(document(&ws, "postman/collections/payment"), None);
+    }
+
+    #[test]
+    fn given_the_recording_when_read_then_every_line_parses() {
+        assert_eq!(recorded_pushes().len(), RUN_EVENTS.lines().count());
+    }
 
     #[test]
     fn given_the_generator_when_compared_to_build_catalog_then_it_is_the_same_catalog() {

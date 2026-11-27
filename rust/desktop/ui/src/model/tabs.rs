@@ -1,15 +1,76 @@
-//! The open tabs and which one is active. Port of the list half of `stores/tabs.ts`; a tab's
-//! document, edits and sub-tab state stay with the editor, which this round does not port.
+//! The open tabs, which one is active, and each one's unsaved work. Port of `stores/tabs.ts`.
+//!
+//! Saving is explicit: what is in `edits` and `text` is not on disk yet.
 
-use protocol::{CatalogNode, DocumentKind};
+use protocol::{CatalogNode, DocumentKind, EngineError, FieldEdit, NodeDocument};
+
+/// Every editor sub-tab; gRPC and HTTP show different subsets of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubTab {
+    Params,
+    Auth,
+    Headers,
+    Body,
+    Scripts,
+    Settings,
+    #[expect(dead_code, reason = "a group's tab; groups open in the engine round")]
+    Variables,
+    Yaml,
+}
+
+pub const DEFAULT_SUB_TAB: SubTab = SubTab::Body;
+
+/// One entry of an editor's sub-tab row: the id it persists as, and how it is read out loud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubTabEntry {
+    pub id: SubTab,
+    pub label: &'static str,
+}
+
+/// Which sub-tab to draw, given the one this tab remembers: the remembered one when this list
+/// has it, else the list's first, because a remembered id routinely names a tab the open
+/// document does not have.
+pub fn resolve_sub_tab(entries: &[SubTabEntry], remembered: SubTab) -> SubTab {
+    if entries.iter().any(|entry| entry.id == remembered) {
+        remembered
+    } else {
+        entries.first().map_or(remembered, |entry| entry.id)
+    }
+}
+
+/// Whether the Body sub-tab shows the text as authored or as it would be sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BodyView {
+    #[default]
+    Edit,
+    Preview,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tab {
     pub node_id: String,
     pub title: String,
     pub kind: DocumentKind,
-    /// Edits not yet written; the strip draws a dot and closing asks first.
-    pub dirty: bool,
+    pub sub_tab: SubTab,
+    /// Which script phase the Scripts sub-tab shows; resolved against the slots it has.
+    pub script_phase: Option<String>,
+    /// Not kept across a reopen: a preview is a question, not a place to leave the editor in.
+    pub body_view: BodyView,
+    /// The document as the engine last read it, or `None` while loading.
+    pub saved: Option<NodeDocument>,
+    /// Field edits not yet written, one per path: retyping one cell does not grow this.
+    pub edits: Vec<FieldEdit>,
+    /// A raw-YAML draft, set only once the YAML tab was edited.
+    pub text: Option<String>,
+    pub loading: bool,
+    pub error: Option<EngineError>,
+}
+
+impl Tab {
+    /// `edits` and `text` are the only unsaved state, so this is the whole definition of dirty.
+    pub fn dirty(&self) -> bool {
+        !self.edits.is_empty() || self.text.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,7 +91,14 @@ impl Tabs {
                 node_id: node.id.clone(),
                 title: node.name.clone(),
                 kind: node.kind.into(),
-                dirty: false,
+                sub_tab: DEFAULT_SUB_TAB,
+                script_phase: None,
+                body_view: BodyView::Edit,
+                saved: None,
+                edits: Vec::new(),
+                text: None,
+                loading: true,
+                error: None,
             });
         }
         self.active = Some(node.id.clone());
@@ -74,10 +142,73 @@ impl Tabs {
         self.tabs.get(next.cast_unsigned())
     }
 
-    pub fn set_dirty(&mut self, node_id: &str, dirty: bool) {
-        if let Some(at) = self.find(node_id) {
-            self.tabs[at].dirty = dirty;
+    pub fn get(&self, node_id: &str) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.node_id == node_id)
+    }
+
+    fn update(&mut self, node_id: &str, change: impl FnOnce(&mut Tab)) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.node_id == node_id) {
+            change(tab);
         }
+    }
+
+    pub fn set_sub_tab(&mut self, node_id: &str, sub_tab: SubTab) {
+        self.update(node_id, |tab| tab.sub_tab = sub_tab);
+    }
+
+    pub fn set_script_phase(&mut self, node_id: &str, phase: &str) {
+        self.update(node_id, |tab| tab.script_phase = Some(phase.to_owned()));
+    }
+
+    pub fn set_body_view(&mut self, node_id: &str, view: BodyView) {
+        self.update(node_id, |tab| tab.body_view = view);
+    }
+
+    pub fn loaded(&mut self, document: NodeDocument) {
+        let node_id = document.node_id.clone();
+        self.update(&node_id, |tab| {
+            tab.saved = Some(document);
+            tab.loading = false;
+            tab.error = None;
+        });
+    }
+
+    pub fn failed(&mut self, node_id: &str, error: EngineError) {
+        self.update(node_id, |tab| {
+            tab.loading = false;
+            tab.error = Some(error);
+        });
+    }
+
+    /// Last write wins per field path, so a cell typed into twenty times contributes one edit.
+    pub fn set_field(&mut self, node_id: &str, edit: FieldEdit) {
+        self.update(node_id, |tab| {
+            tab.edits.retain(|existing| existing.path != edit.path);
+            tab.edits.push(edit);
+        });
+    }
+
+    pub fn set_text(&mut self, node_id: &str, text: String) {
+        self.update(node_id, |tab| tab.text = Some(text));
+    }
+
+    /// The engine wrote the draft: what it read back is the new baseline.
+    pub fn saved(&mut self, node_id: &str, document: Option<NodeDocument>) {
+        self.update(node_id, |tab| {
+            if let Some(document) = document {
+                tab.saved = Some(document);
+            }
+            tab.edits.clear();
+            tab.text = None;
+        });
+    }
+
+    #[expect(
+        dead_code,
+        reason = "the conflict banner's Discard; conflicts arrive with the engine round"
+    )]
+    pub fn discard(&mut self, node_id: &str) {
+        self.saved(node_id, None);
     }
 
     /// A catalog arrived: tabs whose node is gone close, the rest take the node's current name.
@@ -161,5 +292,61 @@ mod tests {
         tabs.retain_known(|id| (id != "b").then(|| format!("{id}!")));
         assert_eq!(ids(&tabs), ["a", "c"]);
         assert_eq!(tabs.tabs[0].title, "a!");
+    }
+
+    fn edit(path: &str, value: &str) -> FieldEdit {
+        FieldEdit {
+            path: vec![path.into()],
+            value: Some(value.into()),
+        }
+    }
+
+    #[test]
+    fn given_one_cell_typed_into_repeatedly_when_edited_then_one_edit_is_pending() {
+        let mut tabs = three();
+        for value in ["h", "ho", "host"] {
+            tabs.set_field("a", edit("url", value));
+        }
+        tabs.set_field("a", edit("method", "POST"));
+        tabs.set_field("a", edit("url", "host:1"));
+        let tab = tabs.get("a").unwrap();
+        assert_eq!(tab.edits, [edit("method", "POST"), edit("url", "host:1")]);
+        assert!(tab.dirty());
+        assert!(!tabs.get("b").unwrap().dirty());
+    }
+
+    #[test]
+    fn given_a_yaml_draft_when_saved_then_the_tab_is_clean_again() {
+        let mut tabs = three();
+        tabs.set_text("b", "x: 1".into());
+        assert!(tabs.get("b").unwrap().dirty());
+        tabs.saved("b", None);
+        assert!(!tabs.get("b").unwrap().dirty());
+    }
+
+    #[test]
+    fn given_a_tab_in_preview_when_reopened_then_its_view_is_edit() {
+        let mut tabs = three();
+        tabs.set_body_view("a", BodyView::Preview);
+        tabs.close("a");
+        tabs.open(&request("a", "p", 1000.0, 1));
+        assert_eq!(tabs.get("a").unwrap().body_view, BodyView::Edit);
+        assert_eq!(tabs.get("b").unwrap().body_view, BodyView::Edit);
+    }
+
+    #[test]
+    fn given_a_remembered_sub_tab_the_list_lacks_when_resolved_then_the_first_entry_wins() {
+        let entries = [
+            SubTabEntry {
+                id: SubTab::Params,
+                label: "Metadata",
+            },
+            SubTabEntry {
+                id: SubTab::Body,
+                label: "Message",
+            },
+        ];
+        assert_eq!(resolve_sub_tab(&entries, SubTab::Body), SubTab::Body);
+        assert_eq!(resolve_sub_tab(&entries, SubTab::Auth), SubTab::Params);
     }
 }

@@ -16,21 +16,26 @@ js-sys = "0.3"
 protocol = { package = "preman-protocol", path = "../protocol" }
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
+    "Clipboard",
     "CssStyleDeclaration",
     "Document",
     "DomRect",
     "DomStringMap",
     "Element",
     "EventTarget",
+    "FocusEvent",
     "FontFaceSet",
     "HtmlElement",
     "HtmlInputElement",
+    "HtmlTextAreaElement",
     "KeyboardEvent",
     "Node",
+    "Navigator",
+    "PointerEvent",
     "NodeList",
     "Performance",
     "ResizeObserver",

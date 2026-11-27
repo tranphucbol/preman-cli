@@ -1,0 +1,414 @@
+//! `panes/ResponsePane.tsx` and `panes/ResponseFailure.tsx`: the latest run of the open request,
+//! as body, headers, cookies, tests and timeline.
+
+use dioxus::prelude::*;
+use protocol::{HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
+use serde_json::{Map, Value};
+
+use crate::body_viewer::BodyViewer;
+use crate::controls::{TabTrigger, hint, status_tag};
+use crate::dom;
+use crate::editor::CodeEditor;
+use crate::icons::{self, CARET_SIZE, glyph};
+use crate::model::body::{CodeLanguage, format_bytes};
+use crate::model::format::stringify_pretty;
+use crate::model::response::{
+    ELAPSED_TICK_MS, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy, format_duration, headers_ms_of,
+    is_clean_exit, parse_set_cookie, settled_ms, test_tone, test_totals, tone_class, waited_ms,
+};
+use crate::model::runs::{RequestRun, RequestStatus};
+use crate::model::stream::{frame_tally, stream_content_type};
+use crate::session::SessionStore;
+use crate::shell::AppearanceStore;
+use crate::stream_viewer::StreamViewer;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponseTab {
+    Body,
+    Headers,
+    Cookies,
+    Tests,
+    Timeline,
+}
+
+const TABS: [(ResponseTab, &str); 5] = [
+    (ResponseTab::Body, "Body"),
+    (ResponseTab::Headers, "Headers"),
+    (ResponseTab::Cookies, "Cookies"),
+    (ResponseTab::Tests, "Tests"),
+    (ResponseTab::Timeline, "Timeline"),
+];
+
+const IDLE_HINT: &str = "Send this request to see the response.";
+const RUNNING_HINT: &str = "Running…";
+const NO_HEADERS_HINT: &str = "The response carried no headers.";
+const NO_COOKIES_HINT: &str = "The response set no cookies.";
+const NO_TESTS_HINT: &str = "This request ran no assertions.";
+const NO_BODY_HINT: &str = "This request returned no body.";
+const NOTHING_SENT: &str = "Nothing was sent.";
+const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
+
+#[component]
+pub fn ResponsePane(node_id: String) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut tab = use_signal(|| ResponseTab::Body);
+    let run = session.runs.read().latest_for(&node_id).cloned();
+    let Some(run) = run else {
+        return rsx! {
+            div { id: "response-pane", class: "relative flex min-h-0 flex-1 flex-col",
+                {hint(IDLE_HINT)}
+            }
+        };
+    };
+    let running = run.status == RequestStatus::Running;
+    let current = tab();
+    rsx! {
+        div {
+            id: "response-pane",
+            class: "relative flex min-h-0 flex-1 flex-col",
+            "data-run": "{run.run_id}",
+            "data-status": if running { "running" } else { "done" },
+            if running {
+                div { class: "inflight-bar" }
+            }
+            div { class: "flex shrink-0 items-center border-b border-line pr-2",
+                div {
+                    role: "tablist",
+                    "aria-label": "Response sections",
+                    class: "flex min-w-0 flex-1 items-center overflow-x-auto px-1",
+                    for (each , label) in TABS {
+                        TabTrigger {
+                            key: "{label}",
+                            id: format!("response-tab-{}", label.to_lowercase()),
+                            label,
+                            active: each == current,
+                            count: (each == ResponseTab::Tests && !run.tests.is_empty()).then_some(run.tests.len()),
+                            onclick: move |_| tab.set(each),
+                        }
+                    }
+                }
+                Summary { run: run.clone() }
+            }
+            div { class: PANE, role: "tabpanel",
+                match current {
+                    ResponseTab::Body => body(&run, running),
+                    ResponseTab::Headers => headers(run.head.as_ref()),
+                    ResponseTab::Cookies => cookies(run.head.as_ref()),
+                    ResponseTab::Tests => tests(&run),
+                    ResponseTab::Timeline => rsx! { Timeline { run: run.clone() } },
+                }
+            }
+        }
+    }
+}
+
+fn body(run: &RequestRun, running: bool) -> Element {
+    if let Some(failure) = &run.failure {
+        let status = run.head.as_ref().map(|head| head.status.clone());
+        return rsx! { ResponseFailure { status, failure: failure.clone() } };
+    }
+    if let Some(stream) = &run.stream {
+        let content_type = run
+            .head
+            .as_ref()
+            .and_then(|head| stream_content_type(&head.headers))
+            .map(str::to_owned);
+        return rsx! { StreamViewer { stream: stream.clone(), content_type } };
+    }
+    match &run.body {
+        None => hint(if running { RUNNING_HINT } else { NO_BODY_HINT }),
+        // Keyed on the handle: a new body is a new viewer, with its own window and its own find.
+        Some(body) => rsx! {
+            for handle in std::iter::once(body.handle.clone()) {
+                div { key: "{handle}", class: "body-enter flex min-h-0 flex-1 flex-col",
+                    BodyViewer { body: body.clone() }
+                }
+            }
+        },
+    }
+}
+
+#[component]
+fn Summary(run: RequestRun) -> Element {
+    let running = run.status == RequestStatus::Running;
+    rsx! {
+        div { id: "response-summary", class: "flex shrink-0 items-center gap-2.5 text-2xs",
+            if running {
+                span { class: "text-ink-faint", "{RUNNING_HINT}" }
+            }
+            if let Some(head) = &run.head {
+                {status_tag(&head.status)}
+            }
+            if let Some(code) = &run.return_code {
+                span { class: "font-mono text-ink-dim",
+                    "return_code "
+                    span { class: "text-ink", "{code}" }
+                }
+            }
+            if running {
+                Ticking { started_at: run.started_at }
+            } else if let Some(ms) = settled_ms(run.head.as_ref(), waited_ms(run.started_at, run.finished_at)) {
+                span { id: "response-elapsed", class: "text-ink-dim tabular-nums", "{format_duration(ms)}" }
+            }
+            if let Some(stream) = &run.stream {
+                span { class: "text-ink-dim", "{frame_tally(stream.total)}" }
+                span { class: "text-ink-dim tabular-nums", "{format_bytes(stream.byte_length)}" }
+            } else if let Some(body) = &run.body {
+                span { id: "response-size", class: "text-ink-dim", "{format_bytes(body.byte_length)}" }
+            }
+            if let Some(code) = run.exit_code.filter(|code| !is_clean_exit(*code)) {
+                span { class: tone_class(exit_tone(code)), "{exit_label(code)}" }
+            }
+        }
+    }
+}
+
+/// The clock while a request runs: it repaints itself every tick and nothing else does.
+#[component]
+fn Ticking(started_at: f64) -> Element {
+    let mut now = use_signal(dom::epoch_ms);
+    use_future(move || async move {
+        loop {
+            dom::sleep(ELAPSED_TICK_MS).await;
+            now.set(dom::epoch_ms());
+        }
+    });
+    rsx! {
+        span { id: "response-elapsed", class: "text-ink-dim tabular-nums",
+            "{format_duration(elapsed_ms(started_at, now()))}"
+        }
+    }
+}
+
+fn headers(head: Option<&ResponseHead>) -> Element {
+    let Some(head) = head.filter(|head| !head.headers.is_empty()) else {
+        return hint(NO_HEADERS_HINT);
+    };
+    rsx! {
+        div { class: "min-h-0 flex-1 overflow-auto",
+            for (at , (name , value)) in head.headers.iter().enumerate() {
+                div {
+                    key: "{at}",
+                    class: "flex items-start gap-3 border-b border-line px-2 py-1.5 select-text hover:bg-hover",
+                    span { class: "w-52 shrink-0 font-mono text-2xs break-all text-ink-dim", "{name}" }
+                    span { class: "min-w-0 font-mono text-2xs break-all text-ink", "{value}" }
+                }
+            }
+        }
+    }
+}
+
+fn cookies(head: Option<&ResponseHead>) -> Element {
+    let rows = head.map(|head| parse_set_cookie(&head.headers)).unwrap_or_default();
+    if rows.is_empty() {
+        return hint(NO_COOKIES_HINT);
+    }
+    rsx! {
+        div { class: "min-h-0 flex-1 overflow-auto",
+            for (at , cookie) in rows.into_iter().enumerate() {
+                div { key: "{at}", class: "border-b border-line px-2 py-1.5",
+                    div { class: "flex items-baseline gap-2",
+                        span { class: "font-mono text-2xs text-ink", "{cookie.name}" }
+                        span { class: "min-w-0 truncate font-mono text-2xs text-ink-dim", "{cookie.value}" }
+                    }
+                    div { class: "mt-0.5 flex flex-wrap gap-x-3 text-2xs text-ink-faint",
+                        if !cookie.domain.is_empty() {
+                            span { "domain {cookie.domain}" }
+                        }
+                        if !cookie.path.is_empty() {
+                            span { "path {cookie.path}" }
+                        }
+                        if !cookie.expires.is_empty() {
+                            span { "expires {cookie.expires}" }
+                        }
+                        if !cookie.same_site.is_empty() {
+                            span { "samesite {cookie.same_site}" }
+                        }
+                        if cookie.http_only {
+                            span { "httponly" }
+                        }
+                        if cookie.secure {
+                            span { "secure" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn tests(run: &RequestRun) -> Element {
+    if run.tests.is_empty() {
+        return hint(NO_TESTS_HINT);
+    }
+    let totals = test_totals(&run.tests);
+    rsx! {
+        div { class: "min-h-0 flex-1 overflow-auto",
+            div { class: "flex items-center gap-3 border-b border-line px-2 py-1.5 text-2xs",
+                span { class: "text-ok", "{totals.passed} passed" }
+                if totals.failed > 0 {
+                    span { class: "text-danger", "{totals.failed} failed" }
+                }
+                if totals.skipped > 0 {
+                    span { class: "text-ink-faint", "{totals.skipped} skipped" }
+                }
+            }
+            for (at , test) in run.tests.iter().enumerate() {
+                div { key: "{at}", class: "border-b border-line px-2 py-1.5",
+                    div { class: "flex items-baseline gap-2",
+                        span { class: "w-14 shrink-0 text-2xs {tone_class(test_tone(test.status))}", "{test_status(test.status)}" }
+                        span { class: "min-w-0 text-xs text-ink", "{test.name}" }
+                        span { class: "ml-auto shrink-0 text-2xs text-ink-faint", "{test.origin.label}" }
+                    }
+                    if let Some(error) = &test.error {
+                        p { class: "mt-0.5 pl-16 font-mono text-2xs break-words text-danger", "{error}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn test_status(status: protocol::TestStatus) -> String {
+    serde_json::to_value(status)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+#[component]
+fn Timeline(run: RequestRun) -> Element {
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    let doc = sent_text(run.sent.as_ref());
+    let headers = headers_ms_of(run.head.as_ref());
+    let duration = duration_of(run.head.as_ref());
+    let waited = waited_ms(run.started_at, run.finished_at);
+    let entry = |label: &str, value: String| {
+        rsx! {
+            div { class: "flex gap-3",
+                dt { class: "w-24 shrink-0 text-ink-faint", "{label}" }
+                dd { class: "min-w-0 font-mono break-all text-ink-dim", "{value}" }
+            }
+        }
+    };
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            dl { class: "shrink-0 border-b border-line px-2 py-1.5 text-2xs",
+                {entry("target", run.target.clone().unwrap_or_else(|| "not resolved".to_owned()))}
+                if let Some(ms) = headers {
+                    {entry("time to headers", format_duration(ms))}
+                }
+                if let Some(ms) = duration {
+                    {entry("duration", format_duration(ms))}
+                }
+                if let Some(ms) = waited {
+                    {entry("waited", format_duration(ms))}
+                }
+                if let Some(stream) = &run.stream {
+                    {entry("events", frame_tally(stream.total))}
+                    if let Some(cut) = &stream.cut_short {
+                        {entry("stream ended", cut.clone())}
+                    }
+                }
+                if let Some(code) = run.exit_code {
+                    {entry("outcome", exit_label(code).to_owned())}
+                }
+                if let Some(code) = &run.return_code {
+                    {entry("return_code", code.clone())}
+                }
+                {entry("iteration", run.iteration.to_string())}
+            }
+            CodeEditor {
+                doc,
+                variant,
+                language: CodeLanguage::Json,
+                read_only: true,
+                placeholder: NOTHING_SENT,
+                on_event: move |_| {},
+                class: "flex flex-col",
+            }
+        }
+    }
+}
+
+/// `JSON.stringify` of what was sent: the message for gRPC, the request line and headers for HTTP,
+/// with an absent body left out as `undefined` is.
+fn sent_text(sent: Option<&SentRequest>) -> String {
+    let Some(sent) = sent else {
+        return String::new();
+    };
+    let payload = match sent {
+        SentRequest::Grpc { message, .. } => message.clone(),
+        SentRequest::Http {
+            method,
+            url,
+            headers,
+            body,
+        } => {
+            let mut object = Map::new();
+            object.insert("method".to_owned(), Value::String(method.clone()));
+            object.insert("url".to_owned(), Value::String(url.clone()));
+            object.insert("headers".to_owned(), pairs_value(headers));
+            if let Some(body) = body {
+                object.insert("body".to_owned(), Value::String(body.clone()));
+            }
+            Value::Object(object)
+        }
+    };
+    stringify_pretty(&payload)
+}
+
+fn pairs_value(pairs: &HeaderPairs) -> Value {
+    serde_json::to_value(pairs).unwrap_or(Value::Null)
+}
+
+const MARK_SIZE: u32 = 24;
+
+/// `ResponseFailure.tsx`: what went wrong and where, centred where the body would be.
+#[component]
+pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
+    let copy = failure_copy(failure.stage, status.as_ref());
+    let trailers = failure.trailers.len();
+    let plural = if trailers == 1 { "trailer" } else { "trailers" };
+    rsx! {
+        div { id: "response-failure", class: "flex min-h-0 flex-1 flex-col overflow-auto p-gutter",
+            div { class: "m-auto flex w-full max-w-lg flex-col items-center py-6",
+                {glyph(icons::FAIL, MARK_SIZE, "text-danger/70")}
+                div { class: "mt-2 flex max-w-full items-center gap-2",
+                    p { class: "min-w-0 truncate text-sm text-ink", "{copy.title}" }
+                    if let Some(status) = &status {
+                        {status_tag(status)}
+                    }
+                }
+                p { class: "mt-1 text-center text-xs text-ink-dim", "{copy.hint}" }
+                div { class: "mt-3 w-full rounded-sm border border-danger/30 bg-danger/10",
+                    p { class: "px-2 py-1.5 font-mono text-2xs break-words text-danger select-text", "{failure.message}" }
+                    if !failure.details.is_empty() {
+                        div { class: "border-t border-danger/20 px-2 py-1.5",
+                            for (at , line) in failure.details.iter().enumerate() {
+                                p { key: "{at}", class: "font-mono text-2xs break-all text-ink-dim select-text", "{line}" }
+                            }
+                        }
+                    }
+                }
+                if trailers > 0 {
+                    details { class: "group mt-3 w-full border-t border-line pt-2",
+                        summary { class: "mx-auto flex w-fit cursor-default list-none items-center gap-1 text-2xs text-ink-faint hover:text-ink-dim [&::-webkit-details-marker]:hidden",
+                            {glyph(icons::CARET_RIGHT, CARET_SIZE, "shrink-0 text-glyph group-open:rotate-90")}
+                            "{trailers} {plural}"
+                        }
+                        dl { class: "mt-1.5 text-2xs",
+                            for (at , (name , value)) in failure.trailers.iter().enumerate() {
+                                div { key: "{at}", class: "flex gap-3",
+                                    dt { class: "w-32 shrink-0 truncate text-ink-faint", "{name}" }
+                                    dd { class: "min-w-0 font-mono break-all text-ink-dim select-text", "{value}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

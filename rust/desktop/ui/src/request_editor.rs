@@ -1,0 +1,1436 @@
+//! `panes/RequestEditor.tsx`: one request's draft, edited field by field.
+//!
+//! Every edit is a `FieldEdit` on the open tab (`stores/tabs.ts`), projected over the saved document
+//! for display; nothing reaches the engine until Save or Send. What is left out this round, and why,
+//! is in `rust/handoff/desktop-round-3.md`: the command aside, the protos pane, the token box and
+//! the body preview all need engine answers the stub does not give.
+
+use dioxus::core::spawn_forever;
+use dioxus::prelude::*;
+use futures_util::FutureExt;
+use protocol::{CatalogNode, EngineCall, FieldEdit, Intent, MethodChoice, MethodChoices, PathStep};
+use serde_json::Value;
+
+use crate::bridge;
+use crate::controls::{
+    Banner, BannerTone, Button, CellField, Choice, CopyButton, CopyRead, FIELD_LEAD_BUTTON, Field, IconButton,
+    Labelled, Select, TabTrigger, Tier, Variant, notice,
+};
+use crate::editor::{CodeEditor, EditorEvent};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::key_value_grid::KeyValueGrid;
+use crate::method::method_class;
+use crate::model::auth::{
+    API_KEY_IN_HEADER, API_KEY_IN_QUERY, AuthChoice, AuthScheme, CredentialField, INHERIT_LABEL, INHERIT_VALUE,
+    auth_override, credential_value, edit_auth_choice, edit_credential, edit_credential_removed, has_credentials,
+    inherited_auth, read_auth, scheme_label,
+};
+use crate::model::body::CodeLanguage;
+use crate::model::breadcrumb::{ancestors, breadcrumb_path};
+use crate::model::format::format_json_template;
+use crate::model::request::{
+    BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
+    edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
+    edit_pair_value, edit_script, field, has_descriptor, is_grpc, project, read_body_type, read_grpc_url, read_method,
+    read_pairs, read_scripts, read_settings, read_text, steps,
+};
+use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
+use crate::session::{Ask, Failure, SessionStore, open_node, save};
+use crate::shell::AppearanceStore;
+use crate::workspace::WorkspaceStore;
+use crate::{dom, editor};
+
+const LOADING: &str = "Loading.";
+const NOTHING_LOADED: &str = "Nothing loaded.";
+const URL_PLACEHOLDER: &str = "{{base_url}}/path";
+const AUTHORITY_PLACEHOLDER: &str = "{{grpc_host}}";
+const METHOD_PATH_PLACEHOLDER: &str = "package.Service/Method";
+const TLS_PINNED_LABEL: &str = "grpcs:// - TLS pinned on. Click to let the target decide.";
+const TLS_UNPINNED_LABEL: &str =
+    "No scheme - TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
+const PICK_METHOD_LABEL: &str = "Pick a method";
+const MANAGE_PROTOS_LABEL: &str = "Manage protos";
+const PROTO_WARNINGS: &str = "Some protos could not be loaded.";
+const SAVE_LABEL: &str = "Save (Cmd+S)";
+const SAVED_LABEL: &str = "Saved";
+const COPY_AS_CURL: &str = "Copy as cURL";
+const COPY_AS_GRPCURL: &str = "Copy as grpcurl";
+const SECTION_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-dim uppercase";
+const ACTION_GROUP: &str = "ml-auto flex shrink-0 items-center gap-1";
+const COPIED_LABEL: &str = "Copied";
+const COPY_FEEDBACK_MS: u32 = 1500;
+
+const HTTP_SUB_TABS: [SubTabEntry; 7] = [
+    SubTabEntry {
+        id: SubTab::Params,
+        label: "Params",
+    },
+    SubTabEntry {
+        id: SubTab::Auth,
+        label: "Auth",
+    },
+    SubTabEntry {
+        id: SubTab::Headers,
+        label: "Headers",
+    },
+    SubTabEntry {
+        id: SubTab::Body,
+        label: "Body",
+    },
+    SubTabEntry {
+        id: SubTab::Scripts,
+        label: "Scripts",
+    },
+    SubTabEntry {
+        id: SubTab::Settings,
+        label: "Settings",
+    },
+    SubTabEntry {
+        id: SubTab::Yaml,
+        label: "YAML",
+    },
+];
+const GRPC_SUB_TABS: [SubTabEntry; 5] = [
+    SubTabEntry {
+        id: SubTab::Params,
+        label: "Metadata",
+    },
+    SubTabEntry {
+        id: SubTab::Body,
+        label: "Message",
+    },
+    SubTabEntry {
+        id: SubTab::Scripts,
+        label: "Scripts",
+    },
+    SubTabEntry {
+        id: SubTab::Settings,
+        label: "Settings",
+    },
+    SubTabEntry {
+        id: SubTab::Yaml,
+        label: "YAML",
+    },
+];
+
+const AUTH_TYPE_HINT: &str = "Inheriting means the nearest parent that declares auth supplies it.";
+const DELETE_AUTH_WARNING: &str =
+    "Inheriting is the absence of an auth block, so the credentials below are removed. Save to write it.";
+const EXTRA_HEADING: &str = "Other credentials in this file";
+const EXTRA_NOTE: &str = "Kept and written back untouched. This scheme does not read them.";
+const NO_INHERITED_AUTH: &str = "No parent declares auth, so this request is sent unauthenticated.";
+const PARENT_OPTED_OUT: &str = "That parent opted out, so this request is sent unauthenticated.";
+const NO_AUTH_TYPE: &str = "noauth";
+const AUTHORED_PREFIX: &str = "Not sent: ";
+const OVERRIDE_REMEDY: &str = "Set Type to Inherit from parent on the Auth tab to send this header instead.";
+const OVERRIDE_REMEDY_INHERITED: &str = "Set Type to No Auth on the Auth tab to send this header instead.";
+
+const BODY_VIEWS: [(BodyView, &str); 2] = [(BodyView::Edit, "Edit"), (BodyView::Preview, "Preview")];
+const NO_BODY_NOTICE: &str = "No body is sent.";
+const PREVIEW_NOTICE: &str = "Preview resolves {{tokens}} through the engine, which this build stubs.";
+const BEAUTIFY_LABEL: &str = "Beautify";
+const BEAUTIFY_REFUSED: &str = "Beautify left this body as it is.";
+const COPY_BODY_LABEL: &str = "Copy request body";
+const COPY_MESSAGE_LABEL: &str = "Copy message";
+const MESSAGE_HINT: &str = "The request message, as JSON. {{tokens}} interpolate before the call.";
+const GENERATE_LABEL: &str = "Generate example";
+const METHOD_PATH_HINT: &str = "Set a method path first: the example comes from its proto.";
+const REPLACE_MESSAGE_WARNING: &str = "The example is generated from the proto, so whatever is in the message now is replaced. Nothing is written to disk until you save.";
+const FILE_PLACEHOLDER: &str = "upload/receipt.txt";
+const SECTION_LABEL: &str = "shrink-0 border-y border-line bg-panel px-gutter py-1 font-mono text-2xs text-ink-dim";
+
+const NO_SCRIPT_PHASES: &str = "This request kind has no script phases.";
+const SCRIPT_PLACEHOLDER: &str = "pm.test(\"it works\", () => { ... })";
+const PHASE_CLASS: &str = "group flex h-row shrink-0 items-center gap-2 px-gutter text-left text-xs hover:bg-hover data-[state=active]:bg-selected focus:outline-none";
+const PHASE_LABEL_CLASS: &str = "truncate group-hover:text-ink group-data-[state=active]:text-ink";
+
+const NAME_HINT: &str = "Renaming here does not rename the file.";
+const DESCRIPTION_HINT: &str = "Markdown, kept as written.";
+const PROTO_HINT: &str = "Relative to this request file.";
+const PROTO_PLACEHOLDER: &str = "../../proto/service.proto";
+const EMBEDDED_DESCRIPTOR: &str =
+    "This request carries an embedded descriptor, so it runs without the proto file. preman never rewrites it.";
+const NO_DESCRIPTOR: &str = "No embedded descriptor. The proto file above is how this method is resolved.";
+const NO_SETTINGS: &str = "None set, so core applies its defaults.";
+
+/// The id a sub-tab is reachable by in e2e: `request-tab-<id>`.
+fn sub_tab_id(tab: SubTab) -> &'static str {
+    match tab {
+        SubTab::Params => "params",
+        SubTab::Auth => "auth",
+        SubTab::Headers => "headers",
+        SubTab::Body => "body",
+        SubTab::Scripts => "scripts",
+        SubTab::Settings => "settings",
+        SubTab::Variables => "variables",
+        SubTab::Yaml => "yaml",
+    }
+}
+
+fn script_label(r#type: &str) -> &str {
+    match r#type {
+        "prerequest" => "Pre-request",
+        "beforeInvoke" => "Before invoke",
+        "test" => "After response",
+        other => other,
+    }
+}
+
+/// `apply` in `RequestEditor.tsx`: every edit lands on the tab, in order.
+fn apply(workspace: WorkspaceStore, node_id: &str, edits: Vec<FieldEdit>) {
+    let mut tabs = workspace.tabs;
+    let mut tabs = tabs.write();
+    for change in edits {
+        tabs.set_field(node_id, change);
+    }
+}
+
+fn set_text(workspace: WorkspaceStore, node_id: &str, path: &[&str], value: String) {
+    apply(workspace, node_id, vec![edit(steps(path), Some(Value::String(value)))]);
+}
+
+/// `commit`: a field that did not change is not an edit, and must not dirty the tab.
+fn commit(workspace: WorkspaceStore, node_id: &str, path: &[&str], current: &str, next: String) {
+    if next != current {
+        set_text(workspace, node_id, path, next);
+    }
+}
+
+/// The draft as the window holds it now, after the focused editor has committed.
+async fn current_text(workspace: WorkspaceStore, node_id: &str, path: &[&str]) -> Option<String> {
+    editor::flush();
+    dom::sleep(0).await;
+    let tabs = workspace.tabs.peek();
+    let tab = tabs.get(node_id)?;
+    let saved = tab.saved.as_ref()?;
+    Some(read_text(&project(&saved.data, &tab.edits), path))
+}
+
+fn ancestors_of(workspace: WorkspaceStore, node_id: &str) -> Vec<CatalogNode> {
+    let tree = workspace.tree.read();
+    ancestors(&tree, node_id).into_iter().cloned().collect()
+}
+
+#[component]
+pub fn RequestEditor(node_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let tab = workspace.tabs.read().get(&node_id).cloned();
+    let Some(tab) = tab else {
+        return notice(NOTHING_LOADED);
+    };
+    if tab.loading {
+        return notice(LOADING);
+    }
+    if let Some(error) = &tab.error {
+        return load_failure(&error.message, &error.details);
+    }
+    let Some(saved) = &tab.saved else {
+        return notice(NOTHING_LOADED);
+    };
+    let data = project(&saved.data, &tab.edits);
+    let grpc = is_grpc(&data);
+    let entries: &[SubTabEntry] = if grpc { &GRPC_SUB_TABS } else { &HTTP_SUB_TABS };
+    let sub_tab = resolve_sub_tab(entries, tab.sub_tab);
+    let dirty = tab.dirty();
+    let unsaved_scripts: Vec<usize> = tab
+        .edits
+        .iter()
+        .filter_map(|change| match change.path.as_slice() {
+            [PathStep::Key(scripts), PathStep::Index(at), ..] if scripts == "scripts" => Some(*at),
+            _ => None,
+        })
+        .collect();
+    let yaml = tab.text.clone().unwrap_or_else(|| saved.text.clone());
+
+    let (pair_field, pair_noun) = if grpc {
+        ("metadata", "metadata entry")
+    } else {
+        ("queryParams", "param")
+    };
+    let pane = match sub_tab {
+        SubTab::Params => rsx! {
+            PairPane { node_id: node_id.clone(), data: data.clone(), field: pair_field, noun: pair_noun }
+        },
+        SubTab::Auth => rsx! { AuthPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Headers => rsx! { HeadersPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Body if grpc => rsx! {
+            MessagePane { node_id: node_id.clone(), data: data.clone(), view: tab.body_view }
+        },
+        SubTab::Body => rsx! { BodyPane { node_id: node_id.clone(), data: data.clone(), view: tab.body_view } },
+        SubTab::Scripts => rsx! {
+            ScriptsPane {
+                node_id: node_id.clone(),
+                data: data.clone(),
+                phase: tab.script_phase.clone(),
+                unsaved: unsaved_scripts,
+            }
+        },
+        SubTab::Settings => rsx! { SettingsPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Yaml | SubTab::Variables => rsx! { YamlPane { node_id: node_id.clone(), text: yaml } },
+    };
+
+    rsx! {
+        div {
+            id: "request-editor",
+            class: "flex min-h-0 flex-1 flex-col",
+            "data-node": "{node_id}",
+            "data-dirty": "{dirty}",
+            DocumentChrome { node_id: node_id.clone() }
+            RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
+            div {
+                role: "tablist",
+                "aria-label": "Request sections",
+                class: "flex shrink-0 items-center border-b border-line px-gutter",
+                for entry in entries.iter().copied() {
+                    TabTrigger {
+                        key: "{sub_tab_id(entry.id)}",
+                        id: format!("request-tab-{}", sub_tab_id(entry.id)),
+                        label: entry.label,
+                        active: entry.id == sub_tab,
+                        onclick: {
+                            let node_id = node_id.clone();
+                            move |_| {
+                                let mut tabs = workspace.tabs;
+                                tabs.write().set_sub_tab(&node_id, entry.id);
+                            }
+                        },
+                    }
+                }
+            }
+            div { role: "tabpanel", class: "flex min-h-0 flex-1 flex-col focus:outline-none", {pane} }
+        }
+    }
+}
+
+fn load_failure(message: &str, details: &[String]) -> Element {
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-gutter",
+            p { class: "text-xs text-danger", "{message}" }
+            for detail in details {
+                p { class: "font-mono text-2xs text-ink-dim", "{detail}" }
+            }
+        }
+    }
+}
+
+/// `DocumentChrome`'s breadcrumb: where this request lives, and a click that copies it.
+#[component]
+fn DocumentChrome(node_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut copied = use_signal(|| 0_u32);
+    let (crumbs, name) = {
+        let tree = workspace.tree.read();
+        let crumbs: Vec<String> = ancestors(&tree, &node_id)
+            .iter()
+            .map(|node| node.name.clone())
+            .collect();
+        let name = tree.get(&node_id).map(|node| node.name.clone()).unwrap_or_default();
+        (crumbs, name)
+    };
+    let path = {
+        let tree = workspace.tree.read();
+        breadcrumb_path(ancestors(&tree, &node_id), &name)
+    };
+    rsx! {
+        nav { "aria-label": "Location", class: "flex h-tab shrink-0 items-center border-b border-line",
+            button {
+                id: "breadcrumb",
+                r#type: "button",
+                class: "flex h-full w-full min-w-0 cursor-default items-center gap-1.5 px-gutter text-left text-sm transition-colors duration-(--duration-press) ease-out hover:bg-hover focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent",
+                title: "{path}",
+                onclick: move |_| {
+                    let path = path.clone();
+                    async move {
+                        if !dom::copy_text(&path).await {
+                            return;
+                        }
+                        copied += 1;
+                        let mine = copied();
+                        dom::sleep(COPY_FEEDBACK_MS).await;
+                        if copied() == mine {
+                            copied.set(0);
+                        }
+                    }
+                },
+                {glyph(icons::COLLECTION, ICON_SIZE, "shrink-0 text-ink-dim")}
+                for (at , crumb) in crumbs.into_iter().enumerate() {
+                    span { key: "{at}", class: "min-w-0 truncate text-ink-dim", "{crumb}" }
+                    {glyph(icons::CARET_RIGHT, CARET_SIZE, "shrink-0 text-glyph")}
+                }
+                span { class: "min-w-0 truncate font-medium text-ink", "{name}" }
+                if copied() > 0 {
+                    span { class: "ml-auto flex shrink-0 items-center gap-1 pl-2 text-2xs text-ok",
+                        {glyph(icons::CHECK, CARET_SIZE, "")}
+                        "{COPIED_LABEL}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let grpc = is_grpc(&data);
+    let running = session.runs.read().running_for(&node_id).map(|run| run.run_id.clone());
+    let method = read_method(&data);
+    let methods: Vec<Choice> = HTTP_METHODS
+        .iter()
+        .map(|candidate| Choice {
+            class: method_class(Some(candidate)),
+            ..Choice::new(*candidate, *candidate)
+        })
+        .collect();
+    let url = read_text(&data, field::URL);
+    let method_path = read_text(&data, field::METHOD_PATH);
+    let grpc_url = read_grpc_url(&data);
+    let tls = grpc_url.tls;
+    let tls_label = if tls { TLS_PINNED_LABEL } else { TLS_UNPINNED_LABEL };
+    let tls_tone = if tls { "text-ok" } else { "text-ink-dim hover:text-ink" };
+    let tls_data = data.clone();
+    let tls_node = node_id.clone();
+    let lead = rsx! {
+        button {
+            id: "request-tls",
+            r#type: "button",
+            class: "{FIELD_LEAD_BUTTON} {tls_tone}",
+            "aria-pressed": "{tls}",
+            "aria-label": tls_label,
+            title: tls_label,
+            onclick: move |_| apply(workspace, &tls_node, edit_grpc_tls(&tls_data, !tls)),
+            {glyph(if tls { icons::SECURE } else { icons::INSECURE }, ICON_SIZE, "")}
+        }
+    };
+    let command_label = if grpc { COPY_AS_GRPCURL } else { COPY_AS_CURL };
+
+    rsx! {
+        div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
+            if !grpc {
+                Select {
+                    id: "request-method",
+                    label: "Method",
+                    mono: true,
+                    value: method,
+                    choices: methods,
+                    on_change: {
+                        let node_id = node_id.clone();
+                        move |next: String| set_text(workspace, &node_id, field::METHOD, next)
+                    },
+                }
+            }
+            div { class: if grpc { "w-72 shrink-0" } else { "min-w-0 flex-1" },
+                if grpc {
+                    Field {
+                        id: "request-authority",
+                        value: grpc_url.authority.clone(),
+                        placeholder: AUTHORITY_PLACEHOLDER,
+                        label: "Target authority",
+                        mono: true,
+                        lead,
+                        on_commit: {
+                            let node_id = node_id.clone();
+                            let data = data.clone();
+                            move |typed: String| apply(workspace, &node_id, edit_grpc_authority(&data, &typed))
+                        },
+                    }
+                } else {
+                    Field {
+                        id: "request-url",
+                        value: url.clone(),
+                        placeholder: URL_PLACEHOLDER,
+                        label: "URL",
+                        mono: true,
+                        on_commit: {
+                            let node_id = node_id.clone();
+                            move |typed: String| commit(workspace, &node_id, field::URL, &url, typed)
+                        },
+                    }
+                }
+            }
+            if grpc {
+                div { class: "flex min-w-0 flex-1 items-center gap-1",
+                    div { class: "min-w-0 flex-1",
+                        Field {
+                            id: "request-method-path",
+                            value: method_path.clone(),
+                            placeholder: METHOD_PATH_PLACEHOLDER,
+                            label: "Method path",
+                            mono: true,
+                            on_commit: {
+                                let node_id = node_id.clone();
+                                move |typed: String| {
+                                    commit(workspace, &node_id, field::METHOD_PATH, &method_path, typed)
+                                }
+                            },
+                        }
+                    }
+                    MethodPicker { node_id: node_id.clone() }
+                    // The protos pane is a later round; the glyph keeps the row's geometry.
+                    IconButton { label: MANAGE_PROTOS_LABEL, onclick: |_| {},
+                        {glyph(icons::LINK, ICON_SIZE, "")}
+                    }
+                }
+            }
+            if let Some(run_id) = running {
+                Button {
+                    id: "request-cancel",
+                    variant: Variant::Danger,
+                    onclick: move |_| session.cancel(&run_id),
+                    {icons::cancel()}
+                    "Cancel"
+                }
+            } else {
+                Button {
+                    id: "request-send",
+                    variant: Variant::Primary,
+                    onclick: {
+                        let node_id = node_id.clone();
+                        move |_| session.send(workspace, &node_id)
+                    },
+                    {icons::send()}
+                    "Send"
+                }
+            }
+            IconButton {
+                id: "request-save",
+                label: if dirty { SAVE_LABEL } else { SAVED_LABEL },
+                disabled: !dirty,
+                onclick: {
+                    let node_id = node_id.clone();
+                    move |_| save(workspace, &node_id)
+                },
+                {glyph(icons::SAVE, ICON_SIZE, "")}
+            }
+            IconButton {
+                label: command_label,
+                onclick: {
+                    let node_id = node_id.clone();
+                    move |_| bridge::intent(Intent::CopyAsCommand { node_id: node_id.clone() })
+                },
+                {glyph(icons::COMMAND, ICON_SIZE, "")}
+            }
+        }
+    }
+}
+
+/// `useMethodPicker`: the methods the engine finds in the workspace's protos, as a list under the
+/// glyph. Electron shows them in its command palette; this port has none yet.
+#[component]
+fn MethodPicker(node_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let mut methods = use_signal(|| None::<Vec<MethodChoice>>);
+    let picked = node_id.clone();
+    rsx! {
+        div { class: "relative",
+            IconButton {
+                id: "request-pick-method",
+                label: PICK_METHOD_LABEL,
+                active: methods.read().is_some(),
+                onclick: move |_| {
+                    if methods.peek().is_some() {
+                        methods.set(None);
+                        return;
+                    }
+                    let node_id = node_id.clone();
+                    spawn(async move {
+                        match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
+                            node_id: Some(node_id),
+                        })
+                        .await
+                        {
+                            Ok(found) => {
+                                if !found.warnings.is_empty() {
+                                    session.fail(Failure {
+                                        message: PROTO_WARNINGS.to_owned(),
+                                        details: found.warnings,
+                                    });
+                                }
+                                methods.set(Some(found.methods));
+                            }
+                            Err(error) => session.fail(error),
+                        }
+                    });
+                },
+                {glyph(icons::PICKER, ICON_SIZE, "")}
+            }
+            if let Some(list) = methods() {
+                div { class: "fixed inset-0 z-menu", onclick: move |_| methods.set(None) }
+                div {
+                    id: "method-picker",
+                    role: "listbox",
+                    class: "surface-enter absolute top-full right-0 z-menu mt-1 max-h-80 w-96 overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover",
+                    for choice in list {
+                        button {
+                            key: "{choice.spec}#{choice.method_path}",
+                            r#type: "button",
+                            role: "option",
+                            class: "flex h-control w-full cursor-default select-none items-center gap-2 rounded-sm px-2 text-left text-xs text-ink hover:bg-hover",
+                            onclick: {
+                                let node_id = picked.clone();
+                                let choice = choice.clone();
+                                move |_| {
+                                    let mut edits = vec![edit(
+                                        steps(field::METHOD_PATH),
+                                        Some(Value::String(choice.method_path.clone())),
+                                    )];
+                                    if let Some(location) = &choice.schema_location {
+                                        edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location.clone()))));
+                                    }
+                                    apply(workspace, &node_id, edits);
+                                    methods.set(None);
+                                }
+                            },
+                            span { class: "min-w-0 flex-1 truncate font-mono", "{choice.method_path}" }
+                            span { class: "shrink-0 text-2xs text-ink-faint",
+                                "{choice.spec_label}"
+                                if choice.streaming { " · streaming" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `PairPane`: a list field as a key-value grid. `nested` puts it under `body`, for the
+/// url-encoded and form-data bodies whose lists live there.
+#[component]
+fn PairPane(
+    node_id: String,
+    data: Value,
+    field: &'static str,
+    noun: &'static str,
+    #[props(default)] nested: bool,
+) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let holder = if nested {
+        data.get("body").cloned().unwrap_or(Value::Null)
+    } else {
+        data.clone()
+    };
+    let list = read_pairs(&holder, field);
+    let pairs = list.pairs.clone();
+    let send = move |edits: Vec<FieldEdit>| {
+        let edits = if nested {
+            edits
+                .into_iter()
+                .map(|change| {
+                    let mut path = vec![PathStep::from("body")];
+                    path.extend(change.path);
+                    FieldEdit { path, ..change }
+                })
+                .collect()
+        } else {
+            edits
+        };
+        apply(workspace, &node_id, edits);
+    };
+    // One copy of the list and of the sender per callback: each handler owns what it reads.
+    let (toggle, key, value, remove, add): (PairList, PairList, PairList, PairList, PairList) =
+        (list.clone(), list.clone(), list.clone(), list.clone(), list);
+    let (s1, s2, s3, s4, s5, s6) = (
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send,
+    );
+    rsx! {
+        KeyValueGrid {
+            pairs,
+            noun,
+            toggles: true,
+            on_toggle: move |(at, disabled): (usize, bool)| {
+                if let Some(pair) = toggle.pairs.get(at) {
+                    s1(edit_pair_enabled(field, &toggle, pair, disabled));
+                }
+            },
+            on_key: move |(at, next): (usize, String)| {
+                if let Some(pair) = key.pairs.get(at) {
+                    s2(edit_pair_key(field, &key, pair, &next));
+                }
+            },
+            on_value: move |(at, next): (usize, String)| {
+                if let Some(pair) = value.pairs.get(at) {
+                    s3(vec![edit_pair_value(field, &value, pair, &next)]);
+                }
+            },
+            on_remove: move |at: usize| {
+                if let Some(pair) = remove.pairs.get(at) {
+                    s4(edit_pair_removed(field, &remove, pair));
+                }
+            },
+            on_add: move |next: String| s5(edit_pair_added(field, &add, &next, "")),
+            on_bulk: move |entries: Vec<crate::model::request::PairEntry>| {
+                let entries = entries.iter().map(crate::model::request::PairEntry::to_value).collect();
+                s6(vec![edit(vec![PathStep::from(field)], Some(Value::Array(entries)))]);
+            },
+        }
+    }
+}
+
+#[component]
+fn HeadersPane(node_id: String, data: Value) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let ancestors = ancestors_of(workspace, &node_id);
+    let banner = auth_override(&data, &ancestors).map(|found| {
+        let whence = found.origin.as_ref().map_or_else(
+            || "below".to_owned(),
+            |origin| format!("inherited from {}", origin.label),
+        );
+        let mut details: Vec<String> = found
+            .displaced
+            .iter()
+            .map(|value| format!("{AUTHORED_PREFIX}{value}"))
+            .collect();
+        details.push(
+            if found.origin.is_none() {
+                OVERRIDE_REMEDY
+            } else {
+                OVERRIDE_REMEDY_INHERITED
+            }
+            .to_owned(),
+        );
+        (
+            format!("{} auth replaces the \"{}\" header {whence}.", found.r#type, found.name),
+            details,
+        )
+    });
+    rsx! {
+        if let Some((message, details)) = banner {
+            Banner { tone: BannerTone::Warn, message, details }
+        }
+        PairPane { node_id, data, field: "headers", noun: "header" }
+    }
+}
+
+#[component]
+fn AuthPane(node_id: String, data: Value) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let block = read_auth(&data);
+    let ancestors = ancestors_of(workspace, &node_id);
+    let value = match &block.choice {
+        AuthChoice::Inherit => INHERIT_VALUE.to_owned(),
+        AuthChoice::Scheme(scheme) => scheme.as_str().to_owned(),
+        AuthChoice::Unsupported(_) => block.r#type.clone(),
+    };
+    let mut choices = vec![Choice::new(INHERIT_VALUE, INHERIT_LABEL)];
+    choices.extend(
+        AuthScheme::ALL
+            .iter()
+            .map(|scheme| Choice::new(scheme.as_str(), scheme.label())),
+    );
+    if matches!(block.choice, AuthChoice::Unsupported(_)) {
+        choices.push(Choice::new(block.r#type.clone(), block.r#type.clone()));
+    }
+    let supported: Vec<&str> = AuthScheme::ALL.iter().map(|scheme| scheme.as_str()).collect();
+    let fields: &'static [CredentialField] = match &block.choice {
+        AuthChoice::Scheme(scheme) => scheme.fields(),
+        _ => &[],
+    };
+    let choose = {
+        let node_id = node_id.clone();
+        let block = block.clone();
+        move |next: String| {
+            let choice = if next == INHERIT_VALUE {
+                AuthChoice::Inherit
+            } else {
+                AuthScheme::parse(&next).map_or(AuthChoice::Unsupported(next), AuthChoice::Scheme)
+            };
+            let edits = edit_auth_choice(&choice);
+            if choice == AuthChoice::Inherit && has_credentials(&block) {
+                let node_id = node_id.clone();
+                session.ask(Ask::Confirm {
+                    title: "Delete this auth block?".to_owned(),
+                    body: DELETE_AUTH_WARNING.to_owned(),
+                    submit: "Delete".to_owned(),
+                    on_confirm: std::rc::Rc::new(move || apply(workspace, &node_id, edits.clone())),
+                });
+                return;
+            }
+            apply(workspace, &node_id, edits);
+        }
+    };
+
+    rsx! {
+        div { id: "auth-pane", class: "flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-gutter",
+            Labelled { label: "Type", id: "auth-type", hint: AUTH_TYPE_HINT.to_owned(),
+                div { class: "w-56",
+                    Select {
+                        id: "auth-type",
+                        label: "Auth type",
+                        full: true,
+                        value,
+                        choices,
+                        on_change: choose,
+                    }
+                }
+            }
+            if let AuthChoice::Unsupported(declared) = &block.choice {
+                Banner {
+                    tone: BannerTone::Danger,
+                    message: format!("This app cannot render auth type \"{declared}\"."),
+                    detail: format!(
+                        "Sending it fails with: supported types: {}. Edit the block on the YAML tab.",
+                        supported.join(", ")
+                    ),
+                }
+            }
+            if block.choice == AuthChoice::Inherit {
+                InheritedAuth { ancestors }
+            }
+            if !fields.is_empty() {
+                div { class: "flex flex-col gap-3",
+                    for credential in fields.iter().copied() {
+                        CredentialRow {
+                            key: "{credential.key}",
+                            credential,
+                            value: credential_value(&block, credential.key).to_owned(),
+                            on_commit: {
+                                let node_id = node_id.clone();
+                                let block = block.clone();
+                                move |next: String| {
+                                    apply(workspace, &node_id, edit_credential(&block, credential.key, &next))
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+            if !block.extra.is_empty() {
+                div { class: "flex flex-col gap-2",
+                    p { class: SECTION_HEADING, "{EXTRA_HEADING}" }
+                    p { class: "text-2xs text-ink-faint", "{EXTRA_NOTE}" }
+                    for pair in block.extra.clone() {
+                        div { key: "{pair.at:?}", class: "flex items-center gap-2 border-b border-line",
+                            span { class: "w-44 shrink-0 truncate font-mono text-xs text-ink-dim", "{pair.key}" }
+                            div { class: "min-w-0 flex-1",
+                                CellField {
+                                    value: pair.value.clone(),
+                                    label: pair.key.clone(),
+                                    on_commit: {
+                                        let node_id = node_id.clone();
+                                        let block = block.clone();
+                                        let key = pair.key.clone();
+                                        move |next: String| apply(workspace, &node_id, edit_credential(&block, &key, &next))
+                                    },
+                                }
+                            }
+                            IconButton {
+                                label: format!("Remove {}", pair.key),
+                                onclick: {
+                                    let node_id = node_id.clone();
+                                    let block = block.clone();
+                                    let pair = pair.clone();
+                                    move |_| apply(workspace, &node_id, edit_credential_removed(&block, &pair))
+                                },
+                                {glyph(icons::DELETE, ICON_SIZE, "")}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn CredentialRow(credential: CredentialField, value: String, on_commit: EventHandler<String>) -> Element {
+    let id = format!("auth-credential-{}", credential.key);
+    let hint = credential.hint.map(str::to_owned);
+    if !credential.choices.is_empty() {
+        let shown = if value.trim().to_lowercase() == API_KEY_IN_QUERY {
+            API_KEY_IN_QUERY
+        } else {
+            API_KEY_IN_HEADER
+        };
+        let choices = credential
+            .choices
+            .iter()
+            .map(|choice| Choice::new(choice.value, choice.label))
+            .collect::<Vec<_>>();
+        return rsx! {
+            Labelled { label: credential.label, id: id.clone(), hint,
+                div { class: "w-56",
+                    Select {
+                        id,
+                        label: credential.label,
+                        full: true,
+                        value: shown,
+                        choices,
+                        on_change: move |next| on_commit.call(next),
+                    }
+                }
+            }
+        };
+    }
+    rsx! {
+        Labelled { label: credential.label, id: id.clone(), hint,
+            Field {
+                id,
+                value,
+                label: credential.label,
+                mono: true,
+                on_commit: move |next| on_commit.call(next),
+            }
+        }
+    }
+}
+
+#[component]
+fn InheritedAuth(ancestors: Vec<CatalogNode>) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let Some(origin) = inherited_auth(&ancestors) else {
+        return rsx! {
+            p { class: "text-2xs text-ink-faint", "{NO_INHERITED_AUTH}" }
+        };
+    };
+    let kind = origin.label.split(' ').next().unwrap_or_default().to_owned();
+    let target = origin.node_id.clone();
+    rsx! {
+        div { class: "flex flex-col gap-1.5",
+            p { class: "text-2xs text-ink-dim",
+                "Inherited from "
+                Button { variant: Variant::Quiet, onclick: move |_| open_node(workspace, &target),
+                    "{kind} {origin.name}"
+                }
+            }
+            p { class: "text-sm text-ink", "{scheme_label(&origin.r#type)}" }
+            if origin.r#type == NO_AUTH_TYPE {
+                p { class: "text-2xs text-ink-faint", "{PARENT_OPTED_OUT}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn ViewSwitch(node_id: String, view: BodyView) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    rsx! {
+        div { role: "tablist", "aria-label": "Body view", class: "flex items-center",
+            for (candidate , label) in BODY_VIEWS {
+                TabTrigger {
+                    key: "{label}",
+                    id: format!("body-view-{}", label.to_lowercase()),
+                    label,
+                    active: candidate == view,
+                    onclick: {
+                        let node_id = node_id.clone();
+                        move |_| {
+                            let mut tabs = workspace.tabs;
+                            tabs.write().set_body_view(&node_id, candidate);
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// `BeautifyButton`: re-indents the draft at `path`, or says why it would not.
+#[component]
+fn BeautifyButton(node_id: String, path: &'static [&'static str]) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    rsx! {
+        IconButton {
+            id: "request-beautify",
+            label: BEAUTIFY_LABEL,
+            onclick: move |_| {
+                let node_id = node_id.clone();
+                async move {
+                    let Some(current) = current_text(workspace, &node_id, path).await else {
+                        return;
+                    };
+                    match format_json_template(&current) {
+                        Ok(text) if text != current => set_text(workspace, &node_id, path, text),
+                        Ok(_) => {}
+                        Err(reason) => session.fail(Failure {
+                            message: BEAUTIFY_REFUSED.to_owned(),
+                            details: vec![reason],
+                        }),
+                    }
+                }
+            },
+            {glyph(icons::FORMAT, ICON_SIZE, "")}
+        }
+    }
+}
+
+/// `CopyBodyButton`: the draft at `path` as authored, `{{tokens}}` and all.
+#[component]
+fn CopyBodyButton(node_id: String, path: &'static [&'static str], label: &'static str) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let read: CopyRead = Callback::new(move |()| {
+        let node_id = node_id.clone();
+        async move { current_text(workspace, &node_id, path).await }.boxed_local()
+    });
+    rsx! {
+        CopyButton { label, read }
+    }
+}
+
+/// `TemplateEditor`'s Edit view; Preview needs the engine's resolver, which the stub lacks.
+#[component]
+fn TemplateEditor(
+    node_id: String,
+    path: &'static [&'static str],
+    value: String,
+    view: BodyView,
+    #[props(default)] hint: String,
+) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    if view == BodyView::Preview {
+        return notice(PREVIEW_NOTICE);
+    }
+    let current = value.clone();
+    rsx! {
+        CodeEditor {
+            doc: value,
+            variant,
+            language: CodeLanguage::JsonTemplate,
+            placeholder: hint,
+            on_event: move |event: EditorEvent| {
+                if let EditorEvent::Commit { doc } = event {
+                    commit(workspace, &node_id, path, &current, doc);
+                }
+            },
+        }
+    }
+}
+
+#[component]
+fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let method_path = read_text(&data, field::METHOD_PATH);
+    let message = read_text(&data, field::MESSAGE);
+    let environment = session.environment.read().clone().flatten();
+    let generate = {
+        let node_id = node_id.clone();
+        let method_path = method_path.clone();
+        move || {
+            let node_id = node_id.clone();
+            let method_path = method_path.clone();
+            let environment = environment.clone();
+            spawn_forever(async move {
+                match bridge::engine::<String>(EngineCall::MessageSkeleton {
+                    method_path,
+                    environment,
+                    at: None,
+                })
+                .await
+                {
+                    Ok(example) => set_text(workspace, &node_id, field::MESSAGE, example),
+                    Err(error) => session.fail(error),
+                }
+            });
+        }
+    };
+    let empty = message.trim().is_empty();
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                ViewSwitch { node_id: node_id.clone(), view }
+                div { class: ACTION_GROUP,
+                    if method_path.is_empty() {
+                        span { class: "text-2xs text-ink-faint", "{METHOD_PATH_HINT}" }
+                    }
+                    IconButton {
+                        id: "request-generate",
+                        label: GENERATE_LABEL,
+                        disabled: method_path.is_empty(),
+                        onclick: move |_| {
+                            if empty {
+                                generate();
+                                return;
+                            }
+                            let generate = generate.clone();
+                            session.ask(Ask::Confirm {
+                                title: "Replace the message with an example?".to_owned(),
+                                body: REPLACE_MESSAGE_WARNING.to_owned(),
+                                submit: "Replace".to_owned(),
+                                on_confirm: std::rc::Rc::new(generate),
+                            });
+                        },
+                        {glyph(icons::GENERATE, ICON_SIZE, "")}
+                    }
+                    if view != BodyView::Preview {
+                        BeautifyButton { node_id: node_id.clone(), path: field::MESSAGE }
+                    }
+                    CopyBodyButton { node_id: node_id.clone(), path: field::MESSAGE, label: COPY_MESSAGE_LABEL }
+                }
+            }
+            TemplateEditor {
+                node_id,
+                path: field::MESSAGE,
+                value: message,
+                view,
+                hint: MESSAGE_HINT,
+            }
+        }
+    }
+}
+
+#[component]
+fn BodyPane(node_id: String, data: Value, view: BodyView) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let kind = read_body_type(&data);
+    let previewable = matches!(kind, BodyType::Raw | BodyType::Graphql);
+    let raw = kind == BodyType::Raw;
+    let view = if previewable { view } else { BodyView::Edit };
+    let choices = BodyType::ALL
+        .iter()
+        .map(|candidate| Choice::new(candidate.as_str(), candidate.as_str()))
+        .collect::<Vec<_>>();
+    let content = match kind {
+        BodyType::None => notice(NO_BODY_NOTICE),
+        BodyType::Urlencoded | BodyType::Formdata => rsx! {
+            PairPane {
+                node_id: node_id.clone(),
+                data: data.clone(),
+                field: kind.as_str(),
+                noun: "field",
+                nested: true,
+            }
+        },
+        BodyType::File => {
+            let current = read_text(&data, field::FILE_SRC);
+            let node_id = node_id.clone();
+            rsx! {
+                div { class: "p-gutter",
+                    Labelled { label: "File", id: "body-file", hint: "Relative to the workspace root.".to_owned(),
+                        Field {
+                            id: "body-file",
+                            value: current.clone(),
+                            placeholder: FILE_PLACEHOLDER,
+                            label: "File",
+                            mono: true,
+                            on_commit: move |next| commit(workspace, &node_id, field::FILE_SRC, &current, next),
+                        }
+                    }
+                }
+            }
+        }
+        BodyType::Graphql => rsx! {
+            GraphqlBody { node_id: node_id.clone(), data: data.clone(), view }
+        },
+        BodyType::Raw => rsx! {
+            TemplateEditor {
+                node_id: node_id.clone(),
+                path: field::BODY_CONTENT,
+                value: read_text(&data, field::BODY_CONTENT),
+                view,
+            }
+        },
+    };
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                Select {
+                    id: "body-type",
+                    label: "Body type",
+                    tier: Tier::Chrome,
+                    value: kind.as_str(),
+                    choices,
+                    on_change: {
+                        let node_id = node_id.clone();
+                        move |next: String| {
+                            let value = (next != BodyType::None.as_str()).then_some(Value::String(next));
+                            apply(workspace, &node_id, vec![edit(steps(field::BODY_TYPE), value)]);
+                        }
+                    },
+                }
+                if previewable {
+                    ViewSwitch { node_id: node_id.clone(), view }
+                }
+                if raw {
+                    div { class: ACTION_GROUP,
+                        if view != BodyView::Preview {
+                            BeautifyButton { node_id: node_id.clone(), path: field::BODY_CONTENT }
+                        }
+                        CopyBodyButton {
+                            node_id: node_id.clone(),
+                            path: field::BODY_CONTENT,
+                            label: COPY_BODY_LABEL,
+                        }
+                    }
+                }
+            }
+            {content}
+        }
+    }
+}
+
+#[component]
+fn GraphqlBody(node_id: String, data: Value, view: BodyView) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    let query = read_text(&data, field::GRAPHQL_QUERY);
+    let current = query.clone();
+    let query_node = node_id.clone();
+    rsx! {
+        p { class: SECTION_LABEL, "Query" }
+        CodeEditor {
+            doc: query,
+            variant,
+            on_event: move |event: EditorEvent| {
+                if let EditorEvent::Commit { doc } = event {
+                    commit(workspace, &query_node, field::GRAPHQL_QUERY, &current, doc);
+                }
+            },
+        }
+        p { class: SECTION_LABEL, "Variables" }
+        TemplateEditor {
+            node_id,
+            path: field::GRAPHQL_VARIABLES,
+            value: read_text(&data, field::GRAPHQL_VARIABLES),
+            view,
+        }
+    }
+}
+
+#[component]
+fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec<usize>) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    let types = if is_grpc(&data) {
+        &GRPC_SCRIPT_TYPES[..]
+    } else {
+        &HTTP_SCRIPT_TYPES[..]
+    };
+    let slots: Vec<ScriptSlot> = read_scripts(&data, types);
+    let Some(active) = slots
+        .iter()
+        .find(|slot| phase.as_deref() == Some(slot.r#type.as_str()))
+        .or_else(|| slots.first())
+        .cloned()
+    else {
+        return notice(NO_SCRIPT_PHASES);
+    };
+    let code = active.code.clone();
+    let editing = active.clone();
+    let editor_node = node_id.clone();
+    rsx! {
+        div { class: "flex min-h-0 flex-1",
+            div {
+                role: "tablist",
+                "aria-label": "Script phases",
+                "aria-orientation": "vertical",
+                class: "flex w-40 shrink-0 flex-col border-r border-line bg-panel",
+                for slot in slots.clone() {
+                    button {
+                        key: "{slot.r#type}",
+                        id: "script-phase-{slot.r#type}",
+                        r#type: "button",
+                        role: "tab",
+                        class: PHASE_CLASS,
+                        "aria-selected": "{slot.r#type == active.r#type}",
+                        "data-state": if slot.r#type == active.r#type { "active" } else { "inactive" },
+                        onclick: {
+                            let node_id = node_id.clone();
+                            let phase = slot.r#type.clone();
+                            move |_| {
+                                let mut tabs = workspace.tabs;
+                                tabs.write().set_script_phase(&node_id, &phase);
+                            }
+                        },
+                        span {
+                            class: format!(
+                                "{PHASE_LABEL_CLASS} {}",
+                                if slot.code.is_empty() { "text-ink-dim" } else { "text-ink" },
+                            ),
+                            "{script_label(&slot.r#type)}"
+                        }
+                        if slot.at.is_some_and(|at| unsaved.contains(&at)) {
+                            span { class: "ml-auto size-1.5 shrink-0 rounded-full bg-accent" }
+                            span { class: "sr-only", ", unsaved" }
+                        }
+                    }
+                }
+            }
+            div { role: "tabpanel", class: "flex min-h-0 flex-1 flex-col focus:outline-none",
+                for phase in std::iter::once(active.r#type.clone()) {
+                    div { key: "{phase}", class: "flex min-h-0 flex-1 flex-col",
+                        CodeEditor {
+                            doc: code.clone(),
+                            variant,
+                            language: CodeLanguage::Javascript,
+                            placeholder: SCRIPT_PLACEHOLDER,
+                            on_event: {
+                                let node_id = editor_node.clone();
+                                let data = data.clone();
+                                let editing = editing.clone();
+                                move |event: EditorEvent| {
+                                    if let EditorEvent::Commit { doc } = event
+                                        && doc != editing.code
+                                    {
+                                        apply(workspace, &node_id, edit_script(&data, &editing, &doc));
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SettingsPane(node_id: String, data: Value) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let name = read_text(&data, field::NAME);
+    let description = read_text(&data, field::DESCRIPTION);
+    let location = read_text(&data, field::SCHEMA_LOCATION);
+    let grpc = is_grpc(&data);
+    let descriptor = has_descriptor(&data);
+    let settings: Vec<Pair> = read_settings(&data);
+    let name_node = node_id.clone();
+    let description_node = node_id.clone();
+    let location_node = node_id.clone();
+    let current_name = name.clone();
+    let current_description = description.clone();
+    let current_location = location.clone();
+    rsx! {
+        div { id: "settings-pane", class: "flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-gutter",
+            Labelled { label: "Name", id: "request-name", hint: NAME_HINT.to_owned(),
+                div { class: "w-72",
+                    Field {
+                        id: "request-name",
+                        value: name,
+                        label: "Name",
+                        on_commit: move |next| commit(workspace, &name_node, field::NAME, &current_name, next),
+                    }
+                }
+            }
+            Labelled { label: "Description", id: "request-description", hint: DESCRIPTION_HINT.to_owned(),
+                for key in std::iter::once(description) {
+                    textarea {
+                        key: "{key}",
+                        id: "request-description",
+                        rows: "5",
+                        class: "w-full resize-y rounded-sm border border-line-strong bg-control px-2 py-1.5 text-xs text-ink focus:outline-none",
+                        initial_value: "{key}",
+                        onblur: {
+                            let node_id = description_node.clone();
+                            let current = current_description.clone();
+                            move |event: FocusEvent| {
+                                if let Some(next) = dom::event_value(&event) {
+                                    commit(workspace, &node_id, field::DESCRIPTION, &current, next);
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+            if grpc {
+                Labelled { label: "Proto file", id: "schema-location", hint: PROTO_HINT.to_owned(),
+                    Field {
+                        id: "schema-location",
+                        value: location,
+                        placeholder: PROTO_PLACEHOLDER,
+                        label: "Proto file",
+                        mono: true,
+                        on_commit: move |next| {
+                            commit(workspace, &location_node, field::SCHEMA_LOCATION, &current_location, next)
+                        },
+                    }
+                }
+                p { class: "text-2xs text-ink-faint",
+                    if descriptor { "{EMBEDDED_DESCRIPTOR}" } else { "{NO_DESCRIPTOR}" }
+                }
+            }
+            div {
+                p { class: "mb-1 text-2xs font-medium tracking-wide text-ink-faint uppercase", "Settings" }
+                if settings.is_empty() {
+                    p { class: "text-2xs text-ink-faint", "{NO_SETTINGS}" }
+                } else {
+                    div { class: "flex flex-col",
+                        for pair in settings {
+                            div { key: "{pair.key}", class: "flex items-center gap-2 border-b border-line",
+                                span { class: "w-44 shrink-0 truncate font-mono text-xs text-ink-dim", "{pair.key}" }
+                                div { class: "min-w-0 flex-1",
+                                    CellField {
+                                        value: pair.value.clone(),
+                                        label: pair.key.clone(),
+                                        on_commit: {
+                                            let node_id = node_id.clone();
+                                            let key = pair.key.clone();
+                                            move |next: String| {
+                                                apply(
+                                                    workspace,
+                                                    &node_id,
+                                                    vec![edit(
+                                                        vec![PathStep::from("settings"), PathStep::from(key.as_str())],
+                                                        Some(Value::String(next)),
+                                                    )],
+                                                )
+                                            }
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn YamlPane(node_id: String, text: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    let current = text.clone();
+    rsx! {
+        CodeEditor {
+            doc: text,
+            variant,
+            language: CodeLanguage::Yaml,
+            on_event: move |event: EditorEvent| {
+                if let EditorEvent::Commit { doc } = event
+                    && doc != current
+                {
+                    let mut tabs = workspace.tabs;
+                    tabs.write().set_text(&node_id, doc);
+                }
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sub_tabs_are_the_ones_electron_lists() {
+        let http: Vec<&str> = HTTP_SUB_TABS.iter().map(|entry| entry.label).collect();
+        assert_eq!(
+            http,
+            ["Params", "Auth", "Headers", "Body", "Scripts", "Settings", "YAML"]
+        );
+        let grpc: Vec<&str> = GRPC_SUB_TABS.iter().map(|entry| entry.label).collect();
+        assert_eq!(grpc, ["Metadata", "Message", "Scripts", "Settings", "YAML"]);
+    }
+
+    #[test]
+    fn script_phases_read_the_way_electron_reads_them() {
+        assert_eq!(script_label("prerequest"), "Pre-request");
+        assert_eq!(script_label("beforeInvoke"), "Before invoke");
+        assert_eq!(script_label("test"), "After response");
+    }
+}

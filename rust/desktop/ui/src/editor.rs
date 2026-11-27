@@ -15,12 +15,23 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+use crate::model::body::CodeLanguage;
+
+/// What a view is built from. A change to any of these but `doc` builds a new view, as
+/// `CodeEditor.tsx`'s mount effect does: the component remounts the island rather than
+/// reconfiguring it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorInit {
     pub doc: String,
     pub variant: &'static str,
     pub read_only: bool,
+    pub language: &'static str,
+    pub gutter: bool,
+    pub placeholder: String,
+    pub token_clicks: bool,
+    pub edges: bool,
+    pub remote_find: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -40,12 +51,51 @@ pub enum EditorCommand {
         unresolved: Option<Unresolved>,
     },
     Focus,
+    /// Select a range, in UTF-16 units, and scroll it to the middle.
+    Reveal {
+        from: u32,
+        to: u32,
+    },
+    OpenFind,
+    /// The answer to a [`EditorEvent::FindSearch`]; `None` when the search failed.
+    FindResult {
+        serial: u32,
+        result: Option<FindTotals>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Unresolved {
     pub names: Vec<String>,
     pub environment: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct FindTotals {
+    pub total: u32,
+    pub capped: bool,
+}
+
+/// One selection to make, once: a new `serial` makes the same range reveal again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reveal {
+    pub from: u32,
+    pub to: u32,
+    pub serial: u32,
+}
+
+/// A reply to the find bar's question, posted as [`EditorCommand::FindResult`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FindReply {
+    pub serial: u32,
+    pub result: Option<FindTotals>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScrollEdge {
+    Top,
+    Bottom,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -58,6 +108,17 @@ pub enum EditorEvent {
     },
     TokenClick {
         name: String,
+    },
+    Edge {
+        edge: ScrollEdge,
+    },
+    /// The find bar asks the page to count `query` over the whole body; answer with `serial`.
+    FindSearch {
+        serial: u32,
+        query: String,
+    },
+    FindStep {
+        index: u32,
     },
 }
 
@@ -72,11 +133,21 @@ extern "C" {
         emit: &Closure<dyn FnMut(JsValue)>,
     ) -> Result<IslandHandle, JsValue>;
 
+    #[wasm_bindgen(js_namespace = PremanEditor, js_name = flush, catch)]
+    fn flush_island() -> Result<(), JsValue>;
+
     #[wasm_bindgen(method)]
     fn post(this: &IslandHandle, command: JsValue);
 
     #[wasm_bindgen(method)]
     fn destroy(this: &IslandHandle);
+}
+
+/// Commit whatever the focused editor holds, so a save takes what was typed a moment ago.
+pub fn flush() {
+    if let Err(error) = flush_island() {
+        web_sys::console::error_1(&error);
+    }
 }
 
 /// A live editor and the callback it emits through, which must live exactly as long as it.
@@ -106,11 +177,22 @@ pub fn CodeEditor(
     /// The document the editor opens with; later changes reach it as `SetDoc`.
     doc: ReadSignal<String>,
     variant: ReadSignal<Variant>,
+    #[props(default = CodeLanguage::Text)] language: CodeLanguage,
     #[props(default)] read_only: ReadSignal<bool>,
+    #[props(default = true)] gutter: bool,
+    #[props(default)] placeholder: String,
+    #[props(default)] token_clicks: bool,
+    #[props(default)] edges: bool,
+    #[props(default)] remote_find: bool,
     #[props(default)] unresolved: ReadSignal<Option<Unresolved>>,
     /// Each change moves the caret into the editor.
     #[props(default)]
     focus_requests: ReadSignal<u32>,
+    /// Each change opens the find bar.
+    #[props(default)]
+    find_requests: ReadSignal<u32>,
+    #[props(default)] reveal: ReadSignal<Option<Reveal>>,
+    #[props(default)] find_reply: ReadSignal<Option<FindReply>>,
     on_event: EventHandler<EditorEvent>,
     #[props(default)] class: String,
 ) -> Element {
@@ -133,8 +215,13 @@ pub fn CodeEditor(
         }
     });
 
+    let config = format!(
+        "{}|{gutter}|{token_clicks}|{edges}|{remote_find}|{placeholder}",
+        language.as_str()
+    );
     let mount = {
         let slot = slot.clone();
+        let placeholder = placeholder.clone();
         move |event: MountedEvent| {
             let Some(element) = event.data().downcast::<web_sys::Element>().cloned() else {
                 return;
@@ -143,6 +230,12 @@ pub fn CodeEditor(
                 doc: doc.peek().clone(),
                 variant: variant.peek().as_str(),
                 read_only: *read_only.peek(),
+                language: language.as_str(),
+                gutter,
+                placeholder: placeholder.clone(),
+                token_clicks,
+                edges,
+                remote_find,
             };
             let Ok(init) = crate::bridge::to_js(&init) else {
                 return;
@@ -153,59 +246,84 @@ pub fn CodeEditor(
                     drop(sender.unbounded_send(event));
                 }
             });
+            // Dropping the previous island destroys it: a remount replaces it, never stacks.
+            slot.borrow_mut().take();
             match create_island(&element, init, &emit) {
                 Ok(handle) => *slot.borrow_mut() = Some(Island { handle, _emit: emit }),
                 Err(error) => web_sys::console::error_1(&error),
             }
+            let unresolved = unresolved.peek().clone();
+            if unresolved.is_some()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetUnresolved { unresolved });
+            }
         }
     };
 
-    {
+    let post = {
         let slot = slot.clone();
-        use_effect(move || {
-            let variant = variant();
+        move |command: EditorCommand| {
             if let Some(island) = slot.borrow().as_ref() {
-                island.post(&EditorCommand::SetVariant {
-                    variant: variant.as_str(),
-                });
+                island.post(&command);
+            }
+        }
+    };
+    {
+        let post = post.clone();
+        use_effect(move || {
+            post(EditorCommand::SetVariant {
+                variant: variant().as_str(),
+            });
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || post(EditorCommand::SetDoc { doc: doc() }));
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            post(EditorCommand::SetReadOnly { read_only: read_only() });
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            post(EditorCommand::SetUnresolved {
+                unresolved: unresolved(),
+            });
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if focus_requests() != 0 {
+                post(EditorCommand::Focus);
             }
         });
     }
     {
-        let slot = slot.clone();
+        let post = post.clone();
         use_effect(move || {
-            let doc = doc();
-            if let Some(island) = slot.borrow().as_ref() {
-                island.post(&EditorCommand::SetDoc { doc });
+            if find_requests() != 0 {
+                post(EditorCommand::OpenFind);
             }
         });
     }
     {
-        let slot = slot.clone();
+        let post = post.clone();
         use_effect(move || {
-            let read_only = read_only();
-            if let Some(island) = slot.borrow().as_ref() {
-                island.post(&EditorCommand::SetReadOnly { read_only });
+            if let Some(Reveal { from, to, .. }) = reveal() {
+                post(EditorCommand::Reveal { from, to });
             }
         });
     }
     {
-        let slot = slot.clone();
+        let post = post.clone();
         use_effect(move || {
-            let unresolved = unresolved();
-            if let Some(island) = slot.borrow().as_ref() {
-                island.post(&EditorCommand::SetUnresolved { unresolved });
-            }
-        });
-    }
-    {
-        let slot = slot.clone();
-        use_effect(move || {
-            if focus_requests() == 0 {
-                return;
-            }
-            if let Some(island) = slot.borrow().as_ref() {
-                island.post(&EditorCommand::Focus);
+            if let Some(FindReply { serial, result }) = find_reply() {
+                post(EditorCommand::FindResult { serial, result });
             }
         });
     }
@@ -216,8 +334,16 @@ pub fn CodeEditor(
         });
     }
 
+    // A one-item list, so a new configuration remounts the host and with it the island.
     rsx! {
-        div { class: "min-h-0 flex-1 {class}", "data-editor": "json", onmounted: mount }
+        for key in std::iter::once(config) {
+            div {
+                key: "{key}",
+                class: "min-h-0 flex-1 overflow-hidden {class}",
+                "data-editor": language.as_str(),
+                onmounted: mount.clone(),
+            }
+        }
     }
 }
 
@@ -241,6 +367,28 @@ mod tests {
             r#"{"type":"setVariant","variant":"light"}"#
         );
         assert_eq!(json(EditorCommand::Focus), r#"{"type":"focus"}"#);
+        assert_eq!(json(EditorCommand::OpenFind), r#"{"type":"openFind"}"#);
+        assert_eq!(
+            json(EditorCommand::Reveal { from: 1, to: 4 }),
+            r#"{"type":"reveal","from":1,"to":4}"#
+        );
+        assert_eq!(
+            json(EditorCommand::FindResult {
+                serial: 2,
+                result: Some(FindTotals {
+                    total: 3,
+                    capped: false
+                })
+            }),
+            r#"{"type":"findResult","serial":2,"result":{"total":3,"capped":false}}"#
+        );
+        assert_eq!(
+            json(EditorCommand::FindResult {
+                serial: 2,
+                result: None
+            }),
+            r#"{"type":"findResult","serial":2,"result":null}"#
+        );
         assert_eq!(
             json(EditorCommand::SetUnresolved {
                 unresolved: Some(Unresolved {
@@ -249,6 +397,21 @@ mod tests {
                 })
             }),
             r#"{"type":"setUnresolved","unresolved":{"names":["host"],"environment":"Local"}}"#
+        );
+        let init = EditorInit {
+            doc: "{}".into(),
+            variant: "dark",
+            read_only: false,
+            language: CodeLanguage::JsonTemplate.as_str(),
+            gutter: true,
+            placeholder: String::new(),
+            token_clicks: true,
+            edges: false,
+            remote_find: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&init).unwrap_or_default(),
+            r#"{"doc":"{}","variant":"dark","readOnly":false,"language":"json-template","gutter":true,"placeholder":"","tokenClicks":true,"edges":false,"remoteFind":false}"#
         );
         let event = |text: &str| serde_json::from_str::<EditorEvent>(text).ok();
         assert_eq!(event(r#"{"type":"ready"}"#), Some(EditorEvent::Ready));
@@ -259,6 +422,23 @@ mod tests {
         assert_eq!(
             event(r#"{"type":"tokenClick","name":"host"}"#),
             Some(EditorEvent::TokenClick { name: "host".into() })
+        );
+        assert_eq!(
+            event(r#"{"type":"edge","edge":"bottom"}"#),
+            Some(EditorEvent::Edge {
+                edge: ScrollEdge::Bottom
+            })
+        );
+        assert_eq!(
+            event(r#"{"type":"findSearch","serial":1,"query":"id"}"#),
+            Some(EditorEvent::FindSearch {
+                serial: 1,
+                query: "id".into()
+            })
+        );
+        assert_eq!(
+            event(r#"{"type":"findStep","index":0}"#),
+            Some(EditorEvent::FindStep { index: 0 })
         );
     }
 }

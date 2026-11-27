@@ -1,7 +1,19 @@
-//! The sidebar's and the tab strip's logic, free of Dioxus and the DOM so it is tested on the host.
+//! The sidebar's, the tab strip's, the request editor's, the response pane's and the run store's
+//! logic, free of Dioxus and the DOM so it is tested on the host.
 
+pub mod auth;
+pub mod body;
+pub mod breadcrumb;
+pub mod comments;
+pub mod destination;
+pub mod format;
 pub mod git;
+pub mod opening;
 pub mod order;
+pub mod request;
+pub mod response;
+pub mod runs;
+pub mod stream;
 pub mod tabs;
 pub mod tree;
 

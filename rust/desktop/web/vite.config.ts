@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(WEB_ROOT, "../../..");
 const DESKTOP_ROOT = resolve(REPO_ROOT, "packages/desktop");
 /** Where the island's own bare imports are resolved from, so they find `@preman/desktop`'s copies. */
 const DESKTOP_IMPORTER = resolve(DESKTOP_ROOT, "src/renderer/main.tsx");
-const DESKTOP_PACKAGES = /^@(codemirror|lezer)\//;
+const DESKTOP_PACKAGES = /^(@codemirror\/|@lezer\/|react$|react-dom(\/|$))/;
 /** `dx` copies `ui/public/` to the root of the page, where `Dioxus.toml` links both files. */
 const OUT_DIR = resolve(WEB_ROOT, "../ui/public");
 /** Tauri's macOS floor is 14.5 (ADR-018), whose WKWebView is Safari 17.5. */
@@ -48,6 +48,8 @@ export default defineConfig({
       { find: /^@preman\/core\/(.*)$/, replacement: `${resolve(REPO_ROOT, "packages/core/src")}/$1` },
     ],
   },
+  // A library build leaves `process.env` alone, and React reads it to pick its build.
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
     target: TARGET,
     outDir: OUT_DIR,

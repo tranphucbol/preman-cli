@@ -1,21 +1,31 @@
 //! The page of the preman desktop app: Dioxus 0.7 on its web renderer, inside the Tauri webview.
 //!
-//! Reaches no engine. It shows the catalog the shell hands it — a sample until the engine is
-//! ported — in a virtualized sidebar with its tabs, around the shell's skeleton of request editor
-//! and response pane, in the design tokens of `app.css` with the appearance preferences live. What
-//! needs an engine leaves as a typed `Intent` the shell logs.
+//! Reaches no engine in process. It shows the catalog the shell hands it — a sample until the
+//! engine is ported — in a virtualized sidebar with its tabs, the request editor and the response
+//! pane, in the design tokens of `app.css` with the appearance preferences live. Reads go through
+//! the shell's `engine` command and runs come back as pushes; what changes something leaves as a
+//! typed `Intent` the shell logs (ADR-030).
 
+mod body_viewer;
 mod bridge;
+mod console_drawer;
+mod controls;
+mod dialog;
 mod dom;
 mod editor;
 mod icons;
+mod key_value_grid;
 mod menu;
 mod method;
 mod model;
+mod request_editor;
+mod response_pane;
+mod session;
 mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod stream_viewer;
 mod style;
 mod tab_strip;
 mod workspace;
