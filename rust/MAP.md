@@ -75,7 +75,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
-| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` + `auth/` claimed by ses_de14ad854ffe (branch rust/wave-3a-workspace) 2026-11-28; `scripts/` claimed by ses_de14acbd6ffe (branch rust/wave-3b-scripts) 2026-11-28; `http/` open (after both) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | open |
@@ -101,7 +101,7 @@ Rust from TypeScript and go away with the lift.
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, catalog + tabs stores done on sample data, engine work goes to the intent stub; traffic lights live (ADR-029) done; rest open |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, catalog + tabs stores done on sample data, engine work goes to the intent stub; traffic lights live (ADR-029) done; RequestEditor, ResponsePane, ConsoleDrawer, env picker, model/ helpers claimed by ses_de14abffeffe (branch rust/desktop-round-3) 2026-11-28; rest open |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
