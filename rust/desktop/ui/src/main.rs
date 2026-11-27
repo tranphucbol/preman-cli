@@ -6,6 +6,7 @@
 
 mod bridge;
 mod editor;
+mod model;
 mod settings;
 mod shell;
 mod style;

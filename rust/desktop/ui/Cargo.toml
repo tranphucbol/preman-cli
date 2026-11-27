@@ -13,22 +13,26 @@ dioxus = { version = "0.7", default-features = false, features = ["web", "macro"
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 js-sys = "0.3"
+protocol = { package = "preman-protocol", path = "../protocol" }
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
+serde_json = "1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "CssStyleDeclaration",
     "Document",
     "DomRect",
+    "DomStringMap",
     "Element",
     "FontFaceSet",
     "HtmlElement",
+    "HtmlInputElement",
+    "Performance",
+    "ResizeObserver",
+    "ResizeObserverEntry",
     "Window",
 ] }
-
-[dev-dependencies]
-serde_json = "1"
 
 [lints]
 workspace = true

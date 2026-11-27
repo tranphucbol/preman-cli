@@ -1,0 +1,26 @@
+[package]
+name = "preman-protocol"
+description = "The engine-to-window messages the desktop sidebar and tab strip read; port of the catalog half of packages/desktop/src/engine/protocol.ts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "protocol"
+
+[features]
+# The sample catalogs the shell serves until it has an engine: the committed fixture workspace
+# and a generated one of any size, in the shape `test/support/big-workspace.ts` writes.
+sample = ["dep:serde_json"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true
