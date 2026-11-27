@@ -41,6 +41,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 028 | Port the test suites with their units |
 | 029 | Traffic lights move live, through isolated unsafe in the app crate |
 | 030 | Engine work leaves the page as typed intents (stub until the engine round) |
+| 031 | Tauri keeps tree arrow keys, tab reorder and its selected-row shade |
 
 ## Research
 

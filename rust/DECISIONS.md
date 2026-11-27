@@ -266,3 +266,13 @@ Tauri `intent` command, which logs it and keeps it for e2e. The engine round rep
 behind the same command; the page does not change.
 Cost: the UI is testable without an engine, but an intent's reply shape (errors, progress) is
 not exercised until then.
+
+## ADR-031: The Tauri app keeps two extras and its own selected-row shade
+
+Status: accepted (2026-11-28)
+Decision: the request tree keeps arrow-key navigation (ArrowDown from the filter box into the tree)
+and the tab strip keeps reordering (drag, Alt+Left/Right, Ctrl+Tab), though Electron has neither.
+The selected tree row paints RGB 27,39,65 in WebKit against 30,39,63 in Chromium from the same
+`color-mix()` token; that is accepted, not a parity bug.
+Cost: two behaviours with no Electron reference to replay against, so their e2e specs are the
+only proof; colour checks between the apps need a tolerance for mixed tokens.
