@@ -66,12 +66,12 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 0 | `packages/core/src/errors.ts` | 20 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
-| 0 | `packages/core/src/json/` | 71 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
-| 0 | `packages/cli/src/postman.ts` | 15 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
-| 1 | `packages/core/src/data/` | 80 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
-| 1 | `packages/core/src/tls/` | 191 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
-| 1 | `packages/core/src/vars/dynamic/` | 302 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 0 | `packages/core/src/errors.ts` | 20 | done (`core-errors-rs`, plain crate: bridge refuses a class extending Error, so no gate; cargo tests) |
+| 0 | `packages/core/src/json/` | 71 | done (`core-json-rs`, gate, 498/498) |
+| 0 | `packages/cli/src/postman.ts` | 15 | done (`cli-postman-rs`, gate, 1/1, macOS branch only recorded) |
+| 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
+| 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
 | 2 | `packages/core/src/vars/` | 211 | open |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
 | 4 | `packages/core/src/grpc/` | 476 | open |
@@ -121,7 +121,17 @@ ses_de1bbb808ffe on `rust/desktop-foundation`.
 
 ## Open questions
 
-None. Noise found by `app record` (lines in another order or count between two runs) comes back
+- Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28.
+
+## Merge notes
+
+- `rust/waves-0-1` merged 2026-11-28. Not wired yet (needs the Phase A front door). Recordings of
+  `core-data-rs` and `core-tls-rs` hold absolute worktree paths: record again from this checkout
+  before the next `diff`. `core-tls-rs/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
+  results go down the JSON path) that `rust-anything refresh` drops. Across napi only the error
+  message survives, not `PremanError` details or exit code.
+- Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
+  are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.
 
 ## Out of scope
