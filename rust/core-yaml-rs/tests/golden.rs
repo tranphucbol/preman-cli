@@ -192,3 +192,21 @@ fn edits_documents_to_what_yaml_writes() {
 fn keeps_the_scalar_style_of_a_key() {
     assert_eq!(emit::string("a b", None, &Ctx::key("  ")), "a b");
 }
+
+#[test]
+fn raises_yamls_own_errors_with_its_text_and_position() {
+    let mut failures = Vec::new();
+    for row in rows("errors.jsonl") {
+        let text = s(&row, "text");
+        for (mode, name) in [(Mode::Strict, "strict"), (Mode::Lenient, "lenient")] {
+            let got = parse::parse(&text, mode).err();
+            let wanted = row.get(name).and_then(|v| v.as_str()).map(str::to_owned);
+            if got != wanted {
+                failures.push(format!(
+                    "{name} {text:?}:\n  got  {got:?}\n  yaml {wanted:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

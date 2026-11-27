@@ -3,7 +3,8 @@
 //!
 //! The events come from `saphyr_parser`; this module composes them, so scalar resolution,
 //! explicit tags, aliases, key stringification and the duplicate-key check follow `yaml`.
-//! Its error text is the parser's, not `yaml`'s (ADR-003).
+//! The errors `yaml` raises itself (repeated keys, a second document, sets, aliases) keep its text
+//! and position; a syntax error's text is the parser's, not `yaml`'s (ADR-003).
 
 use crate::value::{Map, Other, Value, number_to_string};
 use saphyr_parser::{Event, Parser, ScalarStyle, Span, Tag};
@@ -14,6 +15,92 @@ const DUPLICATE_KEY: &str = "Map keys must be unique";
 const MULTIPLE_DOCUMENTS: &str =
     "Source contains multiple documents; please use YAML.parseAllDocuments()";
 const BAD_SET: &str = "Set items must all have null values";
+const UNRESOLVED_ALIAS: &str = "Unresolved alias (the anchor must be set before the alias)";
+const CONTEXT_WIDTH: usize = 80;
+const DOCUMENT_MARKER: &str = "---";
+
+/// `prettifyError`: the position and the source line `yaml` appends to the errors it raises
+/// itself, for the error spanning `start..end` (byte offsets into `src`).
+pub fn located(src: &str, message: &str, start: usize, end: usize) -> String {
+    let units: Vec<u16> = src.encode_utf16().collect();
+    let to_units = |byte: usize| src[..byte.min(src.len())].encode_utf16().count();
+    let mut line_starts = vec![0];
+    line_starts.extend(
+        units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| **u == 0x0a)
+            .map(|(i, _)| i + 1),
+    );
+    let line_col = |pos: usize| {
+        let line = line_starts.iter().filter(|s| **s <= pos).count();
+        (line, pos - line_starts[line - 1] + 1)
+    };
+    let (line, col) = line_col(to_units(start));
+    let (end_line, end_col) = line_col(to_units(end));
+    let mut out = format!("{message} at line {line}, column {col}");
+    let mut ci = col - 1;
+    let line_end = line_starts.get(line).copied().unwrap_or(units.len());
+    let mut text = units[line_starts[line - 1]..line_end].to_vec();
+    while matches!(text.last(), Some(0x0a | 0x0d)) {
+        text.pop();
+    }
+    let ellipsis = u16::try_from(u32::from('…')).unwrap_or(0x2026);
+    if ci >= 60 && text.len() > CONTEXT_WIDTH {
+        let trim = (ci - 39).min(text.len() - 79);
+        text = std::iter::once(ellipsis)
+            .chain(text[trim..].iter().copied())
+            .collect();
+        ci -= trim - 1;
+    }
+    if text.len() > CONTEXT_WIDTH {
+        text.truncate(79);
+        text.push(ellipsis);
+    }
+    if line > 1 && text.iter().take(ci).all(|u| *u == 0x20) {
+        let mut prev = units[line_starts[line - 2]..line_starts[line - 1]].to_vec();
+        if prev.len() > CONTEXT_WIDTH {
+            prev.truncate(79);
+            prev.extend("…\n".encode_utf16());
+        }
+        prev.extend(text);
+        text = prev;
+    }
+    if text.iter().any(|u| *u != 0x20) {
+        let count = if end_line == line && end_col > col {
+            (end_col - col).min(CONTEXT_WIDTH.saturating_sub(ci)).max(1)
+        } else {
+            1
+        };
+        let pointer = format!("{}{}", " ".repeat(ci), "^".repeat(count));
+        out.push_str(&format!(
+            ":\n\n{}\n{pointer}\n",
+            String::from_utf16_lossy(&text)
+        ));
+    }
+    out
+}
+
+/// Where a node whose span starts at its anchor or tag starts its content.
+fn after_properties(src: &str, mut at: usize) -> usize {
+    while src[at..].starts_with(['&', '!']) {
+        let token = src[at..]
+            .find(char::is_whitespace)
+            .unwrap_or(src.len() - at);
+        let rest = &src[at + token..];
+        at += token + (rest.len() - rest.trim_start_matches([' ', '\t']).len());
+    }
+    at
+}
+
+/// The anchor name an alias at `at` names: `*name` up to a space or flow indicator.
+fn alias_name(src: &str, at: usize) -> &str {
+    let rest = src[at..].strip_prefix('*').unwrap_or(&src[at..]);
+    let end = rest
+        .find(|c: char| c.is_whitespace() || ",[]{}".contains(c))
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
 
 /// How strictly to read: `yaml.parse` refuses a repeated key or a second document, while
 /// `parseDocument(...).toJS()` records them as errors and goes on (last value wins, first
@@ -245,9 +332,30 @@ impl<'a> Composer<'a> {
     fn next(&mut self) -> Result<(Event<'a>, Span), String> {
         match self.parser.next_event() {
             Some(Ok(event)) => Ok(event),
+            // `yaml` reads an alias to a missing anchor and fails on it when it builds the value.
+            Some(Err(e)) if e.info().contains("unknown anchor") => {
+                let at = self.at(e.marker().index());
+                Err(format!(
+                    "{UNRESOLVED_ALIAS}: {}",
+                    alias_name(self.source, at)
+                ))
+            }
             Some(Err(e)) => Err(e.to_string()),
             None => Ok((Event::StreamEnd, Span::default())),
         }
+    }
+
+    /// `yaml` points a second document's error at its start, and spans the `---` of an empty one.
+    fn second_document(&mut self, span: Span) -> String {
+        let start = self.at(span.start.index());
+        let explicit = self.source[start..].starts_with(DOCUMENT_MARKER);
+        let empty = matches!(self.next(), Ok((Event::Scalar(text, ..), _)) if text.is_empty());
+        let end = if explicit && empty {
+            start + DOCUMENT_MARKER.len()
+        } else {
+            start
+        };
+        located(self.source, MULTIPLE_DOCUMENTS, start, end)
     }
 
     fn at(&self, index: usize) -> usize {
@@ -257,12 +365,12 @@ impl<'a> Composer<'a> {
     fn document(&mut self) -> Result<Option<Node>, String> {
         let mut root: Option<Option<Node>> = None;
         loop {
-            let (event, _) = self.next()?;
+            let (event, span) = self.next()?;
             match event {
                 Event::StreamEnd => return Ok(root.flatten()),
                 Event::DocumentStart(_) if root.is_some() => {
                     if self.mode == Mode::Strict {
-                        return Err(MULTIPLE_DOCUMENTS.into());
+                        return Err(self.second_document(span));
                     }
                     return Ok(root.flatten());
                 }
@@ -283,11 +391,9 @@ impl<'a> Composer<'a> {
         let start = self.at(span.start.index());
         let (node, anchor) = match event {
             Event::Alias(id) => {
-                let value = self
-                    .anchors
-                    .get(&id)
-                    .cloned()
-                    .ok_or("Unresolved alias (the anchor must be set before the alias)")?;
+                let value = self.anchors.get(&id).cloned().ok_or_else(|| {
+                    format!("{UNRESOLVED_ALIAS}: {}", alias_name(self.source, start))
+                })?;
                 let end = self.at(span.end.index()).max(start);
                 (
                     Node {
@@ -365,10 +471,13 @@ impl<'a> Composer<'a> {
                         && matches!(k.kind, Kind::Scalar { .. })
                         && keys.iter().any(|seen| same(seen, &k.value))
                     {
-                        return Err(DUPLICATE_KEY.into());
+                        let at = after_properties(self.source, k.start);
+                        return Err(located(self.source, DUPLICATE_KEY, at, at));
                     }
-                    if set && v.value != Value::Null {
-                        return Err(BAD_SET.into());
+                    if self.mode == Mode::Strict && set && v.value != Value::Null {
+                        let tag = self.source[..start].rfind("!!set").unwrap_or(start);
+                        let end = tag + "!!set".len();
+                        return Err(located(self.source, BAD_SET, tag, end));
                     }
                     keys.push(&k.value);
                     map.insert(js_key(&k.value), v.value.clone());

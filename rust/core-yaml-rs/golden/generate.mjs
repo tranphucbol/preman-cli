@@ -95,6 +95,27 @@ const parseCases = texts.map((text) => {
   return out;
 });
 
+// Errors `yaml` raises itself, rather than its lexer: their text and position are reproduced, while
+// a syntax error's text is the parser's (ADR-003).
+const errorTexts = [
+  "a: 1\na: 2\n", "  k: 1\n  k: 2\n", "x: {a: 1, a: 2}\n", "é: 1\né: 2\n", "&a k: 1\n&b k: 2\n", "!!str k: 1\nk: 2\n",
+  "? k\n: 1\nk: 2\n", "1: a\n0x1: b\n", "a: 1\n--- b\n", "a: 1\n...\nb: 2\n", "- a\n---\n", "a: 1\n---\nb: 2\n",
+  "s: !!set\n  a: 1\n", "s: !!set {a: ~, b: 2}\n", "a: *x\n", "a: &x 1\nb: [*y]\n",
+  `${"x".repeat(70)}: 1\n${"x".repeat(70)}: 2\n`, `k: {${"a".repeat(30)}: 1, ${"b".repeat(30)}: 2, ${"a".repeat(30)}: 3}\n`,
+  `${"p".repeat(90)}: 1\n${"p".repeat(90)}: 2\n`, "lines:\n  - one\n  - two\nkey: 1\nkey: 2\n",
+];
+const errorCases = errorTexts.map((text) => {
+  const out = { text };
+  for (const [mode, read] of [["strict", parse], ["lenient", (t) => parseDocument(t).toJS()]]) {
+    try {
+      read(text);
+    } catch (e) {
+      out[mode] = e.message;
+    }
+  }
+  return out;
+});
+
 function setKeyed(text, field, updates) {
   const doc = parseDocument(text);
   let seq = doc.get(field);
@@ -140,4 +161,5 @@ const write = (name, rows) => writeFileSync(join(here, name), rows.map((r) => JS
 write("strings.jsonl", stringCases);
 write("values.jsonl", valueCases);
 write("parse.jsonl", parseCases);
+write("errors.jsonl", errorCases);
 write("edits.jsonl", editCases);
