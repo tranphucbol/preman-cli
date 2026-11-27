@@ -1,0 +1,6 @@
+target/
+/web/dist/
+/ui/public/
+/app/gen/
+/e2e/node_modules/
+/app/e2e/generated/

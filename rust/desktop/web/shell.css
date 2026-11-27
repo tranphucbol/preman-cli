@@ -1,0 +1,14 @@
+/*
+ * The page's stylesheet: the Electron renderer's own `app.css`, tokens and all, so both apps are
+ * one design system. Tailwind scans the Dioxus sources as text (`@source`), which is why every
+ * class string in `ui/src` is a whole literal.
+ */
+@import "../../../packages/desktop/src/renderer/app.css";
+
+@source "../ui/src";
+@source "./island";
+
+/* Dioxus mounts into `#main`; `app.css` sizes `#app`. */
+#main {
+  height: 100%;
+}

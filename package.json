@@ -27,7 +27,10 @@
     "native": "bun run packages/core/scripts/native.ts",
     "desktop": "bun run --filter '@preman/desktop' build && bun run --cwd packages/desktop start",
     "desktop:inspect": "bun run --filter '@preman/desktop' build && bun run --cwd packages/desktop start:inspect",
-    "desktop:package": "bun run --filter '@preman/desktop' build && bun run --cwd packages/desktop package"
+    "desktop:package": "bun run --filter '@preman/desktop' build && bun run --cwd packages/desktop package",
+    "tauri:run": "rust/desktop/scripts/build.sh app && rust/desktop/target/debug/preman",
+    "tauri:package": "rust/desktop/scripts/build.sh bundle",
+    "tauri:test": "rust/desktop/scripts/build.sh test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,0 +1,680 @@
+//! Port of `scripts/generate-themes.ts`: one vendored palette in, one theme out that holds every
+//! contrast target in `color::target`. The arithmetic follows the TypeScript step for step, in the
+//! same order, because the output is compared hex for hex against the themes it generated.
+
+use std::borrow::Cow;
+
+use serde_json::{Map, Value};
+
+use crate::color::{
+    BLACK, FLARE, Rgb, WHITE, contrast, flatten, js_round, luminance, mix, parse_color, target, to_hex,
+};
+use crate::oklab::{Lch, from_oklch, oklch, perceptual_distance};
+use crate::theme::{COLOR_TOKENS, SYNTAX_TOKENS, Theme, Variant};
+
+const MARGIN: f64 = 1.02;
+const LADDER_STEP: f64 = 1.06;
+const LADDER_LAST: usize = 3;
+const SELECTION_TINT: f64 = 0.4;
+const SOLVER_STEPS: u32 = 40;
+const OPAQUE_WHITE_LUMINANCE: f64 = 1.0;
+const SHADOW_GEOMETRY: &str = "0 4px 12px";
+const HUE_STEPS: u32 = 36;
+const TURN: f64 = std::f64::consts::PI * 2.0;
+const LIGHTNESS_STEP: f64 = 0.03;
+const LIGHTNESS_MOVES: u32 = 12;
+const REPAIR_ROUNDS: u32 = 6;
+const LIGHTEST: f64 = 1.0;
+const DARKEST: f64 = 0.0;
+const METHOD_MIN_DISTANCE: f64 = 0.08;
+const TEMPLATE_MIN_DISTANCE: f64 = 0.1;
+const METHOD_TARGET: f64 = target::METHOD * MARGIN;
+
+struct Shadow {
+    toward: f64,
+    alpha: f64,
+}
+const SHADOW_DARK: Shadow = Shadow {
+    toward: 0.47,
+    alpha: 0.55,
+};
+const SHADOW_LIGHT: Shadow = Shadow {
+    toward: 0.7,
+    alpha: 0.16,
+};
+
+/// Family -> (source, licence). The longest family a palette id starts with wins.
+const ATTRIBUTION: [(&str, &str, &str); 21] = [
+    ("aura", "Aura Theme, daltonmenezes", "MIT"),
+    ("ayu", "Ayu, dempfi", "MIT"),
+    ("carbonfox", "Nightfox, EdenEast", "MIT"),
+    ("catppuccin", "Catppuccin", "MIT"),
+    ("dracula", "Dracula, Zeno Rocha", "MIT"),
+    ("fields-of-the-shire", "Fields of the Shire, openchamber", "MIT"),
+    ("flexoki", "Flexoki, Steph Ango", "MIT"),
+    ("gruvbox", "gruvbox, morhetz", "MIT"),
+    ("jetbrains", "JetBrains Darcula / IntelliJ Light", "Apache-2.0"),
+    ("kanagawa", "Kanagawa, rebelot", "MIT"),
+    ("mono", "Mono, openchamber", "MIT"),
+    ("mono-plus", "Mono+, openchamber", "MIT"),
+    ("monokai", "Monokai, Wimer Hazenberg", "MIT"),
+    ("nightowl", "Night Owl, Sarah Drasner", "MIT"),
+    ("nord", "Nord, Arctic Ice Studio", "MIT"),
+    ("onedarkpro", "One Dark Pro, binaryify", "MIT"),
+    ("openchamber", "openchamber", "MIT"),
+    ("solarized", "Solarized, Ethan Schoonover", "MIT"),
+    ("tokyonight", "Tokyo Night, enkia", "MIT"),
+    ("vesper", "Vesper, Rauno Freiberg", "MIT"),
+    ("vitesse", "Vitesse, Anthony Fu", "MIT"),
+];
+
+/// `--syntax-*` token -> (group, key) and its fallback, in the TypeScript's order.
+type Slot = (&'static str, &'static str);
+const SYNTAX_SOURCES: [(&str, Slot, Option<Slot>); 32] = [
+    ("comment", ("base", "comment"), None),
+    ("comment-doc", ("tokens", "commentDoc"), Some(("base", "comment"))),
+    ("keyword", ("base", "keyword"), None),
+    ("keyword-import", ("tokens", "keywordImport"), Some(("base", "keyword"))),
+    (
+        "storage-modifier",
+        ("tokens", "storageModifier"),
+        Some(("base", "keyword")),
+    ),
+    ("atom", ("tokens", "boolean"), Some(("base", "number"))),
+    ("number", ("base", "number"), None),
+    ("string", ("base", "string"), None),
+    ("string-escape", ("tokens", "stringEscape"), Some(("base", "string"))),
+    ("regex", ("tokens", "regex"), Some(("base", "string"))),
+    ("operator", ("base", "operator"), None),
+    ("punctuation", ("tokens", "punctuation"), Some(("base", "foreground"))),
+    ("bracket", ("tokens", "punctuation"), Some(("base", "foreground"))),
+    ("variable", ("base", "variable"), None),
+    ("parameter", ("tokens", "parameter"), Some(("base", "variable"))),
+    ("property", ("tokens", "key"), Some(("base", "variable"))),
+    ("constant", ("tokens", "constant"), Some(("base", "number"))),
+    ("function", ("base", "function"), None),
+    ("method", ("tokens", "method"), Some(("base", "function"))),
+    ("type", ("base", "type"), None),
+    ("class-name", ("tokens", "className"), Some(("base", "type"))),
+    ("namespace", ("tokens", "namespace"), Some(("base", "type"))),
+    ("decorator", ("tokens", "decorator"), Some(("base", "type"))),
+    ("label", ("tokens", "label"), Some(("base", "variable"))),
+    ("macro", ("tokens", "macro"), Some(("base", "keyword"))),
+    ("tag-name", ("tokens", "tag"), Some(("base", "keyword"))),
+    ("attribute-name", ("tokens", "tagAttribute"), Some(("base", "type"))),
+    (
+        "attribute-value",
+        ("tokens", "tagAttributeValue"),
+        Some(("base", "string")),
+    ),
+    ("url", ("tokens", "url"), Some(("base", "string"))),
+    ("diff-added", ("highlights", "diffAdded"), Some(("base", "string"))),
+    (
+        "diff-modified",
+        ("highlights", "diffModified"),
+        Some(("base", "keyword")),
+    ),
+    ("diff-removed", ("highlights", "diffRemoved"), Some(("base", "number"))),
+];
+
+/// Tokens with no syntax slot, read from elsewhere in the palette.
+const SYNTAX_ELSEWHERE: [(&str, &str, &str); 3] = [
+    ("invalid", "status", "error"),
+    ("heading", "markdown", "heading1"),
+    ("link", "markdown", "link"),
+];
+
+const METHOD_SOURCES: [(&str, [&str; 4]); 6] = [
+    (
+        "method-get",
+        [
+            "status.success",
+            "syntax.base.string",
+            "pr.open",
+            "syntax.tokens.method",
+        ],
+    ),
+    (
+        "method-post",
+        [
+            "status.warning",
+            "syntax.base.number",
+            "pr.blocked",
+            "syntax.tokens.decorator",
+        ],
+    ),
+    (
+        "method-put",
+        [
+            "primary.base",
+            "syntax.base.function",
+            "status.info",
+            "syntax.tokens.key",
+        ],
+    ),
+    (
+        "method-patch",
+        [
+            "pr.merged",
+            "syntax.base.keyword",
+            "syntax.tokens.storageModifier",
+            "markdown.blockquote",
+        ],
+    ),
+    (
+        "method-delete",
+        [
+            "status.error",
+            "syntax.base.operator",
+            "syntax.tokens.exception",
+            "pr.closed",
+        ],
+    ),
+    (
+        "method-grpc",
+        [
+            "status.info",
+            "syntax.tokens.constant",
+            "syntax.base.type",
+            "markdown.link",
+        ],
+    ),
+];
+
+const TEMPLATE_SOURCES: [&str; 6] = [
+    "syntax.tokens.macro",
+    "syntax.tokens.decorator",
+    "syntax.base.variable",
+    "markdown.inlineCode",
+    "status.info",
+    "pr.draft",
+];
+const TEMPLATE_NEIGHBOURS: [&str; 3] = ["string", "number", "property"];
+
+/// Per-theme token overrides from `palettes/overrides.json`, `{ id: { colors?, syntax? } }`.
+pub type Overrides = Map<String, Value>;
+
+fn read<'a>(colors: &'a Value, group: &str, key: &str, id: &str) -> Result<&'a str, String> {
+    colors[group][key]
+        .as_str()
+        .ok_or_else(|| format!("{id}.{group} has no {key}"))
+}
+
+fn dotted<'a>(colors: &'a Value, path: &str) -> Option<&'a str> {
+    path.split('.').try_fold(colors, |node, key| node.get(key))?.as_str()
+}
+
+fn opaque(value: &str, base: Rgb) -> Result<Rgb, String> {
+    Ok(flatten(parse_color(value)?, base))
+}
+
+fn worst(colour: Rgb, surfaces: &[Rgb]) -> f64 {
+    surfaces
+        .iter()
+        .map(|s| contrast(colour, *s))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Pushes a colour toward `extreme` until its worst ratio over `surfaces` clears `goal`.
+fn escalate(colour: Rgb, surfaces: &[Rgb], goal: f64, extreme: Rgb) -> Rgb {
+    if worst(colour, surfaces) >= goal {
+        return colour;
+    }
+    if worst(extreme, surfaces) < goal {
+        return extreme;
+    }
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..SOLVER_STEPS {
+        let middle = (low + high) / 2.0;
+        if worst(mix(colour, extreme, middle), surfaces) >= goal {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    mix(colour, extreme, high)
+}
+
+/// Moves a colour toward white or black until its luminance is `goal`.
+fn to_luminance(colour: Rgb, goal: f64) -> Rgb {
+    let toward_white = goal > luminance(colour);
+    let anchor = if toward_white { WHITE } else { BLACK };
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..SOLVER_STEPS {
+        let middle = (low + high) / 2.0;
+        let candidate = luminance(mix(colour, anchor, middle));
+        let overshot = if toward_white {
+            candidate > goal
+        } else {
+            candidate < goal
+        };
+        if overshot {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    mix(colour, anchor, (low + high) / 2.0)
+}
+
+/// Fades the ink toward the canvas until its worst ratio is just above `goal`.
+fn fade_to_target(ink: Rgb, canvas: Rgb, surfaces: &[Rgb], goal: f64) -> Rgb {
+    if worst(ink, surfaces) < goal {
+        return ink;
+    }
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..SOLVER_STEPS {
+        let middle = (low + high) / 2.0;
+        if worst(mix(ink, canvas, middle), surfaces) >= goal {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    mix(ink, canvas, low)
+}
+
+/// The canvas, panel, control and hover surfaces, spaced so each step shows and ink still solves.
+fn respace_ladder(seeds: &[Rgb; 4], lighter: bool) -> [Rgb; 4] {
+    let flared = seeds.map(|seed| luminance(seed) + FLARE);
+    let first = flared[0];
+    let mut values = [first; 4];
+    for index in 1..values.len() {
+        let previous = values[index - 1];
+        values[index] = if lighter {
+            flared[index].max(previous * LADDER_STEP)
+        } else {
+            flared[index].min(previous / LADDER_STEP)
+        };
+    }
+    let limit = if lighter {
+        (OPAQUE_WHITE_LUMINANCE + FLARE) / (target::INK * MARGIN)
+    } else {
+        FLARE * target::INK * MARGIN
+    };
+    let last = values[LADDER_LAST];
+    if if lighter { last > limit } else { last < limit } {
+        let span = limit / first;
+        for (index, value) in values.iter_mut().enumerate().skip(1) {
+            *value = first * libm::pow(span, index as f64 / LADDER_LAST as f64);
+        }
+    }
+    std::array::from_fn(|index| to_luminance(seeds[index], values[index] - FLARE))
+}
+
+/// The measurements both separation solvers share, bound to one theme's surfaces.
+struct Separator {
+    canvas: Rgb,
+    panel: Rgb,
+    extreme: Rgb,
+}
+
+impl Separator {
+    fn legible(&self, colour: Rgb) -> Rgb {
+        escalate(colour, &[self.canvas, self.panel], METHOD_TARGET, self.extreme)
+    }
+
+    fn readable(&self, colour: Rgb) -> bool {
+        contrast(colour, self.canvas).min(contrast(colour, self.panel)) >= METHOD_TARGET
+    }
+
+    fn spread(colour: Rgb, taken: &[Rgb]) -> f64 {
+        taken
+            .iter()
+            .map(|other| perceptual_distance(colour, *other))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Every legible move away from a colour, nearest first: hue both ways, then lightness.
+    fn moves(&self, colour: Rgb) -> Vec<Rgb> {
+        let polar = oklch(colour);
+        let hue = (1..=HUE_STEPS / 2).flat_map(|step| {
+            let signed = f64::from(step);
+            [signed, -signed].map(|s| {
+                from_oklch(Lch {
+                    h: polar.h + TURN * s / f64::from(HUE_STEPS),
+                    ..polar
+                })
+            })
+        });
+        let light = (1..=LIGHTNESS_MOVES).flat_map(|step| {
+            let signed = f64::from(step);
+            [signed, -signed].map(|s| {
+                from_oklch(Lch {
+                    l: polar.l + LIGHTNESS_STEP * s,
+                    ..polar
+                })
+            })
+        });
+        hue.chain(light).filter(|c| self.readable(*c)).collect()
+    }
+
+    /// The band of OKLab lightness where `at(l)` still clears the method target.
+    fn readable_band(&self, at: &dyn Fn(f64) -> Rgb) -> (f64, f64) {
+        let lighter = self.readable(at(LIGHTEST));
+        let (mut inside, mut outside) = if lighter {
+            (LIGHTEST, DARKEST)
+        } else {
+            (DARKEST, LIGHTEST)
+        };
+        for _ in 0..SOLVER_STEPS {
+            let middle = (inside + outside) / 2.0;
+            if self.readable(at(middle)) {
+                inside = middle;
+            } else {
+                outside = middle;
+            }
+        }
+        if lighter { (inside, LIGHTEST) } else { (DARKEST, inside) }
+    }
+
+    fn candidates(&self, colors: &Value, paths: &[&str]) -> Result<Vec<Rgb>, String> {
+        paths
+            .iter()
+            .filter_map(|path| dotted(colors, path))
+            .map(|value| Ok(self.legible(flatten(parse_color(value)?, self.canvas))))
+            .collect()
+    }
+}
+
+/// `reduce` keeping the first strictly greater score, starting from `from`.
+fn best_by(from: Rgb, pool: &[Rgb], score: impl Fn(Rgb) -> f64) -> Rgb {
+    pool.iter()
+        .fold(from, |best, c| if score(*c) > score(best) { *c } else { best })
+}
+
+/// The six verb colours, kept at least `METHOD_MIN_DISTANCE` apart.
+fn method_column(colors: &Value, sep: &Separator) -> Result<Vec<Rgb>, String> {
+    let mut chosen: Vec<Rgb> = Vec::with_capacity(METHOD_SOURCES.len());
+    for (_, paths) in METHOD_SOURCES {
+        let candidates = sep.candidates(colors, &paths)?;
+        let preferred = candidates.first().copied().unwrap_or_else(|| sep.legible(sep.canvas));
+        let spread = |c: Rgb| Separator::spread(c, &chosen);
+        let pick = candidates
+            .iter()
+            .copied()
+            .find(|c| spread(*c) >= METHOD_MIN_DISTANCE)
+            .unwrap_or_else(|| best_by(preferred, &candidates, spread));
+        chosen.push(pick);
+    }
+
+    let others = |chosen: &[Rgb], index: usize| -> Vec<Rgb> {
+        chosen
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .map(|(_, c)| *c)
+            .collect()
+    };
+    for _ in 0..REPAIR_ROUNDS {
+        let mut moved = false;
+        for index in 0..chosen.len() {
+            let colour = chosen[index];
+            let rest = others(&chosen, index);
+            let spread = |c: Rgb| Separator::spread(c, &rest);
+            if spread(colour) >= METHOD_MIN_DISTANCE {
+                continue;
+            }
+            let candidates = sep.moves(colour);
+            // The TypeScript compares identity: only "no candidate beat the colour" leaves it.
+            let improved = candidates
+                .iter()
+                .copied()
+                .find(|c| spread(*c) >= METHOD_MIN_DISTANCE)
+                .or_else(|| {
+                    candidates.iter().copied().fold(None, |best: Option<Rgb>, c| {
+                        let score = best.map_or(spread(colour), spread);
+                        if spread(c) > score { Some(c) } else { best }
+                    })
+                });
+            if let Some(improved) = improved {
+                chosen[index] = improved;
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+
+    let crowded =
+        (0..chosen.len()).any(|index| Separator::spread(chosen[index], &others(&chosen, index)) < METHOD_MIN_DISTANCE);
+    if crowded {
+        let (low, high) = sep.readable_band(&|l| from_oklch(Lch { l, c: 0.0, h: 0.0 }));
+        let mut rank: Vec<(usize, f64)> = chosen.iter().enumerate().map(|(i, c)| (i, oklch(*c).l)).collect();
+        rank.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let last = (METHOD_SOURCES.len() - 1) as f64;
+        for (position, (index, _)) in rank.into_iter().enumerate() {
+            let polar = oklch(chosen[index]);
+            let share = position as f64 / last;
+            chosen[index] = from_oklch(Lch {
+                l: low + (high - low) * share,
+                ..polar
+            });
+        }
+    }
+    Ok(chosen)
+}
+
+/// `--syntax-template`: the one colour that must stand apart from string, number and property.
+fn template_colour(colors: &Value, neighbours: &[Rgb], sep: &Separator) -> Result<Rgb, String> {
+    let spread = |c: Rgb| Separator::spread(c, neighbours);
+    let clear = |c: &Rgb| spread(*c) >= TEMPLATE_MIN_DISTANCE;
+    let candidates = sep.candidates(colors, &TEMPLATE_SOURCES)?;
+    let preferred = candidates.first().copied().unwrap_or_else(|| sep.legible(sep.canvas));
+    if let Some(usable) = candidates.iter().copied().find(clear) {
+        return Ok(usable);
+    }
+    let rotated = sep.moves(preferred);
+    if let Some(turned) = rotated.iter().copied().find(clear) {
+        return Ok(turned);
+    }
+    let polar = oklch(preferred);
+    let at = |l: f64| from_oklch(Lch { l, ..polar });
+    let (low, high) = sep.readable_band(&at);
+    let mut inside: Vec<f64> = neighbours
+        .iter()
+        .map(|n| oklch(*n).l)
+        .filter(|l| *l > low && *l < high)
+        .collect();
+    inside.sort_by(f64::total_cmp);
+    let edges: Vec<f64> = std::iter::once(low)
+        .chain(inside)
+        .chain(std::iter::once(high))
+        .collect();
+    let middles = edges.windows(2).map(|pair| (pair[0] + pair[1]) / 2.0);
+    let places: Vec<Rgb> = [low, high].into_iter().chain(middles).map(at).chain(rotated).collect();
+    Ok(best_by(preferred, &places, spread))
+}
+
+fn shadow_for(canvas: Rgb, lighter: bool) -> String {
+    let recipe = if lighter { SHADOW_DARK } else { SHADOW_LIGHT };
+    let tinted = mix(canvas, BLACK, recipe.toward);
+    format!(
+        "{SHADOW_GEOMETRY} rgb({} {} {} / {:.2})",
+        js_round(tinted.r),
+        js_round(tinted.g),
+        js_round(tinted.b),
+        recipe.alpha
+    )
+}
+
+fn family_of(id: &str) -> Result<(&'static str, &'static str), String> {
+    ATTRIBUTION
+        .iter()
+        .filter(|(family, _, _)| id == *family || id.strip_prefix(family).is_some_and(|rest| rest.starts_with('-')))
+        .max_by_key(|(family, _, _)| family.len())
+        .map(|(_, source, licence)| (*source, *licence))
+        .ok_or_else(|| format!("no attribution for {id}"))
+}
+
+fn text(value: String) -> Cow<'static, str> {
+    Cow::Owned(value)
+}
+
+fn apply_overrides(tokens: &[&str], values: &mut [Cow<'static, str>], overrides: Option<&Value>) {
+    let Some(Value::Object(map)) = overrides else { return };
+    for (token, value) in map {
+        if let (Some(at), Some(value)) = (tokens.iter().position(|t| t == token), value.as_str()) {
+            values[at] = text(value.to_owned());
+        }
+    }
+}
+
+/// Converts one parsed palette file into a theme.
+pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> {
+    let metadata = &palette["metadata"];
+    let id = metadata["id"].as_str().ok_or("palette has no metadata.id")?;
+    let name = metadata["name"]
+        .as_str()
+        .ok_or_else(|| format!("{id} has no metadata.name"))?;
+    let lighter = metadata["variant"].as_str() == Some("dark");
+    let extreme = if lighter { WHITE } else { BLACK };
+    let colors = &palette["colors"];
+    let surface = |key: &str| read(colors, "surface", key, id);
+
+    let canvas_seed = opaque(surface("background")?, BLACK)?;
+    let seeds = [
+        canvas_seed,
+        opaque(surface("muted")?, canvas_seed)?,
+        opaque(surface("elevated")?, canvas_seed)?,
+        opaque(surface("subtle")?, canvas_seed)?,
+    ];
+    let [canvas, panel, control, hover] = respace_ladder(&seeds, lighter);
+
+    let accent_seed = opaque(read(colors, "primary", "base", id)?, canvas)?;
+    let accent = escalate(
+        accent_seed,
+        &[canvas, panel],
+        target::ACCENT_FOREGROUND * MARGIN,
+        extreme,
+    );
+    let selection = opaque(read(colors, "interactive", "selection", id)?, canvas)?;
+    let selected = to_luminance(mix(selection, accent, SELECTION_TINT), luminance(hover));
+
+    let surfaces = [canvas, panel, control, hover, selected];
+    let ink = escalate(
+        opaque(surface("foreground")?, canvas)?,
+        &surfaces,
+        target::INK * MARGIN,
+        extreme,
+    );
+    let fade = |goal: f64| fade_to_target(ink, canvas, &surfaces, goal * MARGIN);
+    let status = |key: &str| -> Result<Rgb, String> {
+        Ok(escalate(
+            opaque(read(colors, "status", key, id)?, canvas)?,
+            &[canvas, panel],
+            METHOD_TARGET,
+            extreme,
+        ))
+    };
+
+    let sep = Separator { canvas, panel, extreme };
+    let mut color_values = vec![
+        canvas,
+        panel,
+        control,
+        hover,
+        selected,
+        opaque(read(colors, "interactive", "border", id)?, panel)?,
+        opaque(read(colors, "interactive", "borderHover", id)?, panel)?,
+        ink,
+        fade(target::INK_DIM),
+        fade(target::INK_FAINT),
+        fade(target::GLYPH),
+        accent,
+        status("success")?,
+        status("warning")?,
+        status("error")?,
+    ];
+    color_values.extend(method_column(colors, &sep)?);
+    let mut color_hex: [Cow<'static, str>; COLOR_TOKENS.len()] = std::array::from_fn(|i| text(to_hex(color_values[i])));
+    apply_overrides(
+        &COLOR_TOKENS,
+        &mut color_hex,
+        overrides.get(id).and_then(|o| o.get("colors")),
+    );
+
+    let on_panel = |raw: &str| -> Result<String, String> {
+        Ok(to_hex(escalate(
+            opaque(raw, panel)?,
+            &[canvas, panel],
+            METHOD_TARGET,
+            extreme,
+        )))
+    };
+    let mut syntax: Vec<(&str, String)> = Vec::with_capacity(SYNTAX_TOKENS.len());
+    for (token, from, or) in SYNTAX_SOURCES {
+        let slot = |(group, key): Slot| colors["syntax"][group][key].as_str();
+        let raw = slot(from)
+            .or_else(|| or.and_then(slot))
+            .ok_or_else(|| format!("{id} has no source for --syntax-{token}"))?;
+        syntax.push((token, on_panel(raw)?));
+    }
+    for (token, group, key) in SYNTAX_ELSEWHERE {
+        syntax.push((token, on_panel(read(colors, group, key, id)?)?));
+    }
+    let neighbours = TEMPLATE_NEIGHBOURS
+        .iter()
+        .map(|token| {
+            let hex = syntax
+                .iter()
+                .find(|(t, _)| t == token)
+                .map(|(_, hex)| hex.as_str())
+                .unwrap_or_default();
+            parse_color(hex).map(|c| c.rgb)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    syntax.push(("template", to_hex(template_colour(colors, &neighbours, &sep)?)));
+
+    let mut syntax_hex: [Cow<'static, str>; SYNTAX_TOKENS.len()] = std::array::from_fn(|i| {
+        let token = SYNTAX_TOKENS[i];
+        text(
+            syntax
+                .iter()
+                .find(|(t, _)| *t == token)
+                .map(|(_, hex)| hex.clone())
+                .unwrap_or_default(),
+        )
+    });
+    apply_overrides(
+        &SYNTAX_TOKENS,
+        &mut syntax_hex,
+        overrides.get(id).and_then(|o| o.get("syntax")),
+    );
+
+    let (source, licence) = family_of(id)?;
+    Ok(Theme {
+        id: text(id.to_owned()),
+        name: text(name.to_owned()),
+        variant: if lighter { Variant::Dark } else { Variant::Light },
+        source: Cow::Borrowed(source),
+        licence: Cow::Borrowed(licence),
+        colors: color_hex,
+        syntax: syntax_hex,
+        shadow_float: text(shadow_for(canvas, lighter)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_family_prefixes_when_attributed_then_the_longest_wins() {
+        assert_eq!(family_of("mono-plus-dark").unwrap().0, "Mono+, openchamber");
+        assert_eq!(family_of("mono-dark").unwrap().0, "Mono, openchamber");
+        assert_eq!(family_of("jetbrains-light").unwrap().1, "Apache-2.0");
+        assert_eq!(family_of("monolith").unwrap_err(), "no attribution for monolith");
+    }
+
+    #[test]
+    fn given_a_palette_without_a_surface_when_converted_then_it_names_the_slot() {
+        let palette = serde_json::json!({"metadata": {"id": "nord-dark", "name": "Nord", "variant": "dark"},
+            "colors": {"surface": {"background": "#000000"}}});
+        assert_eq!(
+            convert(&palette, &Overrides::new()).unwrap_err(),
+            "nord-dark.surface has no muted"
+        );
+    }
+}
