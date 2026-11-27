@@ -1,0 +1,32 @@
+$kind: collection
+name: Zeta Coll
+order: 2000
+description: the last collection
+auth:
+  type: ' Bearer '
+  credentials:
+    token: abc
+scripts:
+  - type: test
+    code: pm.test("x", () => {})
+    extra: 1
+variables:
+  - key: a
+    value: 1
+  - key: b
+    value: {x: 1, y: [true, null]}
+  - key: c
+    value: off
+    disabled: true
+  - key: d
+    value: gone
+    enabled: false
+  - key: "10"
+    value: null
+  - key: "2"
+    value: [1, 2.5]
+  - key: e
+    value: true
+  - key: f
+  - key: a
+    value: second

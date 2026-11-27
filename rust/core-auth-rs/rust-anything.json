@@ -1,0 +1,36 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "/Users/lap16078/.local/share/opencode/worktree/67a3d4226ce749d9d71641ade4b33c897186aa36/rust-wave-3a-workspace",
+  "unit": "packages/core/src/auth/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "core-auth-rs",
+  "exports": [
+    {
+      "name": "renderAuth",
+      "file": "packages/core/src/auth/credentials.ts",
+      "line": 57,
+      "params": [
+        {
+          "name": "auth",
+          "ts_type": "z.infer<typeof authSchema> | undefined",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "store",
+          "ts_type": "VariableStore",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "RenderedAuthResult",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

@@ -1,0 +1,4 @@
+$kind: grpc-request
+name: Echo
+methodPath: Echo
+order: 1000

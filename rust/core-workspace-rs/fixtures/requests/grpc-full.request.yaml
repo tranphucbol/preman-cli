@@ -1,0 +1,27 @@
+$kind: grpc-request
+name: Full
+url: '{{host}}'
+methodPath: pkg.Svc.Call
+methodDescriptor: AAAA
+message:
+  content: '{"a": 1}'
+metadata:
+  x-id: 1
+  flag: true
+  empty: null
+auth:
+  type: apikey
+  credentials:
+    - key: key
+      value: X-Key
+    - key: value
+      value: 7
+settings: {timeout: 5}
+schema:
+  source: file
+  location: ../a.proto
+scripts:
+  - type: beforeInvoke
+    code: 1
+order: 10
+extra: [kept]

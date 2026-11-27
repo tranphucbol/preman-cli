@@ -1,0 +1,4 @@
+workspace: 3
+localResources:
+  specs: [1, x.proto]
+  collections: x

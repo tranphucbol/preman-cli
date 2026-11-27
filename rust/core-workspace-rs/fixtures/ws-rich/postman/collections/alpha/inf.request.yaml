@@ -1,0 +1,4 @@
+$kind: http-request
+name: inf
+url: u
+order: .inf

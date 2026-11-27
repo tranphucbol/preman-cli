@@ -1,0 +1,35 @@
+{"text":"","strict":null,"lenient":null}
+{"text":"# only a comment\n","strict":null,"lenient":null}
+{"text":"a: 1\n","strict":{"a":1},"lenient":{"a":1}}
+{"text":"a: 1\na: 2\n","strict":{"$error":true},"lenient":{"a":2}}
+{"text":"1: a\n0x1: b\n","strict":{"$error":true},"lenient":{"1":"b"}}
+{"text":"1: a\n'1': b\n","strict":{"1":"b"},"lenient":{"1":"b"}}
+{"text":"a: 1\n---\nb: 2\n","strict":{"$error":true},"lenient":{"a":1}}
+{"text":"x: &a {type: ' Bearer '}\nauth: *a\n","strict":{"x":{"type":" Bearer "},"auth":{"type":" Bearer "}},"lenient":{"x":{"type":" Bearer "},"auth":{"type":" Bearer "}}}
+{"text":"name: !!str 12\norder: !!int '7'\nf: !!float '1'\nn: !!null ''\n","strict":{"name":"12","order":7,"f":"1","n":null},"lenient":{"name":"12","order":7,"f":"1","n":null}}
+{"text":"t:\tTabbed\n","strict":{"t":"Tabbed"},"lenient":{"t":"Tabbed"}}
+{"text":"﻿bom: yes\n","strict":{"bom":"yes"},"lenient":{"bom":"yes"}}
+{"text":"s: !!set {a: ~, b: null}\n","strict":{"s":{"$other":"set"}},"lenient":{"s":{"$other":"set"}}}
+{"text":"o: !!omap [a: 1]\n","strict":{"o":{"$other":"omap"}},"lenient":{"o":{"$other":"omap"}}}
+{"text":"b: !!binary aGk=\n","strict":{"b":{"$other":"binary"}},"lenient":{"b":{"$other":"binary"}}}
+{"text":"d: !!timestamp 2020-01-01\n","strict":{"d":{"$other":"date"}},"lenient":{"d":{"$other":"date"}}}
+{"text":"d: 2020-01-01\n","strict":{"d":"2020-01-01"},"lenient":{"d":"2020-01-01"}}
+{"text":"k: [1, 2, {x: y}]\n","strict":{"k":[1,2,{"x":"y"}]},"lenient":{"k":[1,2,{"x":"y"}]}}
+{"text":"? [a, b]\n: c\n","strict":{"[ a, b ]":"c"},"lenient":{"[ a, b ]":"c"}}
+{"text":"~: a\ntrue: b\n1.50: c\n","strict":{"":"a","true":"b","1.5":"c"},"lenient":{"":"a","true":"b","1.5":"c"}}
+{"text":"a: |\n  one\n  two\n\nb: >\n  folded\n  text\n","strict":{"a":"one\ntwo\n","b":"folded text\n"},"lenient":{"a":"one\ntwo\n","b":"folded text\n"}}
+{"text":"a: |+\n  keep\n\n","strict":{"a":"keep\n\n"},"lenient":{"a":"keep\n\n"}}
+{"text":"a: |-\n  strip\n","strict":{"a":"strip"},"lenient":{"a":"strip"}}
+{"text":"a: |2\n    indented\n","strict":{"a":"  indented\n"},"lenient":{"a":"  indented\n"}}
+{"text":"plain: multi\n  line\n  scalar\n","strict":{"plain":"multi line scalar"},"lenient":{"plain":"multi line scalar"}}
+{"text":"q: \"esc \\t \\u00e9 \\x41\"\n","strict":{"q":"esc \t é A"},"lenient":{"q":"esc \t é A"}}
+{"text":"q: 'it''s'\n","strict":{"q":"it's"},"lenient":{"q":"it's"}}
+{"text":"- a\n- b: 1\n  c: 2\n- - x\n","strict":["a",{"b":1,"c":2},["x"]],"lenient":["a",{"b":1,"c":2},["x"]]}
+{"text":"n: [0o17, 0x1F, -.inf, .NaN, +1.5e3, 1., 0b1, 1_000]\n","strict":{"n":[15,31,{"$num":"-Infinity"},{"$num":"NaN"},1500,1,"0b1","1_000"]},"lenient":{"n":[15,31,{"$num":"-Infinity"},{"$num":"NaN"},1500,1,"0b1","1_000"]}}
+{"text":"__proto__: 1\nconstructor: 2\n","strict":{"__proto__":1,"constructor":2},"lenient":{"__proto__":1,"constructor":2}}
+{"text":"2: b\n1: a\nz: c\n","strict":{"1":"a","2":"b","z":"c"},"lenient":{"1":"a","2":"b","z":"c"}}
+{"text":"e: []\nm: {}\n","strict":{"e":[],"m":{}},"lenient":{"e":[],"m":{}}}
+{"text":"x: *nope\n","strict":{"$error":true},"lenient":{"$error":true}}
+{"text":"a: [\n","strict":{"$error":true},"lenient":{"$error":true}}
+{"text":"a: b: c\n","strict":{"$error":true},"lenient":{"$error":true}}
+{"text":"- a\nb: 1\n","strict":{"$error":true},"lenient":{"$error":true}}

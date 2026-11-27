@@ -1,0 +1,8 @@
+name: dev
+values:
+  - key: host
+    value: localhost  # the local one
+    enabled: true
+  - key: port
+    value: 50051
+    type: default

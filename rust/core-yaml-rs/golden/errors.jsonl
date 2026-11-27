@@ -1,0 +1,20 @@
+{"text":"a: 1\na: 2\n","strict":"Map keys must be unique at line 2, column 1:\n\na: 1\na: 2\n^\n"}
+{"text":"  k: 1\n  k: 2\n","strict":"Map keys must be unique at line 2, column 3:\n\n  k: 1\n  k: 2\n  ^\n"}
+{"text":"x: {a: 1, a: 2}\n","strict":"Map keys must be unique at line 1, column 11:\n\nx: {a: 1, a: 2}\n          ^\n"}
+{"text":"é: 1\né: 2\n","strict":"Map keys must be unique at line 2, column 1:\n\né: 1\né: 2\n^\n"}
+{"text":"&a k: 1\n&b k: 2\n","strict":"Map keys must be unique at line 2, column 4:\n\n&b k: 2\n   ^\n"}
+{"text":"!!str k: 1\nk: 2\n","strict":"Map keys must be unique at line 2, column 1:\n\n!!str k: 1\nk: 2\n^\n"}
+{"text":"? k\n: 1\nk: 2\n","strict":"Map keys must be unique at line 3, column 1:\n\n: 1\nk: 2\n^\n"}
+{"text":"1: a\n0x1: b\n","strict":"Map keys must be unique at line 2, column 1:\n\n1: a\n0x1: b\n^\n"}
+{"text":"a: 1\n--- b\n","strict":"Source contains multiple documents; please use YAML.parseAllDocuments() at line 2, column 1:\n\na: 1\n--- b\n^\n"}
+{"text":"a: 1\n...\nb: 2\n","strict":"Source contains multiple documents; please use YAML.parseAllDocuments() at line 3, column 1:\n\n...\nb: 2\n^\n"}
+{"text":"- a\n---\n","strict":"Source contains multiple documents; please use YAML.parseAllDocuments() at line 2, column 1:\n\n- a\n---\n^^^\n"}
+{"text":"a: 1\n---\nb: 2\n","strict":"Source contains multiple documents; please use YAML.parseAllDocuments() at line 2, column 1:\n\na: 1\n---\n^\n"}
+{"text":"s: !!set\n  a: 1\n","strict":"Set items must all have null values at line 1, column 4:\n\ns: !!set\n   ^^^^^\n"}
+{"text":"s: !!set {a: ~, b: 2}\n","strict":"Set items must all have null values at line 1, column 4:\n\ns: !!set {a: ~, b: 2}\n   ^^^^^\n"}
+{"text":"a: *x\n","strict":"Unresolved alias (the anchor must be set before the alias): x","lenient":"Unresolved alias (the anchor must be set before the alias): x"}
+{"text":"a: &x 1\nb: [*y]\n","strict":"Unresolved alias (the anchor must be set before the alias): y","lenient":"Unresolved alias (the anchor must be set before the alias): y"}
+{"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2\n","strict":"Map keys must be unique at line 2, column 1:\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2\n^\n"}
+{"text":"k: {aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 3}\n","strict":"Map keys must be unique at line 1, column 75:\n\n…aaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 3}\n                                              ^\n"}
+{"text":"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp: 1\npppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp: 2\n","strict":"Map keys must be unique at line 2, column 1:\n\nppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp…\nppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp…\n^\n"}
+{"text":"lines:\n  - one\n  - two\nkey: 1\nkey: 2\n","strict":"Map keys must be unique at line 5, column 1:\n\nkey: 1\nkey: 2\n^\n"}
