@@ -14,6 +14,8 @@ const BINARY_NAME = process.platform === "win32" ? "preman.exe" : "preman";
 const DEFAULT_BINARY = resolve(HERE, "..", "target", "debug", BINARY_NAME);
 const PROFILE_ENV = "PREMAN_PROFILE_DIR";
 const PROFILE_PREFIX = "preman-tauri-";
+const SAMPLE_ENV = "PREMAN_SAMPLE_CATALOG";
+const DEFAULT_SAMPLE = "ws";
 const LAUNCH_TIMEOUT_MS = 60_000;
 const SPEC_TIMEOUT_MS = 60_000;
 
@@ -25,6 +27,9 @@ if (!APP_TESTS_ENABLED) {
 // The worker re-imports this file, so only the launcher makes the throwaway profile; the app the
 // service spawns inherits the variable and never reads or writes the user's own state.
 process.env[PROFILE_ENV] ??= mkdtempSync(join(tmpdir(), PROFILE_PREFIX));
+// The shell has no engine yet: it shows the catalog of the committed fixture workspace, and a spec
+// switches to another sample with the e2e-only `e2e_load_sample` command.
+process.env[SAMPLE_ENV] ??= DEFAULT_SAMPLE;
 
 export const config: WebdriverIO.Config = {
   runner: "local",

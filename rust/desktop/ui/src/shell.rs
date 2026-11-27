@@ -10,9 +10,15 @@ use dioxus::prelude::*;
 use futures_util::StreamExt;
 
 use crate::bridge;
+use crate::dom;
 use crate::editor::{CodeEditor, EditorEvent, Unresolved};
 use crate::settings::SettingsPane;
+use crate::shortcuts::{self, Shortcut};
+use crate::sidebar::Sidebar;
 use crate::style;
+use crate::tab_strip::{CloseConfirm, TabStrip};
+use crate::workspace::WorkspaceStore;
+use protocol::{Catalog, Intent};
 
 /// `Island.tsx`: a pane as a rounded `canvas` card on the frame, re-pointing `--color-panel`.
 const ISLAND_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-island border border-island-edge bg-canvas [--color-panel:var(--color-canvas)] [&_:focus-visible]:-outline-offset-2";
@@ -26,6 +32,8 @@ pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-li
 
 /// The menu item that opens Settings, as the shell names it.
 const MENU_SETTINGS: &str = "settings";
+/// Frames to wait for the first row before giving up on timing a catalog's paint.
+const PAINT_FRAMES: u32 = 120;
 
 const SAMPLE_BODY: &str = "{\n  // Templates resolve against the selected environment.\n  \"name\": \"{{userName}}\",\n  \"email\": \"{{$randomEmail}}\",\n  \"active\": true,\n  \"roles\": [\"admin\", \"viewer\"],\n  \"quota\": 1024\n}\n";
 
@@ -68,7 +76,74 @@ pub fn App() -> Element {
             preferences: Signal::new(boot.preferences.clone()),
         }
     });
+    let workspace = use_context_provider(WorkspaceStore::new);
     let mut settings_open = use_signal(|| false);
+    let mut sidebar_open = use_signal(|| true);
+    let confirm = use_signal(|| None::<String>);
+
+    use_future(move || async move {
+        let started = dom::now();
+        let catalog = bridge::catalog().await.unwrap_or_else(|error| {
+            web_sys::console::warn_1(&format!("no catalog: {error}").into());
+            None
+        });
+        show_catalog(workspace, catalog, started, true).await;
+        match bridge::git_status().await {
+            Ok(status) => workspace.apply_git(status),
+            Err(error) => web_sys::console::info_1(&format!("no git status: {error}").into()),
+        }
+        let (sender, mut pushed) = futures_channel::mpsc::unbounded::<String>();
+        if let Err(error) = bridge::listen(bridge::CATALOG_EVENT, move |text: String| {
+            drop(sender.unbounded_send(text))
+        })
+        .await
+        {
+            web_sys::console::info_1(&format!("no catalog pushes: {error}").into());
+            return;
+        }
+        while let Some(text) = pushed.next().await {
+            let started = dom::now();
+            match bridge::parse_catalog(&text) {
+                Ok(catalog) => show_catalog(workspace, catalog, started, false).await,
+                Err(error) => web_sys::console::warn_1(&format!("catalog push unreadable: {error}").into()),
+            }
+        }
+    });
+
+    use_future(move || async move {
+        shortcuts::listen(move |shortcut| {
+            let active = workspace.tabs.peek().active.clone();
+            match shortcut {
+                Shortcut::Filter => {
+                    sidebar_open.set(true);
+                    let mut focus = workspace.filter_focus;
+                    focus += 1;
+                }
+                Shortcut::Sidebar => sidebar_open.toggle(),
+                Shortcut::Settings => settings_open.set(true),
+                Shortcut::Save => {
+                    if let Some(node_id) = active {
+                        let mut tabs = workspace.tabs;
+                        tabs.write().set_dirty(&node_id, false);
+                        workspace.intent(Intent::Save { node_id });
+                    }
+                }
+                Shortcut::Send => {
+                    if let Some(node_id) = active {
+                        workspace.intent(Intent::Send { node_id });
+                    }
+                }
+                Shortcut::NextTab(step) => {
+                    let next = workspace.tabs.peek().neighbour(step).map(|tab| tab.node_id.clone());
+                    if let Some(next) = next {
+                        let mut tabs = workspace.tabs;
+                        tabs.write().activate(&next);
+                    }
+                }
+            }
+        })
+        .await;
+    });
 
     use_future(move || async move {
         let (sender, mut picks) = futures_channel::mpsc::unbounded::<String>();
@@ -95,10 +170,12 @@ pub fn App() -> Element {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| settings_open.set(true) }
             div { class: if islands { "flex min-h-0 flex-1 pt-island-gap pr-island-gap pb-island-gap" } else { "flex min-h-0 flex-1" },
-                aside {
-                    id: "sidebar",
-                    class: if islands { "flex w-64 shrink-0 flex-col" } else { "flex w-64 shrink-0 flex-col border-r border-line bg-panel" },
-                    div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
+                if sidebar_open() {
+                    aside {
+                        id: "sidebar",
+                        class: if islands { "flex w-64 shrink-0 flex-col" } else { "flex w-64 shrink-0 flex-col border-r border-line bg-panel" },
+                        div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
+                    }
                 }
                 if islands {
                     div { class: "w-island-gap shrink-0" }
@@ -108,12 +185,41 @@ pub fn App() -> Element {
                         if settings_open() {
                             SettingsPane { on_dismiss: move |_| settings_open.set(false) }
                         } else {
-                            EditorPane {}
+                            EditorPane { confirm }
                         }
                     }
                 }
             }
             StatusBar {}
+            CloseConfirm { confirm }
+        }
+    }
+}
+
+/// Hands a catalog to the store and, once its first row is on screen, writes how long that took
+/// where the end-to-end specs read it: `data-catalog-ms` from asking (or from a push arriving) to
+/// the painted row, and on the launch's own catalog `data-first-row-ms`, the page clock at that
+/// moment.
+async fn show_catalog(workspace: WorkspaceStore, catalog: Option<Catalog>, started: f64, launch: bool) {
+    let nodes = catalog.as_ref().map_or(0, |catalog| catalog.nodes.len());
+    let received = dom::now();
+    workspace.replace(catalog);
+    if nodes == 0 {
+        return;
+    }
+    for _ in 0..PAINT_FRAMES {
+        dom::next_frame().await;
+        if dom::exists("[role=treeitem]") {
+            // The frame that mounted the row has run; the next one has painted it.
+            dom::next_frame().await;
+            let painted = dom::now();
+            dom::record("catalogReceivedMs", received - started);
+            dom::record("catalogMs", painted - started);
+            dom::record("catalogNodes", nodes as f64);
+            if launch {
+                dom::record("firstRowMs", painted);
+            }
+            return;
         }
     }
 }
@@ -159,25 +265,9 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
 }
 
 #[component]
-fn Sidebar() -> Element {
-    rsx! {
-        div { class: "flex h-tab shrink-0 items-center justify-between border-b border-line px-2",
-            span { class: "text-2xs font-medium tracking-wide text-ink-faint uppercase", "Requests" }
-        }
-        div { class: "grid flex-1 place-items-center p-6",
-            div { class: "max-w-48 text-center",
-                p { class: "text-sm text-ink-dim", "No workspace open." }
-                p { class: "mt-1 text-xs leading-relaxed text-ink-faint",
-                    "Open a folder with a Postman workspace in it to see its requests here."
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn EditorPane() -> Element {
+fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     let store = use_context::<AppearanceStore>();
+    let workspace = use_context::<WorkspaceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
     let doc = use_signal(|| SAMPLE_BODY.to_owned());
     let mut committed = use_signal(|| None::<usize>);
@@ -186,22 +276,18 @@ fn EditorPane() -> Element {
     let on_event = move |event: EditorEvent| {
         if let EditorEvent::Commit { doc } = event {
             committed.set(Some(doc.chars().count()));
+            // Until the editor holds the tab's own document, an edit to the sample marks the
+            // active tab unsaved, which is what the strip's dot and the close question read.
+            let active = workspace.tabs.peek().active.clone();
+            if let Some(node_id) = active.filter(|_| doc != SAMPLE_BODY) {
+                let mut tabs = workspace.tabs;
+                tabs.write().set_dirty(&node_id, true);
+            }
         }
     };
     rsx! {
         div { class: "flex h-tab shrink-0 items-stretch border-b border-line bg-canvas",
-            div { class: "flex min-w-0 flex-1 items-stretch overflow-x-auto no-scrollbar", role: "tablist",
-                div { class: "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink",
-                    role: "tab",
-                    span { class: "shrink-0 font-mono text-2xs text-method-post", "POST" }
-                    span { class: "truncate", "Create user" }
-                }
-                div { class: "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-canvas text-ink-dim hover:bg-hover hover:text-ink",
-                    role: "tab",
-                    span { class: "shrink-0 font-mono text-2xs text-method-grpc", "gRPC" }
-                    span { class: "truncate", "GetUser" }
-                }
-            }
+            TabStrip { confirm }
         }
         section { id: "request-editor", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",

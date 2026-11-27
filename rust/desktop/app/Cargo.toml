@@ -21,11 +21,28 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
+protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 
-[lints]
-workspace = true
+# ADR-029: the window buttons are moved through AppKit directly (`src/traffic_lights.rs`). The same
+# versions tao already links, so this adds no crate to the build.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+
+# The workspace's lints, except that `unsafe_code` is `deny` rather than `forbid`: a `forbid` cannot
+# be lifted for one module, and ADR-029 needs exactly one. `main.rs` lifts it on `traffic_lights`
+# alone with `#[expect]`, so any other `unsafe` in this crate still fails to compile. Cargo does not
+# merge `workspace = true` with local keys, hence the copy.
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

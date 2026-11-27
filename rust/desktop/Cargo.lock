@@ -3687,13 +3687,25 @@ dependencies = [
 name = "preman-desktop"
 version = "0.1.0"
 dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "preman-appearance",
+ "preman-protocol",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-wdio",
  "tauri-plugin-wdio-webdriver",
+]
+
+[[package]]
+name = "preman-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3705,6 +3717,7 @@ dependencies = [
  "futures-util",
  "js-sys",
  "preman-appearance",
+ "preman-protocol",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

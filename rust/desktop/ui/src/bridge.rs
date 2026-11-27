@@ -6,6 +6,8 @@
 //! the page then runs on its defaults rather than failing.
 
 use appearance::preferences::Preferences;
+use protocol::{Catalog, GitStatus, Intent};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -15,6 +17,10 @@ pub const BOOT_GLOBAL: &str = "__PREMAN_BOOT__";
 
 /// Menu items arrive as this event, with the item's id as the payload.
 pub const MENU_EVENT: &str = "menu";
+
+/// A whole new catalog, pushed by the shell: the engine's `catalog` push, which today only the
+/// e2e build sends when a spec switches sample workspaces.
+pub const CATALOG_EVENT: &str = "catalog";
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -65,23 +71,71 @@ pub async fn page_ready() -> Result<(), String> {
         .map_err(describe)
 }
 
+/// The open workspace's catalog, or `None` when there is none.
+///
+/// The shell answers with the JSON's bytes rather than a parsed object: reading five thousand
+/// nodes back out of JavaScript objects one property at a time costs several times what parsing
+/// the text in wasm does.
+pub async fn catalog() -> Result<Option<Catalog>, String> {
+    let value = tauri_invoke("catalog", JsValue::UNDEFINED).await.map_err(describe)?;
+    let bytes = js_sys::Uint8Array::new(&value).to_vec();
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+/// A catalog the shell pushed as `CATALOG_EVENT`, whose payload is the catalog's JSON text.
+pub fn parse_catalog(text: &str) -> Result<Option<Catalog>, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
+/// The workspace's git status, or `None` outside a repository.
+pub async fn git_status() -> Result<Option<GitStatus>, String> {
+    let value = tauri_invoke("git_status", JsValue::UNDEFINED).await.map_err(describe)?;
+    serde_wasm_bindgen::from_value(value).map_err(|error| error.to_string())
+}
+
+#[derive(Serialize)]
+struct SendIntent<'a> {
+    intent: &'a Intent,
+}
+
+/// Hands the shell something only an engine can do; today the shell logs it.
+pub fn intent(intent: Intent) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let sent = match to_js(&SendIntent { intent: &intent }) {
+            Ok(args) => tauri_invoke("intent", args).await.map(drop).map_err(describe),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = sent {
+            web_sys::console::info_1(&format!("intent {intent:?} not delivered: {error}").into());
+        }
+    });
+}
+
 #[derive(Deserialize)]
-struct MenuEvent {
-    payload: String,
+struct Event<T> {
+    payload: T,
+}
+
+/// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.
+pub async fn listen<T: DeserializeOwned + 'static>(
+    event: &str,
+    handler: impl FnMut(T) + 'static,
+) -> Result<(), String> {
+    let mut handler = handler;
+    let closure = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+        if let Ok(Event { payload }) = serde_wasm_bindgen::from_value(event) {
+            handler(payload);
+        }
+    });
+    tauri_listen(event, &closure).await.map_err(describe)?;
+    // The page never unlistens: the shell's events outlive every component.
+    closure.forget();
+    Ok(())
 }
 
 /// Calls `handler` with the id of every menu item the user picks, for the page's lifetime.
 pub async fn on_menu(handler: impl FnMut(String) + 'static) -> Result<(), String> {
-    let mut handler = handler;
-    let closure = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
-        if let Ok(MenuEvent { payload }) = serde_wasm_bindgen::from_value(event) {
-            handler(payload);
-        }
-    });
-    tauri_listen(MENU_EVENT, &closure).await.map_err(describe)?;
-    // The page never unlistens: the menu outlives every component.
-    closure.forget();
-    Ok(())
+    listen(MENU_EVENT, handler).await
 }
 
 /// Serializes the way `JSON.stringify` would, so `None` reaches JavaScript as `null` — which the
