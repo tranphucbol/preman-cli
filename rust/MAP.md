@@ -73,7 +73,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
-| 2 | `packages/core/src/vars/` | 211 | open |
+| 2 | `packages/core/src/vars/` | 211 | claimed by ses_de1859b03ffe (branch rust/wave-2-vars) 2026-11-28 |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
@@ -100,7 +100,7 @@ Rust from TypeScript and go away with the lift.
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | open |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly claimed: Sidebar, TreeFilterBox, TabStrip + catalog/tabs stores + traffic lights (ADR-029) by ses_de185918bffe (branch rust/desktop-round-2) 2026-11-28 |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
