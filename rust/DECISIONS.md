@@ -270,6 +270,11 @@ Tauri `intent` command, which logs it and keeps it for e2e. The engine round rep
 behind the same command; the page does not change.
 Cost: the UI is testable without an engine, but an intent's reply shape (errors, progress) is
 not exercised until then.
+Amendment (2026-11-28, desktop round 3): lookups that answer (read a request, list methods, message
+skeleton, body windows) go through a second command, `engine(EngineRequest) -> EngineResponse`, the
+same request/answer envelope as `engine/protocol.ts`. Runs come back as `engine-push` events.
+Intents stay one-way. The stub answers from sample data and recorded runs; the engine round
+replaces it behind both commands.
 
 ## ADR-031: The Tauri app keeps two extras and its own selected-row shade
 

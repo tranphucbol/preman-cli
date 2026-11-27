@@ -103,8 +103,8 @@ Rust from TypeScript and go away with the lift.
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
-| 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, catalog + tabs stores done on sample data, engine work goes to the intent stub; traffic lights live (ADR-029) done; RequestEditor, ResponsePane, ConsoleDrawer, env picker, model/ helpers claimed by ses_de14abffeffe (branch rust/desktop-round-3) 2026-11-28; rest open |
+| 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); open: `{{token}}` pills, body Preview tab, collection/folder editor, command aside, variables overlay, Manage protos, stream viewer virtualization, React find bar (stays with the CodeMirror island) |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
@@ -124,7 +124,9 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
 (Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is done in
 `rust/desktop/{app,ui,web,appearance,e2e}`, merged 2026-11-28 (see `handoff/desktop-foundation.md`).
 Round 2 (live traffic lights, `rust/desktop/protocol` = `preman-protocol`, sidebar, filter box, tab
-strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
+strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`). Round 3 (request editor,
+response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 2026-11-28 (see
+`handoff/desktop-round-3.md`).
 
 ## Open questions
 
@@ -142,8 +144,19 @@ strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
 - Bundled google protos for a Rust binary: beside the executable, else the checkout. Settle in
   Phase D packaging.
 - `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
+- Desktop frame timings (launch to first row, sidebar scroll/filter) were measured on a locked
+  screen in round 3, where WebKit runs no animation frames; rerun on an unlocked screen before the
+  ADR-020 re-measure. wasm is 1.92 MB (665 KB gzip), up 0.68 MB: set a size budget with ADR-020.
 
 ## Merge notes
+
+- `rust/desktop-round-3` merged 2026-11-28: `bun run tauri:test` 9/9 spec files, 40 passing, 6
+  skipped (4 screenshot specs on demand, 2 sidebar frame timings skip on a hidden page). Blocking
+  time: tab switch median 4-7 ms (Electron 4.7), keystroke median 2 ms (Electron 6.1); 5 MB body
+  data to first window 9-11 ms. Protocol fixtures recorded from real `runSelection` runs, round
+  trips byte-identical. Waits on an animation frame give up after 250 ms; `wdio.conf.ts` turns CSS
+  transitions off only on a hidden page; WebDriver key presses are untrusted, so specs click submit.
+  Stub saves write no files. Editor events reach Rust one task later: flush, yield once, then read.
 
 - `rust/wave-3a-workspace` merged 2026-11-28 (`core-yaml-rs`, `core-workspace-rs`, `core-auth-rs`).
   Bench through napi: workspace 3.9x slower (file readers 1.5-2.2x faster, entry/group crossings

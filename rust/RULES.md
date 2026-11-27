@@ -9,3 +9,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - rust-anything diff does not compare error text: prove preman's error messages with an errors.jsonl the TypeScript writes and a cargo test that replays it.
 - A crate another crate depends on keeps its napi bindings behind a default napi feature; re-apply it with the crate's record/napi-feature.py after refresh.
 - Record from the main checkout with PREMAN_NATIVE=off, so the TypeScript recorded is not an already-built native port.
+- A wait on requestAnimationFrame in the Dioxus page needs a timeout (250 ms): a hidden page never runs one.

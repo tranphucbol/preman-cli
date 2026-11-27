@@ -43,4 +43,6 @@ land; a unit names a thing the way this file does.
 | Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `preman_appearance` (crate `rust/desktop/appearance`); UI crate `preman-ui`, Tauri app `preman-desktop` |
 | Intent | A typed request for engine work (run, save, rename, move...) the page hands the shell through the one `intent` command; a logging stub until the engine round | `window.preman.*` calls | `preman_protocol::Intent` |
 | Sample catalog | Fixture catalog the UI shows without an engine, picked with `PREMAN_SAMPLE_CATALOG=ws\|http-ws\|big\|big:N` | - | `preman_protocol` feature `sample` |
+| Stub engine | The app crate's stand-in behind the `intent` and `engine` commands until the engine round: answers lookups from sample data, plays runs back as `engine-push` events, writes no files | `engine/` utility process | `preman-desktop` `engine` command + `bodies.rs` |
+| Recorded run | The pushes one real `runSelection` run produced, kept as JSONL so the stub replays them and serde round trips are checked byte for byte | - | `rust/desktop/protocol/fixtures/run-events.jsonl` |
 | preman-protocol | Serde mirror of `engine/protocol.ts` (catalog, nodes, tabs, operations), same JSON | `engine/protocol.ts` | crate `rust/desktop/protocol` |
