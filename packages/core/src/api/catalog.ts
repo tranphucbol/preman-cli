@@ -4,7 +4,7 @@ import { join } from "node:path";
 import {
   authTypeOf,
   compareOrderThenName,
-  readRequestHeader,
+  readHeader,
   type Ordered,
   type RequestHeader,
 } from "@preman/core/workspace/collections.js";
@@ -148,7 +148,7 @@ async function readChildren(root: string, dir: string, parentPath: string): Prom
     }
     if (!entry.isFile() || !entry.name.endsWith(REQUEST_SUFFIX)) continue;
 
-    const header = readRequestHeader(full);
+    const header = readHeader(full);
     children.push({
       order: header.order,
       name: header.name,
@@ -293,7 +293,7 @@ export async function refreshCatalog(prev: Catalog, changed: string[]): Promise<
   const rewritten = new Map<string, CatalogNode>();
   for (const file of invalidation.requests) {
     const previous = byFileOrThrow(prev, file);
-    const header = readRequestHeader(file);
+    const header = readHeader(file);
     // A new name or `order` re-sorts the node among its siblings; only a rebuild places it.
     if (header.name !== previous.name || orderOf(header.order) !== previous.order) {
       invalidation.structure = true;

@@ -77,5 +77,30 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # The Rust ports (ADR 062), built first so the suite runs through them on both operating
+      # systems. `PREMAN_NATIVE=require` turns a port that failed to load into a failed run rather
+      # than a quiet fallback to the TypeScript, which would pass every test and prove nothing.
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bun run native
+
       - run: bun run build
       - run: bun run test
+        env:
+          PREMAN_NATIVE: require
+
+  # The ports' own checks. `rust-anything diff` is not here: its recorded cases name files by the
+  # absolute path they were recorded at, so it runs on the machine that recorded them. What CI can
+  # run is `test/native.test.ts`, which compares the port with the TypeScript over the fixtures.
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust/read-request-header-rs
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

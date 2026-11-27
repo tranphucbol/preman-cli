@@ -1,0 +1,121 @@
+# Rust migration map
+
+Goal: preman as a pure Rust app, CLI and Tauri 2 desktop app with a Rust UI, the TypeScript kept
+only as reference until the cutover. Branch `rust-migration`.
+
+Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything rules .`),
+`research/`, and `HANDOFF.md` when it exists. `PORT_MAP.md` is generated
+(`rust-anything map --write`): the measured state; this file is the plan and the claims.
+
+## Decisions
+
+| ADR | Decision |
+| --- | --- |
+| 001 | Port the whole app, UI included |
+| 002 | Tauri 2 is the desktop shell |
+| 003 | Same bytes, except error text from libraries |
+| 004 | Keep every external contract |
+| 005 | npm with one package per platform |
+| 006 | Stop after each wave |
+| 007 | Switch at once |
+| 008 | Work on the `rust-migration` branch |
+| 009 | pm scripts run in rquickjs |
+| 010 | Fix the two sandbox bugs |
+| 011 | gRPC with protox, prost-reflect, tonic, rustls; HTTP with hyper |
+| 012 | Keep the wire details we control |
+| 013 | YAML edits change only the edited value |
+| 014 | The UI is Dioxus 0.7 in Tauri's webview |
+| 015 | CodeMirror 6 stays as a JavaScript island |
+| 016 | One engine process per workspace |
+| 017 | Our own updater, in Rust |
+| 018 | Desktop on macOS, Windows and Linux |
+| 019 | WebdriverIO drives the desktop app |
+| 020 | New performance budgets for the Tauri app |
+| 021 | README GIFs by screen capture |
+| 022 | A repo ADR supersedes ADR 001 (written at the cutover) |
+| 023 | Desktop builds: macOS arm64 + x64, Windows x64, Linux x64 |
+| 024 | Linux ships as AppImage and .deb |
+| 025 | The updater runs on macOS, Windows and AppImage |
+| 026 | The Windows build is unsigned |
+| 027 | Five CLI targets on npm |
+| 028 | Port the test suites with their units |
+
+## Research
+
+| Topic | File | State |
+| --- | --- | --- |
+| Running Postman JS scripts from Rust | `research/script-engine.md` | done |
+| Dynamic gRPC, TLS and HTTP | `research/grpc-and-http.md` | done |
+| YAML editing and zod | `research/yaml-and-schemas.md` | done |
+| Rust UI in Tauri 2, editor, testing | `research/desktop-ui.md` | done |
+
+## Units
+
+States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves come from
+`rust-anything analyze --whole-app`; a unit's imports are in earlier waves.
+
+### Phase A: record and front door
+
+| Step | State |
+| --- | --- |
+| `app record` the CLI (every command, error paths, traps) | open |
+| `app replay` against the original: 100% | open |
+| `app front-door`: clap parser, everything falls back | open |
+
+### Phase B: core and CLI
+
+| Wave | Unit | Lines | State |
+| ---: | --- | ---: | --- |
+| 0 | `packages/core/src/errors.ts` | 20 | open |
+| 0 | `packages/core/src/json/` | 71 | open |
+| 0 | `packages/cli/src/postman.ts` | 15 | open |
+| 1 | `packages/core/src/data/` | 80 | open |
+| 1 | `packages/core/src/tls/` | 191 | open |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | open |
+| 2 | `packages/core/src/vars/` | 211 | open |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
+| 4 | `packages/core/src/grpc/` | 476 | open |
+| 4 | `packages/core/src/postman/` | 892 | open |
+| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | open |
+| 6 | `packages/core/src/report/` | 241 | open |
+| 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
+| 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
+| 8 | `packages/cli/src/render/` | 665 | open |
+| 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | open |
+| 10 | `packages/cli/src/main.ts` | 503 | open |
+| 11 | `packages/cli/src/bin.ts` | 24 | open |
+
+`packages/core/src/native/`, `vite.*.ts` and the build scripts are not ported: they exist to load
+Rust from TypeScript and go away with the lift.
+
+### Phase C: desktop
+
+| Wave | Unit | Lines | State |
+| ---: | --- | ---: | --- |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | open |
+| 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
+| 9 | `packages/desktop/src/main/update/` | 493 | open |
+| 9 | `packages/desktop/src/renderer/appearance/` | 419 | open |
+| 10 | `packages/desktop/src/main/` | 1415 | open |
+| 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | open |
+| 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | open |
+| - | `test/app/` harness and perf budgets replacement | - | open |
+
+### Phase D: lift and cutover
+
+| Step | State |
+| --- | --- |
+| `app lift`: fallback rate 0, every unit gated | open |
+| npm platform packages and Tauri bundles in `release.yml` | open |
+| Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
+| `rust/cutover.sh` | open |
+
+## Open questions
+
+None. Noise found by `app record` (lines in another order or count between two runs) comes back
+as questions during Phase A.
+
+## Out of scope
+
+Nothing yet.

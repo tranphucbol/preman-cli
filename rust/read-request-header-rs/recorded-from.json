@@ -1,0 +1,43 @@
+{
+  "unit": "packages/core/src/workspace/collections.ts",
+  "files": 1,
+  "fingerprint": "8d670852d134fedc",
+  "cases": 1316,
+  "cases_hash": "bf7b7a82fb6f5509",
+  "coverage": {
+    "lines": 1002,
+    "reached": 673,
+    "files": [
+      {
+        "file": "packages/core/src/workspace/atomic.ts",
+        "lines": 39,
+        "reached": 19,
+        "missed": "22-41"
+      },
+      {
+        "file": "packages/core/src/workspace/collections.ts",
+        "lines": 381,
+        "reached": 234,
+        "missed": "136-141, 165-169, 171-173, 175-177, 179-190, 192-207, 209-211, 221-222, 224-234, 236-240, 262, 264-279, 281-282, 298-299, 301-306, 308-314, 320-321, 325-331, 350-352, 354-361, 380-383, 399-400, 402-405, 407-416, 418-424"
+      },
+      {
+        "file": "packages/core/src/workspace/definitions.ts",
+        "lines": 107,
+        "reached": 51,
+        "missed": "49-63, 65-70, 72-77, 79-91, 95-102, 105-110, 117-118"
+      },
+      {
+        "file": "packages/core/src/workspace/paths.ts",
+        "lines": 247,
+        "reached": 141,
+        "missed": "55-57, 60-71, 82-86, 88-90, 93-99, 114-124, 141-142, 146-147, 160-172, 183-192, 203-214, 218-222, 226-227, 231-232, 236-237, 241-242, 246-247, 254-258, 262-263, 273-276"
+      },
+      {
+        "file": "packages/core/src/workspace/schemas.ts",
+        "lines": 228,
+        "reached": 228,
+        "missed": ""
+      }
+    ]
+  }
+}

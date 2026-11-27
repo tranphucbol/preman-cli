@@ -14,6 +14,8 @@ and `@preman/desktop` is the window in front of it. Both front ends read and wri
 - `bun run test` - Vitest, all must pass
 - `bun run test -- test/e2e.test.ts` - single file
 - `bun run build` - every package; `packages/cli/dist/preman.js` is the shipped CLI artifact
+- `bun run native` - build the Rust ports under `rust/` for this machine (needs `cargo`); `build`
+  copies whatever is built and never compiles Rust. `PREMAN_NATIVE=off|require` (ADR 062)
 - `bun run desktop` - build the Electron app and launch it
 - `bun run desktop:package` - build it, then wrap it with electron-builder into `packages/desktop/release`
 - `bun run test:app` - build the app, then drive it (`test/app/`); `test:app:linux` does it in Docker
@@ -56,6 +58,10 @@ packages/core/                   @preman/core - the engine, private, bundled fro
   src/tls/certs.ts               --ssl-* layering, secure context, gRPC credentials, handshake hints
   src/report/json.ts             machine-readable reports
   src/errors.ts                  PremanError, EXIT codes
+  src/native/load.ts             loads a Rust port's build for this platform, or says why not; the
+                                 caller falls back to the TypeScript (ADR 062)
+  scripts/native.ts              `bun run native`: cargo build -> rust/<crate>/prebuilt/<platform>/
+  vite.native.ts                 copies those builds beside each bundle as native/<crate>/<platform>/
 packages/cli/                    preman - the published CLI
   src/bin.ts                     shebang and process wiring; the build entry
   src/main.ts                    main(argv): arg parsing, help, exit codes
@@ -98,6 +104,10 @@ packages/desktop/                @preman/desktop - the Electron app, private, th
   resources/                     the app icon; macOS masks nothing, so the rounding is in the art
     generate.swift               icon.source.png -> icon.png on Apple's grid; regenerate by hand
   electron-builder.yml           packs the built dist/ into release/; compiles nothing
+rust/                            Rust ports of hot core functions, made with rust-anything. Write only
+                                 `src/port.rs`; the rest is generated. `rust-anything gate <crate>`
+                                 must pass, and `test/native.test.ts` compares port and TypeScript.
+                                 `ts-source.mjs` lets plain `node` run the TypeScript for recording
 .github/workflows/               ci.yml gates every push; release.yml turns a `v*` tag into an
                                  npm publish and a DMG. The tag is the only version; see ADR 030
 .bun-version                     the bun the workflows install; the one place it is pinned

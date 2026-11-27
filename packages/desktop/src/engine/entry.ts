@@ -4,6 +4,7 @@
  * driven by a test without Electron anywhere near it.
  */
 import type { MessagePortMain, ParentPort } from "electron";
+import { describeNative } from "@preman/core/native/load.js";
 import { createEngineHost, type EngineHost } from "@preman/desktop/engine/host.js";
 import {
   ENGINE_PORT_MESSAGE,
@@ -24,6 +25,7 @@ import {
 process.setSourceMapsEnabled(true);
 
 const MISSING_ROOT_EXIT = 1;
+const NATIVE_LOG_LABEL = "native: ";
 /** What a request gets when `handle`'s own catch was the thing that threw. */
 const HANDLE_FAILED_MESSAGE = "the engine could not answer this request";
 const HANDLE_FAILED_DETAILS = ["this is a bug in the engine host", "the log has the stack"];
@@ -77,6 +79,10 @@ if (root === undefined || root.length === 0) {
 // After the root check, not before it: a host that exits for want of a root never started, and a
 // timeline with a start and no catalog in it would read as a build that hung.
 markPhase(PHASES.engineStart);
+
+// The Rust ports are optional and fall back silently (ADR 062), so the log is where "was it
+// running?" gets its answer. Static imports have loaded them by now.
+for (const line of describeNative()) say("info", `${NATIVE_LOG_LABEL}${line}`);
 
 const parentPort = (process as unknown as UtilityProcess).parentPort;
 /** More than one because a workspace switched back to re-attaches rather than respawns. */

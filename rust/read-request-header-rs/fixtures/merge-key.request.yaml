@@ -1,0 +1,2 @@
+base: &b {name: Merged}
+<<: *b

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { PremanError } from "@preman/core/errors.js";
+import { loadNative } from "@preman/core/native/load.js";
 import { readGroupDefinition } from "./definitions.js";
 import type { GroupDefinition } from "./definitions.js";
 import type { Workspace } from "./discover.js";
@@ -111,6 +112,35 @@ export function readRequestHeader(filePath: string): RequestHeader {
   };
 }
 
+/** The crate under `rust/` that ports {@link readRequestHeader}, recorded against it. */
+const REQUEST_HEADER_CRATE = "read-request-header-rs";
+
+interface RequestHeaderPort {
+  readRequestHeader(filePath: string): RequestHeader;
+}
+
+const requestHeaderPort = loadNative<RequestHeaderPort>(REQUEST_HEADER_CRATE);
+
+/**
+ * What every caller reads a header through: the Rust port when this build has one, else
+ * {@link readRequestHeader}. The port is the hot path of opening a workspace and of `lint`, and
+ * answers every case recorded from the TypeScript (ADR 062).
+ *
+ * `readRequestHeader` stays the reference the port is recorded and diffed against, so it is kept
+ * whole rather than wrapped. The port's failures arrive as plain `Error`s with the same message;
+ * they become a `PremanError` here, which is what the TypeScript throws and what callers catch.
+ */
+export const readHeader: (filePath: string) => RequestHeader =
+  requestHeaderPort === undefined
+    ? readRequestHeader
+    : (filePath) => {
+        try {
+          return requestHeaderPort.readRequestHeader(filePath);
+        } catch (cause) {
+          throw new PremanError((cause as Error).message);
+        }
+      };
+
 /** The two keys Postman sorts siblings by, for anything that has them. */
 export interface Ordered {
   order: number | undefined;
@@ -159,7 +189,7 @@ function walk(root: string, dir: string, ancestors: GroupDefinition[], out: Requ
     }
     if (!entry.isFile() || !entry.name.endsWith(REQUEST_SUFFIX)) continue;
 
-    const header = readRequestHeader(full);
+    const header = readHeader(full);
     const [collection, ...folders] = ancestors;
     const request: RequestEntry = {
       filePath: full,

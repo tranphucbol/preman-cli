@@ -1,0 +1,37 @@
+# Glossary
+
+Each domain term of the original, what it means, and its name in Rust. Units add terms as they
+land; a unit names a thing the way this file does.
+
+| Term | Meaning | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Workspace | A Postman filesystem workspace: `.postman/` plus `postman/` | `workspace/` | `core::workspace::Workspace` |
+| Collection | A folder of requests under `postman/collections/` | `workspace/collections.ts` | `core::workspace::Collection` |
+| Group | A folder inside a collection, with its own definition file | `readGroupDefinition` | `core::workspace::Group` |
+| Request file | One `*.request.yaml`: `$kind` `grpc-request` or `http-request` | `workspace/request-file.ts` | `core::workspace::RequestFile` |
+| Request header | Name, kind, order, label and auth type, read without validating the whole file | `readRequestHeader` | `core::workspace::RequestHeader` (port: `rust/read-request-header-rs`) |
+| Label | The method shown in lists: HTTP verb, or the last segment of a gRPC method path | `readLabel` | `RequestHeader::label` |
+| Method path | `package.Service.Method` of a gRPC request | `methodPath` | `core::grpc::MethodPath` |
+| Environment | A named set of variables in `postman/environments/` | `workspace/environments.ts` | `core::workspace::Environment` |
+| Spec / resources | A `.proto` declared in `.postman/resources.yaml` | `workspace/resources.ts`, `api/specs.ts` | `core::workspace::Spec` |
+| Proto root, links | The shared directory and symlinks a spec resolves through (repo ADRs 038, 042) | `workspace/links.ts` | `core::workspace::links` |
+| Scope | One layer of variables: globals, collection, environment, data, local | `vars/` | `core::vars::Scope` |
+| Token | A `{{name}}` reference interpolated from the scopes | `vars/` | `core::vars::Token` |
+| Dynamic variable | `{{$guid}}`, `{{$timestamp}}`, faker-backed values | `vars/dynamic/` | `core::vars::dynamic` |
+| Sandbox | Where pre-request and test scripts run | `scripts/sandbox.ts` (`node:vm`) | `core::scripts::Sandbox` (rquickjs, ADR-009) |
+| pm shim | The `pm` and legacy `postman` objects scripts see | `scripts/` | bundled JS `pm.js` + host hooks in `core::scripts::host` |
+| Sandbox module | One of the 12 libraries a script may `require` | `scripts/module-names.ts` | bundled JS, listed in `core::scripts::MODULES` |
+| Outcome | The result of running one request: response, tests, timing, warnings | `runner.ts` | `core::run::Outcome` |
+| Return code | The business `return_code` in a gRPC response; nonzero is exit 3 | `runner.ts` | `core::run::ReturnCode` |
+| Exit code | 0 ok, 1 usage/config, 2 transport, 3 business, 4 failed `pm.test` | `errors.ts` `EXIT` | `core::errors::Exit` |
+| PremanError | An error with an exit code and actionable `details[]` | `errors.ts` | `core::errors::PremanError` |
+| Selection | What the user asked to run: a request, a group, a collection | `api/select.ts` | `core::api::Selection` |
+| Selection port | Asks the user to pick when a selection is ambiguous; the CLI's is a TTY prompt | `SelectionPort` | `core::api::SelectionPort` (trait) |
+| Ambiguity | More than one candidate matches; an error that lists them | `failOnAmbiguity` | `core::api::Ambiguity` |
+| Catalog | The desktop's list of every request in a workspace | `api/catalog.ts` | `core::api::Catalog` |
+| Lint warning | A runner warning restated without sending a request (repo ADR 057) | `api/lint.ts` | `core::api::lint` |
+| Reporter | Writes outcomes as cli, json or junit | `cli/src/reporters/` | `cli::reporters::Reporter` |
+| Comment mask | Blanks JSON comments without moving offsets (repo ADRs 023, 047) | `json/comments.ts` | `core::json::mask_comments` |
+| Body store | The engine's store of large response bodies, read in windows | `desktop/src/engine/` | `desktop::engine::BodyStore` |
+| Draft | An unsaved edit to a request kept by the desktop app | `main/store.ts` | `desktop::store::Draft` |
+| Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `desktop::ui::appearance` |

@@ -9,3 +9,6 @@ test/fixtures/
 packages/desktop/scripts/palettes/
 # Same bargain, for the googleapis protos: verbatim is what makes a re-fetch reviewable.
 packages/core/vendor/
+# rust-anything's ports: generated bindings, recorded cases and YAML fixtures that are invalid on
+# purpose. Rust is formatted by `cargo fmt`, which `rust-anything gate` checks.
+rust/

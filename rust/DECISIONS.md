@@ -1,0 +1,230 @@
+# Decisions for the Rust migration
+
+The source of truth for the whole-app port. One ADR per decision, numbered in order, never
+renumbered; a changed decision gets a new ADR that supersedes the old one. The repo-wide ADRs in
+`docs/decisions/` still hold for the TypeScript app; ADR 062 there covers the single-function
+ports shipped before this migration.
+
+## ADR-001: Port the whole app, UI included
+
+Status: accepted (2026-11-28)
+Context: `rust-anything analyze --whole-app` finds 252 source files (36.8k lines) in 45 units: 30
+ready, 11 caution, 4 keep. The keep units are the React renderer (`renderer/`, `panes/`,
+`stores/`, `ui/`, about 13k lines), which the tool would leave in TypeScript.
+Decision: everything becomes Rust: `packages/core`, `packages/cli` and `packages/desktop`,
+including the renderer. The original stays in the repo as reference until the cutover.
+Consequences: the renderer needs a Rust UI framework and an editor strategy (round 2). The keep
+units are not ported unit by unit with `record`/`diff`: they are rebuilt, and proved by the
+desktop app tests instead of recorded cases.
+
+## ADR-002: Tauri 2 is the desktop shell
+
+Status: accepted (2026-11-28)
+Context: the Electron app is three processes (main, preload, one engine utility process per
+workspace) plus the renderer, which reaches the engine only through
+`packages/desktop/src/engine/protocol.ts`.
+Decision: the desktop app is a Tauri 2 app. Electron main, preload and the engine process become
+Rust inside it.
+Consequences: the app ships on the system webview (WKWebView, WebView2, WebKitGTK), so CSS and
+behavior must be checked per platform. The self-updater (`main/update/`, ADR 054) and the
+Playwright harness (`test/app/`) need replacements; see `research/desktop-ui.md`.
+
+## ADR-003: Same bytes, except error text from libraries
+
+Status: accepted (2026-11-28)
+Context: `yaml`, `zod`, `@grpc/grpc-js` and Node's TLS word their errors in ways no Rust crate
+reproduces.
+Decision: stdout, exit codes, JSON and JUnit reports and every file the app writes must match
+the original byte for byte. Error and warning text may differ where it comes from a library
+(YAML syntax, schema validation, TLS, gRPC status details). Each such difference is listed in
+this file as it is found, and preman's own messages (`PremanError` text, `details[]`, hints) stay
+identical.
+Consequences: app cases normalize library error text only, never preman's own text.
+
+## ADR-004: Keep every external contract
+
+Status: accepted (2026-11-28)
+Decision: the Rust app reads and writes the same workspace files (`.postman/`, `postman/`), takes
+the same CLI flags and environment variables (`PREMAN_*`), keeps exit codes 0-4 and their
+worst-outcome rule, the report formats, and the desktop's saved app data (workspaces, tabs,
+drafts, window bounds), which it migrates in place on first launch.
+Consequences: the desktop data directory and file format are recorded as cases too.
+
+## ADR-005: npm with one package per platform
+
+Status: accepted (2026-11-28)
+Decision: `npm i -g preman` keeps working. `preman` becomes a small launcher package with one
+optional dependency per platform holding the binary (the esbuild layout); the binaries are also
+attached to the GitHub release.
+Consequences: `release.yml` builds the binary per target and publishes the platform packages
+before `preman`.
+
+## ADR-006: Stop after each wave
+
+Status: accepted (2026-11-28)
+Decision: after each wave of `MAP.md` I stop and report gate and replay results, the fallback
+rate and what is left, and wait for the go-ahead.
+
+## ADR-007: Switch at once
+
+Status: accepted (2026-11-28)
+Decision: no side-by-side beta. After the lift passes, one release replaces the TypeScript CLI and
+the Electron app.
+Consequences: the lift's replay and the desktop tests are the only gate before users get it, so
+both must be complete; `rust/cutover.sh` walks the release.
+
+## ADR-008: Work on the `rust-migration` branch
+
+Status: accepted (2026-11-28)
+Decision: all migration work happens on the `rust-migration` branch, which starts from `main`
+with the uncommitted `readRequestHeader` port (ADR 062).
+
+## ADR-009: pm scripts run in rquickjs
+
+Status: accepted (2026-11-28)
+Context: user scripts are JavaScript and `require` 12 sandbox modules; a Rust app must embed an
+engine. See `research/script-engine.md`.
+Decision: rquickjs (QuickJS-ng). The `pm` shim stays JavaScript, transpiled from today's
+TypeScript; the 12 modules are bundled as browser builds; Rust supplies the host hooks (variables,
+cookies, console, tests, async `sendRequest`, timers, the event loop with a deadline and memory
+cap, the missing web globals) and maps errors to `PremanError`.
+Consequences: no `Intl`, so `toLocaleString` and locale `Date` output differ; engine error and
+stack text differ (ADR-003 covers them). macOS arm64 and Windows must build and pass in CI before
+the scripts unit is gated; if Windows MSVC fails, ship the Windows GNU build.
+
+## ADR-010: Fix the two sandbox bugs
+
+Status: accepted (2026-11-28)
+Context: today's `node:vm` sandbox mixes Node's realm with the script's, so `[] instanceof Array`
+is false inside scripts, and a loop after an `await` cannot be stopped and hangs the process.
+Decision: the Rust sandbox has one realm, so `instanceof` works, and its deadline stops any
+script, before or after an `await`.
+Consequences: recorded cases that show the old behavior become `known-diffs.jsonl` entries, each
+citing this ADR.
+
+## ADR-011: gRPC with protox, prost-reflect, tonic and rustls; HTTP with hyper
+
+Status: accepted (2026-11-28)
+Context: see `research/grpc-and-http.md`.
+Decision: protox compiles `.proto` at run time with a custom resolver (built-ins last, ADR 045),
+prost-reflect holds descriptors and encodes, tonic calls through a hand-written codec over
+`Grpc::streaming`, TLS is rustls on `webpki-roots` with a custom verifier for `-k`. HTTP is hyper,
+with redirects, cookies, decompression, charset, header merging, multipart and SSE ported from
+today's code. The protobuf JSON conversion in both directions is a hand port of protobufjs's
+converter with proto-loader's options.
+Consequences: a lot of hand-written code; the libraries' own JSON mapping is never used.
+
+## ADR-012: Keep the wire details we control
+
+Status: accepted (2026-11-28)
+Decision: send the same gRPC user-agent (`grpc-node-js/1.14.4`) and keep `grpc_proxy` support.
+Accepted differences: connection, deadline and TLS error text, and protox rejecting some malformed
+`.proto` files that load today.
+
+## ADR-013: YAML edits change only the edited value
+
+Status: accepted (2026-11-28)
+Context: today every edit re-prints the whole file (2-space indent, CRLF to LF, blank lines
+collapsed, folding at 80 columns). See `research/yaml-and-schemas.md`.
+Decision: edits splice only the edited value and leave the rest of the file as written. This is
+an exception to ADR-004. `stringify` (import, convert) still matches the original byte for byte
+with a hand-written emitter. zod is replaced by a hand-written checker that keeps its messages.
+Consequences: edit cases compare the parsed result, not the bytes; a line goes into `RULES.md`.
+
+## ADR-014: The UI is Dioxus 0.7 in Tauri's webview
+
+Status: accepted (2026-11-28)
+Context: see `research/desktop-ui.md`.
+Decision: Dioxus 0.7 compiled to wasm in the Tauri 2 webview. Tailwind v4, `app.css` and the 43
+generated themes carry over; `apply.ts` becomes Rust. Virtual list, resizable panels and
+drag-to-reorder are written against the density tokens. Requests are Tauri commands; runs,
+streams and pushes go over Tauri channels; bodies travel as bytes.
+Consequences: Dioxus is a git dependency until its components ship on crates.io.
+
+## ADR-015: CodeMirror 6 stays as a JavaScript island
+
+Status: accepted (2026-11-28)
+Decision: the code editor stays CodeMirror 6 (about 1.6k lines of TypeScript, bundled), behind a
+small interface the Rust UI calls. The one exception to ADR-001.
+
+## ADR-016: One engine process per workspace
+
+Status: accepted (2026-11-28)
+Decision: the app starts its own binary as an engine process for each open workspace, as the
+Electron utility process does today, so a crash in one workspace leaves the others running.
+
+## ADR-017: Our own updater, in Rust
+
+Status: accepted (2026-11-28)
+Decision: port `main/update/` (signed manifest, the four eligibility guards, the detached swap)
+to Rust under the rules of repo ADR 054. The Tauri updater plugin is not used.
+
+## ADR-018: Desktop on macOS, Windows and Linux
+
+Status: accepted (2026-11-28)
+Decision: the desktop app ships for macOS 14.5+ (today's arm64 DMG), Windows (WebView2) and
+Linux (WebKitGTK 2.44+, Ubuntu 24.04+). Details in round 3.
+Consequences: CSS and behavior are tested on three webviews; the updater, packaging and signing
+need answers per platform.
+
+## ADR-019: WebdriverIO drives the desktop app
+
+Status: accepted (2026-11-28)
+Decision: the WebdriverIO Tauri service replaces the Playwright harness in `test/app/`, on all
+three platforms.
+
+## ADR-020: New performance budgets for the Tauri app
+
+Status: accepted (2026-11-28)
+Decision: the in-page timing budgets stay; memory and startup are measured on the Tauri app and
+the new numbers go into `docs/performance.md`.
+
+## ADR-021: README GIFs by screen capture
+
+Status: accepted (2026-11-28)
+Decision: `readme:media` records with ffmpeg on the Xvfb Linux box instead of Chromium's capture.
+
+## ADR-022: A repo ADR supersedes ADR 001
+
+Status: accepted (2026-11-28)
+Decision: `docs/decisions/` gets a new ADR for the Rust and Tauri app, and `001-electron-not-tauri`
+is marked superseded by it. Its argument (the sandbox libraries are the product) is answered by
+ADR-009 here.
+Consequences: written at the cutover (Phase D), so the repo's docs describe the shipped app.
+
+## ADR-023: Desktop builds for macOS arm64 and x64, Windows x64, Linux x64
+
+Status: accepted (2026-11-28)
+Decision: four desktop builds: macOS arm64 and x64 DMGs, a Windows x64 installer, Linux x64.
+Windows and Linux arm64 can be added later.
+
+## ADR-024: Linux ships as AppImage and .deb
+
+Status: accepted (2026-11-28)
+
+## ADR-025: The updater runs on macOS, Windows and AppImage
+
+Status: accepted (2026-11-28)
+Decision: the Rust updater (ADR-017) uses the same signed manifest on macOS, Windows and AppImage.
+A `.deb` install never replaces itself: the app only says a new version exists and links the
+release.
+
+## ADR-026: The Windows build is unsigned
+
+Status: accepted (2026-11-28)
+Decision: no Windows code-signing certificate, as macOS is ad-hoc signed today. SmartScreen warns on
+first install; updates stay protected by our own manifest signature (repo ADR 054).
+
+## ADR-027: Five CLI targets on npm
+
+Status: accepted (2026-11-28)
+Decision: the CLI binary ships for macOS arm64 and x64, Linux x64 and arm64 (static musl) and
+Windows x64, one npm platform package each (ADR-005).
+
+## ADR-028: Port the test suites with their units
+
+Status: accepted (2026-11-28)
+Decision: the Vitest suites keep running against the TypeScript until the lift. Each unit brings
+its tests over as cargo tests, and `test/e2e.test.ts` becomes a Rust integration test with an
+in-process tonic server that asserts the bytes on the wire. Recorded cases are on top of these
+tests, not instead of them.

@@ -92,7 +92,7 @@ export default tseslint.config(
     // by a workflow under a runtime no tsconfig in this repository describes. The type-checked
     // rules below all need a project, and inventing one for two files that never ship would be a
     // tsconfig maintained for the linter's benefit alone.
-    ignores: ["dist/**", "**/dist/**", "node_modules/**", "test/fixtures/**", ".github/**"],
+    ignores: ["dist/**", "**/dist/**", "node_modules/**", "test/fixtures/**", ".github/**", "rust/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
