@@ -5,17 +5,29 @@
 //!
 //! Mirrored: the catalog (`Catalog`, `CatalogNode`, `SnapshotEnvironment` and their enums), git
 //! status, the mutations a sidebar plans (`MutateOp`, `MutateResult`), `EngineError`, a session's
-//! tab (`SessionTab`) and the ordering constants. Not mirrored: requests, runs, documents and
-//! streams, which nothing in front of an engine reads yet.
+//! tab (`SessionTab`) and the ordering constants; a run's events (`run`), and the requests,
+//! answers and pushes the editor and the response pane use (`engine`). Not mirrored: variables,
+//! specs, imports, grep, reports and phases, which no Rust pane reads yet.
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
+pub mod engine;
 mod intent;
+pub mod run;
 #[cfg(feature = "sample")]
 pub mod sample;
 
+pub use engine::{
+    BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
+    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft,
+};
 pub use intent::Intent;
+pub use run::{
+    ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead,
+    RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord, SseFrame, Status,
+    TestResult, TestStatus, Timings,
+};
 
 /// The gap left between neighbours, so a drop between two of them writes one file.
 pub const ORDER_STEP: f64 = 1000.0;
@@ -177,6 +189,17 @@ pub enum MutateOp {
         #[serde(default, skip_serializing_if = "Option::is_none", with = "optional")]
         order: Option<f64>,
     },
+    /// `personal` keeps the file in the user's config directory, outside the checkout.
+    CreateEnvironment {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        personal: Option<bool>,
+    },
+    DuplicateEnvironment {
+        target_id: String,
+        name: String,
+        personal: bool,
+    },
     Duplicate {
         target_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "optional")]
@@ -227,7 +250,7 @@ pub struct SessionTab {
 
 /// JavaScript has one number type and prints `1000`, where serde_json prints an `f64` as
 /// `1000.0`; an integral value goes out as an integer so the JSON matches.
-fn number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
     if value.fract() == 0.0 && value.abs() <= ORDER_ABSENT {
         #[expect(clippy::cast_possible_truncation, reason = "integral and within ±2^53, so exact")]
         serializer.serialize_i64(*value as i64)
@@ -236,7 +259,7 @@ fn number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> 
     }
 }
 
-mod optional {
+pub(crate) mod optional {
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -281,6 +304,11 @@ mod orders {
 mod tests {
     use super::*;
 
+    const RUN_EVENTS: &str = include_str!("../fixtures/run-events.jsonl");
+    const DOCUMENTS: [&str; 2] = [
+        include_str!("../fixtures/ws.documents.jsonl"),
+        include_str!("../fixtures/http-ws.documents.jsonl"),
+    ];
     const FIXTURES: [&str; 3] = [
         include_str!("../fixtures/ws.catalog.json"),
         include_str!("../fixtures/http-ws.catalog.json"),
@@ -345,5 +373,155 @@ mod tests {
         let status: GitStatus = serde_json::from_str(text).unwrap();
         assert_eq!(status.files["a.request.yaml"], GitFileStatus::Modified);
         assert_eq!(serde_json::to_string(&status).unwrap(), text);
+    }
+
+    #[test]
+    fn given_real_run_pushes_when_round_tripped_then_bytes_are_identical() {
+        let mut kinds = std::collections::BTreeSet::new();
+        for line in RUN_EVENTS.lines() {
+            let push: EnginePush = serde_json::from_str(line).unwrap();
+            if let EnginePush::RunEvent { event } = &push {
+                kinds.insert(
+                    serde_json::to_value(event).unwrap()["type"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                );
+            }
+            assert_eq!(serde_json::to_string(&push).unwrap(), line);
+        }
+        // Every event a single request can raise, from a real HTTP run, a gRPC call nobody
+        // answers, a build failure and an event stream.
+        for kind in [
+            "run-start",
+            "request-start",
+            "request-sent",
+            "response-head",
+            "response-frames",
+            "stream-end",
+            "response-body",
+            "response-failure",
+            "console",
+            "test",
+            "side-request",
+            "request-end",
+            "run-end",
+        ] {
+            assert!(kinds.contains(kind), "{kind} missing from the fixture");
+        }
+    }
+
+    #[test]
+    fn given_read_node_answers_when_round_tripped_then_bytes_are_identical() {
+        for text in DOCUMENTS {
+            for line in text.lines() {
+                let document: NodeDocument = serde_json::from_str(line).unwrap();
+                assert_eq!(document.kind, DocumentKind::Request);
+                assert_eq!(serde_json::to_string(&document).unwrap(), line);
+            }
+        }
+    }
+
+    #[test]
+    fn given_engine_requests_when_serialized_then_they_match_the_typescript_shape() {
+        let read = EngineRequest {
+            id: 7,
+            call: EngineCall::ReadNode {
+                node_id: "a".to_owned(),
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&read).unwrap(),
+            r#"{"id":7,"kind":"read-node","nodeId":"a"}"#
+        );
+        let write = EngineRequest {
+            id: 8,
+            call: EngineCall::WriteNode {
+                node_id: "a".to_owned(),
+                edits: vec![
+                    FieldEdit {
+                        path: vec!["headers".into(), 0.into(), "value".into()],
+                        value: Some(serde_json::json!("x")),
+                    },
+                    FieldEdit {
+                        path: vec!["auth".into()],
+                        value: None,
+                    },
+                    FieldEdit {
+                        path: vec!["body".into()],
+                        value: Some(serde_json::Value::Null),
+                    },
+                ],
+            },
+        };
+        let text = serde_json::to_string(&write).unwrap();
+        assert_eq!(
+            text,
+            r#"{"id":8,"kind":"write-node","nodeId":"a","edits":[{"path":["headers",0,"value"],"value":"x"},{"path":["auth"]},{"path":["body"],"value":null}]}"#
+        );
+        assert_eq!(serde_json::from_str::<EngineRequest>(&text).unwrap(), write);
+        let window = EngineRequest {
+            id: 9,
+            call: EngineCall::BodyWindow {
+                handle: "body-1".to_owned(),
+                offset: 65536,
+                length: None,
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&window).unwrap(),
+            r#"{"id":9,"kind":"body-window","handle":"body-1","offset":65536}"#
+        );
+        let mut args = RunArgs::new("n");
+        assert_eq!(serde_json::to_string(&args).unwrap(), r#"{"nodeId":"n"}"#);
+        args.environment = Some(None);
+        let text = serde_json::to_string(&args).unwrap();
+        assert_eq!(text, r#"{"nodeId":"n","environment":null}"#);
+        assert_eq!(serde_json::from_str::<RunArgs>(&text).unwrap(), args);
+        args.environment = Some(Some("QC".to_owned()));
+        assert_eq!(
+            serde_json::to_string(&args).unwrap(),
+            r#"{"nodeId":"n","environment":"QC"}"#
+        );
+    }
+
+    #[test]
+    fn given_engine_answers_when_read_then_ok_and_errors_are_told_apart() {
+        let ok = r#"{"id":3,"ok":true,"data":{"text":"ab","offset":0,"nextOffset":2,"byteLength":2,"eof":true}}"#;
+        let answer: EngineResponse = serde_json::from_str(ok).unwrap();
+        assert_eq!(serde_json::to_string(&answer).unwrap(), ok);
+        let window: BodyWindow = answer.into_result().unwrap();
+        assert!(window.eof);
+        let failed = r#"{"id":4,"ok":false,"error":{"message":"gone","details":["d"],"exitCode":1}}"#;
+        let answer: EngineResponse = serde_json::from_str(failed).unwrap();
+        assert_eq!(serde_json::to_string(&answer).unwrap(), failed);
+        assert_eq!(answer.into_result::<BodyWindow>().unwrap_err().message, "gone");
+        assert!(
+            serde_json::from_str::<EngineResponse>(
+                r#"{"id":4,"ok":true,"error":{"message":"x","details":[],"exitCode":1}}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn given_environment_mutations_when_serialized_then_they_match_the_typescript_shape() {
+        let created = MutateOp::CreateEnvironment {
+            name: "QC".to_owned(),
+            personal: Some(true),
+        };
+        assert_eq!(
+            serde_json::to_string(&created).unwrap(),
+            r#"{"op":"create-environment","name":"QC","personal":true}"#
+        );
+        let copied = MutateOp::DuplicateEnvironment {
+            target_id: "e".to_owned(),
+            name: "QC 2".to_owned(),
+            personal: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&copied).unwrap(),
+            r#"{"op":"duplicate-environment","targetId":"e","name":"QC 2","personal":false}"#
+        );
     }
 }
