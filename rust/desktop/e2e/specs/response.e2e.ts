@@ -1,0 +1,96 @@
+import { $, $$, browser, expect } from "@wdio/globals";
+import { closeAll, closeSettings, intents, loadSample, open, waitForTree } from "../support.js";
+
+// The shell's `responses` sample: three requests the stub engine answers with a 5 MB JSON body, a
+// twelve-event stream a quarter second apart, and a small JSON body (`app/src/engine.rs`).
+const RESPONSE_NODES = 4;
+const FIXTURE_ROW_COUNT = 7;
+const STREAM_FRAMES = 12;
+const ECHO_ID = "postman/collections/payment/Echo.request.yaml";
+
+function rangeText(): Promise<string> {
+  return $("#body-range span").getText();
+}
+
+describe("the response pane", () => {
+  before(async () => {
+    await closeSettings();
+    // The fixture catalog arrives first; a sample swapped in before it would be replaced by it.
+    await waitForTree(FIXTURE_ROW_COUNT);
+    await loadSample("responses", RESPONSE_NODES);
+    await closeAll();
+  });
+
+  afterEach(closeAll);
+
+  after(async () => {
+    await loadSample("ws", FIXTURE_ROW_COUNT);
+    await waitForTree(FIXTURE_ROW_COUNT);
+  });
+
+  it("givenNoRun_whenARequestOpens_thenThePaneSaysHowToGetOne", async () => {
+    await open("Created");
+    await expect($("#response-pane")).toHaveText("Send this request to see the response.");
+  });
+
+  it("givenAFiveMegabyteBody_whenItArrives_thenItIsShownAWindowAtATime", async () => {
+    await open("Large Body");
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await expect($("#response-size")).toHaveText("5.0 MB");
+    await expect($("#body-viewer .cm-content")).toHaveText(expect.stringContaining('"id"'));
+    await expect($("#body-pretty")).toBeDisabled();
+    await expect($("#body-pretty")).toHaveAttribute("aria-label", expect.stringContaining("Too large to pretty-print"));
+
+    const first = await rangeText();
+    expect(first).toMatch(/^0 B – .* of 5\.0 MB$/);
+    await $("#body-range").$("button=End").click();
+    await browser.waitUntil(async () => (await rangeText()) !== first, { timeoutMsg: "End never moved the window" });
+    expect(await rangeText()).toMatch(/– 5\.0 MB of 5\.0 MB$/);
+    await $("#body-range").$("button=Start").click();
+    await browser.waitUntil(async () => (await rangeText()).startsWith("0 B –"));
+  });
+
+  it("givenAnEventStream_whenItRuns_thenFramesArriveNewestFirstUntilItCloses", async () => {
+    await open("Event Stream");
+    await $("#request-send").click();
+    await expect($("#stream-state")).toHaveText("Streaming");
+    await expect($("#request-cancel")).toBeDisplayed();
+    await browser.waitUntil(async () => (await $$("[data-frame]").length) === STREAM_FRAMES, {
+      timeout: 10_000,
+      timeoutMsg: `the stream never showed ${STREAM_FRAMES} events`,
+    });
+    await expect($("#stream-state")).toHaveText("Connection closed");
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await expect($("#stream-count")).toHaveText(`${STREAM_FRAMES} events`);
+    await expect($("[data-frame]")).toHaveText(expect.stringContaining("[DONE]"));
+
+    await $("[data-frame] button").click();
+    await expect($("[data-frame] button")).toHaveAttribute("aria-expanded", "true");
+    await expect($("[data-frame] .cm-content")).toHaveText("[DONE]");
+  });
+
+  it("givenAStreamInFlight_whenCancelled_thenTheRunStopsAndSaysSo", async () => {
+    await open("Event Stream");
+    await $("#request-send").click();
+    await expect($("#stream-state")).toHaveText("Streaming");
+    const run = await $("#response-pane").getAttribute("data-run");
+    await $("#request-cancel").click();
+    await browser.waitUntil(async () => (await intents()).at(-1)?.intent === "cancel");
+    expect((await intents()).at(-1)).toEqual({ intent: "cancel", runId: run });
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await expect($("#request-send")).toBeDisplayed();
+    expect(await $$("[data-frame]").length).toBeLessThan(STREAM_FRAMES);
+  });
+
+  it("givenAGrpcCallThatCannotConnect_whenSent_thenTheFailureExplainsIt", async () => {
+    await loadSample("ws", FIXTURE_ROW_COUNT);
+    await open("Echo");
+    await expect($("#request-editor")).toHaveAttribute("data-node", ECHO_ID);
+    await $("#request-send").click();
+    await expect($("#response-failure")).toBeDisplayed();
+    await expect($("#response-failure")).toHaveText(expect.stringContaining("UNAVAILABLE"));
+    await expect($("#response-failure")).toHaveText(expect.stringContaining("No connection established"));
+    await expect($("#response-summary")).toHaveText(expect.stringContaining("transport"));
+  });
+});

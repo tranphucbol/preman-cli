@@ -1,6 +1,6 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
-import { TAB_SELECTOR, closeSettings, intents, row, tabState, waitForTree } from "../support.js";
+import { TAB_SELECTOR, closeAll, closeSettings, intents, open, row, tabState, waitForTree } from "../support.js";
 
 const FIXTURE_ROW_COUNT = 7;
 const PING_ID = "postman/collections/payment/Ping.request.yaml";
@@ -13,24 +13,12 @@ function focusActiveTab(): Promise<void> {
   }, TAB_SELECTOR);
 }
 
-async function closeAll(): Promise<void> {
-  while ((await $$(TAB_SELECTOR).length) > 0) {
-    await $(`${TAB_SELECTOR} button`).click();
-  }
-}
-
-async function open(...names: string[]): Promise<void> {
-  for (const name of names) {
-    await row(name).click();
-    await expect($(`${TAB_SELECTOR}[aria-selected=true][title="${name}"]`)).toBeDisplayed();
-  }
-}
-
 /** An edit to the editor's text, committed by leaving it: what marks the active tab unsaved. */
 async function editTheBody(): Promise<void> {
-  await $("[data-editor='json'] .cm-content").click();
+  await $("[data-editor='json-template'] .cm-content").click();
   await browser.keys(["x"]);
-  await $("#check-variables").click();
+  // Leaving the editor commits it, as a blur does in Electron.
+  await $("#request-tab-body").click();
 }
 
 describe("the tab strip", () => {
@@ -119,6 +107,8 @@ describe("the tab strip", () => {
     await expect($("button[aria-label='Close Ping, unsaved']")).toBeExisting();
     await browser.keys([Key.Command, "s"]);
     await expect($("button[aria-label='Close Ping']")).toBeExisting();
-    expect((await intents()).at(-1)).toEqual({ intent: "save", nodeId: PING_ID });
+    const save = (await intents()).at(-1);
+    expect(save).toMatchObject({ intent: "save", nodeId: PING_ID });
+    expect(save?.edits).toEqual([{ path: ["message", "content"], value: expect.stringContaining("x") }]);
   });
 });
