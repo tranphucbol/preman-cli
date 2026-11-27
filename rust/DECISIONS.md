@@ -241,3 +241,13 @@ Decision: the Vitest suites keep running against the TypeScript until the lift. 
 its tests over as cargo tests, and `test/e2e.test.ts` becomes a Rust integration test with an
 in-process tonic server that asserts the bytes on the wire. Recorded cases are on top of these
 tests, not instead of them.
+
+## ADR-029: Traffic lights move live, through isolated unsafe
+
+Status: accepted (2026-11-28)
+Decision: on macOS the window buttons move as soon as the density changes, as in Electron. Tauri
+has no setter for their position, so the app crate (`rust/desktop/app`) gets one small module of
+`objc2` calls (~60 lines), each `unsafe` block with a `// SAFETY:` comment. Every other crate keeps
+`#![forbid(unsafe_code)]`.
+Cost: the one place in the app where a wrong Objective-C call can crash the process instead of
+returning an error; it must be re-checked on each Tauri and macOS upgrade.

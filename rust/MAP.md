@@ -39,6 +39,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 026 | The Windows build is unsigned |
 | 027 | Five CLI targets on npm |
 | 028 | Port the test suites with their units |
+| 029 | Traffic lights move live, through isolated unsafe in the app crate |
 
 ## Research
 
@@ -122,8 +123,6 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
 ## Open questions
 
 - Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28.
-- Live traffic-light position on density change (isolated `unsafe` in the app crate, or on
-  restart): asked the user 2026-11-28.
 
 ## Merge notes
 
@@ -134,7 +133,7 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
   message survives, not `PremanError` details or exit code.
 - `rust/desktop-foundation` merged 2026-11-28: `.app` 6.5 MiB, DMG 4.55 MiB, warm launch to first
   render ~405 ms, idle ~96 MiB + ~107 MiB WebKit helpers. Traffic lights move with density only on
-  the next launch (live move needs `unsafe`, asked the user). Root scripts `tauri:run`,
+  the next launch; live move decided in ADR-029, open in the next desktop round. Root scripts `tauri:run`,
   `tauri:package`, `tauri:test`.
 - The two `test/events.test.ts` "givenGrpcCallRejected" failures seen by both sessions come from
   Phase A's fixture server (`rust/app-cases/servers/serve.mjs`) listening on 19099, the fixture
