@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["appearance"]
+# `ui` is the Dioxus page and only builds for wasm32 (`dx build`); a host `cargo build` skips it.
+default-members = ["appearance"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "MIT"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The wasm page is downloaded by nothing (Tauri serves it from the binary), but it is parsed on
+# every launch, so it is built for size.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
