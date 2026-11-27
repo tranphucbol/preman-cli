@@ -22,6 +22,9 @@ land; a unit names a thing the way this file does.
 | pm shim | The `pm` and legacy `postman` objects scripts see | `scripts/` | `rust/core-scripts-rs/js/pm.ts` bundled + host functions in `sandbox.rs` |
 | Sandbox module | One of the 12 libraries a script may `require` | `scripts/module-names.ts` | bundled JS, `core_scripts_rs::modules::BUNDLES` |
 | HttpPort | What `pm.sendRequest` needs from the HTTP client | `scripts/` -> `http/` | `core_scripts_rs::send::HttpPort` (implemented by the `http/` port) |
+| YAML core | Parse (strict and lenient, `yaml`'s own errors), emit at lineWidth 0, splice edits, zod-compatible checker | `yaml` + `zod` uses across core | `core::yaml` (crate `rust/core-yaml-rs`) |
+| Rendered auth | An auth block resolved against the variables, with its warnings | `auth/renderAuth` | `core::auth::{render_auth, RenderedAuth, RenderedAuthResult}` (crate `rust/core-auth-rs`) |
+| Workspace types | Entries, groups, run targets, resources, environments, shared links, injected file reader | `workspace/` | `core::workspace::{RequestEntry, GroupDefinition, RequestGroup, RunTarget, Resources, EnvironmentEntry, SharedLink, FileReader}` (crate `rust/core-workspace-rs`) |
 | FakerSource | Faker-backed dynamic values for `{{$randomX}}` | `vars/dynamic/` faker | `core_scripts_rs::FakerSource` (a `DynamicSource`) |
 | Live request | `pm.request` as scripts mutate it | `scripts/live-request.ts` | `core_scripts_rs::live::LiveRequest` (ADR-032) |
 | Outcome | The result of running one request: response, tests, timing, warnings | `runner.ts` | `core::run::Outcome` |

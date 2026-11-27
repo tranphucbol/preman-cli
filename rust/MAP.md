@@ -78,7 +78,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
-| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` + `auth/` claimed by ses_de14ad854ffe (branch rust/wave-3a-workspace) 2026-11-28; `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` open (after both) |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` open (after both) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | open |
@@ -135,8 +135,28 @@ strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
   in one `Sandbox`: asked the user 2026-11-28 (recommended: en-US Intl shim, fresh built-ins per script).
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
+- Broken YAML in an environment file: today it loads with no values; `core-workspace-rs` fails
+  naming the file (3 known diffs). Asked the user 2026-11-28 (ADR-003 covers text, not recovery).
+- Where the copied `ScriptOrigin` (from `scripts/`) and `TlsCertInput` (from `tls/`) live in
+  `core-workspace-rs`: settle when `http/` (wave 3c) joins the crates; until then they are copies.
+- Bundled google protos for a Rust binary: beside the executable, else the checkout. Settle in
+  Phase D packaging.
+- `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
 
 ## Merge notes
+
+- `rust/wave-3a-workspace` merged 2026-11-28 (`core-yaml-rs`, `core-workspace-rs`, `core-auth-rs`).
+  Bench through napi: workspace 3.9x slower (file readers 1.5-2.2x faster, entry/group crossings
+  slow), auth 1.7x slower: libraries for `http/`, `grpc/` and the runner, not enabled. `diff` does
+  not compare error text, so each crate replays a TS-written `tests/errors.jsonl` in cargo tests
+  (workspace 100, auth 250). Recorded again from this checkout with `PREMAN_NATIVE=off` (otherwise
+  `readHeader` runs the native port and the recorded messages are the port's); commands in
+  `handoff/wave-3a-workspace.md`. Recording personal environments writes into the real
+  `~/.config/preman/workspaces/ws-personal-<hash>/`. `core-vars-rs`, `core-workspace-rs` and
+  `core-auth-rs` keep napi bindings behind a default `napi` feature: after `refresh`, run the
+  crate's `record/napi-feature.py` and `cargo fmt`. Other differences: an explicit tag on a
+  replaced environment value is dropped, folded strings save as literal blocks (same parsed value),
+  sorting is ICU4X root collation.
 
 - `rust/wave-3b-scripts` merged 2026-11-28 (`core-scripts-rs`): cold start 2.5-3.1 ms, warm
   script 0.05 ms, first `require('cheerio')` 12.5 ms, +3.27 MB stripped (1.5 MB bundled JS).

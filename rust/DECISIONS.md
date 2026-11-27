@@ -130,6 +130,10 @@ Decision: edits splice only the edited value and leave the rest of the file as w
 an exception to ADR-004. `stringify` (import, convert) still matches the original byte for byte
 with a hand-written emitter. zod is replaced by a hand-written checker that keeps its messages.
 Consequences: edit cases compare the parsed result, not the bytes; a line goes into `RULES.md`.
+Note (2026-11-28, wave 3a): `core-yaml-rs` is the one home of the YAML and zod behaviour (parse
+strict and lenient, emit, splice edits, the checker). Stringify is byte-identical at lineWidth 0
+only, the one width preman uses. A replaced value loses an explicit tag (`!!int`), and a folded
+string is saved as a literal block; both parse to the same value.
 
 ## ADR-014: The UI is Dioxus 0.7 in Tauri's webview
 

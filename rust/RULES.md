@@ -6,3 +6,6 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - preman's own messages (PremanError text, details[], hints) match the original byte for byte; only error text that comes from a library may differ, and each such difference is listed in rust/DECISIONS.md (ADR-003).
 - The dx CLI version must equal the dioxus crate version exactly (0.7.10 now); bump both together (ADR-014).
 - In Dioxus a key only remounts inside a list: to remount one element when a value changes, wrap it in a one-item for.
+- rust-anything diff does not compare error text: prove preman's error messages with an errors.jsonl the TypeScript writes and a cargo test that replays it.
+- A crate another crate depends on keeps its napi bindings behind a default napi feature; re-apply it with the crate's record/napi-feature.py after refresh.
+- Record from the main checkout with PREMAN_NATIVE=off, so the TypeScript recorded is not an already-built native port.
