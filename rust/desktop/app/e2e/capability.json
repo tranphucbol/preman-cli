@@ -1,0 +1,6 @@
+{
+  "identifier": "e2e",
+  "description": "Only in a build with the `e2e` feature: the WebDriver plugins the WebdriverIO suite drives the app through.",
+  "windows": ["main"],
+  "permissions": ["wdio:default", "wdio-webdriver:default"]
+}

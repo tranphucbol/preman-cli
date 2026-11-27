@@ -1,0 +1,140 @@
+//! The one window, and what the page finds on `window` before its first script runs.
+
+use appearance::apply::preference_declarations;
+use appearance::color::rgb;
+use appearance::preferences::Preferences;
+use serde::Serialize;
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+pub const MAIN_LABEL: &str = "main";
+const TITLE: &str = "preman";
+/// `main.ts`'s defaults: the store's first-launch bounds and the window's floor.
+const DEFAULT_WIDTH: f64 = 1440.0;
+const DEFAULT_HEIGHT: f64 = 900.0;
+const MIN_WIDTH: f64 = 900.0;
+const MIN_HEIGHT: f64 = 560.0;
+/// How far the traffic lights sit from the window's left edge, and how tall they are: the bar is
+/// what centres them vertically.
+pub const TRAFFIC_LIGHT_INSET_PX: f64 = 12.0;
+pub const TRAFFIC_LIGHT_HEIGHT_PX: f64 = 12.0;
+/// The room the traffic lights take at the start of the title bar; constant across densities.
+pub const TITLE_BAR_GUTTER_PX: f64 = 76.0;
+const OPAQUE: u8 = 255;
+
+/// The `window.__PREMAN_BOOT__` the page reads (`ui/src/bridge.rs`'s `Boot`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Boot<'a> {
+    preferences: &'a Preferences,
+    title_bar_gutter: f64,
+}
+
+/// Where the traffic lights go for a bar of this height: `main.ts`'s `trafficLightPosition`.
+pub fn traffic_light_position(bar_height_px: f64) -> (f64, f64) {
+    (
+        TRAFFIC_LIGHT_INSET_PX,
+        ((bar_height_px - TRAFFIC_LIGHT_HEIGHT_PX) / 2.0).round(),
+    )
+}
+
+pub fn background(preferences: &Preferences) -> Color {
+    let colour = rgb(&preferences.window_background());
+    // Channels out of `rgb` are whole numbers in 0..=255 by construction.
+    Color(colour.r as u8, colour.g as u8, colour.b as u8, OPAQUE)
+}
+
+fn gutter() -> f64 {
+    if cfg!(target_os = "macos") {
+        TITLE_BAR_GUTTER_PX
+    } else {
+        0.0
+    }
+}
+
+/// Runs before any script of the page: the stored preferences for the page to start from, and
+/// every custom property already written, so the first frame the webview paints is the chosen
+/// theme rather than `app.css`'s literals corrected once the wasm has loaded. ADR-022's synchronous
+/// preload read, in the shape a webview offers it.
+pub fn boot_script(preferences: &Preferences) -> String {
+    let boot = Boot {
+        preferences,
+        title_bar_gutter: gutter(),
+    };
+    let declarations: Vec<(String, Option<String>)> =
+        preference_declarations(preferences.theme(), &preferences.appearance())
+            .into_iter()
+            .map(|declaration| (declaration.name, declaration.value))
+            .collect();
+    let boot = serde_json::to_string(&boot).unwrap_or_else(|_| "{}".to_owned());
+    let declarations = serde_json::to_string(&declarations).unwrap_or_else(|_| "[]".to_owned());
+    format!(
+        "window.__PREMAN_BOOT__ = {boot};\n\
+         (function () {{\n\
+           var apply = function () {{\n\
+             var style = document.documentElement.style;\n\
+             {declarations}.forEach(function (d) {{ d[1] === null ? style.removeProperty(d[0]) : style.setProperty(d[0], d[1]); }});\n\
+           }};\n\
+           if (document.documentElement) apply(); else document.addEventListener('readystatechange', apply, {{ once: true }});\n\
+           var report = function (message) {{\n\
+             var tauri = window.__TAURI__;\n\
+             if (tauri) tauri.core.invoke('page_error', {{ message: String(message) }});\n\
+           }};\n\
+           window.addEventListener('error', function (e) {{ report(e.message + ' at ' + e.filename + ':' + e.lineno); }});\n\
+           window.addEventListener('unhandledrejection', function (e) {{ report(e.reason && e.reason.stack || e.reason); }});\n\
+           var error = console.error;\n\
+           console.error = function () {{ report(Array.prototype.join.call(arguments, ' ')); error.apply(console, arguments); }};\n\
+         }})();\n"
+    )
+}
+
+pub fn create<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> tauri::Result<WebviewWindow<R>> {
+    let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::default())
+        .title(TITLE)
+        .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+        .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
+        .background_color(background(preferences))
+        // Shown once the page has painted (`page_ready`), as Electron's `ready-to-show`.
+        .visible(false)
+        .initialization_script(boot_script(preferences));
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let (x, y) = traffic_light_position(preferences.bar_height_px());
+        builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(x, y))
+    };
+    builder.build()
+}
+
+/// Repaints what no stylesheet reaches after a preference changed.
+pub fn apply_chrome<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        window.set_background_color(Some(background(preferences)))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appearance::density::Density;
+
+    #[test]
+    fn traffic_lights_centre_in_each_bar() {
+        assert_eq!(traffic_light_position(Density::Default.tokens().bar), (12.0, 14.0));
+        assert_eq!(traffic_light_position(Density::Compact.tokens().bar), (12.0, 12.0));
+        assert_eq!(traffic_light_position(Density::Comfortable.tokens().bar), (12.0, 16.0));
+    }
+
+    #[test]
+    fn boot_script_carries_preferences_and_every_token() {
+        let script = boot_script(&Preferences::default());
+        assert!(script.starts_with("window.__PREMAN_BOOT__ = {\"preferences\":{\"themeId\":\"preman-dark\""));
+        assert!(script.contains(r##"["--color-canvas","#0e1016"]"##));
+        assert!(script.contains(r##"["--color-frame","#20232c"]"##));
+        assert!(script.contains(r#"["--font-user-mono",null]"#));
+        assert_eq!(background(&Preferences::default()), Color(0x20, 0x23, 0x2c, OPAQUE));
+    }
+}

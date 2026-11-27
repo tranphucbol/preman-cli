@@ -10,6 +10,8 @@ pub mod density;
 pub mod fonts;
 pub mod islands;
 pub mod oklab;
+#[cfg(feature = "serde")]
+pub mod preferences;
 pub mod theme;
 pub mod themes;
 

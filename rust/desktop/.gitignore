@@ -1,2 +1,4 @@
 target/
 /web/dist/
+/ui/public/
+/app/gen/

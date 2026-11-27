@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["appearance"]
+members = ["appearance", "ui", "app"]
 # `ui` is the Dioxus page and only builds for wasm32 (`dx build`); a host `cargo build` skips it.
-default-members = ["appearance"]
+default-members = ["appearance", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,3 +30,6 @@ strip = true
 inherits = "release"
 opt-level = "z"
 panic = "abort"
+# wasm-bindgen reads its metadata from custom sections a strip removes; `dx` runs `wasm-opt` on
+# the bindgen output instead, which is where the size comes off.
+strip = false

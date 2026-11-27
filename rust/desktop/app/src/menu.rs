@@ -1,0 +1,95 @@
+//! The application menu: `main.ts`'s template, item for item.
+//!
+//! Every item the page acts on is sent to it as a `menu` event carrying the item's id. Today the
+//! page acts on Settings alone; the workspace items are disabled until the engine exists to answer
+//! them, so the menu shows what is coming without offering what is not there.
+
+use tauri::menu::{Menu, MenuItemBuilder, Submenu, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Runtime};
+
+pub const MENU_EVENT: &str = "menu";
+pub const SETTINGS: &str = "settings";
+const CHECK_FOR_UPDATES: &str = "check-for-updates";
+const OPEN_WORKSPACE: &str = "open-workspace";
+const CREATE_WORKSPACE: &str = "create-workspace";
+const MIGRATE_POSTMAN: &str = "migrate-postman";
+const IMPORT_COMMAND: &str = "import-command";
+const COPY_COMMAND: &str = "copy-command";
+
+/// The items that are only placeholders until their feature is ported.
+const NOT_YET: bool = false;
+
+fn file_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).enabled(NOT_YET).build(app);
+    let open = MenuItemBuilder::with_id(OPEN_WORKSPACE, "Open Workspace…")
+        .accelerator("CmdOrCtrl+Shift+O")
+        .enabled(NOT_YET)
+        .build(app)?;
+    let builder = SubmenuBuilder::new(app, "File")
+        .item(&open)
+        .item(&item(CREATE_WORKSPACE, "Create New Workspace…")?)
+        .item(&item(MIGRATE_POSTMAN, "Migrate from Postman…")?)
+        .item(&item(IMPORT_COMMAND, "Import from cURL or grpcurl…")?)
+        .item(&item(COPY_COMMAND, "Copy as cURL or grpcurl")?);
+    let builder = if cfg!(target_os = "macos") {
+        builder.separator().close_window()
+    } else {
+        builder.separator().item(&settings_item(app)?).separator().quit()
+    };
+    builder.build()
+}
+
+fn settings_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::MenuItem<R>> {
+    MenuItemBuilder::with_id(SETTINGS, "Settings…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)
+}
+
+pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::new(app)?;
+    if cfg!(target_os = "macos") {
+        let updates = MenuItemBuilder::with_id(CHECK_FOR_UPDATES, "Check for Updates…")
+            .enabled(NOT_YET)
+            .build(app)?;
+        let app_menu = SubmenuBuilder::new(app, "preman")
+            .about(None)
+            .separator()
+            .item(&updates)
+            .separator()
+            .item(&settings_item(app)?)
+            .separator()
+            .services()
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .quit()
+            .build()?;
+        menu.append(&app_menu)?;
+    }
+    menu.append(&file_menu(app)?)?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let view = SubmenuBuilder::new(app, "View").fullscreen().build()?;
+    let window = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .maximize()
+        .separator()
+        .close_window()
+        .build()?;
+    menu.append_items(&[&edit, &view, &window])?;
+    Ok(menu)
+}
+
+/// Every custom item reaches the page; the predefined ones never get here.
+pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let _ = app.emit(MENU_EVENT, id);
+}
