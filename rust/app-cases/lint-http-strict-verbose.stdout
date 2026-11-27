@@ -1,0 +1,7 @@
+workspace [CWD]/test/fixtures/http-ws
+
+  admin/Profile  postman/collections/admin/Profile.request.yaml
+    warn  headers.Authorization  bearer auth replaces the authored "Authorization" header [auth-header-replaced]
+           delete the auth block to send the header instead, or delete the header
+
+1 warning in 9 requests checked

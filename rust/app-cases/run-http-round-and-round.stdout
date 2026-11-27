@@ -1,0 +1,5 @@
+admin/Round And Round  →  GET /loop
+target http://127.0.0.1:47120 [plaintext] (request url)
+warn: stopped after 5 redirects
+
+✗ 302 Found [..]

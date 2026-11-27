@@ -1,0 +1,7 @@
+payment/Descriptor Only  →  pe.aev2.ExchangeService.Exchange
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema descriptor
+warn: schema file not found: [CWD]/test/fixtures/ws/postman/collections/payment/does-not-exist.proto
+warn: using the descriptor embedded in the request; it may be stale or partial
+
+✗ UNIMPLEMENTED [..]
+The server does not implement the method /pe.aev2.ExchangeService/Exchange

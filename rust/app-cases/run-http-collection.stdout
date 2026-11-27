@@ -1,0 +1,14 @@
+admin  9 requests
+
+✓ admin/Login            200 OK [..] 2/2 tests
+✓ admin/Profile          200 OK [..] 1/1 tests
+✗ admin/Denied           401 Unauthorized [..] 1/1 tests
+✓ admin/Echo Get Body    200 OK [..]
+✓ admin/Squeezed         200 OK [..]
+✗ admin/Round And Round  302 Found [..]
+✓ admin/Side Login       200 OK [..] 1/1 tests
+✓ admin/Callback Login   200 OK [..] 1/1 tests
+✓ admin/Signed Form      200 OK [..] 2/2 tests
+
+9 requests · 7 ok · 2 business · 8 assertions · 8 passed · [..]
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

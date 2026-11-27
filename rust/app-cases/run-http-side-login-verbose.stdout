@@ -1,0 +1,24 @@
+admin/Side Login  →  GET /profile
+target http://127.0.0.1:47120 [plaintext] (request url)
+script request POST http://127.0.0.1:47120/login → 200 OK [..]
+request headers:
+  Cookie: sid=sess…
+  authorization: Bearer j…
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "query": {},
+  "cookie": "sid=session-abc",
+  "body": ""
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5
+  transfer-encoding: chunked
+
+✓ the side request's cookie came along
+1 test · 1 passed
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

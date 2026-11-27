@@ -1,0 +1,11 @@
+$kind: collection
+name: payment
+variables:
+  - key: greeting
+    value: from-collection
+  - key: off
+    value: x
+    disabled: true
+scripts:
+  - type: grpc:beforeInvoke
+    code: console.log(pm.collectionVariables.get("greeting"), pm.variables.get("greeting"));

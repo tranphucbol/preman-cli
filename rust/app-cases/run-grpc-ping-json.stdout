@@ -1,0 +1,63 @@
+{
+  "request": {
+    "name": "Ping",
+    "path": "payment/Ping",
+    "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Ping.request.yaml"
+  },
+  "protocol": "grpc",
+  "target": {
+    "authority": "localhost:47101",
+    "tls": false,
+    "source": "config/application-local.yml grpc.port"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [
+    {
+      "name": "message echoes what we sent",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "methodPath": "test.echo.EchoService.Ping",
+  "schemaSource": "proto-file",
+  "request_message": {
+    "text": "ping"
+  },
+  "request_metadata": {
+    "x-collection-script": "payment"
+  },
+  "ok": true,
+  "status": {
+    "code": 0,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "OK",
+    "message": "done",
+    "echoed": "ping"
+  },
+  "responseMetadata": {
+    "content-type": "application/grpc+proto",
+    "x-initial": "fixture",
+    "date": "Fri, 27 Nov 2026 [..] GMT"
+  },
+  "trailers": {},
+  "returnCode": "OK"
+}

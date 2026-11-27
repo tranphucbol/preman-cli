@@ -1,0 +1,9 @@
+admin  3 requests
+
+✓ admin/Login    200 OK [..] 2/2 tests
+✓ admin/Profile  200 OK [..] 1/1 tests
+✗ admin/Denied   401 Unauthorized [..] 1/1 tests
+
+3 requests · 2 ok · 1 business · 4 assertions · 4 passed · [..]
+stopped early: --bail
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

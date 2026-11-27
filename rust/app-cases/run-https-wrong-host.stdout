@@ -1,0 +1,6 @@
+admin/Echo Get Body  →  GET /echo
+target https://localhost:47123 [tls] (--url)
+warn: the server certificate does not cover the host you dialled; dial a host it covers, or pass -k to skip verification (Host: localhost. is not in the cert's altnames: DNS:wrong.example)
+
+✗ no response [..]
+Hostname/IP does not match certificate's altnames: Host: localhost. is not in the cert's altnames: DNS:wrong.example

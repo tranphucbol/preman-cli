@@ -1,0 +1,9 @@
+$kind: http-request
+name: Authed
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: ''
+order: 99

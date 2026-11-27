@@ -1,0 +1,14 @@
+$kind: http-request
+name: Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: urlencoded
+  urlencoded:
+    - key: note
+      value: a+b/c=
+    - key: ünï
+      value: ✓ 🚀
+auth:
+  type: noauth
+order: 99

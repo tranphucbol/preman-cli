@@ -1,0 +1,12 @@
+admin/Route  →  GET /latin1
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+caf�
+
+response headers:
+  connection: keep-alive
+  content-type: text/plain; charset=iso-8859-1
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5
+  transfer-encoding: chunked

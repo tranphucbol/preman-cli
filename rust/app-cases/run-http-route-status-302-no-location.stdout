@@ -1,0 +1,8 @@
+admin/Route  →  GET /status/302
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ 302 Found [..]
+{
+  "return_code": "FAILED",
+  "status": 302
+}

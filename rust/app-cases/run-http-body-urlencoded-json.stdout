@@ -1,0 +1,56 @@
+{
+  "request": {
+    "name": "Body",
+    "path": "admin/Body",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Body.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "POST",
+  "url": "http://127.0.0.1:47120/echo",
+  "finalUrl": "http://127.0.0.1:47120/echo",
+  "request_headers": {
+    "content-type": "application/x-www-form-urlencoded",
+    "content-length": "54"
+  },
+  "request_body": "note=a%2Bb%2Fc%3D&%C3%BCn%C3%AF=%E2%9C%93+%F0%9F%9A%80",
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "method": "POST",
+    "query": {},
+    "body": "note=a%2Bb%2Fc%3D&%C3%BCn%C3%AF=%E2%9C%93+%F0%9F%9A%80",
+    "cookie": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

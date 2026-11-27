@@ -1,0 +1,3 @@
+error: cannot use the supplied certificate material
+reason: error:1C800064:Provider routines::bad decrypt
+if the key is encrypted, pass --ssl-client-passphrase <text>

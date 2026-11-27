@@ -1,0 +1,8 @@
+db
+GRPC plain Echo
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  x-dup: 1, 2
+  x-map-a: hello
+  x-map-b: two
+  message: {"text":"hi"}

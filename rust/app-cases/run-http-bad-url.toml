@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "admin/Echo Get Body", "--var", "http_url=not a url", "--dir", "test/fixtures/http-ws"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "run-http-bad-url.in"

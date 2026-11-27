@@ -1,0 +1,8 @@
+LOCAL
+[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml
+
+  greeting = hello
+  grpc_url = (empty)
+  mode = SUCCEED
+  nested_token = {{greeting}} world
+  trans_id = (empty)

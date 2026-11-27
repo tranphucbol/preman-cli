@@ -1,0 +1,12 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/boom"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.request.url = pm.variables.get("http_url") + "/echo?rewritten=true";
+order: 99

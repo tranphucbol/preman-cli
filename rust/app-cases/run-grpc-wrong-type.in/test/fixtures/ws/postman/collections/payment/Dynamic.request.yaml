@@ -1,0 +1,14 @@
+$kind: grpc-request
+name: Dynamic
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "amount": "not a number"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+order: 99

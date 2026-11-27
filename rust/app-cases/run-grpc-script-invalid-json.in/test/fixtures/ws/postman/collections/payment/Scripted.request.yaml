@@ -1,0 +1,19 @@
+$kind: grpc-request
+name: Scripted
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+scripts:
+  - type: beforeInvoke
+    language: text/javascript
+    code: |-
+      pm.request.body.raw = "{not json";
+order: 99

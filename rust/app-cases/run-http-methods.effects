@@ -1,0 +1,6 @@
+db
+HTTP http PATCH /echo?x=1&x=2&e=%C3%A9
+  connection: keep-alive
+  content-length: 0
+  host: 127.0.0.1:47120
+  body: (empty)

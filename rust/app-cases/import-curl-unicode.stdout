@@ -1,0 +1,12 @@
+Would import POST echo into admin
+
+$kind: http-request
+name: echo
+method: POST
+url: http://127.0.0.1:47120/echo?q=café
+headers:
+  - key: x-note
+    value: ✓ 🚀
+body:
+  type: raw
+  content: nämé=Ünïcode

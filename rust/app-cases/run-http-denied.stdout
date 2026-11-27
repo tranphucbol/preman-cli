@@ -1,0 +1,11 @@
+admin/Denied  →  GET /boom
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ 401 Unauthorized [..]
+{
+  "return_code": "UNAUTHENTICATED",
+  "message": "denied"
+}
+
+✓ the error body is readable
+1 test · 1 passed

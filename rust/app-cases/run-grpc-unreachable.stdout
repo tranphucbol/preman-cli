@@ -1,0 +1,5 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47199 [plaintext] (--url) · schema proto-file
+
+✗ UNAVAILABLE [..]
+No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:47199. Resolution note: 

@@ -1,0 +1,11 @@
+{
+  "name": "LOCAL",
+  "file": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+  "values": {
+    "grpc_url": "",
+    "trans_id": "",
+    "greeting": "hello",
+    "mode": "SUCCEED",
+    "nested_token": "{{greeting}} world"
+  }
+}

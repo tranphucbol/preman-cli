@@ -1,0 +1,32 @@
+<testsuites name="preman" tests="10" failures="2" errors="0" [..]>
+  <testsuite name="admin/Login" tests="2" failures="0" errors="0" [..]>
+    <testcase classname="admin/Login" name="logged in" [..]/>
+    <testcase classname="admin/Login" name="the live cookie survived the delete-then-set pair" [..]/>
+  </testsuite>
+  <testsuite name="admin/Profile" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="admin/Profile" name="bearer auth reached the server" [..]/>
+  </testsuite>
+  <testsuite name="admin/Denied" tests="2" failures="1" errors="0" [..]>
+    <testcase classname="admin/Denied" name="the error body is readable" [..]/>
+    <testcase classname="admin/Denied" name="request" [..]>
+      <failure>HTTP status: 401 Unauthorized</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="admin/Echo Get Body" tests="0" failures="0" errors="0" [..]/>
+  <testsuite name="admin/Squeezed" tests="0" failures="0" errors="0" [..]/>
+  <testsuite name="admin/Round And Round" tests="1" failures="1" errors="0" [..]>
+    <testcase classname="admin/Round And Round" name="request" [..]>
+      <failure>HTTP status: 302 Found</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="admin/Side Login" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="admin/Side Login" name="the side request&apos;s cookie came along" [..]/>
+  </testsuite>
+  <testsuite name="admin/Callback Login" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="admin/Callback Login" name="the callback login authenticated this request" [..]/>
+  </testsuite>
+  <testsuite name="admin/Signed Form" tests="2" failures="0" errors="0" [..]>
+    <testcase classname="admin/Signed Form" name="scripts see the authored fields, not the encoded string" [..]/>
+    <testcase classname="admin/Signed Form" name="the form reached the server percent-encoded" [..]/>
+  </testsuite>
+</testsuites>

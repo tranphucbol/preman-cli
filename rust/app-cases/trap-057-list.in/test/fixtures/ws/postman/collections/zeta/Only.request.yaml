@@ -1,0 +1,4 @@
+$kind: http-request
+name: Only
+url: http://127.0.0.1/
+method: POST

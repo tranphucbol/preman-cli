@@ -1,0 +1,10 @@
+$kind: grpc-request
+name: Stream
+url: "{{grpc_url}}"
+methodPath: test.echo.StreamService.Download
+message:
+  content: '{"text": "x"}'
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/streaming.proto
+order: 99

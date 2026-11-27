@@ -1,0 +1,7 @@
+db
+HTTP http POST /echo
+  connection: keep-alive
+  content-length: 71
+  content-type: application/json
+  host: 127.0.0.1:47120
+  body: "{\n  // comment\n  \"a\": \"uploaded\", /* more */\n  \"url\": \"http://x/*y*/\"\n}"

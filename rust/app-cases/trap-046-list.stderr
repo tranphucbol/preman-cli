@@ -1,0 +1,3 @@
+[31merror:[39m no Postman workspace found in [CWD]/héllo wörld or any parent directory
+looked for .postman/resources.yaml or postman/collections
+pass --dir <path> to point at the repo explicitly

@@ -1,0 +1,7 @@
+payment/Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+warn: afterResponse scripts skipped: the call failed at the transport level
+
+✗ INTERNAL [..]
+handler exploded
+saved trans_id=[..] → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

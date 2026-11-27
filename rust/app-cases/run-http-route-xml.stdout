@@ -1,0 +1,5 @@
+admin/Route  →  GET /xml
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+<?xml version="1.0"?><receipt id="7"><amount currency="VND">1000</amount></receipt>

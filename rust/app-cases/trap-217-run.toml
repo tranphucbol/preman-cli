@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "héllo wörld", "--dir", "test/fixtures/ws", "--url", "localhost:47111", "--tls", "--ssl-extra-ca-certs", "test/fixtures/ssl/ca.crt", "--ssl-client-cert", "test/fixtures/ssl/client.crt", "--ssl-client-key", "test/fixtures/ssl/client.key"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "trap-217-run.in"

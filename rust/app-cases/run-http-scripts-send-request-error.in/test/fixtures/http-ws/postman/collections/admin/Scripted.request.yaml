@@ -1,0 +1,12 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      await pm.sendRequest("http://127.0.0.1:47199/x");
+order: 99

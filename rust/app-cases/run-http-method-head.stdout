@@ -1,0 +1,9 @@
+admin/Route  →  HEAD /echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5

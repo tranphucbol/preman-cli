@@ -1,0 +1,2 @@
+error: sandbox require() cannot load "fs"
+available modules: ajv, atob, btoa, chai, cheerio, crypto-js, csv-parse/lib/sync, lodash, moment, tv4, uuid, xml2js

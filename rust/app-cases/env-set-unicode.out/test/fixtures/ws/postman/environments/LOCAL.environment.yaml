@@ -1,0 +1,17 @@
+# Local development environment.
+# Comments and key order here must survive a writeback.
+name: LOCAL
+values:
+  - key: grpc_url # empty on purpose: exercises the config fallback
+    value: ''
+  - key: trans_id
+    value: ''
+  - key: greeting
+    value: "Grüße 🚀 \"quoted\" 'single' #hash: colon"
+  - key: mode
+    value: SUCCEED
+  - key: disabled_var
+    value: nope
+    enabled: false
+  - key: nested_token # a value that is itself a token: exercises recursive expansion
+    value: '{{greeting}} world'

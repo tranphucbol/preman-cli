@@ -1,0 +1,11 @@
+$kind: http-request
+name: echo
+method: POST
+url: http://127.0.0.1:47120/echo?from=curl
+headers:
+  - key: content-type
+    value: application/json
+body:
+  type: raw
+  content: '{"sku":"A-1","qty":2}'
+order: 1090

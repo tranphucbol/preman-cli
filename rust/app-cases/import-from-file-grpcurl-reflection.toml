@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["import", "--from", "test/fixtures/curl/grpcurl-reflection.txt", "--dry-run", "--dir", "test/fixtures/ws"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 0
+fs.sandbox = true
+fs.base = "import-from-file-grpcurl-reflection.in"

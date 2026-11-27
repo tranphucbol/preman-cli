@@ -1,0 +1,2 @@
+error: test.echo.StreamService.Download is a streaming method, which preman does not support yet
+requestStream=false responseStream=true

@@ -1,0 +1,2 @@
+error: unknown env subcommand "héllo wörld"
+expected `show` or `set`

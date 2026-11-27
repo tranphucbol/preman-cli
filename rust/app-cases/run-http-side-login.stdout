@@ -1,0 +1,14 @@
+admin/Side Login  →  GET /profile
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "query": {},
+  "cookie": "sid=session-abc",
+  "body": ""
+}
+
+✓ the side request's cookie came along
+1 test · 1 passed
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

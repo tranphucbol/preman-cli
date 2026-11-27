@@ -1,0 +1,14 @@
+{
+  "schema": "rust-anything/front-door@1",
+  "name": "preman",
+  "commands": [
+    "copy",
+    "env",
+    "import",
+    "lint",
+    "list",
+    "protos",
+    "run"
+  ],
+  "units": []
+}

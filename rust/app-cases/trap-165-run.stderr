@@ -1,0 +1,2 @@
+error: unknown reporter "html"
+available reporters: cli, json, junit

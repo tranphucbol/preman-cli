@@ -1,0 +1,71 @@
+{
+  "root": "[CWD]/test/fixtures/http-ws",
+  "workspaceId": null,
+  "requests": [
+    {
+      "path": "admin/Login",
+      "name": "Login",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Login.request.yaml"
+    },
+    {
+      "path": "admin/Profile",
+      "name": "Profile",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Profile.request.yaml"
+    },
+    {
+      "path": "admin/Denied",
+      "name": "Denied",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Denied.request.yaml"
+    },
+    {
+      "path": "admin/Echo Get Body",
+      "name": "Echo Get Body",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml"
+    },
+    {
+      "path": "admin/Squeezed",
+      "name": "Squeezed",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Squeezed.request.yaml"
+    },
+    {
+      "path": "admin/Round And Round",
+      "name": "Round And Round",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Round And Round.request.yaml"
+    },
+    {
+      "path": "admin/Side Login",
+      "name": "Side Login",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Side Login.request.yaml"
+    },
+    {
+      "path": "admin/Callback Login",
+      "name": "Callback Login",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Callback Login.request.yaml"
+    },
+    {
+      "path": "admin/Signed Form",
+      "name": "Signed Form",
+      "kind": "http-request",
+      "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Signed Form.request.yaml"
+    }
+  ],
+  "environments": [
+    {
+      "name": "QC",
+      "file": "[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml",
+      "keys": [
+        "http_url",
+        "token"
+      ]
+    }
+  ],
+  "specs": []
+}

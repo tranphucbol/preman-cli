@@ -1,0 +1,6 @@
+db
+HTTP http GET /profile?tab=main&page=2
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  x-trace: trace-1
+  body: (empty)

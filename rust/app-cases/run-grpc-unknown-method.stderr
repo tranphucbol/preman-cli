@@ -1,0 +1,4 @@
+error: method "Nope" not found on test.echo.EchoService
+available methods:
+  test.echo.EchoService.Echo
+  test.echo.EchoService.Ping

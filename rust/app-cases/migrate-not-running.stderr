@@ -1,0 +1,4 @@
+  connecting            0 reads
+error: Postman Desktop does not appear to be running
+no home/Library/Application Support/Postman/DevToolsActivePort
+open Postman Desktop and sign in, then try again

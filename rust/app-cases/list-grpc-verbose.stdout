@@ -1,0 +1,24 @@
+workspace [CWD]/test/fixtures/ws
+
+requests
+  payment
+    Ping  grpc
+    Echo  grpc
+    Legacy Http  websocket-request
+    Descriptor Only  grpc
+  payment/nested
+    Deep Echo  grpc
+
+environments
+  LOCAL  5 vars
+
+proto specs (2)
+  [CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto
+  [CWD]/test/fixtures/ws/src/main/proto/echo/common.proto
+
+include dirs (5)
+  [CWD]/test/fixtures/ws/src/main/proto
+  [CWD]/test/fixtures/ws
+  [CWD]/test/fixtures/ws/src
+  [CWD]/test/fixtures/ws/src/main
+  [CWD]/test/fixtures/ws/src/main/proto/echo

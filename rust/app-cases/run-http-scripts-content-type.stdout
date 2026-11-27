@@ -1,0 +1,23 @@
+admin/Scripted  →  POST /echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+request headers:
+  Content-Type: application/vnd.custom+json
+  content-length: 7
+request body:
+{
+  "a": 1
+}
+
+✓ 200 OK [..]
+{
+  "method": "POST",
+  "query": {},
+  "body": "{\"a\":1}",
+  "cookie": ""
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5
+  transfer-encoding: chunked

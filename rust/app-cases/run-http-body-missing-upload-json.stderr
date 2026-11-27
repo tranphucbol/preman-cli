@@ -1,0 +1,2 @@
+error: formdata field "receipt" file "missing.pdf" could not be resolved
+ENOENT: no such file or directory, lstat '[CWD]/test/fixtures/http-ws/missing.pdf'

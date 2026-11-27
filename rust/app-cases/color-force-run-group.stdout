@@ -1,0 +1,12 @@
+[1mpayment[22m  [2m5 requests[22m
+
+[32m✓[39m payment/Ping              [32mOK / OK[39m [2m[..][22m [2m1/1 tests[22m
+[33m✗[39m payment/Echo              [33mOK / OK[39m [2m[..][22m [31m1/2 tests[39m
+[31m  ✗ return_code is as expected[39m
+[2m    expected 'OK' to equal 'NOPE'[22m
+[2m-[22m payment/Legacy Http       [2mskipped: websocket-request is not supported yet[22m
+[31m✗[39m payment/Descriptor Only   [31mUNIMPLEMENTED[39m [2m[..][22m
+[32m✓[39m payment/nested/Deep Echo  [32mOK / OK[39m [2m[..][22m
+
+5 requests[2m · [22m[32m2 ok[39m[2m · [22m[33m1 with failed tests[39m[2m · [22m[31m1 failed[39m[2m · [22m[2m1 skipped[22m[2m · [22m3 assertions[2m · [22m[32m2 passed[39m[2m · [22m[31m1 failed[39m[2m · [22m[2m[..][22m
+[2msaved trans_id=[..] last_return_code=OK → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml[22m

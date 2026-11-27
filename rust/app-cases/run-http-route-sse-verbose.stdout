@@ -1,0 +1,22 @@
+admin/Route  →  GET /sse
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+event: greeting
+data: hello
+
+id: 2
+data: {"n":2}
+
+: a comment
+data: line one
+data: line two
+
+
+response headers:
+  cache-control: no-cache
+  connection: keep-alive
+  content-type: text/event-stream
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5
+  transfer-encoding: chunked

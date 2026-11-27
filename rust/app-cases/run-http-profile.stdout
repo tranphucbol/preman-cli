@@ -1,0 +1,14 @@
+admin/Profile  →  GET /profile?tab=main&page=2
+target http://127.0.0.1:47120 [plaintext] (request url)
+warn: query params already in the url were not appended twice: tab
+warn: bearer token is empty; sending the request unauthenticated
+
+✗ 401 Unauthorized [..]
+{
+  "return_code": "UNAUTHENTICATED",
+  "message": "bad token"
+}
+
+✗ bearer auth reached the server
+  expected status 200 but got 401 (Unauthorized)
+1 test · 1 failed

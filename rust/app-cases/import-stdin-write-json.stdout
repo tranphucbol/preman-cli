@@ -1,0 +1,30 @@
+{
+  "plan": {
+    "format": "curl",
+    "kind": "http-request",
+    "name": "echo",
+    "request": {
+      "$kind": "http-request",
+      "name": "echo",
+      "url": "http://127.0.0.1:47120/echo?from=curl",
+      "method": "POST",
+      "headers": [
+        {
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "type": "raw",
+        "content": "{\"sku\":\"A-1\",\"qty\":2}"
+      }
+    },
+    "contents": "$kind: http-request\nname: echo\nmethod: POST\nurl: http://127.0.0.1:47120/echo?from=curl\nheaders:\n  - key: content-type\n    value: application/json\nbody:\n  type: raw\n  content: '{\"sku\":\"A-1\",\"qty\":2}'\n",
+    "dropped": [],
+    "warnings": [],
+    "specs": null
+  },
+  "name": "echo",
+  "destination": "admin",
+  "file": "postman/collections/admin/echo.request.yaml"
+}

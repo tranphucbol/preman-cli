@@ -1,0 +1,23 @@
+Would import POST orders into admin
+
+  Not imported
+    --compressed  preman already negotiates response encoding
+
+$kind: http-request
+name: orders
+method: POST
+url: https://api.example.test/v1/orders?page=2&sort=desc
+headers:
+  - key: accept
+    value: application/json
+  - key: accept-language
+    value: en-GB,en;q=0.9
+  - key: content-type
+    value: application/json
+  - key: x-note
+    value: it's fine
+  - key: authorization
+    value: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig
+body:
+  type: raw
+  content: '{"item":"widget","qty":2}'

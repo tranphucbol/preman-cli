@@ -1,0 +1,11 @@
+bin.name = "preman"
+args = ["list", "--dir", "héllo wörld"]
+env.add.CI = "true"
+env.add.HOME = "home"
+env.add.NO_COLOR = "1"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "trap-047-list.in"

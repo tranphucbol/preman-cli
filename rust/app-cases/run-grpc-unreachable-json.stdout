@@ -1,0 +1,45 @@
+{
+  "request": {
+    "name": "Ping",
+    "path": "payment/Ping",
+    "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Ping.request.yaml"
+  },
+  "protocol": "grpc",
+  "target": {
+    "authority": "localhost:47199",
+    "tls": false,
+    "source": "--url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 2,
+  "methodPath": "test.echo.EchoService.Ping",
+  "schemaSource": "proto-file",
+  "request_message": {
+    "text": "ping"
+  },
+  "request_metadata": {
+    "x-collection-script": "payment"
+  },
+  "ok": false,
+  "status": {
+    "code": 14,
+    "name": "UNAVAILABLE",
+    "message": "No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:47199. Resolution note: "
+  },
+  [..],
+  "response": null,
+  "responseMetadata": {},
+  "trailers": {},
+  "returnCode": null
+}

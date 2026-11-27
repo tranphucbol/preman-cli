@@ -1,0 +1,55 @@
+{
+  "request": {
+    "name": "Echo Get Body",
+    "path": "admin/Echo Get Body",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "https://localhost:47122",
+    "tls": true,
+    "source": "--url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "GET",
+  "url": "https://localhost:47122/echo",
+  "finalUrl": "https://localhost:47122/echo",
+  "request_headers": {
+    "content-type": "text/plain",
+    "content-length": "20"
+  },
+  "request_body": "{\"kept\": \"verbatim\"}",
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "OK",
+    "peer": "preman test client",
+    "path": "/echo"
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

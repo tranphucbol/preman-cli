@@ -1,0 +1,30 @@
+$kind: grpc-request
+name: Dynamic
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const shapes = {
+        "$randomFirstName": /^\S+/,
+        "$randomInt": /^\d{1,4}$/,
+        "$timestamp": /^\d{10}$/,
+        "$isoTimestamp": /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+        "$randomUUID": /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        "$guid": /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        "$randomBoolean": /^(true|false)$/,
+      };
+      for (const [token, shape] of Object.entries(shapes)) {
+        pm.test(token, () => pm.expect(pm.variables.replaceIn("{{" + token + "}}")).to.match(shape));
+      }
+order: 99

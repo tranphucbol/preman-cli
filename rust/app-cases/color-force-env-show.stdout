@@ -1,0 +1,8 @@
+[1mLOCAL[22m
+[2m[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml[22m
+
+  [36mgreeting[39m = hello
+  [36mgrpc_url[39m = [2m(empty)[22m
+  [36mmode[39m = SUCCEED
+  [36mnested_token[39m = {{greeting}} world
+  [36mtrans_id[39m = [2m(empty)[22m

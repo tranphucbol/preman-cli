@@ -1,0 +1,10 @@
+[2mworkspace [CWD]/test/fixtures/ws[22m
+
+  [36mpayment/Legacy Http[39m  [2mpostman/collections/payment/Legacy Http.request.yaml[22m
+    [33mwarn [39m [36m$kind[39m  websocket-request is not a kind preman can run yet; it is skipped
+           [2msupported kinds: grpc-request, http-request[22m
+  [36mpayment/Descriptor Only[39m  [2mpostman/collections/payment/Descriptor Only.request.yaml[22m
+    [33mwarn [39m [36mschema.location[39m  schema.location names "./does-not-exist.proto", which is not on disk; the embedded descriptor is used instead
+           [2mcorrect the path to edit against the .proto; the descriptor may be stale or partial[22m
+
+[33m2 warnings[39m in 5 requests checked

@@ -1,0 +1,22 @@
+payment/nested/Deep Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+request metadata:
+  x-collection-script: payment
+request body:
+{
+  "text": "deep",
+  "mode": "SUCCEED",
+  "trans_id": ""
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "deep",
+  "trans_id": ""
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: Fri, 27 Nov 2026 [..] GMT
+  x-initial: fixture

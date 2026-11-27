@@ -1,0 +1,3 @@
+error: the paste starts with neither curl nor grpcurl
+first word: hello
+say which it is with --format curl or --format grpcurl

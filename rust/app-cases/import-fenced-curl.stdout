@@ -1,0 +1,15 @@
+Would import POST p into admin
+
+  Not imported
+    -k  preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml
+
+$kind: http-request
+name: p
+method: POST
+url: https://x.example/p?q=1
+headers:
+  - key: accept
+    value: text/plain
+body:
+  type: raw
+  content: a=1

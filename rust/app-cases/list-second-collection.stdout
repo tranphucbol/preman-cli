@@ -1,0 +1,15 @@
+workspace [CWD]/test/fixtures/ws
+
+requests
+  payment
+    Ping  grpc
+    Echo  grpc
+    Legacy Http  websocket-request
+    Descriptor Only  grpc
+  payment/nested
+    Deep Echo  grpc
+  zeta
+    Only  http-request
+
+environments
+  LOCAL  5 vars

@@ -1,0 +1,7 @@
+$kind: http-request
+name: Route
+url: "{{http_url}}/slow?ms=1500"
+method: GET
+auth:
+  type: noauth
+order: 99

@@ -1,0 +1,25 @@
+db
+HTTP http GET /loop
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /loop5
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /loop6
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /loop6
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /loop6
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /loop6
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)

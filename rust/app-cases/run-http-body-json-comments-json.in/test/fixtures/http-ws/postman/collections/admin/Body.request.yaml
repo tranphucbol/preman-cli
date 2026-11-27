@@ -1,0 +1,15 @@
+$kind: http-request
+name: Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      // comment
+      "a": "{{token}}", /* more */
+      "url": "http://x/*y*/"
+    }
+auth:
+  type: noauth
+order: 99
