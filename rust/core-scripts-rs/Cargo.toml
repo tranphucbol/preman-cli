@@ -1,0 +1,31 @@
+[package]
+name = "core-scripts-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Rust port of `packages/core/src/scripts/`: the pm sandbox on rquickjs (ADR-009)"
+
+[dependencies]
+core-errors-rs = { path = "../core-errors-rs" }
+core-vars-rs = { path = "../core-vars-rs" }
+getrandom = "0.3"
+indexmap = { version = "2", features = ["serde"] }
+rquickjs = { version = "0.14", features = ["classes", "properties"] }
+serde = { version = "1", features = ["derive"] }
+url = "2"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+# QuickJS's C frames are several times larger unoptimised: at opt-level 0, ajv's compile alone
+# overflows the engine's 1 MiB stack limit. Optimising the engine in dev builds keeps tests
+# measuring what ships. Only honoured where this crate is the root being built.
+[profile.dev.package.rquickjs-sys]
+opt-level = 2
