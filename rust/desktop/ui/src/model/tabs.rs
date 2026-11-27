@@ -23,13 +23,6 @@ impl Tabs {
         self.tabs.iter().position(|tab| tab.node_id == node_id)
     }
 
-    pub fn active_tab(&self) -> Option<&Tab> {
-        self.active
-            .as_deref()
-            .and_then(|id| self.find(id))
-            .map(|at| &self.tabs[at])
-    }
-
     /// An open tab is only activated; a new one goes last and becomes active.
     pub fn open(&mut self, node: &CatalogNode) {
         if self.find(&node.id).is_none() {
@@ -65,7 +58,7 @@ impl Tabs {
     }
 
     /// Moves a tab to `to`, counted in the list without it. Electron's strip cannot reorder; the
-    /// Rust one can, by dragging or with Cmd+Shift+[ and ].
+    /// Rust one can, by dragging or with Alt+Left and Alt+Right on a focused tab.
     pub fn reorder(&mut self, node_id: &str, to: usize) {
         if let Some(from) = self.find(node_id) {
             let tab = self.tabs.remove(from);
