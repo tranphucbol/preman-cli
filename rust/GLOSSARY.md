@@ -18,9 +18,12 @@ land; a unit names a thing the way this file does.
 | Scope | One layer of variables: globals, collection, environment, data, local | `vars/` | `core::vars::Scope` |
 | Token | A `{{name}}` reference interpolated from the scopes | `vars/` | `core::vars::Token` |
 | Dynamic variable | `{{$guid}}`, `{{$timestamp}}`, faker-backed values | `vars/dynamic/` | `core::vars::dynamic` |
-| Sandbox | Where pre-request and test scripts run | `scripts/sandbox.ts` (`node:vm`) | `core::scripts::Sandbox` (rquickjs, ADR-009) |
-| pm shim | The `pm` and legacy `postman` objects scripts see | `scripts/` | bundled JS `pm.js` + host hooks in `core::scripts::host` |
-| Sandbox module | One of the 12 libraries a script may `require` | `scripts/module-names.ts` | bundled JS, listed in `core::scripts::MODULES` |
+| Sandbox | Where pre-request and test scripts run | `scripts/sandbox.ts` (`node:vm`) | `core_scripts_rs::Sandbox` (rquickjs, ADR-009) |
+| pm shim | The `pm` and legacy `postman` objects scripts see | `scripts/` | `rust/core-scripts-rs/js/pm.ts` bundled + host functions in `sandbox.rs` |
+| Sandbox module | One of the 12 libraries a script may `require` | `scripts/module-names.ts` | bundled JS, `core_scripts_rs::modules::BUNDLES` |
+| HttpPort | What `pm.sendRequest` needs from the HTTP client | `scripts/` -> `http/` | `core_scripts_rs::send::HttpPort` (implemented by the `http/` port) |
+| FakerSource | Faker-backed dynamic values for `{{$randomX}}` | `vars/dynamic/` faker | `core_scripts_rs::FakerSource` (a `DynamicSource`) |
+| Live request | `pm.request` as scripts mutate it | `scripts/live-request.ts` | `core_scripts_rs::live::LiveRequest` (ADR-032) |
 | Outcome | The result of running one request: response, tests, timing, warnings | `runner.ts` | `core::run::Outcome` |
 | Return code | The business `return_code` in a gRPC response; nonzero is exit 3 | `runner.ts` | `core::run::ReturnCode` |
 | Exit code | 0 ok, 1 usage/config, 2 transport, 3 business, 4 failed `pm.test` | `errors.ts` `EXIT` | `core::errors::Exit` |

@@ -42,6 +42,8 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 029 | Traffic lights move live, through isolated unsafe in the app crate |
 | 030 | Engine work leaves the page as typed intents (stub until the engine round) |
 | 031 | Tauri keeps tree arrow keys, tab reorder and its selected-row shade |
+| 032 | The live request is Rust state behind a JS wrapper |
+| 033 | `expect.ts` and `vars/dynamic/` run as JS bundled from their TS sources |
 
 ## Research
 
@@ -76,7 +78,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
-| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` + `auth/` claimed by ses_de14ad854ffe (branch rust/wave-3a-workspace) 2026-11-28; `scripts/` claimed by ses_de14acbd6ffe (branch rust/wave-3b-scripts) 2026-11-28; `http/` open (after both) |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` + `auth/` claimed by ses_de14ad854ffe (branch rust/wave-3a-workspace) 2026-11-28; `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` open (after both) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | open |
@@ -126,10 +128,20 @@ strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
 
 ## Open questions
 
-- Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28.
+- Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28. Built
+  meanwhile as the recommended option: `core_scripts_rs::FakerSource` (faker-js 9.9 in rquickjs).
+  Runner must share one instance to keep today's process-wide seeded sequence.
+- Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
+  per collection run keeps today's sharing of loaded modules.
 
 ## Merge notes
 
+- `rust/wave-3b-scripts` merged 2026-11-28 (`core-scripts-rs`): cold start 2.5-3.1 ms, warm
+  script 0.05 ms, first `require('cheerio')` 12.5 ms, +3.27 MB stripped (1.5 MB bundled JS).
+  11 known diffs (ADR-003/009/010): engine error texts, stacks, no `Intl`, numeric timer ids, the
+  two fixed sandbox bugs. A `Sandbox` is single-threaded and needs a >= 2 MiB stack thread;
+  `rquickjs-sys` builds at opt-level 2 in debug. Only macOS arm64 built so far (ADR-009 wants
+  Windows + x64 CI before gating). Bundles regenerate with `bun rust/core-scripts-rs/js/build.ts`.
 - `rust/waves-0-1` merged 2026-11-28. Not wired yet (needs the Phase A front door). Every crate's
   `rust-anything.json` root now points at this checkout; `core-data-rs` (912/912) and `core-tls-rs`
   (710/710) were recorded again here, and all seven crates pass `gate` from this checkout. A crate

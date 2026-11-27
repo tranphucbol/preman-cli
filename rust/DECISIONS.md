@@ -276,3 +276,21 @@ The selected tree row paints RGB 27,39,65 in WebKit against 30,39,63 in Chromium
 `color-mix()` token; that is accepted, not a parity bug.
 Cost: two behaviours with no Electron reference to replay against, so their e2e specs are the
 only proof; colour checks between the apps need a tolerance for mixed tokens.
+
+## ADR-032: The live request is Rust state behind a JavaScript wrapper
+
+Status: accepted (2026-11-28)
+Decision: `PropertyList`, `Url`, `LiveBody` and `LiveRequest` live in Rust
+(`core_scripts_rs::live`); scripts reach them through a thin JS wrapper. research/script-engine.md
+section 5 had kept them in JS, but `http/`, `grpc/` and the runner read them from Rust.
+Cost: every property access from a script crosses into Rust; values are stored as strings, extra
+fields on a list entry are dropped, and `pm.request.url = <object>` parses `String(obj)`.
+
+## ADR-033: Assertions and faker run as JS bundled from their TS sources
+
+Status: accepted (2026-11-28)
+Decision: `scripts/expect.ts` (chai + gRPC assertions) and `vars/dynamic/` (faker) are bundled with
+bun into `core-scripts-rs/src/js/` and run inside rquickjs, not rewritten in Rust: one source of
+truth, and chai/faker have no Rust equivalent with the same output. `--check` keeps them current.
+Cost: those TS files stay in the repo after the lift, as script-engine assets, and bun is needed
+to regenerate them.
