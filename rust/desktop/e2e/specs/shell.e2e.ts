@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
+import { pick, row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
 // proven against (`rust/desktop/appearance/tests/parity.rs`).
@@ -10,28 +11,13 @@ const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3", status: "Solarize
 const PINNED_VIEWPORT = { width: 1200, height: 800 };
 const COMPACT_BAR = "36px";
 const STATE_FILE = "state.json";
-const SAMPLE_TOKEN = "{{userName}}";
+const FIXTURE_ROW_COUNT = 7;
+const PING_MESSAGE = '"text": "ping"';
 
 function rootStyle(property: string): Promise<string> {
   return browser.execute(
     (name: string) => document.documentElement.style.getPropertyValue(name).trim(),
     property,
-  );
-}
-
-// The embedded WebDriver clicks an <option> without selecting it (WKWebView draws the list
-// natively), so the pick is made the way the page sees one: a new value and a bubbling `change`.
-async function pick(selector: string, value: string): Promise<void> {
-  await expect($(selector)).toBeDisplayed();
-  await browser.execute(
-    (target: string, next: string) => {
-      const select = document.querySelector<HTMLSelectElement>(target);
-      if (!select) throw new Error(`no ${target}`);
-      select.value = next;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    },
-    selector,
-    value,
   );
 }
 
@@ -49,8 +35,8 @@ describe("the Tauri shell", () => {
     await expect(browser).toHaveTitle("preman");
     await expect($("#title-bar")).toBeDisplayed();
     await expect($("#sidebar")).toBeDisplayed();
-    await expect($("#request-editor")).toBeDisplayed();
-    await expect($("#response-pane")).toBeDisplayed();
+    await waitForTree(FIXTURE_ROW_COUNT);
+    await expect($("#empty-editor")).toBeDisplayed();
 
     const viewport = await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }));
     expect(viewport).toEqual(PINNED_VIEWPORT);
@@ -60,10 +46,13 @@ describe("the Tauri shell", () => {
     await expect($("#status-theme")).toHaveText(DEFAULT_THEME.status);
   });
 
-  it("givenTheEditorIsland_whenItMounts_thenItShowsTheTemplatedBody", async () => {
-    const editor = $("[data-editor='json'] .cm-editor");
+  it("givenARequest_whenItsRowIsClicked_thenTheEditorIslandShowsItsMessage", async () => {
+    await row("Ping").click();
+    await expect($("#request-editor")).toBeDisplayed();
+    await expect($("#response-pane")).toBeDisplayed();
+    const editor = $("[data-editor='json-template'] .cm-editor");
     await expect(editor).toBeDisplayed();
-    await expect($("[data-editor='json'] .cm-content")).toHaveText(expect.stringContaining(SAMPLE_TOKEN));
+    await expect($("[data-editor='json-template'] .cm-content")).toHaveText(expect.stringContaining(PING_MESSAGE));
   });
 
   it("givenSettings_whenAnotherThemeAndDensityArePicked_thenTheTokensChangeAndPersist", async () => {

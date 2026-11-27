@@ -28,7 +28,7 @@ const DIALOG: &str = "modal-enter fixed left-1/2 top-1/3 z-menu w-96 -translate-
 const NEUTRAL_BUTTON: &str = "inline-flex h-control-lg select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100 border border-line-strong bg-control px-3 text-ink hover:bg-hover";
 const DANGER_BUTTON: &str = "inline-flex h-control-lg select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100 border border-danger/40 px-3 text-danger hover:bg-danger/15";
 
-pub const ACTIVE_TAB_SELECTOR: &str = "[role=tab][aria-selected=true]";
+pub const ACTIVE_TAB_SELECTOR: &str = "#tab-strip [role=tab][aria-selected=true]";
 
 /// A press on a tab that may become a drag.
 #[derive(Debug, Clone)]
@@ -40,7 +40,12 @@ struct Drag {
 
 /// Closes a clean tab, and asks first for a dirty one: `closeTabOrAsk`.
 pub fn close_or_ask(store: WorkspaceStore, mut confirm: Signal<Option<String>>, id: &str) {
-    let dirty = store.tabs.peek().tabs.iter().any(|tab| tab.node_id == id && tab.dirty);
+    let dirty = store
+        .tabs
+        .peek()
+        .tabs
+        .iter()
+        .any(|tab| tab.node_id == id && tab.dirty());
     if dirty {
         confirm.set(Some(id.to_owned()));
     } else {
@@ -51,9 +56,29 @@ pub fn close_or_ask(store: WorkspaceStore, mut confirm: Signal<Option<String>>, 
 /// Moves focus to the active tab once the strip has repainted it.
 fn focus_active() {
     spawn(async {
-        dom::next_frame().await;
+        dom::next_frame_within().await;
         dom::focus(ACTIVE_TAB_SELECTOR);
     });
+}
+
+/// Focuses a tab already on screen at once: walking the tabs moves no element, so there is no
+/// repaint to wait for, and a frame (or, on a hidden page, a clamped timer) would let the next
+/// key land on the tab it just left.
+fn focus_tab(strip: Option<&web_sys::Element>, id: &str) {
+    let Some(tabs) = strip.and_then(|strip| strip.query_selector_all("[role=tab]").ok()) else {
+        return;
+    };
+    for at in 0..tabs.length() {
+        let element = tabs
+            .item(at)
+            .and_then(|node| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(node).ok());
+        if let Some(element) = element
+            && element.get_attribute("data-node-id").as_deref() == Some(id)
+        {
+            let _ = element.focus();
+            return;
+        }
+    }
 }
 
 /// The index among the other tabs where a dragged tab lands, from where their middles are now.
@@ -146,7 +171,7 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                         TAB_IDLE
                     };
                     let node = tree.get(&id).cloned();
-                    let close_label = if tab.dirty { format!("Close {}, unsaved", tab.title) } else { format!("Close {}", tab.title) };
+                    let close_label = if tab.dirty() { format!("Close {}, unsaved", tab.title) } else { format!("Close {}", tab.title) };
                     let count = tabs.tabs.len();
                     let (click_id, key_id, down_id, close_id, middle_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
                     rsx! {
@@ -209,7 +234,7 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                                 let next = store.tabs.peek().tabs.get(target).map(|tab| tab.node_id.clone());
                                 if let Some(next) = next {
                                     store.tabs.write().activate(&next);
-                                    focus_active();
+                                    focus_tab(strip.peek().as_ref(), &next);
                                 }
                             },
                             {label(tab, node.as_ref())}
@@ -223,7 +248,7 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                                     event.stop_propagation();
                                     close_or_ask(store, confirm, &close_id);
                                 },
-                                if tab.dirty {
+                                if tab.dirty() {
                                     span { class: "size-1.5 rounded-full bg-accent group-hover:hidden" }
                                     span { class: "hidden group-hover:block", {glyph(icons::CLOSE, 12, "")} }
                                 } else {

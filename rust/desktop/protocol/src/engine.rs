@@ -1,0 +1,298 @@
+//! The request half of `protocol.ts`: what the window asks the engine, what it answers, and what
+//! it pushes unasked. Documents, field edits, body windows and the method picker's choices are
+//! here because the request editor and the response pane read them.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::run::{RunArgs, RunEvent, double_option};
+use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
+
+/// How large one `body-window` is: the stride the windowed viewer walks.
+pub const BODY_WINDOW_BYTES: u64 = 64 * 1024;
+/// Above this the engine refuses to pretty-print, so the toggle is not offered.
+pub const BODY_FORMAT_LIMIT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// One file of the workspace as the editors read it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeDocument {
+    pub node_id: String,
+    /// Where the bytes live; a group reads its `.resources/definition.yaml`.
+    pub file: String,
+    pub kind: DocumentKind,
+    /// The file exactly as on disk, for the YAML tab.
+    pub text: String,
+    /// The parsed document, for the field editors.
+    pub data: serde_json::Value,
+}
+
+/// One step of a path into a YAML document: a map key or a list index.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PathStep {
+    Index(usize),
+    Key(String),
+}
+
+impl From<&str> for PathStep {
+    fn from(key: &str) -> Self {
+        Self::Key(key.to_owned())
+    }
+}
+
+impl From<String> for PathStep {
+    fn from(key: String) -> Self {
+        Self::Key(key)
+    }
+}
+
+impl From<usize> for PathStep {
+    fn from(index: usize) -> Self {
+        Self::Index(index)
+    }
+}
+
+/// One change to a field. `value` absent deletes the key; `null` is a value like any other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldEdit {
+    pub path: Vec<PathStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub value: Option<serde_json::Value>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+/// A request as an open editor has it: the projected document, or the YAML tab's bytes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RequestDraft {
+    Data { data: serde_json::Value },
+    Text { text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyHead {
+    pub byte_length: u64,
+    pub content_type: Option<String>,
+}
+
+/// A slice of a held body, both ends on a codepoint boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyWindow {
+    pub text: String,
+    /// Where the window starts after alignment.
+    pub offset: u64,
+    /// Where to ask next; `byteLength` at the end.
+    pub next_offset: u64,
+    /// The whole body's size.
+    pub byte_length: u64,
+    pub eof: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyMatch {
+    /// Byte offset, in the same space as `BodyWindow::offset`.
+    pub offset: u64,
+    pub line: u64,
+    pub preview: String,
+}
+
+/// One method the picker offers, with what writing it into a request needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MethodChoice {
+    /// `pkg.Service.Method`, as `methodPath` is written.
+    pub method_path: String,
+    pub service_name: String,
+    pub method_name: String,
+    pub spec: String,
+    pub spec_label: String,
+    pub request_type: String,
+    pub response_type: String,
+    pub streaming: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_location: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodChoices {
+    pub methods: Vec<MethodChoice>,
+    pub warnings: Vec<String>,
+}
+
+/// What the window asks the engine, with the id its answer carries back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EngineRequest {
+    pub id: u64,
+    #[serde(flatten)]
+    pub call: EngineCall,
+}
+
+/// The request kinds the editor, the response pane and the sidebar use. The rest of
+/// `EngineRequest` (variables, specs, imports, grep, reports, phases) lands with their panes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum EngineCall {
+    Catalog,
+    ReadNode {
+        node_id: String,
+    },
+    WriteNode {
+        node_id: String,
+        edits: Vec<FieldEdit>,
+    },
+    WriteText {
+        node_id: String,
+        text: String,
+    },
+    Mutate {
+        op: MutateOp,
+    },
+    Run {
+        args: RunArgs,
+    },
+    Cancel {
+        run_id: String,
+    },
+    ListMethods {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<String>,
+    },
+    MessageSkeleton {
+        method_path: String,
+        environment: Option<String>,
+        at: Option<String>,
+    },
+    GitStatus,
+    PlanCommand {
+        node_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]
+        environment: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
+    },
+    BodyHead {
+        handle: String,
+    },
+    BodyWindow {
+        handle: String,
+        offset: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<u64>,
+    },
+    BodySearch {
+        handle: String,
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+    },
+    BodyFormat {
+        handle: String,
+    },
+    BodyRelease {
+        handle: String,
+    },
+}
+
+/// The answer to one request: `{id, ok: true, data}` or `{id, ok: false, error}`. `data`'s shape
+/// is the request kind's (`EngineResults` in the TypeScript), read by whoever asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EngineResponse {
+    Ok { id: u64, ok: True, data: serde_json::Value },
+    Err { id: u64, ok: False, error: EngineError },
+}
+
+impl EngineResponse {
+    pub fn ok<T: Serialize>(id: u64, data: &T) -> Self {
+        match serde_json::to_value(data) {
+            Ok(data) => Self::Ok { id, ok: True, data },
+            Err(error) => Self::Err {
+                id,
+                ok: False,
+                error: EngineError {
+                    message: error.to_string(),
+                    details: Vec::new(),
+                    exit_code: 1,
+                },
+            },
+        }
+    }
+
+    pub fn err(id: u64, error: EngineError) -> Self {
+        Self::Err { id, ok: False, error }
+    }
+
+    /// The answer read as the type its request kind resolves to.
+    pub fn into_result<T: serde::de::DeserializeOwned>(self) -> Result<T, EngineError> {
+        match self {
+            Self::Ok { data, .. } => serde_json::from_value(data).map_err(|error| EngineError {
+                message: format!("unreadable answer: {error}"),
+                details: Vec::new(),
+                exit_code: 1,
+            }),
+            Self::Err { error, .. } => Err(error),
+        }
+    }
+}
+
+/// The literal `true` of a successful answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct True;
+/// The literal `false` of a failed answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct False;
+
+macro_rules! literal {
+    ($name:ident, $value:literal) => {
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_bool($value)
+            }
+        }
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                if bool::deserialize(deserializer)? == $value {
+                    Ok(Self)
+                } else {
+                    Err(serde::de::Error::custom(concat!("expected ", stringify!($value))))
+                }
+            }
+        }
+    };
+}
+literal!(True, true);
+literal!(False, false);
+
+/// What the engine sends unasked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "push", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum EnginePush {
+    RunEvent {
+        event: RunEvent,
+    },
+    /// The terminal signal for a run, and the only one that always arrives.
+    RunDone {
+        run_id: String,
+        warnings: Vec<String>,
+        cancelled: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<EngineError>,
+    },
+    Catalog {
+        catalog: Catalog,
+    },
+    ExternalChange {
+        node_ids: Vec<String>,
+    },
+    GitStatus {
+        status: GitStatus,
+    },
+    Degraded {
+        message: String,
+    },
+}

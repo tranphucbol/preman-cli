@@ -1,24 +1,32 @@
-//! The window's layout: title bar, sidebar, tab strip, request editor, response pane, status bar.
+//! The window's layout: title bar, sidebar, tab bar, the exchange (request above, response below),
+//! the console, and the status bar.
 //!
-//! The class strings are `App.tsx`'s, `Island.tsx`'s and `Controls.tsx`'s, whole and literal so
-//! Tailwind finds them when `web/shell.css` scans this file (`@source`). The panes are skeletons:
-//! nothing here holds a workspace.
+//! The class strings are `App.tsx`'s, `Island.tsx`'s, `Handle.tsx`'s and `Controls.tsx`'s, whole
+//! and literal so Tailwind finds them when `web/shell.css` scans this file (`@source`).
 
 use appearance::islands::WindowStyle;
 use appearance::preferences::Preferences;
 use dioxus::prelude::*;
 use futures_util::StreamExt;
+use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
+use crate::console_drawer::ConsoleDrawer;
+use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, notice, skeleton_block};
+use crate::dialog::AskDialog;
 use crate::dom;
-use crate::editor::{CodeEditor, EditorEvent, Unresolved};
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
+use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::request_editor::RequestEditor;
+use crate::response_pane::ResponsePane;
+use crate::session::{self, Ask, CreateTarget, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
 use crate::style;
 use crate::tab_strip::{CloseConfirm, TabStrip};
-use crate::workspace::WorkspaceStore;
-use protocol::{Catalog, Intent};
+use crate::workspace::{Status, WorkspaceStore};
 
 /// `Island.tsx`: a pane as a rounded `canvas` card on the frame, re-pointing `--color-panel`.
 const ISLAND_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-island border border-island-edge bg-canvas [--color-panel:var(--color-canvas)] [&_:focus-visible]:-outline-offset-2";
@@ -26,7 +34,6 @@ const CLASSIC_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col";
 /// The chrome that sits on the frame under Islands: its `bg-panel` reads as the frame.
 const FRAME_SURFACE: &str = "bg-panel [--color-panel:var(--color-frame)] [--color-hover:var(--color-frame-raised)]";
 
-pub const BUTTON_PRIMARY: &str = "inline-flex h-control-lg shrink-0 items-center rounded-sm bg-accent px-3 text-xs font-medium text-canvas hover:bg-accent/85";
 pub const BUTTON_QUIET: &str = "inline-flex h-control shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none focus:border-accent";
 
@@ -35,7 +42,33 @@ const MENU_SETTINGS: &str = "settings";
 /// Frames to wait for the first row before giving up on timing a catalog's paint.
 const PAINT_FRAMES: u32 = 120;
 
-const SAMPLE_BODY: &str = "{\n  // Templates resolve against the selected environment.\n  \"name\": \"{{userName}}\",\n  \"email\": \"{{$randomEmail}}\",\n  \"active\": true,\n  \"roles\": [\"admin\", \"viewer\"],\n  \"quota\": 1024\n}\n";
+/// `App.tsx`'s split defaults, as shares of the group: the console's height when it opens, the
+/// request's share of the exchange, and the floors a drag stops at.
+/// `SIDEBAR_OPEN` in `App.tsx`: the sidebar's share of the row, the editor taking the rest.
+const SIDEBAR_SHARE: &str = "flex: 22 1 0%";
+const EDITOR_SHARE: &str = "flex: 78 1 0%";
+const CONSOLE_OPEN: f64 = 0.30;
+const CONSOLE_MIN: f64 = 0.12;
+const REQUEST_DEFAULT: f64 = 0.55;
+const REQUEST_MIN: f64 = 0.20;
+const RESPONSE_MIN: f64 = 0.15;
+const EDITOR_SKELETON_LINES: usize = 6;
+
+/// `EnvironmentPicker`'s sentinels: a NUL never appears in an environment's name.
+const NO_ENVIRONMENT: &str = "\u{0}none";
+const UNCHOSEN_ENVIRONMENT: &str = "\u{0}unchosen";
+const CREATE_ENVIRONMENT: &str = "\u{0}create";
+const CREATE_PERSONAL_ENVIRONMENT: &str = "\u{0}create-personal";
+const PERSONAL_SUFFIX: &str = " · personal";
+const CHOOSE_ENVIRONMENT: &str = "Select environment";
+const NO_ENVIRONMENTS_YET: &str = "No environments yet";
+
+/// `Handle.tsx`: a hairline inside a pane, or under Islands the gap between two islands.
+const HANDLE_PAINT: &str = "relative z-handle shrink-0 bg-line transition-colors duration-(--duration-glyph) ease-out data-[separator=hover]:bg-glyph data-[separator=active]:bg-accent";
+const HANDLE_ROW: &str = "h-px cursor-row-resize";
+const HANDLE_GUTTER_PAINT: &str = "relative z-handle shrink-0 outline-none after:rounded-full after:transition-colors after:duration-(--duration-glyph) after:ease-out data-[separator=hover]:after:bg-glyph data-[separator=active]:after:bg-accent focus-visible:after:bg-accent";
+const HANDLE_GUTTER_ROW: &str =
+    "h-island-gap cursor-row-resize after:absolute after:inset-x-0 after:top-1/2 after:h-0.5 after:-translate-y-1/2";
 
 /// The appearance preferences and the one way to change them.
 #[derive(Clone, Copy)]
@@ -65,6 +98,11 @@ fn island_class(islands: bool, extra: &str) -> String {
     format!("{} {extra}", if islands { ISLAND_SURFACE } else { CLASSIC_SURFACE })
 }
 
+/// A share kept between a floor and what the other side's floor leaves.
+fn clamp_share(share: f64, min: f64, other_min: f64) -> f64 {
+    share.clamp(min, 1.0 - other_min)
+}
+
 #[component]
 pub fn App() -> Element {
     let boot = use_hook(bridge::boot);
@@ -77,9 +115,12 @@ pub fn App() -> Element {
         }
     });
     let workspace = use_context_provider(WorkspaceStore::new);
+    let session = use_context_provider(SessionStore::new);
     let mut settings_open = use_signal(|| false);
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
+    let mut console_share = use_signal(|| CONSOLE_OPEN);
+    let mut group_height = use_signal(|| 0.0_f64);
 
     use_future(move || async move {
         let started = dom::now();
@@ -87,7 +128,7 @@ pub fn App() -> Element {
             web_sys::console::warn_1(&format!("no catalog: {error}").into());
             None
         });
-        show_catalog(workspace, catalog, started, true).await;
+        show_catalog(workspace, session, catalog, started, true).await;
         match bridge::git_status().await {
             Ok(status) => workspace.apply_git(status),
             Err(error) => web_sys::console::info_1(&format!("no git status: {error}").into()),
@@ -104,9 +145,25 @@ pub fn App() -> Element {
         while let Some(text) = pushed.next().await {
             let started = dom::now();
             match bridge::parse_catalog(&text) {
-                Ok(catalog) => show_catalog(workspace, catalog, started, false).await,
+                Ok(catalog) => show_catalog(workspace, session, catalog, started, false).await,
                 Err(error) => web_sys::console::warn_1(&format!("catalog push unreadable: {error}").into()),
             }
+        }
+    });
+
+    // The engine's pushes: a run's events as they happen, and its end.
+    use_future(move || async move {
+        let (sender, mut pushed) = futures_channel::mpsc::unbounded::<EnginePush>();
+        if let Err(error) = bridge::listen(bridge::ENGINE_PUSH_EVENT, move |push: EnginePush| {
+            drop(sender.unbounded_send(push))
+        })
+        .await
+        {
+            web_sys::console::info_1(&format!("no engine pushes: {error}").into());
+            return;
+        }
+        while let Some(push) = pushed.next().await {
+            session.receive(push);
         }
     });
 
@@ -123,14 +180,19 @@ pub fn App() -> Element {
                 Shortcut::Settings => settings_open.set(true),
                 Shortcut::Save => {
                     if let Some(node_id) = active {
-                        let mut tabs = workspace.tabs;
-                        tabs.write().set_dirty(&node_id, false);
-                        workspace.intent(Intent::Save { node_id });
+                        session::save(workspace, &node_id);
                     }
                 }
                 Shortcut::Send => {
-                    if let Some(node_id) = active {
-                        workspace.intent(Intent::Send { node_id });
+                    let request = active.filter(|id| {
+                        workspace
+                            .tabs
+                            .peek()
+                            .get(id)
+                            .is_some_and(|tab| tab.kind == DocumentKind::Request)
+                    });
+                    if let Some(node_id) = request {
+                        session.send(workspace, &node_id);
                     }
                 }
                 Shortcut::NextTab(step) => {
@@ -166,32 +228,80 @@ pub fn App() -> Element {
     });
 
     let islands = store.islands();
+    let console_open = (session.console_open)();
+    let mut failure = session.failure;
+    let workspace_style = if console_open {
+        format!("flex: {} 1 0%", 1.0 - console_share())
+    } else {
+        "flex: 1 1 0%".to_owned()
+    };
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| settings_open.set(true) }
-            div { class: if islands { "flex min-h-0 flex-1 pt-island-gap pr-island-gap pb-island-gap" } else { "flex min-h-0 flex-1" },
-                if sidebar_open() {
-                    aside {
-                        id: "sidebar",
-                        class: if islands { "flex w-64 shrink-0 flex-col" } else { "flex w-64 shrink-0 flex-col border-r border-line bg-panel" },
-                        div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
+            if let Some(current) = failure() {
+                div { id: "failure-banner", class: "contents",
+                    Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
+                        Button { variant: Variant::Neutral, onclick: move |_| failure.set(None), "Dismiss" }
                     }
                 }
-                if islands {
-                    div { class: "w-island-gap shrink-0" }
+            }
+            div {
+                class: if islands { "flex min-h-0 flex-1 flex-col pt-island-gap pr-island-gap" } else { "flex min-h-0 flex-1 flex-col" },
+                onresize: move |event| {
+                    if let Ok(size) = event.data().get_content_box_size() {
+                        group_height.set(size.height);
+                    }
+                },
+                div { class: "flex min-h-0 flex-col", style: workspace_style,
+                    div { class: "flex min-h-0 flex-1",
+                        if sidebar_open() {
+                            aside {
+                                id: "sidebar",
+                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col border-r border-line bg-panel" },
+                                style: SIDEBAR_SHARE,
+                                div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
+                            }
+                        }
+                        if islands {
+                            div { class: "w-island-gap shrink-0" }
+                        }
+                        main {
+                            class: "flex min-w-0 flex-col",
+                            style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
+                            div { class: island_class(islands, ""),
+                                if settings_open() {
+                                    SettingsPane { on_dismiss: move |_| settings_open.set(false) }
+                                } else {
+                                    EditorPane { confirm }
+                                }
+                            }
+                        }
+                    }
                 }
-                main { class: "flex min-w-0 flex-1 flex-col",
-                    div { class: island_class(islands, ""),
-                        if settings_open() {
-                            SettingsPane { on_dismiss: move |_| settings_open.set(false) }
-                        } else {
-                            EditorPane { confirm }
+                if console_open || islands {
+                    Handle {
+                        gutter: true,
+                        label: "Resize the console",
+                        on_drag: move |delta: f64| {
+                            let height = *group_height.peek();
+                            if height > 0.0 && *session.console_open.peek() {
+                                let next = clamp_share(*console_share.peek() - delta / height, CONSOLE_MIN, REQUEST_MIN);
+                                console_share.set(next);
+                            }
+                        },
+                    }
+                }
+                if console_open {
+                    div { class: "flex min-h-0 flex-col overflow-hidden", style: "flex: {console_share()} 1 0%",
+                        div { class: island_class(islands, if islands { "mb-island-gap ml-island-gap" } else { "" }),
+                            ConsoleDrawer {}
                         }
                     }
                 }
             }
-            StatusBar {}
+            StatusBar { sidebar_open }
             CloseConfirm { confirm }
+            AskDialog {}
         }
     }
 }
@@ -200,18 +310,27 @@ pub fn App() -> Element {
 /// where the end-to-end specs read it: `data-catalog-ms` from asking (or from a push arriving) to
 /// the painted row, and on the launch's own catalog `data-first-row-ms`, the page clock at that
 /// moment.
-async fn show_catalog(workspace: WorkspaceStore, catalog: Option<Catalog>, started: f64, launch: bool) {
+async fn show_catalog(
+    workspace: WorkspaceStore,
+    session: SessionStore,
+    catalog: Option<Catalog>,
+    started: f64,
+    launch: bool,
+) {
     let nodes = catalog.as_ref().map_or(0, |catalog| catalog.nodes.len());
     let received = dom::now();
+    if let Some(catalog) = &catalog {
+        session.adopt_sole_environment(&catalog.environments);
+    }
     workspace.replace(catalog);
     if nodes == 0 {
         return;
     }
     for _ in 0..PAINT_FRAMES {
-        dom::next_frame().await;
+        dom::next_frame_within().await;
         if dom::exists("[role=treeitem]") {
             // The frame that mounted the row has run; the next one has painted it.
-            dom::next_frame().await;
+            dom::next_frame_within().await;
             let painted = dom::now();
             dom::record("catalogReceivedMs", received - started);
             dom::record("catalogMs", painted - started);
@@ -224,9 +343,66 @@ async fn show_catalog(workspace: WorkspaceStore, catalog: Option<Catalog>, start
     }
 }
 
+/// A boundary you drag up and down. `react-resizable-panels` sets `data-separator`; here the
+/// pointer handlers do, and report each move's distance for the owner to turn into a share.
+#[component]
+fn Handle(#[props(default)] gutter: bool, label: &'static str, on_drag: EventHandler<f64>) -> Element {
+    let islands = use_context::<AppearanceStore>().islands();
+    let mut state = use_signal(|| "inactive");
+    let mut last = use_signal(|| None::<f64>);
+    let class = if gutter && islands {
+        format!("{HANDLE_GUTTER_PAINT} {HANDLE_GUTTER_ROW}")
+    } else {
+        format!("{HANDLE_PAINT} {HANDLE_ROW}")
+    };
+    rsx! {
+        div {
+            role: "separator",
+            aria_orientation: "horizontal",
+            aria_label: label,
+            tabindex: "0",
+            class,
+            "data-separator": state(),
+            onpointerenter: move |_| {
+                if last.peek().is_none() {
+                    state.set("hover");
+                }
+            },
+            onpointerleave: move |_| {
+                if last.peek().is_none() {
+                    state.set("inactive");
+                }
+            },
+            onpointerdown: move |event| {
+                event.prevent_default();
+                dom::capture_pointer(&event);
+                last.set(Some(event.client_coordinates().y));
+                state.set("active");
+            },
+            onpointermove: move |event| {
+                let Some(previous) = *last.peek() else {
+                    return;
+                };
+                let y = event.client_coordinates().y;
+                last.set(Some(y));
+                on_drag.call(y - previous);
+            },
+            onpointerup: move |_| {
+                last.set(None);
+                state.set("hover");
+            },
+            onpointercancel: move |_| {
+                last.set(None);
+                state.set("inactive");
+            },
+        }
+    }
+}
+
 #[component]
 fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
     let store = use_context::<AppearanceStore>();
+    let workspace = use_context::<WorkspaceStore>();
     let surface = if store.islands() {
         FRAME_SURFACE
     } else {
@@ -237,6 +413,12 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
     } else {
         String::new()
     };
+    let name = workspace.root.read().as_deref().map(|root| {
+        root.rsplit('/')
+            .find(|part| !part.is_empty())
+            .unwrap_or(root)
+            .to_owned()
+    });
     rsx! {
         header {
             id: "title-bar",
@@ -244,20 +426,22 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
             style: padding,
             "data-tauri-drag-region": "true",
             div { class: "flex items-center no-drag",
-                button { class: BUTTON_QUIET, r#type: "button",
-                    span { class: "font-medium text-ink", "No workspace" }
-                    span { class: "text-ink-faint", "▾" }
+                button {
+                    id: "workspace-picker",
+                    class: "flex h-control items-center gap-1.5 rounded-sm px-1.5 text-xs text-ink hover:bg-hover",
+                    r#type: "button",
+                    {glyph(icons::COLLECTION, ICON_SIZE, "")}
+                    span { class: "max-w-48 truncate font-medium", {name.unwrap_or_else(|| "No workspace".to_owned())} }
+                    {glyph(icons::PICKER, icons::CARET_SIZE, "text-glyph")}
                 }
             }
             div { class: "h-full flex-1", "data-tauri-drag-region": "true" }
             div { class: "flex items-center gap-1 no-drag",
-                button {
+                IconButton {
                     id: "open-settings",
-                    class: BUTTON_QUIET,
-                    r#type: "button",
-                    title: "Settings",
+                    label: "Settings",
                     onclick: move |_| on_settings.call(()),
-                    "Settings"
+                    {glyph(icons::SETTINGS, ICON_SIZE, "")}
                 }
             }
         }
@@ -266,80 +450,203 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
 
 #[component]
 fn EditorPane(confirm: Signal<Option<String>>) -> Element {
-    let store = use_context::<AppearanceStore>();
     let workspace = use_context::<WorkspaceStore>();
-    let variant = use_memo(move || (store.preferences)().theme().variant);
-    let doc = use_signal(|| SAMPLE_BODY.to_owned());
-    let mut committed = use_signal(|| None::<usize>);
-    let mut unresolved = use_signal(|| None::<Unresolved>);
-    let mut focus_requests = use_signal(|| 0_u32);
-    let on_event = move |event: EditorEvent| {
-        if let EditorEvent::Commit { doc } = event {
-            committed.set(Some(doc.chars().count()));
-            // Until the editor holds the tab's own document, an edit to the sample marks the
-            // active tab unsaved, which is what the strip's dot and the close question read.
-            let active = workspace.tabs.peek().active.clone();
-            if let Some(node_id) = active.filter(|_| doc != SAMPLE_BODY) {
-                let mut tabs = workspace.tabs;
-                tabs.write().set_dirty(&node_id, true);
+    let tabs = workspace.tabs.read();
+    let active = tabs
+        .active
+        .as_deref()
+        .and_then(|id| tabs.get(id))
+        .map(|tab| (tab.node_id.clone(), tab.kind));
+    drop(tabs);
+    rsx! {
+        TabBar { confirm }
+        match active {
+            None => rsx! { VacantEditor {} },
+            Some((_, kind)) if kind != DocumentKind::Request => notice("Collections and folders open in the engine round."),
+            Some((node_id, _)) => rsx! {
+                // One item, keyed: another request mounts its own exchange, as `key` does there.
+                for node_id in std::iter::once(node_id) {
+                    Exchange { key: "{node_id}", node_id: node_id.clone() }
+                }
+            },
+        }
+    }
+}
+
+/// The request above, what came back below.
+#[component]
+fn Exchange(node_id: String) -> Element {
+    let mut share = use_signal(|| REQUEST_DEFAULT);
+    let mut height = use_signal(|| 0.0_f64);
+    rsx! {
+        div {
+            class: "flex min-h-0 flex-1 flex-col",
+            onresize: move |event| {
+                if let Ok(size) = event.data().get_content_box_size() {
+                    height.set(size.height);
+                }
+            },
+            div { class: "flex min-h-0 flex-col", style: "flex: {share()} 1 0%",
+                RequestEditor { node_id: node_id.clone() }
+            }
+            Handle {
+                label: "Resize the response",
+                on_drag: move |delta: f64| {
+                    let total = *height.peek();
+                    if total > 0.0 {
+                        let next = clamp_share(*share.peek() + delta / total, REQUEST_MIN, RESPONSE_MIN);
+                        share.set(next);
+                    }
+                },
+            }
+            div { class: "flex min-h-0 flex-col", style: "flex: {1.0 - share()} 1 0%",
+                ResponsePane { node_id }
             }
         }
-    };
+    }
+}
+
+#[component]
+fn TabBar(confirm: Signal<Option<String>>) -> Element {
     rsx! {
         div { class: "flex h-tab shrink-0 items-stretch border-b border-line bg-canvas",
             TabStrip { confirm }
-        }
-        section { id: "request-editor", class: "flex min-h-0 flex-1 flex-col",
-            div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
-                span { class: "inline-flex h-control-lg w-16 shrink-0 items-center rounded-sm border border-line-strong bg-control px-2 font-mono text-xs text-method-post",
-                    "POST"
-                }
-                input { class: "{FIELD} font-mono", value: "{{{{baseUrl}}}}/users", readonly: true, aria_label: "URL" }
-                button { class: BUTTON_PRIMARY, r#type: "button", "Send" }
+            div { class: "ml-auto flex shrink-0 items-center gap-1 px-2",
+                CreateButton {}
+                EnvironmentPicker {}
             }
-            div { class: "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2",
-                button {
-                    class: "inline-flex h-control items-center rounded-sm bg-hover px-2 text-xs text-ink",
-                    r#type: "button",
-                    onclick: move |_| focus_requests += 1,
-                    "Body"
-                }
-                span { class: "inline-flex h-control items-center px-2 text-xs text-ink-dim", "Headers" }
-                span { class: "inline-flex h-control items-center px-2 text-xs text-ink-dim", "Auth" }
-                span { class: "inline-flex h-control items-center px-2 text-xs text-ink-dim", "Scripts" }
-                div { class: "flex-1" }
-                button {
-                    id: "check-variables",
-                    class: BUTTON_QUIET,
-                    r#type: "button",
-                    // A stand-in for the engine's answer: what `previewText` would report for a
-                    // workspace with no environment selected.
-                    onclick: move |_| {
-                        let next = match unresolved() {
-                            Some(_) => None,
-                            None => Some(Unresolved { names: vec!["userName".to_owned()], environment: "No environment".to_owned() }),
+        }
+    }
+}
+
+#[component]
+fn CreateButton() -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let open = workspace.root.read().is_some();
+    rsx! {
+        IconButton {
+            id: "create-node",
+            label: if open { "New request or folder" } else { "Open a workspace first" },
+            disabled: !open,
+            onclick: move |_| {
+                let tree = workspace.tree.peek().clone();
+                let active = workspace.tabs.peek().active.clone();
+                let selected = workspace.selected.peek().clone();
+                session.ask(Ask::Create {
+                    title: "New request or folder".to_owned(),
+                    initial_target: RequestKind::HttpRequest,
+                    destinations: group_destinations(&tree.nodes),
+                    initial_destination_id: default_destination(&tree.nodes, active.as_deref(), selected.as_deref()),
+                    root_destination_id: ROOT_DESTINATION_ID.to_owned(),
+                    on_confirm: std::rc::Rc::new(move |name: String, destination: String, target: CreateTarget| {
+                        let op = match target {
+                            CreateTarget::Request(kind) => MutateOp::CreateRequest { parent_id: destination, name, kind, order: None },
+                            CreateTarget::Folder if destination == ROOT_DESTINATION_ID => MutateOp::CreateCollection { name, order: None },
+                            CreateTarget::Folder => MutateOp::CreateFolder { parent_id: destination, name, order: None },
                         };
-                        unresolved.set(next);
-                    },
-                    if unresolved().is_some() { "Clear check" } else { "Check variables" }
+                        session.mutate(op);
+                    }),
+                });
+            },
+            {glyph(icons::ADD, ICON_SIZE, "")}
+        }
+    }
+}
+
+#[component]
+fn EnvironmentPicker() -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let environments = workspace.environments.read().clone();
+    let chosen = session.environment.read().clone();
+    let value = match &chosen {
+        None => UNCHOSEN_ENVIRONMENT.to_owned(),
+        Some(None) => NO_ENVIRONMENT.to_owned(),
+        Some(Some(name)) => name.clone(),
+    };
+    let mut choices = Vec::with_capacity(environments.len() + 4);
+    if chosen.is_none() {
+        let label = if environments.is_empty() {
+            NO_ENVIRONMENTS_YET
+        } else {
+            CHOOSE_ENVIRONMENT
+        };
+        choices.push(Choice {
+            disabled: true,
+            ..Choice::new(UNCHOSEN_ENVIRONMENT, label)
+        });
+    }
+    choices.push(Choice::new(NO_ENVIRONMENT, "No environment"));
+    for environment in &environments {
+        let suffix = if environment.personal { PERSONAL_SUFFIX } else { "" };
+        choices.push(Choice::new(
+            environment.name.clone(),
+            format!("{}{suffix}", environment.name),
+        ));
+    }
+    let separator = choices.len();
+    choices.push(Choice::new(CREATE_ENVIRONMENT, "New environment…"));
+    choices.push(Choice::new(CREATE_PERSONAL_ENVIRONMENT, "New personal environment…"));
+    rsx! {
+        Select {
+            id: "environment-select",
+            label: "Environment",
+            tier: Tier::Chrome,
+            value,
+            choices,
+            separator_before: Some(separator),
+            on_change: move |picked: String| match picked.as_str() {
+                CREATE_ENVIRONMENT | CREATE_PERSONAL_ENVIRONMENT => {
+                    let personal = picked == CREATE_PERSONAL_ENVIRONMENT;
+                    let title = if personal { "New personal environment" } else { "New environment" };
+                    session.ask_name(title.to_owned(), "Create", String::new(), move |name| {
+                        session.mutate(MutateOp::CreateEnvironment { name, personal: personal.then_some(true) });
+                    });
                 }
-                span { id: "editor-commit", class: "text-2xs text-ink-faint",
-                    match committed() {
-                        Some(count) => format!("{count} characters saved"),
-                        None => "JSON".to_owned(),
+                NO_ENVIRONMENT => session.choose_environment(None),
+                UNCHOSEN_ENVIRONMENT => {}
+                _ => session.choose_environment(Some(picked)),
+            },
+        }
+        IconButton { id: "environment-variables", label: "Variables", onclick: move |_| {}, {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
+    }
+}
+
+/// No tab open: the skeleton while a workspace opens (after the delay), else the empty state.
+#[component]
+fn VacantEditor() -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut elapsed = use_signal(|| false);
+    use_future(move || async move {
+        dom::sleep(SKELETON_DELAY_MS).await;
+        elapsed.set(true);
+    });
+    let opening = *workspace.status.read() == Status::Opening;
+    if opening && !elapsed() {
+        return rsx! { div { class: "flex-1" } };
+    }
+    if opening {
+        return rsx! {
+            div { id: "editor-skeleton", class: "flex min-h-0 flex-1 flex-col", aria_busy: "true",
+                div { aria_hidden: "true", class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
+                    {skeleton_block(None, "h-control w-16 shrink-0")}
+                    {skeleton_block(None, "h-control flex-1")}
+                }
+                div { aria_hidden: "true", class: "flex min-h-0 flex-1 flex-col gap-2 p-gutter",
+                    for (index, width) in skeleton_widths(EDITOR_SKELETON_LINES).into_iter().enumerate() {
+                        div { key: "{index}", class: "contents", {skeleton_block(Some(width), "h-2 shrink-0")} }
                     }
                 }
             }
-            CodeEditor { doc, variant, unresolved, focus_requests, on_event, class: "flex flex-col" }
-        }
-        section { id: "response-pane", class: "flex min-h-0 flex-1 flex-col border-t border-line",
-            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
-                span { class: "text-xs text-ink-dim", "Response" }
-            }
-            div { class: "grid flex-1 place-items-center p-8",
-                div { class: "max-w-xs text-center",
-                    p { class: "text-sm text-ink-dim", "No response yet." }
-                    p { class: "mt-1 text-xs leading-relaxed text-ink-faint", "Send the request to see what came back." }
+        };
+    }
+    rsx! {
+        div { id: "empty-editor", class: "grid flex-1 place-items-center p-8",
+            div { class: "max-w-xs text-center",
+                p { class: "text-sm text-ink-dim", "No request open." }
+                p { class: "mt-1 text-xs leading-relaxed text-ink-faint",
+                    "Pick one from the sidebar, or press Cmd+Shift+O to open a workspace."
                 }
             }
         }
@@ -347,8 +654,10 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
 }
 
 #[component]
-fn StatusBar() -> Element {
+fn StatusBar(sidebar_open: Signal<bool>) -> Element {
     let store = use_context::<AppearanceStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let preferences = (store.preferences)();
     let surface = if store.islands() {
         FRAME_SURFACE
@@ -356,12 +665,38 @@ fn StatusBar() -> Element {
         "border-t border-line bg-panel"
     };
     let variant = preferences.theme().variant.as_str();
+    let branch = workspace.branch.read().clone();
+    let mut console_open = session.console_open;
+    let lines = session.runs.read().console_len();
+    let open = sidebar_open();
     rsx! {
         footer { class: "flex h-tab shrink-0 items-center gap-2 px-2 {surface}",
-            span { class: "text-2xs text-ink-faint", "preman" }
+            IconButton {
+                id: "toggle-sidebar",
+                label: if open { "Hide the sidebar (Cmd+B)" } else { "Show the sidebar (Cmd+B)" },
+                active: Some(open),
+                onclick: move |_| sidebar_open.toggle(),
+                {glyph(icons::SIDEBAR, ICON_SIZE, "")}
+            }
+            if let Some(branch) = branch {
+                span { id: "status-branch", class: "flex items-center gap-1 text-2xs text-ink-faint",
+                    {glyph(icons::BRANCH, ICON_SIZE, "")}
+                    span { class: "max-w-48 truncate font-mono", "{branch}" }
+                }
+            }
             div { class: "flex-1" }
             span { id: "status-theme", class: "text-2xs text-ink-faint",
                 "{preferences.theme().name} · {variant} · {preferences.density.as_str()}"
+            }
+            if lines > 0 && !console_open() {
+                span { id: "status-console-count", class: "text-2xs text-ink-faint", "{lines}" }
+            }
+            IconButton {
+                id: "toggle-console",
+                label: "Console",
+                active: Some(console_open()),
+                onclick: move |_| console_open.toggle(),
+                {glyph(icons::CONSOLE, ICON_SIZE, "")}
             }
         }
     }

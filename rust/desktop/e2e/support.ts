@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 
 export const ROW_SELECTOR = "[role=treeitem]";
-export const TAB_SELECTOR = "[role=tab]";
+export const TAB_SELECTOR = "#tab-strip [role=tab]";
 
 /** Calls a shell command from the page, as the page's own bridge would; `null` when it fails. */
 export async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T | null> {
@@ -39,6 +39,11 @@ export async function loadSample(name: string, nodes: number): Promise<void> {
 /** A `data-*` measurement the page wrote on the root element. */
 export async function measurement(name: string): Promise<number> {
   return Number(await browser.execute((key: string) => document.documentElement.dataset[key] ?? "NaN", name));
+}
+
+/** Whether the page is hidden (a locked screen, an occluded window): it then runs no frames. */
+export async function pageHidden(): Promise<boolean> {
+  return browser.execute(() => document.visibilityState === "hidden");
 }
 
 /** The names of the painted tree rows, top to bottom. */
@@ -81,4 +86,66 @@ export async function waitForTree(count: number): Promise<void> {
     timeoutMsg: `the tree never showed ${count} rows`,
   });
   await expect($("#tree")).toBeDisplayed();
+}
+
+// The embedded WebDriver clicks an <option> without selecting it (WKWebView draws the list
+// natively), so the pick is made the way the page sees one: a new value and a bubbling `change`.
+export async function pick(selector: string, value: string): Promise<void> {
+  await expect($(selector)).toBeDisplayed();
+  await browser.execute(
+    (target: string, next: string) => {
+      const select = document.querySelector<HTMLSelectElement>(target);
+      if (!select) throw new Error(`no ${target}`);
+      select.value = next;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    selector,
+    value,
+  );
+}
+
+/** Closes every open tab, discarding whatever an unsaved one holds. */
+export async function closeAll(): Promise<void> {
+  while ((await $$(TAB_SELECTOR).length) > 0) {
+    await $(`${TAB_SELECTOR} button`).click();
+    if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
+  }
+}
+
+/** Opens each named request from the sidebar, waiting for its tab to become the active one. */
+export async function open(...names: string[]): Promise<void> {
+  for (const name of names) {
+    await row(name).click();
+    await expect($(`${TAB_SELECTOR}[aria-selected=true][title="${name}"]`)).toBeDisplayed();
+  }
+}
+
+/**
+ * The embedded WebDriver's right click never raises `contextmenu` in WKWebView, so the spec raises
+ * it where the click would have landed, the way `pick` picks an <option>.
+ */
+export async function rightClick(name: string): Promise<void> {
+  const target = row(name);
+  const at = await target.getLocation();
+  const size = await target.getSize();
+  await browser.execute(
+    (id: string | null, x: number, y: number) => {
+      const element = document.querySelector(`[data-node-id="${id}"]`);
+      if (!element) throw new Error(`no row ${id}`);
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    },
+    await target.getAttribute("data-node-id"),
+    Math.round(at.x + size.width / 3),
+    Math.round(at.y + size.height / 2),
+  );
+}
+
+export async function pickItem(label: string): Promise<void> {
+  for (const item of await $$("[role=menuitem]")) {
+    if ((await item.getText()) === label) {
+      await item.click();
+      return;
+    }
+  }
+  throw new Error(`no menu item ${label}`);
 }

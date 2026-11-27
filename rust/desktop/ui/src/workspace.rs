@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use protocol::{Catalog, GitFileStatus, GitStatus, Intent};
+use protocol::{Catalog, GitFileStatus, GitStatus, Intent, SnapshotEnvironment};
 
 use crate::bridge;
 use crate::model::git::{self, GitDecoration};
@@ -36,6 +36,8 @@ pub struct WorkspaceStore {
     pub tabs: Signal<Tabs>,
     /// Bumped by Cmd+F: the filter box focuses and selects its text on each change.
     pub filter_focus: Signal<u32>,
+    pub environments: Signal<Vec<SnapshotEnvironment>>,
+    pub branch: Signal<Option<String>>,
 }
 
 impl WorkspaceStore {
@@ -51,13 +53,20 @@ impl WorkspaceStore {
             git: Signal::new(HashMap::new()),
             tabs: Signal::new(Tabs::default()),
             filter_focus: Signal::new(0),
+            environments: Signal::new(Vec::new()),
+            branch: Signal::new(None),
         }
     }
 
     /// `replace`: the folds survive, the selection only while its node does, and a tab whose node
     /// is gone closes. A different root starts over, as Electron's `clear` before an open does.
     pub fn replace(mut self, catalog: Option<Catalog>) {
-        let (root, nodes) = catalog.map_or((None, Vec::new()), |catalog| (Some(catalog.root), catalog.nodes));
+        let (root, nodes, environments) = catalog.map_or((None, Vec::new(), Vec::new()), |catalog| {
+            (Some(catalog.root), catalog.nodes, catalog.environments)
+        });
+        if *self.environments.peek() != environments {
+            self.environments.set(environments);
+        }
         if *self.root.peek() != root {
             self.collapsed.set(HashSet::new());
             self.filter.set(String::new());
@@ -82,6 +91,10 @@ impl WorkspaceStore {
     }
 
     pub fn apply_git(mut self, status: Option<GitStatus>) {
+        let branch = status.as_ref().and_then(|status| status.branch.clone());
+        if *self.branch.peek() != branch {
+            self.branch.set(branch);
+        }
         let files = status.map(|status| status.files).unwrap_or_default();
         self.git.set(git::decorations(&self.tree.peek().nodes, &files));
         self.git_files.set(files);

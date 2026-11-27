@@ -1,6 +1,6 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
-import { ROW_SELECTOR, closeSettings, intents, row, rowNames, waitForTree } from "../support.js";
+import { ROW_SELECTOR, closeSettings, intents, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
 
 // The shell's `ws` sample: `buildCatalog` over test/fixtures/ws, committed as
 // rust/desktop/protocol/fixtures/ws.catalog.json, in catalog order.
@@ -34,36 +34,6 @@ async function filter(text: string): Promise<void> {
     field.value = value;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }, text);
-}
-
-/**
- * The embedded WebDriver's right click never raises `contextmenu` in WKWebView, so the spec raises
- * it where the click would have landed, the way `shell.e2e.ts` picks an <option>.
- */
-async function rightClick(name: string): Promise<void> {
-  const target = row(name);
-  const at = await target.getLocation();
-  const size = await target.getSize();
-  await browser.execute(
-    (id: string | null, x: number, y: number) => {
-      const element = document.querySelector(`[data-node-id="${id}"]`);
-      if (!element) throw new Error(`no row ${id}`);
-      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-    },
-    await target.getAttribute("data-node-id"),
-    Math.round(at.x + size.width / 3),
-    Math.round(at.y + size.height / 2),
-  );
-}
-
-async function pickItem(label: string): Promise<void> {
-  for (const item of await $$("[role=menuitem]")) {
-    if ((await item.getText()) === label) {
-      await item.click();
-      return;
-    }
-  }
-  throw new Error(`no menu item ${label}`);
 }
 
 /** Looked up afresh each time: each opening mounts a new menu element. */

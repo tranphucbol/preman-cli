@@ -6,7 +6,9 @@
 //! the page then runs on its defaults rather than failing.
 
 use appearance::preferences::Preferences;
-use protocol::{Catalog, GitStatus, Intent};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use protocol::{Catalog, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -21,6 +23,11 @@ pub const MENU_EVENT: &str = "menu";
 /// A whole new catalog, pushed by the shell: the engine's `catalog` push, which today only the
 /// e2e build sends when a spec switches sample workspaces.
 pub const CATALOG_EVENT: &str = "catalog";
+
+/// Everything the engine says without being asked: run events, run ends, external changes.
+pub const ENGINE_PUSH_EVENT: &str = "engine-push";
+
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -111,9 +118,33 @@ pub fn intent(intent: Intent) {
     });
 }
 
-#[derive(Deserialize)]
-struct Event<T> {
-    payload: T,
+#[derive(Serialize)]
+struct SendRequest<'a> {
+    request: &'a EngineRequest,
+}
+
+/// Asks the engine one question and reads its answer as `T`, the request kind's result type.
+pub async fn engine<T: DeserializeOwned>(call: EngineCall) -> Result<T, EngineError> {
+    let request = EngineRequest {
+        id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
+        call,
+    };
+    let unreachable = |message: String| EngineError {
+        message,
+        details: Vec::new(),
+        exit_code: 1,
+    };
+    let args = to_js(&SendRequest { request: &request }).map_err(unreachable)?;
+    let value = tauri_invoke("engine", args)
+        .await
+        .map_err(|error| unreachable(describe(error)))?;
+    // Through JSON text rather than `serde_wasm_bindgen`: a JavaScript number reads back as a
+    // float, and `serde_json` will not turn `65536.0` into the `u64` an offset is.
+    let text = js_sys::JSON::stringify(&value)
+        .map(String::from)
+        .map_err(|error| unreachable(describe(error)))?;
+    let response: EngineResponse = serde_json::from_str(&text).map_err(|error| unreachable(error.to_string()))?;
+    response.into_result()
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.
@@ -123,7 +154,12 @@ pub async fn listen<T: DeserializeOwned + 'static>(
 ) -> Result<(), String> {
     let mut handler = handler;
     let closure = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
-        if let Ok(Event { payload }) = serde_wasm_bindgen::from_value(event) {
+        // JSON text for the same reason as `engine`: integers must read back as integers.
+        let payload = js_sys::Reflect::get(&event, &JsValue::from_str("payload"))
+            .and_then(|payload| js_sys::JSON::stringify(&payload))
+            .ok()
+            .and_then(|text| serde_json::from_str::<T>(&String::from(text)).ok());
+        if let Some(payload) = payload {
             handler(payload);
         }
     });

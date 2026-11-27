@@ -1,5 +1,5 @@
 import { $$, browser, expect } from "@wdio/globals";
-import { ROW_SELECTOR, loadSample, measurement, waitForTree } from "../support.js";
+import { ROW_SELECTOR, loadSample, measurement, pageHidden, waitForTree } from "../support.js";
 
 // `docs/performance.md`'s sidebar budgets, measured the way `test/renderer/perf.app.test.ts`
 // measures them in Electron, against the shell's generated sample of the same shape as
@@ -106,7 +106,9 @@ describe("the sidebar's budget", () => {
     expect(await $$(ROW_SELECTOR).length).toBeLessThanOrEqual(MOUNTED_ROW_CEILING);
   });
 
-  it("givenFiveThousandRequests_whenScrolling_thenNoFrameIsDropped", async () => {
+  it("givenFiveThousandRequests_whenScrolling_thenNoFrameIsDropped", async function () {
+    // A hidden page (a locked screen) runs no frames, so there is nothing to time.
+    if (await pageHidden()) this.skip();
     const trace = await traceScroll(SCROLL_FRAMES, DISCARDED_FRAMES);
     const sorted = [...trace.gaps].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
@@ -119,7 +121,8 @@ describe("the sidebar's budget", () => {
     expect(Math.max(...trace.gaps)).toBeLessThanOrEqual(DROPPED_FRAME_MS);
   });
 
-  it("givenFiveThousandRequests_whenOneLetterIsTyped_thenTheTreeRepaintsWithinAFrameOrTwo", async () => {
+  it("givenFiveThousandRequests_whenOneLetterIsTyped_thenTheTreeRepaintsWithinAFrameOrTwo", async function () {
+    if (await pageHidden()) this.skip();
     const timings: number[] = [];
     for (const text of ["4", "", "9", ""]) timings.push(await filterKeystrokeMs(text));
     console.log(`filter keystroke to painted tree: ${timings.map((ms) => ms.toFixed(1)).join(", ")}ms`);

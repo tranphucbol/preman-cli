@@ -18,6 +18,7 @@ const SAMPLE_ENV = "PREMAN_SAMPLE_CATALOG";
 const DEFAULT_SAMPLE = "ws";
 const LAUNCH_TIMEOUT_MS = 60_000;
 const SPEC_TIMEOUT_MS = 60_000;
+const HIDDEN_PAGE_CSS = "*, *::before, *::after { transition: none !important; }";
 
 if (!APP_TESTS_ENABLED) {
   console.log("Tauri app tests skipped: set PREMAN_TAURI_APP=1 (bun run tauri:test does).");
@@ -49,4 +50,16 @@ export const config: WebdriverIO.Config = {
   reporters: ["spec"],
   logLevel: "warn",
   waitforTimeout: 10_000,
+  // A hidden page (a locked screen, an occluded window) runs no transitions, so every menu and
+  // dialog would stay at its `@starting-style` opacity of 0 and WebDriver would call it not
+  // displayed. Only then, and only motion is switched off: what ends on screen is unchanged.
+  before: async () => {
+    await browser.execute((css: string) => {
+      if (document.visibilityState !== "hidden") return;
+      const style = document.createElement("style");
+      style.dataset.e2eHidden = "";
+      style.textContent = css;
+      document.head.append(style);
+    }, HIDDEN_PAGE_CSS);
+  },
 };

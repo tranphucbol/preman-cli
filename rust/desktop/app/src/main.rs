@@ -5,6 +5,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bodies;
+mod engine;
 mod menu;
 mod store;
 #[cfg(target_os = "macos")]
@@ -21,10 +23,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
-use protocol::{GitStatus, Intent};
+use protocol::{EnginePush, EngineRequest, EngineResponse, GitStatus, Intent};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+use crate::engine::Engine;
 use crate::store::{PROFILE_ENV, Store};
 use crate::workspace::Workspace;
 
@@ -85,10 +88,47 @@ fn git_status(workspace: State<'_, Workspace>) -> Option<GitStatus> {
 }
 
 /// Something only an engine can do: run, save, write a file. There is no engine yet, so the shell
-/// logs it.
+/// logs it; a send or a cancel also plays the stub's run back as `engine-push` events.
 #[tauri::command]
-fn intent(workspace: State<'_, Workspace>, intent: Intent) {
+fn intent(app: AppHandle, workspace: State<'_, Workspace>, engine: State<'_, Engine>, intent: Intent) {
+    match &intent {
+        Intent::Send { node_id, .. } => {
+            let (run_id, steps) = workspace.with_catalog(|catalog| engine.send(catalog, node_id));
+            std::thread::spawn(move || play(&app, &run_id, steps));
+        }
+        Intent::Cancel { run_id } => engine.cancel(run_id),
+        _ => {}
+    }
     workspace.record(intent);
+}
+
+/// Emits a run's events in order, ending it early with a cancelled `run-done` once asked to.
+fn play(app: &AppHandle, run_id: &str, steps: Vec<engine::Step>) {
+    let engine = app.state::<Engine>();
+    for step in steps {
+        std::thread::sleep(step.delay);
+        if engine.take_cancelled(run_id) {
+            let _ = app.emit(
+                engine::PUSH_EVENT,
+                EnginePush::RunDone {
+                    run_id: run_id.to_owned(),
+                    warnings: Vec::new(),
+                    cancelled: true,
+                    error: None,
+                },
+            );
+            return;
+        }
+        let _ = app.emit(engine::PUSH_EVENT, step.push);
+    }
+}
+
+/// What the page asks an engine and waits for: a document, a window of a body. Electron's
+/// `EngineRequest`, answered by the stub until the engine round.
+#[tauri::command]
+fn engine(workspace: State<'_, Workspace>, engine: State<'_, Engine>, request: EngineRequest) -> EngineResponse {
+    let git = workspace.git_status();
+    workspace.with_catalog(|catalog| engine.answer(catalog, git, request))
 }
 
 /// Every intent the page sent, for the WebdriverIO suite to check what a gesture asked for.
@@ -102,7 +142,6 @@ fn e2e_intents(workspace: State<'_, Workspace>) -> Vec<Intent> {
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn e2e_load_sample(app: AppHandle, workspace: State<'_, Workspace>, name: String) -> Result<(), String> {
-    use tauri::Emitter;
     let json = workspace.load(&name)?.unwrap_or_else(|| "null".to_owned());
     app.emit(workspace::CATALOG_EVENT, json)
         .map_err(|error| error.to_string())
@@ -145,6 +184,7 @@ fn main() {
             catalog,
             git_status,
             intent,
+            engine,
             e2e_intents,
             e2e_load_sample,
             e2e_traffic_light_frame
@@ -156,7 +196,8 @@ fn main() {
         page_error,
         catalog,
         git_status,
-        intent
+        intent,
+        engine
     ]);
     let result = builder
         .menu(menu::build)
@@ -167,6 +208,7 @@ fn main() {
             let store = Store::new(&profile_dir(app.handle())?);
             let preferences = store.preferences();
             app.manage(Workspace::from_env());
+            app.manage(Engine::new());
             app.manage(Shell {
                 store,
                 started,

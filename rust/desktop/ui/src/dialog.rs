@@ -1,0 +1,291 @@
+//! `ui/Dialog.tsx`'s `AskDialog`: a name, a confirmation, or what to create and where.
+//!
+//! Radix's focus trap is not ported; the scrim takes the click outside and Escape closes, which is
+//! what Radix does with both.
+
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use protocol::RequestKind;
+
+use crate::controls::{Choice, Labelled, Select, Tier, Variant, button_class};
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::session::{Ask, CreateTarget, SessionStore};
+
+const OVERLAY: &str = "scrim-enter fixed inset-0 z-menu bg-black/50";
+const CONTENT: &str = "modal-enter fixed left-1/2 top-1/3 z-menu w-96 -translate-x-1/2 -translate-y-1/2 rounded-dialog border border-line-strong bg-panel p-4 shadow-dialog outline-none";
+const NAME_LABEL: &str = "mb-1 block text-2xs font-medium tracking-wide text-ink-dim uppercase";
+const NAME_FIELD: &str = "h-control-lg w-full min-w-0 border text-xs px-2 rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint disabled:text-ink-faint text-ink rounded-sm bg-control";
+const CHOICE: &str = "flex h-row cursor-default items-center gap-2 rounded-sm px-2 text-xs text-ink select-none has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
+const TARGET_CHOICES: [(RequestKind, &str); 2] = [
+    (RequestKind::HttpRequest, "HTTP request"),
+    (RequestKind::GrpcRequest, "gRPC request"),
+];
+const GROUP_SUBMIT: &str = "New folder";
+const ROOT_GROUP_SUBMIT: &str = "New collection";
+const ROOT_HINT: &str = "A request has to live in a collection. Make one first, or pick one above.";
+
+#[component]
+pub fn AskDialog() -> Element {
+    let session = use_context::<SessionStore>();
+    let mut ask_signal = session.ask;
+    let Some(ask) = ask_signal() else {
+        return rsx! {};
+    };
+    let mut close = move || ask_signal.set(None);
+    rsx! {
+        div { class: OVERLAY, onclick: move |_| close() }
+        div {
+            id: "ask-dialog",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "{ask.title()}",
+            class: CONTENT,
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Escape {
+                    event.stop_propagation();
+                    close();
+                }
+            },
+            h2 { class: "mb-3 text-sm font-medium text-ink", "{ask.title()}" }
+            match &*ask {
+                Ask::Name { .. } => rsx! { NameForm { ask: Rc::clone(&ask) } },
+                Ask::Confirm { .. } => rsx! { ConfirmForm { ask: Rc::clone(&ask) } },
+                Ask::Create { .. } => rsx! { CreateForm { ask: Rc::clone(&ask) } },
+            }
+        }
+    }
+}
+
+fn autofocus(event: MountedEvent) {
+    spawn(async move {
+        let _ = event.set_focus(true).await;
+    });
+}
+
+#[component]
+fn NameForm(ask: Rc<Ask>) -> Element {
+    let session = use_context::<SessionStore>();
+    let Ask::Name {
+        label,
+        initial,
+        submit,
+        on_confirm,
+        ..
+    } = &*ask
+    else {
+        return rsx! {};
+    };
+    let mut name = use_signal(|| initial.clone());
+    let trimmed = name().trim().to_owned();
+    let on_confirm = Rc::clone(on_confirm);
+    let mut asked = session.ask;
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                let trimmed = name.peek().trim().to_owned();
+                if trimmed.is_empty() {
+                    return;
+                }
+                asked.set(None);
+                on_confirm(trimmed);
+            },
+            label { class: NAME_LABEL, r#for: "ask-name", "{label}" }
+            input {
+                id: "ask-name",
+                class: NAME_FIELD,
+                r#type: "text",
+                spellcheck: "false",
+                autocomplete: "off",
+                value: "{name}",
+                oninput: move |event| name.set(event.value()),
+                onmounted: autofocus,
+            }
+            p { class: "mt-1 text-2xs text-danger", "aria-live": "polite" }
+            Actions { submit: submit.clone(), disabled: trimmed.is_empty(), danger: false }
+        }
+    }
+}
+
+#[component]
+fn ConfirmForm(ask: Rc<Ask>) -> Element {
+    let session = use_context::<SessionStore>();
+    let Ask::Confirm {
+        body,
+        submit,
+        on_confirm,
+        ..
+    } = &*ask
+    else {
+        return rsx! {};
+    };
+    let on_confirm = Rc::clone(on_confirm);
+    let mut asked = session.ask;
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                asked.set(None);
+                on_confirm();
+            },
+            p { class: "text-xs leading-relaxed text-ink-dim", "{body}" }
+            Actions { submit: submit.clone(), disabled: false, danger: true }
+        }
+    }
+}
+
+#[component]
+fn Actions(submit: String, disabled: bool, danger: bool) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut asked = session.ask;
+    let variant = if danger { Variant::Danger } else { Variant::Primary };
+    rsx! {
+        div { class: "mt-4 flex justify-end gap-2",
+            button {
+                id: "ask-cancel",
+                r#type: "button",
+                class: button_class(Variant::Neutral, None),
+                onclick: move |_| asked.set(None),
+                "Cancel"
+            }
+            button {
+                id: "ask-submit",
+                r#type: "submit",
+                class: button_class(variant, None),
+                disabled,
+                onmounted: move |event| {
+                    if danger {
+                        autofocus(event);
+                    }
+                },
+                "{submit}"
+            }
+        }
+    }
+}
+
+#[component]
+fn CreateForm(ask: Rc<Ask>) -> Element {
+    let session = use_context::<SessionStore>();
+    let Ask::Create {
+        initial_target,
+        destinations,
+        initial_destination_id,
+        root_destination_id,
+        on_confirm,
+        ..
+    } = &*ask
+    else {
+        return rsx! {};
+    };
+    let mut target = use_signal(|| *initial_target);
+    let mut name = use_signal(String::new);
+    let mut destination = use_signal(|| initial_destination_id.clone());
+    let trimmed = name().trim().to_owned();
+    let unnamed = trimmed.is_empty();
+    let at_root = destination() == *root_destination_id;
+    let mut asked = session.ask;
+    let mut commit = {
+        let on_confirm = Rc::clone(on_confirm);
+        move |chosen: CreateTarget| {
+            let trimmed = name.peek().trim().to_owned();
+            let destination = destination.peek().clone();
+            asked.set(None);
+            on_confirm(trimmed, destination, chosen);
+        }
+    };
+    let choices: Vec<Choice> = destinations
+        .iter()
+        .map(|destination| Choice::new(destination.id.clone(), destination.label.clone()))
+        .collect();
+    let mut submit_commit = commit.clone();
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                if unnamed || at_root {
+                    return;
+                }
+                submit_commit(CreateTarget::Request(target()));
+            },
+            div { class: "flex flex-col gap-3",
+                div {
+                    p { class: "text-2xs text-ink-dim", "Type" }
+                    div { role: "radiogroup", "aria-label": "Type", class: "mt-1.5 flex flex-col gap-px",
+                        for (kind , text) in TARGET_CHOICES {
+                            label {
+                                key: "{text}",
+                                class: if target() == kind { "{CHOICE} bg-selected" } else { "{CHOICE} hover:bg-hover" },
+                                input {
+                                    r#type: "radio",
+                                    name: "ask-create-target",
+                                    class: "sr-only",
+                                    checked: target() == kind,
+                                    onchange: move |_| target.set(kind),
+                                }
+                                "{text}"
+                                if target() == kind {
+                                    {glyph(icons::CHECK, ICON_SIZE, "ml-auto text-accent")}
+                                }
+                            }
+                        }
+                    }
+                }
+                Labelled { label: "Name", id: "ask-create-name",
+                    input {
+                        id: "ask-create-name",
+                        class: NAME_FIELD,
+                        r#type: "text",
+                        spellcheck: "false",
+                        autocomplete: "off",
+                        value: "{name}",
+                        oninput: move |event| name.set(event.value()),
+                        onmounted: autofocus,
+                    }
+                }
+                Labelled {
+                    label: "In",
+                    id: "ask-create-destination",
+                    hint: at_root.then(|| ROOT_HINT.to_owned()),
+                    div { class: "[&>span]:w-full [&_select]:w-full",
+                        Select {
+                            id: "ask-create-destination",
+                            label: "In",
+                            value: destination(),
+                            choices,
+                            tier: Tier::Content,
+                            on_change: move |next| destination.set(next),
+                        }
+                    }
+                }
+            }
+            div { class: "mt-4 flex items-center gap-2",
+                button {
+                    id: "ask-create-folder",
+                    r#type: "button",
+                    class: button_class(Variant::Neutral, None),
+                    disabled: unnamed,
+                    onclick: move |_| commit(CreateTarget::Folder),
+                    if at_root { "{ROOT_GROUP_SUBMIT}" } else { "{GROUP_SUBMIT}" }
+                }
+                div { class: "ml-auto flex gap-2",
+                    button {
+                        id: "ask-cancel",
+                        r#type: "button",
+                        class: button_class(Variant::Neutral, None),
+                        onclick: move |_| asked.set(None),
+                        "Cancel"
+                    }
+                    button {
+                        id: "ask-submit",
+                        r#type: "submit",
+                        class: button_class(Variant::Primary, None),
+                        disabled: unnamed || at_root,
+                        "Create"
+                    }
+                }
+            }
+        }
+    }
+}

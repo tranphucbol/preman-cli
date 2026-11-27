@@ -13,13 +13,16 @@ use dioxus::prelude::*;
 use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
 
+use crate::controls::skeleton_block;
 use crate::dom;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::git::{self, GitDecoration};
+use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
+use crate::session::{Ask, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::{Status, WorkspaceStore};
 
@@ -55,6 +58,7 @@ const DRAG_PILL_REFUSED: &str = "pointer-events-none fixed z-drag flex h-row max
 #[component]
 pub fn Sidebar() -> Element {
     let store = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let fold = use_memo(move || store.tree.read().fold(&store.collapsed.read()));
     let root = store.root.read().clone();
     let closed = root.is_none();
@@ -86,7 +90,11 @@ pub fn Sidebar() -> Element {
                 id: "new-collection",
                 label: "New collection",
                 disabled: closed,
-                onclick: move |_| store.intent(Intent::CreateCollection),
+                onclick: move |_| {
+                    session.ask_name("New collection".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
+                        session.mutate(MutateOp::CreateCollection { name, order: None });
+                    });
+                },
                 {glyph(icons::NEW_FOLDER, ICON_SIZE, "")}
             }
             IconButton {
@@ -301,32 +309,48 @@ fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
     list
 }
 
-/// What App.tsx's sidebar callbacks do, with the engine and the dialogs replaced by an intent.
-fn perform(store: WorkspaceStore, action: Action, node: &CatalogNode) {
+/// What App.tsx's sidebar callbacks do. The questions are the page's own dialogs; what they
+/// decide leaves as a mutation, and the rest as the intent the engine round will carry out.
+fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &CatalogNode) {
     let node_id = node.id.clone();
     let intent = match action {
         Action::Send => {
-            store.open(&node_id);
-            Intent::Send { node_id }
+            open_node(store, &node_id);
+            return session.send(store, &node_id);
         }
         Action::CopyAsCommand => {
-            store.open(&node_id);
+            open_node(store, &node_id);
             Intent::CopyAsCommand { node_id }
         }
-        Action::Edit => return store.open(&node_id),
+        Action::Edit => return open_node(store, &node_id),
         Action::Run => {
             store.select(&node_id);
             Intent::Run { node_id }
         }
-        Action::NewHttp => Intent::CreateRequest {
-            parent_id: node_id,
-            kind: RequestKind::HttpRequest,
-        },
-        Action::NewGrpc => Intent::CreateRequest {
-            parent_id: node_id,
-            kind: RequestKind::GrpcRequest,
-        },
-        Action::NewFolder => Intent::CreateFolder { parent_id: node_id },
+        Action::NewHttp | Action::NewGrpc => {
+            let (title, kind) = if action == Action::NewGrpc {
+                ("New gRPC request", RequestKind::GrpcRequest)
+            } else {
+                ("New HTTP request", RequestKind::HttpRequest)
+            };
+            return session.ask_name(title.to_owned(), CREATE_SUBMIT, String::new(), move |name| {
+                session.mutate(MutateOp::CreateRequest {
+                    parent_id: node_id.clone(),
+                    name,
+                    kind,
+                    order: None,
+                });
+            });
+        }
+        Action::NewFolder => {
+            return session.ask_name("New folder".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
+                session.mutate(MutateOp::CreateFolder {
+                    parent_id: node_id.clone(),
+                    name,
+                    order: None,
+                });
+            });
+        }
         Action::Import => {
             store.select(&node_id);
             Intent::Import {
@@ -334,13 +358,70 @@ fn perform(store: WorkspaceStore, action: Action, node: &CatalogNode) {
             }
         }
         Action::Duplicate => Intent::Duplicate { node_id },
-        Action::Rename => Intent::Rename { node_id },
+        Action::Rename => {
+            return session.ask_name(
+                format!("Rename {}", node.name),
+                "Rename",
+                node.name.clone(),
+                move |name| {
+                    session.mutate(MutateOp::Rename {
+                        target_id: node_id.clone(),
+                        name,
+                    });
+                },
+            );
+        }
         Action::Reveal => Intent::Reveal {
             file: node.file.clone(),
         },
-        Action::Delete => Intent::Delete { node_id },
+        Action::Delete => {
+            let closes_unsaved = closes_unsaved(store, node);
+            return session.ask(Ask::Confirm {
+                title: format!("Delete {}?", node.name),
+                body: delete_warning(node.kind.is_group(), closes_unsaved),
+                submit: "Delete".to_owned(),
+                on_confirm: Rc::new(move || {
+                    session.mutate(MutateOp::Delete {
+                        target_id: node_id.clone(),
+                    })
+                }),
+            });
+        }
     };
     store.intent(intent);
+}
+
+const CREATE_SUBMIT: &str = "Create";
+
+/// Whether deleting `node` closes a tab with unsaved edits: the node's own, or one under it.
+fn closes_unsaved(store: WorkspaceStore, node: &CatalogNode) -> bool {
+    let tree = store.tree.peek().clone();
+    let tabs = store.tabs.peek();
+    tabs.tabs.iter().filter(|tab| tab.dirty()).any(|tab| {
+        let mut at = tree.get(&tab.node_id);
+        while let Some(current) = at {
+            if current.id == node.id {
+                return true;
+            }
+            at = current.parent_id.as_deref().and_then(|parent| tree.get(parent));
+        }
+        false
+    })
+}
+
+/// `deleteWarning` in `App.tsx`.
+fn delete_warning(group: bool, closes_unsaved: bool) -> String {
+    let what = if group {
+        "The directory and everything inside it is removed from disk."
+    } else {
+        "The request file is removed from disk."
+    };
+    let unsaved = if closes_unsaved {
+        " Unsaved edits in the tabs this closes go with it."
+    } else {
+        ""
+    };
+    format!("{what} preman has no undo for this, so recover it with git if you need to.{unsaved}")
 }
 
 /// A row's click: select it, then fold a group (not while filtering, where every group shows open)
@@ -353,7 +434,45 @@ fn activate(store: WorkspaceStore, tree: &Tree, at: usize, filtering: bool) {
             store.toggle(&node.id);
         }
     } else {
-        store.open(&node.id);
+        open_node(store, &node.id);
+    }
+}
+
+/// `SkeletonList` under the sidebar header while a workspace opens, after `SKELETON_DELAY_MS`:
+/// before then the catalog is usually there, and a placeholder would live two frames.
+#[component]
+fn OpeningSkeleton() -> Element {
+    let appearance = use_context::<AppearanceStore>();
+    let row_height = appearance.preferences.read().density.tokens().row;
+    let mut elapsed = use_signal(|| false);
+    let mut height = use_signal(|| FALLBACK_VIEWPORT_PX);
+    use_future(move || async move {
+        dom::sleep(SKELETON_DELAY_MS).await;
+        elapsed.set(true);
+    });
+    let widths = skeleton_widths(skeleton_row_count(height(), row_height));
+    rsx! {
+        div {
+            class: "flex min-h-0 flex-1 flex-col overflow-hidden",
+            aria_busy: "true",
+            onresize: move |event| {
+                if let Ok(size) = event.data().get_content_box_size() {
+                    height.set(size.height);
+                }
+            },
+            if elapsed() {
+                span { id: "sidebar-skeleton", role: "status", class: "sr-only", "Opening workspace" }
+                for (index, width) in widths.into_iter().enumerate() {
+                    div {
+                        key: "{index}",
+                        aria_hidden: "true",
+                        class: "flex shrink-0 items-center px-gutter",
+                        style: "height: {row_height}px",
+                        {skeleton_block(Some(width), "h-2")}
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -370,6 +489,7 @@ fn EmptyPane(message: &'static str, hint: &'static str) -> Element {
 #[component]
 fn TreeView() -> Element {
     let store = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let appearance = use_context::<AppearanceStore>();
     let row_height = use_memo(move || appearance.preferences.read().density.tokens().row);
     let rows = use_memo(move || {
@@ -404,7 +524,7 @@ fn TreeView() -> Element {
     if store.root.read().is_none() {
         return match status {
             // `quiet`: the catalog is a few milliseconds away; a placeholder would live two frames.
-            Status::Opening => rsx! { div { class: "min-h-0 flex-1" } },
+            Status::Opening => rsx! { OpeningSkeleton {} },
             Status::Ready => rsx! { EmptyPane { message: "No workspace open.", hint: "Open one with Cmd+Shift+O." } },
         };
     }
@@ -470,7 +590,7 @@ fn TreeView() -> Element {
     let unsaved: HashSet<&str> = tabs
         .tabs
         .iter()
-        .filter(|tab| tab.dirty)
+        .filter(|tab| tab.dirty())
         .map(|tab| tab.node_id.as_str())
         .collect();
     let filter = store.filter.read().clone();
@@ -750,7 +870,7 @@ fn TreeView() -> Element {
                 x,
                 y,
                 entries: entries(&node),
-                on_pick: move |action| perform(store, action, &node),
+                on_pick: move |action| perform(store, session, action, &node),
                 on_dismiss: move |()| {
                     menu.set(None);
                     dom::focus(&format!("#{TREE_ID}"));

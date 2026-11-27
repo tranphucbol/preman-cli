@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
-import { TAB_SELECTOR, closeSettings, row, waitForTree } from "../support.js";
+import { TAB_SELECTOR, closeAll, closeSettings, loadSample, open, row, waitForTree } from "../support.js";
 
 // Off unless asked for: the pictures are for the handoff next to Electron's, not an assertion.
 const OUTPUT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
@@ -9,6 +9,9 @@ const FIXTURE_ROW_COUNT = 7;
 const DENSITIES = ["compact", "comfortable", "default"] as const;
 const OPEN_TABS = ["Echo", "Ping", "Deep Echo"];
 const ACTIVE_TAB = "Echo";
+const HTTP_NODES = 10;
+const RESPONSE_NODES = 4;
+const STREAM_FRAMES = 12;
 
 async function useDefaults(density: string): Promise<void> {
   await $("#open-settings").click();
@@ -21,14 +24,6 @@ async function useDefaults(density: string): Promise<void> {
   await $("#window-style-islands").click();
   await $(`#density-${density}`).click();
   await closeSettings();
-}
-
-async function closeAll(): Promise<void> {
-  while ((await $$(TAB_SELECTOR).length) > 0) {
-    await $(`${TAB_SELECTOR} button`).click();
-    const discard = $("#close-discard");
-    if (await discard.isExisting()) await discard.click();
-  }
 }
 
 describe("the sidebar and tab strip, pictured", () => {
@@ -50,5 +45,69 @@ describe("the sidebar and tab strip, pictured", () => {
     }
     // The specs share one app: leave no tabs behind for the next one.
     await closeAll();
+  });
+});
+
+describe("the request editor and response pane, pictured", () => {
+  before(function () {
+    if (!OUTPUT_DIR) this.skip();
+  });
+
+  afterEach(closeAll);
+
+  after(async () => {
+    if (!OUTPUT_DIR) return;
+    await loadSample("ws", FIXTURE_ROW_COUNT);
+  });
+
+  async function shoot(name: string): Promise<void> {
+    // A hidden page (a locked screen) never advances an animation, so an entering body would be
+    // pictured at its first keyframe: settle every animation at its end instead.
+    await browser.execute(() => {
+      for (const animation of document.getAnimations()) {
+        // An endless one (the in-flight bar) has no end to settle at.
+        if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
+      }
+    });
+    await browser.pause(400);
+    await browser.saveScreenshot(join(OUTPUT_DIR ?? "", `${name}.png`));
+  }
+
+  it("givenTheFixture_whenEchoFailsToConnect_thenTheFailureIsSaved", async () => {
+    await closeSettings();
+    await waitForTree(FIXTURE_ROW_COUNT);
+    await useDefaults("default");
+    await closeAll();
+    await open("Echo");
+    await shoot("tauri-editor-grpc");
+    await $("#request-send").click();
+    await expect($("#response-failure")).toBeDisplayed();
+    await shoot("tauri-response-failure");
+  });
+
+  it("givenTheHttpFixture_whenLoginIsSent_thenTheEditorAndBodyAreSaved", async () => {
+    await loadSample("http-ws", HTTP_NODES);
+    await open("Login");
+    await shoot("tauri-editor-http");
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await shoot("tauri-response-body");
+    await $("#toggle-console").click();
+    await shoot("tauri-console");
+    await $("#console-hide").click();
+  });
+
+  it("givenTheResponsesSample_whenTheStreamCloses_thenTheStreamViewerIsSaved", async () => {
+    await loadSample("responses", RESPONSE_NODES);
+    await open("Event Stream");
+    await $("#request-send").click();
+    await browser.waitUntil(async () => (await $$("[data-frame]").length) === STREAM_FRAMES, { timeout: 10_000 });
+    await $("[data-frame] button").click();
+    await shoot("tauri-response-stream");
+    await open("Large Body");
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await expect($("#body-range")).toBeDisplayed();
+    await shoot("tauri-response-large-body");
   });
 });

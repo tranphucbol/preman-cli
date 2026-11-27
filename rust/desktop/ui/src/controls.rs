@@ -1,0 +1,527 @@
+//! `ui/Controls.tsx`, `ui/Tabs.tsx` and `ui/Skeleton.tsx`: the buttons, fields and selects every
+//! pane is built from, class string for class string. `docs/design-system.md` says which to use.
+//!
+//! Two deliberate deviations: a tooltip is the native `title`, and a select is the native
+//! `<select>` dressed as Radix's trigger (ADR-019), so its list is the system's.
+
+use dioxus::prelude::*;
+use protocol::Status;
+
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::response::{status_text, status_tone, tone_tag_class};
+
+const BASE_CONTROL: &str = "inline-flex select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Primary,
+    Neutral,
+    Quiet,
+    Danger,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    Content,
+    Chrome,
+}
+
+impl Variant {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Primary => "bg-accent px-3 font-medium text-canvas hover:bg-accent/85 disabled:bg-control",
+            Self::Neutral => "border border-line-strong bg-control px-3 text-ink hover:bg-hover",
+            Self::Quiet => "px-2 text-ink-dim hover:bg-hover hover:text-ink",
+            Self::Danger => "border border-danger/40 px-3 text-danger hover:bg-danger/15",
+        }
+    }
+
+    /// A quiet button sits in chrome; the others are content.
+    fn tier(self) -> Tier {
+        if self == Self::Quiet {
+            Tier::Chrome
+        } else {
+            Tier::Content
+        }
+    }
+}
+
+impl Tier {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Content => "h-control-lg",
+            Self::Chrome => "h-control",
+        }
+    }
+}
+
+pub fn button_class(variant: Variant, tier: Option<Tier>) -> String {
+    let tier = tier.unwrap_or_else(|| variant.tier());
+    format!("{BASE_CONTROL} {} {}", tier.class(), variant.class())
+}
+
+#[component]
+pub fn Button(
+    variant: Variant,
+    #[props(default)] tier: Option<Tier>,
+    #[props(default)] disabled: bool,
+    #[props(default)] id: Option<String>,
+    #[props(default)] class: String,
+    onclick: EventHandler<MouseEvent>,
+    children: Element,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            id,
+            class: "{button_class(variant, tier)} {class}",
+            disabled,
+            onclick: move |event| onclick.call(event),
+            {children}
+        }
+    }
+}
+
+const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
+const ICON_BUTTON_ACTIVE: &str = "bg-selected text-accent";
+const ICON_BUTTON_IDLE: &str = "text-ink-dim hover:text-ink";
+
+pub fn icon_button_class(active: bool) -> String {
+    format!(
+        "{ICON_BUTTON} {}",
+        if active { ICON_BUTTON_ACTIVE } else { ICON_BUTTON_IDLE }
+    )
+}
+
+#[component]
+pub fn IconButton(
+    label: String,
+    #[props(default)] active: Option<bool>,
+    #[props(default)] disabled: bool,
+    #[props(default)] id: Option<String>,
+    onclick: EventHandler<MouseEvent>,
+    children: Element,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            id,
+            class: icon_button_class(active == Some(true)),
+            "aria-label": "{label}",
+            "aria-pressed": active.map(|active| active.to_string()),
+            title: "{label}",
+            disabled,
+            onclick: move |event| onclick.call(event),
+            {children}
+        }
+    }
+}
+
+const COPY_FEEDBACK_MS: u32 = 1500;
+const COPIED_LABEL: &str = "Copied";
+
+/// What a [`CopyButton`] copies, read only when clicked: a body may have to be fetched first.
+pub type CopyRead = Callback<(), futures_util::future::LocalBoxFuture<'static, Option<String>>>;
+
+/// `ui/CopyButton.tsx`: copies what `read` gives, then says so for a moment.
+#[component]
+pub fn CopyButton(label: String, read: CopyRead, #[props(default)] refusal: Option<String>) -> Element {
+    let mut copied = use_signal(|| 0_u32);
+    let shown = refusal.clone().unwrap_or_else(|| {
+        if copied() > 0 {
+            COPIED_LABEL.to_owned()
+        } else {
+            label.clone()
+        }
+    });
+    let refused = refusal.is_some();
+    rsx! {
+        button {
+            r#type: "button",
+            class: icon_button_class(false),
+            "aria-label": "{shown}",
+            title: "{shown}",
+            "aria-disabled": refused.then_some("true"),
+            onclick: move |_| async move {
+                if refused {
+                    return;
+                }
+                let Some(text) = read.call(()).await else {
+                    return;
+                };
+                if !crate::dom::copy_text(&text).await {
+                    return;
+                }
+                copied += 1;
+                let mine = copied();
+                crate::dom::sleep(COPY_FEEDBACK_MS).await;
+                if copied() == mine {
+                    copied.set(0);
+                }
+            },
+            if copied() > 0 {
+                {glyph(icons::CHECK, icons::ICON_SIZE, "")}
+            } else {
+                {glyph(icons::COPY, icons::ICON_SIZE, "")}
+            }
+        }
+    }
+}
+
+const FIELD_METRICS: &str = "h-control-lg w-full min-w-0 border text-xs";
+const FIELD_PAD: &str = "px-2";
+const FIELD_LEAD_PAD: &str = "pl-8 pr-2";
+const FIELD_INK: &str = "rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint disabled:text-ink-faint";
+const FIELD_FILL: &str = "rounded-sm bg-control";
+const FIELD_LEAD: &str = "absolute inset-y-0 left-0 flex items-center pl-0.5";
+pub const FIELD_LEAD_BUTTON: &str = "inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-[color,background-color] duration-(--duration-press) ease-out hover:bg-hover";
+const MONO: &str = "font-mono";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Normal,
+    Struck,
+    #[expect(dead_code, reason = "Controls.tsx's third tone; no field in this round is muted")]
+    Muted,
+}
+
+impl Tone {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Normal => "text-ink",
+            Self::Struck => "text-ink-faint line-through",
+            Self::Muted => "text-ink-faint",
+        }
+    }
+}
+
+/// `Field`, uncontrolled: it opens on `value` and reports on blur only when the text changed.
+/// A new `value` from outside remounts it, so what the reader typed and did not commit is
+/// replaced the way React's `key` replaces it.
+#[component]
+pub fn Field(
+    value: String,
+    #[props(default)] placeholder: String,
+    label: String,
+    #[props(default)] id: Option<String>,
+    #[props(default)] mono: bool,
+    #[props(default)] tone: Tone,
+    #[props(default)] lead: Option<Element>,
+    on_commit: EventHandler<String>,
+) -> Element {
+    let pad = if lead.is_some() { FIELD_LEAD_PAD } else { FIELD_PAD };
+    let mono = if mono { MONO } else { "" };
+    let fill = if lead.is_some() { "bg-transparent" } else { FIELD_FILL };
+    let input_class = format!("{FIELD_METRICS} {pad} {mono} {FIELD_INK} {} {fill}", tone.class());
+    let initial = value.clone();
+    let input = rsx! {
+        for key in std::iter::once(value) {
+            input {
+                key: "{key}",
+                id: id.clone(),
+                class: "{input_class}",
+                r#type: "text",
+                spellcheck: "false",
+                autocomplete: "off",
+                placeholder: "{placeholder}",
+                "aria-label": "{label}",
+                initial_value: "{key}",
+                onkeydown: move |event: KeyboardEvent| {
+                    if event.key() == Key::Enter {
+                        crate::dom::blur_active();
+                    }
+                },
+                onblur: {
+                    let initial = initial.clone();
+                    move |event: FocusEvent| {
+                        let typed = crate::dom::event_value(&event);
+                        if typed.as_deref().is_some_and(|typed| typed != initial) {
+                            on_commit.call(typed.unwrap_or_default());
+                        }
+                    }
+                },
+            }
+        }
+    };
+    match lead {
+        Some(lead) => rsx! {
+            span { class: "relative block w-full min-w-0 {FIELD_FILL}",
+                {input}
+                span { class: FIELD_LEAD, {lead} }
+            }
+        },
+        None => input,
+    }
+}
+
+const CELL_METRICS: &str = "h-row w-full min-w-0 truncate px-2 text-xs";
+const CELL_INK: &str = "bg-transparent transition-[color,background-color] duration-(--duration-press) ease-out placeholder:text-ink-faint focus:outline-none";
+
+pub fn cell_class(mono: bool, tone: Tone) -> String {
+    format!(
+        "{CELL_METRICS} {} {CELL_INK} {} focus:bg-control",
+        if mono { MONO } else { "" },
+        tone.class()
+    )
+}
+
+/// `CellField`, uncontrolled like [`Field`]: a borderless input in a list row that reports on blur.
+#[component]
+pub fn CellField(
+    value: String,
+    label: String,
+    #[props(default)] placeholder: String,
+    #[props(default = true)] mono: bool,
+    #[props(default)] tone: Tone,
+    on_commit: EventHandler<String>,
+) -> Element {
+    let class = cell_class(mono, tone);
+    let initial = value.clone();
+    rsx! {
+        for key in std::iter::once(value) {
+            input {
+                key: "{key}",
+                class: "{class}",
+                r#type: "text",
+                spellcheck: "false",
+                autocomplete: "off",
+                placeholder: "{placeholder}",
+                "aria-label": "{label}",
+                initial_value: "{key}",
+                onkeydown: move |event: KeyboardEvent| {
+                    if event.key() == Key::Enter {
+                        crate::dom::blur_active();
+                    }
+                },
+                onblur: {
+                    let initial = initial.clone();
+                    move |event: FocusEvent| {
+                        let typed = crate::dom::event_value(&event);
+                        if typed.as_deref().is_some_and(|typed| typed != initial) {
+                            on_commit.call(typed.unwrap_or_default());
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+const SELECT_TRIGGER: &str = "inline-flex cursor-default select-none items-center gap-1 rounded-sm border border-line-strong bg-control pr-1 pl-2 text-xs text-ink outline-none transition-[color,background-color,border-color] duration-(--duration-press) ease-out";
+
+/// One option of a [`Select`]: its value, its label, and a class for its text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+    pub class: &'static str,
+    pub disabled: bool,
+}
+
+impl Choice {
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+            class: "",
+            disabled: false,
+        }
+    }
+}
+
+/// Radix's trigger as a native `<select>`: the trigger's classes, its caret drawn over the
+/// control, and the system's own list when it opens.
+#[component]
+pub fn Select(
+    value: String,
+    choices: Vec<Choice>,
+    label: String,
+    #[props(default)] id: Option<String>,
+    #[props(default = Tier::Content)] tier: Tier,
+    #[props(default)] mono: bool,
+    /// `full`: as wide as its container, where a trigger is otherwise as wide as its value.
+    #[props(default)]
+    full: bool,
+    /// Items after this index sit below a separator: `SelectSeparator`.
+    #[props(default)]
+    separator_before: Option<usize>,
+    on_change: EventHandler<String>,
+) -> Element {
+    let chosen = choices.iter().find(|choice| choice.value == value);
+    let current = chosen.map_or("", |choice| choice.class);
+    let shown = chosen.map_or(String::new(), |choice| choice.label.clone());
+    let mono = if mono { MONO } else { "" };
+    let tier = tier.class();
+    // Radix's trigger is as wide as its value; a native select is as wide as its longest option.
+    // So an invisible copy of the trigger holding the value sizes the box, and the select fills
+    // it. `pr-6` is Radix's `gap-1 pr-1` around the 16px caret.
+    let (wrapper, select_box) = if full {
+        ("relative inline-flex w-full shrink-0", "w-full")
+    } else {
+        ("relative inline-grid w-fit shrink-0", "absolute inset-0 h-full w-full")
+    };
+    rsx! {
+        span { class: wrapper,
+            if !full {
+                span {
+                    class: "{SELECT_TRIGGER} {tier} {mono} invisible pr-6 whitespace-pre",
+                    "aria-hidden": "true",
+                    "{shown}"
+                }
+            }
+            select {
+                id,
+                class: "{SELECT_TRIGGER} {tier} {mono} {select_box} appearance-none pr-6 {current}",
+                "aria-label": "{label}",
+                value: "{value}",
+                onchange: move |event| on_change.call(event.value()),
+                for (at , choice) in choices.iter().enumerate() {
+                    if separator_before == Some(at) {
+                        hr {}
+                    }
+                    option {
+                        value: "{choice.value}",
+                        class: choice.class,
+                        disabled: choice.disabled,
+                        selected: choice.value == value,
+                        "{choice.label}"
+                    }
+                }
+            }
+            span { class: "pointer-events-none absolute inset-y-0 right-1 flex items-center",
+                {glyph(icons::PICKER, ICON_SIZE, "text-glyph")}
+            }
+        }
+    }
+}
+
+const TAB_TRIGGER: &str = "relative h-tab shrink-0 border-b-2 border-transparent px-2.5 text-xs text-ink-dim transition-[color] duration-(--duration-press) ease-out hover:text-ink data-[state=active]:text-ink";
+
+/// `TabTrigger`: the underline sits under the active one.
+#[component]
+pub fn TabTrigger(
+    label: String,
+    active: bool,
+    #[props(default)] count: Option<usize>,
+    #[props(default)] id: Option<String>,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            role: "tab",
+            id,
+            class: TAB_TRIGGER,
+            "aria-selected": "{active}",
+            "data-state": if active { "active" } else { "inactive" },
+            tabindex: if active { "0" } else { "-1" },
+            onclick: move |event| onclick.call(event),
+            "{label}"
+            if let Some(count) = count {
+                span { class: "ml-1 text-ink-faint", "{count}" }
+            }
+            if active {
+                span { class: "absolute inset-x-0 -bottom-0.5 h-0.5 bg-accent" }
+            }
+        }
+    }
+}
+
+const STATUS_TAG: &str = "shrink-0 rounded-sm px-1.5 py-px font-mono text-2xs";
+
+pub fn status_tag(status: &Status) -> Element {
+    rsx! {
+        span { class: "{STATUS_TAG} {tone_tag_class(status_tone(status))}", "{status_text(status)}" }
+    }
+}
+
+const LABEL: &str = "text-2xs text-ink-dim";
+
+#[component]
+pub fn Labelled(label: String, id: String, #[props(default)] hint: Option<String>, children: Element) -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-1.5",
+            label { r#for: "{id}", class: LABEL, "{label}" }
+            {children}
+            if let Some(hint) = hint {
+                p { class: "text-2xs text-ink-faint", "{hint}" }
+            }
+        }
+    }
+}
+
+/// A quiet line in the middle of a pane: `Notice` in `RequestEditor.tsx`.
+pub fn notice(text: &str) -> Element {
+    rsx! {
+        div { class: "flex min-h-0 flex-1 items-center justify-center p-gutter",
+            p { class: "text-xs text-ink-faint", "{text}" }
+        }
+    }
+}
+
+/// A quiet line at the top of a pane: `Hint` in `ResponsePane.tsx`.
+pub fn hint(text: &str) -> Element {
+    rsx! {
+        p { class: "p-gutter text-xs text-ink-faint", "{text}" }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerTone {
+    Danger,
+    Warn,
+}
+
+/// `max-h-32` is eight `text-2xs` lines; past that the list scrolls and the count says so.
+const BANNER_DETAILS: &str = "flex flex-col overflow-y-auto overscroll-contain max-h-32";
+const BANNER_VISIBLE_DETAILS: usize = 8;
+
+/// `ui/Banner.tsx`: the one notice bar, above what it is about. Its copy button is left out.
+#[component]
+pub fn Banner(
+    tone: BannerTone,
+    message: String,
+    #[props(default)] detail: Option<String>,
+    #[props(default)] details: Vec<String>,
+    #[props(default)] children: Element,
+) -> Element {
+    let (surface, ink) = match tone {
+        BannerTone::Danger => ("border-danger/40 bg-danger/10", "text-danger"),
+        BannerTone::Warn => ("border-warn/40 bg-warn/10", "text-warn"),
+    };
+    rsx! {
+        div { role: "alert", class: "flex shrink-0 items-start gap-2 border-b px-gutter py-1.5 {surface}",
+            {glyph(icons::WARNING_FILL, icons::ICON_SIZE, &format!("mt-px shrink-0 {ink}"))}
+            div { class: "flex min-w-0 flex-1 flex-col",
+                div { class: "flex min-w-0 items-center gap-2",
+                    span { class: "text-xs text-ink", "{message}" }
+                    if details.len() > BANNER_VISIBLE_DETAILS {
+                        span { class: "shrink-0 text-2xs text-ink-faint", "{details.len()} issues" }
+                    }
+                    if let Some(detail) = detail {
+                        span { class: "truncate font-mono text-2xs text-ink-faint", "{detail}" }
+                    }
+                }
+                if !details.is_empty() {
+                    div { class: BANNER_DETAILS,
+                        for line in details {
+                            span { class: "text-2xs text-ink-dim", "{line}" }
+                        }
+                    }
+                }
+            }
+            {children}
+        }
+    }
+}
+
+/// `SkeletonBlock`: a grey bar standing in for text that has not arrived.
+pub fn skeleton_block(width: Option<u32>, class: &str) -> Element {
+    rsx! {
+        div {
+            class: "skeleton-block {class}",
+            style: width.map(|width| format!("width: {width}%")),
+        }
+    }
+}

@@ -1,0 +1,203 @@
+//! `panes/KeyValueGrid.tsx`: a list of key-value pairs the reader grows and shrinks, or the same
+//! list as text. The grid reports by index; the pane that owns the list turns that into edits.
+
+use dioxus::prelude::*;
+
+use crate::controls::{IconButton, Tone, cell_class};
+use crate::dom;
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::request::{Pair, PairEntry, pairs_to_text, text_to_pairs};
+
+const COMMIT_DEBOUNCE_MS: u32 = 150;
+const GRID_TEMPLATE: &str = "grid-template-columns: 1.75rem minmax(8rem, 1fr) minmax(10rem, 2fr) 1.75rem";
+const HEADER_CELL: &str = "px-2 text-2xs font-medium tracking-wide text-ink-faint uppercase";
+
+#[component]
+pub fn KeyValueGrid(
+    pairs: Vec<Pair>,
+    noun: &'static str,
+    /// Absent where a pair cannot be switched off; the checkbox column stays, empty.
+    #[props(default)]
+    toggles: bool,
+    on_toggle: EventHandler<(usize, bool)>,
+    on_key: EventHandler<(usize, String)>,
+    on_value: EventHandler<(usize, String)>,
+    on_remove: EventHandler<usize>,
+    on_add: EventHandler<String>,
+    on_bulk: EventHandler<Vec<PairEntry>>,
+) -> Element {
+    let mut bulk = use_signal(|| false);
+    let count = pairs.len();
+    let plural = if count == 1 { "" } else { "s" };
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                span { class: "text-2xs text-ink-dim", "{count} {noun}{plural}" }
+                div { class: "ml-auto",
+                    IconButton {
+                        label: if bulk() { "Back to the grid" } else { "Edit as text" },
+                        active: bulk(),
+                        onclick: move |_| bulk.toggle(),
+                        {glyph(icons::FILTER, ICON_SIZE, "")}
+                    }
+                }
+            }
+            if bulk() {
+                div { class: "flex min-h-0 flex-1 flex-col",
+                    textarea {
+                        class: "min-h-0 flex-1 resize-none bg-transparent p-gutter font-mono text-xs text-ink placeholder:text-ink-faint focus:outline-none",
+                        spellcheck: "false",
+                        placeholder: "One {noun} per line, as key: value. Prefix a line with // to disable it.",
+                        initial_value: pairs_to_text(&pairs),
+                        onblur: move |event: FocusEvent| {
+                            if let Some(text) = dom::event_value(&event) {
+                                on_bulk.call(text_to_pairs(&text));
+                            }
+                        },
+                    }
+                    p { class: "shrink-0 border-t border-line px-gutter py-1.5 text-2xs text-ink-faint",
+                        "Parsed when you click away."
+                    }
+                }
+            } else {
+                div { class: "min-h-0 flex-1 overflow-auto",
+                    div { class: "grid h-row items-center border-b border-line", style: GRID_TEMPLATE, role: "row",
+                        span {}
+                        span { class: HEADER_CELL, "Key" }
+                        span { class: HEADER_CELL, "Value" }
+                        span {}
+                    }
+                    for (at , pair) in pairs.iter().enumerate() {
+                        div {
+                            key: "{pair.at:?}",
+                            class: "group grid items-center border-b border-line hover:bg-hover",
+                            style: GRID_TEMPLATE,
+                            role: "row",
+                            div { class: "flex h-row items-center justify-center",
+                                if toggles {
+                                    input {
+                                        r#type: "checkbox",
+                                        class: "size-3 accent-accent",
+                                        checked: !pair.disabled,
+                                        "aria-label": if pair.key.is_empty() { format!("Include this {noun}") } else { format!("Include {}", pair.key) },
+                                        onchange: move |event| on_toggle.call((at, !event.checked())),
+                                    }
+                                }
+                            }
+                            DebouncedCell {
+                                value: pair.key.clone(),
+                                placeholder: "key",
+                                label: format!("{noun} key"),
+                                tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
+                                on_commit: move |text| on_key.call((at, text)),
+                            }
+                            DebouncedCell {
+                                value: pair.value.clone(),
+                                placeholder: "value",
+                                label: format!("{noun} value"),
+                                tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
+                                on_commit: move |text| on_value.call((at, text)),
+                            }
+                            div { class: "flex h-row items-center justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                                IconButton {
+                                    label: if pair.key.is_empty() { format!("Remove {noun}") } else { format!("Remove {}", pair.key) },
+                                    onclick: move |_| on_remove.call(at),
+                                    {glyph(icons::DELETE, ICON_SIZE, "")}
+                                }
+                            }
+                        }
+                    }
+                    AddRow { noun, on_add }
+                }
+            }
+        }
+    }
+}
+
+/// A cell that commits as the reader pauses and again on blur. While it has focus it shows what
+/// was typed, so its own commit coming back as `value` does not move the caret.
+#[component]
+fn DebouncedCell(
+    value: String,
+    placeholder: &'static str,
+    label: String,
+    tone: Tone,
+    on_commit: EventHandler<String>,
+) -> Element {
+    let mut draft = use_signal(|| None::<String>);
+    let mut typed = use_signal(|| 0_u32);
+    let shown = draft().unwrap_or_else(|| value.clone());
+    let committed = value.clone();
+    let flush = move |committed: &str| {
+        let text = draft.peek().clone();
+        if let Some(text) = text.filter(|text| text != committed) {
+            on_commit.call(text);
+        }
+    };
+    rsx! {
+        input {
+            class: cell_class(true, tone),
+            r#type: "text",
+            spellcheck: "false",
+            autocomplete: "off",
+            placeholder,
+            "aria-label": "{label}",
+            value: "{shown}",
+            oninput: move |event| {
+                draft.set(Some(event.value()));
+                typed += 1;
+                let mine = typed();
+                let committed = committed.clone();
+                spawn(async move {
+                    dom::sleep(COMMIT_DEBOUNCE_MS).await;
+                    if typed() == mine {
+                        flush(&committed);
+                    }
+                });
+            },
+            onblur: move |_| {
+                typed += 1;
+                flush(&value);
+                draft.set(None);
+            },
+        }
+    }
+}
+
+#[component]
+fn AddRow(noun: &'static str, on_add: EventHandler<String>) -> Element {
+    let mut generation = use_signal(|| 0_u32);
+    let mut submit = move |text: Option<String>| {
+        let key = text.unwrap_or_default().trim().to_owned();
+        if !key.is_empty() {
+            on_add.call(key);
+            generation += 1;
+        }
+    };
+    rsx! {
+        div { class: "grid items-center", style: GRID_TEMPLATE,
+            div { class: "flex h-row items-center justify-center text-glyph",
+                {glyph(icons::ADD, ICON_SIZE, "")}
+            }
+            for key in std::iter::once(generation()) {
+                input {
+                    key: "{key}",
+                    class: cell_class(true, Tone::Normal),
+                    r#type: "text",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    placeholder: "New {noun}",
+                    "aria-label": "New {noun}",
+                    onkeydown: move |event: KeyboardEvent| {
+                        if event.key() == Key::Enter {
+                            dom::blur_active();
+                        }
+                    },
+                    onblur: move |event: FocusEvent| submit(dom::event_value(&event)),
+                }
+            }
+            span {}
+            span {}
+        }
+    }
+}
