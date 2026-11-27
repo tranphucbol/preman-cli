@@ -251,3 +251,18 @@ has no setter for their position, so the app crate (`rust/desktop/app`) gets one
 `#![forbid(unsafe_code)]`.
 Cost: the one place in the app where a wrong Objective-C call can crash the process instead of
 returning an error; it must be re-checked on each Tauri and macOS upgrade.
+Amendment (2026-11-28, desktop round 2): done in `app/src/traffic_lights.rs` (two `unsafe` blocks).
+The window is built without tao's own button position, because tao re-applies it on every redraw
+and would undo the move. The buttons are centred in the bar as Electron does (the foundation had
+them 9pt high). `forbid` cannot be lifted for one module, so the app crate copies the workspace lint
+table with `unsafe_code = "deny"` and `main.rs` lifts it for that module with `#[expect]`.
+
+## ADR-030: Engine work leaves the page as typed intents
+
+Status: accepted (2026-11-28)
+Decision: until the engine round, every action that needs the engine (run, save, rename, delete,
+move, import, search...) leaves the Dioxus page as a typed `preman_protocol::Intent` through one
+Tauri `intent` command, which logs it and keeps it for e2e. The engine round replaces the stub
+behind the same command; the page does not change.
+Cost: the UI is testable without an engine, but an intent's reply shape (errors, progress) is
+not exercised until then.

@@ -35,3 +35,6 @@ land; a unit names a thing the way this file does.
 | Body store | The engine's store of large response bodies, read in windows | `desktop/src/engine/` | `desktop::engine::BodyStore` |
 | Draft | An unsaved edit to a request kept by the desktop app | `main/store.ts` | `desktop::store::Draft` |
 | Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `preman_appearance` (crate `rust/desktop/appearance`); UI crate `preman-ui`, Tauri app `preman-desktop` |
+| Intent | A typed request for engine work (run, save, rename, move...) the page hands the shell through the one `intent` command; a logging stub until the engine round | `window.preman.*` calls | `preman_protocol::Intent` |
+| Sample catalog | Fixture catalog the UI shows without an engine, picked with `PREMAN_SAMPLE_CATALOG=ws\|http-ws\|big\|big:N` | - | `preman_protocol` feature `sample` |
+| preman-protocol | Serde mirror of `engine/protocol.ts` (catalog, nodes, tabs, operations), same JSON | `engine/protocol.ts` | crate `rust/desktop/protocol` |

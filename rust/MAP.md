@@ -40,6 +40,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 027 | Five CLI targets on npm |
 | 028 | Port the test suites with their units |
 | 029 | Traffic lights move live, through isolated unsafe in the app crate |
+| 030 | Engine work leaves the page as typed intents (stub until the engine round) |
 
 ## Research
 
@@ -100,7 +101,7 @@ Rust from TypeScript and go away with the lift.
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly claimed: Sidebar, TreeFilterBox, TabStrip + catalog/tabs stores + traffic lights (ADR-029) by ses_de185918bffe (branch rust/desktop-round-2) 2026-11-28 |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, catalog + tabs stores done on sample data, engine work goes to the intent stub; traffic lights live (ADR-029) done; rest open |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
@@ -119,6 +120,8 @@ This session orchestrates; each piece of work runs in its own session, worktree 
 notes to `handoff/<task>.md`, and return open questions to the orchestrator. Desktop foundation
 (Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is done in
 `rust/desktop/{app,ui,web,appearance,e2e}`, merged 2026-11-28 (see `handoff/desktop-foundation.md`).
+Round 2 (live traffic lights, `rust/desktop/protocol` = `preman-protocol`, sidebar, filter box, tab
+strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
 
 ## Open questions
 
@@ -146,6 +149,11 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
   napi bindings behind a default `napi` feature, which `core-vars-rs` turns off: without it the
   dependency's exports and setup land in the dependent `.node`. `rust-anything refresh` drops that
   edit; any crate depending on another bridged crate needs the same.
+- `rust/desktop-round-2` merged 2026-11-28: `bun run tauri:test` 21 passing (+1 screenshot spec on
+  demand). 5000 requests: catalog to first row 25-34 ms, scroll median 17 ms/frame with 39 rows
+  mounted, filter keystroke to painted tree 28-33 ms. The 14 engine intents are listed in the
+  handoff. App crate clippy needs `scripts/build.sh e2e` first (it includes a generated wdio
+  script). Added beyond Electron: tree keyboard navigation and tab reorder (asked the user).
 - Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
   are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.
