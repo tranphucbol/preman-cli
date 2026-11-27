@@ -11,10 +11,15 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 icu_collator = "2"
-napi = "3"
-napi-derive = "3"
+napi = { version = "3", optional = true }
+napi-derive = { version = "3", optional = true }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+
+[features]
+# The JS bindings; off for a crate that uses this one as a Rust library (see `src/lib.rs`).
+default = ["napi"]
+napi = ["dep:napi", "dep:napi-derive"]
 
 [build-dependencies]
 napi-build = "2"
