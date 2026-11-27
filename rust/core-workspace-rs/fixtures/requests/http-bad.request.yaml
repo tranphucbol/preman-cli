@@ -1,0 +1,12 @@
+$kind: http-request
+headers: [{key: 1}]
+method: 3
+body:
+  formdata:
+    - key: f
+      type: blob
+    - type: text
+  urlencoded: 3
+  graphql: {}
+  content: [{key: k, value: [1]}]
+auth: {credentials: 3}

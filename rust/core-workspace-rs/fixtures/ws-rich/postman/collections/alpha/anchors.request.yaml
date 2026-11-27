@@ -1,0 +1,5 @@
+base: &b {type: APIKEY}
+$kind: http-request
+name: anchors
+url: u
+auth: *b

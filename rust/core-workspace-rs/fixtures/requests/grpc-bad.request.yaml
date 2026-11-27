@@ -1,0 +1,11 @@
+$kind: grpc-request
+name: 3
+url: null
+methodPath: [a]
+message: text
+metadata: [{key: k, value: {}}]
+auth: {credentials: 3}
+settings: []
+schema: {location: 1}
+scripts: [{}]
+order: .nan

@@ -1,0 +1,8 @@
+order: x
+scripts:
+  - {}
+  - type: 3
+auth:
+  credentials: 3
+variables:
+  - value: 1

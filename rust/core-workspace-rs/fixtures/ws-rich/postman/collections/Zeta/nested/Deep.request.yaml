@@ -1,0 +1,7 @@
+$kind: http-request
+name: Deep
+url: https://example.test/deep
+method: post
+order: 1
+auth:
+  type: basic

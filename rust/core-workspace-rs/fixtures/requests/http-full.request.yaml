@@ -1,0 +1,17 @@
+$kind: http-request
+url: https://example.test
+headers:
+  - key: A
+    value: 1
+    disabled: false
+queryParams: {q: x}
+body:
+  type: formdata
+  formdata:
+    - key: f
+    - key: g
+      type: file
+      src: ./a.bin
+  graphql: {query: '{ a }'}
+  file: {src: x}
+  content: {a: 1}
