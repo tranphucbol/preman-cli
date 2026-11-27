@@ -58,20 +58,20 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 
 | Step | State |
 | --- | --- |
-| `app record` the CLI (every command, error paths, traps) | open |
-| `app replay` against the original: 100% | open |
-| `app front-door`: clap parser, everything falls back | open |
+| `app record` the CLI (every command, error paths, traps) | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
+| `app replay` against the original: 100% | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
+| `app front-door`: clap parser, everything falls back | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
 
 ### Phase B: core and CLI
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 0 | `packages/core/src/errors.ts` | 20 | open |
-| 0 | `packages/core/src/json/` | 71 | open |
-| 0 | `packages/cli/src/postman.ts` | 15 | open |
-| 1 | `packages/core/src/data/` | 80 | open |
-| 1 | `packages/core/src/tls/` | 191 | open |
-| 1 | `packages/core/src/vars/dynamic/` | 302 | open |
+| 0 | `packages/core/src/errors.ts` | 20 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 0 | `packages/core/src/json/` | 71 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 0 | `packages/cli/src/postman.ts` | 15 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 1 | `packages/core/src/data/` | 80 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 1 | `packages/core/src/tls/` | 191 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | claimed by ses_de1bbc03cffe (branch rust/waves-0-1) 2026-11-28 |
 | 2 | `packages/core/src/vars/` | 211 | open |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
 | 4 | `packages/core/src/grpc/` | 476 | open |
@@ -95,9 +95,9 @@ Rust from TypeScript and go away with the lift.
 | 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | open |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
-| 9 | `packages/desktop/src/renderer/appearance/` | 419 | open |
+| 9 | `packages/desktop/src/renderer/appearance/` | 419 | claimed by ses_de1bbb808ffe (branch rust/desktop-foundation) 2026-11-28 |
 | 10 | `packages/desktop/src/main/` | 1415 | open |
-| 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | open |
+| 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | claimed by ses_de1bbb808ffe (branch rust/desktop-foundation) 2026-11-28 |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | open |
 | - | `test/app/` harness and perf budgets replacement | - | open |
@@ -110,6 +110,14 @@ Rust from TypeScript and go away with the lift.
 | npm platform packages and Tauri bundles in `release.yml` | open |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
 | `rust/cutover.sh` | open |
+
+## Orchestration
+
+This session orchestrates; each piece of work runs in its own session, worktree and branch off
+`rust-migration`, and is merged back here after review. Sub-sessions never edit this file, write
+notes to `handoff/<task>.md`, and return open questions to the orchestrator. Desktop foundation
+(Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is claimed by
+ses_de1bbb808ffe on `rust/desktop-foundation`.
 
 ## Open questions
 
