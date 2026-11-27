@@ -95,9 +95,9 @@ Rust from TypeScript and go away with the lift.
 | 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | open |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
-| 9 | `packages/desktop/src/renderer/appearance/` | 419 | claimed by ses_de1bbb808ffe (branch rust/desktop-foundation) 2026-11-28 |
+| 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | open |
-| 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | claimed by ses_de1bbb808ffe (branch rust/desktop-foundation) 2026-11-28 |
+| 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | open |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | open |
 | - | `test/app/` harness and perf budgets replacement | - | open |
@@ -116,12 +116,14 @@ Rust from TypeScript and go away with the lift.
 This session orchestrates; each piece of work runs in its own session, worktree and branch off
 `rust-migration`, and is merged back here after review. Sub-sessions never edit this file, write
 notes to `handoff/<task>.md`, and return open questions to the orchestrator. Desktop foundation
-(Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is claimed by
-ses_de1bbb808ffe on `rust/desktop-foundation`.
+(Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is done in
+`rust/desktop/{app,ui,web,appearance,e2e}`, merged 2026-11-28 (see `handoff/desktop-foundation.md`).
 
 ## Open questions
 
 - Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28.
+- Live traffic-light position on density change (isolated `unsafe` in the app crate, or on
+  restart): asked the user 2026-11-28.
 
 ## Merge notes
 
@@ -130,6 +132,14 @@ ses_de1bbb808ffe on `rust/desktop-foundation`.
   before the next `diff`. `core-tls-rs/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
   results go down the JSON path) that `rust-anything refresh` drops. Across napi only the error
   message survives, not `PremanError` details or exit code.
+- `rust/desktop-foundation` merged 2026-11-28: `.app` 6.5 MiB, DMG 4.55 MiB, warm launch to first
+  render ~405 ms, idle ~96 MiB + ~107 MiB WebKit helpers. Traffic lights move with density only on
+  the next launch (live move needs `unsafe`, asked the user). Root scripts `tauri:run`,
+  `tauri:package`, `tauri:test`.
+- The two `test/events.test.ts` "givenGrpcCallRejected" failures seen by both sessions come from
+  Phase A's fixture server (`rust/app-cases/servers/serve.mjs`) listening on 19099, the fixture
+  workspace's gRPC fallback target, while the suite expects nothing there. Do not run the Vitest
+  suite while those fixture servers are up.
 - Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
   are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.

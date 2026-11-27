@@ -139,13 +139,20 @@ Decision: Dioxus 0.7 compiled to wasm in the Tauri 2 webview. Tailwind v4, `app.
 generated themes carry over; `apply.ts` becomes Rust. Virtual list, resizable panels and
 drag-to-reorder are written against the density tokens. Requests are Tauri commands; runs,
 streams and pushes go over Tauri channels; bodies travel as bytes.
-Consequences: Dioxus is a git dependency until its components ship on crates.io.
+Consequences: Dioxus is a git dependency until its components ship on crates.io. The `dx` CLI
+must match the `dioxus` crate exactly (0.7.10 at the foundation; 0.7.11 refused to build), the UI
+needs the `mounted` feature, and CI installs that `dx` plus Node before any app check, since the
+app crate's tests and clippy read the web build (`rust/desktop/scripts/build.sh` orders them).
 
 ## ADR-015: CodeMirror 6 stays as a JavaScript island
 
 Status: accepted (2026-11-28)
 Decision: the code editor stays CodeMirror 6 (about 1.6k lines of TypeScript, bundled), behind a
 small interface the Rust UI calls. The one exception to ADR-001.
+Contract (foundation, 2026-11-28): a global script built by Vite exposes
+`create(parent, init, emit)` returning `post`/`destroy`; commands set doc, variant, read-only,
+unresolved names and focus; events are ready, commit and token click. It lives in
+`rust/desktop/web/` and reuses `editorTheme`, `highlight`, `editorKeymap` and `template`.
 
 ## ADR-016: One engine process per workspace
 
@@ -172,6 +179,12 @@ need answers per platform.
 Status: accepted (2026-11-28)
 Decision: the WebdriverIO Tauri service replaces the Playwright harness in `test/app/`, on all
 three platforms.
+Notes (foundation, 2026-11-28): the suite is its own npm package in `rust/desktop/e2e/` (its
+webdriverio 9 pin would clash at the root, and root configs cover `test/**`), gated by
+`PREMAN_TAURI_APP=1`, run with `bun run tauri:test`. The in-page plugin is compiled only into
+`e2e` builds. The driver cannot pick an option in WebKit's native select, so tests set the value
+and fire `change`. Its TypeScript and the editor island get their own lint and format pass when
+CI is wired (root lint ignores `rust/**`).
 
 ## ADR-020: New performance budgets for the Tauri app
 

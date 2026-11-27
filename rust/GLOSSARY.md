@@ -34,4 +34,4 @@ land; a unit names a thing the way this file does.
 | Comment mask | Blanks JSON comments without moving offsets (repo ADRs 023, 047) | `json/comments.ts` | `core::json::mask_comments` |
 | Body store | The engine's store of large response bodies, read in windows | `desktop/src/engine/` | `desktop::engine::BodyStore` |
 | Draft | An unsaved edit to a request kept by the desktop app | `main/store.ts` | `desktop::store::Draft` |
-| Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `desktop::ui::appearance` |
+| Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `preman_appearance` (crate `rust/desktop/appearance`); UI crate `preman-ui`, Tauri app `preman-desktop` |
