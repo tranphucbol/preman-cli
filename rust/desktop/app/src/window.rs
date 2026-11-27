@@ -109,21 +109,25 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> taur
     let builder = builder
         .inner_size(E2E_SIZE.0, E2E_SIZE.1)
         .initialization_script(E2E_PLUGIN_SCRIPT);
+    // No `traffic_light_position`: tao would re-apply that first value on every redraw and undo a
+    // live move, so `traffic_lights` places the buttons instead (ADR-029).
     #[cfg(target_os = "macos")]
-    let builder = {
-        let (x, y) = traffic_light_position(preferences.bar_height_px());
-        builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(x, y))
-    };
-    builder.build()
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    crate::traffic_lights::attach(&window, traffic_light_position(preferences.bar_height_px()))?;
+    Ok(window)
 }
 
-/// Repaints what no stylesheet reaches after a preference changed.
+/// Repaints what no stylesheet reaches after a preference changed: the background, and on macOS
+/// the window buttons, which centre in a bar whose height is the density's.
 pub fn apply_chrome<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         window.set_background_color(Some(background(preferences)))?;
+        #[cfg(target_os = "macos")]
+        crate::traffic_lights::place(&window, traffic_light_position(preferences.bar_height_px()))?;
     }
     Ok(())
 }

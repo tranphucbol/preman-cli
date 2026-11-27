@@ -7,6 +7,12 @@
 
 mod menu;
 mod store;
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "ADR-029: AppKit's window buttons have no safe binding to move them"
+)]
+mod traffic_lights;
 mod window;
 
 use std::path::PathBuf;
@@ -62,6 +68,22 @@ fn page_ready(app: AppHandle, shell: State<'_, Shell>) {
     show(&app, &shell);
 }
 
+/// Where the close button sits, for the WebdriverIO suite to see the buttons follow the density:
+/// a WebDriver session reaches only the page, never the window's own chrome.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_traffic_light_frame(app: AppHandle) -> Option<(f64, f64, f64)> {
+    #[cfg(target_os = "macos")]
+    return app
+        .get_webview_window(window::MAIN_LABEL)
+        .and_then(|window| traffic_lights::close_button_frame(&window));
+    #[cfg(not(target_os = "macos"))]
+    {
+        drop(app);
+        None
+    }
+}
+
 fn profile_dir<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
     match std::env::var_os(PROFILE_ENV) {
         Some(dir) => Ok(PathBuf::from(dir)),
@@ -75,11 +97,18 @@ fn main() {
     #[cfg(feature = "e2e")]
     let builder = builder
         .plugin(tauri_plugin_wdio::init())
-        .plugin(tauri_plugin_wdio_webdriver::init());
+        .plugin(tauri_plugin_wdio_webdriver::init())
+        .invoke_handler(tauri::generate_handler![
+            save_preferences,
+            page_ready,
+            page_error,
+            e2e_traffic_light_frame
+        ]);
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![save_preferences, page_ready, page_error]);
     let result = builder
         .menu(menu::build)
         .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
-        .invoke_handler(tauri::generate_handler![save_preferences, page_ready, page_error])
         .setup(move |app| {
             #[cfg(feature = "e2e")]
             app.add_capability(include_str!("../e2e/capability.json"))?;
