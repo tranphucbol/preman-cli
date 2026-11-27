@@ -14,6 +14,14 @@ const DEFAULT_WIDTH: f64 = 1440.0;
 const DEFAULT_HEIGHT: f64 = 900.0;
 const MIN_WIDTH: f64 = 900.0;
 const MIN_HEIGHT: f64 = 560.0;
+/// The content size the app tests pin, as `test/app/harness.ts` does for Electron, so a layout
+/// assertion never depends on the screen it runs on.
+#[cfg(feature = "e2e")]
+const E2E_SIZE: (f64, f64) = (1200.0, 800.0);
+/// The frontend half of the WebDriver plugin (`e2e/vite.plugin.config.ts` writes it). Only an
+/// `e2e` build has it, so the page itself never imports test code.
+#[cfg(feature = "e2e")]
+const E2E_PLUGIN_SCRIPT: &str = include_str!("../e2e/generated/wdio-plugin.js");
 /// How far the traffic lights sit from the window's left edge, and how tall they are: the bar is
 /// what centres them vertically.
 pub const TRAFFIC_LIGHT_INSET_PX: f64 = 12.0;
@@ -97,6 +105,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> taur
         // Shown once the page has painted (`page_ready`), as Electron's `ready-to-show`.
         .visible(false)
         .initialization_script(boot_script(preferences));
+    #[cfg(feature = "e2e")]
+    let builder = builder
+        .inner_size(E2E_SIZE.0, E2E_SIZE.1)
+        .initialization_script(E2E_PLUGIN_SCRIPT);
     #[cfg(target_os = "macos")]
     let builder = {
         let (x, y) = traffic_light_position(preferences.bar_height_px());
