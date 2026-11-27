@@ -73,7 +73,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
-| 2 | `packages/core/src/vars/` | 211 | claimed by ses_de1859b03ffe (branch rust/wave-2-vars) 2026-11-28 |
+| 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | open |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
@@ -126,9 +126,10 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
 
 ## Merge notes
 
-- `rust/waves-0-1` merged 2026-11-28. Not wired yet (needs the Phase A front door). Recordings of
-  `core-data-rs` and `core-tls-rs` hold absolute worktree paths: record again from this checkout
-  before the next `diff`. `core-tls-rs/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
+- `rust/waves-0-1` merged 2026-11-28. Not wired yet (needs the Phase A front door). Every crate's
+  `rust-anything.json` root now points at this checkout; `core-data-rs` (912/912) and `core-tls-rs`
+  (710/710) were recorded again here, and all seven crates pass `gate` from this checkout. A crate
+  merged from a worktree needs the same: fix `root`, record again if cases hold worktree paths. `core-tls-rs/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
   results go down the JSON path) that `rust-anything refresh` drops. Across napi only the error
   message survives, not `PremanError` details or exit code.
 - `rust/desktop-foundation` merged 2026-11-28: `.app` 6.5 MiB, DMG 4.55 MiB, warm launch to first
@@ -139,6 +140,12 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
   Phase A's fixture server (`rust/app-cases/servers/serve.mjs`) listening on 19099, the fixture
   workspace's gRPC fallback target, while the suite expects nothing there. Do not run the Vitest
   suite while those fixture servers are up.
+- `rust/wave-2-vars` merged 2026-11-28 (`core-vars-rs`; bench 1.6x slower through napi, so a
+  library for waves 3-5, not enabled). Dynamic values come from an injected `DynamicSource`
+  (`NoGenerators` errors) until the faker question is answered. `core-vars-dynamic-rs` now keeps its
+  napi bindings behind a default `napi` feature, which `core-vars-rs` turns off: without it the
+  dependency's exports and setup land in the dependent `.node`. `rust-anything refresh` drops that
+  edit; any crate depending on another bridged crate needs the same.
 - Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
   are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.
