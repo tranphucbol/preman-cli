@@ -131,6 +131,8 @@ strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`).
 - Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28. Built
   meanwhile as the recommended option: `core_scripts_rs::FakerSource` (faker-js 9.9 in rquickjs).
   Runner must share one instance to keep today's process-wide seeded sequence.
+- Script sandbox: no `Intl` in QuickJS, and patched built-in prototypes carry over between scripts
+  in one `Sandbox`: asked the user 2026-11-28 (recommended: en-US Intl shim, fresh built-ins per script).
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 
