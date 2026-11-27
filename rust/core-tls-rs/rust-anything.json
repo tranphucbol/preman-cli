@@ -1,0 +1,78 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "/Users/lap16078/.local/share/opencode/worktree/67a3d4226ce749d9d71641ade4b33c897186aa36/rust-waves-0-1",
+  "unit": "packages/core/src/tls/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "core-tls-rs",
+  "exports": [
+    {
+      "name": "resolveTlsCerts",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 103,
+      "params": [
+        {
+          "name": "layers",
+          "ts_type": "readonly TlsCertLayer[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "TlsCertOptions",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "emptyTlsCerts",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 189,
+      "params": [],
+      "returns": "TlsCertOptions",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "tlsFailureHints",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 270,
+      "params": [
+        {
+          "name": "cause",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "secureContextOptions",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 213,
+      "reason": "returns Node SecureContextOptions built on node:tls rootCertificates; the Rust transport builds a rustls config instead (ADR-011)"
+    },
+    {
+      "name": "httpsRequestOptions",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 233,
+      "reason": "Node https.request options shape; no Rust equivalent until the HTTP transport is ported"
+    },
+    {
+      "name": "grpcChannelCredentials",
+      "file": "packages/core/src/tls/certs.ts",
+      "line": 244,
+      "reason": "returns a @grpc/grpc-js ChannelCredentials object; replaced by tonic/rustls config when the gRPC transport is ported"
+    }
+  ]
+}

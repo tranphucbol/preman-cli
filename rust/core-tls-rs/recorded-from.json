@@ -1,0 +1,19 @@
+{
+  "unit": "packages/core/src/tls/",
+  "files": 1,
+  "fingerprint": "32406e10c621f296",
+  "cases": 503,
+  "cases_hash": "66c6158ea8f7ff7f",
+  "coverage": {
+    "lines": 249,
+    "reached": 233,
+    "files": [
+      {
+        "file": "packages/core/src/tls/certs.ts",
+        "lines": 249,
+        "reached": 233,
+        "missed": "234-237, 240-242, 245-253"
+      }
+    ]
+  }
+}

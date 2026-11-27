@@ -1,0 +1,109 @@
+{
+  "unit": "packages/core/src/vars/dynamic/",
+  "files": 17,
+  "fingerprint": "010b7e833cfbf5ae",
+  "cases": 2231,
+  "cases_hash": "6c85514bb1888be1",
+  "coverage": {
+    "lines": 309,
+    "reached": 298,
+    "files": [
+      {
+        "file": "packages/core/src/vars/dynamic/addresses.ts",
+        "lines": 12,
+        "reached": 12,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/assemble.ts",
+        "lines": 11,
+        "reached": 11,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/colors.ts",
+        "lines": 9,
+        "reached": 9,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/common.ts",
+        "lines": 12,
+        "reached": 12,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/database.ts",
+        "lines": 8,
+        "reached": 8,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/dates.ts",
+        "lines": 9,
+        "reached": 9,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/faker.ts",
+        "lines": 18,
+        "reached": 15,
+        "missed": "16-18"
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/files.ts",
+        "lines": 34,
+        "reached": 34,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/finance.ts",
+        "lines": 35,
+        "reached": 35,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/index.ts",
+        "lines": 57,
+        "reached": 49,
+        "missed": "53-60"
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/internet.ts",
+        "lines": 20,
+        "reached": 20,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/names.ts",
+        "lines": 13,
+        "reached": 13,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/numbers.ts",
+        "lines": 13,
+        "reached": 13,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/phone.ts",
+        "lines": 11,
+        "reached": 11,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/suggest.ts",
+        "lines": 27,
+        "reached": 27,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/vars/dynamic/text.ts",
+        "lines": 20,
+        "reached": 20,
+        "missed": ""
+      }
+    ]
+  }
+}
