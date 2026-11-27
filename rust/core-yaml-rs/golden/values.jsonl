@@ -1,0 +1,8 @@
+{"value":{"a":1,"b":[1,2,{"c":null}],"d":{},"e":[],"f":"x\ny"},"text":"a: 1\nb:\n  - 1\n  - 2\n  - c: null\nd: {}\ne: []\nf: |-\n  x\n  y\n"}
+{"value":[[1,2],[],[[]],{"a":[]}],"text":"- - 1\n  - 2\n- []\n- - []\n- a: []\n"}
+{"value":{"n":[{"$num":"NaN"},{"$num":"Infinity"},{"$num":"-Infinity"},{"$num":"-0"},1e+21,1e-7,0.1,123456789012345680000]},"text":"n:\n  - .nan\n  - .inf\n  - -.inf\n  - -0\n  - 1e+21\n  - 1e-7\n  - 0.1\n  - 123456789012345680000\n"}
+{"value":{"1":"a","2":"b","z":"z","01":"x"},"text":"\"1\": a\n\"2\": b\nz: z\n\"01\": x\n"}
+{"value":{"nested":{"deeper":{"deepest":["a",{"k":"v","l":["m"]}]}}},"text":"nested:\n  deeper:\n    deepest:\n      - a\n      - k: v\n        l:\n          - m\n"}
+{"value":{"t":true,"f":false,"nil":null,"s":"","q":"'"},"text":"t: true\nf: false\nnil: null\ns: \"\"\nq: \"'\"\n"}
+{"value":[],"text":"[]\n"}
+{"value":{},"text":"{}\n"}
