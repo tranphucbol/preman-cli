@@ -27,18 +27,18 @@ land; a unit names a thing the way this file does.
 | Workspace types | Entries, groups, run targets, resources, environments, shared links, injected file reader | `workspace/` | `core::workspace::{RequestEntry, GroupDefinition, RequestGroup, RunTarget, Resources, EnvironmentEntry, SharedLink, FileReader}` (crate `rust/core-workspace-rs`) |
 | FakerSource | Faker-backed dynamic values for `{{$randomX}}` | `vars/dynamic/` faker | `core_scripts_rs::FakerSource` (a `DynamicSource`) |
 | Live request | `pm.request` as scripts mutate it | `scripts/live-request.ts` | `core_scripts_rs::live::LiveRequest` (ADR-032) |
-| Outcome | The result of running one request: response, tests, timing, warnings | `runner.ts` | `core::run::Outcome` |
-| Return code | The business `return_code` in a gRPC response; nonzero is exit 3 | `runner.ts` | `core::run::ReturnCode` |
+| Outcome | The result of running one request: response, tests, timing, warnings | `runner.ts` | `core_runner_rs::RunOutcome` (enum Grpc/Http) |
+| Return code | The business `return_code` in a gRPC response; nonzero is exit 3 | `runner.ts` | `core_runner_rs` (exit mapping in the runner) |
 | Exit code | 0 ok, 1 usage/config, 2 transport, 3 business, 4 failed `pm.test` | `errors.ts` `EXIT` | `core::errors::Exit` |
 | PremanError | An error with an exit code and actionable `details[]` | `errors.ts` | `core::errors::PremanError` |
-| Selection | What the user asked to run: a request, a group, a collection | `api/select.ts` | `core::api::Selection` |
-| Selection port | Asks the user to pick when a selection is ambiguous; the CLI's is a TTY prompt | `SelectionPort` | `core::api::SelectionPort` (trait) |
+| Selection | What the user asked to run: a request, a group, a collection | `api/select.ts` | `core_api_rs::select` |
+| Selection port | Asks the user to pick when a selection is ambiguous; the CLI's is a TTY prompt | `SelectionPort` | `core_api_rs::select::SelectionPort` (trait) |
 | Ambiguity | More than one candidate matches; an error that lists them | `failOnAmbiguity` | `core::api::Ambiguity` |
 | Catalog | The desktop's list of every request in a workspace | `api/catalog.ts` | `core::api::Catalog` |
 | Lint warning | A runner warning restated without sending a request (repo ADR 057) | `api/lint.ts` | `core::api::lint` |
 | Reporter | Writes outcomes as cli, json or junit | `cli/src/reporters/` | `cli::reporters::Reporter` |
 | Comment mask | Blanks JSON comments without moving offsets (repo ADRs 023, 047) | `json/comments.ts` | `core::json::mask_comments` |
-| Body store | The engine's store of large response bodies, read in windows | `desktop/src/engine/` | `desktop::engine::BodyStore` |
+| Body store | The engine's store of large response bodies, read in windows | `api/bodies.ts` | `core_runner_rs::BodyStore` (ADR-039; the app crate's `bodies.rs` copy goes) |
 | Draft | An unsaved edit to a request kept by the desktop app | `main/store.ts` | `desktop::store::Draft` |
 | Density, theme tokens | The design-system values `apply.ts` writes to the page | `renderer/appearance/` | `preman_appearance` (crate `rust/desktop/appearance`); UI crate `preman-ui`, Tauri app `preman-desktop` |
 | Intent | A typed request for engine work (run, save, rename, move...) the page hands the shell through the one `intent` command; a logging stub until the engine round | `window.preman.*` calls | `preman_protocol::Intent` |
@@ -58,3 +58,8 @@ land; a unit names a thing the way this file does.
 | SSE parser | Splits a text/event-stream into frames | `http/sse.ts` | `core_http_rs::port::sse::{SseParser, SseFrame}` |
 | Stream sink, abort | Where a streamed body goes; cancellation of an exchange | `HttpStreamSink`, `AbortSignal` | `core_http_rs::port::transport` |
 | TLS client config | `--ssl-*` options resolved into one rustls config (CAs, identity, `-k`), for HTTP and gRPC | `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` | `core_tls_rustls_rs::{TlsCertOptions, client_config}` |
+| Run selection | Resolve a selection and run it, returning outcome or group, exit code and warnings | `api/run.ts` `runSelection` | `core_runner_rs::{run_selection, RunSelectionArgs, RunSelectionResult}` |
+| Run ports | What a front end hands a run: selection port, event sink, body store, abort signal | `runSelection` options | `core_runner_rs::RunPorts` |
+| Run event sink | Receives a run's events (`run_id` + `emit`) as `preman_protocol::run::RunEvent` | `api/events.ts` | `core_runner_rs::RunEventSink` (trait) |
+| Environment choice | Unchosen / no environment / a named one (undefined / null / name in TS) | `RunSelectionOptions.environment` | `core_runner_rs::EnvironmentChoice` |
+| Connection pool | HTTP keep-alive sockets owned by a run thread's tokio runtime | Node's agent | `core_http_rs` `ConnectionPool` via `HttpInvokeOptions.pool` |

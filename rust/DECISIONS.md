@@ -131,6 +131,10 @@ message waits for the deadline, a refused stream retried once, `grpc-message` th
 The runner (wave 5) uses `SharedChannels` (one connection per target per run), as with the HTTP
 keep-alive pool; `GrpcEngine::default()` dials per call like `invoke.ts`. Google protos load from
 protox's embedded copies, so loading reads nothing from disk.
+Amendment (2026-11-28, wave 5a): implemented. `ConnectionPool` lives in the `core-http-rs` transport
+and comes in through `HttpInvokeOptions.pool` (`None` dials per request, as before). A pool belongs
+to the tokio runtime that opened its sockets, so `core-runner-rs` owns one per run thread;
+`pm.sendRequest` runs on its own thread and does not pool. gRPC uses one `SharedChannels` per run.
 
 ## ADR-012: Keep the wire details we control
 
@@ -394,3 +398,21 @@ attach to Postman Desktop at …") instead. The case cannot be recorded (it need
 so it lives in `tests/session.rs`; any recorded case of it is a known diff citing this ADR.
 Cost: until cutover the TS CLI and app still crash on that answer, and the two implementations
 differ there.
+
+## ADR-039: One run thread owns the sandbox, the pools and the events
+
+Status: accepted (2026-11-28, orchestrator, wave 5a)
+Decision: `core_runner_rs::run_selection` resolves the selection on the caller's thread and runs
+the requests on one dedicated `preman-run` thread (8 MiB stack) that owns one `Sandbox` (modules
+shared within the run, a fresh realm per script per ADR-036), one tokio runtime with its HTTP
+keep-alive pool, and one `SharedChannels`. `FakerSource` is process-wide behind `SharedFaker`
+(ADR-035). Run events are `preman_protocol::run::RunEvent` itself: `core-runner-rs` depends on
+`rust/desktop/protocol`, so the engine and the window share one type and there is no conversion.
+The CLI runs once per process, so per run is per process, as in Node. The desktop engine keeps
+one long-lived run thread per workspace with a warm `Sandbox`, runtime and pool, matching Node's
+process-wide module cache and agent; each script still gets a fresh realm. `BodyStore` has one
+home, `core_runner_rs::BodyStore`; the app crate's copy goes.
+Cost: a cold run is slower than Node in the bench (one request 12.9 ms vs 6.3 ms, a group of 9
+60 ms vs 21.5 ms): ~3 ms to build the sandbox, ~3 ms to load chai, ~4 ms per required library, and
+1-3 ms per script for its fresh realm (ADR-036). The warm desktop thread pays the first three once.
+A preman-protocol change now rebuilds the runner.

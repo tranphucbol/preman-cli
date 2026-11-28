@@ -49,6 +49,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 036 | Script sandbox: en-US Intl shim, fresh built-ins per script |
 | 037 | Broken environment YAML loads with no values, as today |
 | 038 | Refused Postman Desktop upgrade: TS left crashing, Rust returns a transport error |
+| 039 | One run thread owns sandbox, pools and events; events are `preman-protocol` types; warm thread in the desktop |
 
 ## Research
 
@@ -86,7 +87,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
 | 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
 | 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
-| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open. Split: 5a `runner.ts` + `api/{run,events,bodies,select,selection}` claimed by wave-5a-runner 2026-11-28 (new `core-runner-rs`; select/selection into `core-api-rs`); 5b `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` + `import/` claimed by wave-5b-commands 2026-11-28 (modules in `core-api-rs`) |
+| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` + `import/` claimed by wave-5b-commands 2026-11-28 (modules in `core-api-rs`) |
 | 6 | `packages/core/src/report/` | 241 | open |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
 | 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
@@ -140,8 +141,6 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
-- Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
-  per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
   request; ~390 us vs Node's ~128 us per local GET). Settled: the runner (wave 5) owns a keep-alive
   pool and passes it into `HttpInvokeOptions`.
@@ -158,6 +157,18 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   their slices of `api/` and `render/` are ported.
 
 ## Merge notes
+
+- `rust/wave-5a-runner` merged 2026-11-28 (new plain `core-runner-rs`; select/selection in
+  `core-api-rs`; keep-alive `ConnectionPool` in `core-http-rs`; `core-data-rs` napi bindings and
+  `serde_json/arbitrary_precision` behind a default `napi` feature, `port::load` public). From this
+  checkout: `record/run-selection.ts` re-recorded (20 scenarios), core-runner-rs cargo tests pass
+  (replay 20/20, protocol 5/5, events 37, bodies 19), clippy/fmt clean; gates core-http-rs 969/969
+  and core-data-rs 912/912; core-api-rs 87 tests. Bench (release, median of 30): one request 12.9 ms
+  vs TS 6.3 ms, group of 9 60 ms vs 21.5 ms, the gap is sandbox/chai/library loading and fresh
+  realms (ADR-039). Deviations (ADR-003): a gRPC call rejected before sending throws with no
+  details (TS put the stack there); `core-data-rs` without `napi` reads `1e999` in iteration data
+  as a parse error, not Infinity; HTTP pool lives per run thread, not per process (desktop keeps a
+  warm thread, ADR-039). Commands in `handoff/wave-5a-runner.md`.
 
 - `rust/wave-3c-http` merged 2026-11-28 (`core-http-rs`, new plain `core-tls-rustls-rs`). Gates from
   this checkout: core-http-rs 969/969 (size 2.9x), core-tls-rs 710/710, core-workspace-rs 1538/1538
