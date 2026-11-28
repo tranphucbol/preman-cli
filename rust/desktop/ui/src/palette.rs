@@ -33,6 +33,7 @@ fn kind_icon(kind: PaletteKind) -> &'static str {
         PaletteKind::Request => icons::REQUEST,
         PaletteKind::Environment => icons::ENVIRONMENT,
         PaletteKind::Command => icons::PALETTE,
+        PaletteKind::Method => icons::COLLECTION,
     }
 }
 
@@ -53,11 +54,7 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let search = use_context::<SearchStore>();
-    let appearance = use_context::<crate::shell::AppearanceStore>();
     let mut palette = session.palette;
-    let mut query = use_signal(String::new);
-    let mut active = use_signal(|| 0_usize);
-
     let items = use_memo(move || {
         let environments = workspace.environments.read();
         palette_items(
@@ -66,6 +63,48 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
             &workspace.tree.read().nodes,
         )
     });
+    rsx! {
+        PaletteDialog {
+            ids: COMMAND_PALETTE,
+            label: LABEL,
+            placeholder: PLACEHOLDER,
+            items,
+            on_dismiss: move |()| palette.set(false),
+            on_choose: move |item| choose_item(workspace, session, search, sidebar_open, item),
+        }
+    }
+}
+
+/// Where a palette's three parts are found: the e2e suite and the scroll effect both look for them.
+#[derive(Clone, Copy, PartialEq)]
+pub struct PaletteIds {
+    pub dialog: &'static str,
+    pub input: &'static str,
+    pub rows: &'static str,
+}
+
+const COMMAND_PALETTE: PaletteIds = PaletteIds {
+    dialog: "command-palette",
+    input: "palette-input",
+    rows: "palette-rows",
+};
+
+/// `CommandPalette` itself, for whichever items it is handed: the Cmd+K box and the request
+/// editor's method picker are the same dialog, as they are in Electron. Mount it only while open,
+/// so the query and the highlight start fresh every time.
+#[component]
+pub fn PaletteDialog(
+    ids: PaletteIds,
+    label: &'static str,
+    placeholder: &'static str,
+    items: ReadSignal<Vec<PaletteItem>>,
+    on_dismiss: EventHandler<()>,
+    on_choose: EventHandler<PaletteItem>,
+) -> Element {
+    let appearance = use_context::<crate::shell::AppearanceStore>();
+    let mut query = use_signal(String::new);
+    let mut active = use_signal(|| 0_usize);
+
     let rows = use_memo(move || rank_palette(&items.read(), &query.read(), PALETTE_LIMIT));
     let row_height = appearance::density::palette_row_height(&appearance.preferences.read().density.tokens());
 
@@ -76,7 +115,7 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
             .and_then(|window| window.document())
             .and_then(|document| {
                 document
-                    .query_selector(&format!("#palette-rows [data-index=\"{index}\"]"))
+                    .query_selector(&format!("#{} [data-index=\"{index}\"]", ids.rows))
                     .ok()
                     .flatten()
             })
@@ -88,32 +127,33 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
         }
     });
 
-    let mut choose = move |index: usize| {
+    // Dismissed first, then chosen, as Electron's `choose`.
+    let choose = move |index: usize| {
         let Some(row) = rows.peek().get(index).cloned() else {
             return;
         };
-        palette.set(false);
-        choose_item(workspace, session, search, sidebar_open, row.item);
+        on_dismiss.call(());
+        on_choose.call(row.item);
     };
 
     let current = rows();
     let count = current.len();
     rsx! {
-        div { class: OVERLAY_CLASS, onclick: move |_| palette.set(false) }
+        div { class: OVERLAY_CLASS, onclick: move |_| on_dismiss.call(()) }
         div {
-            id: "command-palette",
+            id: ids.dialog,
             role: "dialog",
             "aria-modal": "true",
-            "aria-label": LABEL,
+            "aria-label": label,
             class: CONTENT_CLASS,
             input {
-                id: "palette-input",
+                id: ids.input,
                 autofocus: true,
                 spellcheck: "false",
                 autocomplete: "off",
                 value: "{query}",
-                placeholder: PLACEHOLDER,
-                aria_label: PLACEHOLDER,
+                placeholder,
+                aria_label: placeholder,
                 class: INPUT_CLASS,
                 onmounted: move |event| {
                     if let Some(field) = dom::element_of(&event.data()).and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) {
@@ -143,7 +183,7 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
                     Key::Escape => {
                         event.prevent_default();
                         event.stop_propagation();
-                        palette.set(false);
+                        on_dismiss.call(());
                     }
                     _ => {}
                 },
@@ -152,7 +192,7 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
                 p { class: "px-3 py-6 text-center text-xs text-ink-faint", {NOTHING} }
             } else {
                 div {
-                    id: "palette-rows",
+                    id: ids.rows,
                     role: "listbox",
                     class: "overflow-y-auto overscroll-contain",
                     style: "height: {count.min(VISIBLE_ROWS) as f64 * row_height}px",
@@ -234,6 +274,8 @@ fn choose_item(
         PaletteKind::Command => run_command(workspace, session, search, sidebar_open, &item.id),
         PaletteKind::Environment => session.choose_environment(Some(item.id)),
         PaletteKind::Request => open_node(workspace, &item.id),
+        // The method picker chooses its own items; none reach the Cmd+K palette.
+        PaletteKind::Method => {}
     }
 }
 

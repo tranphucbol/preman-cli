@@ -33,6 +33,15 @@ function text(selector: string): Promise<string> {
   return browser.execute((target: string) => document.querySelector(target)?.textContent ?? "", selector);
 }
 
+/** The method paths the picker offers, in order: each row's id is `spec#methodPath`. */
+function methodRows(): Promise<string[]> {
+  return browser.execute(() =>
+    [...document.querySelectorAll("#method-picker-rows [role=option]")].map(
+      (row) => row.getAttribute("data-id")?.split("#").pop() ?? "",
+    ),
+  );
+}
+
 function attribute(selector: string, name: string): Promise<string> {
   return browser.execute(
     (target: string, key: string) => document.querySelector(target)?.getAttribute(key) ?? "",
@@ -57,18 +66,32 @@ describe("protos, the command and the runner in a real workspace", () => {
     // fields, or the click opens a picker the second paint throws away.
     await expect($("#request-method-path")).toHaveValue(ECHO_METHOD);
     await $("#request-pick-method").click();
-    await expect($("#method-picker")).toBeDisplayed({ wait: COLD_PROTOS_TIMEOUT_MS });
-    const methods = await browser.execute(() =>
-      [...document.querySelectorAll("#method-picker [role=option] .font-mono")].map((item) => item.textContent ?? ""),
-    );
-    expect(methods).toEqual([ECHO_METHOD, PING_METHOD]);
+    // Electron's picker is its command palette: a dialog with a filter, not a bare list.
+    await expect($("#method-picker")).toHaveAttribute("aria-label", "Pick a gRPC method");
+    await expect($("#method-picker-input")).toBeFocused();
+    await browser.waitUntil(async () => (await methodRows()).length === 2, {
+      timeout: COLD_PROTOS_TIMEOUT_MS,
+      timeoutMsg: "the methods never arrived",
+    });
+    expect(await methodRows()).toEqual([ECHO_METHOD, PING_METHOD]);
 
-    for (const option of await $$("#method-picker [role=option]")) {
-      if ((await option.getText()).startsWith(PING_METHOD)) await option.click();
-    }
+    // Filtered as the palette ranks, with the matched letters marked.
+    await $("#method-picker-input").setValue("ping");
+    await browser.waitUntil(async () => (await methodRows()).length === 1, { timeoutMsg: "the filter never applied" });
+    expect(await methodRows()).toEqual([PING_METHOD]);
+    expect(await $$("#method-picker-rows [role=option] .text-accent").length).toBe("ping".length);
+    await browser.keys("Enter");
     await expect($("#method-picker")).not.toBeExisting();
     await expect($("#request-method-path")).toHaveValue(PING_METHOD);
     await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
+
+    // Nothing matching says so, and Escape leaves the method as it was.
+    await $("#request-pick-method").click();
+    await $("#method-picker-input").setValue("echozzz");
+    await expect($("#method-picker")).toHaveText(expect.stringContaining("Nothing matches."));
+    await browser.keys("Escape");
+    await expect($("#method-picker")).not.toBeExisting();
+    await expect($("#request-method-path")).toHaveValue(PING_METHOD);
   });
 
   it("givenAMethod_whenAnExampleIsGenerated_thenTheMessageIsTheEnginesSkeleton", async () => {

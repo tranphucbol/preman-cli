@@ -140,6 +140,7 @@ fn ProtosSection() -> Element {
                 label: "Shared proto root",
                 id: "settings-shared-proto-root",
                 hint: "Workspaces always record the default. Overriding it only moves where this machine looks, and re-opens the workspace.".to_owned(),
+                div { class: "flex items-center gap-2",
                 for initial in std::iter::once(current.configured.clone().unwrap_or_default()) {
                     input {
                         key: "{initial}",
@@ -156,9 +157,9 @@ fn ProtosSection() -> Element {
                         },
                     }
                 }
-            }
-            div {
+                // Beside the field it resets and in its content tier, so the two line up.
                 Button { id: "settings-default-proto-root", variant: ButtonVariant::Neutral, disabled: current.configured.is_none(), onclick: move |_| commit(None), "Use the default" }
+                }
             }
         }
     }

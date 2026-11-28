@@ -7,13 +7,13 @@ use protocol::update::UpdateStatus;
 
 use crate::bridge;
 use crate::controls::{Button, IconButton, Tier, Variant};
+use crate::diagnostics_pane::{Row, UNKNOWN_VALUE};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::update::{ChipAction, LOCAL_NETWORK_CAVEAT, update_chip, update_headline};
 
 const CHIP_CLASS: &str = "flex h-control shrink-0 items-center gap-1.5 rounded-sm border px-1.5 text-xs font-medium transition-[color,background-color,transform] duration-(--duration-press) ease-out";
 const CHIP_ACTION_CLASS: &str = "border-accent/40 bg-accent/10 text-accent hover:bg-accent/15 active:scale-[0.97]";
 const CHIP_WAITING_CLASS: &str = "border-line-strong bg-control text-ink-dim";
-const LABEL: &str = "text-2xs text-ink-dim";
 const SECTION_HINT: &str = "Whether there is a newer preman, and the two clicks that install one.";
 /// Before the shell has said which machine this is: the words Electron used.
 const DEFAULT_PLATFORM: &str = "darwin";
@@ -146,22 +146,24 @@ pub fn UpdatesSection() -> Element {
     };
     let ready = matches!(status, UpdateStatus::Ready { .. });
     rsx! {
-        section { id: "updates", class: "flex max-w-md flex-col gap-2",
+        // `Section`'s markup with an id: the e2e suite waits for this one by it.
+        section { id: "updates", class: "flex flex-col gap-2",
             div { class: "flex flex-col gap-0.5",
                 h2 { class: "text-xs font-medium text-ink", "Updates" }
                 p { class: "text-2xs text-ink-faint", "{SECTION_HINT}" }
             }
-            div { class: "flex items-center gap-3",
-                span { class: "w-16 shrink-0 {LABEL}", "Running" }
-                span { id: "update-running", class: "font-mono text-2xs text-ink-dim",
-                    {running.map(|version| format!("preman {version}")).unwrap_or_default()}
+            dl { class: "flex flex-col gap-2",
+                Row { term: "Running",
+                    span { id: "update-running", class: "font-mono text-2xs text-ink-dim",
+                        "preman {running.as_deref().unwrap_or(UNKNOWN_VALUE)}"
+                    }
                 }
-            }
-            div { class: "flex min-h-control items-center gap-3",
-                span { class: "w-16 shrink-0 {LABEL}", "Status" }
-                span { id: "update-status", class: "min-w-0 text-2xs {tone}", "data-phase": phase(&status), "{headline}" }
-                div { class: "flex-1" }
-                UpdateActions { status: status.clone() }
+                Row { term: "Status",
+                    // Not `flex-1`: the action sits right after the headline, as Reveal does in
+                    // the Log row below, rather than stranded at the far edge.
+                    span { id: "update-status", class: "min-w-0 text-2xs {tone}", "data-phase": phase(&status), "{headline}" }
+                    UpdateActions { status: status.clone() }
+                }
             }
             if ready {
                 p { class: "text-2xs text-ink-faint", "{LOCAL_NETWORK_CAVEAT}" }
@@ -192,6 +194,7 @@ pub fn UpdatesSection() -> Element {
 fn UpdateActions(status: UpdateStatus) -> Element {
     match status {
         UpdateStatus::Available { version, .. } => rsx! {
+            span { class: "flex shrink-0 items-center gap-1",
             Button {
                 id: "update-skip".to_owned(),
                 variant: Variant::Neutral,
@@ -212,6 +215,7 @@ fn UpdateActions(status: UpdateStatus) -> Element {
                 tier: Some(Tier::Chrome),
                 onclick: move |_| act(ChipAction::Download),
                 "Download"
+            }
             }
         },
         UpdateStatus::Released { .. } => rsx! {
