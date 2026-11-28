@@ -10,7 +10,8 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::{
-    EngineCall, EngineError, EnginePush, Intent, MutateOp, NodeDocument, RequestKind, RunEvent, SnapshotEnvironment,
+    EngineCall, EngineError, EnginePush, Intent, MutateOp, MutateResult, NodeDocument, RequestKind, RunEvent,
+    SnapshotEnvironment,
 };
 
 use crate::bridge;
@@ -127,8 +128,9 @@ impl SessionStore {
         });
     }
 
-    /// One push from the engine: run events land in the runs store, the run's end closes it.
-    pub fn receive(mut self, push: EnginePush) {
+    /// One push from the engine: run events land in the runs store, the run's end closes it, and
+    /// `stores/session.ts`'s `route` for the rest. A catalog arrives as its own event.
+    pub fn receive(mut self, workspace: WorkspaceStore, push: EnginePush) {
         match push {
             EnginePush::RunEvent { event } => {
                 if matches!(event, RunEvent::ResponseBody { .. }) {
@@ -145,7 +147,13 @@ impl SessionStore {
                 .runs
                 .write()
                 .finish(&run_id, &warnings, cancelled, error.as_ref(), dom::epoch_ms()),
-            _ => {}
+            EnginePush::ExternalChange { node_ids } => external_change(workspace, &node_ids),
+            EnginePush::GitStatus { status } => workspace.apply_git(Some(status)),
+            EnginePush::Degraded { message } => self.fail(Failure {
+                message,
+                details: Vec::new(),
+            }),
+            EnginePush::Catalog { .. } => {}
         }
     }
 
@@ -179,8 +187,19 @@ impl SessionStore {
         let node_id = node_id.to_owned();
         let environment = self.environment.peek().clone();
         spawn_forever(async move {
-            commit_and_save(workspace, &node_id).await;
-            bridge::intent(Intent::Send { node_id, environment });
+            if !commit_and_save(self, workspace, &node_id).await {
+                self.runs.write().drop_send(&node_id);
+                return;
+            }
+            let sent = bridge::intent_answer::<()>(Intent::Send {
+                node_id: node_id.clone(),
+                environment,
+            })
+            .await;
+            if let Err(error) = sent {
+                self.runs.write().drop_send(&node_id);
+                self.fail(error);
+            }
         });
     }
 
@@ -190,10 +209,47 @@ impl SessionStore {
         });
     }
 
-    /// A structural change: the engine answers with a fresh catalog.
+    /// A structural change: the engine answers with a fresh catalog, or says why it refused.
     pub fn mutate(self, op: MutateOp) {
-        bridge::intent(Intent::Apply { ops: vec![op] });
+        spawn_forever(async move {
+            let applied = bridge::intent_answer::<Option<MutateResult>>(Intent::Apply { ops: vec![op] }).await;
+            if let Err(error) = applied {
+                self.fail(error);
+            }
+        });
     }
+
+    /// `saveTab` for Cmd+S and the Save button.
+    pub fn save(self, workspace: WorkspaceStore, node_id: &str) {
+        let node_id = node_id.to_owned();
+        spawn_forever(async move {
+            commit_and_save(self, workspace, &node_id).await;
+        });
+    }
+}
+
+/// `applyExternalChange`: a clean tab reads the file again, a dirty one asks which to keep. A tab
+/// whose node went is closed by the catalog that came before this push.
+fn external_change(workspace: WorkspaceStore, node_ids: &[String]) {
+    let mut tabs = workspace.tabs;
+    for node_id in node_ids {
+        let dirty = match tabs.peek().get(node_id) {
+            Some(tab) => tab.dirty(),
+            None => continue,
+        };
+        if dirty {
+            tabs.write().conflict(node_id);
+        } else {
+            load(workspace, node_id.clone());
+        }
+    }
+}
+
+/// The conflict banner's Take theirs: drop the draft and read what is on disk.
+pub fn take_theirs(workspace: WorkspaceStore, node_id: &str) {
+    let mut tabs = workspace.tabs;
+    tabs.write().discard(node_id);
+    load(workspace, node_id.to_owned());
 }
 
 /// `openNode`: select it, open its tab, and read it when the tab is new.
@@ -219,36 +275,41 @@ fn load(workspace: WorkspaceStore, node_id: String) {
     });
 }
 
-/// `saveTab` for Cmd+S and the Save button.
-pub fn save(workspace: WorkspaceStore, node_id: &str) {
-    let node_id = node_id.to_owned();
-    spawn_forever(async move { commit_and_save(workspace, &node_id).await });
-}
-
 /// The focused editor commits first, so what is written includes the last keystroke. Its commit
 /// reaches the tab from a task, so one turn of the event loop passes before the tab is read.
 ///
-/// The stub engine does not write files (ADR-030), so the baseline moves here: the saved document
-/// becomes the draft as projected, which is what the engine's re-read would return.
-async fn commit_and_save(workspace: WorkspaceStore, node_id: &str) {
+/// The real engine answers with the file as re-read, the new baseline. The stub writes no files
+/// (ADR-030) and answers nothing, so the baseline is then the draft as projected, which is what
+/// the engine's re-read would return. `false` when the engine refused: the draft stays.
+async fn commit_and_save(session: SessionStore, workspace: WorkspaceStore, node_id: &str) -> bool {
     editor::flush();
     dom::sleep(0).await;
     let Some(tab) = workspace.tabs.peek().get(node_id).cloned() else {
-        return;
+        return true;
     };
     if !tab.dirty() {
-        return;
+        return true;
     }
-    let document = tab.saved.as_ref().map(|saved| NodeDocument {
+    let projected = tab.saved.as_ref().map(|saved| NodeDocument {
         data: project(&saved.data, &tab.edits),
         text: tab.text.clone().unwrap_or_else(|| saved.text.clone()),
         ..saved.clone()
     });
-    bridge::intent(Intent::Save {
+    let written = bridge::intent_answer::<NodeDocument>(Intent::Save {
         node_id: node_id.to_owned(),
         edits: tab.edits,
         text: tab.text,
-    });
+    })
+    .await;
     let mut tabs = workspace.tabs;
-    tabs.write().saved(node_id, document);
+    match written {
+        Ok(document) => {
+            tabs.write().saved(node_id, document.or(projected));
+            true
+        }
+        Err(error) => {
+            session.fail(error);
+            false
+        }
+    }
 }

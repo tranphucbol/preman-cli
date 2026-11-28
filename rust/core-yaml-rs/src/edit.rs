@@ -8,7 +8,7 @@ use crate::value::{Map, Value};
 
 /// What `Document#toString()` throws for a document that did not parse cleanly.
 pub const DOCUMENT_WITH_ERRORS: &str = "Document with errors cannot be stringified";
-const NOT_A_COLLECTION: &str = "Expected a YAML collection as document contents";
+pub(crate) const NOT_A_COLLECTION: &str = "Expected a YAML collection as document contents";
 
 /// `setKeyedValues(doc, field, updates)` and `doc.toString()`: set `value` on the item of the
 /// `{ key, value }` list under `field` whose `key` matches, or append a new item, creating the
@@ -25,7 +25,7 @@ pub fn set_keyed_values(
     Ok(text)
 }
 
-fn document(text: &str) -> Result<parse::Document, String> {
+pub(crate) fn document(text: &str) -> Result<parse::Document, String> {
     parse::parse_document(text, Mode::Strict).map_err(|_| DOCUMENT_WITH_ERRORS.to_string())
 }
 
@@ -36,20 +36,20 @@ fn item(key: &str, value: &str) -> Value {
     Value::Map(map)
 }
 
-fn column(text: &str, at: usize) -> usize {
+pub(crate) fn column(text: &str, at: usize) -> usize {
     at - text[..at].rfind('\n').map_or(0, |i| i + 1)
 }
 
-fn spaces(n: usize) -> String {
+pub(crate) fn spaces(n: usize) -> String {
     " ".repeat(n)
 }
 
-fn splice(text: &str, start: usize, end: usize, with: &str) -> String {
+pub(crate) fn splice(text: &str, start: usize, end: usize, with: &str) -> String {
     format!("{}{with}{}", &text[..start], &text[end..])
 }
 
 /// Puts `line` on a line of its own right after `at`, the end of a node.
-fn insert_line_after(text: &str, at: usize, line: &str) -> String {
+pub(crate) fn insert_line_after(text: &str, at: usize, line: &str) -> String {
     if at == 0 || text[..at].ends_with('\n') {
         splice(text, at, at, &format!("{line}\n"))
     } else {

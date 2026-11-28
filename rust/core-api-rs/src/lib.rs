@@ -1,0 +1,20 @@
+//! The read side of `packages/core/src/api/` and the desktop engine host built on it.
+//!
+//! - [`catalog`]: the tree as the sidebar renders it, built whole or refreshed from a batch.
+//! - [`mutate`]: field edits, raw text, and every tree change, spliced and validated.
+//! - [`variables`]: the scope chain behind a token, its two writes, and the preview.
+//! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
+//! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
+
+pub mod catalog;
+mod fs;
+pub mod git;
+pub mod grep;
+pub mod host;
+pub mod mutate;
+pub mod variables;
+pub mod watch;
+
+pub use core_errors_rs::PremanError;
+pub use core_yaml_rs::Value;
+pub use core_yaml_rs::edit_in::Step;

@@ -64,6 +64,8 @@ pub struct Tab {
     pub text: Option<String>,
     pub loading: bool,
     pub error: Option<EngineError>,
+    /// The file changed on disk while this tab had unsaved work: the editor asks which to keep.
+    pub conflicted: bool,
 }
 
 impl Tab {
@@ -99,6 +101,7 @@ impl Tabs {
                 text: None,
                 loading: true,
                 error: None,
+                conflicted: false,
             });
         }
         self.active = Some(node.id.clone());
@@ -200,15 +203,23 @@ impl Tabs {
             }
             tab.edits.clear();
             tab.text = None;
+            tab.conflicted = false;
         });
     }
 
-    #[expect(
-        dead_code,
-        reason = "the conflict banner's Discard; conflicts arrive with the engine round"
-    )]
+    /// The conflict banner's Take theirs: the draft goes, and the caller reads the file again.
     pub fn discard(&mut self, node_id: &str) {
         self.saved(node_id, None);
+    }
+
+    /// `markConflicted`: someone else wrote the file under unsaved work.
+    pub fn conflict(&mut self, node_id: &str) {
+        self.update(node_id, |tab| tab.conflicted = true);
+    }
+
+    /// The conflict banner's Keep mine: the draft stays, and the next save overwrites the file.
+    pub fn keep_mine(&mut self, node_id: &str) {
+        self.update(node_id, |tab| tab.conflicted = false);
     }
 
     /// A catalog arrived: tabs whose node is gone close, the rest take the node's current name.
@@ -284,6 +295,29 @@ mod tests {
         assert_eq!(tabs.active.as_deref(), Some("c"));
         assert_eq!(tabs.neighbour(1).unwrap().node_id, "a");
         assert_eq!(tabs.neighbour(-1).unwrap().node_id, "b");
+    }
+
+    #[test]
+    fn given_a_conflicted_tab_when_kept_or_discarded_then_the_draft_follows_the_choice() {
+        let mut tabs = three();
+        let edit = FieldEdit {
+            path: vec![protocol::PathStep::Key("url".to_owned())],
+            value: Some(serde_json::json!("x")),
+        };
+        tabs.set_field("a", edit.clone());
+        tabs.conflict("a");
+        assert!(tabs.get("a").unwrap().conflicted);
+        tabs.keep_mine("a");
+        let kept = tabs.get("a").unwrap();
+        assert!(!kept.conflicted && kept.dirty());
+        tabs.conflict("a");
+        tabs.discard("a");
+        let discarded = tabs.get("a").unwrap();
+        assert!(!discarded.conflicted && !discarded.dirty());
+        tabs.set_field("b", edit);
+        tabs.conflict("b");
+        tabs.saved("b", None);
+        assert!(!tabs.get("b").unwrap().conflicted);
     }
 
     #[test]

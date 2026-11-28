@@ -35,12 +35,13 @@ use crate::model::request::{
     read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
-use crate::session::{Ask, Failure, SessionStore, open_node, save};
+use crate::session::{Ask, Failure, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::workspace::WorkspaceStore;
 use crate::{dom, editor};
 
 const LOADING: &str = "Loading.";
+const CHANGED_ON_DISK: &str = "This file changed on disk while you were editing it.";
 const NOTHING_LOADED: &str = "Nothing loaded.";
 const URL_PLACEHOLDER: &str = "{{base_url}}/path";
 const AUTHORITY_PLACEHOLDER: &str = "{{grpc_host}}";
@@ -276,6 +277,9 @@ pub fn RequestEditor(node_id: String) -> Element {
             "data-node": "{node_id}",
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
+            if tab.conflicted {
+                ConflictBanner { node_id: node_id.clone() }
+            }
             RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
             div {
                 role: "tablist",
@@ -308,6 +312,32 @@ fn load_failure(message: &str, details: &[String]) -> Element {
             p { class: "text-xs text-danger", "{message}" }
             for detail in details {
                 p { class: "font-mono text-2xs text-ink-dim", "{detail}" }
+            }
+        }
+    }
+}
+
+/// `DocumentChrome`'s `ConflictBanner`: the file changed on disk under unsaved work.
+#[component]
+fn ConflictBanner(node_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut tabs = workspace.tabs;
+    let theirs = node_id.clone();
+    rsx! {
+        div { id: "conflict-banner", class: "contents",
+            Banner { tone: BannerTone::Warn, message: CHANGED_ON_DISK.to_owned(),
+                Button {
+                    variant: Variant::Neutral,
+                    id: "conflict-theirs",
+                    onclick: move |_| take_theirs(workspace, &theirs),
+                    "Take theirs"
+                }
+                Button {
+                    variant: Variant::Neutral,
+                    id: "conflict-mine",
+                    onclick: move |_| tabs.write().keep_mine(&node_id),
+                    "Keep mine"
+                }
             }
         }
     }
@@ -499,7 +529,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                 disabled: !dirty,
                 onclick: {
                     let node_id = node_id.clone();
-                    move |_| save(workspace, &node_id)
+                    move |_| session.save(workspace, &node_id)
                 },
                 {glyph(icons::SAVE, ICON_SIZE, "")}
             }
