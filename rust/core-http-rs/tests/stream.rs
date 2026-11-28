@@ -335,6 +335,7 @@ fn get<'a>(
         tls_certs: tls,
         signal,
         stream,
+        pool: None,
     }
 }
 

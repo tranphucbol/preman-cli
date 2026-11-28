@@ -19,6 +19,7 @@ pub mod engine;
 pub mod headers;
 pub mod invoke;
 pub mod json;
+pub mod pool;
 pub mod query;
 pub mod request;
 pub mod sse;
