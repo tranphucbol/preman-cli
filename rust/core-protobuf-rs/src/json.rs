@@ -116,7 +116,8 @@ impl Parser {
         if length < MIN_LENGTH_FOR_CONTEXT {
             return format!("Unexpected token '{token}', \"{source}\" is not valid JSON");
         }
-        let slice = |start: usize, end: usize| String::from_utf16_lossy(&self.src[start..end.min(length)]);
+        let slice =
+            |start: usize, end: usize| String::from_utf16_lossy(&self.src[start..end.min(length)]);
         if pos < MAX_CONTEXT {
             format!(
                 "Unexpected token '{token}', \"{}\"... is not valid JSON",
@@ -334,7 +335,11 @@ pub fn stringify(value: &Value, indent: usize) -> String {
 
 fn write(value: &Value, indent: usize, depth: usize, out: &mut String) {
     if let Some(n) = as_number(value) {
-        out.push_str(&if n.is_finite() { number_to_string(n) } else { "null".to_string() });
+        out.push_str(&if n.is_finite() {
+            number_to_string(n)
+        } else {
+            "null".to_string()
+        });
         return;
     }
     let newline = |out: &mut String, depth: usize| {
@@ -394,12 +399,21 @@ mod tests {
     #[test]
     fn parse_reports_what_v8_reports() {
         let cases = [
-            ("{not json", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+            (
+                "{not json",
+                "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+            ),
             ("x", "Unexpected token 'x', \"x\" is not valid JSON"),
             ("tru", UNEXPECTED_END),
             ("NaN", "\"NaN\" is not valid JSON"),
-            ("01", "Unexpected number in JSON at position 1 (line 1 column 2)"),
-            ("{\"a\":1}\n\n  x", "Unexpected non-whitespace character after JSON at position 11 (line 3 column 3)"),
+            (
+                "01",
+                "Unexpected number in JSON at position 1 (line 1 column 2)",
+            ),
+            (
+                "{\"a\":1}\n\n  x",
+                "Unexpected non-whitespace character after JSON at position 11 (line 3 column 3)",
+            ),
             (
                 "[1,2,3,4,5,6,7,8,9,10,11,12,x]",
                 "Unexpected token 'x', ...\",10,11,12,x]\" is not valid JSON",
@@ -419,6 +433,9 @@ mod tests {
     #[test]
     fn stringify_indents_and_prints_js_numbers() {
         let value = parse(r#"{"a":[1e21,-0,{}],"b":[]}"#).unwrap_or_default();
-        assert_eq!(stringify(&value, 2), "{\n  \"a\": [\n    1e+21,\n    0,\n    {}\n  ],\n  \"b\": []\n}");
+        assert_eq!(
+            stringify(&value, 2),
+            "{\n  \"a\": [\n    1e+21,\n    0,\n    {}\n  ],\n  \"b\": []\n}"
+        );
     }
 }

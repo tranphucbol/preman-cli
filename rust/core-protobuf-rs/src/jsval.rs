@@ -106,20 +106,14 @@ pub fn to_number(value: &Value) -> f64 {
 pub fn is_js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n'
-            | '\u{b}'
-            | '\u{c}'
-            | '\r'
-            | ' '
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -223,7 +217,8 @@ pub fn js_order(map: Map<String, Value>) -> Map<String, Value> {
     if !map.keys().any(|k| is_array_index(k)) {
         return map;
     }
-    let (mut indexes, rest): (Vec<_>, Vec<_>) = map.into_iter().partition(|(k, _)| is_array_index(k));
+    let (mut indexes, rest): (Vec<_>, Vec<_>) =
+        map.into_iter().partition(|(k, _)| is_array_index(k));
     indexes.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(0));
     indexes.into_iter().chain(rest).collect()
 }

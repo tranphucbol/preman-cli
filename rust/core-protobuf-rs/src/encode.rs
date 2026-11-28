@@ -4,11 +4,14 @@
 //! Two phases, as in protobufjs: the conversion decides which fields are set and to what
 //! (and throws in field declaration order), the writer writes them by field number.
 
-use prost_reflect::{EnumDescriptor, FieldDescriptor, Kind, MessageDescriptor};
+use prost_reflect::{
+    EnumDescriptor, EnumValueDescriptor, FieldDescriptor, Kind, MessageDescriptor,
+};
 use serde_json::Value;
 
 use crate::jsval::{as_number, is_object, to_int32, to_js_string, to_number, to_uint32, truthy};
 use crate::lookup::{Found, lookup_from_any};
+use crate::schema::{field_key, field_path, packed};
 use crate::{base64, long};
 
 const RECURSION_LIMIT: usize = 100;
@@ -49,18 +52,32 @@ struct Msg {
 
 /// proto-loader's `serialize(arg)`; `Err` is the message grpc-js wraps as
 /// `Request message serialization failure: ...`.
-pub fn serialize(desc: &MessageDescriptor, value: &Value) -> Result<Vec<u8>, String> {
+/// `proto_file`: the schema came from a `.proto` (see [`crate::schema::field_key`]).
+pub fn serialize(
+    desc: &MessageDescriptor,
+    value: &Value,
+    proto_file: bool,
+) -> Result<Vec<u8>, String> {
     if matches!(value, Value::Array(_)) {
         return Err(format!(
             "Failed to serialize message: expected object with {} structure, got array instead",
             desc.name()
         ));
     }
-    let msg = from_object(desc, value, 0)?;
+    let msg = from_object(desc, value, 0, proto_file)?;
     encode(&msg)
 }
 
 /// Fields in declaration order, which is the order protobufjs converts and throws in.
+/// Enum values in declaration order (prost-reflect sorts them by number).
+pub(crate) fn declared_values(e: &EnumDescriptor) -> Vec<EnumValueDescriptor> {
+    e.enum_descriptor_proto()
+        .value
+        .iter()
+        .filter_map(|v| e.get_value_by_name(v.name()))
+        .collect()
+}
+
 pub(crate) fn declared_fields(desc: &MessageDescriptor) -> Vec<FieldDescriptor> {
     desc.descriptor_proto()
         .field
@@ -98,9 +115,9 @@ fn object_expected(name: &str) -> String {
     format!(".{name}: object expected")
 }
 
-fn from_object(desc: &MessageDescriptor, d: &Value, n: usize) -> Result<Msg, String> {
+fn from_object(desc: &MessageDescriptor, d: &Value, n: usize, pf: bool) -> Result<Msg, String> {
     if desc.full_name() == ANY
-        && let Some(msg) = any_from_object(desc, d)?
+        && let Some(msg) = any_from_object(desc, d, n, pf)?
     {
         return Ok(msg);
     }
@@ -108,6 +125,17 @@ fn from_object(desc: &MessageDescriptor, d: &Value, n: usize) -> Result<Msg, Str
     if fields.is_empty() {
         return Ok(Msg { fields: Vec::new() });
     }
+    from_fields(desc, fields, d, n, pf)
+}
+
+/// The generated converter of a type with fields; [`from_object`] less the `Any` wrapper.
+fn from_fields(
+    desc: &MessageDescriptor,
+    fields: Vec<FieldDescriptor>,
+    d: &Value,
+    n: usize,
+    pf: bool,
+) -> Result<Msg, String> {
     if !is_object(d) {
         return Err(object_expected(desc.full_name()));
     }
@@ -116,23 +144,23 @@ fn from_object(desc: &MessageDescriptor, d: &Value, n: usize) -> Result<Msg, Str
     }
     let mut out = Vec::new();
     for field in fields {
-        let value = get(d, field.name());
+        let value = get(d, &field_key(&field, pf));
         let slot = if field.is_map() {
             match value.filter(|v| truthy(v)) {
-                Some(v) => Some(map_slot(&field, v, n)?),
+                Some(v) => Some(map_slot(&field, v, n, pf)?),
                 None => None,
             }
         } else if field.is_list() {
             match value.filter(|v| truthy(v)) {
-                Some(Value::Array(items)) => Some(list_slot(&field, items, n)?),
-                Some(_) => return Err(format!(".{}: array expected", field.full_name())),
+                Some(Value::Array(items)) => Some(list_slot(&field, items, n, pf)?),
+                Some(_) => return Err(format!(".{}: array expected", field_path(&field, pf))),
                 None => None,
             }
         } else if let Kind::Enum(e) = field.kind() {
             value.and_then(|v| enum_value(&e, v, false)).map(Slot::One)
         } else {
             match value.filter(|v| !v.is_null()) {
-                Some(v) => partial(&field, &field.kind(), v, n)?.map(Slot::One),
+                Some(v) => partial(&field, &field.kind(), v, n, pf)?.map(Slot::One),
                 None => None,
             }
         };
@@ -143,9 +171,9 @@ fn from_object(desc: &MessageDescriptor, d: &Value, n: usize) -> Result<Msg, Str
     Ok(Msg { fields: out })
 }
 
-fn map_slot(field: &FieldDescriptor, v: &Value, n: usize) -> Result<Slot, String> {
+fn map_slot(field: &FieldDescriptor, v: &Value, n: usize, pf: bool) -> Result<Slot, String> {
     if !is_object(v) {
-        return Err(object_expected(field.full_name()));
+        return Err(object_expected(&field_path(field, pf)));
     }
     let kind = map_value_kind(field);
     let mut entries = Vec::new();
@@ -153,7 +181,7 @@ fn map_slot(field: &FieldDescriptor, v: &Value, n: usize) -> Result<Slot, String
         let item = get(v, &key).unwrap_or(&Value::Null);
         let converted = match &kind {
             Kind::Enum(e) => enum_value(e, item, false),
-            other => partial(field, other, item, n)?,
+            other => partial(field, other, item, n, pf)?,
         };
         if let Some(c) = converted {
             entries.push((key, c));
@@ -162,13 +190,13 @@ fn map_slot(field: &FieldDescriptor, v: &Value, n: usize) -> Result<Slot, String
     Ok(Slot::Map(entries))
 }
 
-fn list_slot(field: &FieldDescriptor, items: &[Value], n: usize) -> Result<Slot, String> {
+fn list_slot(field: &FieldDescriptor, items: &[Value], n: usize, pf: bool) -> Result<Slot, String> {
     let kind = field.kind();
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         out.push(match &kind {
             Kind::Enum(e) => enum_value(e, item, true),
-            other => partial(field, other, item, n)?,
+            other => partial(field, other, item, n, pf)?,
         });
     }
     while matches!(out.last(), Some(None)) {
@@ -195,7 +223,7 @@ fn map_key_kind(field: &FieldDescriptor) -> Kind {
 /// (only for repeated fields, to leave no hole) the first value.
 fn enum_value(e: &EnumDescriptor, d: &Value, repeated: bool) -> Option<Conv> {
     let number = as_number(d);
-    let hit = e.values().find(|v| match d {
+    let hit = declared_values(e).into_iter().find(|v| match d {
         Value::String(s) => v.name() == s,
         _ => number.is_some_and(|n| f64::from(v.number()) == n),
     });
@@ -206,7 +234,9 @@ fn enum_value(e: &EnumDescriptor, d: &Value, repeated: bool) -> Option<Conv> {
         return Some(Conv::Num(n));
     }
     if repeated {
-        return e.values().next().map(|v| Conv::Num(f64::from(v.number())));
+        return declared_values(e)
+            .first()
+            .map(|v| Conv::Num(f64::from(v.number())));
     }
     None
 }
@@ -217,19 +247,18 @@ fn partial(
     kind: &Kind,
     d: &Value,
     n: usize,
+    pf: bool,
 ) -> Result<Option<Conv>, String> {
     Ok(Some(match kind {
         Kind::Message(m) => {
             if !is_object(d) {
-                return Err(object_expected(field.full_name()));
+                return Err(object_expected(&field_path(field, pf)));
             }
-            Conv::Msg(from_object(m, d, n + 1)?)
+            Conv::Msg(from_object(m, d, n + 1, pf)?)
         }
         Kind::Double | Kind::Float => Conv::Num(to_number(d)),
         Kind::Uint32 | Kind::Fixed32 => Conv::Num(f64::from(to_uint32(to_number(d)))),
-        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => {
-            Conv::Num(f64::from(to_int32(to_number(d))))
-        }
+        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => Conv::Num(f64::from(to_int32(to_number(d)))),
         Kind::Uint64 | Kind::Fixed64 => Conv::Long(long_from_value(d, true)?),
         Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => Conv::Long(long_from_value(d, false)?),
         Kind::Bytes => match bytes_from_value(d)? {
@@ -285,26 +314,36 @@ fn bytes_from_value(d: &Value) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// protobufjs' `google.protobuf.Any` wrapper: an object naming its type in `@type` is packed.
-fn any_from_object(desc: &MessageDescriptor, d: &Value) -> Result<Option<Msg>, String> {
+fn any_from_object(
+    desc: &MessageDescriptor,
+    d: &Value,
+    n: usize,
+    pf: bool,
+) -> Result<Option<Msg>, String> {
     let Some(type_value) = get(d, TYPE_KEY).filter(|v| matches!(d, Value::Object(_)) && truthy(v))
     else {
         return Ok(None);
     };
     let type_url = match type_value {
         Value::String(s) => s.clone(),
-        Value::Array(_) => return Err("object[\"@type\"].substring is not a function".to_string()),
-        _ => return Err("object[\"@type\"].lastIndexOf is not a function".to_string()),
+        Value::Array(_) => return Err("object.@type.substring is not a function".to_string()),
+        _ => return Err("object.@type.lastIndexOf is not a function".to_string()),
     };
     let name = type_url.rsplit('/').next().unwrap_or_default();
-    if name.is_empty() {
-        return Err("Maximum call stack size exceeded".to_string());
-    }
-    let inner = match lookup_from_any(desc.parent_pool(), name) {
-        Found::Message(inner) => inner,
-        Found::Other => return Err("type.fromObject is not a function".to_string()),
-        Found::Nothing => return Ok(None),
+    // `lookup("")` answers the wrapper's own receiver, whose `fromObject` is the plain
+    // converter; a lookup that finds `Any` itself finds the wrapper again, forever.
+    let value = if name.is_empty() {
+        encode(&from_fields(desc, declared_fields(desc), d, n + 1, pf)?)?
+    } else {
+        match lookup_from_any(desc.parent_pool(), name) {
+            Found::Message(inner) if inner.full_name() == ANY => {
+                return Err("Maximum call stack size exceeded".to_string());
+            }
+            Found::Message(inner) => encode(&from_object(&inner, d, n + 1, pf)?)?,
+            Found::Other => return Err("type.fromObject is not a function".to_string()),
+            Found::Nothing => return Ok(None),
+        }
     };
-    let value = encode(&from_object(&inner, d, 0)?)?;
     let mut url = type_url.strip_prefix('.').unwrap_or(&type_url).to_string();
     if !url.contains('/') {
         url.insert(0, '/');
@@ -330,10 +369,14 @@ fn encode(msg: &Msg) -> Result<Vec<u8>, String> {
             Slot::Many(items) if items.is_empty() => {}
             Slot::Many(items) => {
                 let kind = field.kind();
-                if field.is_packed() && packable(&kind) {
+                if packed(field) && packable(&kind) {
                     let mut inner = Vec::new();
                     for item in items {
-                        write_value(&mut inner, &kind, item.as_ref().ok_or_else(undefined_length)?)?;
+                        write_value(
+                            &mut inner,
+                            &kind,
+                            item.as_ref().ok_or_else(undefined_length)?,
+                        )?;
                     }
                     tag(&mut w, id, WIRE_LEN);
                     delimited(&mut w, &inner);
@@ -484,19 +527,23 @@ fn write_map_key(w: &mut Vec<u8>, kind: &Kind, key: &str) -> Result<(), String> 
 }
 
 #[cfg(test)]
-#[expect(non_snake_case, reason = "tests are named givenX_whenY_thenZ (AGENTS.md)")]
+#[expect(
+    non_snake_case,
+    reason = "tests are named givenX_whenY_thenZ (AGENTS.md)"
+)]
 mod tests {
     use super::*;
     use crate::schema::load_descriptor_set;
     use prost_reflect::DescriptorPool;
 
     fn echo() -> MessageDescriptor {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/ws/src/main/proto");
-        let schema = crate::schema::load_proto_file(
-            &format!("{root}/echo/echo.proto"),
-            &[root.to_string()],
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        let root = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test/fixtures/ws/src/main/proto"
+        );
+        let schema =
+            crate::schema::load_proto_file(&format!("{root}/echo/echo.proto"), &[root.to_string()])
+                .unwrap_or_else(|e| panic!("{e}"));
         schema
             .pool()
             .get_message_by_name("test.echo.EchoRequest")
@@ -509,7 +556,11 @@ mod tests {
 
     #[test]
     fn givenEchoRequest_whenSerialized_thenFieldsByNumberWithExplicitZeros() {
-        let bytes = serialize(&echo(), &json(r#"{"mode":"SUCCEED","amount":"0","text":"hi"}"#));
+        let bytes = serialize(
+            &echo(),
+            &json(r#"{"mode":"SUCCEED","amount":"0","text":"hi"}"#),
+            true,
+        );
         assert_eq!(bytes, Ok(vec![0x0a, 2, b'h', b'i', 0x10, 0, 0x20, 1]));
     }
 
@@ -517,13 +568,27 @@ mod tests {
     fn givenWrongShapes_whenSerialized_thenProtobufjsMessages() {
         let desc = echo();
         assert_eq!(
-            serialize(&desc, &json("[]")),
+            serialize(&desc, &json("[]"), true),
             Err("Failed to serialize message: expected object with EchoRequest structure, got array instead".into())
         );
-        assert_eq!(serialize(&desc, &json("1")), Err(".test.echo.EchoRequest: object expected".into()));
-        assert_eq!(serialize(&desc, &json(r#"{"amount":"1-2"}"#)), Err("interior hyphen".into()));
-        assert_eq!(serialize(&desc, &json(r#"{"mode":-1}"#)), Ok(vec![0x20, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1]));
-        assert_eq!(serialize(&desc, &json(r#"{"mode":"NOPE","text":7}"#)), Ok(vec![0x0a, 1, b'7']));
+        assert_eq!(
+            serialize(&desc, &json("1"), true),
+            Err(".test.echo.EchoRequest: object expected".into())
+        );
+        assert_eq!(
+            serialize(&desc, &json(r#"{"amount":"1-2"}"#), true),
+            Err("interior hyphen".into())
+        );
+        assert_eq!(
+            serialize(&desc, &json(r#"{"mode":-1}"#), true),
+            Ok(vec![
+                0x20, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1
+            ])
+        );
+        assert_eq!(
+            serialize(&desc, &json(r#"{"mode":"NOPE","text":7}"#), true),
+            Ok(vec![0x0a, 1, b'7'])
+        );
     }
 
     #[test]

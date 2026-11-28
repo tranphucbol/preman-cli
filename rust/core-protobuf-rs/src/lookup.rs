@@ -108,7 +108,11 @@ impl Tree {
     }
 
     fn child(&self, at: usize, name: &str) -> Option<usize> {
-        self.nodes[at].children.iter().copied().find(|&c| self.nodes[c].name == name)
+        self.nodes[at]
+            .children
+            .iter()
+            .copied()
+            .find(|&c| self.nodes[c].name == name)
     }
 
     fn is_namespace(&self, at: usize) -> bool {

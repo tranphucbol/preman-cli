@@ -1,0 +1,26 @@
+syntax = "proto2";
+
+package conv.legacy;
+
+message Legacy {
+  required string id = 1;
+  optional int32 count = 2 [default = 7];
+  repeated int32 packed_ids = 3 [packed = true];
+  repeated int32 loose_ids = 4;
+  optional group Block = 5 {
+    optional string note = 6;
+  }
+  repeated group Row = 7 {
+    optional int64 cell = 8;
+  }
+  optional Kind kind = 9;
+}
+
+enum Kind {
+  KIND_ONE = 1;
+  KIND_TWO = 2;
+}
+
+service Old {
+  rpc Legacy(Legacy) returns (Legacy);
+}

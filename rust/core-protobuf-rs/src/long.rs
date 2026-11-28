@@ -44,7 +44,10 @@ fn from_units(units: &[u16]) -> Result<u64, String> {
         return Err("empty string".to_string());
     }
     let text = String::from_utf16_lossy(units);
-    if matches!(text.as_str(), "NaN" | "Infinity" | "+Infinity" | "-Infinity") {
+    if matches!(
+        text.as_str(),
+        "NaN" | "Infinity" | "+Infinity" | "-Infinity"
+    ) {
         return Ok(0);
     }
     match units.iter().position(|&u| u == u16::from(b'-')) {
@@ -124,7 +127,10 @@ mod tests {
         assert_eq!(from_string("123", false), Ok(123));
         assert_eq!(from_string("-1", true), Ok(u64::MAX));
         assert_eq!(from_string("18446744073709551617", false), Ok(1));
-        assert_eq!(from_string("1-2", false), Err("interior hyphen".to_string()));
+        assert_eq!(
+            from_string("1-2", false),
+            Err("interior hyphen".to_string())
+        );
         assert_eq!(from_string("", false), Err("empty string".to_string()));
         assert_eq!(from_string("abc", false), Ok(0));
         assert_eq!(from_string("12x45", false), Ok(12));

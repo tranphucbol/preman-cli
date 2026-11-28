@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use prost_reflect::{FieldDescriptor, Kind, MessageDescriptor};
 use serde_json::{Map, Value};
 
+use crate::encode::declared_values;
 use crate::jsval::{js_number, js_order, number_to_string};
+use crate::schema::field_key;
 use crate::{base64, long};
 
 const RECURSION_LIMIT: usize = 100;
@@ -244,11 +246,11 @@ fn join(lo: u32, hi: u32) -> u64 {
 pub fn deserialize(
     desc: &MessageDescriptor,
     bytes: &[u8],
-    alias_first: bool,
+    proto_file: bool,
 ) -> Result<Value, String> {
     let mut reader = Reader { buf: bytes, pos: 0 };
     let msg = decode(desc, &mut reader, None, None, 0)?;
-    to_object(desc, Some(&msg), 0, alias_first)
+    to_object(desc, Some(&msg), 0, proto_file)
 }
 
 fn decode(
@@ -293,7 +295,11 @@ fn decode(
             } else {
                 items.push(element(&field, &kind, r, t, n)?);
             }
-            match m.fields.entry(id).or_insert_with(|| DSlot::Many(Vec::new())) {
+            match m
+                .fields
+                .entry(id)
+                .or_insert_with(|| DSlot::Many(Vec::new()))
+            {
                 DSlot::Many(existing) => existing.extend(items),
                 slot => *slot = DSlot::Many(items),
             }
@@ -329,7 +335,13 @@ fn element(
         )?))),
         Kind::Message(inner) => {
             let length = r.uint32()?;
-            Ok(DVal::Msg(Some(decode(inner, r, Some(length), None, n + 1)?)))
+            Ok(DVal::Msg(Some(decode(
+                inner,
+                r,
+                Some(length),
+                None,
+                n + 1,
+            )?)))
         }
         other => r.scalar(other),
     }
@@ -395,7 +407,7 @@ fn to_object(
     desc: &MessageDescriptor,
     m: Option<&DMsg>,
     q: usize,
-    alias_first: bool,
+    proto_file: bool,
 ) -> Result<Value, String> {
     let mut fields: Vec<FieldDescriptor> = desc.fields().collect();
     if fields.is_empty() {
@@ -407,7 +419,7 @@ fn to_object(
     let Some(m) = m else {
         return Err(format!(
             "Cannot read properties of null (reading '{}')",
-            fields[0].name()
+            field_key(&fields[0], proto_file)
         ));
     };
     fields.sort_by_key(FieldDescriptor::number);
@@ -424,23 +436,29 @@ fn to_object(
                 let kind = entry.map_entry_value_field().kind();
                 let mut object = Map::new();
                 for (key, value) in entries {
-                    object.insert(key.clone(), value_to_object(&kind, value, q, alias_first)?);
+                    object.insert(key.clone(), value_to_object(&kind, value, q, proto_file)?);
                 }
-                d.insert(field.name().to_string(), Value::Object(js_order(object)));
+                d.insert(
+                    field_key(&field, proto_file),
+                    Value::Object(js_order(object)),
+                );
             }
             DSlot::Many(items) if !items.is_empty() => {
                 let kind = field.kind();
                 let array = items
                     .iter()
-                    .map(|v| value_to_object(&kind, v, q, alias_first))
+                    .map(|v| value_to_object(&kind, v, q, proto_file))
                     .collect::<Result<Vec<_>, _>>()?;
-                d.insert(field.name().to_string(), Value::Array(array));
+                d.insert(field_key(&field, proto_file), Value::Array(array));
             }
             DSlot::One(value) => {
-                let converted = value_to_object(&field.kind(), value, q, alias_first)?;
-                d.insert(field.name().to_string(), converted);
+                let converted = value_to_object(&field.kind(), value, q, proto_file)?;
+                d.insert(field_key(&field, proto_file), converted);
                 if let Some(oneof) = field.containing_oneof() {
-                    d.insert(oneof.name().to_string(), Value::String(field.name().to_string()));
+                    d.insert(
+                        oneof.name().to_string(),
+                        Value::String(field_key(&field, proto_file)),
+                    );
                 }
             }
             _ => {}
@@ -449,19 +467,28 @@ fn to_object(
     Ok(Value::Object(js_order(d)))
 }
 
-fn value_to_object(kind: &Kind, value: &DVal, q: usize, alias_first: bool) -> Result<Value, String> {
+fn value_to_object(kind: &Kind, value: &DVal, q: usize, proto_file: bool) -> Result<Value, String> {
     Ok(match (kind, value) {
-        (Kind::Message(inner), DVal::Msg(m)) => to_object(inner, m.as_ref(), q + 1, alias_first)?,
+        (Kind::Message(inner), DVal::Msg(m)) => to_object(inner, m.as_ref(), q + 1, proto_file)?,
         (Kind::Enum(e), DVal::Num(n)) => {
-            let names: Vec<_> = e
-                .values()
+            let names: Vec<_> = declared_values(e)
+                .into_iter()
                 .filter(|v| f64::from(v.number()) == *n)
                 .map(|v| v.name().to_string())
                 .collect();
-            let name = if alias_first { names.first() } else { names.last() };
+            let name = if proto_file {
+                names.first()
+            } else {
+                names.last()
+            };
             name.map_or_else(|| js_number(*n), |s| Value::String(s.clone()))
         }
-        (_, DVal::Num(n)) if matches!(kind, Kind::Int64 | Kind::Uint64 | Kind::Sint64 | Kind::Fixed64 | Kind::Sfixed64) => {
+        (_, DVal::Num(n))
+            if matches!(
+                kind,
+                Kind::Int64 | Kind::Uint64 | Kind::Sint64 | Kind::Fixed64 | Kind::Sfixed64
+            ) =>
+        {
             Value::String(number_to_string(*n))
         }
         (_, DVal::Num(n)) => js_number(*n),

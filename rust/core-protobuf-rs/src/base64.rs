@@ -78,10 +78,23 @@ pub fn pbjs_decode(text: &str) -> Result<Vec<u8>, String> {
 pub fn encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let sextets = [b[0] >> 2, ((b[0] & 3) << 4) | (b[1] >> 4), ((b[1] & 15) << 2) | (b[2] >> 6), b[2] & 63];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let sextets = [
+            b[0] >> 2,
+            ((b[0] & 3) << 4) | (b[1] >> 4),
+            ((b[1] & 15) << 2) | (b[2] >> 6),
+            b[2] & 63,
+        ];
         for (i, s) in sextets.iter().enumerate() {
-            out.push(if i <= chunk.len() { char::from(ALPHABET[usize::from(*s)]) } else { '=' });
+            out.push(if i <= chunk.len() {
+                char::from(ALPHABET[usize::from(*s)])
+            } else {
+                '='
+            });
         }
     }
     out
@@ -135,7 +148,11 @@ pub fn node_decode(text: &str) -> Vec<u8> {
 
 fn group(sextets: &[u8]) -> [u8; 3] {
     let s = |i: usize| *sextets.get(i).unwrap_or(&0);
-    [(s(0) << 2) | (s(1) >> 4), (s(1) << 4) | (s(2) >> 2), (s(2) << 6) | s(3)]
+    [
+        (s(0) << 2) | (s(1) >> 4),
+        (s(1) << 4) | (s(2) >> 2),
+        (s(2) << 6) | s(3),
+    ]
 }
 
 #[cfg(test)]
