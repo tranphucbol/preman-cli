@@ -15,6 +15,7 @@ pub mod response;
 pub mod runs;
 pub mod stream;
 pub mod tabs;
+pub mod tokens;
 pub mod tree;
 
 #[cfg(test)]

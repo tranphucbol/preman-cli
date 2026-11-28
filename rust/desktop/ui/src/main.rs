@@ -6,6 +6,7 @@
 //! the shell's `engine` command and runs come back as pushes; what changes something leaves as a
 //! typed `Intent` the shell logs (ADR-030).
 
+mod body_preview;
 mod body_viewer;
 mod bridge;
 mod console_drawer;
@@ -28,6 +29,8 @@ mod sidebar;
 mod stream_viewer;
 mod style;
 mod tab_strip;
+mod token_box;
+mod variables_pane;
 mod workspace;
 
 fn main() {

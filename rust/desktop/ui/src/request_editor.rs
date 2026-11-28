@@ -11,12 +11,13 @@ use futures_util::FutureExt;
 use protocol::{CatalogNode, EngineCall, FieldEdit, Intent, MethodChoice, MethodChoices, PathStep};
 use serde_json::Value;
 
+use crate::body_preview::BodyPreview;
 use crate::bridge;
 use crate::controls::{
     Banner, BannerTone, Button, CellField, Choice, CopyButton, CopyRead, FIELD_LEAD_BUTTON, Field, IconButton,
     Labelled, Select, TabTrigger, Tier, Variant, notice,
 };
-use crate::editor::{CodeEditor, EditorEvent};
+use crate::editor::{CodeEditor, EditorEvent, Unresolved};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::key_value_grid::KeyValueGrid;
 use crate::method::method_class;
@@ -37,6 +38,7 @@ use crate::model::request::{
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::session::{Ask, Failure, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
+use crate::token_box::{Anchor, ClickedToken, TokenBox};
 use crate::workspace::WorkspaceStore;
 use crate::{dom, editor};
 
@@ -128,7 +130,6 @@ const OVERRIDE_REMEDY_INHERITED: &str = "Set Type to No Auth on the Auth tab to 
 
 const BODY_VIEWS: [(BodyView, &str); 2] = [(BodyView::Edit, "Edit"), (BodyView::Preview, "Preview")];
 const NO_BODY_NOTICE: &str = "No body is sent.";
-const PREVIEW_NOTICE: &str = "Preview resolves {{tokens}} through the engine, which this build stubs.";
 const BEAUTIFY_LABEL: &str = "Beautify";
 const BEAUTIFY_REFUSED: &str = "Beautify left this body as it is.";
 const COPY_BODY_LABEL: &str = "Copy request body";
@@ -306,6 +307,120 @@ pub fn RequestEditor(node_id: String) -> Element {
     }
 }
 
+const FOLDER_SUB_TABS: [SubTabEntry; 2] = [
+    SubTabEntry {
+        id: SubTab::Auth,
+        label: "Auth",
+    },
+    SubTabEntry {
+        id: SubTab::Yaml,
+        label: "YAML",
+    },
+];
+
+/// A collection also has its `variables:`. A folder does not: Postman has no folder variables,
+/// and the runner reads them from the collection's own definition only.
+const COLLECTION_SUB_TABS: [SubTabEntry; 3] = [
+    SubTabEntry {
+        id: SubTab::Auth,
+        label: "Auth",
+    },
+    SubTabEntry {
+        id: SubTab::Variables,
+        label: "Variables",
+    },
+    SubTabEntry {
+        id: SubTab::Yaml,
+        label: "YAML",
+    },
+];
+
+const VARIABLES_FIELD: &str = "variables";
+
+/// `GroupEditor.tsx`: a collection's or a folder's own `auth:` block, its variables when it is a
+/// collection, and its YAML. No Send and no response: running a group is the sidebar's `Run…`.
+#[component]
+pub fn GroupEditor(node_id: String, collection: bool) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let tab = workspace.tabs.read().get(&node_id).cloned();
+    let Some(tab) = tab else {
+        return notice(NOTHING_LOADED);
+    };
+    if tab.loading {
+        return notice(LOADING);
+    }
+    if let Some(error) = &tab.error {
+        return load_failure(&error.message, &error.details);
+    }
+    let Some(saved) = &tab.saved else {
+        return notice(NOTHING_LOADED);
+    };
+    let data = project(&saved.data, &tab.edits);
+    let entries: &[SubTabEntry] = if collection {
+        &COLLECTION_SUB_TABS
+    } else {
+        &FOLDER_SUB_TABS
+    };
+    let sub_tab = resolve_sub_tab(entries, tab.sub_tab);
+    let dirty = tab.dirty();
+    // A group with no definition file opens empty; the first save creates it.
+    let yaml = tab.text.clone().unwrap_or_else(|| saved.text.clone());
+    let pane = match sub_tab {
+        SubTab::Variables => rsx! {
+            PairPane { node_id: node_id.clone(), data: data.clone(), field: VARIABLES_FIELD, noun: "variable" }
+        },
+        SubTab::Yaml => rsx! { YamlPane { node_id: node_id.clone(), text: yaml } },
+        _ => rsx! { AuthPane { node_id: node_id.clone(), data: data.clone() } },
+    };
+    rsx! {
+        div {
+            id: "group-editor",
+            class: "flex min-h-0 flex-1 flex-col",
+            "data-node": "{node_id}",
+            "data-dirty": "{dirty}",
+            DocumentChrome { node_id: node_id.clone() }
+            if tab.conflicted {
+                ConflictBanner { node_id: node_id.clone() }
+            }
+            // Save hangs on the sub-tab row: a group has no target to address, so there is no bar.
+            div {
+                role: "tablist",
+                "aria-label": "Group sections",
+                class: "flex shrink-0 items-center border-b border-line px-gutter",
+                for entry in entries.iter().copied() {
+                    TabTrigger {
+                        key: "{sub_tab_id(entry.id)}",
+                        id: format!("group-tab-{}", sub_tab_id(entry.id)),
+                        label: entry.label,
+                        active: entry.id == sub_tab,
+                        onclick: {
+                            let node_id = node_id.clone();
+                            move |_| {
+                                let mut tabs = workspace.tabs;
+                                tabs.write().set_sub_tab(&node_id, entry.id);
+                            }
+                        },
+                    }
+                }
+                div { class: "ml-auto",
+                    IconButton {
+                        id: "group-save",
+                        label: if dirty { SAVE_LABEL } else { SAVED_LABEL },
+                        disabled: !dirty,
+                        onclick: {
+                            let node_id = node_id.clone();
+                            move |_| session.save(workspace, &node_id)
+                        },
+                        {glyph(icons::SAVE, ICON_SIZE, "")}
+                    }
+                }
+            }
+            div { role: "tabpanel", class: "flex min-h-0 flex-1 flex-col focus:outline-none", {pane} }
+        }
+    }
+}
+
 fn load_failure(message: &str, details: &[String]) -> Element {
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-gutter",
@@ -434,6 +549,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
         }
     };
     let command_label = if grpc { COPY_AS_GRPCURL } else { COPY_AS_CURL };
+    let mut clicked = use_signal(|| None::<ClickedToken>);
 
     rsx! {
         div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
@@ -459,6 +575,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         label: "Target authority",
                         mono: true,
                         lead,
+                        on_token: move |token| clicked.set(Some(token)),
                         on_commit: {
                             let node_id = node_id.clone();
                             let data = data.clone();
@@ -472,6 +589,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         placeholder: URL_PLACEHOLDER,
                         label: "URL",
                         mono: true,
+                        on_token: move |token| clicked.set(Some(token)),
                         on_commit: {
                             let node_id = node_id.clone();
                             move |typed: String| commit(workspace, &node_id, field::URL, &url, typed)
@@ -488,7 +606,8 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                             placeholder: METHOD_PATH_PLACEHOLDER,
                             label: "Method path",
                             mono: true,
-                            on_commit: {
+                            on_token: move |token| clicked.set(Some(token)),
+                        on_commit: {
                                 let node_id = node_id.clone();
                                 move |typed: String| {
                                     commit(workspace, &node_id, field::METHOD_PATH, &method_path, typed)
@@ -540,6 +659,13 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                     move |_| bridge::intent(Intent::CopyAsCommand { node_id: node_id.clone() })
                 },
                 {glyph(icons::COMMAND, ICON_SIZE, "")}
+            }
+        }
+        for token in clicked().into_iter() {
+            TokenBox {
+                key: "{token.name}",
+                clicked: token.clone(),
+                on_dismiss: move |()| clicked.set(None),
             }
         }
     }
@@ -1006,7 +1132,8 @@ fn CopyBodyButton(node_id: String, path: &'static [&'static str], label: &'stati
     }
 }
 
-/// `TemplateEditor`'s Edit view; Preview needs the engine's resolver, which the stub lacks.
+/// `TemplateEditor`: the body or message as authored, with its `{{token}}`s clickable, or the
+/// engine's preview of it. The preview's unresolved names come back to underline them here.
 #[component]
 fn TemplateEditor(
     node_id: String,
@@ -1018,8 +1145,12 @@ fn TemplateEditor(
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
+    let mut unresolved = use_signal(|| None::<Unresolved>);
+    let mut clicked = use_signal(|| None::<ClickedToken>);
     if view == BodyView::Preview {
-        return notice(PREVIEW_NOTICE);
+        return rsx! {
+            BodyPreview { text: value, on_resolved: move |names| unresolved.set(Some(names)) }
+        };
     }
     let current = value.clone();
     rsx! {
@@ -1028,11 +1159,35 @@ fn TemplateEditor(
             variant,
             language: CodeLanguage::JsonTemplate,
             placeholder: hint,
-            on_event: move |event: EditorEvent| {
-                if let EditorEvent::Commit { doc } = event {
-                    commit(workspace, &node_id, path, &current, doc);
-                }
+            token_clicks: true,
+            unresolved,
+            on_event: move |event: EditorEvent| match event {
+                EditorEvent::Commit { doc } => commit(workspace, &node_id, path, &current, doc),
+                EditorEvent::TokenClick { name, at } => clicked.set(Some(ClickedToken {
+                    name,
+                    at: Anchor {
+                        left: at.left,
+                        top: at.top,
+                        width: at.width,
+                        height: at.height,
+                    },
+                })),
+                _ => {}
             },
+        }
+        for token in clicked().into_iter() {
+            TokenBox {
+                key: "{token.name}",
+                clicked: token.clone(),
+                on_dismiss: move |()| clicked.set(None),
+                // A write may have defined a name the editor still underlines.
+                on_write: move |name: String| {
+                    let mut names = unresolved.write();
+                    if let Some(names) = names.as_mut() {
+                        names.names.retain(|candidate| *candidate != name);
+                    }
+                },
+            }
         }
     }
 }

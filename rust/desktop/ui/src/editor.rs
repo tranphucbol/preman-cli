@@ -91,6 +91,15 @@ pub struct FindReply {
     pub result: Option<FindTotals>,
 }
 
+/// Where a clicked token is painted, in viewport pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+pub struct TokenRect {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ScrollEdge {
@@ -108,6 +117,7 @@ pub enum EditorEvent {
     },
     TokenClick {
         name: String,
+        at: TokenRect,
     },
     Edge {
         edge: ScrollEdge,
@@ -420,8 +430,16 @@ mod tests {
             Some(EditorEvent::Commit { doc: "x".into() })
         );
         assert_eq!(
-            event(r#"{"type":"tokenClick","name":"host"}"#),
-            Some(EditorEvent::TokenClick { name: "host".into() })
+            event(r#"{"type":"tokenClick","name":"host","at":{"left":1,"top":2,"width":3,"height":4}}"#),
+            Some(EditorEvent::TokenClick {
+                name: "host".into(),
+                at: TokenRect {
+                    left: 1.0,
+                    top: 2.0,
+                    width: 3.0,
+                    height: 4.0
+                }
+            })
         );
         assert_eq!(
             event(r#"{"type":"edge","edge":"bottom"}"#),

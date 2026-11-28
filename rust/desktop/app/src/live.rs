@@ -2,13 +2,15 @@
 //! names. It answers `engine` and the intents that write files, and pushes a new catalog, external
 //! changes, the git overlay and a degraded watcher to the page as Electron's engine does.
 //!
-//! Runs and protos are not ported yet (MAP wave 5): a send, the method picker and message
-//! skeletons answer with an error that says so, and the stub keeps serving the sample workspaces.
+//! Runs and protos are not ported yet (MAP wave 5): a send goes through the run seam to a runner
+//! that fails as not ported, the method picker and message skeletons answer with an error that
+//! says so, and the stub keeps serving the sample workspaces.
 
-use core_api_rs::host::{EngineHost, HostPush, MutateOp, MutateResult};
+use core_api_rs::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
 use core_api_rs::mutate::FieldEdit;
 use core_api_rs::{PremanError, Step, Value};
-use protocol::{EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, PathStep};
+use core_scripts_rs::faker::FakerSource;
+use protocol::{CatalogNode, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, PathStep};
 use serde::Serialize;
 
 /// The workspace directory to open; without it the window shows a sample or nothing.
@@ -36,7 +38,7 @@ fn engine_error(error: PremanError) -> EngineError {
     }
 }
 
-fn not_ported(kind: &str) -> EngineError {
+pub fn not_ported(kind: &str) -> EngineError {
     EngineError {
         message: format!("{NOT_PORTED}: {kind}"),
         details: vec![NOT_PORTED_DETAIL.to_owned()],
@@ -94,7 +96,7 @@ impl Live {
             .filter(|dir| !dir.is_empty())
             .and_then(|dir| std::path::absolute(dir).ok());
         Self(root.map(|root| {
-            EngineHost::new(&root.to_string_lossy(), move |push| {
+            EngineHost::with_options(&root.to_string_lossy(), HostOptions::default(), move |push| {
                 if let Some(out) = outgoing(push) {
                     post(out);
                 }
@@ -121,6 +123,13 @@ impl Live {
         )
     }
 
+    /// The catalog node `node_id` names, for the run seam to report a run that never started.
+    pub fn node(&self, node_id: &str) -> Option<CatalogNode> {
+        let catalog = self.0.as_ref()?.shared_catalog().ok()?;
+        let node = catalog.nodes.iter().find(|node| node.id == node_id)?;
+        convert(node).ok()
+    }
+
     pub fn git_status(&self) -> Option<protocol::GitStatus> {
         let host = self.0.as_ref()?;
         host.git_status().ok().and_then(|status| convert(&status).ok())
@@ -141,6 +150,30 @@ impl Live {
                 respond(id, host.write_text(node_id, text).map_err(engine_error))
             }
             EngineCall::Mutate { op } => respond(id, mutate(host, std::slice::from_ref(op))),
+            EngineCall::Variables { environment, at } => respond(
+                id,
+                host.variables(environment.as_deref(), at.as_deref())
+                    .map_err(engine_error),
+            ),
+            EngineCall::WriteVariable { write } => respond(
+                id,
+                convert::<_, VariableWrite>(write).and_then(|write| host.write_variable(&write).map_err(engine_error)),
+            ),
+            EngineCall::Preview { text, environment, at } => respond(
+                id,
+                host.preview(
+                    text,
+                    environment.as_deref(),
+                    at.as_deref(),
+                    &mut FakerSource::from_env(),
+                )
+                .map_err(engine_error),
+            ),
+            EngineCall::Grep { query, limit } => respond(
+                id,
+                host.grep(query, limit.and_then(|limit| usize::try_from(limit).ok()))
+                    .map_err(engine_error),
+            ),
             EngineCall::BodyHead { .. }
             | EngineCall::BodyWindow { .. }
             | EngineCall::BodySearch { .. }
@@ -164,7 +197,6 @@ impl Live {
                 .map_err(engine_error),
             )),
             Intent::Apply { ops } => Some(respond(INTENT_ID, mutate(host, ops))),
-            Intent::Send { .. } => Some(EngineResponse::err(INTENT_ID, not_ported("run"))),
             _ => None,
         }
     }
@@ -323,15 +355,63 @@ mod tests {
     }
 
     #[test]
-    fn given_a_send_when_live_then_it_says_runs_are_not_ported() {
+    fn given_a_send_when_live_then_the_run_seam_has_it_and_bodies_stay_with_the_stub() {
         let (_dir, root) = fixture();
         let (live, _) = live(&root);
         let send: Intent =
             serde_json::from_value(serde_json::json!({"intent": "send", "nodeId": ECHO, "environment": null})).unwrap();
-        let error = live.intent(&send).unwrap().into_result::<()>().unwrap_err();
-        assert_eq!(error.message, format!("{NOT_PORTED}: run"));
+        assert!(live.intent(&send).is_none());
+        live.catalog_bytes().unwrap().unwrap();
+        assert_eq!(live.node(ECHO).unwrap().name, "Echo");
+        assert_eq!(not_ported("run").message, format!("{NOT_PORTED}: run"));
         let body = live.answer(&request(EngineCall::BodyRelease { handle: "h".to_owned() }));
         assert!(body.is_none());
+        live.dispose();
+    }
+
+    #[test]
+    fn given_variables_when_read_written_and_previewed_then_the_page_types_read_them() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let view: protocol::VariableView = live
+            .answer(&request(EngineCall::Variables {
+                environment: Some("LOCAL".to_owned()),
+                at: Some(ECHO.to_owned()),
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert!(!view.layers.is_empty(), "{view:?}");
+        let written: protocol::VariableView = live
+            .answer(&request(EngineCall::WriteVariable {
+                write: protocol::VariableWrite {
+                    scope: protocol::VariableScope::Environment,
+                    environment: Some("LOCAL".to_owned()),
+                    at: Some(ECHO.to_owned()),
+                    key: "salutation".to_owned(),
+                    value: "hi".to_owned(),
+                },
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert!(
+            written
+                .bindings
+                .iter()
+                .any(|binding| binding.key == "salutation" && binding.value == "hi")
+        );
+        let preview: protocol::TextPreview = live
+            .answer(&request(EngineCall::Preview {
+                text: "{{greeting}} {{nope}}".to_owned(),
+                environment: Some("LOCAL".to_owned()),
+                at: Some(ECHO.to_owned()),
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(preview.text, "hello {{nope}}");
+        assert_eq!(preview.missing, ["nope"]);
         live.dispose();
     }
 

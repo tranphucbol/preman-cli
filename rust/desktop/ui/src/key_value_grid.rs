@@ -3,10 +3,11 @@
 
 use dioxus::prelude::*;
 
-use crate::controls::{IconButton, Tone, cell_class};
+use crate::controls::{IconButton, Tone, cell_class, cell_metrics, cell_token_class};
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::request::{Pair, PairEntry, pairs_to_text, text_to_pairs};
+use crate::token_box::{ClickedToken, TokenBox, TokenOverlay, clicked_token, follow};
 
 const COMMIT_DEBOUNCE_MS: u32 = 150;
 const GRID_TEMPLATE: &str = "grid-template-columns: 1.75rem minmax(8rem, 1fr) minmax(10rem, 2fr) 1.75rem";
@@ -27,6 +28,8 @@ pub fn KeyValueGrid(
     on_bulk: EventHandler<Vec<PairEntry>>,
 ) -> Element {
     let mut bulk = use_signal(|| false);
+    // One box for the whole grid: only one cell can be clicked at a time.
+    let mut clicked = use_signal(|| None::<ClickedToken>);
     let count = pairs.len();
     let plural = if count == 1 { "" } else { "s" };
     rsx! {
@@ -96,6 +99,8 @@ pub fn KeyValueGrid(
                                 placeholder: "value",
                                 label: format!("{noun} value"),
                                 tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
+                                // Core interpolates a pair's value and never its key.
+                                on_token: move |token| clicked.set(Some(token)),
                                 on_commit: move |text| on_value.call((at, text)),
                             }
                             div { class: "flex h-row items-center justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100",
@@ -108,6 +113,13 @@ pub fn KeyValueGrid(
                         }
                     }
                     AddRow { noun, on_add }
+                    for token in clicked().into_iter() {
+                        TokenBox {
+                            key: "{token.name}",
+                            clicked: token.clone(),
+                            on_dismiss: move |()| clicked.set(None),
+                        }
+                    }
                 }
             }
         }
@@ -122,10 +134,14 @@ fn DebouncedCell(
     placeholder: &'static str,
     label: String,
     tone: Tone,
+    /// Absent on the key column; present, the cell paints its `{{token}}`s and reports a click.
+    #[props(default)]
+    on_token: Option<EventHandler<ClickedToken>>,
     on_commit: EventHandler<String>,
 ) -> Element {
     let mut draft = use_signal(|| None::<String>);
     let mut typed = use_signal(|| 0_u32);
+    let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
     let shown = draft().unwrap_or_else(|| value.clone());
     let committed = value.clone();
     let flush = move |committed: &str| {
@@ -134,17 +150,37 @@ fn DebouncedCell(
             on_commit.call(text);
         }
     };
-    rsx! {
+    let input = rsx! {
         input {
-            class: cell_class(true, tone),
+            class: if on_token.is_some() { cell_token_class(true, tone) } else { cell_class(true, tone) },
             r#type: "text",
             spellcheck: "false",
             autocomplete: "off",
             placeholder,
             "aria-label": "{label}",
             value: "{shown}",
+            onmounted: move |event| {
+                element.set(
+                    dom::element_of(&event.data()).and_then(|element| wasm_bindgen::JsCast::dyn_into(element).ok()),
+                );
+            },
+            onscroll: move |_| {
+                if let Some(input) = element.peek().as_ref() {
+                    follow(input);
+                }
+            },
+            onmouseup: move |_| {
+                if let Some(report) = on_token
+                    && let Some(token) = element.peek().as_ref().and_then(clicked_token)
+                {
+                    report.call(token);
+                }
+            },
             oninput: move |event| {
                 draft.set(Some(event.value()));
+                if let Some(input) = element.peek().as_ref() {
+                    follow(input);
+                }
                 typed += 1;
                 let mine = typed();
                 let committed = committed.clone();
@@ -160,6 +196,15 @@ fn DebouncedCell(
                 flush(&value);
                 draft.set(None);
             },
+        }
+    };
+    if on_token.is_none() {
+        return input;
+    }
+    rsx! {
+        span { class: "relative block w-full min-w-0 focus-within:bg-control",
+            TokenOverlay { value: shown.clone(), class: cell_metrics(true) }
+            {input}
         }
     }
 }

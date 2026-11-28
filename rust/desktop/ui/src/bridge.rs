@@ -6,7 +6,10 @@
 //! the page then runs on its defaults rather than failing.
 
 use appearance::preferences::Preferences;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use futures_channel::oneshot;
 
 use protocol::{Catalog, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent};
 use serde::de::DeserializeOwned;
@@ -28,6 +31,11 @@ pub const CATALOG_EVENT: &str = "catalog";
 pub const ENGINE_PUSH_EVENT: &str = "engine-push";
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    /// Resolves when the intent sent last has been answered (or given up on).
+    static INTENT_TAIL: RefCell<Option<oneshot::Receiver<()>>> = const { RefCell::new(None) };
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -105,13 +113,28 @@ struct SendIntent<'a> {
     intent: &'a Intent,
 }
 
+/// Waits for every intent sent before this one to be answered, and makes the next one wait for
+/// this: the shell runs commands off its main thread, where two in flight may finish in either
+/// order, and a rename must not overtake the save before it. Queries (`engine`) do not queue.
+async fn intent_turn() -> oneshot::Sender<()> {
+    let (done, turn) = oneshot::channel();
+    let previous = INTENT_TAIL.with(|tail| tail.replace(Some(turn)));
+    if let Some(previous) = previous {
+        // A dropped sender (an intent whose future went away) is as good as an answered one.
+        let _ = previous.await;
+    }
+    done
+}
+
 /// Hands the shell something only an engine can do, without waiting for what it did.
 pub fn intent(intent: Intent) {
     wasm_bindgen_futures::spawn_local(async move {
+        let done = intent_turn().await;
         let sent = match to_js(&SendIntent { intent: &intent }) {
             Ok(args) => tauri_invoke("intent", args).await.map(drop).map_err(describe),
             Err(error) => Err(error),
         };
+        let _ = done.send(());
         if let Err(error) = sent {
             web_sys::console::info_1(&format!("intent {intent:?} not delivered: {error}").into());
         }
@@ -122,8 +145,10 @@ pub fn intent(intent: Intent) {
 /// from the stub, which writes nothing, and the engine's answer as `T` from the real engine.
 pub async fn intent_answer<T: DeserializeOwned>(intent: Intent) -> Result<Option<T>, EngineError> {
     let args = to_js(&SendIntent { intent: &intent }).map_err(unreachable)?;
-    let response: Option<EngineResponse> = invoke_json("intent", args).await?;
-    response.map(EngineResponse::into_result).transpose()
+    let done = intent_turn().await;
+    let response: Result<Option<EngineResponse>, EngineError> = invoke_json("intent", args).await;
+    let _ = done.send(());
+    response?.map(EngineResponse::into_result).transpose()
 }
 
 #[derive(Serialize)]

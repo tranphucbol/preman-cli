@@ -22,6 +22,8 @@ tauri-build = { version = "2.7", features = [] }
 [dependencies]
 # The real engine (ADR-016): `core-api-rs` is a plain rlib, so no napi reaches the app.
 core-api-rs = { path = "../../core-api-rs" }
+# `{{$random…}}` values for the variables preview, from the same faker the runner will use.
+core-scripts-rs = { path = "../../core-scripts-rs" }
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
 protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
 serde = { version = "1", features = ["derive"] }

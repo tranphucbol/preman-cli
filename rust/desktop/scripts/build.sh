@@ -5,7 +5,7 @@
 #   bundle  web, then `tauri build` -> target/release/bundle (.app and .dmg)
 #   e2e     web, the suite's own packages, the WebDriver plugin's page half, then a debug binary
 #           with `--features e2e` for `e2e/` to drive (ADR-019)
-#   test    e2e, then the WebdriverIO suite against it
+#   test    e2e, then the WebdriverIO suite against it: the sample catalog, then a real workspace
 # The island must exist before dx runs: the page binds it by global name and dx copies ui/public.
 set -euo pipefail
 
@@ -36,7 +36,11 @@ case "$command" in
   app) web && (cd "$here" && cargo build -p preman-desktop "$@") ;;
   bundle) web && (cd "$here/app" && npx -y "$tauri_cli" build --bundles app,dmg "$@") ;;
   e2e) e2e ;;
-  test) e2e && (cd "$here/e2e" && PREMAN_TAURI_APP=1 npx wdio run wdio.conf.ts "$@") ;;
+  test)
+    e2e
+    (cd "$here/e2e" && PREMAN_TAURI_APP=1 npx wdio run wdio.conf.ts "$@")
+    (cd "$here/e2e" && PREMAN_TAURI_APP=1 npx wdio run wdio.live.conf.ts "$@")
+    ;;
   *)
     echo "usage: build.sh [web|app|bundle|e2e|test] [cargo, tauri or wdio arguments]" >&2
     exit 1

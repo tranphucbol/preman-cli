@@ -1,11 +1,13 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { closeAll, closeSettings, intents, loadSample, open, waitForTree } from "../support.js";
 
-// The shell's `responses` sample: three requests the stub engine answers with a 5 MB JSON body, a
-// twelve-event stream a quarter second apart, and a small JSON body (`app/src/engine.rs`).
-const RESPONSE_NODES = 4;
+// The shell's `responses` sample: four requests the stub engine answers with a 5 MB JSON body, a
+// twelve-event stream a quarter second apart, a thousand events in bursts of a hundred, and a small
+// JSON body (`app/src/engine.rs`).
+const RESPONSE_NODES = 5;
 const FIXTURE_ROW_COUNT = 7;
 const STREAM_FRAMES = 12;
+const LONG_STREAM_FRAMES = 1000;
 const ECHO_ID = "postman/collections/payment/Echo.request.yaml";
 
 function rangeText(): Promise<string> {
@@ -44,11 +46,19 @@ describe("the response pane", () => {
 
     const first = await rangeText();
     expect(first).toMatch(/^0 B – .* of 5\.0 MB$/);
-    await $("#body-range").$("button=End").click();
-    await browser.waitUntil(async () => (await rangeText()) !== first, { timeoutMsg: "End never moved the window" });
-    expect(await rangeText()).toMatch(/– 5\.0 MB of 5\.0 MB$/);
-    await $("#body-range").$("button=Start").click();
-    await browser.waitUntil(async () => (await rangeText()).startsWith("0 B –"));
+    // A move made while the editor's own bottom-edge window is in flight is dropped, as in
+    // Electron, so a reader (and this spec) presses again.
+    await browser.waitUntil(
+      async () => {
+        await $("#body-range").$("button=End").click();
+        return /– 5\.0 MB of 5\.0 MB$/.test(await rangeText());
+      },
+      { timeoutMsg: "End never moved the window" },
+    );
+    await browser.waitUntil(async () => {
+      await $("#body-range").$("button=Start").click();
+      return (await rangeText()).startsWith("0 B –");
+    });
   });
 
   it("givenAnEventStream_whenItRuns_thenFramesArriveNewestFirstUntilItCloses", async () => {
@@ -68,6 +78,25 @@ describe("the response pane", () => {
     await $("[data-frame] button").click();
     await expect($("[data-frame] button")).toHaveAttribute("aria-expanded", "true");
     await expect($("[data-frame] .cm-content")).toHaveText("[DONE]");
+  });
+
+  it("givenAThousandEvents_whenTheyArrive_thenOnlyTheRowsInViewArePainted", async () => {
+    await open("Long Stream");
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await expect($("#stream-count")).toHaveText(`${LONG_STREAM_FRAMES} events`);
+    const painted = await $$("[data-frame]").length;
+    expect(painted).toBeGreaterThan(0);
+    expect(painted).toBeLessThan(LONG_STREAM_FRAMES / 4);
+    await expect($("[data-frame]")).toHaveAttribute("data-frame", String(LONG_STREAM_FRAMES));
+
+    // The oldest frame is at the bottom of the list, and scrolling there paints it.
+    await browser.execute(() => {
+      const list = document.querySelector("#stream-viewer .overflow-y-auto");
+      if (list !== null) list.scrollTop = list.scrollHeight;
+    });
+    await expect($("[data-frame='1']")).toBeDisplayed();
+    expect(await $$("[data-frame]").length).toBeLessThan(LONG_STREAM_FRAMES / 4);
   });
 
   it("givenAStreamInFlight_whenCancelled_thenTheRunStopsAndSaysSo", async () => {

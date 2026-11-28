@@ -1,0 +1,375 @@
+//! `{{token}}` pills behind a plain input, and the box a clicked one opens. Port of
+//! `TokenOverlay.tsx` and `TokenBox.tsx`.
+//!
+//! The pills: the only way to paint behind part of an `<input>`'s text is to make the input
+//! transparent and put a copy of the text behind it, aligned character for character. The copy's
+//! own text is transparent and only the pill rectangles show, so a truncated value never bleeds a
+//! second copy past its ellipsis.
+//!
+//! The box never takes focus: the click that opened it still placed the caret, so typing simply
+//! carries on. It never decides which layer wins either: the engine answers `variables` and
+//! `write-variable` with the resolved view (ADR 025), and every value on screen came from it.
+
+use dioxus::prelude::*;
+use protocol::{EngineCall, VariableScope, VariableView, VariableWrite};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::Closure;
+
+use crate::controls::{Button, Field, Tier, Variant};
+use crate::model::tokens::{TokenState, could_have_tokens, find_tokens, token_at, token_state};
+use crate::session::SessionStore;
+use crate::workspace::WorkspaceStore;
+
+/// `Menu.tsx`'s surface: there is one kind of floating panel in this app.
+const CONTENT_CLASS: &str = "surface-enter fixed z-menu flex w-72 flex-col gap-2 rounded-popover border border-line-strong bg-panel p-2.5 shadow-popover";
+const CONTENT_WIDTH_PX: f64 = 288.0;
+/// Radix's collision padding: how close to the window's edge the box may sit.
+const EDGE_PX: f64 = 8.0;
+const NOTE_CLASS: &str = "text-2xs leading-snug text-ink-faint";
+const LABEL_CLASS: &str = "text-2xs text-ink-dim";
+/// The gap between the token and the box, matching every other floating surface here.
+const SIDE_OFFSET: f64 = 6.0;
+const LOADING: &str = "Reading the environment…";
+/// Said once for the whole app; the variables overlay says it too.
+pub const GLOBALS_READ_ONLY_HINT: &str = "preman has no writer for globals: edit the file and this pane follows.";
+const DYNAMIC_NOTE: &str = "A dynamic variable. preman generates one at send time, so there is no value to store.";
+const NO_ENVIRONMENT_NOTE: &str = "No environment is chosen and this tab is in no collection, so there is nowhere to define this. Choose an environment in the toolbar and it can be set here.";
+
+const OVERLAY_CLASS: &str = "pointer-events-none absolute inset-0 flex select-none items-center overflow-hidden";
+/// The editor's token colour, at the weight a background can carry.
+const PILL_STYLE: &str = "background-color: color-mix(in oklab, var(--syntax-template) 22%, transparent)";
+const PILL_CLASS: &str = "rounded-sm";
+/// What ties a painted pill back to the offset it was painted for; `TokenOverlay` writes it.
+const PILL_OFFSET_ATTR: &str = "data-token-from";
+const ESCAPE: &str = "Escape";
+
+/// Where to hang a box, in viewport pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Anchor {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Anchor {
+    fn of(rect: &web_sys::DomRect) -> Self {
+        Self {
+            left: rect.left(),
+            top: rect.top(),
+            width: rect.width(),
+            height: rect.height(),
+        }
+    }
+}
+
+/// The token a pane's box is open on. One at a time per pane: two open boxes is two carets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClickedToken {
+    pub name: String,
+    pub at: Anchor,
+}
+
+/// The pills, and nothing else: `aria-hidden`, never hit, positioned over the input by the caller.
+#[component]
+pub fn TokenOverlay(value: String, class: String) -> Element {
+    let spans = find_tokens(&value);
+    if spans.is_empty() {
+        return rsx! {};
+    }
+    let units: Vec<u16> = value.encode_utf16().collect();
+    let slice = |from: usize, to: usize| String::from_utf16_lossy(&units[from..to]);
+    let mut parts: Vec<(Option<usize>, String)> = Vec::new();
+    let mut cut = 0;
+    for span in &spans {
+        if span.from > cut {
+            parts.push((None, slice(cut, span.from)));
+        }
+        parts.push((Some(span.from), slice(span.from, span.to)));
+        cut = span.to;
+    }
+    if cut < units.len() {
+        parts.push((None, slice(cut, units.len())));
+    }
+    rsx! {
+        span { "aria-hidden": "true", class: "{OVERLAY_CLASS} {class}",
+            // `pre`, so the spaces typed keep their width; `shrink-0`, so the copy overflows and
+            // scrolls with the input rather than being squeezed.
+            span { class: "shrink-0 whitespace-pre text-transparent",
+                for (at , (from , text)) in parts.into_iter().enumerate() {
+                    if let Some(from) = from {
+                        span {
+                            key: "{at}",
+                            class: PILL_CLASS,
+                            style: PILL_STYLE,
+                            "data-token-from": "{from}",
+                            "{text}"
+                        }
+                    } else {
+                        span { key: "{at}", "{text}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The backdrop scrolls with the input rather than being re-rendered by it. It is always the
+/// input's previous sibling.
+pub fn follow(input: &web_sys::HtmlInputElement) {
+    if let Some(backdrop) = input.previous_element_sibling() {
+        backdrop.set_scroll_left(input.scroll_left());
+    }
+}
+
+/// The token a mouseup landed on: `selectionStart` already says which character the pointer hit.
+/// Anchored horizontally to the painted pill and vertically to the field, clamped to the field so
+/// a token scrolled out of sight points the way it went.
+pub fn clicked_token(input: &web_sys::HtmlInputElement) -> Option<ClickedToken> {
+    let caret = input.selection_start().ok()??;
+    let token = token_at(&input.value(), usize::try_from(caret).ok()?)?;
+    let field = input.get_bounding_client_rect();
+    let pill = input
+        .previous_element_sibling()
+        .and_then(|backdrop| {
+            backdrop
+                .query_selector(&format!("[{PILL_OFFSET_ATTR}=\"{}\"]", token.from))
+                .ok()
+                .flatten()
+        })
+        .map(|pill| pill.get_bounding_client_rect());
+    let at = match pill {
+        Some(painted) => {
+            let left = painted.left().clamp(field.left(), field.right());
+            let right = painted.right().clamp(field.left(), field.right());
+            Anchor {
+                left,
+                top: field.top(),
+                width: right - left,
+                height: field.height(),
+            }
+        }
+        None => Anchor::of(&field),
+    };
+    Some(ClickedToken { name: token.name, at })
+}
+
+/// Whether a keystroke can change a pill: text with no brace in it cannot have one.
+pub fn pills_changed(before: &str, after: &str) -> bool {
+    could_have_tokens(before) || could_have_tokens(after)
+}
+
+/// Dismisses on a pointer press outside the box or on Escape, Radix's non-modal popover: the
+/// press still lands where it was aimed.
+fn use_dismiss(on_dismiss: EventHandler<()>) -> Signal<Option<web_sys::Element>> {
+    let content = use_signal(|| None::<web_sys::Element>);
+    let listeners = use_hook(|| {
+        let press = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let inside = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                .zip(content.peek().clone())
+                .is_some_and(|(target, content)| content.contains(Some(&target)));
+            if !inside {
+                on_dismiss.call(());
+            }
+        });
+        let key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            if event.key() == ESCAPE {
+                on_dismiss.call(());
+            }
+        });
+        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+            let _ =
+                document.add_event_listener_with_callback_and_bool("pointerdown", press.as_ref().unchecked_ref(), true);
+            let _ = document.add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref());
+        }
+        std::rc::Rc::new((press, key))
+    });
+    use_drop(move || {
+        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+            let _ = document.remove_event_listener_with_callback_and_bool(
+                "pointerdown",
+                listeners.0.as_ref().unchecked_ref(),
+                true,
+            );
+            let _ = document.remove_event_listener_with_callback("keydown", listeners.1.as_ref().unchecked_ref());
+        }
+    });
+    content
+}
+
+/// The environment the session would run with, as `variables` and `preview` want it: no choice and
+/// "No environment" are the same question there.
+pub fn session_environment(session: SessionStore) -> Option<String> {
+    session.environment.read().clone().flatten()
+}
+
+#[component]
+pub fn TokenBox(
+    clicked: ClickedToken,
+    on_dismiss: EventHandler<()>,
+    /// For a caller drawing the token itself: the body editor drops the underline a write fixed.
+    #[props(default)]
+    on_write: Option<EventHandler<String>>,
+) -> Element {
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let environment = session_environment(session);
+    let active = workspace.tabs.read().active.clone();
+    let mut view = use_signal(|| None::<VariableView>);
+    let mut failure = use_signal(|| None::<String>);
+    let mut content = use_dismiss(on_dismiss);
+
+    let read = (environment.clone(), active.clone());
+    use_effect(use_reactive!(|read| {
+        let (environment, at) = read;
+        spawn(async move {
+            match crate::bridge::engine::<VariableView>(EngineCall::Variables { environment, at }).await {
+                Ok(answer) => {
+                    view.set(Some(answer));
+                    failure.set(None);
+                }
+                Err(error) => failure.set(Some(error.message)),
+            }
+        });
+    }));
+
+    let name = clicked.name.clone();
+    let commit = {
+        let name = name.clone();
+        move |(scope, label, value): (VariableScope, String, String)| {
+            let write = VariableWrite {
+                scope,
+                environment: match scope {
+                    VariableScope::Collection => environment.clone(),
+                    VariableScope::Environment => Some(label),
+                },
+                at: active.clone(),
+                key: name.clone(),
+                value,
+            };
+            let key = write.key.clone();
+            spawn(async move {
+                match crate::bridge::engine::<VariableView>(EngineCall::WriteVariable { write }).await {
+                    Ok(answer) => {
+                        view.set(Some(answer));
+                        failure.set(None);
+                        let mut writes = session.variable_writes;
+                        writes += 1;
+                        if let Some(on_write) = on_write {
+                            on_write.call(key);
+                        }
+                    }
+                    Err(error) => failure.set(Some(error.message)),
+                }
+            });
+        }
+    };
+
+    let viewport = web_sys::window()
+        .and_then(|window| window.inner_width().ok())
+        .and_then(|width| width.as_f64())
+        .unwrap_or(f64::MAX);
+    let left = clicked.at.left.min(viewport - CONTENT_WIDTH_PX - EDGE_PX).max(EDGE_PX);
+    let top = clicked.at.top + clicked.at.height + SIDE_OFFSET;
+    let state = view.read().as_ref().map(|view| token_state(view, &name));
+    rsx! {
+        div {
+            id: "token-box",
+            class: CONTENT_CLASS,
+            style: "left: {left}px; top: {top}px",
+            "data-token": "{name}",
+            onmounted: move |event| content.set(crate::dom::element_of(&event.data())),
+            p { class: "font-mono text-xs text-ink", "{{{{{name}}}}}" }
+            if let Some(message) = failure() {
+                p { class: "text-2xs text-danger", "{message}" }
+            }
+            match state {
+                None => rsx! { p { class: NOTE_CLASS, "{LOADING}" } },
+                Some(state) => rsx! { TokenBody { name: name.clone(), state, on_commit: commit } },
+            }
+        }
+    }
+}
+
+/// One arm per state, and every arm says which one it is: a box that offers no field says why.
+#[component]
+fn TokenBody(name: String, state: TokenState, on_commit: EventHandler<(VariableScope, String, String)>) -> Element {
+    match state {
+        TokenState::Dynamic => rsx! { p { class: NOTE_CLASS, "{DYNAMIC_NOTE}" } },
+        TokenState::NoEnvironment => rsx! { p { class: NOTE_CLASS, "{NO_ENVIRONMENT_NOTE}" } },
+        TokenState::ReadOnly { value, file } => rsx! {
+            p { class: "font-mono text-xs break-all text-ink-dim", "{value}" }
+            p { class: NOTE_CLASS, "{GLOBALS_READ_ONLY_HINT}" }
+            p { class: "font-mono text-2xs break-all text-ink-faint", "{file}" }
+        },
+        TokenState::Writable {
+            value,
+            scope,
+            label,
+            shadows,
+        } => {
+            let field_label = format!("Value in {label}");
+            rsx! {
+                span { class: LABEL_CLASS, "{field_label}" }
+                Field {
+                    id: "token-value",
+                    value,
+                    label: field_label.clone(),
+                    mono: true,
+                    on_commit: move |next: String| on_commit.call((scope, label.clone(), next)),
+                }
+                if !shadows.is_empty() {
+                    p { class: NOTE_CLASS, "Overrides {shadows.join(\", \")}." }
+                }
+            }
+        }
+        TokenState::Absent { scope, label } => rsx! {
+            Define { name, scope, into: label, on_commit }
+        },
+    }
+}
+
+/// The absent case needs a button and not a blur: an empty string is a legal value, and appending
+/// a key to a file other requests read is an explicit act.
+#[component]
+fn Define(
+    name: String,
+    scope: VariableScope,
+    into: String,
+    on_commit: EventHandler<(VariableScope, String, String)>,
+) -> Element {
+    let mut draft = use_signal(String::new);
+    let define = {
+        let into = into.clone();
+        move || on_commit.call((scope, into.clone(), draft.peek().clone()))
+    };
+    let on_enter = define.clone();
+    let on_click = define;
+    rsx! {
+        p { class: NOTE_CLASS, "Not defined in {into}." }
+        input {
+            id: "token-define-value",
+            class: "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 font-mono text-xs text-ink placeholder:text-ink-faint",
+            r#type: "text",
+            spellcheck: "false",
+            autocomplete: "off",
+            placeholder: "Value",
+            "aria-label": "Value for {name}",
+            oninput: move |event| draft.set(event.value()),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Enter {
+                    on_enter();
+                }
+            },
+        }
+        Button {
+            id: "token-define",
+            variant: Variant::Primary,
+            tier: Tier::Chrome,
+            onclick: move |_| on_click(),
+            "Define in {into}"
+        }
+    }
+}

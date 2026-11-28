@@ -185,11 +185,18 @@ pub fn responses() -> Catalog {
 pub const LARGE_BODY_ID: &str = "postman/collections/responses/Large Body.request.yaml";
 /// The `responses` request that answers with `text/event-stream`.
 pub const EVENT_STREAM_ID: &str = "postman/collections/responses/Event Stream.request.yaml";
+/// The `responses` request whose stream is longer than the frame list paints at once.
+pub const LONG_STREAM_ID: &str = "postman/collections/responses/Long Stream.request.yaml";
 /// What `docs/performance.md` opens a large response at.
 pub const LARGE_BODY_BYTES: usize = 5 * 1024 * 1024;
 const RESPONSES_COLLECTION: &str = "postman/collections/responses";
 const RESPONSES_NAME: &str = "responses";
-const RESPONSES_REQUESTS: [(&str, &str); 3] = [("Large Body", "GET"), ("Event Stream", "GET"), ("Created", "POST")];
+const RESPONSES_REQUESTS: [(&str, &str); 4] = [
+    ("Large Body", "GET"),
+    ("Event Stream", "GET"),
+    ("Long Stream", "GET"),
+    ("Created", "POST"),
+];
 
 /// Every recorded engine push, in order: `scripts/run-events.ts` ran real requests through
 /// `runSelection` and wrote what the engine would have sent the window.

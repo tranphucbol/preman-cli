@@ -51,10 +51,18 @@ export type EditorCommand =
 
 export type ScrollEdge = "top" | "bottom";
 
+/** Where a clicked token is painted, in viewport pixels: the box opened on it hangs below. */
+export interface TokenRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export type EditorEvent =
   | { readonly type: "ready" }
   | { readonly type: "commit"; readonly doc: string }
-  | { readonly type: "tokenClick"; readonly name: string }
+  | { readonly type: "tokenClick"; readonly name: string; readonly at: TokenRect }
   | { readonly type: "edge"; readonly edge: ScrollEdge }
   | { readonly type: "findSearch"; readonly serial: number; readonly query: string }
   | { readonly type: "findStep"; readonly index: number };

@@ -2,22 +2,22 @@
 //! intent into the `engine-push` events a real run would push, so the request editor and the
 //! response pane can be driven and measured before the engine round.
 //!
-//! Runs replay `fixtures/run-events.jsonl` where a real run was recorded for the node, play the
+//! As the shell's [`Runner`] it plays those events through the run seam, which names the run,
+//! batches its frames and posts its `run-done`. Runs replay `fixtures/run-events.jsonl` where a real run was recorded for the node, play the
 //! `responses` sample's large body and event stream, and answer anything else with a small OK.
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use protocol::run::EXIT_OK;
-use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID};
+use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID, LONG_STREAM_ID};
 use protocol::{
-    Catalog, CatalogProtocol, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, MethodChoice,
-    MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
+    Catalog, CatalogNode, CatalogProtocol, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse,
+    MethodChoice, MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
 };
 
 use crate::bodies::BodyStore;
+use crate::runs::{Run, Runner};
 use crate::workspace::lock;
 
 /// The page's `bridge::ENGINE_PUSH_EVENT`.
@@ -28,6 +28,9 @@ const EVENT_GAP: Duration = Duration::from_millis(40);
 /// Between two frames of the sample stream.
 const FRAME_GAP: Duration = Duration::from_millis(250);
 const STREAM_FRAMES: u64 = 12;
+/// The long sample: more frames than the list paints, and as many as the runs store keeps.
+const LONG_STREAM_FRAMES: u64 = 1000;
+const LONG_STREAM_BURST: u64 = 100;
 const STREAM_WORDS: [&str; 6] = ["Hel", "lo", ", ", "wor", "ld", "!"];
 const STREAM_DONE: &str = "[DONE]";
 const STREAM_EVENT: &str = "delta";
@@ -35,7 +38,6 @@ const STREAM_TYPE: &str = "text/event-stream";
 const JSON_TYPE: &str = "application/json";
 const SAMPLE_ORIGIN: &str = "http://127.0.0.1:8080";
 const SAMPLE_AUTHORITY: &str = "127.0.0.1:50051";
-const RUN_PREFIX: &str = "run-";
 const UNSUPPORTED: &str = "the stub engine does not do this yet";
 
 /// One event and how long to wait before it.
@@ -45,9 +47,7 @@ pub struct Step {
 }
 
 pub struct Engine {
-    bodies: Mutex<BodyStore>,
-    runs: AtomicU64,
-    cancelled: Mutex<HashSet<String>>,
+    bodies: Arc<Mutex<BodyStore>>,
     recorded: Vec<EnginePush>,
 }
 
@@ -110,11 +110,11 @@ fn large_json(bytes: usize) -> Vec<u8> {
 }
 
 impl Engine {
-    pub fn new() -> Self {
+    /// The stub, keeping bodies in `bodies`: the store the run seam publishes into and the
+    /// `body-*` calls read, real engine or not.
+    pub fn new(bodies: Arc<Mutex<BodyStore>>) -> Self {
         Self {
-            bodies: Mutex::new(BodyStore::default()),
-            runs: AtomicU64::new(0),
-            cancelled: Mutex::new(HashSet::new()),
+            bodies,
             recorded: sample::recorded_pushes(),
         }
     }
@@ -157,30 +157,21 @@ impl Engine {
         }
     }
 
-    pub fn cancel(&self, run_id: &str) {
-        lock(&self.cancelled).insert(run_id.to_owned());
-    }
-
-    /// Whether `run_id` was cancelled; true once, so a cancelled run ends with one `run-done`.
-    pub fn take_cancelled(&self, run_id: &str) -> bool {
-        lock(&self.cancelled).remove(run_id)
-    }
-
-    /// The events one `send` of `node_id` pushes, with a fresh run id and body handles.
-    pub fn send(&self, catalog: Option<&Catalog>, node_id: &str) -> (String, Vec<Step>) {
-        let run_id = format!("{RUN_PREFIX}{}", self.runs.fetch_add(1, Ordering::SeqCst) + 1);
-        let node = catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == node_id));
+    /// The events one send of `node_id` pushes as `run_id`, with fresh body handles.
+    pub fn steps(&self, run_id: &str, node_id: &str, node: Option<&CatalogNode>) -> Vec<Step> {
         let name = node.map_or_else(|| node_id.to_owned(), |node| node.name.clone());
         let pushes = match node_id {
-            LARGE_BODY_ID => self.large_body(&run_id, node_id, &name),
-            EVENT_STREAM_ID => return (run_id.clone(), self.stream(&run_id, node_id, &name)),
-            _ => self.replay(&run_id, node_id).unwrap_or_else(|| {
+            LARGE_BODY_ID => self.large_body(run_id, node_id, &name),
+            EVENT_STREAM_ID => return self.stream(run_id, node_id, &name, STREAM_FRAMES, 1, FRAME_GAP),
+            LONG_STREAM_ID => {
+                return self.stream(run_id, node_id, &name, LONG_STREAM_FRAMES, LONG_STREAM_BURST, EVENT_GAP);
+            }
+            _ => self.replay(run_id, node_id).unwrap_or_else(|| {
                 let grpc = node.is_some_and(|node| node.protocol == Some(CatalogProtocol::Grpc));
-                self.small_ok(&run_id, node_id, &name, grpc)
+                self.small_ok(run_id, node_id, &name, grpc)
             }),
         };
-        let steps = pushes.into_iter().map(|push| Step { delay: EVENT_GAP, push }).collect();
-        (run_id, steps)
+        pushes.into_iter().map(|push| Step { delay: EVENT_GAP, push }).collect()
     }
 
     fn opening(run_id: &str, node_id: &str, name: &str, sent: SentRequest, target: String) -> Vec<EnginePush> {
@@ -298,7 +289,8 @@ impl Engine {
         pushes
     }
 
-    fn stream(&self, run_id: &str, node_id: &str, name: &str) -> Vec<Step> {
+    /// `frames` events, `burst` to a push and `gap` between pushes, the last one `[DONE]`.
+    fn stream(&self, run_id: &str, node_id: &str, name: &str, frames: u64, burst: u64, gap: Duration) -> Vec<Step> {
         let (sent, target) = Self::http_get("event-stream");
         let quick = |push| Step { delay: EVENT_GAP, push };
         let mut steps: Vec<Step> = Self::opening(run_id, node_id, name, sent, target)
@@ -315,37 +307,41 @@ impl Engine {
         )));
         let mut raw = String::new();
         let started = now_ms();
-        for seq in 1..=STREAM_FRAMES {
-            let data = if seq == STREAM_FRAMES {
+        let mut pending = Vec::new();
+        for seq in 1..=frames {
+            let data = if seq == frames {
                 STREAM_DONE.to_owned()
             } else {
                 let word = STREAM_WORDS[usize::try_from(seq).unwrap_or(0) % STREAM_WORDS.len()];
                 serde_json::json!({ "delta": word }).to_string()
             };
             raw.push_str(&format!("event: {STREAM_EVENT}\ndata: {data}\n\n"));
-            #[expect(clippy::cast_precision_loss, reason = "a dozen frames")]
-            let at = started + (seq as f64) * 250.0;
-            steps.push(Step {
-                delay: FRAME_GAP,
-                push: event(RunEvent::ResponseFrames {
-                    run_id: run_id.to_owned(),
-                    node_id: node_id.to_owned(),
-                    frames: vec![SseFrame {
-                        seq,
-                        at,
-                        event: STREAM_EVENT.to_owned(),
-                        data,
-                        id: String::new(),
-                    }],
-                    dropped: 0,
-                    byte_length: u64::try_from(raw.len()).unwrap_or(u64::MAX),
-                }),
+            #[expect(clippy::cast_precision_loss, reason = "at most a thousand frames")]
+            let at = started + ((seq / burst) as f64) * gap.as_secs_f64() * 1000.0;
+            pending.push(SseFrame {
+                seq,
+                at,
+                event: STREAM_EVENT.to_owned(),
+                data,
+                id: String::new(),
             });
+            if seq % burst == 0 || seq == frames {
+                steps.push(Step {
+                    delay: gap,
+                    push: event(RunEvent::ResponseFrames {
+                        run_id: run_id.to_owned(),
+                        node_id: node_id.to_owned(),
+                        frames: std::mem::take(&mut pending),
+                        dropped: 0,
+                        byte_length: u64::try_from(raw.len()).unwrap_or(u64::MAX),
+                    }),
+                });
+            }
         }
         steps.push(quick(event(RunEvent::StreamEnd {
             run_id: run_id.to_owned(),
             node_id: node_id.to_owned(),
-            total: STREAM_FRAMES,
+            total: frames,
             duration_ms: 3012.6,
             cut_short: None,
         })));
@@ -422,6 +418,23 @@ impl Engine {
     }
 }
 
+/// Plays [`Engine::steps`] through the seam; a replayed `run-done` becomes the run's result.
+impl Runner for Engine {
+    fn run(&self, run: &Run) -> Result<Vec<String>, EngineError> {
+        for step in self.steps(run.run_id(), &run.args().node_id, run.node()) {
+            if !run.wait(step.delay) {
+                return Ok(Vec::new());
+            }
+            match step.push {
+                EnginePush::RunEvent { event } => run.emit(event),
+                EnginePush::RunDone { warnings, error, .. } => return error.map_or(Ok(warnings), Err),
+                _ => {}
+            }
+        }
+        Ok(Vec::new())
+    }
+}
+
 fn kind(call: &EngineCall) -> String {
     serde_json::to_value(call)
         .ok()
@@ -465,6 +478,15 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
 mod tests {
     use super::*;
 
+    fn engine() -> Engine {
+        Engine::new(Arc::new(Mutex::new(BodyStore::default())))
+    }
+
+    fn send(engine: &Engine, catalog: &Catalog, node_id: &str) -> (String, Vec<Step>) {
+        let node = catalog.nodes.iter().find(|node| node.id == node_id);
+        ("run-1".to_owned(), engine.steps("run-1", node_id, node))
+    }
+
     fn types(steps: &[Step]) -> Vec<String> {
         steps
             .iter()
@@ -481,9 +503,9 @@ mod tests {
 
     #[test]
     fn given_a_recorded_node_when_sent_then_its_events_replay_as_one_run() {
-        let engine = Engine::new();
+        let engine = engine();
         let catalog = sample::named("http-ws").unwrap();
-        let (run_id, steps) = engine.send(Some(&catalog), "postman/collections/admin/Login.request.yaml");
+        let (run_id, steps) = send(&engine, &catalog, "postman/collections/admin/Login.request.yaml");
         assert_eq!(
             types(&steps),
             [
@@ -514,18 +536,18 @@ mod tests {
 
     #[test]
     fn given_a_failing_grpc_node_when_sent_then_its_whole_run_replays() {
-        let engine = Engine::new();
+        let engine = engine();
         let catalog = sample::named("ws").unwrap();
-        let (_, steps) = engine.send(Some(&catalog), "postman/collections/payment/Echo.request.yaml");
+        let (_, steps) = send(&engine, &catalog, "postman/collections/payment/Echo.request.yaml");
         assert!(types(&steps).contains(&"response-failure".to_owned()));
         assert_eq!(types(&steps).last().unwrap(), "done");
     }
 
     #[test]
     fn given_the_responses_sample_when_sent_then_a_large_body_and_a_stream_come_back() {
-        let engine = Engine::new();
+        let engine = engine();
         let catalog = sample::responses();
-        let (_, steps) = engine.send(Some(&catalog), LARGE_BODY_ID);
+        let (_, steps) = send(&engine, &catalog, LARGE_BODY_ID);
         let body = steps.iter().find_map(|step| match &step.push {
             EnginePush::RunEvent {
                 event: RunEvent::ResponseBody { body, .. },
@@ -535,14 +557,14 @@ mod tests {
         let body = body.unwrap();
         assert!(body.truncated);
         assert!(body.byte_length >= u64::try_from(LARGE_BODY_BYTES).unwrap());
-        let (_, steps) = engine.send(Some(&catalog), EVENT_STREAM_ID);
+        let (_, steps) = send(&engine, &catalog, EVENT_STREAM_ID);
         let frames = types(&steps).iter().filter(|kind| *kind == "response-frames").count();
         assert_eq!(frames, usize::try_from(STREAM_FRAMES).unwrap());
     }
 
     #[test]
     fn given_engine_requests_when_answered_then_documents_and_windows_come_back() {
-        let engine = Engine::new();
+        let engine = engine();
         let catalog = sample::named("ws").unwrap();
         let read = EngineRequest {
             id: 7,

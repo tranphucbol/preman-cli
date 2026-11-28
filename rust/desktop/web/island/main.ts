@@ -194,8 +194,8 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         editable$.of(editability(init.readOnly)),
         ...(init.tokenClicks
           ? [
-              tokenClicks((name) => {
-                emit({ type: "tokenClick", name });
+              tokenClicks((name, at) => {
+                emit({ type: "tokenClick", name, at: { left: at.left, top: at.top, width: at.width, height: at.height } });
               }),
             ]
           : []),

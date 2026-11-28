@@ -906,10 +906,11 @@ mod tests {
     #[test]
     fn given_a_request_when_listing_the_menu_then_it_matches_electron() {
         let node = crate::model::tests::request("c/r", "c", 1000.0, 1);
-        let labels: Vec<&str> = entries(&node)
+        let all = entries(&node);
+        let labels: Vec<&str> = all
             .iter()
             .map(|entry| match entry {
-                Entry::Item { label, .. } => *label,
+                Entry::Item { label, .. } => label.as_ref(),
                 Entry::Separator => "-",
             })
             .collect();

@@ -10,7 +10,7 @@ const DENSITIES = ["compact", "comfortable", "default"] as const;
 const OPEN_TABS = ["Echo", "Ping", "Deep Echo"];
 const ACTIVE_TAB = "Echo";
 const HTTP_NODES = 10;
-const RESPONSE_NODES = 4;
+const RESPONSE_NODES = 5;
 const STREAM_FRAMES = 12;
 
 async function useDefaults(density: string): Promise<void> {

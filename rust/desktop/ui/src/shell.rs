@@ -12,20 +12,21 @@ use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::console_drawer::ConsoleDrawer;
-use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, notice, skeleton_block};
+use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
 use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
-use crate::request_editor::RequestEditor;
+use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
-use crate::session::{Ask, CreateTarget, SessionStore};
+use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
 use crate::style;
 use crate::tab_strip::{CloseConfirm, TabStrip};
+use crate::variables_pane::VariablesPane;
 use crate::workspace::{Status, WorkspaceStore};
 
 /// `Island.tsx`: a pane as a rounded `canvas` card on the frame, re-pointing `--color-panel`.
@@ -116,7 +117,7 @@ pub fn App() -> Element {
     });
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
-    let mut settings_open = use_signal(|| false);
+    let mut overlay = session.overlay;
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
     let mut console_share = use_signal(|| CONSOLE_OPEN);
@@ -177,7 +178,7 @@ pub fn App() -> Element {
                     focus += 1;
                 }
                 Shortcut::Sidebar => sidebar_open.toggle(),
-                Shortcut::Settings => settings_open.set(true),
+                Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
                 Shortcut::Save => {
                     if let Some(node_id) = active {
                         session.save(workspace, &node_id);
@@ -215,7 +216,7 @@ pub fn App() -> Element {
         }
         while let Some(id) = picks.next().await {
             if id == MENU_SETTINGS {
-                settings_open.set(true);
+                overlay.set(Some(Overlay::Settings));
             }
         }
     });
@@ -237,7 +238,7 @@ pub fn App() -> Element {
     };
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
-            TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| settings_open.set(true) }
+            TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
             if let Some(current) = failure() {
                 div { id: "failure-banner", class: "contents",
                     Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
@@ -269,11 +270,7 @@ pub fn App() -> Element {
                             class: "flex min-w-0 flex-col",
                             style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
                             div { class: island_class(islands, ""),
-                                if settings_open() {
-                                    SettingsPane { on_dismiss: move |_| settings_open.set(false) }
-                                } else {
-                                    EditorPane { confirm }
-                                }
+                                EditorPane { confirm }
                             }
                         }
                     }
@@ -451,23 +448,49 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
 #[component]
 fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let mut overlay = session.overlay;
     let tabs = workspace.tabs.read();
+    let activations = tabs.activations;
     let active = tabs
         .active
         .as_deref()
         .and_then(|id| tabs.get(id))
         .map(|tab| (tab.node_id.clone(), tab.kind));
     drop(tabs);
+    // Looking at a tab is a request to see the editor: whatever covers it stops (`revealEditor`).
+    let mut seen = use_signal(|| activations);
+    use_effect(use_reactive!(|activations| {
+        if activations != *seen.peek() {
+            seen.set(activations);
+            overlay.set(None);
+        }
+    }));
+    // The overlays replace the editor and keep the strip above them, so going back to what you
+    // were editing is one click.
+    let shown = overlay();
     rsx! {
         TabBar { confirm }
-        match active {
+        match (shown, active) {
+            (Some(Overlay::Settings), _) => rsx! {
+                SettingsPane { on_dismiss: move |_| overlay.set(None) }
+            },
+            (Some(Overlay::Variables), _) => rsx! {
+                VariablesPane { on_dismiss: move |_| overlay.set(None) }
+            },
+            (None, active) => match active {
             None => rsx! { VacantEditor {} },
-            Some((_, kind)) if kind != DocumentKind::Request => notice("Collections and folders open in the engine round."),
+            Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {
+                for node_id in std::iter::once(node_id) {
+                    GroupEditor { key: "{node_id}", node_id: node_id.clone(), collection: kind == DocumentKind::Collection }
+                }
+            },
             Some((node_id, _)) => rsx! {
                 // One item, keyed: another request mounts its own exchange, as `key` does there.
                 for node_id in std::iter::once(node_id) {
                     Exchange { key: "{node_id}", node_id: node_id.clone() }
                 }
+            },
             },
         }
     }
@@ -609,7 +632,14 @@ fn EnvironmentPicker() -> Element {
                 _ => session.choose_environment(Some(picked)),
             },
         }
-        IconButton { id: "environment-variables", label: "Variables", onclick: move |_| {}, {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
+        IconButton {
+            id: "environment-variables",
+            label: "Variables",
+            onclick: move |_| {
+                let mut overlay = session.overlay;
+                overlay.set(Some(Overlay::Variables));
+            },
+            {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
     }
 }
 
