@@ -172,6 +172,7 @@ async fn replay(case: &Value) -> Result<(), String> {
         tls_certs: &tls,
         signal: None,
         stream: None,
+        pool: None,
     })
     .await;
     if let Some(server) = server {

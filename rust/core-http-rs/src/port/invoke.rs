@@ -13,6 +13,7 @@ use url::Url;
 use super::body::BodyBytes;
 use super::cookies::CookieJar;
 use super::headers::{KeyValue, find_header, to_outgoing_headers};
+pub use super::pool::ConnectionPool;
 pub use super::transport::{AbortSignal, HttpStreamOpen, HttpStreamSink};
 use super::transport::{CANCELLED_MESSAGE, Hop, Limits, RawResponse, first_value, send};
 
@@ -49,6 +50,8 @@ pub struct HttpInvokeOptions<'a> {
     pub signal: Option<AbortSignal>,
     /// Reads a `text/event-stream` response as it arrives; without one the exchange is buffered.
     pub stream: Option<&'a mut dyn HttpStreamSink>,
+    /// Keeps sockets open between exchanges; `None` dials for every hop. See [`ConnectionPool`].
+    pub pool: Option<&'a ConnectionPool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -270,6 +273,7 @@ pub async fn invoke_http(mut options: HttpInvokeOptions<'_>) -> HttpInvokeResult
                 headers: &outgoing,
                 body: body.as_ref().map(BodyBytes::as_bytes),
                 tls: options.tls_certs,
+                pool: options.pool,
             };
             let limits = Limits {
                 deadline,

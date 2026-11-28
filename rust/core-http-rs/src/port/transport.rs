@@ -24,6 +24,7 @@ use url::{Host, Url};
 
 use super::cookies::now_ms;
 use super::headers::js_order;
+use super::pool::ConnectionPool;
 use super::sse::{SseFrame, SseParser, is_event_stream};
 
 /// What an aborted exchange reports as its transport message.
@@ -153,6 +154,8 @@ pub struct Hop<'a> {
     pub headers: &'a IndexMap<String, HeaderValue>,
     pub body: Option<&'a [u8]>,
     pub tls: &'a TlsCertOptions,
+    /// Where a socket is taken from and parked again; `None` dials for every hop.
+    pub pool: Option<&'a ConnectionPool>,
 }
 
 pub struct RawResponse {
@@ -207,7 +210,7 @@ impl Limits<'_> {
     }
 }
 
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 /// `checkIsHttpToken`.
@@ -407,6 +410,8 @@ struct Head {
     status: u16,
     reason: String,
     headers: Vec<(String, String)>,
+    /// HTTP/1.1 without `Connection: close`: the socket may serve another request.
+    persistent: bool,
 }
 
 fn latin1(bytes: &[u8]) -> String {
@@ -457,12 +462,17 @@ fn parse_head(buffer: &[u8]) -> Result<Option<(Head, usize)>, Failure> {
                             value.trim_end_matches([' ', '\t']).to_owned(),
                         )
                     })
-                    .collect();
+                    .collect::<Vec<(String, String)>>();
+                let persistent = response.version == Some(1)
+                    && !headers
+                        .iter()
+                        .any(|(n, v)| n == "connection" && says_close(v));
                 return Ok(Some((
                     Head {
                         status,
                         reason,
                         headers,
+                        persistent,
                     },
                     used,
                 )));
@@ -679,17 +689,50 @@ async fn read_some(io: &mut Box<dyn Io>, buffer: &mut Vec<u8>) -> std::io::Resul
     Ok(read)
 }
 
+/// The request's own `Connection: close` ends the socket with the exchange.
+fn asks_close(hop: &Hop<'_>) -> bool {
+    hop.headers.iter().any(|(key, value)| {
+        key.eq_ignore_ascii_case("connection")
+            && match value {
+                HeaderValue::One(one) => says_close(one),
+                HeaderValue::Many(many) => many.iter().any(|v| says_close(v)),
+            }
+    })
+}
+
+fn says_close(value: &str) -> bool {
+    value
+        .split(',')
+        .any(|token| token.trim().eq_ignore_ascii_case("close"))
+}
+
 /// Dial, write, and read up to the final head. Returns the connection and the bytes after it.
 async fn exchange_head(
     hop: &Hop<'_>,
     wire: &[u8],
 ) -> Result<(Box<dyn Io>, Head, Vec<u8>), Failure> {
+    // A parked socket the server has since closed answers nothing; the request then goes on a
+    // fresh one, as Node's agent would have dropped the closed socket before reusing it.
+    if let Some(io) = hop.pool.and_then(|pool| pool.take(hop.url)) {
+        match exchange_on(io, wire).await {
+            Err((_, true)) => {}
+            settled => return settled.map_err(|(failure, _)| failure),
+        }
+    }
     let socket = dial(hop.url).await?;
-    let mut io: Box<dyn Io> = if hop.url.scheme() == HTTPS_SCHEME {
+    let io: Box<dyn Io> = if hop.url.scheme() == HTTPS_SCHEME {
         handshake(socket, hop.url, hop.tls).await?
     } else {
         Box::new(socket)
     };
+    exchange_on(io, wire).await.map_err(|(failure, _)| failure)
+}
+
+/// Write the request and read up to the final head; a failure says whether nothing came back.
+async fn exchange_on(
+    mut io: Box<dyn Io>,
+    wire: &[u8],
+) -> Result<(Box<dyn Io>, Head, Vec<u8>), (Failure, bool)> {
     let write = async {
         io.write_all(wire).await?;
         io.flush().await
@@ -697,8 +740,9 @@ async fn exchange_head(
     // A server may answer and close before reading the whole request; the answer still counts.
     let wrote = write.await;
     let mut buffer = Vec::new();
+    let mut answered = false;
     loop {
-        if let Some((head, used)) = parse_head(&buffer)? {
+        if let Some((head, used)) = parse_head(&buffer).map_err(|f| (f, false))? {
             buffer.drain(..used);
             // 1xx heads are informational; `101` is final but has no body Node would read.
             if (100..200).contains(&head.status) && head.status != 101 {
@@ -708,15 +752,16 @@ async fn exchange_head(
         }
         match read_some(&mut io, &mut buffer).await {
             Ok(0) | Err(_) if buffer.is_empty() => {
-                return Err(match wrote {
+                let failure = match wrote {
                     Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
                         Failure::new(format!("write {error}"))
                     }
                     _ => Failure::new(HANG_UP_MESSAGE),
-                });
+                };
+                return Err((failure, !answered));
             }
-            Ok(0) | Err(_) => return Err(Failure::new(HANG_UP_MESSAGE)),
-            Ok(_) => {}
+            Ok(0) | Err(_) => return Err((Failure::new(HANG_UP_MESSAGE), false)),
+            Ok(_) => answered = true,
         }
     }
 }
@@ -754,6 +799,7 @@ pub async fn send<'s, 'd>(
     let mut received: u64 = 0;
     let mut cut_short = None;
     let mut fresh = std::mem::take(&mut leftover);
+    let mut reusable = false;
     loop {
         if !fresh.is_empty() || matches!(framing, Framing::Empty) {
             let before = body.len();
@@ -767,6 +813,7 @@ pub async fn send<'s, 'd>(
                 }
             }
             if complete {
+                reusable = head.persistent && head.status != 101 && !asks_close(hop);
                 break;
             }
         }
@@ -797,6 +844,9 @@ pub async fn send<'s, 'd>(
     }
     if let Some((parser, sink)) = live.as_mut() {
         sink.frames(parser.end(now_ms()), received);
+    }
+    if let Some(pool) = hop.pool.filter(|_| reusable) {
+        pool.put(hop.url, io, first_value(&headers, "keep-alive"));
     }
     Ok(RawResponse {
         status: head.status,

@@ -4,6 +4,8 @@
 //! - [`mutate`]: field edits, raw text, and every tree change, spliced and validated.
 //! - [`variables`]: the scope chain behind a token, its two writes, and the preview.
 //! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
+//! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
+//!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
@@ -12,6 +14,8 @@ pub mod git;
 pub mod grep;
 pub mod host;
 pub mod mutate;
+pub mod select;
+pub mod selection;
 pub mod variables;
 pub mod watch;
 

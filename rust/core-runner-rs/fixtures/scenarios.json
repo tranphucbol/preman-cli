@@ -1,0 +1,114 @@
+[
+  {
+    "name": "http-admin",
+    "workspace": "http-ws",
+    "args": { "selector": "admin", "env": "QC", "vars": { "http_url": "{{http}}", "token": "jwt-123" } }
+  },
+  {
+    "name": "http-admin-save",
+    "workspace": "http-ws",
+    "clone": true,
+    "args": { "selector": "admin", "env": "QC", "vars": { "http_url": "{{http}}" }, "save": true }
+  },
+  {
+    "name": "http-admin-bail",
+    "workspace": "http-ws",
+    "args": { "selector": "admin", "env": "QC", "vars": { "http_url": "{{http}}" }, "bail": true }
+  },
+  {
+    "name": "http-admin-data",
+    "workspace": "http-ws",
+    "args": {
+      "selector": "admin",
+      "env": "QC",
+      "vars": { "http_url": "{{http}}", "token": "jwt-123" },
+      "iterationData": "{{data}}/users.csv"
+    }
+  },
+  {
+    "name": "http-admin-aborted",
+    "workspace": "http-ws",
+    "aborted": true,
+    "args": { "selector": "admin", "env": "QC", "vars": { "http_url": "{{http}}" } }
+  },
+  {
+    "name": "http-profile",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Profile", "env": "QC", "vars": { "http_url": "{{http}}", "token": "jwt-123" } }
+  },
+  {
+    "name": "http-side-login",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Side Login", "env": "QC", "vars": { "http_url": "{{http}}" } }
+  },
+  {
+    "name": "http-build",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Profile", "env": "QC" }
+  },
+  {
+    "name": "http-none",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Nothing Here", "env": "QC" }
+  },
+  {
+    "name": "http-iterations",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Profile", "env": "QC", "iterationCount": 2 }
+  },
+  {
+    "name": "http-no-env",
+    "workspace": "http-ws",
+    "args": { "selector": "admin/Echo Get Body", "env": null, "vars": { "http_url": "{{http}}" } }
+  },
+  {
+    "name": "http-stream",
+    "workspace": "http-ws",
+    "clone": true,
+    "files": {
+      "postman/collections/admin/Stream.request.yaml": "$kind: http-request\nurl: \"{{stream}}/events\"\nmethod: GET\n"
+    },
+    "args": { "selector": "admin/Stream" }
+  },
+  {
+    "name": "grpc-payment",
+    "workspace": "ws",
+    "args": { "selector": "payment", "env": "LOCAL", "url": "{{grpc}}" }
+  },
+  {
+    "name": "grpc-payment-bail",
+    "workspace": "ws",
+    "args": { "selector": "payment", "env": "LOCAL", "url": "{{grpc}}", "vars": { "mode": "TRANSPORT_FAIL" }, "bail": true }
+  },
+  {
+    "name": "grpc-echo-save",
+    "workspace": "ws",
+    "clone": true,
+    "args": { "selector": "Echo", "env": "LOCAL", "url": "{{grpc}}", "save": true }
+  },
+  {
+    "name": "grpc-ping",
+    "workspace": "ws",
+    "args": { "selector": "Ping", "env": "LOCAL", "url": "{{grpc}}" }
+  },
+  {
+    "name": "grpc-business",
+    "workspace": "ws",
+    "args": { "selector": "Echo", "env": "LOCAL", "url": "{{grpc}}", "vars": { "mode": "BUSINESS_FAIL" } }
+  },
+  {
+    "name": "grpc-transport",
+    "workspace": "ws",
+    "args": { "selector": "Echo", "env": "LOCAL", "url": "{{grpc}}", "vars": { "mode": "TRANSPORT_FAIL" } }
+  },
+  {
+    "name": "grpc-expected",
+    "workspace": "ws",
+    "args": { "selector": "Echo", "env": "LOCAL", "url": "{{grpc}}", "vars": { "expected_code": "NOPE" } }
+  },
+  {
+    "name": "grpc-unreachable",
+    "workspace": "ws",
+    "args": { "selector": "Echo", "env": "LOCAL", "url": "127.0.0.1:1", "timeoutMs": 500 }
+  }
+]

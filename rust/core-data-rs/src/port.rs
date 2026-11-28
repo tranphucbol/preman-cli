@@ -25,7 +25,8 @@ pub async fn load_iteration_data(input_path: String) -> Result<Value, String> {
     Ok(load(&input_path)?)
 }
 
-fn load(input_path: &str) -> Result<Value, PremanError> {
+/// `loadIterationData` for a Rust caller: `{ path, rows }`, failing with the `PremanError` itself.
+pub fn load(input_path: &str) -> Result<Value, PremanError> {
     let path = resolve(input_path);
     let extension = Path::new(&path).extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase()));
     let extension = extension.unwrap_or_default();
@@ -225,9 +226,10 @@ fn stringify(value: &Value) -> String {
     }
 }
 
-/// A JSON number literal as JS reads it: a double, out-of-range ones infinite.
+/// A JSON number literal as JS reads it: a double, out-of-range ones infinite. `to_string` is the
+/// literal under `arbitrary_precision` (the `napi` feature) and the nearest double without it.
 fn js_number(n: &serde_json::Number) -> f64 {
-    n.as_str().parse().unwrap_or(f64::NAN)
+    n.to_string().parse().unwrap_or(f64::NAN)
 }
 
 /// `String(number)`.
