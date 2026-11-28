@@ -73,3 +73,8 @@ land; a unit names a thing the way this file does.
 | Run seam | Where the desktop engine hands a run to a runner: events batched to the page, bodies stored, cancel | `engine/host.ts` runs | `preman-desktop` `runs.rs` `Runner` trait + `Runs` |
 | Run thread | The desktop's warm `preman-run` thread per workspace (runtime, sandbox, keep-alive pool); overlapping runs get a cold one | Node's process-wide module cache and agent | `core_runner_rs::RunThread` |
 | Live runner | The desktop runner for a real workspace: builds the selector and arguments as Electron's `startRun` | `engine/host.ts` `startRun` | `preman-desktop` `run_live.rs` `LiveRunner` |
+| CLI | The `preman` terminal front end: argument parsing, renderers, reporters, picker | `packages/cli/src/` | `cli_rs::run` (behind `rust/app`) |
+| Report | A run's JSON or JUnit file | `core/src/report/` | `core_report_rs::{to_json_report, to_group_json_report, to_junit_report}` |
+| Held report | The newest 20 run results the desktop keeps for export | `engine/host.ts` `remember(runId, result)` | `preman-desktop` `reports.rs` `ReportWriter` / `CoreWriter` |
+| Dialog ask | A native open/save/confirm dialog the page asks the app for | `main/` dialog IPC | `preman_protocol::dialog::DialogAsk` + `dialog` command |
+| Command aside | The copy-as-cURL/grpcurl panel beside the editor | renderer command aside | `preman-ui` `command_pane.rs` |

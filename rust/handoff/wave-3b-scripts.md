@@ -71,8 +71,8 @@ JIT. Nothing in the fixtures is CPU-bound.
   `<requestName>:<eventName>`. Rust then drives the job queue, a timer heap and an mpsc channel
   of side-request completions itself; there is no async runtime. The interrupt handler enforces
   the deadline everywhere, so a loop after `await`, in a timer or in a `.then` is stopped
-  (ADR-010). Sync stretch over the limit: `script "x" failed: Script execution timed out after
-  Nms` (vm's text); after an await: `script "x" timed out after Nms`. A promise that can never
+  (ADR-010). Sync stretch over the limit: `script "x" failed: Error: Script execution timed out
+  after Nms` (vm's text, as `String(cause)`; corrected in the CLI front-door round); after an await: `script "x" timed out after Nms`. A promise that can never
   settle (nothing pending) fails at once with the timeout message instead of waiting it out.
 - **Realms** (ADR-010, ADR-036): `[] instanceof Array` is true. Wave 3b had one realm; ADR-036
   replaced it with a module realm (pm booted with the Rust host, every `require`d library

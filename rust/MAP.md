@@ -88,13 +88,13 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
 | 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `core-api-rs` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `core-import-rs` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
-| 6 | `packages/core/src/report/` | 241 | claimed by cli-front-door 2026-11-28 |
-| 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | claimed by cli-front-door 2026-11-28 |
+| 6 | `packages/core/src/report/` | 241 | done (plain `core-report-rs`: json, junit, xml, origin; 6 cargo tests + replay; desktop report export uses it) |
+| 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | done (`cli-rs`; TTY picker on `inquire`, see open questions) |
 | 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
-| 8 | `packages/cli/src/render/` | 665 | claimed by cli-front-door 2026-11-28 |
-| 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | claimed by cli-front-door 2026-11-28 |
-| 10 | `packages/cli/src/main.ts` | 503 | claimed by cli-front-door 2026-11-28 |
-| 11 | `packages/cli/src/bin.ts` | 24 | claimed by cli-front-door 2026-11-28 |
+| 8 | `packages/cli/src/render/` | 665 | done (`cli-rs`, own picocolors copy) |
+| 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | done (`cli-rs`) |
+| 10 | `packages/cli/src/main.ts` | 503 | done (`cli-rs`, wired with `app wire . cli-rs --command preman --command copy ... --command run`, kill switch `RUST_ANYTHING_UNIT_CLI=original`; replay 730/741, fallback 0%) |
+| 11 | `packages/cli/src/bin.ts` | 24 | done (`rust/app` main hands every argv to `cli_rs::run`) |
 
 `packages/core/src/native/`, `vite.*.ts` and the build scripts are not ported: they exist to load
 Rust from TypeScript and go away with the lift.
@@ -103,21 +103,21 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Open: `list-methods` and `message-skeleton` (wire to `core_api_rs::protos`), bodies for sample shell only, run results for report export; claimed by desktop-protos 2026-11-28 |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Open: `plan-import` and the import phases (Postman migration from the window) |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); open: command aside, runner and Manage protos overlays (claimed by desktop-protos 2026-11-28), React find bar (stays with the CodeMirror island) |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); open: import/migration window, React find bar (stays with the CodeMirror island) |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
 
 | Step | State |
 | --- | --- |
-| `app lift`: fallback rate 0, every unit gated | open |
+| `app lift`: fallback rate 0, every unit gated | open (fallback 0% since the CLI front door; replay 730/741, the 11 are library text or ADR-013 writes, see open questions) |
 | npm platform packages and Tauri bundles in `release.yml` | open |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
 | `rust/cutover.sh` | open |
@@ -133,7 +133,10 @@ Round 2 (live traffic lights, `rust/desktop/protocol` = `preman-protocol`, sideb
 strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`). Round 3 (request editor,
 response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 2026-11-28 (see
 `handoff/desktop-round-3.md`). Engine round (live engine on `core-api-rs`, YAML in-place edits,
-conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
+conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`). Round 4 (CLI waves 6-11 as
+`cli-rs` + `core-report-rs`, wired through the front door; desktop protos, runner overlay, command
+aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-door.md`,
+`handoff/desktop-protos.md`).
 
 ## Open questions
 
@@ -146,23 +149,48 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
   whether protox's copies match the ones protobufjs ships.
 - `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
-- Desktop wasm is 2.10 MB (724 KB gzip) and grows each round: set a size budget with the ADR-020
-  re-measure (frame timings now measured unlocked, engine round 2 merge note).
+- Desktop wasm is 2.28 MB (786 KB gzip, +8.3% in the protos round) and grows each round: set a
+  size budget with the ADR-020 re-measure (frame timings now measured unlocked, engine round 2
+  merge note).
 
-- No CLI command is answered by Rust yet: every ported unit so far is a library, and `app wire`
-  hands a whole command to a unit. `api/` is now ported (entry points `lint::lint_workspace`,
-  `inspect::describe_workspace`, `environments::{read_environment, write_environment_value}`,
-  result types `Serialize` with the TS field names); `list`, `lint` and `env` still need their
-  slices of `render/` (wave 8) before `app wire`.
-- `copy` with an ambiguous selector in `rust/app`: no terminal prompt yet, so it fails as a non-TTY
-  run does. The TTY `SelectionPort` comes with `prompt.ts` (wave 6).
+- `app replay` 730/741 with the CLI front door: 11 cases differ only by library error text
+  (ADR-003: YAML parser, V8 vs QuickJS, OpenSSL/grpc-js vs rustls) or by the ADR-013 write
+  (`env-set-crlf-file`: TS rewrites CRLF as LF and folds two blank lines, the splice keeps both).
+  `app replay` has no known-diffs file; asked the user how to record them before `app lift`.
+- The CLI's TTY picker is drawn by `inquire`, not `@inquirer/prompts` (same messages and filter,
+  different look; no replay case reaches it): asked the user.
+- Native dialogs in the Tauri app (`tauri-plugin-dialog` behind one `dialog` command) cannot set
+  button labels ("Search here", "Link to this" read "Open"): asked the user.
+- The packaged Tauri `.app` does not ship `vendor/google-protos` yet (loading uses protox's
+  embedded copies); settle with the bundled-protos question in Phase D.
+- Desktop e2e: settled, the next desktop round gives each launch a throwaway profile as Electron's
+  `test/app/harness.ts` does (the environment choice carries over between specs today).
 
-- Live wdio `e2e/live/workspace.e2e.ts` failed twice in a row right after the desktop-runs merge
-  (token pill on "Echo Two", preview of `{{greeting}}`; run took 22 s instead of 2 s), then
-  passed on the next two runs unchanged. Likely timing under load after a cold `cargo build`;
-  harden those two waits when the next desktop round touches the suite.
+- Live wdio flakes under load: `e2e/live/run.e2e.ts` `#response-failure` wait (~1 in 5) and the
+  first two `e2e/live/protos.e2e.ts` tests on a cold start (passed alone and on the next full run).
+  `workspace.e2e.ts` waits were hardened in the protos round. Fix with the throwaway-profile work.
 
 ## Merge notes
+
+- `rust/cli-front-door` merged 2026-11-28 (44ac891: `cli-rs`, `core-report-rs`, `rust/app` hands
+  every argv to `cli_rs::run`). Fixes to preman's own messages in other crates found by replay:
+  `lint --json` key order (core-api-rs), Node `ENOENT` text for iteration data (core-data-rs),
+  `lstat` error names the first missing path part (core-workspace-rs), script timeout reads
+  `failed: Error: Script execution timed out after Nms` (core-scripts-rs; `handoff/wave-3b-scripts.md`
+  quotes the old text). Checks here: core-workspace-rs gate 1538/1538, `app replay` 730/741 with
+  fallback 0% (`env -u CI -u FORCE_COLOR -u NO_COLOR`), `preman list` ~11 ms vs ~182 ms in Node.
+  Gaps (ADR-003/004 risk, small): `protos` group order approximates ICU `localeCompare`; JS-only
+  quirks not copied (`--reporter constructor`, integer-like keys sorting first in `--var` and saved
+  vars); CLI Vitest suites not ported one by one (23 cli-rs tests + replay). Details in
+  `handoff/cli-front-door.md`.
+
+- `rust/desktop-protos` merged 2026-11-28 (9c8ec19 engine, 1d217f7 overlays, command aside, native
+  dialogs). Orchestrator then replaced its `UnportedWriter` with `CoreWriter` on `core-report-rs`
+  (`app/src/reports.rs`) and made `e2e/live/protos.e2e.ts` export a JSON report through a queued
+  dialog answer. Checks here: preman-desktop 33 tests, ui 291, protocol 18, clippy and fmt clean,
+  `bun run tauri:test` sample 9/9 + live 4/4 (second run; see the flake question). wasm 2,280,369 B
+  (785,950 gzip), editor.js unchanged. Parity: `app/src/testdata/host-protos.json` (re-record with
+  `rust/desktop/scripts/record-host-protos.ts`). Details in `handoff/desktop-protos.md`.
 
 - `rust/desktop-runs` merged 2026-11-28 (875b2c3 core-runner-rs `prepare`/`execute` +
   `RunThread`; e1a7352 app `LiveRunner`, abort-signal cancel, shared `BodyStore`). Conflict only in
