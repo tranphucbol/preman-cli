@@ -91,6 +91,34 @@ pub struct Machine {
     pub(crate) grpc: GrpcEngine,
     pub(crate) jar: Arc<Mutex<CookieJar>>,
     pub(crate) http: Rc<HttpEngine>,
+    /// The certificates the pool's sockets were opened with.
+    pool_certs: Arc<TlsCertOptions>,
+}
+
+/// What may outlive one run on a long-lived run thread (ADR-039): the runtime, the sandbox and
+/// its module cache, and the keep-alive pool. Node keeps the same three for the life of the
+/// process. The cookie jar and the gRPC channels stay per run, as `runSelection` makes them.
+pub(crate) struct Warm {
+    runtime: tokio::runtime::Runtime,
+    sandbox: Sandbox,
+    pool: ConnectionPool,
+    pool_certs: Arc<TlsCertOptions>,
+}
+
+impl Warm {
+    /// Must be made on the thread that runs the requests: the sandbox cannot move.
+    pub(crate) fn new(tls_certs: &Arc<TlsCertOptions>) -> Result<Self, PremanError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| PremanError::new(format!("the run could not start: {e}")))?;
+        Ok(Self {
+            runtime,
+            sandbox: Sandbox::with_dynamic_source(Box::new(SharedFaker))?,
+            pool: ConnectionPool::new(),
+            pool_certs: Arc::clone(tls_certs),
+        })
+    }
 }
 
 impl Machine {
@@ -99,10 +127,21 @@ impl Machine {
         tls_certs: Arc<TlsCertOptions>,
         signal: Option<AbortSignal>,
     ) -> Result<Self, PremanError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| PremanError::new(format!("the run could not start: {e}")))?;
+        Ok(Self::with(Warm::new(&tls_certs)?, tls_certs, signal))
+    }
+
+    /// A run on what an earlier run left warm. The pool is keyed by origin alone, so a socket
+    /// opened under other certificates is not offered to this run: the pool starts over.
+    pub(crate) fn with(
+        warm: Warm,
+        tls_certs: Arc<TlsCertOptions>,
+        signal: Option<AbortSignal>,
+    ) -> Self {
+        let (pool, pool_certs) = if *warm.pool_certs == *tls_certs {
+            (warm.pool, warm.pool_certs)
+        } else {
+            (ConnectionPool::new(), Arc::clone(&tls_certs))
+        };
         let jar = Arc::new(Mutex::new(CookieJar::new()));
         let http = Rc::new(HttpEngine::new(
             Arc::clone(&jar),
@@ -110,14 +149,25 @@ impl Machine {
             signal,
             Box::new(SharedFaker),
         ));
-        Ok(Self {
-            runtime,
-            sandbox: Sandbox::with_dynamic_source(Box::new(SharedFaker))?,
-            pool: ConnectionPool::new(),
+        Self {
+            runtime: warm.runtime,
+            sandbox: warm.sandbox,
+            pool,
             grpc: GrpcEngine::new(Arc::new(SharedChannels::default())),
             jar,
             http,
-        })
+            pool_certs,
+        }
+    }
+
+    /// What the next run on this thread may keep.
+    pub(crate) fn into_warm(self) -> Warm {
+        Warm {
+            runtime: self.runtime,
+            sandbox: self.sandbox,
+            pool: self.pool,
+            pool_certs: self.pool_certs,
+        }
     }
 }
 

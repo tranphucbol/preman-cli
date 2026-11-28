@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use core_errors_rs::{Exit, PremanError};
 use core_runner_rs::{
     AbortSignal, BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult,
-    SelectionPort, run_selection,
+    RunThread, SelectionPort, run_selection,
 };
 use core_workspace_rs::port::collections::{RunTarget, target_label};
 use core_workspace_rs::port::environments::EnvironmentEntry;
@@ -819,4 +819,83 @@ fn givenGroupWithAssertions_whenAggregateTests_thenTotalsSummed() {
     assert_eq!(group.tests.total, summed.total);
     assert!(summed.total > 0);
     assert_eq!(summed.passed + summed.failed + summed.skipped, summed.total);
+}
+
+// a warm run thread (ADR-039): the desktop engine's `RunThread`
+
+fn http_body(result: &RunSelectionResult) -> Value {
+    match result.outcome.as_ref().expect("a single-request outcome") {
+        core_runner_rs::RunOutcome::Http(http) => {
+            serde_json::from_str(&http.invoke.body).expect("a JSON body")
+        }
+        core_runner_rs::RunOutcome::Grpc(_) => panic!("not an HTTP outcome"),
+    }
+}
+
+#[test]
+fn givenRunThread_whenRunsFollowEachOther_thenEachMatchesAColdRunAndKeepsItsOwnCookies() {
+    let thread = RunThread::new();
+    let observe_on = |selector: &str| {
+        let sink = Collect::new(RUN_ID);
+        let result = thread.run_selection(
+            &selection_args(selector),
+            RunPorts {
+                sink: Some(sink.clone()),
+                ..RunPorts::default()
+            },
+        );
+        (sink.json(), result.expect("the run resolves"))
+    };
+    let (_, login) = observe_on("admin/Login");
+    assert_eq!(login.exit_code, Exit::Ok);
+    let (events, profile) = observe_on("admin/Profile");
+    let cold = run_selection(&selection_args("admin/Profile"), RunPorts::default())
+        .expect("the cold run resolves");
+    assert_eq!(
+        lifecycle_of(events.as_array().expect("events")),
+        LIFECYCLE_TYPES
+            .iter()
+            .filter(|t| **t != "response-body")
+            .copied()
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(profile.exit_code, cold.exit_code);
+    assert_eq!(profile.warnings, cold.warnings);
+    // The login's cookie stayed with the login: a cookie jar belongs to one run, as in Node.
+    assert_eq!(http_body(&profile)["cookie"], "");
+    assert_eq!(http_body(&profile), http_body(&cold));
+}
+
+#[test]
+fn givenRunThread_whenRunsOverlap_thenBothRunToTheEnd() {
+    let thread = RunThread::new();
+    let outcomes = std::thread::scope(|scope| {
+        let runs = ["admin/Profile", "admin/Echo Get Body", "admin"].map(|selector| {
+            scope.spawn(|| thread.run_selection(&selection_args(selector), RunPorts::default()))
+        });
+        runs.map(|run| run.join().expect("the caller survives"))
+    });
+    for outcome in &outcomes {
+        assert!(outcome.is_ok(), "{outcome:?}");
+    }
+    let again = thread
+        .run_selection(&selection_args("admin/Profile"), RunPorts::default())
+        .expect("the thread is still there");
+    assert_eq!(again.exit_code, Exit::Ok);
+}
+
+#[test]
+fn givenRunThread_whenTheSelectionFails_thenTheErrorIsTheColdRunsAndTheThreadStaysUsable() {
+    let thread = RunThread::new();
+    let warm = thread
+        .run_selection(&selection_args("admin/Nope"), RunPorts::default())
+        .expect_err("no such request");
+    let cold = run_selection(&selection_args("admin/Nope"), RunPorts::default())
+        .expect_err("no such request");
+    assert_eq!(warm, cold);
+    assert!(
+        thread
+            .run_selection(&selection_args("admin/Profile"), RunPorts::default())
+            .is_ok()
+    );
 }

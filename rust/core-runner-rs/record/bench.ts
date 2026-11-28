@@ -60,7 +60,7 @@ try {
       error ? reject(error) : resolve(stdout),
     );
   });
-  const rust = JSON.parse(output) as { single: number; group: number };
+  const rust = JSON.parse(output) as { single: number; group: number; warmSingle: number; warmGroup: number };
   console.log(JSON.stringify({ rounds, ts, rust }));
 } finally {
   await http.close();
