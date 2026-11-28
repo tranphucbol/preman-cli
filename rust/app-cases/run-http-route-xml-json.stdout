@@ -38,7 +38,7 @@
   "response": "<?xml version=\"1.0\"?><receipt id=\"7\"><amount currency=\"VND\">1000</amount></receipt>",
   "responseHeaders": {
     "content-type": "application/xml",
-    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "date": "Sat, 28 Nov 2026 [..] GMT",
     "connection": "keep-alive",
     "keep-alive": "timeout=5",
     "transfer-encoding": "chunked"

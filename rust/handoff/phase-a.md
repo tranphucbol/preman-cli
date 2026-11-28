@@ -77,7 +77,8 @@ printing the value.
 
 ## Commands
 
-Record again. Run `bun run build` first, and keep `CI`, `FORCE_COLOR` and `NO_COLOR` unset:
+Record again. Run `bun run build` first, keep `CI`, `FORCE_COLOR` and `NO_COLOR` unset, and set
+`PREMAN_NATIVE=off` (for record and replay) so the recording is the TypeScript's:
 
 ```sh
 rust-anything app record . --inputs rust/app-cases/inputs/cli.jsonl \
@@ -90,6 +91,7 @@ rust-anything app record . --inputs rust/app-cases/inputs/cli.jsonl \
   --normalize 'httpdate=[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT' \
   --normalize 'googleprotos=/[^ '"'"'"\n]*/google-protos' \
   --normalize 'postmandata=/[^\n]*?/(Library/Application Support|\.config)/Postman/DevToolsActivePort' \
+  --normalize 'grpcdeadline=Deadline exceeded after [^\n]*' \
   -- node packages/cli/dist/preman.js
 ```
 

@@ -17,7 +17,7 @@ request body:
 }
 response metadata:
   content-type: application/grpc+proto
-  date: Fri, 27 Nov 2026 [..] GMT
+  date: Sat, 28 Nov 2026 [..] GMT
   x-initial: fixture
 
 ✓ message echoes what we sent
@@ -48,7 +48,7 @@ request body:
 }
 response metadata:
   content-type: application/grpc+proto
-  date: Fri, 27 Nov 2026 [..] GMT
+  date: Sat, 28 Nov 2026 [..] GMT
   x-initial: fixture
 
 ✓ return_code is as expected
@@ -72,7 +72,7 @@ request body:
 The server does not implement the method /pe.aev2.ExchangeService/Exchange
 trailers:
   content-type: application/grpc+proto
-  date: Fri, 27 Nov 2026 [..] GMT
+  date: Sat, 28 Nov 2026 [..] GMT
 
 payment/nested/Deep Echo  →  test.echo.EchoService.Echo
 target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
@@ -94,7 +94,7 @@ request body:
 }
 response metadata:
   content-type: application/grpc+proto
-  date: Fri, 27 Nov 2026 [..] GMT
+  date: Sat, 28 Nov 2026 [..] GMT
   x-initial: fixture
 
 5 requests · 3 ok · 1 failed · 1 skipped · 3 assertions · 3 passed · [..]

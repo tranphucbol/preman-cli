@@ -63,9 +63,9 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 
 | Step | State |
 | --- | --- |
-| `app record` the CLI (every command, error paths, traps) | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
-| `app replay` against the original: 100% | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
-| `app front-door`: clap parser, everything falls back | claimed by ses_de1bbc853ffe (branch rust/phase-a-front-door) 2026-11-28 |
+| `app record` the CLI (every command, error paths, traps) | done (741 cases in `app-cases/`: 426 inputs, 15 doc examples, 300 traps) |
+| `app replay` against the original: 100% | done (741/741) |
+| `app front-door`: clap parser, everything falls back | done (`rust/app`, 741/741, fallback 100%) |
 
 ### Phase B: core and CLI
 
@@ -148,7 +148,22 @@ response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 
   screen in round 3, where WebKit runs no animation frames; rerun on an unlocked screen before the
   ADR-020 re-measure. wasm is 1.92 MB (665 KB gzip), up 0.68 MB: set a size budget with ADR-020.
 
+- No CLI command is answered by Rust yet: every ported unit so far is a library, and `app wire`
+  hands a whole command to a unit. The first commands to wire are `list`, `lint` and `env`, once
+  their slices of `api/` and `render/` are ported.
+
 ## Merge notes
+
+- `rust/phase-a-front-door` merged 2026-11-28. Recorded again from this checkout with
+  `PREMAN_NATIVE=off` (the first recording had literal `date:` headers, written before the
+  `httpdate` rule existed) and a new `grpcdeadline` rule (grpc-js timing text, ADR-012). Record and
+  replay commands are in `handoff/phase-a.md`; add `--normalize 'grpcdeadline=Deadline exceeded
+  after [^\n]*'`, and keep `PREMAN_NATIVE=off`, `CI`, `FORCE_COLOR` and `NO_COLOR` unset for both.
+  With the native `readRequestHeader` on, `list-broken-request-file` differs by YAML library error
+  text (ADR-003). Settled from the handoff: written files that a Rust port writes differently
+  become known diffs citing ADR-013; the Rust binary reports the `package.json` version (or
+  `PREMAN_VERSION` at build time); `copy` prints wherever the binary's bundled google protos are;
+  a CI replay job runs with `env -u CI` and joins CI in Phase D.
 
 - `rust/desktop-round-3` merged 2026-11-28: `bun run tauri:test` 9/9 spec files, 40 passing, 6
   skipped (4 screenshot specs on demand, 2 sidebar frame timings skip on a hidden page). Blocking

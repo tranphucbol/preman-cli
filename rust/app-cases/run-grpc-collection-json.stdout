@@ -69,7 +69,7 @@
         "responseMetadata": {
           "content-type": "application/grpc+proto",
           "x-initial": "fixture",
-          "date": "Fri, 27 Nov 2026 [..] GMT"
+          "date": "Sat, 28 Nov 2026 [..] GMT"
         },
         "trailers": {},
         "returnCode": "OK"
@@ -168,7 +168,7 @@
         "responseMetadata": {
           "content-type": "application/grpc+proto",
           "x-initial": "fixture",
-          "date": "Fri, 27 Nov 2026 [..] GMT"
+          "date": "Sat, 28 Nov 2026 [..] GMT"
         },
         "trailers": {},
         "returnCode": "OK"
@@ -246,7 +246,7 @@
         "responseMetadata": {},
         "trailers": {
           "content-type": "application/grpc+proto",
-          "date": "Fri, 27 Nov 2026 [..] GMT"
+          "date": "Sat, 28 Nov 2026 [..] GMT"
         },
         "returnCode": null
       }
@@ -312,7 +312,7 @@
         "responseMetadata": {
           "content-type": "application/grpc+proto",
           "x-initial": "fixture",
-          "date": "Fri, 27 Nov 2026 [..] GMT"
+          "date": "Sat, 28 Nov 2026 [..] GMT"
         },
         "trailers": {},
         "returnCode": "OK"
