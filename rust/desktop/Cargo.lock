@@ -4488,6 +4488,7 @@ dependencies = [
  "core-runner-rs",
  "core-scripts-rs",
  "core-workspace-rs",
+ "core-yaml-rs",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

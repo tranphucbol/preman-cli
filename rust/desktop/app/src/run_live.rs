@@ -17,6 +17,7 @@ use core_workspace_rs::port::environments::EnvironmentEntry;
 use protocol::{EngineError, RunArgs};
 
 use crate::live::engine_error;
+use crate::reports::Reports;
 use crate::runs::{Run, Runner};
 
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 600_000;
@@ -31,13 +32,15 @@ const RUN_WARNING_LABEL: &str = "preman: run warning: ";
 pub struct LiveRunner {
     host: Arc<EngineHost>,
     thread: RunThread,
+    reports: Arc<Reports>,
 }
 
 impl LiveRunner {
-    pub fn new(host: Arc<EngineHost>) -> Self {
+    pub fn new(host: Arc<EngineHost>, reports: Arc<Reports>) -> Self {
         Self {
             host,
             thread: RunThread::new(),
+            reports,
         }
     }
 
@@ -78,6 +81,7 @@ impl Runner for LiveRunner {
         for warning in &result.warnings {
             eprintln!("{RUN_WARNING_LABEL}{warning}");
         }
+        self.reports.remember(run.run_id(), &result);
         Ok(result.warnings)
     }
 }
@@ -89,7 +93,7 @@ fn millis(value: f64) -> u64 {
 }
 
 /// `undefined`, `null` and a name, as `RunArgs` carries them.
-fn environment(choice: Option<&Option<String>>) -> EnvironmentChoice {
+pub(crate) fn environment(choice: Option<&Option<String>>) -> EnvironmentChoice {
     match choice {
         None => EnvironmentChoice::Unchosen,
         Some(None) => EnvironmentChoice::NoEnvironment,
@@ -98,7 +102,7 @@ fn environment(choice: Option<&Option<String>>) -> EnvironmentChoice {
 }
 
 /// `selectorFor`: a request by its file, a group by the names from its collection down.
-fn selector_for(catalog: &Catalog, node_id: &str) -> Result<String, PremanError> {
+pub(crate) fn selector_for(catalog: &Catalog, node_id: &str) -> Result<String, PremanError> {
     let find = |id: &str| catalog.nodes.iter().find(|node| node.id == id);
     let start = find(node_id).ok_or_else(|| {
         PremanError::new(format!("\"{node_id}\" is not in the catalog"))
@@ -119,7 +123,7 @@ fn selector_for(catalog: &Catalog, node_id: &str) -> Result<String, PremanError>
 
 /// `windowSelection`: a request the selector leaves ambiguous is listed as the CLI lists it; an
 /// environment the page did not choose points at the toolbar, where the choice is made.
-struct WindowSelection;
+pub(crate) struct WindowSelection;
 
 impl SelectionPort for WindowSelection {
     fn pick_request(&self, candidates: &[RunTarget], selector: Option<&str>) -> Result<RunTarget, PremanError> {
@@ -148,6 +152,10 @@ mod tests {
 
     use super::*;
     use crate::live::tests::fixture;
+    use core_api_rs::PremanError;
+    use protocol::ReportFormat;
+
+    use crate::reports::{HeldReport, ReportWriter};
     use crate::runs::{Post, Runs};
 
     const ECHO: &str = "postman/collections/payment/Echo.request.yaml";
@@ -173,6 +181,19 @@ mod tests {
         runs: Arc<Runs>,
         pushes: mpsc::Receiver<EnginePush>,
         returned: mpsc::Receiver<Instant>,
+        reports: Arc<Reports>,
+    }
+
+    /// Names what it was handed, so a test sees which outcome a run left behind.
+    struct Naming;
+
+    impl ReportWriter for Naming {
+        fn render(&self, report: &HeldReport, format: ReportFormat) -> Result<String, PremanError> {
+            Ok(match report {
+                HeldReport::Single(outcome) => format!("single {} {format:?}", outcome.report().entry.path),
+                HeldReport::Group(outcome) => format!("group {} {format:?}", outcome.group_path),
+            })
+        }
     }
 
     impl Harness {
@@ -186,7 +207,11 @@ mod tests {
                 let _ = sender.lock().unwrap().send(push);
             });
             let (done, returned) = mpsc::channel();
-            let runner = Timed(LiveRunner::new(Arc::clone(&host)), Mutex::new(done));
+            let reports = Arc::new(Reports::new(Box::new(Naming)));
+            let runner = Timed(
+                LiveRunner::new(Arc::clone(&host), Arc::clone(&reports)),
+                Mutex::new(done),
+            );
             let bodies = Arc::new(Mutex::new(core_runner_rs::BodyStore::default()));
             Self {
                 _dir: dir,
@@ -195,6 +220,7 @@ mod tests {
                 host,
                 pushes,
                 returned,
+                reports,
             }
         }
 
@@ -295,6 +321,9 @@ mod tests {
             panic!("no run-end: {labels:?}");
         };
         assert_eq!((*exit_code, ended.as_str()), (EXIT_TRANSPORT, run_id.as_str()));
+        let report = harness.reports.report(&run_id, ReportFormat::Json).unwrap();
+        assert_eq!(report.text, "single payment/Echo Json");
+        assert_eq!(report.suggested_name, format!("payment-Echo-{run_id}.json"));
     }
 
     #[test]
@@ -302,11 +331,14 @@ mod tests {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let harness = Harness::new(|root| sole_url(root, &format!("127.0.0.1:{port}")));
         for _ in 0..2 {
-            harness.send(RunArgs::new(NESTED));
+            let run_id = harness.send(RunArgs::new(NESTED));
             let labels = labels(&harness.until_done());
             assert_eq!(labels.first().map(String::as_str), Some("run-start"), "{labels:?}");
             assert!(labels.contains(&"request-start".to_owned()), "{labels:?}");
             assert_eq!(&labels[labels.len() - 2..], ["run-end", "done"]);
+            let report = harness.reports.report(&run_id, ReportFormat::Junit).unwrap();
+            assert_eq!(report.text, "group payment/nested Junit");
+            assert_eq!(report.suggested_name, format!("payment-nested-{run_id}.xml"));
         }
     }
 

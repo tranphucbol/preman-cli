@@ -1,0 +1,388 @@
+[
+  {
+    "request": {
+      "kind": "list-methods",
+      "nodeId": "postman/collections/payment/Echo.request.yaml"
+    },
+    "response": {
+      "id": 1,
+      "ok": true,
+      "data": {
+        "methods": [
+          {
+            "methodPath": "test.echo.EchoService.Echo",
+            "serviceName": "test.echo.EchoService",
+            "methodName": "Echo",
+            "spec": "<root>/src/main/proto/echo/echo.proto",
+            "specLabel": "src/main/proto/echo/echo.proto",
+            "requestType": "test.echo.EchoRequest",
+            "responseType": "test.echo.EchoReply",
+            "streaming": false,
+            "schemaLocation": "../../../src/main/proto/echo/echo.proto"
+          },
+          {
+            "methodPath": "test.echo.EchoService.Ping",
+            "serviceName": "test.echo.EchoService",
+            "methodName": "Ping",
+            "spec": "<root>/src/main/proto/echo/echo.proto",
+            "specLabel": "src/main/proto/echo/echo.proto",
+            "requestType": "test.echo.EchoRequest",
+            "responseType": "test.echo.EchoReply",
+            "streaming": false,
+            "schemaLocation": "../../../src/main/proto/echo/echo.proto"
+          }
+        ],
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "list-methods"
+    },
+    "response": {
+      "id": 2,
+      "ok": true,
+      "data": {
+        "methods": [
+          {
+            "methodPath": "test.echo.EchoService.Echo",
+            "serviceName": "test.echo.EchoService",
+            "methodName": "Echo",
+            "spec": "<root>/src/main/proto/echo/echo.proto",
+            "specLabel": "src/main/proto/echo/echo.proto",
+            "requestType": "test.echo.EchoRequest",
+            "responseType": "test.echo.EchoReply",
+            "streaming": false
+          },
+          {
+            "methodPath": "test.echo.EchoService.Ping",
+            "serviceName": "test.echo.EchoService",
+            "methodName": "Ping",
+            "spec": "<root>/src/main/proto/echo/echo.proto",
+            "specLabel": "src/main/proto/echo/echo.proto",
+            "requestType": "test.echo.EchoRequest",
+            "responseType": "test.echo.EchoReply",
+            "streaming": false
+          }
+        ],
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "message-skeleton",
+      "methodPath": "test.echo.EchoService.Echo",
+      "environment": "LOCAL",
+      "at": "postman/collections/payment/Echo.request.yaml"
+    },
+    "response": {
+      "id": 3,
+      "ok": true,
+      "data": "{\n  \"text\": \"\",\n  \"amount\": \"0\",\n  \"trans_id\": \"{{trans_id}}\",\n  \"mode\": \"MODE_UNSPECIFIED\"\n}"
+    }
+  },
+  {
+    "request": {
+      "kind": "message-skeleton",
+      "methodPath": "test.echo.EchoService.Echo",
+      "environment": null,
+      "at": null
+    },
+    "response": {
+      "id": 4,
+      "ok": true,
+      "data": "{\n  \"text\": \"\",\n  \"amount\": \"0\",\n  \"trans_id\": \"\",\n  \"mode\": \"MODE_UNSPECIFIED\"\n}"
+    }
+  },
+  {
+    "request": {
+      "kind": "message-skeleton",
+      "methodPath": "test.echo.Nope.Echo",
+      "environment": null,
+      "at": null
+    },
+    "response": {
+      "id": 5,
+      "ok": false,
+      "error": {
+        "message": "no declared spec defines test.echo.Nope.Echo",
+        "details": [
+          "available methods:",
+          "  test.echo.EchoService.Echo",
+          "  test.echo.EchoService.Ping"
+        ],
+        "exitCode": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "specs"
+    },
+    "response": {
+      "id": 6,
+      "ok": true,
+      "data": {
+        "root": "<root>",
+        "resourcesPath": "<root>/.postman/resources.yaml",
+        "sharedRoot": "<shared>",
+        "specs": [
+          {
+            "declared": "../src/main/proto/echo/echo.proto",
+            "path": "<root>/src/main/proto/echo/echo.proto",
+            "exists": true,
+            "via": "link"
+          },
+          {
+            "declared": "../src/main/proto/echo/common.proto",
+            "path": "<root>/src/main/proto/echo/common.proto",
+            "exists": true,
+            "via": "link"
+          }
+        ],
+        "links": [],
+        "unresolvedLinks": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "collect-protos",
+      "dir": "<root>/src"
+    },
+    "response": {
+      "id": 7,
+      "ok": true,
+      "data": [
+        "<root>/src/main/proto/echo/common.proto",
+        "<root>/src/main/proto/echo/echo.proto",
+        "<root>/src/main/proto/echo/streaming.proto"
+      ]
+    }
+  },
+  {
+    "request": {
+      "kind": "plan-command",
+      "nodeId": "postman/collections/payment/Echo.request.yaml",
+      "environment": "LOCAL"
+    },
+    "response": {
+      "id": 8,
+      "ok": true,
+      "data": {
+        "format": "grpcurl",
+        "kind": "grpc-request",
+        "words": [
+          "grpcurl",
+          "-d",
+          "{\"text\":\"hello <guid>\",\"amount\":\"9007199254740993\",\"trans_id\":\"\",\"mode\":\"SUCCEED\"}",
+          "-H",
+          "x-request-id: <guid>",
+          "-plaintext",
+          "-proto",
+          "<root>/src/main/proto/echo/echo.proto",
+          "-import-path",
+          "<root>/src/main/proto",
+          "-import-path",
+          "<root>",
+          "-import-path",
+          "<root>/src",
+          "-import-path",
+          "<root>/src/main",
+          "-import-path",
+          "<root>/src/main/proto/echo",
+          "-import-path",
+          "<repo>/packages/core/vendor/google-protos",
+          "localhost:19099",
+          "test.echo.EchoService/Echo"
+        ],
+        "command": "grpcurl -d '{\"text\":\"hello <guid>\",\"amount\":\"9007199254740993\",\"trans_id\":\"\",\"mode\":\"SUCCEED\"}' -H 'x-request-id: <guid>' -plaintext -proto <root>/src/main/proto/echo/echo.proto -import-path <root>/src/main/proto -import-path <root> -import-path <root>/src -import-path <root>/src/main -import-path <root>/src/main/proto/echo -import-path <repo>/packages/core/vendor/google-protos localhost:19099 test.echo.EchoService/Echo",
+        "unexpressed": [
+          {
+            "field": "collection payment grpc:beforeInvoke",
+            "reason": "not run; a script that sets a header is not in this command"
+          },
+          {
+            "field": "beforeInvoke",
+            "reason": "not run; a script that sets a header is not in this command"
+          },
+          {
+            "field": "afterResponse",
+            "reason": "not run; a script that sets a header is not in this command"
+          },
+          {
+            "field": "pm.test assertions",
+            "reason": "a command has no test result"
+          },
+          {
+            "field": "variable writeback",
+            "reason": "--save writes the environment after a run; a command writes nothing"
+          },
+          {
+            "field": "cookie jar",
+            "reason": "populated by earlier responses in a run"
+          },
+          {
+            "field": "timeout",
+            "reason": "a preman run option, not a request field"
+          },
+          {
+            "field": "iteration data",
+            "reason": "a command is one call"
+          }
+        ],
+        "revealed": [
+          {
+            "name": "grpc_url",
+            "scope": "environment"
+          },
+          {
+            "name": "greeting",
+            "scope": "environment"
+          },
+          {
+            "name": "trans_id",
+            "scope": "environment"
+          },
+          {
+            "name": "mode",
+            "scope": "environment"
+          }
+        ],
+        "warnings": [
+          "-proto and -import-path are paths on this machine"
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "plan-command",
+      "nodeId": "postman/collections/payment/Echo.request.yaml",
+      "environment": null,
+      "draft": {
+        "text": "$kind: http-request\nname: Draft\nurl: https://example.test/{{path}}\nmethod: POST\n"
+      }
+    },
+    "response": {
+      "id": 9,
+      "ok": false,
+      "error": {
+        "message": "could not resolve all variables in url",
+        "details": [
+          "undefined variables: {{path}}",
+          "define them in the environment file, or pass --var key=value"
+        ],
+        "exitCode": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "plan-command",
+      "nodeId": "postman/collections/payment/Echo.request.yaml",
+      "draft": {
+        "text": "url: ["
+      }
+    },
+    "response": {
+      "id": 10,
+      "ok": false,
+      "error": {
+        "message": "the draft is not valid YAML",
+        "details": [
+          "Flow sequence in block collection must be sufficiently indented and end with a ] at line 1, column 7:\n\nurl: [\n      ^\n"
+        ],
+        "exitCode": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "plan-command",
+      "nodeId": "postman/collections/payment/Echo.request.yaml",
+      "environment": null,
+      "draft": {
+        "data": {
+          "$kind": "http-request",
+          "name": "Draft",
+          "url": "https://example.test/{{$guid}}",
+          "method": "POST"
+        }
+      }
+    },
+    "response": {
+      "id": 11,
+      "ok": true,
+      "data": {
+        "format": "curl",
+        "kind": "http-request",
+        "words": [
+          "curl",
+          "-X",
+          "POST",
+          "-L",
+          "https://example.test/<guid>"
+        ],
+        "command": "curl -X POST -L https://example.test/<guid>",
+        "unexpressed": [
+          {
+            "field": "cookie jar",
+            "reason": "populated by earlier responses in a run"
+          },
+          {
+            "field": "timeout",
+            "reason": "a preman run option, not a request field"
+          },
+          {
+            "field": "iteration data",
+            "reason": "a command is one call"
+          }
+        ],
+        "revealed": [],
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "plan-command",
+      "nodeId": "postman/collections/payment/Echo.request.yaml",
+      "environment": null,
+      "draft": {
+        "text": ""
+      }
+    },
+    "response": {
+      "id": 12,
+      "ok": false,
+      "error": {
+        "message": "\"Echo\" is a undefined, which preman does not support yet",
+        "details": [
+          "supported kinds: grpc-request, http-request"
+        ],
+        "exitCode": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "run-report",
+      "runId": "run-1",
+      "format": "json"
+    },
+    "response": {
+      "id": 13,
+      "ok": false,
+      "error": {
+        "message": "no report is held for run-1",
+        "details": [
+          "only the most recent runs can be exported"
+        ],
+        "exitCode": 1
+      }
+    }
+  }
+]

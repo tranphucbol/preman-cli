@@ -8,6 +8,8 @@
 mod engine;
 mod live;
 mod menu;
+mod protos;
+mod reports;
 mod run_live;
 mod runs;
 mod store;
@@ -255,7 +257,7 @@ fn main() {
             let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
             // The run seam's one swap: `core-runner-rs` runs a real workspace, the stub a sample.
             let runner: Arc<dyn Runner> = match live.host() {
-                Some(host) => Arc::new(LiveRunner::new(host)),
+                Some(host) => Arc::new(LiveRunner::new(host, live.reports())),
                 None => engine.clone(),
             };
             let handle = app.handle().clone();

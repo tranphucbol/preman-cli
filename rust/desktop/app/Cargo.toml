@@ -28,6 +28,8 @@ core-runner-rs = { path = "../../core-runner-rs" }
 core-workspace-rs = { path = "../../core-workspace-rs", default-features = false }
 # `{{$random…}}` values for the variables preview, from the same faker the runner will use.
 core-scripts-rs = { path = "../../core-scripts-rs" }
+# A command aside's raw-YAML draft, parsed as the host parses it before `copySelection`.
+core-yaml-rs = { path = "../../core-yaml-rs" }
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
 protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
 serde = { version = "1", features = ["derive"] }

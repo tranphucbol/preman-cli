@@ -6,8 +6,8 @@
 //! Mirrored: the catalog (`Catalog`, `CatalogNode`, `SnapshotEnvironment` and their enums), git
 //! status, the mutations a sidebar plans (`MutateOp`, `MutateResult`), `EngineError`, a session's
 //! tab (`SessionTab`) and the ordering constants; a run's events (`run`), and the requests,
-//! answers and pushes the editor and the response pane use (`engine`). Not mirrored: variables,
-//! specs, imports, grep, reports and phases, which no Rust pane reads yet.
+//! answers and pushes the editor and the response pane use (`engine`); the specs views, command
+//! plans and report text (`specs`). Not mirrored: imports and phases, which no Rust pane reads yet.
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
@@ -17,6 +17,7 @@ mod intent;
 pub mod run;
 #[cfg(feature = "sample")]
 pub mod sample;
+pub mod specs;
 
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
@@ -28,6 +29,10 @@ pub use run::{
     ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead,
     RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord, SseFrame, Status,
     TestResult, TestStatus, Timings,
+};
+pub use specs::{
+    CommandFormat, CommandPlan, DeclaredSpec, LinkAction, LinkOverride, LinkOverrides, LinkView, PlannedLink,
+    PlannedSpec, ReportFormat, Revealed, RunReportText, SpecPlan, SpecsView, Unexpressed,
 };
 
 /// The gap left between neighbours, so a drop between two of them writes one file.

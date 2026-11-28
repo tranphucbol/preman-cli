@@ -3,24 +3,28 @@
 //! changes, the git overlay and a degraded watcher to the page as Electron's engine does.
 //!
 //! A send goes through the run seam to `core-runner-rs` (`run_live.rs`), which shares this host's
-//! catalog. Protos are not ported yet: the method picker and message skeletons answer with an
-//! error that says so, and the stub keeps serving the sample workspaces.
+//! catalog and keeps each run's outcome in `Reports` for export. The proto calls, the specs calls
+//! and the command plan go to `protos.rs`; the stub keeps serving the sample workspaces.
 
 use std::sync::Arc;
 
 use core_api_rs::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
 use core_api_rs::mutate::FieldEdit;
+use core_api_rs::specs;
 use core_api_rs::{PremanError, Step, Value};
 use core_scripts_rs::faker::FakerSource;
 use protocol::{CatalogNode, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, PathStep};
 use serde::Serialize;
+
+use crate::protos::{Protos, plan_command, plan_options};
+use crate::reports::{Reports, UnportedWriter};
 
 /// The workspace directory to open; without it the window shows a sample or nothing.
 pub const WORKSPACE_ENV: &str = "PREMAN_WORKSPACE";
 /// An intent has no request id; its answer carries this one.
 const INTENT_ID: u64 = 0;
 const NOT_PORTED: &str = "the desktop engine does not do this yet";
-const NOT_PORTED_DETAIL: &str = "the proto calls wait for their port of core/api";
+const NOT_PORTED_DETAIL: &str = "a run and its cancel go through the run seam, not this call";
 
 /// What the host says to the page: a catalog goes out as `catalog` with its JSON text, the rest
 /// as `engine-push`.
@@ -29,8 +33,13 @@ pub enum Outgoing {
     Push(EnginePush),
 }
 
-/// The host, when a workspace was named; shared with the runner, which selects from its catalog.
-pub struct Live(Option<Arc<EngineHost>>);
+/// The host, when a workspace was named; shared with the runner, which selects from its catalog
+/// and keeps its outcomes in `reports`.
+pub struct Live {
+    host: Option<Arc<EngineHost>>,
+    protos: Protos,
+    reports: Arc<Reports>,
+}
 
 pub fn engine_error(error: PremanError) -> EngineError {
     EngineError {
@@ -97,7 +106,7 @@ impl Live {
         let root = std::env::var_os(WORKSPACE_ENV)
             .filter(|dir| !dir.is_empty())
             .and_then(|dir| std::path::absolute(dir).ok());
-        Self(root.map(|root| {
+        Self::with_host(root.map(|root| {
             Arc::new(EngineHost::with_options(
                 &root.to_string_lossy(),
                 HostOptions::default(),
@@ -110,22 +119,35 @@ impl Live {
         }))
     }
 
+    fn with_host(host: Option<Arc<EngineHost>>) -> Self {
+        Self {
+            host,
+            protos: Protos::default(),
+            reports: Arc::new(Reports::new(Box::new(UnportedWriter))),
+        }
+    }
+
     #[cfg(test)]
     pub fn open(host: EngineHost) -> Self {
-        Self(Some(Arc::new(host)))
+        Self::with_host(Some(Arc::new(host)))
     }
 
     pub fn is_open(&self) -> bool {
-        self.0.is_some()
+        self.host.is_some()
     }
 
     pub fn host(&self) -> Option<Arc<EngineHost>> {
-        self.0.clone()
+        self.host.clone()
+    }
+
+    /// Where the runner keeps what each run produced, and `run-report` reads it back.
+    pub fn reports(&self) -> Arc<Reports> {
+        Arc::clone(&self.reports)
     }
 
     /// The catalog's JSON bytes; `Err` carries the reason the workspace did not open.
     pub fn catalog_bytes(&self) -> Option<Result<Vec<u8>, EngineError>> {
-        let host = self.0.as_ref()?;
+        let host = self.host.as_ref()?;
         Some(
             host.catalog()
                 .map_err(engine_error)
@@ -135,19 +157,19 @@ impl Live {
 
     /// The catalog node `node_id` names, for the run seam to report a run that never started.
     pub fn node(&self, node_id: &str) -> Option<CatalogNode> {
-        let catalog = self.0.as_ref()?.shared_catalog().ok()?;
+        let catalog = self.host.as_ref()?.shared_catalog().ok()?;
         let node = catalog.nodes.iter().find(|node| node.id == node_id)?;
         convert(node).ok()
     }
 
     pub fn git_status(&self) -> Option<protocol::GitStatus> {
-        let host = self.0.as_ref()?;
+        let host = self.host.as_ref()?;
         host.git_status().ok().and_then(|status| convert(&status).ok())
     }
 
     /// `None` for a call the stub still answers: the body store, which only runs fill.
     pub fn answer(&self, request: &EngineRequest) -> Option<EngineResponse> {
-        let host = self.0.as_ref()?;
+        let host = self.host.as_ref()?;
         let id = request.id;
         Some(match &request.call {
             EngineCall::Catalog => respond(id, host.catalog().map_err(engine_error)),
@@ -184,6 +206,55 @@ impl Live {
                 host.grep(query, limit.and_then(|limit| usize::try_from(limit).ok()))
                     .map_err(engine_error),
             ),
+            EngineCall::ListMethods { node_id } => respond(
+                id,
+                self.protos.list_methods(host, node_id.as_deref()).map_err(engine_error),
+            ),
+            EngineCall::MessageSkeleton {
+                method_path,
+                environment,
+                at,
+            } => respond(
+                id,
+                self.protos
+                    .message_skeleton(host, method_path, environment.as_deref(), at.as_deref())
+                    .map_err(engine_error),
+            ),
+            EngineCall::PlanCommand {
+                node_id,
+                environment,
+                draft,
+            } => respond(
+                id,
+                plan_command(host, node_id, environment.as_ref(), draft.as_ref()).map_err(engine_error),
+            ),
+            EngineCall::RunReport { run_id, format } => respond(id, self.reports.report(run_id, *format)),
+            EngineCall::Specs => respond(id, specs::describe_specs(host.root()).map_err(engine_error)),
+            EngineCall::CollectProtos { dir } => respond(id, Ok(specs::collect_proto_files(dir))),
+            EngineCall::PlanSpecs { files, overrides } => respond(
+                id,
+                plan_options(overrides.as_ref())
+                    .and_then(|options| specs::plan_specs(host.root(), files, &options))
+                    .map_err(engine_error),
+            ),
+            EngineCall::PlanConversion { overrides } => respond(
+                id,
+                plan_options(overrides.as_ref())
+                    .and_then(|options| specs::plan_spec_conversion(host.root(), &options))
+                    .map_err(engine_error),
+            ),
+            EngineCall::ApplySpecs { plan } => {
+                respond(id, self.protos.apply_specs(host.root(), plan).map_err(engine_error))
+            }
+            EngineCall::RemoveSpec { declared } => {
+                respond(id, self.protos.remove_spec(host.root(), declared).map_err(engine_error))
+            }
+            EngineCall::LinkCheckout { name, target, repoint } => respond(
+                id,
+                self.protos
+                    .link_checkout(host.root(), name, target, repoint.unwrap_or(false))
+                    .map_err(engine_error),
+            ),
             EngineCall::BodyHead { .. }
             | EngineCall::BodyWindow { .. }
             | EngineCall::BodySearch { .. }
@@ -196,7 +267,7 @@ impl Live {
     /// The answer to an intent that writes: the re-read document of a save, the result of the last
     /// change of an apply. `None` for one the page does not wait on.
     pub fn intent(&self, intent: &Intent) -> Option<EngineResponse> {
-        let host = self.0.as_ref()?;
+        let host = self.host.as_ref()?;
         match intent {
             Intent::Save { node_id, edits, text } => Some(respond(
                 INTENT_ID,
@@ -214,7 +285,7 @@ impl Live {
     /// The process exiting stops the watcher today; switching workspaces will call this.
     #[cfg(test)]
     pub fn dispose(&self) {
-        if let Some(host) = &self.0 {
+        if let Some(host) = &self.host {
             host.dispose();
         }
     }
@@ -292,7 +363,7 @@ pub(crate) mod tests {
 
     #[test]
     fn given_no_workspace_when_asked_then_the_stub_answers() {
-        let live = Live(None);
+        let live = Live::with_host(None);
         assert!(!live.is_open());
         assert!(live.catalog_bytes().is_none());
         assert!(live.answer(&request(EngineCall::Catalog)).is_none());
@@ -373,12 +444,86 @@ pub(crate) mod tests {
         assert!(live.intent(&send).is_none());
         live.catalog_bytes().unwrap().unwrap();
         assert_eq!(live.node(ECHO).unwrap().name, "Echo");
-        assert_eq!(
-            not_ported("list-methods").message,
-            format!("{NOT_PORTED}: list-methods")
-        );
+        assert_eq!(not_ported("cancel").message, format!("{NOT_PORTED}: cancel"));
         let body = live.answer(&request(EngineCall::BodyRelease { handle: "h".to_owned() }));
         assert!(body.is_none());
+        live.dispose();
+    }
+
+    /// `scripts/record-host-protos.ts`: Electron's host on the same fixture.
+    const HOST_PROTOS: &str = include_str!("testdata/host-protos.json");
+
+    /// The golden file's placeholders put back, or put in: the copy's root, this checkout, the
+    /// shared root, and every `{{$guid}}` value.
+    fn redact(text: &str, root: &str) -> String {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap();
+        let shared = core_workspace_rs::port::links::shared_proto_root();
+        let text = text
+            .replace(root, "<root>")
+            .replace(&*repo.to_string_lossy(), "<repo>")
+            .replace(&shared, "<shared>");
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some((start, len)) = guid_at(rest) {
+            out.push_str(&rest[..start]);
+            out.push_str("<guid>");
+            rest = &rest[start + len..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    fn guid_at(text: &str) -> Option<(usize, usize)> {
+        const GROUPS: [usize; 5] = [8, 4, 4, 4, 12];
+        let bytes = text.as_bytes();
+        (0..bytes.len()).find_map(|start| {
+            let mut at = start;
+            for (index, group) in GROUPS.iter().enumerate() {
+                if index > 0 {
+                    (bytes.get(at) == Some(&b'-')).then_some(())?;
+                    at += 1;
+                }
+                let hex = bytes.get(at..at + group)?;
+                hex.iter()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+                    .then_some(())?;
+                at += group;
+            }
+            Some((start, at - start))
+        })
+    }
+
+    #[test]
+    fn given_electrons_answers_when_the_rust_host_is_asked_the_same_then_they_match() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let golden: Vec<serde_json::Value> = serde_json::from_str(HOST_PROTOS).unwrap();
+        for case in golden {
+            let mut wire = case["request"].clone();
+            wire["id"] = case["response"]["id"].clone();
+            let wire = serde_json::to_string(&wire).unwrap().replace("<root>", &root);
+            let request: EngineRequest = serde_json::from_str(&wire).unwrap();
+            let response = live.answer(&request).unwrap();
+            let mut actual: serde_json::Value =
+                serde_json::from_str(&redact(&serde_json::to_string(&response).unwrap(), &root)).unwrap();
+            let mut expected = case["response"].clone();
+            // The shared root is this machine's: whatever else is linked there is not the fixture's.
+            for value in [&mut actual, &mut expected] {
+                if let Some(links) = value.pointer_mut("/data/links") {
+                    *links = serde_json::json!([]);
+                }
+            }
+            // ADR-003: the YAML parser's own text of why a draft does not parse.
+            if expected["error"]["message"] == "the draft is not valid YAML" {
+                for value in [&mut actual, &mut expected] {
+                    value["error"]["details"] = serde_json::json!([]);
+                }
+            }
+            assert_eq!(actual, expected, "{}", case["request"]);
+        }
         live.dispose();
     }
 

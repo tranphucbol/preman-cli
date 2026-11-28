@@ -5,6 +5,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::run::{RunArgs, RunEvent, double_option};
+use crate::specs::{LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
 
 /// How large one `body-window` is: the stride the windowed viewer walks.
@@ -190,8 +191,8 @@ pub struct EngineRequest {
     pub call: EngineCall,
 }
 
-/// The request kinds the editor, the response pane, the sidebar and the variables overlay use. The
-/// rest of `EngineRequest` (specs, imports, reports, phases) lands with their panes.
+/// The request kinds the panes use. The rest of `EngineRequest` (imports, phases) lands with
+/// their panes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum EngineCall {
@@ -251,6 +252,37 @@ pub enum EngineCall {
         environment: Option<Option<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+    },
+    RunReport {
+        run_id: String,
+        format: ReportFormat,
+    },
+    /// Which protos this workspace declares, and the shared links they need.
+    Specs,
+    CollectProtos {
+        dir: String,
+    },
+    /// What declaring `files` would write, without writing it.
+    PlanSpecs {
+        files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        overrides: Option<LinkOverrides>,
+    },
+    PlanConversion {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        overrides: Option<LinkOverrides>,
+    },
+    ApplySpecs {
+        plan: SpecPlan,
+    },
+    RemoveSpec {
+        declared: String,
+    },
+    LinkCheckout {
+        name: String,
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repoint: Option<bool>,
     },
     BodyHead {
         handle: String,

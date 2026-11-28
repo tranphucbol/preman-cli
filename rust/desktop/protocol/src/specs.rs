@@ -1,0 +1,202 @@
+//! What the Manage protos overlay, the command aside and the runner's export read: core's
+//! `api/specs.ts` views and plans, `api/command.ts`'s `CommandPlan`, and `RunReportText`. Their
+//! JSON is core's, field for field; a plan travels back to the engine as it came.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// One `resources.yaml` declaration and where it lands on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredSpec {
+    /// Exactly as written in `resources.yaml`.
+    pub declared: String,
+    pub path: String,
+    pub exists: bool,
+    /// The shared link it is reached through, when it is on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Which root answered: `link`, `own-checkout` or `both`.
+    pub via: String,
+}
+
+/// A shared link: `target` absent for a real directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkView {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    pub resolves: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecsView {
+    pub root: String,
+    pub resources_path: String,
+    pub shared_root: String,
+    pub specs: Vec<DeclaredSpec>,
+    pub links: Vec<LinkView>,
+    pub unresolved_links: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_checkout: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkAction {
+    Reuse,
+    Create,
+    Repoint,
+    Conflict,
+}
+
+impl LinkAction {
+    /// The word the review shows beside a link, as the TypeScript prints the action.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Reuse => "reuse",
+            Self::Create => "create",
+            Self::Repoint => "repoint",
+            Self::Conflict => "conflict",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedLink {
+    pub name: String,
+    pub target: String,
+    pub action: LinkAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_target: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedSpec {
+    pub source: String,
+    pub declared: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    pub duplicate: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecPlan {
+    pub shared_root: String,
+    pub links: Vec<PlannedLink>,
+    pub entries: Vec<PlannedSpec>,
+    pub conflicts: Vec<String>,
+}
+
+/// A decision a plan cannot make: link under another name, or move the existing link.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repoint: bool,
+}
+
+/// Overrides keyed by the link name the plan derived.
+pub type LinkOverrides = BTreeMap<String, LinkOverride>;
+
+/// A field the command cannot carry, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unexpressed {
+    pub field: String,
+    pub reason: String,
+}
+
+/// A secret the command spells out; `scope` is a variable scope or `auth`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revealed {
+    pub name: String,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandFormat {
+    Curl,
+    Grpcurl,
+}
+
+/// One request as the `curl` or `grpcurl` that would send it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandPlan {
+    pub format: CommandFormat,
+    pub kind: String,
+    pub words: Vec<String>,
+    pub command: String,
+    pub unexpressed: Vec<Unexpressed>,
+    pub revealed: Vec<Revealed>,
+    pub warnings: Vec<String>,
+}
+
+/// The formats a finished run exports as: core's reporters, nothing of the app's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportFormat {
+    Json,
+    Junit,
+}
+
+impl ReportFormat {
+    pub const ALL: [Self; 2] = [Self::Json, Self::Junit];
+
+    /// The file extension a saved report gets.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Junit => "xml",
+        }
+    }
+}
+
+/// The bytes a reporter would have written, with a file name to offer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunReportText {
+    pub format: ReportFormat,
+    pub text: String,
+    pub suggested_name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_core_shaped_json_when_read_then_it_writes_back_the_same_bytes() {
+        let plan = r#"{"sharedRoot":"/s","links":[{"name":"a","target":"/x","action":"conflict","existingTarget":"/y"}],"entries":[{"source":"/x/a.proto","declared":"/s/a/a.proto","link":"a","duplicate":false}],"conflicts":["a"]}"#;
+        let read: SpecPlan = serde_json::from_str(plan).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), plan);
+        let view = r#"{"root":"/w","resourcesPath":"/w/.postman/resources.yaml","sharedRoot":"/s","specs":[{"declared":"a.proto","path":"/w/a.proto","exists":true,"via":"own-checkout"}],"links":[{"name":"a","resolves":false}],"unresolvedLinks":["a"]}"#;
+        let read: SpecsView = serde_json::from_str(view).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), view);
+    }
+
+    #[test]
+    fn given_an_override_when_written_then_an_unset_repoint_is_left_out() {
+        let name = LinkOverride {
+            name: Some("a-2".into()),
+            repoint: false,
+        };
+        assert_eq!(serde_json::to_string(&name).unwrap(), r#"{"name":"a-2"}"#);
+        let repoint = LinkOverride {
+            name: None,
+            repoint: true,
+        };
+        assert_eq!(serde_json::to_string(&repoint).unwrap(), r#"{"repoint":true}"#);
+    }
+}
