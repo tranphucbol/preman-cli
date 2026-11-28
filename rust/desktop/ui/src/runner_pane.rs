@@ -11,7 +11,7 @@
 use dioxus::prelude::*;
 use protocol::{CatalogNodeKind, DialogAsk, EngineCall, ReportFormat, RunAcknowledgement, RunArgs, RunReportText};
 
-use crate::controls::{Banner, BannerTone, Button, IconButton, status_tag};
+use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, status_tag};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::response::{duration_of, exit_label, exit_tone, format_duration, test_totals, tone_class};
 use crate::model::runs::{RequestStatus, Run};
@@ -228,8 +228,9 @@ pub fn RunnerPane(node_id: String, on_dismiss: EventHandler<()>) -> Element {
                     Button { id: "runner-run", variant: crate::controls::Variant::Primary, disabled: !runnable, onclick: start, {icons::send()} "Run" }
                 }
             }
-            if let Some((message, details)) = failure() {
-                Banner { tone: BannerTone::Danger, message, details }
+            BannerPresence {
+                shown: failure(),
+                render: move |(message, details): (String, Vec<String>)| rsx! { Banner { tone: BannerTone::Danger, message, details } },
             }
             match run {
                 None => rsx! { p { class: HINT_CLASS, if is_request { "{NOT_RUNNABLE_HINT}" } else { "{IDLE_HINT}" } } },

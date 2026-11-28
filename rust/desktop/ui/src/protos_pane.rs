@@ -11,7 +11,7 @@ use protocol::{
     SpecsView,
 };
 
-use crate::controls::{Banner, BannerTone, Button, IconButton, Tier, Variant};
+use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::protos::{
     LinkState, MISSING_LABEL, UNLINKED_LABEL, free_name, link_states, plan_blocked, planned_writes, spec_flags,
@@ -217,8 +217,9 @@ pub fn ProtosPane(on_dismiss: EventHandler<()>) -> Element {
                 }
                 IconButton { id: "protos-close", label: "Close protos", onclick: move |_| on_dismiss.call(()), {glyph(icons::CLOSE, ICON_SIZE, "")} }
             }
-            if let Some((message, details)) = failure() {
-                Banner { tone: BannerTone::Danger, message, details }
+            BannerPresence {
+                shown: failure(),
+                render: move |(message, details): (String, Vec<String>)| rsx! { Banner { tone: BannerTone::Danger, message, details } },
             }
             match (shown, current) {
                 (None, _) => rsx! { p { class: HINT_CLASS, "{LOADING_HINT}" } },

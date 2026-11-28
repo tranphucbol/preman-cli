@@ -14,8 +14,8 @@ use serde_json::Value;
 use crate::body_preview::BodyPreview;
 use crate::bridge;
 use crate::controls::{
-    Banner, BannerTone, Button, CellField, Choice, CopyButton, CopyRead, FIELD_LEAD_BUTTON, Field, IconButton,
-    Labelled, Select, TabTrigger, Tier, Variant, notice,
+    Banner, BannerPresence, BannerTone, Button, CellField, Choice, CopyButton, CopyRead, FIELD_LEAD_BUTTON, Field,
+    IconButton, Labelled, Select, TabTrigger, Tier, Variant, notice,
 };
 use crate::editor::{CodeEditor, EditorEvent, Unresolved};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
@@ -270,18 +270,7 @@ pub fn RequestEditor(node_id: String) -> Element {
             "data-node": "{node_id}",
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
-            if tab.conflicted {
-                ConflictBanner { node_id: node_id.clone(), orphaned: tab.orphaned }
-            }
-            if tab.orphaned {
-                div { id: "orphan-banner", class: "contents",
-                    Banner {
-                        tone: BannerTone::Danger,
-                        message: ORPHANED_MESSAGE.to_owned(),
-                        detail: tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default(),
-                    }
-                }
-            }
+            DocumentBanners { node_id: node_id.clone(), conflicted: tab.conflicted, orphaned: tab.orphaned.then(|| tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default()) }
             RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
             div {
                 role: "tablist",
@@ -381,18 +370,7 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
             "data-node": "{node_id}",
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
-            if tab.conflicted {
-                ConflictBanner { node_id: node_id.clone(), orphaned: tab.orphaned }
-            }
-            if tab.orphaned {
-                div { id: "orphan-banner", class: "contents",
-                    Banner {
-                        tone: BannerTone::Danger,
-                        message: ORPHANED_MESSAGE.to_owned(),
-                        detail: tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default(),
-                    }
-                }
-            }
+            DocumentBanners { node_id: node_id.clone(), conflicted: tab.conflicted, orphaned: tab.orphaned.then(|| tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default()) }
             // Save hangs on the sub-tab row: a group has no target to address, so there is no bar.
             div {
                 role: "tablist",
@@ -438,6 +416,27 @@ fn load_failure(message: &str, details: &[String]) -> Element {
             for detail in details {
                 p { class: "font-mono text-2xs text-ink-dim", "{detail}" }
             }
+        }
+    }
+}
+
+/// `DocumentChrome`'s two banners, each in its own presence as there: the file changed under
+/// unsaved work, and the file gone. `orphaned` carries the file the banner names.
+#[component]
+fn DocumentBanners(node_id: String, conflicted: bool, orphaned: Option<String>) -> Element {
+    let still_there = orphaned.is_some();
+    rsx! {
+        BannerPresence {
+            shown: conflicted.then_some(still_there),
+            render: move |orphaned: bool| rsx! { ConflictBanner { node_id: node_id.clone(), orphaned } },
+        }
+        BannerPresence {
+            shown: orphaned,
+            render: move |file: String| rsx! {
+                div { id: "orphan-banner", class: "contents",
+                    Banner { tone: BannerTone::Danger, message: ORPHANED_MESSAGE.to_owned(), detail: file }
+                }
+            },
         }
     }
 }
@@ -888,8 +887,14 @@ fn HeadersPane(node_id: String, data: Value) -> Element {
         )
     });
     rsx! {
-        if let Some((message, details)) = banner {
-            Banner { tone: BannerTone::Warn, message, details }
+        BannerPresence {
+            shown: banner,
+            initial: false,
+            render: move |(message, details): (String, Vec<String>)| rsx! {
+                div { id: "auth-override-banner", class: "contents",
+                    Banner { tone: BannerTone::Warn, message, details }
+                }
+            },
         }
         PairPane { node_id, data, field: "headers", noun: "header" }
     }
