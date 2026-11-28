@@ -66,6 +66,9 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 053 | Script motion runs on the Web Animations API |
 | 054 | The missing-font check measures a probe |
 | 055 | The Tauri README GIFs are recorded on the macOS host |
+| 056 | Banners leave through one presence wrapper |
+| 057 | Reduced-motion specs override `matchMedia` |
+| 058 | The sidebar slides by script and unmounts once shut |
 
 ## Research
 
@@ -119,14 +122,14 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Desktop finish done: `plan-import` and import phases in the engine host, Postman migration in the shell (`app/src/migration.rs`, ADR-052), live log stream and resource sampler (`app/src/diagnostics.rs`, `app/src/resources.rs`) |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | done: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Desktop finish done: `plan-import` and import phases in the engine host, Postman migration in the shell (`app/src/migration.rs`, ADR-052), live log stream and resource sampler (`app/src/diagnostics.rs`, `app/src/resources.rs`) |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | done (desktop-main): replaced by commands and events, mapping table in `handoff/desktop-main.md` |
 | 9 | `packages/desktop/src/main/update/` | 493 | done (desktop-update): `rust/desktop/update` (`preman-update`: manifest, eligibility, swap scripts, updater; cargo tests run the real sh scripts), `app/src/updates.rs` (ureq host, commands, `update-state` event, menu item), `ui/src/update.rs` (title bar chip, Settings Updates section) + `ui/src/model/update.rs`, wdio `e2e/specs/update.e2e.ts`; per-target manifests and `scripts/update-payload.sh` in `release.yml`, ADR-048. Open: the packaging job must upload `desktop-update-<platform>-<arch>` artifacts from `update-payload.sh` |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | done except `update/` (desktop-main): `app/src/{main,store,diagnostics,hosts,engine_host,lifecycle,window,menu,dialogs}.rs`, ADR-045/046; not ported: `resources.ts` sampler, `logstream.ts` live tee, Postman migration handlers, Settings Diagnostics tab |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); desktop finish done: Import and Migrate windows, workspace search, ⌘K palette, Settings tabs (Appearance, Protos, Diagnostics with Updates, Resources), orphaned tabs, degraded banner, sidebar resize + layout (ADR-051); find bar covered by specs; parity audit in `rust/handoff/desktop-finish.md`. Desktop polish done: 43 theme swatch cards, density px sub-label, font hint wording, measured missing-font check (ADR-054), overlay crossfade and console call detail on `ui/src/motion.rs` (ADR-053); parity audit re-run in `rust/handoff/desktop-polish.md`. Open: banner enter/leave, tab underline slide, sidebar width slide, claimed by desktop-motion 2026-11-28 (ses_ddd30b598ffe, branch rust/desktop-motion) |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | done: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); desktop finish done: Import and Migrate windows, workspace search, ⌘K palette, Settings tabs (Appearance, Protos, Diagnostics with Updates, Resources), orphaned tabs, degraded banner, sidebar resize + layout (ADR-051); find bar covered by specs; parity audit in `rust/handoff/desktop-finish.md`. Desktop polish done: 43 theme swatch cards, density px sub-label, font hint wording, measured missing-font check (ADR-054), overlay crossfade and console call detail on `ui/src/motion.rs` (ADR-053); parity audit re-run in `rust/handoff/desktop-polish.md`. Desktop motion done: banner enter/leave at all 11 sites (ADR-056), tab underline slide, sidebar width slide (ADR-058); deviations in the ADR-006 amendment after ADR-058. Done |
 | - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets done (packaging: `bun run tauri:perf` 9/9, cargo perf tests in core-api-rs and preman-ui, `docs/performance.md` Tauri section) |
 
 ### Phase D: lift and cutover
@@ -204,7 +207,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   over `docs/media/`.
 - Desktop-polish found three Electron motions the parity table did not list (banner enter/leave,
   tab underline slide, sidebar width slide). Settled (ADR-006 amendment): port them; claimed by
-  desktop-motion 2026-11-28.
+  desktop-motion 2026-11-28. Done (ADR-056 to ADR-058).
 - `ci.yml` has no job that builds or tests `rust/desktop`, so a release would be the first Linux and
   Windows compile. Settled (orchestrator): add an Ubuntu 24.04 job (cargo fmt, clippy, test for
   `rust/desktop`, wasm clippy) in the final round, sketch in `handoff/packaging.md`. Done: `ci.yml`
@@ -459,6 +462,10 @@ as questions during Phase A.
   check, `tauri:media` GIFs (send 88 KB, palette 430 KB, import 281 KB). Its checks: cargo
   workspace green, repo checks clean, `bun run test` 2418 passed, `tauri:test` sample 10/10 and
   live 8/8 twice. Questions settled in the ADR-006 amendment after ADR-055.
+
+- rust/desktop-motion (2026-11-28): merged clean. `motion.rs` banner presence, tab underline,
+  sidebar slide; `e2e/specs/motion.e2e.ts` 7 tests; its checks: cargo workspace green (ui 324),
+  repo checks clean, `tauri:test` sample 11/11 and live 8/8 first try.
 
 ## Out of scope
 

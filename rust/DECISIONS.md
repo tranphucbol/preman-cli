@@ -647,3 +647,35 @@ recordings (import.gif 15.6 s vs 10.3 s), and the page fonts are the macOS ones.
 - The macOS-host GIFs are accepted (ADR-055).
 - The README keeps `docs/media/`; `rust/cutover.sh switch` replaces those files with
   `rust/desktop/media/` in the same commit that switches the release.
+
+## ADR-056: Banners leave through one presence wrapper
+
+Status: accepted, 2026-11-28 (desktop-motion).
+Context: Electron wraps each of 11 banner sites in `AnimatePresence`; Dioxus has no exit phase.
+Decision: one wrapper in `ui/src/motion.rs` keeps the last content mounted while it animates out
+and resumes from where it got to when shown again. Per-site exit state was rejected.
+Cost: a dismissed banner stays in the page 180 ms (specs wait for it).
+
+## ADR-057: Reduced-motion specs override `matchMedia`
+
+Status: accepted, 2026-11-28 (desktop-motion).
+Context: WebKit's WebDriver cannot set the OS reduced-motion setting.
+Decision: the specs replace `window.matchMedia` in the page; `motion::reduced_motion` must keep
+asking on every call, never cache.
+Cost: caching it would make those specs pass while testing nothing.
+
+## ADR-058: The sidebar slides by script and unmounts once shut
+
+Status: accepted, 2026-11-28 (desktop-motion).
+Context: Electron keeps the panel mounted at zero width and slides it with a CSS transition.
+Decision: the Tauri app slides the sidebar and editor widths with `element.animate`, 180 ms on
+`--ease-drawer`, then unmounts the shut sidebar, keeping the specs' "no `#sidebar` means shut".
+Cost: the sidebar's own state (scroll, filter box focus) rebuilds on open; a deliberate deviation.
+
+## ADR-006 amendment, 2026-11-28: desktop-motion questions settled (final)
+
+- Shut sidebar unmounts (ADR-058); fast tab clicks restart the underline from the tab left, not
+  mid-flight; the title-bar update chip appears without motion. All three are cosmetic, under
+  200 ms, reversible, and recorded as deliberate deviations rather than opening another round.
+- A possible first-frame full-width flash of an opening sidebar was never seen; if it shows, the
+  fix is to set the start width before mount.
