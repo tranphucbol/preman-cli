@@ -2,6 +2,8 @@
 //! sidebar leans on — arrow keys move the highlight, Enter picks, Escape or a click outside
 //! dismisses, and the menu stays inside the window.
 
+use std::borrow::Cow;
+
 use dioxus::prelude::*;
 
 const CONTENT_CLASS: &str = "surface-enter fixed z-menu min-w-44 rounded-popover border border-line-strong bg-panel p-1 shadow-popover outline-none";
@@ -15,7 +17,7 @@ const EDGE_PX: f64 = 8.0;
 #[derive(Clone, PartialEq)]
 pub enum Entry<A: Clone + PartialEq + 'static> {
     Item {
-        label: &'static str,
+        label: Cow<'static, str>,
         icon: Element,
         shortcut: Option<&'static str>,
         danger: bool,
@@ -25,9 +27,9 @@ pub enum Entry<A: Clone + PartialEq + 'static> {
 }
 
 impl<A: Clone + PartialEq + 'static> Entry<A> {
-    pub fn item(label: &'static str, icon: Element, action: A) -> Self {
+    pub fn item(label: impl Into<Cow<'static, str>>, icon: Element, action: A) -> Self {
         Self::Item {
-            label,
+            label: label.into(),
             icon,
             shortcut: None,
             danger: false,

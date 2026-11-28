@@ -183,12 +183,11 @@ pub enum Tone {
     #[default]
     Normal,
     Struck,
-    #[expect(dead_code, reason = "Controls.tsx's third tone; no field in this round is muted")]
     Muted,
 }
 
 impl Tone {
-    fn class(self) -> &'static str {
+    pub fn class(self) -> &'static str {
         match self {
             Self::Normal => "text-ink",
             Self::Struck => "text-ink-faint line-through",

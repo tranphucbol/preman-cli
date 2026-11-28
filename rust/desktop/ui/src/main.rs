@@ -30,6 +30,7 @@ mod stream_viewer;
 mod style;
 mod tab_strip;
 mod token_box;
+mod variables_pane;
 mod workspace;
 
 fn main() {

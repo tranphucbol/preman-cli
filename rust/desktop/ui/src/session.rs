@@ -99,6 +99,16 @@ pub struct SessionStore {
     pub failure: Signal<Option<Failure>>,
     /// Bumped by every variable write, for the panes that show a resolved value to read again.
     pub variable_writes: Signal<u32>,
+    /// `stores/overlay.ts`: the one pane over the editor area that is not a file, if any.
+    pub overlay: Signal<Option<Overlay>>,
+}
+
+/// The panes that are not a file, one at a time. The runner and the proto manager wait for the
+/// run side of core (MAP wave 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Variables,
+    Settings,
 }
 
 impl SessionStore {
@@ -110,6 +120,7 @@ impl SessionStore {
             ask: Signal::new(None),
             failure: Signal::new(None),
             variable_writes: Signal::new(0),
+            overlay: Signal::new(None),
         }
     }
 

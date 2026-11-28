@@ -20,8 +20,9 @@ use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
-use crate::session::{Ask, CreateTarget, SessionStore};
+use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
 use crate::settings::SettingsPane;
+use crate::variables_pane::VariablesPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
 use crate::style;
@@ -116,7 +117,7 @@ pub fn App() -> Element {
     });
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
-    let mut settings_open = use_signal(|| false);
+    let mut overlay = session.overlay;
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
     let mut console_share = use_signal(|| CONSOLE_OPEN);
@@ -177,7 +178,7 @@ pub fn App() -> Element {
                     focus += 1;
                 }
                 Shortcut::Sidebar => sidebar_open.toggle(),
-                Shortcut::Settings => settings_open.set(true),
+                Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
                 Shortcut::Save => {
                     if let Some(node_id) = active {
                         session.save(workspace, &node_id);
@@ -215,7 +216,7 @@ pub fn App() -> Element {
         }
         while let Some(id) = picks.next().await {
             if id == MENU_SETTINGS {
-                settings_open.set(true);
+                overlay.set(Some(Overlay::Settings));
             }
         }
     });
@@ -237,7 +238,7 @@ pub fn App() -> Element {
     };
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
-            TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| settings_open.set(true) }
+            TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
             if let Some(current) = failure() {
                 div { id: "failure-banner", class: "contents",
                     Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
@@ -269,10 +270,16 @@ pub fn App() -> Element {
                             class: "flex min-w-0 flex-col",
                             style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
                             div { class: island_class(islands, ""),
-                                if settings_open() {
-                                    SettingsPane { on_dismiss: move |_| settings_open.set(false) }
-                                } else {
-                                    EditorPane { confirm }
+                                match overlay() {
+                                    Some(Overlay::Settings) => rsx! {
+                                        SettingsPane { on_dismiss: move |_| overlay.set(None) }
+                                    },
+                                    Some(Overlay::Variables) => rsx! {
+                                        VariablesPane { on_dismiss: move |_| overlay.set(None) }
+                                    },
+                                    None => rsx! {
+                                        EditorPane { confirm }
+                                    },
                                 }
                             }
                         }
@@ -613,7 +620,14 @@ fn EnvironmentPicker() -> Element {
                 _ => session.choose_environment(Some(picked)),
             },
         }
-        IconButton { id: "environment-variables", label: "Variables", onclick: move |_| {}, {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
+        IconButton {
+            id: "environment-variables",
+            label: "Variables",
+            onclick: move |_| {
+                let mut overlay = session.overlay;
+                overlay.set(Some(Overlay::Variables));
+            },
+            {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
     }
 }
 
