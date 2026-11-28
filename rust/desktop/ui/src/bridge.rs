@@ -11,9 +11,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
-use protocol::session::{CreateWorkspaceResult, SessionSnapshot, WorkspaceHandle};
+use protocol::session::{
+    CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle,
+};
 use protocol::{
-    Catalog, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent,
+    Catalog, CloudWorkspaceList, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse,
+    GitStatus, Intent, MigrateResult,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -263,6 +266,82 @@ pub async fn read_session(root: &str) -> Result<SessionSnapshot, EngineError> {
 pub async fn save_session(root: &str, snapshot: &SessionSnapshot) -> Result<(), EngineError> {
     let args = to_js(&SaveSession { root, snapshot }).map_err(unreachable)?;
     invoke_json::<Option<()>>("save_session", args).await.map(drop)
+}
+
+#[derive(Serialize)]
+struct Target<'a> {
+    target: &'a str,
+}
+
+/// Shows `target` in Finder (or the platform's file manager), selected.
+pub async fn reveal_in_file_manager(target: &str) -> Result<(), EngineError> {
+    let args = to_js(&Target { target }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("reveal_in_file_manager", args).await.map(drop)
+}
+
+/// The text on the clipboard, read by the shell: the webview's own clipboard API asks the user
+/// for permission on every read, which Electron's `clipboard.readText` never does.
+pub async fn read_clipboard() -> Result<String, EngineError> {
+    invoke_json("read_clipboard", JsValue::UNDEFINED).await
+}
+
+/// The cloud workspaces the signed-in Postman Desktop can see.
+pub async fn list_postman_workspaces() -> Result<CloudWorkspaceList, EngineError> {
+    invoke_json("list_postman_workspaces", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Migrate<'a> {
+    workspace_id: &'a str,
+}
+
+/// Asks for an empty directory, then migrates `workspace_id` into it; progress arrives as
+/// `MIGRATE_PROGRESS_EVENT` until this resolves.
+pub async fn migrate_postman_workspace(workspace_id: &str) -> Result<MigrateResult, EngineError> {
+    let args = to_js(&Migrate { workspace_id }).map_err(unreachable)?;
+    invoke_json("migrate_postman_workspace", args).await
+}
+
+/// A migration's progress, as `MigrationProgress`.
+pub const MIGRATE_PROGRESS_EVENT: &str = "migrate-progress";
+/// A batch of the log, as `LogBatch`, while `watch_log(true)` holds.
+pub const LOG_LINES_EVENT: &str = "log-lines";
+/// One reading of every process, as `ResourceSample`, once a second while watched.
+pub const RESOURCE_SAMPLE_EVENT: &str = "resource-sample";
+
+#[derive(Serialize)]
+struct Watching {
+    watching: bool,
+}
+
+pub async fn watch_log(watching: bool) -> Result<(), EngineError> {
+    let args = to_js(&Watching { watching }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("watch_log", args).await.map(drop)
+}
+
+pub async fn watch_resources(watching: bool) -> Result<(), EngineError> {
+    let args = to_js(&Watching { watching }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("watch_resources", args).await.map(drop)
+}
+
+pub async fn diagnostics() -> Result<DiagnosticsInfo, EngineError> {
+    invoke_json("diagnostics", JsValue::UNDEFINED).await
+}
+
+pub async fn shared_proto_root() -> Result<SharedProtoRoot, EngineError> {
+    invoke_json("shared_proto_root", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+struct ProtoRoot<'a> {
+    root: Option<&'a str>,
+}
+
+/// Stores the override (`None` for the default) and stops every engine, which read it at spawn.
+pub async fn save_shared_proto_root(root: Option<&str>) -> Result<(), EngineError> {
+    let args = to_js(&ProtoRoot { root }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("save_shared_proto_root", args).await.map(drop)
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

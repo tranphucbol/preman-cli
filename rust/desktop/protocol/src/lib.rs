@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 mod dialog;
 pub mod engine;
+mod grep;
 mod import;
 mod intent;
 pub mod run;
@@ -33,6 +34,7 @@ pub use import::{
     CloudWorkspace, CloudWorkspaceList, DroppedFlag, ImportPlan, MigrateOutcome, MigrateResult, MigrationProgress,
     SkippedItem,
 };
+pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use intent::Intent;
 pub use run::{
     ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead,

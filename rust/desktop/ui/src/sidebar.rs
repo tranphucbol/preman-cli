@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
@@ -22,7 +23,9 @@ use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
-use crate::session::{Ask, Overlay, SessionStore, open_node};
+use crate::bridge;
+use crate::search_pane::{SearchPane, SearchStore};
+use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::{Status, WorkspaceStore};
 
@@ -42,6 +45,8 @@ const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 pub const TREE_ID: &str = "tree";
 
 const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
+/// `IconButton`'s `active`: a toggle that is on.
+const ICON_BUTTON_ACTIVE: &str = "bg-selected text-ink";
 const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 border text-xs px-2 rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint disabled:text-ink-faint text-ink bg-control";
 const ROW: &str = "absolute inset-x-0 top-0 flex h-row items-center gap-1.5 pr-gutter transition-transform duration-(--duration-panel) ease-out";
 const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
@@ -59,6 +64,8 @@ const DRAG_PILL_REFUSED: &str = "pointer-events-none fixed z-drag flex h-row max
 pub fn Sidebar() -> Element {
     let store = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
+    let search = use_context::<SearchStore>();
+    let searching = (search.showing)();
     let fold = use_memo(move || store.tree.read().fold(&store.collapsed.read()));
     let root = store.root.read().clone();
     let closed = root.is_none();
@@ -68,13 +75,13 @@ pub fn Sidebar() -> Element {
     });
     rsx! {
         div { class: "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2",
-            span { class: "text-xs font-medium text-ink-dim", "Collections" }
+            span { id: "sidebar-title", class: "text-xs font-medium text-ink-dim", if searching { "Search" } else { "Collections" } }
             div { class: "flex-1" }
             if let Some((fold, label, path)) = fold_button {
                 IconButton {
                     id: "fold-all",
                     label,
-                    disabled: false,
+                    disabled: searching,
                     onclick: move |_| store.fold_all(fold),
                     {glyph(path, ICON_SIZE, "")}
                 }
@@ -83,13 +90,14 @@ pub fn Sidebar() -> Element {
                 id: "search-workspace",
                 label: "Search (Cmd+Shift+F)",
                 disabled: closed,
-                onclick: move |_| store.intent(Intent::Search { text: store.filter.peek().clone() }),
+                active: searching,
+                onclick: move |_| search.toggle(),
                 {glyph(icons::SEARCH, ICON_SIZE, "")}
             }
             IconButton {
                 id: "new-collection",
                 label: "New collection",
-                disabled: closed,
+                disabled: closed || searching,
                 onclick: move |_| {
                     session.ask_name("New collection".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
                         session.mutate(MutateOp::CreateCollection { name, order: None });
@@ -99,17 +107,25 @@ pub fn Sidebar() -> Element {
             }
             IconButton {
                 id: "import-request",
-                label: "Import from cURL or grpcurl",
-                disabled: closed,
-                onclick: move |_| store.intent(Intent::Import { parent_id: None }),
+                label: "Import from cURL or grpcurl…",
+                disabled: closed || searching,
+                onclick: move |_| {
+                    let mut import = session.import;
+                    import.set(Some(ImportAsk { parent_id: None }));
+                },
                 {glyph(icons::IMPORT, ICON_SIZE, "")}
             }
         }
-        // Keyed in a list so another workspace mounts a fresh box: Dioxus ignores a lone key.
-        for root in root {
-            TreeFilterBox { key: "{root}" }
+        // Swapped, not stacked: both want the whole pane.
+        if searching {
+            SearchPane {}
+        } else {
+            // Keyed in a list so another workspace mounts a fresh box: Dioxus ignores a lone key.
+            for root in root {
+                TreeFilterBox { key: "{root}" }
+            }
+            TreeView {}
         }
-        TreeView {}
     }
 }
 
@@ -118,13 +134,16 @@ fn IconButton(
     id: &'static str,
     label: &'static str,
     disabled: bool,
+    #[props(default)] active: bool,
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
+    let class = if active { format!("{ICON_BUTTON} {ICON_BUTTON_ACTIVE}") } else { ICON_BUTTON.to_owned() };
     rsx! {
         button {
             id,
-            class: ICON_BUTTON,
+            class,
+            aria_pressed: active.then_some("true"),
             r#type: "button",
             aria_label: label,
             title: label,
@@ -142,6 +161,7 @@ fn IconButton(
 #[component]
 fn TreeFilterBox() -> Element {
     let mut store = use_context::<WorkspaceStore>();
+    let search = use_context::<SearchStore>();
     let mut input = use_signal(|| None::<web_sys::HtmlInputElement>);
     // Cmd+F asks by bumping a counter; the count at mount is not a request.
     let mut seen = use_signal(|| *store.filter_focus.peek());
@@ -171,7 +191,7 @@ fn TreeFilterBox() -> Element {
                 },
                 oninput: move |event| store.filter.set(event.value()),
                 onkeydown: move |event| match event.key() {
-                    Key::Enter => store.intent(Intent::Search { text: store.filter.peek().clone() }),
+                    Key::Enter => search.run(store.filter.peek().clone()),
                     Key::Escape if !store.filter.peek().is_empty() => {
                         event.prevent_default();
                         event.stop_propagation();
@@ -313,23 +333,23 @@ fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
 /// decide leaves as a mutation, and the rest as the intent the engine round will carry out.
 fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &CatalogNode) {
     let node_id = node.id.clone();
-    let intent = match action {
+    match action {
         Action::Send => {
             open_node(store, &node_id);
-            return session.send(store, &node_id);
+            session.send(store, &node_id);
         }
         // Both stay in the page, as Electron's renderer keeps them: the aside and the runner are
         // views, and the engine hears from them only when they ask it something.
         Action::CopyAsCommand => {
             open_node(store, &node_id);
             let mut open = session.command_open;
-            return open.set(true);
+            open.set(true);
         }
-        Action::Edit => return open_node(store, &node_id),
+        Action::Edit => open_node(store, &node_id),
         Action::Run => {
             store.select(&node_id);
             let mut overlay = session.overlay;
-            return overlay.set(Some(Overlay::Runner { node_id }));
+            overlay.set(Some(Overlay::Runner { node_id }));
         }
         Action::NewHttp | Action::NewGrpc => {
             let (title, kind) = if action == Action::NewGrpc {
@@ -337,8 +357,8 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             } else {
                 ("New HTTP request", RequestKind::HttpRequest)
             };
-            return session.ask_name(title.to_owned(), CREATE_SUBMIT, String::new(), move |name| {
-                session.mutate(MutateOp::CreateRequest {
+            session.ask_name(title.to_owned(), CREATE_SUBMIT, String::new(), move |name| {
+                session.mutate_and_open(store, MutateOp::CreateRequest {
                     parent_id: node_id.clone(),
                     name,
                     kind,
@@ -347,7 +367,7 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             });
         }
         Action::NewFolder => {
-            return session.ask_name("New folder".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
+            session.ask_name("New folder".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
                 session.mutate(MutateOp::CreateFolder {
                     parent_id: node_id.clone(),
                     name,
@@ -357,13 +377,14 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
         }
         Action::Import => {
             store.select(&node_id);
-            Intent::Import {
+            let mut import = session.import;
+            import.set(Some(ImportAsk {
                 parent_id: Some(node_id),
-            }
+            }));
         }
-        Action::Duplicate => Intent::Duplicate { node_id },
+        Action::Duplicate => session.duplicate(store, &node_id),
         Action::Rename => {
-            return session.ask_name(
+            session.ask_name(
                 format!("Rename {}", node.name),
                 "Rename",
                 node.name.clone(),
@@ -375,12 +396,17 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 },
             );
         }
-        Action::Reveal => Intent::Reveal {
-            file: node.file.clone(),
-        },
+        Action::Reveal => {
+            let file = node.file.clone();
+            spawn_forever(async move {
+                if let Err(error) = bridge::reveal_in_file_manager(&file).await {
+                    session.fail(error);
+                }
+            });
+        }
         Action::Delete => {
             let closes_unsaved = closes_unsaved(store, node);
-            return session.ask(Ask::Confirm {
+            session.ask(Ask::Confirm {
                 title: format!("Delete {}?", node.name),
                 body: delete_warning(node.kind.is_group(), closes_unsaved),
                 submit: "Delete".to_owned(),
@@ -391,8 +417,7 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 }),
             });
         }
-    };
-    store.intent(intent);
+    }
 }
 
 const CREATE_SUBMIT: &str = "Create";

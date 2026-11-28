@@ -18,6 +18,7 @@ use crate::bridge;
 use crate::dom;
 use crate::editor;
 use crate::model::destination::Destination;
+use crate::model::order::plan_duplicate;
 use crate::model::request::project;
 use crate::model::runs::Runs;
 use crate::workspace::WorkspaceStore;
@@ -109,6 +110,18 @@ pub struct SessionStore {
     /// `stores/aside.ts`: the command beside a request. It follows the active tab rather than
     /// belonging to one, and a group gets no aside.
     pub command_open: Signal<bool>,
+    /// `ImportPane`'s `importAsk`: open, and the group the import was asked from, if any.
+    pub import: Signal<Option<ImportAsk>>,
+    /// `MigratePane`: open or not. Its stages are its own.
+    pub migrate: Signal<bool>,
+    /// `CommandPalette`: open or not.
+    pub palette: Signal<bool>,
+}
+
+/// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportAsk {
+    pub parent_id: Option<String>,
 }
 
 /// The panes that are not a file, one at a time.
@@ -131,6 +144,9 @@ impl SessionStore {
             variable_writes: Signal::new(0),
             overlay: Signal::new(None),
             command_open: Signal::new(false),
+            import: Signal::new(None),
+            migrate: Signal::new(false),
+            palette: Signal::new(false),
         }
     }
 
@@ -146,6 +162,8 @@ impl SessionStore {
         self.failure.set(None);
         self.overlay.set(None);
         self.command_open.set(false);
+        self.import.set(None);
+        self.palette.set(false);
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
@@ -165,11 +183,11 @@ impl SessionStore {
 
     /// A name the shell may refuse: the dialog stays open on the refusal's message until the
     /// reader changes the name or cancels (`createNewWorkspace`'s `{ ok: false, message }`).
-    pub fn ask_checked_name(self, title: String, submit: &str, check: NameCheck) {
+    pub fn ask_checked_name(self, title: String, submit: &str, initial: String, check: NameCheck) {
         self.ask(Ask::Name {
             title,
             label: "Name".to_owned(),
-            initial: String::new(),
+            initial,
             submit: submit.to_owned(),
             on_confirm: Rc::new(|_| {}),
             check: Some(check),
@@ -260,12 +278,114 @@ impl SessionStore {
     /// A structural change: the engine answers with a fresh catalog, or says why it refused.
     pub fn mutate(self, op: MutateOp) {
         spawn_forever(async move {
-            let applied = bridge::intent_answer::<Option<MutateResult>>(Intent::Apply { ops: vec![op] }).await;
-            if let Err(error) = applied {
+            if let Err(error) = apply(vec![op]).await {
                 self.fail(error);
             }
         });
     }
+
+    /// `mutate(op, { open: true })`: and then follow the result, because creating a request and
+    /// then having to find it in the sidebar is a tool making you do its filing.
+    pub fn mutate_and_open(self, workspace: WorkspaceStore, op: MutateOp) {
+        spawn_forever(async move {
+            match apply(vec![op]).await {
+                Ok(node_id) => open_created(workspace, node_id).await,
+                Err(error) => self.fail(error),
+            }
+        });
+    }
+
+    /// `mutate` that answers instead of raising a banner: `Some(message)` on a refusal, for a
+    /// dialog that shows it beside the field (`createNewWorkspace`'s `{ ok: false, message }`).
+    pub async fn mutate_checked(self, workspace: WorkspaceStore, op: MutateOp, open: bool) -> Option<String> {
+        match apply(vec![op]).await {
+            Ok(node_id) => {
+                if open {
+                    open_created(workspace, node_id).await;
+                }
+                None
+            }
+            Err(error) => Some(error.message),
+        }
+    }
+
+    /// `duplicateNode`: the copy lands directly below the original and opens. What is copied is
+    /// the file on disk, not the tab's draft.
+    pub fn duplicate(self, workspace: WorkspaceStore, node_id: &str) {
+        let plan = plan_duplicate(&workspace.tree.peek().nodes, node_id);
+        let target_id = node_id.to_owned();
+        spawn_forever(async move {
+            if !plan.reorder.is_empty()
+                && let Err(error) = apply(plan.reorder).await
+            {
+                return self.fail(error);
+            }
+            match apply(vec![MutateOp::Duplicate {
+                target_id,
+                order: plan.order,
+            }])
+            .await
+            {
+                Ok(node_id) => open_created(workspace, node_id).await,
+                Err(error) => self.fail(error),
+            }
+        });
+    }
+
+    /// `makeEnvironment`: create (or copy) an environment and make it the active one, found by
+    /// node id and not by the typed name, which creation sanitises. A refusal comes back for the
+    /// name dialog to show.
+    pub async fn make_environment(self, workspace: WorkspaceStore, op: MutateOp) -> Option<String> {
+        let node_id = match apply(vec![op]).await {
+            Ok(node_id) => node_id,
+            Err(error) => return Some(error.message),
+        };
+        let Some(node_id) = node_id else {
+            return None;
+        };
+        // The catalog is a separate event in Tauri, so it may land a little after the answer.
+        for _ in 0..CREATED_FRAMES {
+            let name = workspace
+                .environments
+                .peek()
+                .iter()
+                .find(|environment| environment.id == node_id)
+                .map(|environment| environment.name.clone());
+            if let Some(name) = name {
+                self.choose_environment(Some(name));
+                return None;
+            }
+            dom::next_frame_within().await;
+        }
+        None
+    }
+}
+
+/// Frames to wait for the catalog that holds a node the engine just made. Electron's port orders
+/// the catalog before the answer; Tauri's event and invoke answer are separate channels.
+const CREATED_FRAMES: u32 = 60;
+
+/// Each change in order, stopping at the first refusal; the node the last one made or moved.
+async fn apply(ops: Vec<MutateOp>) -> Result<Option<String>, EngineError> {
+    let applied = bridge::intent_answer::<Option<MutateResult>>(Intent::Apply { ops }).await?;
+    Ok(applied.flatten().and_then(|result| result.node_id))
+}
+
+/// Selects, opens and reads what a mutation made, once its catalog is in.
+async fn open_created(workspace: WorkspaceStore, node_id: Option<String>) {
+    let Some(node_id) = node_id else {
+        return;
+    };
+    for _ in 0..CREATED_FRAMES {
+        if workspace.tree.peek().get(&node_id).is_some() {
+            open_node(workspace, &node_id);
+            return;
+        }
+        dom::next_frame_within().await;
+    }
+}
+
+impl SessionStore {
 
     /// `saveTab` for Cmd+S and the Save button.
     pub fn save(self, workspace: WorkspaceStore, node_id: &str) {

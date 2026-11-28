@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use std::rc::Rc;
 
 use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, WorkspaceHandle};
-use protocol::{Catalog, DocumentKind, EnginePush, Intent, MutateOp, RequestKind};
+use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::command_pane::CommandPane;
@@ -21,14 +21,18 @@ use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
+use crate::import_pane::ImportPane;
+use crate::migrate_pane::{MigratePane, MigrationFeed};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::persist::{self, Persistence};
 use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
+use crate::palette::CommandPalette;
 use crate::runner_pane::RunnerPane;
-use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
+use crate::search_pane::SearchStore;
+use crate::session::{Ask, CreateTarget, ImportAsk, Overlay, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
@@ -51,6 +55,7 @@ const MENU_SETTINGS: &str = "settings";
 const MENU_CREATE_WORKSPACE: &str = "create-workspace";
 const MENU_IMPORT: &str = "import-command";
 const MENU_COPY_COMMAND: &str = "copy-command";
+const MENU_MIGRATE: &str = "migrate-postman";
 /// `CREATE_WORKSPACE_ASK`'s title in `App.tsx`.
 const CREATE_WORKSPACE_TITLE: &str = "Create new workspace";
 /// Frames to wait for the first row before giving up on timing a catalog's paint.
@@ -137,6 +142,8 @@ pub fn App() -> Element {
     });
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
+    let search = use_context_provider(SearchStore::new);
+    let feed = use_context_provider(|| MigrationFeed(Signal::new(None)));
     let mut overlay = session.overlay;
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
@@ -179,6 +186,9 @@ pub fn App() -> Element {
             match next {
                 Shown::Workspace { root, launch } => {
                     host_failure.set(None);
+                    if !launch {
+                        search.clear();
+                    }
                     open_session(workspace, session, root, launch).await;
                 }
                 Shown::Catalog(text) => {
@@ -202,6 +212,17 @@ pub fn App() -> Element {
         }
     });
 
+    use_future(move || async move {
+        let mut progress = feed.0;
+        if let Err(error) = bridge::listen(bridge::MIGRATE_PROGRESS_EVENT, move |next: protocol::MigrationProgress| {
+            progress.set(Some(next));
+        })
+        .await
+        {
+            web_sys::console::info_1(&format!("no migration progress: {error}").into());
+        }
+    });
+
     // The engine's pushes: a run's events as they happen, and its end.
     use_future(move || async move {
         let (sender, mut pushed) = futures_channel::mpsc::unbounded::<EnginePush>();
@@ -220,32 +241,30 @@ pub fn App() -> Element {
 
     use_future(move || async move {
         shortcuts::listen(move |shortcut| {
-            let active = workspace.tabs.peek().active.clone();
             match shortcut {
+                Shortcut::Palette => {
+                    let mut palette = session.palette;
+                    palette.set(true);
+                }
+                Shortcut::Search => {
+                    sidebar_open.set(true);
+                    search.go_to();
+                }
                 Shortcut::Filter => {
                     sidebar_open.set(true);
-                    let mut focus = workspace.filter_focus;
-                    focus += 1;
+                    search.dismiss();
+                    // The box may only mount this frame (sidebar shut, or search showing), and
+                    // it takes the count it mounts with as already answered.
+                    spawn(async move {
+                        dom::next_frame_within().await;
+                        let mut focus = workspace.filter_focus;
+                        focus += 1;
+                    });
                 }
                 Shortcut::Sidebar => sidebar_open.toggle(),
                 Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
-                Shortcut::Save => {
-                    if let Some(node_id) = active {
-                        session.save(workspace, &node_id);
-                    }
-                }
-                Shortcut::Send => {
-                    let request = active.filter(|id| {
-                        workspace
-                            .tabs
-                            .peek()
-                            .get(id)
-                            .is_some_and(|tab| tab.kind == DocumentKind::Request)
-                    });
-                    if let Some(node_id) = request {
-                        session.send(workspace, &node_id);
-                    }
-                }
+                Shortcut::Save => save_active(workspace, session),
+                Shortcut::Send => send_active(workspace, session),
                 Shortcut::NextTab(step) => {
                     let next = workspace.tabs.peek().neighbour(step).map(|tab| tab.node_id.clone());
                     if let Some(next) = next {
@@ -269,7 +288,12 @@ pub fn App() -> Element {
                 MENU_SETTINGS => overlay.set(Some(Overlay::Settings)),
                 MENU_CREATE_WORKSPACE => ask_create_workspace(session),
                 MENU_IMPORT if workspace.root.peek().is_some() => {
-                    workspace.intent(Intent::Import { parent_id: None });
+                    let mut import = session.import;
+                    import.set(Some(ImportAsk { parent_id: None }));
+                }
+                MENU_MIGRATE => {
+                    let mut migrate = session.migrate;
+                    migrate.set(true);
                 }
                 MENU_COPY_COMMAND => {
                     let mut command_open = session.command_open;
@@ -376,6 +400,9 @@ pub fn App() -> Element {
             StatusBar { sidebar_open }
             CloseConfirm { confirm }
             AskDialog {}
+            ImportPane {}
+            MigratePane {}
+            CommandPalette { sidebar_open }
             Persistence {}
         }
     }
@@ -422,10 +449,11 @@ async fn open_session(workspace: WorkspaceStore, session: SessionStore, root: Op
 }
 
 /// The one naming dialog a workspace is created from: the File menu and the title bar's picker.
-fn ask_create_workspace(session: SessionStore) {
+pub(crate) fn ask_create_workspace(session: SessionStore) {
     session.ask_checked_name(
         CREATE_WORKSPACE_TITLE.to_owned(),
         "Create",
+        String::new(),
         Rc::new(|name: String| {
             Box::pin(async move {
                 match bridge::create_workspace(&name).await {
@@ -441,6 +469,47 @@ fn ask_create_workspace(session: SessionStore) {
             })
         }),
     );
+}
+
+/// `CREATE_ENVIRONMENT_ASK` and its personal twin: the picker's last two entries and the
+/// palette's two commands. A refused name keeps the dialog open; a created one is selected.
+pub(crate) fn ask_create_environment(workspace: WorkspaceStore, session: SessionStore, personal: bool) {
+    let title = if personal { "New personal environment" } else { "New environment" };
+    session.ask_checked_name(
+        title.to_owned(),
+        "Create",
+        String::new(),
+        Rc::new(move |name: String| {
+            let op = MutateOp::CreateEnvironment {
+                name,
+                personal: personal.then_some(true),
+            };
+            Box::pin(session.make_environment(workspace, op))
+        }),
+    );
+}
+
+/// `saveActiveTab`: Cmd+S and the palette's Save.
+pub(crate) fn save_active(workspace: WorkspaceStore, session: SessionStore) {
+    let active = workspace.tabs.peek().active.clone();
+    if let Some(node_id) = active {
+        session.save(workspace, &node_id);
+    }
+}
+
+/// `sendActiveTab`: Cmd+Enter and the palette's Send, on a request tab only.
+pub(crate) fn send_active(workspace: WorkspaceStore, session: SessionStore) {
+    let active = workspace.tabs.peek().active.clone();
+    let request = active.filter(|id| {
+        workspace
+            .tabs
+            .peek()
+            .get(id)
+            .is_some_and(|tab| tab.kind == DocumentKind::Request)
+    });
+    if let Some(node_id) = request {
+        session.send(workspace, &node_id);
+    }
 }
 
 /// Hands a catalog to the store and, once its first row is on screen, writes how long that took
@@ -844,7 +913,7 @@ fn CreateButton() -> Element {
                             CreateTarget::Folder if destination == ROOT_DESTINATION_ID => MutateOp::CreateCollection { name, order: None },
                             CreateTarget::Folder => MutateOp::CreateFolder { parent_id: destination, name, order: None },
                         };
-                        session.mutate(op);
+                        session.mutate_and_open(workspace, op);
                     }),
                 });
             },
@@ -897,11 +966,7 @@ fn EnvironmentPicker() -> Element {
             separator_before: Some(separator),
             on_change: move |picked: String| match picked.as_str() {
                 CREATE_ENVIRONMENT | CREATE_PERSONAL_ENVIRONMENT => {
-                    let personal = picked == CREATE_PERSONAL_ENVIRONMENT;
-                    let title = if personal { "New personal environment" } else { "New environment" };
-                    session.ask_name(title.to_owned(), "Create", String::new(), move |name| {
-                        session.mutate(MutateOp::CreateEnvironment { name, personal: personal.then_some(true) });
-                    });
+                    ask_create_environment(workspace, session, picked == CREATE_PERSONAL_ENVIRONMENT);
                 }
                 NO_ENVIRONMENT => session.choose_environment(None),
                 UNCHOSEN_ENVIRONMENT => {}

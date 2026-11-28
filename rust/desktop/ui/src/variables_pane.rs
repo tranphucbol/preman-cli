@@ -258,11 +258,14 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                             Copy::Other => !source.personal,
                         };
                         let target_id = source.id.clone();
-                        session.ask_name(
+                        session.ask_checked_name(
                             duplicate_title(&source, personal),
                             "Duplicate",
                             format!("{}{COPY_SUFFIX}", source.name),
-                            move |name| session.mutate(MutateOp::DuplicateEnvironment { target_id: target_id.clone(), name, personal }),
+                            std::rc::Rc::new(move |name: String| {
+                                let op = MutateOp::DuplicateEnvironment { target_id: target_id.clone(), name, personal };
+                                Box::pin(session.make_environment(workspace, op))
+                            }),
                         );
                     },
                     on_dismiss: move |_| menu.set(None),

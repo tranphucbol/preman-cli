@@ -599,6 +599,40 @@ pub fn Banner(
     }
 }
 
+const PROGRESS_TRACK: &str = "relative h-1 w-full overflow-hidden rounded-full bg-control";
+const PROGRESS_FILL: &str =
+    "h-full w-full origin-left bg-accent transition-transform duration-(--duration-panel) ease-out";
+
+/// `ui/Progress.tsx`: a determinate bar when the total is known, the in-flight sweep when not
+/// (no `aria-valuenow`, which is how ARIA spells indeterminate).
+#[component]
+pub fn Progress(done: u64, total: Option<u64>, label: String, #[props(default)] class: String) -> Element {
+    match total {
+        None => rsx! {
+            div {
+                role: "progressbar",
+                aria_label: "{label}",
+                class: "{PROGRESS_TRACK} inflight-bar {class}",
+                style: "--inflight-thickness: 4px",
+            }
+        },
+        Some(total) => {
+            let scale = crate::model::migration::bar_scale(done, Some(total));
+            rsx! {
+                div {
+                    role: "progressbar",
+                    aria_label: "{label}",
+                    aria_valuemin: "0",
+                    aria_valuemax: "{total}",
+                    aria_valuenow: "{done}",
+                    class: "{PROGRESS_TRACK} {class}",
+                    div { class: PROGRESS_FILL, style: "transform: scaleX({scale})" }
+                }
+            }
+        }
+    }
+}
+
 /// `SkeletonBlock`: a grey bar standing in for text that has not arrived.
 pub fn skeleton_block(width: Option<u32>, class: &str) -> Element {
     rsx! {
