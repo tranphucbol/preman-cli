@@ -43,5 +43,9 @@ web-sys = { version = "0.3", features = [
     "Window",
 ] }
 
+[dev-dependencies]
+# The generated 1000-request catalog the filter budget is timed against (`model/perf.rs`).
+protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
+
 [lints]
 workspace = true

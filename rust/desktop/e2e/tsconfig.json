@@ -6,7 +6,15 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework", "@wdio/tauri-service"]
+    "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework"]
   },
-  "include": ["wdio.conf.ts", "wdio.live.conf.ts", "support.ts", "specs/**/*.ts", "live/**/*.ts"]
+  "include": [
+    "wdio.conf.ts",
+    "wdio.live.conf.ts",
+    "wdio.perf.conf.ts",
+    "support.ts",
+    "specs/**/*.ts",
+    "live/**/*.ts",
+    "perf/**/*.ts"
+  ]
 }

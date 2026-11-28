@@ -30,7 +30,8 @@
     "desktop:package": "bun run --filter '@preman/desktop' build && bun run --cwd packages/desktop package",
     "tauri:run": "rust/desktop/scripts/build.sh app && rust/desktop/target/debug/preman",
     "tauri:package": "rust/desktop/scripts/build.sh bundle",
-    "tauri:test": "rust/desktop/scripts/build.sh test"
+    "tauri:test": "rust/desktop/scripts/build.sh test",
+    "tauri:perf": "rust/desktop/scripts/build.sh perf"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

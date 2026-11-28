@@ -14,5 +14,12 @@ cli-rs = { path = "../cli-rs" }
 
 [workspace]
 
+# As in rust/desktop. Fat LTO takes the binary from 17.9 to 12.0 MB for 33 s more of a clean
+# release build; thin LTO stops at 13.0 MB. Startup does not move either way (`list` ~8 ms).
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [dev-dependencies]
 trycmd = "1.2.1"
