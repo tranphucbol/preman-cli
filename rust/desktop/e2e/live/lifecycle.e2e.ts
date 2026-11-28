@@ -337,7 +337,7 @@ describe("the app's lifecycle and the data it keeps", () => {
     expect(menus.map(([title]) => title).slice(-4)).toEqual(["File", "Edit", "View", "Window"]);
     if (process.platform === "darwin") {
       const app = menus[0]?.[1] ?? [];
-      expect(app).toContain("Check for Updates… (disabled)");
+      expect(app).toContain("Check for Updates…");
       expect(app).toContain("Settings…");
     }
   });

@@ -1,16 +1,17 @@
 //! The application menu: `main.ts`'s template, item for item.
 //!
 //! Open Workspace… is the shell's own (`main.rs`'s `open_workspace_dialog`); every other item the
-//! page acts on is sent to it as a `menu` event carrying the item's id. Migrate from Postman… and
-//! Check for Updates… stay disabled until migration and the updater are ported, so the menu shows
-//! what is coming without offering what is not there.
+//! page acts on is sent to it as a `menu` event carrying the item's id. Check for Updates… is both:
+//! the shell starts the check (`updates.rs`) and the page opens Settings to show it. Migrate from
+//! Postman… stays disabled until migration is ported, so the menu shows what is coming without
+//! offering what is not there.
 
 use tauri::menu::{Menu, MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
 
 pub const MENU_EVENT: &str = "menu";
 pub const SETTINGS: &str = "settings";
-const CHECK_FOR_UPDATES: &str = "check-for-updates";
+pub const CHECK_FOR_UPDATES: &str = "check-for-updates";
 pub const OPEN_WORKSPACE: &str = "open-workspace";
 const CREATE_WORKSPACE: &str = "create-workspace";
 const MIGRATE_POSTMAN: &str = "migrate-postman";
@@ -51,9 +52,7 @@ fn settings_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::M
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
     if cfg!(target_os = "macos") {
-        let updates = MenuItemBuilder::with_id(CHECK_FOR_UPDATES, "Check for Updates…")
-            .enabled(NOT_YET)
-            .build(app)?;
+        let updates = MenuItemBuilder::with_id(CHECK_FOR_UPDATES, "Check for Updates…").build(app)?;
         let app_menu = SubmenuBuilder::new(app, "preman")
             .about(None)
             .separator()

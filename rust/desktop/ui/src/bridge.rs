@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_channel::oneshot;
 
 use protocol::session::{CreateWorkspaceResult, SessionSnapshot, WorkspaceHandle};
+use protocol::update::UpdateView;
 use protocol::{
     Catalog, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent,
 };
@@ -39,6 +40,9 @@ pub const WORKSPACE_EVENT: &str = "workspace";
 
 /// A workspace's engine stopped for good (`HostFailure`).
 pub const HOST_FAILURE_EVENT: &str = "host-failure";
+
+/// The updater moved to another phase (`UpdateStatus`).
+pub const UPDATE_STATE_EVENT: &str = "update-state";
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
@@ -230,6 +234,37 @@ struct SaveSession<'a> {
 /// The workspace the shell has open, or is about to: known before its catalog is.
 pub async fn reopening() -> Result<Option<String>, EngineError> {
     invoke_json("reopening", JsValue::UNDEFINED).await
+}
+
+/// The running version, the auto-check preference and the updater's phase now.
+pub async fn update_view() -> Result<UpdateView, EngineError> {
+    invoke_json("update_view", JsValue::UNDEFINED).await
+}
+
+/// One of the updater's commands that take nothing and answer nothing; the result arrives as an
+/// `UPDATE_STATE_EVENT`. `install_update` quits the app when it answers `true`.
+pub async fn update_command(command: &str) -> Result<(), EngineError> {
+    invoke_json::<Option<bool>>(command, JsValue::UNDEFINED).await.map(drop)
+}
+
+#[derive(Serialize)]
+struct Version<'a> {
+    version: &'a str,
+}
+
+#[derive(Serialize)]
+struct Enabled {
+    enabled: bool,
+}
+
+pub async fn skip_update(version: &str) -> Result<(), EngineError> {
+    let args = to_js(&Version { version }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("skip_update", args).await.map(drop)
+}
+
+pub async fn set_auto_check(enabled: bool) -> Result<(), EngineError> {
+    let args = to_js(&Enabled { enabled }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("set_auto_check", args).await.map(drop)
 }
 
 /// The workspaces opened before, newest first.

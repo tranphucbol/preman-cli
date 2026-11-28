@@ -19,6 +19,7 @@ pub mod stream;
 pub mod tabs;
 pub mod tokens;
 pub mod tree;
+pub mod update;
 
 #[cfg(test)]
 pub mod tests {

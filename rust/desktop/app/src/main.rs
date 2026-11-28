@@ -26,6 +26,7 @@ mod store;
     reason = "ADR-029: AppKit's window buttons have no safe binding to move them"
 )]
 mod traffic_lights;
+mod updates;
 mod window;
 mod workspace;
 
@@ -52,6 +53,7 @@ use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
 use crate::runs::{Post, Runs};
 use crate::store::{APP_DIR, PROFILE_ENV, Store, WindowBounds};
+use crate::updates::AppUpdater;
 use crate::workspace::Workspace;
 
 /// If the page never says it painted — a wasm that failed to load — the window still appears,
@@ -190,6 +192,12 @@ fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         }
         WindowEvent::CloseRequested { .. } => handle.state::<Shell>().save_bounds(),
+        // `updater.stop()` on `closed`: no check runs for a window that is not there to show it.
+        WindowEvent::Destroyed => {
+            if let Some(updater) = handle.try_state::<AppUpdater>() {
+                updater.stop();
+            }
+        }
         _ => {}
     });
     let handle = app.clone();
@@ -218,8 +226,9 @@ fn page_error(shell: State<'_, Shell>, message: String) {
 
 /// The page has rendered its first frame: Electron's `ready-to-show`.
 #[tauri::command]
-fn page_ready(app: AppHandle, shell: State<'_, Shell>) {
+fn page_ready(app: AppHandle, shell: State<'_, Shell>, updater: State<'_, AppUpdater>) {
     show(&app, &shell);
+    updates::start(&updater, &shell);
 }
 
 fn degraded(app: &AppHandle, shell: &Shell, error: protocol::EngineError) -> Response {
@@ -599,6 +608,13 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         menu::OPEN_WORKSPACE => open_workspace_dialog(app),
+        // Checked here, shown there: the page opens Settings, where the Updates section is.
+        menu::CHECK_FOR_UPDATES => {
+            if let Some(updater) = app.try_state::<AppUpdater>() {
+                updates::check_manually(&updater);
+            }
+            menu::forward(app, menu::CHECK_FOR_UPDATES);
+        }
         id => menu::forward(app, id),
     }
 }
@@ -616,6 +632,9 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
             let shell = app.state::<Shell>();
             shell.save_bounds();
             shell.hosts.close_all();
+            if let Some(updater) = app.try_state::<AppUpdater>() {
+                updater.stop();
+            }
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => focus(app),
@@ -700,6 +719,13 @@ fn main() {
             diagnostics,
             read_log,
             control_window,
+            updates::update_view,
+            updates::check_for_update,
+            updates::download_update,
+            updates::install_update,
+            updates::skip_update,
+            updates::set_auto_check,
+            updates::open_update_notes,
             e2e_answer_dialog,
             e2e_messages,
             e2e_set_bounds,
@@ -732,7 +758,14 @@ fn main() {
         save_session,
         diagnostics,
         read_log,
-        control_window
+        control_window,
+        updates::update_view,
+        updates::check_for_update,
+        updates::download_update,
+        updates::install_update,
+        updates::skip_update,
+        updates::set_auto_check,
+        updates::open_update_notes
     ]);
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -779,6 +812,7 @@ fn main() {
                 shown: AtomicBool::new(false),
             });
             let shell = app.state::<Shell>();
+            app.manage(updates::create(app.handle(), &shell.diagnostics));
             if let Some(root) = &reopened {
                 shell.open_workspace(root);
             }

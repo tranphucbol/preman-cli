@@ -11,6 +11,10 @@
  *   ASSET        the path to the built `*-mac.zip`
  *   OUTPUT       where to write the manifest; the signature goes beside it with `.sig` appended
  *   PREMAN_UPDATE_KEY   the Ed25519 private key, PEM, from the environment's secret
+ *   PLATFORM     optional, Node's name for the payload's OS (`darwin`, `win32`, `linux`). Set, it
+ *                is written into the manifest, which the Tauri app checks against its own; unset,
+ *                the manifest is the one the Electron app has always read, byte for byte
+ *   ARCH         optional, `arm64` or `x64`; `arm64` when unset, the only Electron build
  *
  * `node:crypto` and nothing else. Ed25519 needs no dependency, and a signing step that installed
  * one would be a signing step with a supply chain.
@@ -25,7 +29,7 @@ import { createReadStream, statSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 
 const SCHEMA = 1;
-const ARCH = "arm64";
+const DEFAULT_ARCH = "arm64";
 const JSON_INDENT = 2;
 const ENCODING = "utf8";
 const SIGNATURE_SUFFIX = ".sig";
@@ -54,13 +58,18 @@ const repository = required("REPOSITORY");
 const assetPath = required("ASSET");
 const output = required("OUTPUT");
 const key = required("PREMAN_UPDATE_KEY");
+const platform = process.env.PLATFORM || MISSING;
+const arch = process.env.ARCH || DEFAULT_ARCH;
 
 const { size } = statSync(assetPath);
 
 const manifest = {
   schema: SCHEMA,
   version,
-  arch: ARCH,
+  // Electron reads no `platform` and ignores what it does not read, so a manifest that names one
+  // is still one it could verify; leaving it out keeps the Electron document exactly as it was.
+  ...(platform === MISSING ? {} : { platform }),
+  arch,
   asset: {
     url: `https://github.com/${repository}/releases/download/${tag}/${basename(assetPath)}`,
     sizeBytes: size,

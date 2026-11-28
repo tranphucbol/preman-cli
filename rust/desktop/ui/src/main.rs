@@ -34,6 +34,7 @@ mod stream_viewer;
 mod style;
 mod tab_strip;
 mod token_box;
+mod update;
 mod variables_pane;
 mod workspace;
 

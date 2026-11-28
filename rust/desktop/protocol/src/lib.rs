@@ -7,7 +7,8 @@
 //! status, the mutations a sidebar plans (`MutateOp`, `MutateResult`), `EngineError`, a session's
 //! tab (`SessionTab`) and the ordering constants; a run's events (`run`), and the requests,
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
-//! plans and report text (`specs`). Not mirrored: imports and phases, which no Rust pane reads yet.
+//! plans and report text (`specs`); the updater's phases (`update`). Not mirrored: imports and
+//! phases, which no Rust pane reads yet.
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
@@ -20,6 +21,7 @@ pub mod run;
 pub mod sample;
 pub mod session;
 pub mod specs;
+pub mod update;
 
 pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
