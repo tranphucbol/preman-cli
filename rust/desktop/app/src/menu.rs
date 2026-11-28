@@ -1,8 +1,9 @@
 //! The application menu: `main.ts`'s template, item for item.
 //!
-//! Every item the page acts on is sent to it as a `menu` event carrying the item's id. Today the
-//! page acts on Settings alone; the workspace items are disabled until the engine exists to answer
-//! them, so the menu shows what is coming without offering what is not there.
+//! Open Workspace… is the shell's own (`main.rs`'s `open_workspace_dialog`); every other item the
+//! page acts on is sent to it as a `menu` event carrying the item's id. Migrate from Postman… and
+//! Check for Updates… stay disabled until migration and the updater are ported, so the menu shows
+//! what is coming without offering what is not there.
 
 use tauri::menu::{Menu, MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -10,7 +11,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 pub const MENU_EVENT: &str = "menu";
 pub const SETTINGS: &str = "settings";
 const CHECK_FOR_UPDATES: &str = "check-for-updates";
-const OPEN_WORKSPACE: &str = "open-workspace";
+pub const OPEN_WORKSPACE: &str = "open-workspace";
 const CREATE_WORKSPACE: &str = "create-workspace";
 const MIGRATE_POSTMAN: &str = "migrate-postman";
 const IMPORT_COMMAND: &str = "import-command";
@@ -20,15 +21,17 @@ const COPY_COMMAND: &str = "copy-command";
 const NOT_YET: bool = false;
 
 fn file_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
-    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).enabled(NOT_YET).build(app);
+    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let open = MenuItemBuilder::with_id(OPEN_WORKSPACE, "Open Workspace…")
         .accelerator("CmdOrCtrl+Shift+O")
+        .build(app)?;
+    let migrate = MenuItemBuilder::with_id(MIGRATE_POSTMAN, "Migrate from Postman…")
         .enabled(NOT_YET)
         .build(app)?;
     let builder = SubmenuBuilder::new(app, "File")
         .item(&open)
         .item(&item(CREATE_WORKSPACE, "Create New Workspace…")?)
-        .item(&item(MIGRATE_POSTMAN, "Migrate from Postman…")?)
+        .item(&migrate)
         .item(&item(IMPORT_COMMAND, "Import from cURL or grpcurl…")?)
         .item(&item(COPY_COMMAND, "Copy as cURL or grpcurl")?);
     let builder = if cfg!(target_os = "macos") {

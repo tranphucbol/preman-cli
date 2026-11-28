@@ -1,12 +1,18 @@
 //! The preman desktop shell (ADR-002, ADR-014): one Tauri 2 window around the Dioxus page.
 //!
-//! Holds no workspace state. It owns the window's chrome, the menu, and the app data file; the
-//! page owns everything drawn inside the window.
+//! Holds no workspace state. It owns the window's chrome, the menu, the app data file, the log, and
+//! one engine process per open workspace (`hosts.rs`); the page owns everything drawn inside the
+//! window. Started as `preman --engine-host <root>` the same binary is that engine process instead
+//! (`engine_host.rs`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod diagnostics;
 mod dialogs;
 mod engine;
+mod engine_host;
+mod hosts;
+mod lifecycle;
 mod live;
 mod menu;
 mod protos;
@@ -23,36 +29,89 @@ mod traffic_lights;
 mod window;
 mod workspace;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use core_runner_rs::BodyStore;
+use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, HostFailure, SessionSnapshot, WorkspaceHandle};
 use protocol::{
     DialogAnswer, DialogAsk, EngineCall, EnginePush, EngineRequest, EngineResponse, GitStatus, Intent,
-    RunAcknowledgement, RunArgs,
+    RunAcknowledgement,
 };
+use serde_json::value::RawValue;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 
+use crate::diagnostics::{Diagnostics, Level, LogRecord};
 use crate::engine::Engine;
-use crate::live::{Live, Outgoing};
-use crate::run_live::LiveRunner;
-use crate::runs::{Post, Runner, Runs};
-use crate::store::{PROFILE_ENV, Store};
+use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
+use crate::hosts::{HostEvent, Hosts, Reply};
+use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
+use crate::runs::{Post, Runs};
+use crate::store::{APP_DIR, PROFILE_ENV, Store, WindowBounds};
 use crate::workspace::Workspace;
 
 /// If the page never says it painted — a wasm that failed to load — the window still appears,
 /// showing the background colour and whatever the page did manage, rather than nothing at all.
 const SHOW_FALLBACK: Duration = Duration::from_secs(3);
 const STARTUP_LABEL: &str = "preman: first frame ";
+/// The workspace the window now shows (`String`, or `null` for none): the page resumes it.
+const WORKSPACE_EVENT: &str = "workspace";
+/// `onHostFailure`: an engine that stopped, as the banner shows it.
+const HOST_FAILURE_EVENT: &str = "host-failure";
+const SHARED_PROTO_ROOT_ENV: &str = "PREMAN_SHARED_PROTO_ROOT";
+const LOG_TAIL_LINES: usize = 500;
 
 struct Shell {
     store: Store,
+    diagnostics: Arc<Diagnostics>,
+    hosts: Hosts,
+    /// The workspace the window talks to: `main.ts`'s `attached`. Its engine's pushes reach the
+    /// page; another's are dropped.
+    attached: Mutex<Option<String>>,
+    /// Where the window was last, kept as it moves and written when it closes.
+    bounds: Mutex<Option<WindowBounds>>,
     started: Instant,
     shown: AtomicBool,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shell {
+    fn note(&self, level: Level, line: &str) {
+        self.diagnostics.write(level, line);
+    }
+
+    fn attached(&self) -> Option<String> {
+        lock(&self.attached).clone()
+    }
+
+    /// `openWorkspace`: the previous workspace's engine released, `root` reopened next launch and
+    /// first in the list, its engine open, and the window talking to it.
+    fn open_workspace(&self, root: &str) {
+        let previous = self.store.read().active_root;
+        if let Some(previous) = previous.filter(|previous| previous != root) {
+            self.hosts.release(&previous);
+        }
+        if let Err(error) = self.store.opened(root) {
+            self.note(Level::Error, &format!("the workspace could not be recorded: {error}"));
+        }
+        self.hosts.open(root);
+        *lock(&self.attached) = Some(root.to_owned());
+    }
+
+    fn save_bounds(&self) {
+        if let Some(bounds) = *lock(&self.bounds)
+            && let Err(error) = self.store.save_window(bounds)
+        {
+            self.note(Level::Error, &format!("the window bounds could not be saved: {error}"));
+        }
+    }
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, shell: &Shell) {
@@ -66,6 +125,81 @@ fn show<R: Runtime>(app: &AppHandle<R>, shell: &Shell) {
     eprintln!("{STARTUP_LABEL}{} ms after launch", shell.started.elapsed().as_millis());
 }
 
+/// `refuseLaunch`: said, and shown, never thrown: nothing waits on an open-file for an answer.
+fn refuse<R: Runtime>(app: &AppHandle<R>, root: &Path) {
+    let root = root.to_string_lossy();
+    app.state::<Shell>()
+        .note(Level::Warn, &format!("{REFUSED_LAUNCH_PREFIX}{root}"));
+    dialogs::warn(
+        app,
+        &app.state::<dialogs::Queued>(),
+        NOT_A_WORKSPACE_MESSAGE,
+        &lifecycle::not_a_workspace_detail(&root),
+    );
+}
+
+/// `showWorkspace`: a folder from Finder, the dock or a second launch, on screen. The window is
+/// made again if it was closed, and switched if it shows another workspace.
+fn show_workspace<R: Runtime>(app: &AppHandle<R>, root: &Path) {
+    if !lifecycle::looks_like_workspace(root) {
+        refuse(app, root);
+        return;
+    }
+    let shell = app.state::<Shell>();
+    let root = root.to_string_lossy().into_owned();
+    if shell.attached().as_deref() != Some(root.as_str()) {
+        shell.open_workspace(&root);
+        let _ = app.emit(WORKSPACE_EVENT, Some(&root));
+    }
+    focus(app);
+}
+
+/// The window, made again when none is open, brought forward.
+fn focus<R: Runtime>(app: &AppHandle<R>) {
+    match app.get_webview_window(window::MAIN_LABEL) {
+        Some(window) => {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        None => {
+            if let Err(error) = create_window(app) {
+                app.state::<Shell>()
+                    .note(Level::Error, &format!("the window could not be made: {error}"));
+            }
+        }
+    }
+}
+
+fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let shell = app.state::<Shell>();
+    shell.shown.store(false, Ordering::SeqCst);
+    let state = shell.store.read();
+    let window = window::create(app, &shell.store.preferences(), state.window)?;
+    *lock(&shell.bounds) = window::bounds(&window);
+    let handle = app.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if let Some(window) = handle.get_webview_window(window::MAIN_LABEL)
+                && let Some(bounds) = window::bounds(&window)
+                // A minimised or full-screen window is not where it should reopen.
+                && !window.is_minimized().unwrap_or(false)
+                && !window.is_fullscreen().unwrap_or(false)
+            {
+                *lock(&handle.state::<Shell>().bounds) = Some(bounds);
+            }
+        }
+        WindowEvent::CloseRequested { .. } => handle.state::<Shell>().save_bounds(),
+        _ => {}
+    });
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SHOW_FALLBACK);
+        show(&handle, &handle.state::<Shell>());
+    });
+    Ok(())
+}
+
 #[tauri::command]
 fn save_preferences(app: AppHandle, shell: State<'_, Shell>, preferences: Preferences) -> Result<(), String> {
     window::apply_chrome(&app, &preferences).map_err(|error| error.to_string())?;
@@ -75,11 +209,11 @@ fn save_preferences(app: AppHandle, shell: State<'_, Shell>, preferences: Prefer
         .map_err(|error| error.to_string())
 }
 
-/// What went wrong in the page, on the shell's stderr: a webview's console is not somewhere anyone
-/// looks, and an uncaught error there is otherwise silent.
+/// What went wrong in the page, in the log: a webview's console is not somewhere anyone looks,
+/// and an uncaught error there is otherwise silent.
 #[tauri::command]
-fn page_error(message: String) {
-    eprintln!("preman page: {message}");
+fn page_error(shell: State<'_, Shell>, message: String) {
+    shell.note(Level::Error, &format!("the page reported: {message}"));
 }
 
 /// The page has rendered its first frame: Electron's `ready-to-show`.
@@ -88,39 +222,60 @@ fn page_ready(app: AppHandle, shell: State<'_, Shell>) {
     show(&app, &shell);
 }
 
+fn degraded(app: &AppHandle, shell: &Shell, error: protocol::EngineError) -> Response {
+    let message = std::iter::once(error.message)
+        .chain(error.details)
+        .collect::<Vec<_>>()
+        .join("\n");
+    shell.note(Level::Warn, &message);
+    let _ = app.emit(engine::PUSH_EVENT, EnginePush::Degraded { message });
+    Response::new(b"null".to_vec())
+}
+
 /// The open workspace's catalog as JSON bytes (`null` with none): the page parses them in wasm,
 /// which costs a fraction of reading five thousand nodes back out of JavaScript objects.
 ///
 /// A workspace that does not open answers `null` and says why as a `degraded` push, which the
 /// page shows as a banner.
 ///
-/// This and the other engine commands are `async`: Tauri runs them off the main thread, so a slow
-/// git or a large catalog never holds up another command or the window. What must stay in order
-/// is kept in order where it is decided: the host's lock orders its pushes, and the page sends its
-/// intents one at a time (`bridge::intent`).
+/// This and the other engine commands are `async`: Tauri runs them off the main thread, and each
+/// waits on the workspace's engine process (`hosts.rs`), which answers each call on its own
+/// thread. What must stay in order is kept in order where it is decided: the host's lock orders
+/// its pushes, and the page sends its intents one at a time (`bridge::intent`).
 #[tauri::command(async)]
-fn catalog(app: AppHandle, workspace: State<'_, Workspace>, live: State<'_, Live>) -> Response {
-    match live.catalog_bytes() {
-        None => Response::new(workspace.catalog_bytes()),
-        Some(Ok(bytes)) => Response::new(bytes),
-        Some(Err(error)) => {
-            let message = std::iter::once(error.message)
-                .chain(error.details)
-                .collect::<Vec<_>>()
-                .join("\n");
-            eprintln!("preman: {message}");
-            let _ = app.emit(engine::PUSH_EVENT, EnginePush::Degraded { message });
-            Response::new(b"null".to_vec())
-        }
+fn catalog(app: AppHandle, shell: State<'_, Shell>, workspace: State<'_, Workspace>) -> Response {
+    let Some(root) = shell.attached() else {
+        return Response::new(workspace.catalog_bytes());
+    };
+    match shell.hosts.call(&root, HostCall::Catalog) {
+        Some(Reply::Catalog(bytes)) => Response::new(bytes),
+        Some(Reply::CatalogError(error)) => degraded(&app, &shell, error),
+        Some(Reply::Json(_)) | None => degraded(&app, &shell, hosts::stopped()),
     }
 }
 
 #[tauri::command(async)]
-fn git_status(workspace: State<'_, Workspace>, live: State<'_, Live>) -> Option<GitStatus> {
-    if live.is_open() {
-        return live.git_status();
+fn git_status(shell: State<'_, Shell>, workspace: State<'_, Workspace>) -> Option<GitStatus> {
+    let Some(root) = shell.attached() else {
+        return workspace.git_status();
+    };
+    match shell.hosts.call(&root, HostCall::GitStatus) {
+        Some(Reply::Json(json)) => serde_json::from_str(&json).ok().flatten(),
+        _ => None,
     }
-    workspace.git_status()
+}
+
+fn raw<T: serde::Serialize>(value: &T) -> Box<RawValue> {
+    serde_json::value::to_raw_value(value).unwrap_or_else(|_| RawValue::NULL.to_owned())
+}
+
+fn engine_reply(reply: Option<Reply>, id: u64) -> Box<RawValue> {
+    match reply {
+        Some(Reply::Json(json)) => {
+            RawValue::from_string(json).unwrap_or_else(|_| raw(&EngineResponse::err(id, hosts::stopped())))
+        }
+        _ => raw(&EngineResponse::err(id, hosts::stopped())),
+    }
 }
 
 /// Something only an engine can do: run, save, write a file. The real engine answers a save with
@@ -129,63 +284,67 @@ fn git_status(workspace: State<'_, Workspace>, live: State<'_, Live>) -> Option<
 /// recorded either way.
 #[tauri::command(async)]
 fn intent(
+    shell: State<'_, Shell>,
     workspace: State<'_, Workspace>,
-    live: State<'_, Live>,
     runs: State<'_, Arc<Runs>>,
     intent: Intent,
-) -> Option<EngineResponse> {
-    let answer = live.intent(&intent);
+) -> Option<Box<RawValue>> {
+    workspace.record(intent.clone());
+    if let Some(root) = shell.attached() {
+        let reply = shell.hosts.call(&root, HostCall::Intent { intent });
+        return match reply {
+            Some(Reply::Json(json)) => RawValue::from_string(json).ok().filter(|json| json.get() != "null"),
+            _ => Some(raw(&EngineResponse::err(0, hosts::stopped()))),
+        };
+    }
     match &intent {
         Intent::Send { node_id, environment } => {
-            let mut args = RunArgs::new(node_id.clone());
+            let mut args = protocol::RunArgs::new(node_id.clone());
             args.environment.clone_from(environment);
-            runs.start(args, node_for(&workspace, &live, node_id));
+            runs.start(args, sample_node(&workspace, node_id));
         }
         Intent::Cancel { run_id } => runs.cancel(run_id),
         _ => {}
     }
-    workspace.record(intent);
-    answer
+    None
 }
 
-fn node_for(workspace: &Workspace, live: &Live, node_id: &str) -> Option<protocol::CatalogNode> {
-    if live.is_open() {
-        return live.node(node_id);
-    }
+fn sample_node(workspace: &Workspace, node_id: &str) -> Option<protocol::CatalogNode> {
     workspace.with_catalog(|catalog| {
         catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == node_id).cloned())
     })
 }
 
 /// What the page asks an engine and waits for: a document, a window of a body. Electron's
-/// `EngineRequest`, answered by the real engine when a workspace is open and by the stub otherwise.
+/// `EngineRequest`, answered by the workspace's engine process, or by the stub for a sample.
 ///
 /// `run` and `cancel` are the runner's: Electron's host answers `run` with the run id and streams
-/// the rest, so both go to the run seam here, as a Send intent does.
+/// the rest, so both go to the run seam, as a Send intent does.
 #[tauri::command(async)]
 fn engine(
+    shell: State<'_, Shell>,
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
-    live: State<'_, Live>,
     runs: State<'_, Arc<Runs>>,
     request: EngineRequest,
-) -> EngineResponse {
+) -> Box<RawValue> {
+    if let Some(root) = shell.attached() {
+        let id = request.id;
+        return engine_reply(shell.hosts.call(&root, HostCall::Engine { request }), id);
+    }
     match &request.call {
         EngineCall::Run { args } => {
-            let run_id = runs.start(args.clone(), node_for(&workspace, &live, &args.node_id));
-            return EngineResponse::ok(request.id, &RunAcknowledgement { run_id });
+            let run_id = runs.start(args.clone(), sample_node(&workspace, &args.node_id));
+            return raw(&EngineResponse::ok(request.id, &RunAcknowledgement { run_id }));
         }
         EngineCall::Cancel { run_id } => {
             runs.cancel(run_id);
-            return EngineResponse::ok(request.id, &serde_json::Value::Null);
+            return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
         }
         _ => {}
     }
-    if let Some(response) = live.answer(&request) {
-        return response;
-    }
     let git = workspace.git_status();
-    workspace.with_catalog(|catalog| engine.answer(catalog, git, request))
+    raw(&workspace.with_catalog(|catalog| engine.answer(catalog, git, request)))
 }
 
 /// A native picker, or for a report the save sheet and the write (`dialogs.rs`).
@@ -194,11 +353,148 @@ fn dialog(app: AppHandle, queued: State<'_, dialogs::Queued>, ask: DialogAsk) ->
     dialogs::answer(&app, &queued, &ask)
 }
 
+/// `listWorkspaces`: the registered workspaces, newest first.
+#[tauri::command]
+fn list_workspaces(shell: State<'_, Shell>) -> Vec<WorkspaceHandle> {
+    shell.store.handles()
+}
+
+/// `pickWorkspace`: a directory from the picker, or `None` when cancelled or not a workspace
+/// (which is said in a message box, as Electron does).
+#[tauri::command(async)]
+fn pick_workspace(app: AppHandle, queued: State<'_, dialogs::Queued>) -> Result<Option<String>, String> {
+    let picked = dialogs::answer(&app, &queued, &DialogAsk::Workspace)?;
+    let Some(root) = picked.into_iter().next() else {
+        return Ok(None);
+    };
+    if !lifecycle::looks_like_workspace(Path::new(&root)) {
+        dialogs::warn(
+            &app,
+            &queued,
+            NOT_A_WORKSPACE_MESSAGE,
+            &lifecycle::not_a_workspace_detail(&root),
+        );
+        return Ok(None);
+    }
+    Ok(Some(root))
+}
+
+/// `openWorkspace`: the window switches to `root`; the page resumes it on the `workspace` event.
+#[tauri::command]
+fn open_workspace(app: AppHandle, shell: State<'_, Shell>, root: String) {
+    shell.open_workspace(&root);
+    let _ = app.emit(WORKSPACE_EVENT, Some(&root));
+}
+
+/// `readReopening`: the workspace the window shows, which at launch is the one being reopened.
+#[tauri::command]
+fn reopening(shell: State<'_, Shell>) -> Option<String> {
+    shell.attached()
+}
+
+#[tauri::command(async)]
+fn create_workspace(app: AppHandle, name: String) -> Result<CreateWorkspaceResult, String> {
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    Ok(lifecycle::create_workspace(&home, &name))
+}
+
+/// `forgetWorkspace`: off the list; its engine released.
+#[tauri::command]
+fn forget_workspace(shell: State<'_, Shell>, root: String) -> Result<(), String> {
+    shell.hosts.release(&root);
+    shell.store.forget(&root).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn reveal_in_file_manager(target: String) -> Result<(), String> {
+    lifecycle::reveal_in_file_manager(Path::new(&target)).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn read_session(shell: State<'_, Shell>, root: String) -> SessionSnapshot {
+    shell.store.session_for(&root).unwrap_or_else(|error| {
+        shell.note(
+            Level::Error,
+            &format!("the session for {root} could not be read: {error}"),
+        );
+        SessionSnapshot::default()
+    })
+}
+
+#[tauri::command]
+fn save_session(shell: State<'_, Shell>, root: String, snapshot: SessionSnapshot) -> Result<(), String> {
+    shell
+        .store
+        .save_session(&root, snapshot)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn diagnostics(app: AppHandle, shell: State<'_, Shell>) -> DiagnosticsInfo {
+    DiagnosticsInfo {
+        log_file: shell.diagnostics.log_file().to_string_lossy().into_owned(),
+        directory: shell.diagnostics.directory().to_string_lossy().into_owned(),
+        app_version: app.package_info().version.to_string(),
+    }
+}
+
+/// The log's last lines, for the Settings pane's Diagnostics tab.
+#[tauri::command(async)]
+fn read_log(shell: State<'_, Shell>) -> Vec<LogRecord> {
+    shell.diagnostics.read_tail(LOG_TAIL_LINES)
+}
+
+/// `windowControl`: the buttons a frameless window draws itself.
+#[tauri::command]
+fn control_window(app: AppHandle, action: String) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(window::MAIN_LABEL) else {
+        return Ok(());
+    };
+    match action.as_str() {
+        "close" => window.close(),
+        "minimise" => window.minimize(),
+        "maximise" => match window.is_maximized() {
+            Ok(true) => window.unmaximize(),
+            _ => window.maximize(),
+        },
+        _ => Ok(()),
+    }
+    .map_err(|error| error.to_string())
+}
+
 /// The answer the next dialog gives instead of showing: WebDriver cannot reach a native sheet.
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn e2e_answer_dialog(queued: State<'_, dialogs::Queued>, answer: DialogAnswer) {
     queued.push(answer);
+}
+
+/// The message boxes the app would have shown, as `[message, detail]`.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_messages(queued: State<'_, dialogs::Queued>) -> Vec<[String; 2]> {
+    queued.messages()
+}
+
+/// Moves and sizes the window, as a person dragging it would, for the bounds to be restored.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_set_bounds(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+    let window = app
+        .get_webview_window(window::MAIN_LABEL)
+        .ok_or_else(|| "no window".to_owned())?;
+    window
+        .set_position(tauri::LogicalPosition::new(x, y))
+        .and_then(|()| window.set_size(tauri::LogicalSize::new(width, height)))
+        .map_err(|error| error.to_string())
+}
+
+/// The window's outer bounds now, and the log file, for the lifecycle specs.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_bounds(app: AppHandle) -> Option<WindowBounds> {
+    app.get_webview_window(window::MAIN_LABEL)
+        .and_then(|window| window::bounds(&window))
 }
 
 /// Every intent the page sent, for the WebdriverIO suite to check what a gesture asked for.
@@ -233,15 +529,115 @@ fn e2e_traffic_light_frame(app: AppHandle) -> Option<(f64, f64, f64)> {
     }
 }
 
-fn profile_dir<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
-    match std::env::var_os(PROFILE_ENV) {
-        Some(dir) => Ok(PathBuf::from(dir)),
-        None => app.path().app_config_dir(),
+/// The app data directory: `PREMAN_PROFILE_DIR` for a throwaway one, else Electron's `userData`
+/// (`<platform app data>/preman`), whose `state.json` this build reads in place (ADR-004).
+fn profile_dir() -> (PathBuf, bool) {
+    match std::env::var_os(PROFILE_ENV).filter(|dir| !dir.is_empty()) {
+        Some(dir) => (PathBuf::from(dir), true),
+        None => (
+            dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR),
+            false,
+        ),
+    }
+}
+
+/// An engine's word for the window, when the window talks to that engine.
+fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
+    let Some(shell) = app.try_state::<Shell>() else {
+        return;
+    };
+    let attached = shell.attached();
+    let current = |root: &str| attached.as_deref() == Some(root);
+    let _ = match event {
+        HostEvent::Catalog { root, json } if current(&root) => app.emit(workspace::CATALOG_EVENT, json),
+        HostEvent::Push { root, push } if current(&root) => app.emit(engine::PUSH_EVENT, push),
+        HostEvent::Stopped { root } if current(&root) => app.emit(
+            HOST_FAILURE_EVENT,
+            HostFailure {
+                root,
+                message: hosts::STOPPED_MESSAGE.to_owned(),
+                details: hosts::STOPPED_DETAILS
+                    .iter()
+                    .map(|detail| (*detail).to_owned())
+                    .collect(),
+            },
+        ),
+        HostEvent::Failure(failure) => app.emit(HOST_FAILURE_EVENT, failure),
+        _ => Ok(()),
+    };
+}
+
+fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
+    match event {
+        // The last window closed: `window-all-closed`. The engines go; on macOS the app stays.
+        RunEvent::ExitRequested { code: None, api, .. } => {
+            app.state::<Shell>().hosts.close_all();
+            if cfg!(target_os = "macos") {
+                api.prevent_exit();
+            }
+        }
+        RunEvent::Exit => {
+            let shell = app.state::<Shell>();
+            shell.save_bounds();
+            shell.hosts.close_all();
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => focus(app),
+        // A folder from Finder's Open With, a drop on the dock icon, or `open -a preman <dir>`.
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    show_workspace(app, &path);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
 fn main() {
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.get(1).map(String::as_str) == Some(ENGINE_HOST_FLAG) {
+        std::process::exit(engine_host::serve(&argv[2..]));
+    }
     let started = Instant::now();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (profile, throwaway) = profile_dir();
+    let listener = match lifecycle::claim(&profile, &argv, &cwd) {
+        Instance::Forwarded => return,
+        Instance::First(listener) => listener,
+    };
+    let log = Arc::new(Diagnostics::new(diagnostics::log_directory(
+        &profile,
+        throwaway,
+        dirs::home_dir().as_deref(),
+    )));
+    let refusals = Arc::clone(&log);
+    let store = Store::open(&profile, move |file, code| {
+        refusals.write(
+            Level::Error,
+            &format!("the app data file could not be read ({code}): {}", file.display()),
+        );
+    });
+    let requested = lifecycle::requested_workspace(&argv, &cwd);
+    let refused = requested.clone().filter(|root| !lifecycle::looks_like_workspace(root));
+    let reopened = requested
+        .filter(|root| lifecycle::looks_like_workspace(root))
+        .map(|root| root.to_string_lossy().into_owned())
+        .or_else(|| {
+            store
+                .read()
+                .active_root
+                .filter(|root| lifecycle::looks_like_workspace(Path::new(root)))
+        });
+    // A host reads the shared root from its environment. Electron applies the stored preference
+    // over the environment, and removes the variable when the preference is unset; here an unset
+    // preference leaves a variable the launch was given.
+    let mut engine_env = Vec::new();
+    if let Some(root) = store.shared_proto_root() {
+        engine_env.push((SHARED_PROTO_ROOT_ENV.to_owned(), root));
+    }
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder
@@ -256,7 +652,22 @@ fn main() {
             intent,
             engine,
             dialog,
+            list_workspaces,
+            pick_workspace,
+            open_workspace,
+            reopening,
+            create_workspace,
+            forget_workspace,
+            reveal_in_file_manager,
+            read_session,
+            save_session,
+            diagnostics,
+            read_log,
+            control_window,
             e2e_answer_dialog,
+            e2e_messages,
+            e2e_set_bounds,
+            e2e_bounds,
             e2e_intents,
             e2e_load_sample,
             e2e_traffic_light_frame
@@ -270,58 +681,109 @@ fn main() {
         git_status,
         intent,
         engine,
-        dialog
+        dialog,
+        list_workspaces,
+        pick_workspace,
+        open_workspace,
+        reopening,
+        create_workspace,
+        forget_workspace,
+        reveal_in_file_manager,
+        read_session,
+        save_session,
+        diagnostics,
+        read_log,
+        control_window
     ]);
-    let result = builder
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .menu(menu::build)
-        .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            menu::OPEN_WORKSPACE => open_workspace_dialog(app),
+            id => menu::forward(app, id),
+        })
         .setup(move |app| {
             #[cfg(feature = "e2e")]
             app.add_capability(include_str!("../e2e/capability.json"))?;
-            let store = Store::new(&profile_dir(app.handle())?);
-            let preferences = store.preferences();
+            let webview = tauri::webview_version().unwrap_or_default();
+            log.write(
+                Level::Info,
+                &format!(
+                    "preman starting: {} (tauri {}, webview {webview})",
+                    app.package_info().version,
+                    tauri::VERSION
+                ),
+            );
             app.manage(Workspace::from_env());
             app.manage(dialogs::Queued::default());
-            let pushes = app.handle().clone();
-            let live = Live::from_env(move |out| match out {
-                Outgoing::Catalog(json) => {
-                    let _ = pushes.emit(workspace::CATALOG_EVENT, json);
-                }
-                Outgoing::Push(push) => {
-                    let _ = pushes.emit(engine::PUSH_EVENT, push);
-                }
-            });
             let bodies = Arc::new(Mutex::new(BodyStore::default()));
             let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
-            // The run seam's one swap: `core-runner-rs` runs a real workspace, the stub a sample.
-            let runner: Arc<dyn Runner> = match live.host() {
-                Some(host) => Arc::new(LiveRunner::new(host, live.reports())),
-                None => engine.clone(),
-            };
             let handle = app.handle().clone();
             let post: Post = Arc::new(move |push: EnginePush| {
                 let _ = handle.emit(engine::PUSH_EVENT, push);
             });
-            app.manage(live);
+            // The sample's run seam; a real workspace runs in its engine process.
+            app.manage(Arc::new(Runs::new(engine.clone(), bodies, post)));
             app.manage(engine);
-            app.manage(Arc::new(Runs::new(runner, bodies, post)));
+            let handle = app.handle().clone();
+            let exe = std::env::current_exe()?;
+            let hosts = Hosts::new(
+                exe,
+                Arc::clone(&log),
+                Arc::new(move |event| deliver(&handle, event)),
+                engine_env,
+            );
             app.manage(Shell {
                 store,
+                diagnostics: log,
+                hosts,
+                attached: Mutex::new(None),
+                bounds: Mutex::new(None),
                 started,
                 shown: AtomicBool::new(false),
             });
-            window::create(app.handle(), &preferences)?;
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(SHOW_FALLBACK);
-                show(&handle, &handle.state::<Shell>());
-            });
+            let shell = app.state::<Shell>();
+            if let Some(root) = &reopened {
+                shell.open_workspace(root);
+            }
+            create_window(app.handle())?;
+            if let Some(root) = &refused {
+                refuse(app.handle(), root);
+            }
+            if let Some(listener) = listener {
+                let handle = app.handle().clone();
+                listener.serve(move |forwarded| {
+                    let target = lifecycle::workspace_argument(&forwarded.argv, &forwarded.cwd);
+                    let app = handle.clone();
+                    let _ = handle.run_on_main_thread(move || match target {
+                        Some(root) => show_workspace(&app, &root),
+                        None => focus(&app),
+                    });
+                });
+            }
             Ok(())
         })
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("preman: {error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(on_run_event),
+        Err(error) => {
+            eprintln!("preman: {error}");
+            std::process::exit(1);
+        }
     }
+}
+
+/// File ▸ Open Workspace…: the picker, then the workspace on screen (`openWorkspaceDialog`).
+fn open_workspace_dialog<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let queued = app.state::<dialogs::Queued>();
+        let Ok(picked) = dialogs::answer(&app, &queued, &DialogAsk::Workspace) else {
+            return;
+        };
+        if let Some(root) = picked.into_iter().next() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show_workspace(&handle, Path::new(&root)));
+        }
+    });
 }

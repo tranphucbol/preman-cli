@@ -19,8 +19,6 @@ use serde::Serialize;
 use crate::protos::{Protos, plan_command, plan_options};
 use crate::reports::{CoreWriter, Reports};
 
-/// The workspace directory to open; without it the window shows a sample or nothing.
-pub const WORKSPACE_ENV: &str = "PREMAN_WORKSPACE";
 /// An intent has no request id; its answer carries this one.
 const INTENT_ID: u64 = 0;
 const NOT_PORTED: &str = "the desktop engine does not do this yet";
@@ -101,22 +99,18 @@ pub fn outgoing(push: HostPush) -> Option<Outgoing> {
 }
 
 impl Live {
-    /// The host for `PREMAN_WORKSPACE`, posting through `post`; nothing is read until the page asks.
-    pub fn from_env(post: impl Fn(Outgoing) + Send + Sync + 'static) -> Self {
-        let root = std::env::var_os(WORKSPACE_ENV)
-            .filter(|dir| !dir.is_empty())
-            .and_then(|dir| std::path::absolute(dir).ok());
-        Self::with_host(root.map(|root| {
-            Arc::new(EngineHost::with_options(
-                &root.to_string_lossy(),
-                HostOptions::default(),
-                move |push| {
-                    if let Some(out) = outgoing(push) {
-                        post(out);
-                    }
-                },
-            ))
-        }))
+    /// The host for `root`, posting through `post`; nothing is read until the page asks. Each
+    /// engine process (`engine_host.rs`) holds one.
+    pub fn for_root(root: &str, post: impl Fn(Outgoing) + Send + Sync + 'static) -> Self {
+        Self::with_host(Some(Arc::new(EngineHost::with_options(
+            root,
+            HostOptions::default(),
+            move |push| {
+                if let Some(out) = outgoing(push) {
+                    post(out);
+                }
+            },
+        ))))
     }
 
     fn with_host(host: Option<Arc<EngineHost>>) -> Self {
@@ -132,6 +126,7 @@ impl Live {
         Self::with_host(Some(Arc::new(host)))
     }
 
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.host.is_some()
     }
@@ -282,8 +277,7 @@ impl Live {
         }
     }
 
-    /// The process exiting stops the watcher today; switching workspaces will call this.
-    #[cfg(test)]
+    /// Stops the watcher: the engine process calls this when the shell closes its input.
     pub fn dispose(&self) {
         if let Some(host) = &self.host {
             host.dispose();

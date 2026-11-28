@@ -4506,6 +4506,7 @@ dependencies = [
  "core-scripts-rs",
  "core-workspace-rs",
  "core-yaml-rs",
+ "dirs",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
