@@ -607,3 +607,43 @@ Cost: the shell links `core-postman-rs` and a tokio runtime it otherwise would n
   round's stopgap). The overlay crossfade and console expand animation are ported there too.
 - Settings > Updates sits above Diagnostics as in Electron. Check for Updates… opens Settings on
   that tab (Electron opens Appearance, hiding the check it just started): a deliberate deviation.
+
+## ADR-053: Script motion runs on the Web Animations API
+
+Status: accepted, 2026-11-28 (desktop-polish).
+Context: Electron's Motion surfaces (overlay crossfade, console call detail) are framer-motion with
+`reducedMotion="user"`; `app.css`'s reduced-motion block reaches only CSS.
+Decision: `ui/src/motion.rs` drives them with `element.animate`, restating the reduced-motion rule
+(height dropped, opacity kept). CSS classes toggled per frame were rejected: the reduced-motion
+block would flatten them differently from Electron.
+Cost: waits are timers, not `finished`, because a hidden page advances no animation.
+
+## ADR-054: The missing-font check measures a probe
+
+Status: accepted, 2026-11-28 (desktop-polish).
+Context: `document.fonts.check` answers true in WebKit for families that were never declared, so
+the Settings font hint never showed.
+Decision: the Tauri app measures a probe string on a canvas against the fallback families. Electron
+keeps `check`.
+Cost: one canvas context and six text measurements per check.
+
+## ADR-055: The Tauri README GIFs are recorded on the macOS host
+
+Status: accepted, 2026-11-28 (desktop-polish; amends ADR-021 for the Tauri app).
+Context: ADR-021 records on Xvfb in a Linux box; there is no Linux Tauri e2e box (webkitgtk and the
+embedded driver) yet, and Chromium's screencast does not exist in a WKWebView.
+Decision: `bun run tauri:media` records the three scenes from WebDriver screenshots on the host
+into `rust/desktop/media/`, the webview only. `rust/cutover.sh switch` copies them over
+`docs/media/` when the release switches to Tauri, so the README shows the app it ships.
+Rejected for now: building the Linux Tauri box only for the GIFs.
+Cost: frame timing is as coarse as a screenshot round trip, typing is slower than in Electron's
+recordings (import.gif 15.6 s vs 10.3 s), and the page fonts are the macOS ones.
+
+## ADR-006 amendment, 2026-11-28: desktop-polish questions settled
+
+- The three motions desktop-polish found unlisted (banner enter/leave, tab underline slide,
+  sidebar width slide) are ported in a last desktop-motion round, on ADR-053 (ADR-001 ports the
+  whole UI).
+- The macOS-host GIFs are accepted (ADR-055).
+- The README keeps `docs/media/`; `rust/cutover.sh switch` replaces those files with
+  `rust/desktop/media/` in the same commit that switches the release.

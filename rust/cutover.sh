@@ -4,7 +4,8 @@
 #
 #   rust/cutover.sh verify            replay the CLI cases, test the crates and the desktop; no edits
 #   rust/cutover.sh switch            verify, then set PREMAN_CLI=rust and PREMAN_DESKTOP=tauri in
-#                                     release.yml and commit that on rust-migration
+#                                     release.yml, put the Tauri GIFs in docs/media, and commit that
+#                                     on rust-migration
 #   rust/cutover.sh publish <vX.Y.Z>  merge rust-migration into main, push main, tag and push the tag
 #                                     (the tag runs release.yml: npm packages, binaries, bundles)
 #
@@ -56,6 +57,8 @@ switch() {
   sed -i.bak -e 's/^  PREMAN_CLI: typescript$/  PREMAN_CLI: rust/' \
     -e 's/^  PREMAN_DESKTOP: electron$/  PREMAN_DESKTOP: tauri/' "$release"
   rm -f "$release.bak"
+  step "Show the Tauri app in the README (ADR-055)"
+  cp "$root"/rust/desktop/media/{send,palette,import}.gif "$root/docs/media/"
   git -C "$root" diff --stat
   git -C "$root" commit -am "chore(release): ship the Rust CLI and the Tauri desktop (ADR 063)"
 }

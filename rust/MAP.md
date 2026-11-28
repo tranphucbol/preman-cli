@@ -63,6 +63,9 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 050 | Resources counts WebKit's helper processes by start time |
 | 051 | The layout lives in `state.json` |
 | 052 | Postman migration runs in the shell; import planning in the engine host |
+| 053 | Script motion runs on the Web Animations API |
+| 054 | The missing-font check measures a probe |
+| 055 | The Tauri README GIFs are recorded on the macOS host |
 
 ## Research
 
@@ -123,7 +126,7 @@ Rust from TypeScript and go away with the lift.
 | 10 | `packages/desktop/src/main/` | 1415 | done except `update/` (desktop-main): `app/src/{main,store,diagnostics,hosts,engine_host,lifecycle,window,menu,dialogs}.rs`, ADR-045/046; not ported: `resources.ts` sampler, `logstream.ts` live tee, Postman migration handlers, Settings Diagnostics tab |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); desktop finish done: Import and Migrate windows, workspace search, ⌘K palette, Settings tabs (Appearance, Protos, Diagnostics with Updates, Resources), orphaned tabs, degraded banner, sidebar resize + layout (ADR-051); find bar covered by specs; parity audit in `rust/handoff/desktop-finish.md`. Open: theme swatch cards, density px sub-label, font hint wording, overlay crossfade and console animation, claimed by desktop-polish 2026-11-28 (ses_ddd54e987ffe, branch rust/desktop-polish) |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); desktop finish done: Import and Migrate windows, workspace search, ⌘K palette, Settings tabs (Appearance, Protos, Diagnostics with Updates, Resources), orphaned tabs, degraded banner, sidebar resize + layout (ADR-051); find bar covered by specs; parity audit in `rust/handoff/desktop-finish.md`. Desktop polish done: 43 theme swatch cards, density px sub-label, font hint wording, measured missing-font check (ADR-054), overlay crossfade and console call detail on `ui/src/motion.rs` (ADR-053); parity audit re-run in `rust/handoff/desktop-polish.md`. Open: banner enter/leave, tab underline slide, sidebar width slide, claimed by desktop-motion 2026-11-28 (ses_ddd30b598ffe, branch rust/desktop-motion) |
 | - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets done (packaging: `bun run tauri:perf` 9/9, cargo perf tests in core-api-rs and preman-ui, `docs/performance.md` Tauri section) |
 
 ### Phase D: lift and cutover
@@ -196,7 +199,12 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - README GIFs for the Tauri app (ADR-021) not recorded: two of the three scenes need the command
   palette and the import window. Settled (orchestrator): record them in the round after
   desktop-finish, once its parity audit says whether the palette is ported. Palette and import
-  window ported in desktop-finish; claimed by desktop-polish 2026-11-28.
+  window ported in desktop-finish; claimed by desktop-polish 2026-11-28. Done: `bun run tauri:media`
+  writes `rust/desktop/media/` on the macOS host (ADR-055); `rust/cutover.sh switch` copies them
+  over `docs/media/`.
+- Desktop-polish found three Electron motions the parity table did not list (banner enter/leave,
+  tab underline slide, sidebar width slide). Settled (ADR-006 amendment): port them; claimed by
+  desktop-motion 2026-11-28.
 - `ci.yml` has no job that builds or tests `rust/desktop`, so a release would be the first Linux and
   Windows compile. Settled (orchestrator): add an Ubuntu 24.04 job (cargo fmt, clippy, test for
   `rust/desktop`, wasm clippy) in the final round, sketch in `handoff/packaging.md`. Done: `ci.yml`
@@ -446,6 +454,11 @@ as questions during Phase A.
   clippy clean, `bun run tauri:test` sample 10/10 and live 8/8. Deviations: ADR-042 dialog label,
   ADR-049 to ADR-052, Force Reload = Reload, versions line names Tauri and the WebView; Paste and
   Match Style, Delete, Speech and Bring All to Front have no Tauri 2 menu item.
+
+- rust/desktop-polish (2026-11-28): merged clean. Appearance cards, motion.rs, measured font
+  check, `tauri:media` GIFs (send 88 KB, palette 430 KB, import 281 KB). Its checks: cargo
+  workspace green, repo checks clean, `bun run test` 2418 passed, `tauri:test` sample 10/10 and
+  live 8/8 twice. Questions settled in the ADR-006 amendment after ADR-055.
 
 ## Out of scope
 
