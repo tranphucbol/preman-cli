@@ -1,6 +1,7 @@
 # core-scripts-rs
 
-`packages/core/src/scripts/` in Rust: the pm script sandbox on rquickjs (ADR-009, ADR-010).
+`packages/core/src/scripts/` in Rust: the pm script sandbox on rquickjs (ADR-009, ADR-010,
+ADR-036).
 A plain library crate, not bridged (ADR-028); see `rust/handoff/wave-3b-scripts.md`.
 
 - `src/sandbox.rs`: `Sandbox::run(ScriptRun) -> ScriptOutcome`, the port of `runScript`.
@@ -11,12 +12,25 @@ A plain library crate, not bridged (ADR-028); see `rust/handoff/wave-3b-scripts.
 - `src/modules.rs`: the twelve modules `require` may load.
 - `js/pm.ts`: the JavaScript half of the pm shim. `js/build.ts` bundles it, the sandbox modules,
   `scripts/expect.ts` and `vars/dynamic/` into `src/js/`, which is generated and committed.
+- `js/intl.ts`: the en-US `Intl` shim every realm gets (ADR-036); `js/intl-data.ts` holds its
+  tables, generated from Node's ICU by `js/intl-data.mjs`.
+- `js/intl-cases.mjs`: records Node's `Intl` answers into `tests/intl/`, which `tests/intl.rs`
+  replays against the shim.
 
-After editing `js/pm.ts`, or after a sandbox module's version changes, run from the repo root:
+After editing `js/pm.ts` or `js/intl.ts`, or after a sandbox module's version changes, run from
+the repo root:
 
 ```sh
 bun rust/core-scripts-rs/js/build.ts          # rewrite src/js/
 bun rust/core-scripts-rs/js/build.ts --check  # fail if src/js/ is stale
+```
+
+After a Node upgrade (new ICU, CLDR or tz data), regenerate the tables and the recordings, then
+rebuild:
+
+```sh
+node rust/core-scripts-rs/js/intl-data.mjs
+cd rust/core-scripts-rs && node js/intl-cases.mjs && TZ=UTC node js/intl-cases.mjs
 ```
 
 `cargo test` runs the ported suites; `cargo run --release --example bench` prints the timings,

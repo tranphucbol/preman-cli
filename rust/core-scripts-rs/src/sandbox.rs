@@ -1,12 +1,15 @@
-//! Port of `scripts/sandbox.ts` (`runScript`) on rquickjs (ADR-009, ADR-010).
+//! Port of `scripts/sandbox.ts` (`runScript`) on rquickjs (ADR-009, ADR-010, ADR-036).
 //!
-//! One [`Sandbox`] is one QuickJS runtime with one realm. `js/pm.ts` is evaluated once into it;
-//! each run installs that run's globals, evaluates the script, drives the job queue, timers and
-//! side requests itself, and puts the globals back.
+//! One [`Sandbox`] is one QuickJS runtime. Its module realm, made with it, is where every library
+//! a script `require`s is evaluated and kept. Each run makes a fresh realm for the script, so
+//! built-ins a script patches never reach the next one, loads `js/pm.ts` into it from bytecode
+//! compiled once per process, installs that run's globals, evaluates the script, drives the job
+//! queue, timers and side requests itself, and drops the realm.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -16,10 +19,12 @@ use core_vars_rs::port::store::{Scope, VariableStore};
 use indexmap::IndexMap;
 use rquickjs::context::EvalOptions;
 use rquickjs::function::Rest;
+use rquickjs::loader::Loader;
+use rquickjs::loader::bundle::Bundle;
 use rquickjs::promise::PromiseState;
 use rquickjs::{
-    CatchResultExt, CaughtError, Context, Ctx, Function, Object, Persistent, Promise, Runtime,
-    Value,
+    CatchResultExt, CaughtError, Context, Ctx, Function, Module, Object, Persistent, Promise,
+    Runtime, Value, WriteOptions,
 };
 use serde::Serialize;
 
@@ -38,7 +43,12 @@ const ENGINE_ONLY_GLOBALS: [&str; 4] =
     ["queueMicrotask", "performance", "DOMException", "navigator"];
 /// Jobs run after a script ends, interrupted at once, so none reaches the next script.
 const MAX_LEFTOVER_JOBS: usize = 100_000;
-const BOOTSTRAP: &str = "(function (factory) { var module = { exports: {} }; return factory(module, module.exports, Function, eval, undefined, undefined, undefined, queueMicrotask, undefined, undefined); })";
+const PM_MODULE: &str = "sandbox:pm";
+const LOCALTIME: &str = "/etc/localtime";
+const ZONEINFO: &str = "zoneinfo/";
+const UTC: &str = "UTC";
+
+type ByteCode = &'static [(&'static str, &'static [u8])];
 
 /// One captured console call (`ConsoleLine`); `level` is log, info, warn, error or debug.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +205,10 @@ impl RunState {
 }
 
 struct Shared {
+    /// The running script realm's `pm.ts` internals; `None` between runs.
     internals: RefCell<Option<Persistent<Object<'static>>>>,
+    /// The module realm's, which outlive every run.
+    module_internals: RefCell<Option<Persistent<Object<'static>>>>,
     modules: RefCell<HashMap<&'static str, Persistent<Value<'static>>>>,
     run: RefCell<Option<RunState>>,
     dynamic: RefCell<Box<dyn DynamicSource>>,
@@ -211,9 +224,10 @@ pub struct Sandbox {
     receiver: Receiver<SendMessage>,
     deadline: Rc<Cell<Option<Instant>>>,
     interrupted: Rc<Cell<bool>>,
-    context: Context,
+    // Held so the realm the modules live in outlives every script realm that reaches them.
+    _module_realm: Context,
     // Dropped last: every value above belongs to it.
-    _runtime: Runtime,
+    runtime: Runtime,
 }
 
 pub(crate) fn js_error(ctx: &Ctx<'_>, message: &str) -> rquickjs::Error {
@@ -231,8 +245,17 @@ fn exit_of(code: i32) -> Exit {
 }
 
 impl Shared {
+    /// The running script's internals, or the module realm's between runs.
     fn internals<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         let saved = self.internals.borrow().clone();
+        match saved {
+            Some(saved) => saved.restore(ctx),
+            None => self.module_internals(ctx),
+        }
+    }
+
+    fn module_internals<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+        let saved = self.module_internals.borrow().clone();
         saved
             .ok_or_else(|| js_error(ctx, "the sandbox is not ready"))?
             .restore(ctx)
@@ -245,6 +268,16 @@ impl Shared {
         args: impl rquickjs::function::IntoArgs<'js>,
     ) -> rquickjs::Result<R> {
         let function: Function = self.internals(ctx)?.get(name)?;
+        function.call(args)
+    }
+
+    fn module_call<'js, R: rquickjs::FromJs<'js>>(
+        &self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        args: impl rquickjs::function::IntoArgs<'js>,
+    ) -> rquickjs::Result<R> {
+        let function: Function = self.module_internals(ctx)?.get(name)?;
         function.call(args)
     }
 
@@ -286,7 +319,8 @@ impl Shared {
         Ok(f(state))
     }
 
-    /// `require`: evaluates a bundle once per sandbox.
+    /// `require`: evaluates a bundle once per sandbox. `ctx` is the module realm's: a script
+    /// realm reaches this hook only through `realmHost`'s module-realm wrapper.
     fn load_module<'js>(&self, ctx: &Ctx<'js>, name: Option<&str>) -> rquickjs::Result<Value<'js>> {
         let bundle = bundle_for(name).map_err(|e| self.throw(ctx, &e))?;
         let cached = self.modules.borrow().get(bundle.name).cloned();
@@ -298,7 +332,7 @@ impl Shared {
                 bundle.source,
                 eval_options(format!("sandbox:{}", bundle.name)),
             )?;
-            self.call::<Value>(ctx, "instantiate", (factory,))
+            self.module_call::<Value>(ctx, "instantiate", (factory,))
         })();
         let exports = match loaded.catch(ctx) {
             Ok(exports) => exports,
@@ -319,12 +353,33 @@ impl Shared {
     }
 }
 
-/// Evaluates `js/pm.ts` and returns its internals, made with `host`.
+/// `js/pm.ts` compiled once per process: a realm loads it in a tenth of the time parsing it takes,
+/// which is most of what a fresh realm per script costs (ADR-036). Leaked, because QuickJS reads
+/// the strings of bytecode loaded this way in place for as long as the functions live.
+fn pm_bytecode() -> Result<ByteCode, String> {
+    static COMPILED: OnceLock<Result<ByteCode, String>> = OnceLock::new();
+    COMPILED
+        .get_or_init(|| {
+            let runtime = Runtime::new().map_err(|e| e.to_string())?;
+            let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+            let bytes = context.with(|ctx| {
+                Module::declare(ctx.clone(), PM_MODULE, PM_SOURCE)
+                    .and_then(|module| module.write(WriteOptions::default()))
+                    .catch(&ctx)
+                    .map_err(|e| e.to_string())
+            })?;
+            let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+            Ok(Box::leak(Box::new([(PM_MODULE, bytes)])))
+        })
+        .clone()
+}
+
+/// Loads `js/pm.ts` into the realm of `ctx` and returns its internals, made with `host`.
 pub(crate) fn boot<'js>(ctx: &Ctx<'js>, host: Object<'js>) -> rquickjs::Result<Object<'js>> {
-    let bootstrap: Function = ctx.eval(BOOTSTRAP)?;
-    let factory: Function = ctx.eval_with_options(PM_SOURCE, eval_options("sandbox:pm".into()))?;
-    let exports: Object = bootstrap.call((factory,))?;
-    let create: Function = exports.get("create")?;
+    let bytecode = pm_bytecode().map_err(|e| js_error(ctx, &e))?;
+    let (module, evaluated) = Bundle(bytecode).load(ctx, PM_MODULE, None)?.eval()?;
+    evaluated.finish::<()>()?;
+    let create: Function = module.namespace()?.get("create")?;
     create.call((host,))
 }
 
@@ -334,6 +389,32 @@ pub(crate) fn random_bytes_hook<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Functio
         let mut bytes = vec![0u8; size.max(0.0) as usize];
         getrandom::fill(&mut bytes).map_err(|e| js_error(&ctx, &e.to_string()))?;
         Ok::<_, rquickjs::Error>(bytes)
+    })
+}
+
+/// `host.localTimeZone`: the zone `Intl` formats in when a script names none (ADR-036). QuickJS
+/// reads its local time from the C library, which follows `TZ` and then `/etc/localtime`; this
+/// names the same zone the same way, so a date's wall clock and its zone name agree.
+pub(crate) fn local_time_zone_hook<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Function<'js>> {
+    Function::new(ctx.clone(), || local_time_zone().to_owned())
+}
+
+fn local_time_zone() -> &'static str {
+    static ZONE: OnceLock<String> = OnceLock::new();
+    ZONE.get_or_init(|| {
+        let named = match std::env::var("TZ") {
+            Ok(tz) => Some(tz.trim_start_matches(':').to_owned()),
+            Err(_) => std::fs::read_link(LOCALTIME)
+                .ok()
+                .map(|target| target.to_string_lossy().into_owned()),
+        };
+        match named {
+            Some(name) if !name.is_empty() => match name.rfind(ZONEINFO) {
+                Some(at) => name[at + ZONEINFO.len()..].to_owned(),
+                None => name,
+            },
+            _ => UTC.to_owned(),
+        }
     })
 }
 
@@ -614,10 +695,11 @@ impl Sandbox {
                 due
             })));
         }
-        let context = Context::full(&runtime).map_err(setup)?;
+        let module_realm = Context::full(&runtime).map_err(setup)?;
         let (sender, receiver) = channel();
         let shared = Rc::new(Shared {
             internals: RefCell::new(None),
+            module_internals: RefCell::new(None),
             modules: RefCell::new(HashMap::new()),
             run: RefCell::new(None),
             dynamic: RefCell::new(source),
@@ -625,16 +707,13 @@ impl Sandbox {
             next_id: Cell::new(1),
             sender,
         });
-        context.with(|ctx| -> Result<(), PremanError> {
+        module_realm.with(|ctx| -> Result<(), PremanError> {
             let result = (|| {
                 let internals = boot(&ctx, host_object(&ctx, &shared)?)?;
                 shared
-                    .internals
+                    .module_internals
                     .replace(Some(Persistent::save(&ctx, internals.clone())));
-                let globals = ctx.globals();
-                for name in ENGINE_ONLY_GLOBALS {
-                    globals.remove(name)?;
-                }
+                remove_engine_globals(&ctx)?;
                 let seal: Function = internals.get("seal")?;
                 seal.call::<_, ()>(())
             })();
@@ -647,9 +726,26 @@ impl Sandbox {
             receiver,
             deadline,
             interrupted,
-            context,
-            _runtime: runtime,
+            _module_realm: module_realm,
+            runtime,
         })
+    }
+
+    /// Makes the run's script realm current: `pm.ts` loaded into it with the module realm's
+    /// `realmHost`, and the QuickJS-only globals gone.
+    fn enter(&self, ctx: &Ctx<'_>) -> Result<(), PremanError> {
+        let entered = (|| {
+            let host: Object = self.shared.module_call(ctx, "realmHost", ())?;
+            let internals = boot(ctx, host)?;
+            remove_engine_globals(ctx)?;
+            self.shared
+                .internals
+                .replace(Some(Persistent::save(ctx, internals)));
+            Ok::<_, rquickjs::Error>(())
+        })();
+        entered
+            .catch(ctx)
+            .map_err(|e| PremanError::new(format!("the script realm could not start: {e}")))
     }
 
     /// `runScript`: run one script against `run.store` and `run.request`, which it edits in place.
@@ -679,11 +775,18 @@ impl Sandbox {
             safe_eval: run.safe_eval,
             response: run.response.map(ResponseConfig::from),
         };
-        let result = self.context.with(|ctx| {
-            let result = self.execute(&ctx, &config, run.code, run.event_name, timeout);
-            self.finish_run(&ctx);
-            result
-        });
+        let result = match Context::full(&self.runtime) {
+            Ok(realm) => realm.with(|ctx| {
+                let result = self
+                    .enter(&ctx)
+                    .and_then(|()| self.execute(&ctx, &config, run.code, run.event_name, timeout));
+                self.finish_run(&ctx);
+                result
+            }),
+            Err(e) => Err(PremanError::new(format!(
+                "the script realm could not start: {e}"
+            ))),
+        };
         let state = self.shared.run.take();
         let Some(state) = state else {
             return Err(PremanError::new("the script run lost its state"));
@@ -811,7 +914,12 @@ impl Sandbox {
                 return Err(timed_out());
             }
             if let Some(id) = self.due_timer(now) {
-                let fired: rquickjs::Result<()> = self.shared.call(ctx, "fireTimer", (id as f64,));
+                // The script's realm or the module realm (a library's setImmediate) set it; the
+                // other has no such id and ignores it.
+                let fired: rquickjs::Result<()> = self
+                    .shared
+                    .call(ctx, "fireTimer", (id as f64,))
+                    .and_then(|()| self.shared.module_call(ctx, "fireTimer", (id as f64,)));
                 if fired.catch(ctx).is_err() && self.interrupted.get() {
                     return Err(timed_out());
                 }
@@ -903,9 +1011,11 @@ impl Sandbox {
         let _ = settled.catch(ctx);
     }
 
-    /// Puts the globals back and lets no job, timer or side request of this run reach the next.
+    /// Lets no job, timer or side request of this run reach the next, and puts the module
+    /// realm's globals back; the script realm goes with the run.
     fn finish_run(&self, ctx: &Ctx<'_>) {
         let _ = self.shared.call::<()>(ctx, "cleanup", ()).catch(ctx);
+        let _ = self.shared.module_call::<()>(ctx, "cleanup", ()).catch(ctx);
         self.deadline.set(Some(Instant::now()));
         for _ in 0..MAX_LEFTOVER_JOBS {
             if !ctx.execute_pending_job() {
@@ -918,7 +1028,17 @@ impl Sandbox {
             state.sends.clear();
             state.timers.clear();
         }
+        self.shared.internals.borrow_mut().take();
     }
+}
+
+/// Globals QuickJS has and a Node vm context does not, from the realm of `ctx`.
+fn remove_engine_globals(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+    let globals = ctx.globals();
+    for name in ENGINE_ONLY_GLOBALS {
+        globals.remove(name)?;
+    }
+    Ok(())
 }
 
 impl Drop for Sandbox {
@@ -927,6 +1047,7 @@ impl Drop for Sandbox {
         self.shared.run.borrow_mut().take();
         self.shared.modules.borrow_mut().clear();
         self.shared.internals.borrow_mut().take();
+        self.shared.module_internals.borrow_mut().take();
     }
 }
 
@@ -1157,6 +1278,7 @@ fn host_object<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>) -> rquickjs::Result<Obj
         object_of(&ctx, cookies)
     });
     host.set("randomBytes", random_bytes_hook(ctx)?)?;
+    host.set("localTimeZone", local_time_zone_hook(ctx)?)?;
     hook!("urlParse", |s| {
         move |ctx: Ctx<'js>, input: String, base: Option<String>| {
             let _ = &s;

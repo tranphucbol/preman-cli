@@ -12,7 +12,7 @@ use rquickjs::{
 };
 
 use crate::modules::DYNAMIC_SOURCE;
-use crate::sandbox::{boot, eval_options, random_bytes_hook};
+use crate::sandbox::{boot, eval_options, local_time_zone_hook, random_bytes_hook};
 
 /// `SEED_ENV_VAR`: an integer here makes every run draw the same values.
 pub const SEED_ENV_VAR: &str = "PREMAN_FAKER_SEED";
@@ -54,6 +54,7 @@ impl FakerSource {
             let made = (|| {
                 let host = Object::new(ctx.clone())?;
                 host.set("randomBytes", random_bytes_hook(&ctx)?)?;
+                host.set("localTimeZone", local_time_zone_hook(&ctx)?)?;
                 let internals = boot(&ctx, host)?;
                 let factory: Function =
                     ctx.eval_with_options(DYNAMIC_SOURCE, eval_options("sandbox:dynamic".into()))?;

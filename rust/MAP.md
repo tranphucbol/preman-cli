@@ -140,8 +140,8 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
-- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): claimed (round 4,
-  branch `rust/sandbox-adr-036`).
+- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): implemented on
+  branch `rust/sandbox-adr-036` (round 4), awaiting merge; see the note under ADR-036.
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS

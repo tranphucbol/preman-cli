@@ -2,15 +2,21 @@
  * The JavaScript half of the Rust sandbox (`core::scripts::Sandbox`): the pm shim of
  * `packages/core/src/scripts/sandbox.ts`, rewritten against host hooks instead of Node.
  *
- * `create(host)` runs once per sandbox and returns the internals Rust drives; nothing here is
+ * `create(host)` runs once per realm and returns the internals Rust drives; nothing here is
  * reachable from a script except what `prepare` installs on globalThis for one run. State that
  * outlives the script (variables, the request, logs, tests, side requests) lives in Rust and is
  * reached through `host`; the texts a script can observe are the TypeScript's, byte for byte.
+ *
+ * ADR-036: a sandbox has one module realm, made with the sandbox, where every `require`d library
+ * is evaluated and kept, and each script gets a fresh realm of its own. Both run this file: the
+ * module realm hands `realmHost()` to each script realm, so `require` still evaluates in the
+ * module realm and every realm's built-in constructors answer `instanceof` for every other's.
  */
 /* eslint-disable */
 // @ts-nocheck - bundled by bun for QuickJS; the repo's typecheck and lint do not cover rust/.
 import { Buffer } from "node:buffer";
 import { PremanError } from "../../../packages/core/src/errors.ts";
+import { installIntl } from "./intl.ts";
 
 const ASYNC_TEST_MESSAGE =
   "async tests are not supported: pm.test callbacks must be synchronous (no done callback, no async function)";
@@ -22,11 +28,94 @@ const SCOPE_ORDER = ["globals", "collection", "data", "environment", "local"];
 /** The library globals a script reaches without require, as `sandboxGlobals()` defines them. */
 const LAZY_GLOBALS = ["_", "CryptoJS"];
 const MODE_CONTENT_HINT = "pass a url string, or { url, method, header, body: { mode, raw } }";
+/**
+ * The built-in constructors whose `instanceof` answers across realms: a library value made in the
+ * module realm is still `instanceof Array` in the script, as it was with one realm (ADR-010).
+ */
+const REALM_CONSTRUCTORS = [
+  "Object",
+  "Function",
+  "Array",
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "EvalError",
+  "URIError",
+  "AggregateError",
+  "InternalError",
+  "Date",
+  "RegExp",
+  "Map",
+  "Set",
+  "WeakMap",
+  "WeakSet",
+  "WeakRef",
+  "FinalizationRegistry",
+  "Promise",
+  "ArrayBuffer",
+  "SharedArrayBuffer",
+  "DataView",
+  "Int8Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Int16Array",
+  "Uint16Array",
+  "Int32Array",
+  "Uint32Array",
+  "Float16Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "Boolean",
+  "Number",
+  "String",
+  "Symbol",
+  "BigInt",
+];
+
+/**
+ * One realm's half of the cross-realm `instanceof`; the module realm's instance serves every
+ * realm. A registered constructor matches any object whose prototype chain reaches the same
+ * built-in prototype of any registered realm; anything else (a subclass, a script's own class)
+ * keeps the ordinary rule, which `this` tells apart because a subclass inherits the hook.
+ */
+function makeRealmRegistry() {
+  const constructorKeys = new WeakMap();
+  const prototypeKeys = new WeakMap();
+  const ordinary = Function.prototype[Symbol.hasInstance];
+  function hasInstance(value) {
+    const key = constructorKeys.get(this);
+    if (key === undefined) return ordinary.call(this, value);
+    if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+    for (let proto = Object.getPrototypeOf(value); proto !== null; proto = Object.getPrototypeOf(proto)) {
+      if (prototypeKeys.get(proto) === key) return true;
+    }
+    return false;
+  }
+  const add = (key, constructor) => {
+    if (typeof constructor !== "function" || constructorKeys.has(constructor)) return;
+    constructorKeys.set(constructor, key);
+    prototypeKeys.set(constructor.prototype, key);
+    Object.defineProperty(constructor, Symbol.hasInstance, { value: hasInstance, configurable: true });
+  };
+  return (realm, buffer) => {
+    for (const name of REALM_CONSTRUCTORS) add(name, realm[name]);
+    add("TypedArray", Object.getPrototypeOf(realm.Uint8Array));
+    add("Buffer", buffer);
+  };
+}
 
 export function create(host) {
   const realFunction = Function;
   const realEval = eval;
   const queueMicrotaskIntrinsic = globalThis.queueMicrotask;
+  // The module realm makes the registry; a script realm is handed the module realm's.
+  const registerRealm = host.registerRealm ?? makeRealmRegistry();
+  registerRealm(globalThis, Buffer);
+  installIntl(globalThis, typeof host.localTimeZone === "function" ? host.localTimeZone() : "UTC");
 
   // Engine-made errors were the vm realm's and failed the host's `instanceof Error`, so they
   // printed as `TypeError: ...`; the script's own `new Error` was the host's and printed its
@@ -714,6 +803,27 @@ export function create(host) {
     configurable: true,
   });
 
+  /** The globals a script and a library both read as free names. */
+  const libraryGlobals = () => ({
+    console: {
+      log: record("log"),
+      info: record("info"),
+      warn: record("warn"),
+      error: record("error"),
+      debug: record("debug"),
+    },
+    Buffer,
+    TextEncoder,
+    TextDecoder,
+    URL,
+    URLSearchParams,
+    setTimeout: (fn, ms, ...args) => schedule(fn, delayOf(ms), args),
+    clearTimeout: (handle) => {
+      timers.delete(handle);
+      host.clearTimer(handle);
+    },
+  });
+
   /** Installs one run's globals; `config` is what Rust knows about the run. */
   const prepare = (config) => {
     run = {
@@ -765,25 +875,9 @@ export function create(host) {
         getEnvironmentVariable: environment.get,
         setGlobalVariable: globals.set,
       },
-      console: {
-        log: record("log"),
-        info: record("info"),
-        warn: record("warn"),
-        error: record("error"),
-        debug: record("debug"),
-      },
       require: requireModule,
-      Buffer,
-      TextEncoder,
-      TextDecoder,
-      URL,
-      URLSearchParams,
+      ...libraryGlobals(),
       Function: undefined,
-      setTimeout: (fn, ms, ...args) => schedule(fn, delayOf(ms), args),
-      clearTimeout: (handle) => {
-        timers.delete(handle);
-        host.clearTimer(handle);
-      },
     };
     if (config.safeEval !== true) install.eval = undefined;
     for (const [name, value] of Object.entries(install)) {
@@ -793,9 +887,14 @@ export function create(host) {
     Object.defineProperty(globalThis, "CryptoJS", lazyGlobal("CryptoJS", "crypto-js"));
   };
 
-  /** Puts globalThis back as `seal` found it, so one script's globals never reach the next. */
+  /**
+   * Puts globalThis back as `seal` found it. Only the module realm is sealed: a script realm is
+   * thrown away after its run, which is what keeps one script's globals from the next.
+   */
   const cleanup = () => {
     timers.clear();
+    run = undefined;
+    if (baseline === undefined) return;
     for (const key of Reflect.ownKeys(globalThis)) {
       if (!Object.prototype.hasOwnProperty.call(baseline, key)) {
         try {
@@ -808,11 +907,17 @@ export function create(host) {
         Object.defineProperty(globalThis, key, baseline[key]);
       } catch {}
     }
-    run = undefined;
   };
 
-  /** Called once, after the QuickJS-only globals are gone: what every run starts from. */
+  /**
+   * Called once, in the module realm, after the QuickJS-only globals are gone: what every run
+   * starts from. Libraries loaded in Node saw the host's console and timers, and with one realm
+   * the script's; here they see the module realm's, which log and schedule into the running script.
+   */
   const seal = () => {
+    for (const [name, value] of Object.entries(libraryGlobals())) {
+      Object.defineProperty(globalThis, name, { value, writable: true, enumerable: false, configurable: true });
+    }
     baseline = Object.getOwnPropertyDescriptors(globalThis);
   };
 
@@ -843,5 +948,25 @@ export function create(host) {
 
   const makeTypeError = (message) => new TypeError(message);
 
-  return { instantiate, prepare, cleanup, seal, fireTimer, finish, describe, makeError, makeTypeError, Buffer };
+  /**
+   * The host a script realm is made with, from the module realm: `loadModule` is wrapped in a
+   * module-realm function so Rust evaluates the library here, where it is kept.
+   */
+  let scriptHost;
+  const realmHost = () =>
+    (scriptHost ??= Object.freeze({ ...host, loadModule: (name) => host.loadModule(name), registerRealm }));
+
+  return {
+    instantiate,
+    prepare,
+    cleanup,
+    seal,
+    fireTimer,
+    finish,
+    describe,
+    makeError,
+    makeTypeError,
+    realmHost,
+    Buffer,
+  };
 }

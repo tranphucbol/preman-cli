@@ -88,7 +88,8 @@ Decision: rquickjs (QuickJS-ng). The `pm` shim stays JavaScript, transpiled from
 TypeScript; the 12 modules are bundled as browser builds; Rust supplies the host hooks (variables,
 cookies, console, tests, async `sendRequest`, timers, the event loop with a deadline and memory
 cap, the missing web globals) and maps errors to `PremanError`.
-Consequences: no `Intl`, so `toLocaleString` and locale `Date` output differ; engine error and
+Consequences: no `Intl`, so `toLocaleString` and locale `Date` output differ (ADR-036 adds an
+en-US shim); engine error and
 stack text differ (ADR-003 covers them). macOS arm64 and Windows must build and pass in CI before
 the scripts unit is gated; if Windows MSVC fails, ship the Windows GNU build.
 
@@ -98,7 +99,8 @@ Status: accepted (2026-11-28)
 Context: today's `node:vm` sandbox mixes Node's realm with the script's, so `[] instanceof Array`
 is false inside scripts, and a loop after an `await` cannot be stopped and hangs the process.
 Decision: the Rust sandbox has one realm, so `instanceof` works, and its deadline stops any
-script, before or after an `await`.
+script, before or after an `await`. (ADR-036 later gave each script a fresh realm beside a module
+realm; `instanceof` still works across them.)
 Consequences: recorded cases that show the old behavior become `known-diffs.jsonl` entries, each
 citing this ADR.
 
@@ -349,6 +351,16 @@ Rejected: the full formatjs polyfill (+1-2 MB, slow first use) and no `Intl` (br
 scripts); sharing built-ins within a run (leaks patches).
 Cost: ~30 KB of shim, non-en-US output differs from Node (a known diff citing this ADR), and about
 1-3 ms per script for the fresh realm.
+Implemented (2026-11-28, `rust/sandbox-adr-036`): measured costs were higher in size and lower in
+time. The shim is ~63 KB of source plus ~100 KB of tables generated from Node's ICU (all IANA zones
+with 2010-2040 rules, CLDR en patterns, currencies, units, a Latin/Greek/Cyrillic collation table);
+11441 recorded Node answers replay exactly. A warm script costs ~0.95 ms instead of 0.05 ms, and
+`Sandbox::new` fell from ~4 ms to ~1.2 ms because `pm.js` now loads from bytecode compiled once per
+process. Libraries live in one module realm per `Sandbox`; `instanceof` between it and the script
+realm holds through a shared own `Symbol.hasInstance` on the intrinsic constructors, which a script
+can see. Also known diffs: `-u-` extension values the shim cannot honour (`nu-arab`) are dropped,
+named zones before 2010 use the 2010 rules, and a library-made array's `constructor` is the module
+realm's `Array`.
 
 ## ADR-037: Broken YAML in an environment file loads with no values, as today
 
