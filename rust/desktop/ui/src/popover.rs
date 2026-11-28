@@ -99,6 +99,12 @@ impl Anchor {
         let element = web_sys::window()?.document()?.query_selector(selector).ok().flatten()?;
         Some(Self::below(Rect::of(&element), align))
     }
+
+    /// The same hanging from where its trigger is now: a pane that scrolled under an open
+    /// surface moved the trigger, and the surface goes with it.
+    pub fn moved_to(self, rect: Rect) -> Self {
+        Self { rect, ..self }
+    }
 }
 
 /// Where the surface's top-left corner goes, in viewport pixels, how tall it may grow before it
@@ -215,11 +221,16 @@ pub fn place_on(
 pub struct Follow {
     observer: web_sys::ResizeObserver,
     _callback: wasm_bindgen::closure::Closure<dyn FnMut(js_sys::Array)>,
+    scroll: Option<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
 }
 
 impl Drop for Follow {
     fn drop(&mut self) {
         self.observer.disconnect();
+        if let (Some(scroll), Some(window)) = (self.scroll.as_ref(), web_sys::window()) {
+            let _ =
+                window.remove_event_listener_with_callback_and_bool("scroll", scroll.as_ref().unchecked_ref(), true);
+        }
     }
 }
 
@@ -242,22 +253,73 @@ pub fn follow(
     padding: f64,
     then: impl Fn(&web_sys::Element, &Placement) + 'static,
 ) -> Option<Follow> {
-    let place = {
+    follow_from(surface, None, anchor, padding, then)
+}
+
+/// [`follow`], and also re-measuring `trigger` whenever anything outside the surface scrolls or
+/// the trigger changes size: `autoUpdate`'s `ancestorScroll` and `elementResize` on the reference.
+/// A list opened in a pane that then scrolls would otherwise stay where the trigger was.
+pub fn follow_trigger(
+    surface: &web_sys::Element,
+    trigger: &web_sys::Element,
+    anchor: Anchor,
+    padding: f64,
+    then: impl Fn(&web_sys::Element, &Placement) + 'static,
+) -> Option<Follow> {
+    follow_from(surface, Some(trigger.clone()), anchor, padding, then)
+}
+
+fn follow_from(
+    surface: &web_sys::Element,
+    trigger: Option<web_sys::Element>,
+    anchor: Anchor,
+    padding: f64,
+    then: impl Fn(&web_sys::Element, &Placement) + 'static,
+) -> Option<Follow> {
+    let anchor = std::rc::Rc::new(std::cell::Cell::new(anchor));
+    let place = std::rc::Rc::new({
         let surface = surface.clone();
+        let trigger = trigger.clone();
         move || {
+            if let Some(trigger) = trigger.as_ref() {
+                anchor.set(anchor.get().moved_to(Rect::of(trigger)));
+            }
             let probe = surface.previous_element_sibling();
-            if let Some(placement) = place_on(&surface, probe.as_ref(), anchor, padding) {
+            if let Some(placement) = place_on(&surface, probe.as_ref(), anchor.get(), padding) {
                 then(&surface, &placement);
             }
         }
-    };
+    });
     place();
-    let callback = wasm_bindgen::closure::Closure::<dyn FnMut(js_sys::Array)>::new(move |_| place());
+    let callback = wasm_bindgen::closure::Closure::<dyn FnMut(js_sys::Array)>::new({
+        let place = place.clone();
+        move |_| place()
+    });
     let observer = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()).ok()?;
     observer.observe(surface);
+    let scroll = trigger.map(|trigger| {
+        observer.observe(&trigger);
+        let surface = surface.clone();
+        let scroll = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            // The list scrolling its own rows moves nothing it hangs from.
+            let inside = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                .is_some_and(|node| surface.contains(Some(&node)));
+            if !inside {
+                place();
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            // Capture: a scroll event does not bubble, so only the window's capture sees every pane's.
+            let _ = window.add_event_listener_with_callback_and_bool("scroll", scroll.as_ref().unchecked_ref(), true);
+        }
+        scroll
+    });
     Some(Follow {
         observer,
         _callback: callback,
+        scroll,
     })
 }
 
@@ -340,6 +402,18 @@ mod tests {
         );
         assert_eq!(placement.top, 332.0);
         assert_eq!(placement.available_height, 800.0 - 10.0 - 332.0);
+    }
+
+    #[test]
+    fn given_a_trigger_that_scrolled_when_the_anchor_moves_then_the_surface_hangs_under_its_new_place() {
+        let anchor = Anchor::below(trigger(100.0, 140.0), Align::Start);
+        let moved = anchor.moved_to(trigger(100.0, 100.0));
+        assert_eq!(
+            (moved.side, moved.align, moved.offset),
+            (anchor.side, anchor.align, anchor.offset)
+        );
+        let placement = place(moved, (176.0, 80.0), VIEWPORT, SELECT_PADDING_PX);
+        assert_eq!((placement.left, placement.top), (100.0, 132.0));
     }
 
     #[test]

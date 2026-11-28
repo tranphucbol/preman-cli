@@ -5,9 +5,11 @@
 //! and highlight, overlaying the trigger instead of dropping below it (ADR-060). The list is now
 //! Radix's popper list: under the trigger, at least as wide as it, the tick on the right, a command
 //! row wearing an icon, and Radix's keyboard - arrows without wrapping, Home and End, typeahead,
-//! Enter or Space to pick, Escape to close, focus back on the trigger.
+//! Enter or Space to pick, Escape to close, focus back on the trigger. Like Radix's it closes when
+//! the window blurs or resizes, and follows its trigger when a pane under it scrolls.
 
 use dioxus::prelude::*;
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::controls::Tier;
@@ -122,6 +124,46 @@ impl Typeahead {
     fn active(&self, now: f64) -> bool {
         !self.typed.is_empty() && now - self.at <= TYPEAHEAD_RESET_MS
     }
+}
+
+/// How an open list came to close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dismissal {
+    Escape,
+    /// A press anywhere outside the list.
+    Outside,
+    /// `SelectContentImpl` closes on the window's `blur` and `resize`.
+    WindowBlur,
+    WindowResize,
+}
+
+/// Whether the trigger takes the focus back. Radix's `FocusScope` hands it back on every close
+/// (`onCloseAutoFocus` focuses the trigger and Electron passes no handler of its own), and the
+/// Electron app was measured doing so after a click outside, a window blur and a resize too.
+fn refocuses_trigger(dismissal: Dismissal) -> bool {
+    match dismissal {
+        Dismissal::Escape | Dismissal::Outside | Dismissal::WindowBlur | Dismissal::WindowResize => true,
+    }
+}
+
+/// Closes the list when the window loses focus or changes size, as `SelectContentImpl` does:
+/// the place it was put no longer means anything after either.
+fn use_window_dismiss(on_dismiss: EventHandler<Dismissal>) {
+    let listeners = use_hook(|| {
+        let blur = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| on_dismiss.call(Dismissal::WindowBlur));
+        let resize = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| on_dismiss.call(Dismissal::WindowResize));
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref());
+            let _ = window.add_event_listener_with_callback("resize", resize.as_ref().unchecked_ref());
+        }
+        std::rc::Rc::new((blur, resize))
+    });
+    use_drop(move || {
+        if let Some(window) = web_sys::window() {
+            let _ = window.remove_event_listener_with_callback("blur", listeners.0.as_ref().unchecked_ref());
+            let _ = window.remove_event_listener_with_callback("resize", listeners.1.as_ref().unchecked_ref());
+        }
+    });
 }
 
 fn focus(element: Option<&web_sys::Element>) {
@@ -259,14 +301,17 @@ pub fn Select(
                 key: "{rect.left}-{rect.top}",
                 id: list_id.clone(),
                 rect,
+                trigger: trigger.peek().clone(),
                 choices: choices.clone(),
                 chosen,
                 separator_before,
                 mono,
                 on_pick: pick.clone(),
-                on_dismiss: move |()| {
+                on_dismiss: move |dismissal| {
                     open.set(None);
-                    focus(trigger.peek().as_ref());
+                    if refocuses_trigger(dismissal) {
+                        focus(trigger.peek().as_ref());
+                    }
                 },
             }
         }
@@ -277,13 +322,15 @@ pub fn Select(
 fn SelectList(
     id: Option<String>,
     rect: Rect,
+    trigger: Option<web_sys::Element>,
     choices: Vec<Choice>,
     chosen: Option<usize>,
     separator_before: Option<usize>,
     mono: bool,
     on_pick: EventHandler<String>,
-    on_dismiss: EventHandler<()>,
+    on_dismiss: EventHandler<Dismissal>,
 ) -> Element {
+    use_window_dismiss(on_dismiss);
     // Opening lands on the row you are on, as Radix focuses the selected item.
     let mut highlighted = use_signal(|| chosen.filter(|at| !choices[*at].disabled));
     let mut typeahead = use_signal(Typeahead::default);
@@ -304,11 +351,11 @@ fn SelectList(
             class: "fixed inset-0 z-menu",
             onpointerdown: move |event| {
                 event.prevent_default();
-                on_dismiss.call(());
+                on_dismiss.call(Dismissal::Outside);
             },
             oncontextmenu: move |event| {
                 event.prevent_default();
-                on_dismiss.call(());
+                on_dismiss.call(Dismissal::Outside);
             },
         }
         div { class: PROBE_CLASS, "aria-hidden": "true" }
@@ -323,11 +370,15 @@ fn SelectList(
                 let Some(element) = dom::element_of(&event.data()) else {
                     return;
                 };
-                following.set(popover::follow(&element, anchor, SELECT_PADDING_PX, |surface, placement| {
+                let cap = |surface: &web_sys::Element, placement: &popover::Placement| {
                     if let Some(html) = surface.dyn_ref::<web_sys::HtmlElement>() {
                         let _ = html.style().set_property("max-height", &format!("{}px", placement.available_height));
                     }
-                }));
+                };
+                following.set(match trigger.as_ref() {
+                    Some(trigger) => popover::follow_trigger(&element, trigger, anchor, SELECT_PADDING_PX, cap),
+                    None => popover::follow(&element, anchor, SELECT_PADDING_PX, cap),
+                });
                 focus(Some(&element));
                 if let Some(at) = *highlighted.peek() {
                     reveal(&element, at);
@@ -351,7 +402,7 @@ fn SelectList(
                     }
                     Key::Escape => {
                         event.stop_propagation();
-                        on_dismiss.call(());
+                        on_dismiss.call(Dismissal::Escape);
                     }
                     // Radix keeps the focus inside an open list.
                     Key::Tab => {}
@@ -432,6 +483,18 @@ mod tests {
             Choice::new("qa", "QA"),
             Choice::command("create", "New environment…", icons::ADD),
         ]
+    }
+
+    #[test]
+    fn given_any_dismissal_when_the_list_closes_then_the_trigger_takes_the_focus_back_as_radix_does() {
+        for dismissal in [
+            Dismissal::Escape,
+            Dismissal::Outside,
+            Dismissal::WindowBlur,
+            Dismissal::WindowResize,
+        ] {
+            assert!(refocuses_trigger(dismissal), "{dismissal:?}");
+        }
     }
 
     #[test]

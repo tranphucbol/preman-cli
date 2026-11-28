@@ -261,6 +261,93 @@ describe("the window chrome", () => {
       expect(await focusedId()).toBe("environment-select");
       await expect($("#environment-select")).toHaveValue("QC");
     });
+
+    // Radix's `SelectContentImpl` closes on `window` blur and resize. Both close as a dismissal,
+    // so the trigger takes the focus back, as Electron's does (measured, see
+    // rust/handoff/desktop-followups.md).
+    for (const [event, named] of [
+      ["blur", "Blur"],
+      ["resize", "Resize"],
+    ]) {
+      it(`givenTheOpenList_whenTheWindowFires${named}_thenItClosesAndTheTriggerHasTheFocus`, async () => {
+        await $("#environment-select").click();
+        await expect($(list)).toBeDisplayed();
+        await browser.execute((name) => window.dispatchEvent(new Event(name)), event);
+        await expect($(list)).not.toBeExisting();
+        expect(await focusedId()).toBe("environment-select");
+        await expect($("#environment-select")).toHaveValue("QC");
+      });
+    }
+
+    it("givenTheOpenList_whenAClickLandsOutside_thenItClosesAndTheTriggerHasTheFocus", async () => {
+      await $("#environment-select").click();
+      await expect($(list)).toBeDisplayed();
+      const surface = await settledBox(list);
+      const [width, height] = await browser.execute(() => [innerWidth, innerHeight]);
+      const outside = { x: Math.round(width / 2), y: Math.round(height - 60) };
+      expect(outside.y).toBeGreaterThan(surface.bottom);
+      await browser
+        .action("pointer")
+        .move(outside)
+        .down()
+        .up()
+        .perform();
+      await expect($(list)).not.toBeExisting();
+      expect(await focusedId()).toBe("environment-select");
+      await expect($("#environment-select")).toHaveValue("QC");
+    });
+
+    it("givenAnOpenListInAScrollingPane_whenThePaneScrolls_thenTheListFollowsItsTrigger", async () => {
+      await open("Side Login");
+      await $("#request-tab-auth").click();
+      await expect($("#auth-type")).toBeDisplayed();
+      await $("#auth-type").click();
+      const before = await settledBox("#auth-type-list");
+      const trigger = await box("#auth-type");
+      expect(Math.abs(before.top - (trigger!.bottom + SIDE_OFFSET_PX))).toBeLessThanOrEqual(TOLERANCE_PX);
+      // floating-ui's `autoUpdate` listens for a scroll on every ancestor of the trigger. The pane
+      // is padded so it has somewhere to scroll to; what scrolls it is the page, as a wheel or a
+      // keyboard scroll the backdrop does not stop would.
+      const scrolled = await browser.execute(() => {
+        let pane = document.querySelector("#auth-type")?.parentElement ?? null;
+        while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) {
+          pane = pane.parentElement;
+        }
+        if (!pane) return 0;
+        pane.dataset.e2eScrolled = "";
+        pane.style.paddingBottom = "2000px";
+        pane.scrollTop += 40;
+        return pane.scrollTop;
+      });
+      expect(scrolled).toBeGreaterThan(0);
+      try {
+        await browser.waitUntil(
+          async () => {
+            const moved = await box("#auth-type");
+            const surface = await box("#auth-type-list");
+            return (
+              moved !== null &&
+              surface !== null &&
+              Math.abs(moved.top - (trigger!.top - scrolled)) <= TOLERANCE_PX &&
+              Math.abs(surface.top - (moved.bottom + SIDE_OFFSET_PX)) <= TOLERANCE_PX
+            );
+          },
+          { timeoutMsg: "the open list stayed where the trigger was before the pane scrolled" },
+        );
+        const after = await box("#auth-type-list");
+        expect(Math.abs(after!.left - before.left)).toBeLessThanOrEqual(TOLERANCE_PX);
+      } finally {
+        await browser.execute(() => {
+          const pane = document.querySelector<HTMLElement>("[data-e2e-scrolled]");
+          if (!pane) return;
+          pane.scrollTop = 0;
+          pane.style.removeProperty("padding-bottom");
+          delete pane.dataset.e2eScrolled;
+        });
+      }
+      await browser.keys([Key.Escape]);
+      await expect($("#auth-type-list")).not.toBeExisting();
+    });
   });
 
   describe("menus hang from their trigger", () => {

@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
+import { held, only } from "../held.js";
 import {
   closeAll,
   closeSettings,
@@ -15,6 +16,8 @@ import {
 // The shell's `http-ws` sample: test/fixtures/http-ws, with its documents committed as
 // rust/desktop/protocol/fixtures/http-ws.documents.jsonl and its recorded run as run-events.jsonl.
 const HTTP_NODES = 10;
+/** `motion::DETAIL_MS`: the console call detail opens over this long. */
+const DETAIL_MS = 150;
 const FIXTURE_ROW_COUNT = 7;
 const COLLECTION_ID = "postman/collections/admin";
 const LOGIN_ID = `${COLLECTION_ID}/Login.request.yaml`;
@@ -145,22 +148,18 @@ describe("the request editor", () => {
     await expect($("#console-drawer")).toBeDisplayed();
     expect(await $$("[data-console=call]").length).toBeGreaterThan(0);
     // The call detail opens and shuts by animation, and stays mounted until the shut has run.
-    const opened = await browser.execute(async () => {
-      const call = document.querySelector("[data-console=call]");
-      call?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click();
-      for (let tick = 0; tick < 40; tick += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        const moving = call
-          ?.querySelector(":scope > .overflow-hidden")
-          ?.getAnimations()
-          .some((animation) =>
-            (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => "opacity" in frame),
-          );
-        if (moving) return true;
-      }
-      return false;
-    });
-    expect(opened).toBe(true);
+    const opened = only(
+      await held([
+        { click: "[data-console=call] button[aria-expanded]" },
+        { capture: "[data-console=call] > .overflow-hidden", property: "opacity", at: [0, DETAIL_MS] },
+      ]),
+      "the call detail opening",
+    );
+    // From nothing to its own height, fading in (`motion::open_height`).
+    expect(Number(opened.samples[0].opacity)).toBe(0);
+    expect(opened.samples[0].box.height).toBe(0);
+    expect(Number(opened.samples[1].opacity)).toBe(1);
+    expect(opened.samples[1].box.height).toBeGreaterThan(0);
     await $("[data-console=call] button[aria-expanded=true]").click();
     await expect($("[data-console=call] button[aria-expanded=false]")).toBeExisting();
     await expect($("[data-console=call] > .overflow-hidden")).not.toBeExisting();

@@ -6,7 +6,8 @@
 //
 // Every spec file gets its own app and its own throwaway profile (`launch.ts`), started before its
 // worker and stopped after it, so no spec sees what another one chose.
-import { launch, PROFILE_ENV, throwawayProfile, type Launched } from "./launch.js";
+import { APP_PID_ENV, launch, PROFILE_ENV, throwawayProfile, type Launched } from "./launch.js";
+import { toFront } from "./front.js";
 
 const APP_TESTS_ENABLED = process.env.PREMAN_TAURI_APP === "1";
 const SAMPLE_ENV = "PREMAN_SAMPLE_CATALOG";
@@ -27,11 +28,17 @@ export type AppEnvironment = () => Record<string, string> | Promise<Record<strin
 // switches to another sample with the e2e-only `e2e_load_sample` command.
 const sampleEnvironment: AppEnvironment = () => ({ [SAMPLE_ENV]: process.env[SAMPLE_ENV] ?? DEFAULT_SAMPLE });
 
-/** Waits for the page, then keeps menus and dialogs from hanging at opacity 0 while it is hidden. */
-export async function prepare(session: WebdriverIO.Browser): Promise<void> {
+/**
+ * Waits for the page, brings its window to the front, then keeps menus and dialogs from hanging at
+ * opacity 0 while it is hidden.
+ */
+export async function prepare(session: WebdriverIO.Browser, pid?: number): Promise<void> {
   await session.waitUntil(async () => (await session.execute(() => document.readyState)) === "complete", {
     timeoutMsg: "the page never loaded",
   });
+  // A window launched from a terminal opens behind it, and the last spec's window may have been
+  // covered mid-run; every spec starts with its own app in front (ADR-006, 2026-11-29).
+  await toFront(session, pid);
   // A hidden page (a locked screen, an occluded window) runs no transitions, so every menu and
   // dialog would stay at its `@starting-style` opacity of 0 and WebDriver would call it not
   // displayed. Only then, and only motion is switched off: what ends on screen is unchanged.
@@ -70,6 +77,7 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
       Object.assign(process.env, env);
       const app = await launch({ env });
       apps.set(cid, app);
+      if (app.child.pid !== undefined) process.env[APP_PID_ENV] = String(app.child.pid);
       const target = capabilities as WebdriverIO.Capabilities & { hostname?: string; port?: number };
       target.hostname = LOCALHOST;
       target.port = app.port;
