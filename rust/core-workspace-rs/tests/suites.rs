@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use core_workspace_rs::port::atomic::{bundled_proto_root, with_bundled_proto_root};
+use core_workspace_rs::port::atomic::{
+    bundled_proto_root, installed_proto_roots, with_bundled_proto_root,
+};
 use core_workspace_rs::port::collections::{
     RequestEntry, RunTarget, list_groups, list_requests, resolve_request, resolve_selector,
     target_label, target_labels, target_path,
@@ -1085,6 +1087,22 @@ fn given_the_source_tree_when_the_bundled_root_is_resolved_then_it_holds_the_goo
     let root = bundled_proto_root().expect("a bundled root");
     assert!(Path::new(&join(&[root, ANNOTATIONS])).exists());
     assert!(!Path::new(&join(&[root, ALREADY_BUNDLED])).exists());
+}
+
+#[test]
+fn given_an_installed_executable_when_candidates_are_listed_then_beside_it_comes_before_a_bundle() {
+    assert_eq!(
+        installed_proto_roots("/Applications/preman.app/Contents/MacOS"),
+        [
+            "/Applications/preman.app/Contents/MacOS/vendor/google-protos",
+            "/Applications/preman.app/Contents/Resources/vendor/google-protos",
+            "/Applications/preman.app/Contents/lib/preman/vendor/google-protos",
+        ]
+    );
+    assert_eq!(
+        installed_proto_roots("/usr/bin")[2],
+        "/usr/lib/preman/vendor/google-protos"
+    );
 }
 
 #[test]

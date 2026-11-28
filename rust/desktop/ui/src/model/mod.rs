@@ -11,6 +11,8 @@ pub mod format;
 pub mod git;
 pub mod opening;
 pub mod order;
+#[cfg(test)]
+mod perf;
 pub mod protos;
 pub mod request;
 pub mod response;

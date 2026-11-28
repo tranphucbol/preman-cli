@@ -32,19 +32,38 @@ pub fn write_file_atomic(file: &str, contents: &str) -> Result<(), PremanError> 
 
 const VENDOR_DIR: &str = "vendor";
 const GOOGLE_PROTOS_DIR: &str = "google-protos";
+/// Where a bundle puts its resources, relative to the directory holding the executable: Tauri's
+/// macOS `.app` keeps them in `Contents/Resources` beside `Contents/MacOS`, and its `.deb` and
+/// AppImage in `usr/lib/<productName>` beside `usr/bin`. Windows keeps them beside the `.exe`,
+/// which is the first candidate already.
+const BUNDLE_RESOURCE_DIRS: [&[&str]; 2] = [&["..", "Resources"], &["..", "lib", "preman"]];
+
+/// Where an installed preman keeps its bundled protos, given the directory its executable is in:
+/// beside it, then where a desktop bundle keeps its resources. First match wins.
+pub fn installed_proto_roots(exe_dir: &str) -> Vec<String> {
+    std::iter::once(&[][..])
+        .chain(BUNDLE_RESOURCE_DIRS)
+        .map(|hop| {
+            let mut parts = vec![exe_dir];
+            parts.extend_from_slice(hop);
+            parts.extend([VENDOR_DIR, GOOGLE_PROTOS_DIR]);
+            path::resolve(&parts)
+        })
+        .collect()
+}
 
 /// `bundledProtoRoot`. The TypeScript looks beside its own module; a native library has no such
-/// place, so this looks beside the running executable (a standalone Rust preman ships the
-/// protos there) and then in this checkout's `packages/core/vendor`, which is where the
-/// TypeScript finds them when it runs from source.
+/// place, so this looks where an installed preman keeps them (`installed_proto_roots`) and then
+/// in this checkout's `packages/core/vendor`, which is where the TypeScript finds them when it
+/// runs from source.
 pub fn bundled_proto_root() -> Option<&'static str> {
     static ROOT: OnceLock<Option<String>> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let beside_exe = std::env::current_exe().ok().and_then(|exe| {
-            let dir = exe.parent()?.to_string_lossy().into_owned();
-            Some(path::resolve(&[&dir, VENDOR_DIR, GOOGLE_PROTOS_DIR]))
-        });
-        let checkout = path::resolve(&[
+        let mut candidates = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(installed_proto_roots(&exe.parent()?.to_string_lossy())))
+            .unwrap_or_default();
+        candidates.push(path::resolve(&[
             env!("CARGO_MANIFEST_DIR"),
             "..",
             "..",
@@ -52,11 +71,8 @@ pub fn bundled_proto_root() -> Option<&'static str> {
             "core",
             VENDOR_DIR,
             GOOGLE_PROTOS_DIR,
-        ]);
-        beside_exe
-            .into_iter()
-            .chain([checkout])
-            .find(|candidate| exists(candidate))
+        ]));
+        candidates.into_iter().find(|candidate| exists(candidate))
     })
     .as_deref()
 }

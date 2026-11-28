@@ -25,6 +25,9 @@
     "active": true,
     "targets": ["app", "dmg"],
     "category": "DeveloperTool",
+    "resources": {
+      "../../../packages/core/vendor/google-protos/": "vendor/google-protos/"
+    },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": {
       "minimumSystemVersion": "14.5"

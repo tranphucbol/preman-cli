@@ -19,6 +19,12 @@ env:
   # binaries are built for every target either way, so the switch cannot be the first time a
   # target is compiled.
   PREMAN_CLI: typescript
+  # Which desktop the release attaches: `electron` the DMG and update ZIP `packages/desktop` builds,
+  # `tauri` the Rust desktop's bundles (rust/desktop, ADR-023/024) beside them. The Tauri bundles
+  # are built for every target either way, for the same reason as the CLI's binaries. The Electron
+  # ones stay while the signed update manifest still names them: existing installs update through
+  # it, and moving it onto a Tauri asset is the updater's change, not this switch's.
+  PREMAN_DESKTOP: electron
 
 jobs:
   # Read once, so a malformed tag fails in six seconds rather than after a DMG. The same job
@@ -32,6 +38,7 @@ jobs:
       prerelease: ${{ steps.derive.outputs.prerelease }}
       # Workflow `env` is not readable in a job's `if`; this output is.
       cli: ${{ steps.derive.outputs.cli }}
+      desktop: ${{ steps.derive.outputs.desktop }}
     steps:
       # Full history and every branch ref: the check below compares two of them.
       - uses: actions/checkout@v5
@@ -52,6 +59,10 @@ jobs:
           case "$PREMAN_CLI" in
             typescript|rust) echo "cli=$PREMAN_CLI" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::PREMAN_CLI is '$PREMAN_CLI'; it is 'typescript' or 'rust'"; exit 1 ;;
+          esac
+          case "$PREMAN_DESKTOP" in
+            electron|tauri) echo "desktop=$PREMAN_DESKTOP" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::PREMAN_DESKTOP is '$PREMAN_DESKTOP'; it is 'electron' or 'tauri'"; exit 1 ;;
           esac
 
           # npm does not infer this from semver: an unqualified `npm publish` moves the `latest`
@@ -271,18 +282,99 @@ jobs:
             packages/desktop/release/*-mac.zip
           if-no-files-found: error
 
+  # The Rust desktop, one bundle set per ADR-023 target. `build.sh bundle` picks the formats for
+  # the runner's OS; the tag's version goes in through `--config`, which `generate_context!` reads
+  # at compile time, so the About box and the updater see the tag and not `Cargo.toml`.
+  desktop-tauri:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          # ADR-018: WebKitGTK 2.44+, which is Ubuntu 24.04's. The .deb links what it was built on.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # linuxdeploy is itself an AppImage, and a runner has no FUSE to mount it with.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }},wasm32-unknown-unknown
+      # RULES.md: the dx that builds the page is the Dioxus the page depends on.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf file
+      - run: rust/desktop/scripts/build.sh bundle --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
+
+      # The google protos are the one resource the bundle carries, and nothing fails without them
+      # until a user's proto imports `google/api/annotations.proto`.
+      - name: Check the bundle carries the bundled protos
+        run: |
+          out="rust/desktop/target/$TARGET/release"
+          proto=vendor/google-protos/google/api/annotations.proto
+          case "$TARGET" in
+            *-apple-darwin) test -f "$out/bundle/macos/preman.app/Contents/Resources/$proto" ;;
+            *-linux-gnu) dpkg-deb -c "$out"/bundle/deb/*.deb | grep -q "usr/lib/preman/$proto" ;;
+            *-windows-msvc) test -f "$out/$proto" ;;
+          esac
+
+      - name: Stage the bundles
+        run: |
+          out="rust/desktop/target/$TARGET/release/bundle"
+          name="preman-desktop-$VERSION-$TARGET"
+          mkdir -p tauri
+          case "$TARGET" in
+            *-apple-darwin)
+              cp "$out"/dmg/*.dmg "tauri/$name.dmg"
+              # The update payload, as the Electron build's `-mac.zip` is: a bundle `ditto` unpacks.
+              ditto -c -k --keepParent "$out/macos/preman.app" "tauri/$name.zip" ;;
+            *-linux-gnu)
+              cp "$out"/deb/*.deb "tauri/$name.deb"
+              cp "$out"/appimage/*.AppImage "tauri/$name.AppImage" ;;
+            *-windows-msvc)
+              cp "$out"/nsis/*-setup.exe "tauri/$name-setup.exe" ;;
+          esac
+          ls -l tauri
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.target }}
+          path: tauri/
+          if-no-files-found: error
+
   # Before npm, so that everything up to the irreversible step can be undone by deleting a release.
   # `cli` is required only once it is what npm installs (ADR-044): before the cutover a Rust target
   # that fails leaves the run red but does not stop the TypeScript release. A job's default
   # `success()` would skip this one on any failed need, hence the condition spelled out;
+  # `desktop-tauri` is required the same way, once `PREMAN_DESKTOP` is `tauri`.
   # `!cancelled()` keeps a cancelled run from releasing.
   release:
-    needs: [version, desktop, cli]
+    needs: [version, desktop, desktop-tauri, cli]
     if: >-
       !cancelled()
       && needs.version.result == 'success'
       && needs.desktop.result == 'success'
       && (needs.cli.result == 'success' || needs.version.outputs.cli == 'typescript')
+      && (needs.desktop-tauri.result == 'success' || needs.version.outputs.desktop == 'electron')
     runs-on: ubuntu-latest
     # The signing key lives here and nowhere else. An environment can require a reviewer, so
     # editing a workflow is not by itself enough to sign something with preman's distribution root
@@ -309,6 +401,12 @@ jobs:
           pattern: cli-*
           merge-multiple: true
           path: cli
+      - if: needs.version.outputs.desktop == 'tauri'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tauri-*
+          merge-multiple: true
+          path: tauri
 
       # The signed document the running app reads to learn this release happened. Skipped for a
       # prerelease entirely, on the same reasoning as npm's dist-tag above: a release candidate
@@ -351,6 +449,9 @@ jobs:
           fi
           if [ -d cli/archive ]; then
             assets="$assets cli/archive/*"
+          fi
+          if [ -d tauri ]; then
+            assets="$assets tauri/*"
           fi
           # shellcheck disable=SC2086 # deliberate: unset must vanish, not become an empty argument
           gh release create "$TAG" --title "$TAG" \

@@ -391,6 +391,68 @@ the gate is the component's own lifecycle rather than a flag somebody has to rem
 [decision 40](decisions/040-the-app-measures-itself-only-while-watched.md) says what that costs,
 which is that a spike you were not already watching is gone.
 
+## The Rust desktop (Tauri)
+
+The Tauri shell (`rust/desktop`) is held to the same table, row for row, with ADR-020's change:
+the in-page timings stay the budget, and the memory and start-up rows are measured again, because
+a WebKit webview and one shell process are not Chromium's five.
+
+```sh
+bun run tauri:perf                                   # release build with --features e2e, then the gate
+cargo test --release --test perf                     # in rust/core-api-rs
+cargo test --release -p preman-ui perf               # in rust/desktop
+```
+
+`tauri:perf` is `rust/desktop/scripts/build.sh perf`: it builds the e2e binary as a release build
+(a debug build's numbers say nothing about the shipped one) and runs `e2e/wdio.perf.conf.ts`, gated
+behind `PREMAN_TAURI_APP=1` and `PREMAN_PERF=1` like the Electron half. The two cargo suites skip
+themselves in a debug build and under `PREMAN_SKIP_PERF=1`, as `test/perf.test.ts` does, and take
+the best of three runs after a discarded first.
+
+| Row                                       | Budget          | Measured (M4, release)       | Asserted in                                 |
+| ----------------------------------------- | --------------- | ---------------------------- | ------------------------------------------- |
+| spawn to first row, committed fixture     | ≤ 1200ms\*      | best 867-879ms, worst 1250ms | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+| the page's share of that                  | ≤ 800ms         | 629-696ms                    | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+| spawn to first row, 5000 requests         | ≤ 4000ms        | 1480-1810ms                  | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+| 5600-node catalog arriving to first row   | ≤ 4000ms        | 24ms                         | `rust/desktop/e2e/specs/perf.e2e.ts`        |
+| `build_catalog`, 43 requests              | ≤ 50ms          | 2.7ms                        | `rust/core-api-rs/tests/perf.rs`            |
+| `build_catalog`, 1000 requests            | ≤ 400ms         | 84ms                         | `rust/core-api-rs/tests/perf.rs`            |
+| workspace switch, host already warm       | ≤ 100ms         | 0.3ms                        | `rust/core-api-rs/tests/perf.rs`            |
+| console merge, 5000 rows in each of three | ≤ 10ms          | 2.5ms                        | `rust/desktop/ui/src/model/perf.rs`         |
+| sidebar name filter, 1000 requests        | ≤ 4ms           | 0.2ms                        | `rust/desktop/ui/src/model/perf.rs`         |
+| sidebar scroll, 5600 nodes                | no frame > 32ms | median 17, worst 26ms        | `rust/desktop/e2e/specs/perf.e2e.ts`        |
+| tab switch / keystroke, p50               | ≤ 16 / 8ms      | within                       | `rust/desktop/e2e/specs/editor-perf.e2e.ts` |
+| total idle RSS, every process of the app  | ≤ 350MB\*\*     | 188-267MB in five processes  | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                  | ≤ 2.5MiB        | 2,358,340B (823KB gzip)      | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                   | ≤ 3.5MiB        | 3,235,745B (1.1MB gzip)      | `rust/desktop/e2e/perf/launch.e2e.ts`       |
+
+\* Electron's 800 starts at its main process's `timeOrigin`. A Tauri app runs no JavaScript before
+its page, so its clock starts at spawn and also pays for the process, the webview and the engine
+host coming up: about 270ms before the page's `timeOrigin`. From spawn the row is not met; the gate
+sits over the measured value so it catches a regression without claiming the row, and the page's
+own share is held to the 800. Where the 630ms in the page goes (compiling 2.3MB of wasm, the
+engine host's first catalog) has not been taken apart.
+
+\*\* Resident pages per process, as Electron's `workingSetSize` is: the shell, the engine host it
+spawns, and on macOS the WKWebView helpers launchd starts for it (WebContent 55-79, GPU 22-30,
+Networking 9-14MB), told from other apps' by being new since the spawn. Linux's WebKitGTK helpers
+are the shell's children. Windows is not measured: WebView2's processes are not visible to `ps`.
+Electron measures about 370MB the same way.
+
+What it weighs, macOS arm64, `bun run tauri:package` (the shipped build, fat LTO, stripped; not
+gated, since a bundle is not built by the gate):
+
+| Artifact                   | Size                  |
+| -------------------------- | --------------------- |
+| `preman.app`               | 18.13MiB              |
+| DMG                        | 10,446,748B (9.96MiB) |
+| shell binary               | 17,523,696B           |
+| bundled google protos (61) | 452KB, in Resources   |
+
+The Rust CLI (`rust/app`) is built the same way since the packaging round: fat LTO, one codegen
+unit, stripped, which takes the binary from 17.9 to 12.0MB for 33s more of a clean release build
+(thin LTO stops at 13.0MB). `preman list` takes about 8ms either way.
+
 ## Known headroom
 
 **`buildCatalog` at 1000 requests is the thinnest row: 294ms best, 380ms worst, against 400ms.**

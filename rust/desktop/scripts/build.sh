@@ -2,10 +2,12 @@
 # Builds the Tauri shell in the order its pieces depend on each other:
 #   web     vite (CodeMirror island + Tailwind) -> ui/public, then dx (Dioxus page) -> target/dx
 #   app     web, then the shell binary; extra arguments go to cargo (e.g. --release --features e2e)
-#   bundle  web, then `tauri build` -> target/release/bundle (.app and .dmg)
+#   bundle  web, then `tauri build` -> target/release/bundle: .app and .dmg on macOS, .deb and
+#           AppImage on Linux (ADR-024), the NSIS installer on Windows (ADR-023)
 #   e2e     web, the suite's own packages, the WebDriver plugin's page half, then a debug binary
 #           with `--features e2e` for `e2e/` to drive (ADR-019)
 #   test    e2e, then the WebdriverIO suite against it: the sample catalog, then a real workspace
+#   perf    e2e as a release build, then the performance gate (`e2e/wdio.perf.conf.ts`) against it
 # The island must exist before dx runs: the page binds it by global name and dx copies ui/public.
 set -euo pipefail
 
@@ -21,12 +23,23 @@ web() {
   (cd "$here" && dx build --release --platform web -p preman-ui)
 }
 
+# What `bundle` asks Tauri for on the machine it runs on; a bundle format only builds on its own OS.
+bundles() {
+  case "$(uname -s)" in
+    Darwin) echo app,dmg ;;
+    Linux) echo deb,appimage ;;
+    MINGW* | MSYS* | CYGWIN*) echo nsis ;;
+    *) echo "build.sh: no Tauri bundle for $(uname -s)" >&2; return 1 ;;
+  esac
+}
+
+# Extra arguments go to cargo: `perf` builds the same binary with --release.
 e2e() {
   web
   # The suite keeps its own lockfile so the root workspace never resolves WebdriverIO.
   [ -d "$here/e2e/node_modules" ] || (cd "$here/e2e" && npm ci --no-audit --no-fund)
   (cd "$root" && node_modules/.bin/vite build -c rust/desktop/e2e/vite.plugin.config.ts)
-  (cd "$here" && cargo build -p preman-desktop --features e2e)
+  (cd "$here" && cargo build -p preman-desktop --features e2e "$@")
 }
 
 command="${1:-app}"
@@ -34,15 +47,24 @@ shift || true
 case "$command" in
   web) web ;;
   app) web && (cd "$here" && cargo build -p preman-desktop "$@") ;;
-  bundle) web && (cd "$here/app" && npx -y "$tauri_cli" build --bundles app,dmg "$@") ;;
+  bundle)
+    formats="$(bundles)"
+    web && (cd "$here/app" && npx -y "$tauri_cli" build --bundles "$formats" "$@")
+    ;;
   e2e) e2e ;;
   test)
     e2e
     (cd "$here/e2e" && PREMAN_TAURI_APP=1 npx wdio run wdio.conf.ts "$@")
     (cd "$here/e2e" && PREMAN_TAURI_APP=1 npx wdio run wdio.live.conf.ts "$@")
     ;;
+  perf)
+    e2e --release
+    (cd "$here/e2e" && PREMAN_TAURI_APP=1 PREMAN_PERF=1 \
+      PREMAN_TAURI_BINARY="${PREMAN_TAURI_BINARY:-$here/target/release/preman}" \
+      npx wdio run wdio.perf.conf.ts "$@")
+    ;;
   *)
-    echo "usage: build.sh [web|app|bundle|e2e|test] [cargo, tauri or wdio arguments]" >&2
+    echo "usage: build.sh [web|app|bundle|e2e|test|perf] [cargo, tauri or wdio arguments]" >&2
     exit 1
     ;;
 esac

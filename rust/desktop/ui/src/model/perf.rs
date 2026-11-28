@@ -1,0 +1,124 @@
+//! The page half of `test/perf.test.ts`: the console merge and the sidebar filter, which run on
+//! every console event and every keystroke, held to the TypeScript's numbers
+//! (`docs/performance.md`). Best of three after a discarded first, skipped when
+//! `PREMAN_SKIP_PERF=1` (CI, repo ADR 030) and in a debug build: run them with
+//! `cargo test --release -p preman-ui perf`. The page runs them as wasm, which is slower than
+//! the host; these gate the algorithm, and `e2e/specs/perf.e2e.ts` the keystroke in the page.
+
+use std::time::{Duration, Instant};
+
+use protocol::{ConsoleLevel, ConsoleLine, ScriptLevel, ScriptOrigin, SideRequestRecord};
+
+use crate::model::response::{Stamped, merge_console};
+use crate::model::tree::Tree;
+
+/// `CONSOLE_MAX_LINES` in each of the three streams: the most the drawer can ever hold.
+const MERGE_ROWS: u64 = 5000;
+const MERGE_STREAMS: u64 = 3;
+const MERGE_BUDGET: Duration = Duration::from_millis(10);
+const BIG_WORKSPACE_REQUESTS: usize = 1000;
+/// Half the keystroke-to-paint budget: the filter runs before anything is painted.
+const TREE_FILTER_BUDGET: Duration = Duration::from_millis(4);
+/// One character, so nearly every name matches and every node pays for its chain.
+const TREE_FILTER_TEXT: &str = "e";
+const NODE_ID: &str = "postman/collections/payment/Ping.request.yaml";
+const RUN_ID: &str = "run-1";
+const ATTEMPTS: usize = 3;
+const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
+
+fn clock_skipped() -> bool {
+    if std::env::var(SKIP_ENV_VAR).as_deref() == Ok("1") {
+        eprintln!("skipped: {SKIP_ENV_VAR}=1");
+        return true;
+    }
+    if cfg!(debug_assertions) {
+        eprintln!("skipped: a debug build; run `cargo test --release -p preman-ui perf`");
+        return true;
+    }
+    false
+}
+
+fn best(mut run: impl FnMut()) -> Duration {
+    run();
+    (0..ATTEMPTS)
+        .map(|_| {
+            let started = Instant::now();
+            run();
+            started.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+fn stamped<T>(seq: u64, value: T) -> Stamped<T> {
+    Stamped {
+        run_id: RUN_ID.to_owned(),
+        node_id: NODE_ID.to_owned(),
+        seq,
+        value,
+    }
+}
+
+#[test]
+fn given_five_thousand_rows_in_three_streams_when_merged_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let lines: Vec<_> = (0..MERGE_ROWS)
+        .map(|index| {
+            let line = ConsoleLine {
+                level: ConsoleLevel::Log,
+                text: format!("line {index}"),
+                origin: ScriptOrigin {
+                    level: ScriptLevel::Request,
+                    label: "request".to_owned(),
+                },
+            };
+            stamped(index * MERGE_STREAMS, line)
+        })
+        .collect();
+    let side_requests: Vec<_> = (0..MERGE_ROWS)
+        .map(|index| {
+            let summary = SideRequestRecord {
+                method: "POST".to_owned(),
+                url: "https://auth.example/token".to_owned(),
+                status_code: 200,
+                status_message: "OK".to_owned(),
+                message: String::new(),
+                ok: true,
+                duration_ms: 12.0,
+            };
+            stamped(index * MERGE_STREAMS + 1, summary)
+        })
+        .collect();
+    let calls: Vec<_> = (0..MERGE_ROWS)
+        .map(|index| stamped(index * MERGE_STREAMS + 2, format!("{NODE_ID}#{index}")))
+        .collect();
+    let rows = merge_console(&lines, &side_requests, &calls);
+    assert_eq!(rows.len() as u64, MERGE_ROWS * MERGE_STREAMS);
+
+    let elapsed = best(|| {
+        merge_console(&lines, &side_requests, &calls);
+    });
+    eprintln!("merge_console({}): {elapsed:?}", MERGE_ROWS * MERGE_STREAMS);
+    assert!(elapsed <= MERGE_BUDGET, "{elapsed:?} > {MERGE_BUDGET:?}");
+}
+
+#[test]
+fn given_thousand_request_workspace_when_filtered_by_name_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    // The generated sample is the catalog `build_catalog` makes of `big-workspace.ts`'s files.
+    let tree = Tree::new(protocol::sample::big(BIG_WORKSPACE_REQUESTS).nodes);
+    assert!(
+        tree.filter(TREE_FILTER_TEXT)
+            .is_some_and(|filtered| !filtered.rows.is_empty())
+    );
+
+    let elapsed = best(|| {
+        tree.filter(TREE_FILTER_TEXT);
+    });
+    eprintln!("filter({BIG_WORKSPACE_REQUESTS} requests): {elapsed:?}");
+    assert!(elapsed <= TREE_FILTER_BUDGET, "{elapsed:?} > {TREE_FILTER_BUDGET:?}");
+}
