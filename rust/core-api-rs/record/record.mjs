@@ -40,7 +40,7 @@ function placeDeep(value, dirs) {
   if (typeof value === "string") return place(value, dirs);
   if (Array.isArray(value)) return value.map((item) => placeDeep(item, dirs));
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, placeDeep(v, dirs)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [place(k, dirs), placeDeep(v, dirs)]));
   }
   return value;
 }

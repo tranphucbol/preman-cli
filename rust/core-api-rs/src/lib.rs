@@ -6,6 +6,7 @@
 //! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
 //! - [`lint`], [`specs`], [`inspect`], [`environments`]: what the CLI `lint`, `protos`, `list`
 //!   and `env` commands read and write.
+//! - [`protos`]: the method index and request skeletons over the declared specs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
@@ -17,6 +18,7 @@ pub mod host;
 pub mod inspect;
 pub mod lint;
 pub mod mutate;
+pub mod protos;
 pub mod specs;
 pub mod variables;
 pub mod watch;

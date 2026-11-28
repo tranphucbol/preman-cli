@@ -46,7 +46,7 @@ impl Dirs {
             }
             Value::Object(map) => Value::Object(
                 map.iter()
-                    .map(|(k, v)| (k.clone(), self.place_value(v)))
+                    .map(|(k, v)| (self.place(k), self.place_value(v)))
                     .collect(),
             ),
             other => other.clone(),
@@ -182,13 +182,14 @@ fn error_json(error: &PremanError, dirs: &Dirs) -> Value {
     })
 }
 
-/// The YAML parser's own words after preman's `failed to parse <path>: ` (ADR-003).
-const PARSE_PREFIX: &str = "failed to parse ";
+/// A library's own words after preman's `failed to parse <path>: ` or `cannot load <spec>: `
+/// (ADR-003).
+const LIBRARY_PREFIXES: [&str; 2] = ["failed to parse ", "cannot load "];
 
 /// Fields holding a library's own text: compared by presence only (ADR-003).
 fn mask_library_text(value: &mut Value) {
     match value {
-        Value::String(text) if text.starts_with(PARSE_PREFIX) => {
+        Value::String(text) if LIBRARY_PREFIXES.iter().any(|p| text.starts_with(p)) => {
             if let Some((preman, _)) = text.split_once(": ") {
                 *text = format!("{preman}: <library text>");
             }
@@ -279,6 +280,32 @@ fn call_plain(name: &str, args: &[Value]) -> Result<Value, PremanError> {
             s(args, 2),
             s(args, 3),
         )),
+        other => panic!("no function {other}"),
+    }
+}
+
+fn call_protos(name: &str, args: &[Value]) -> Result<Value, PremanError> {
+    use core_api_rs::protos::ProtoCache;
+    let mut cache = ProtoCache::new(s(args, 0));
+    match name {
+        "protoIndex" => to_json(cache.index()),
+        "protoSkeleton" => cache
+            .skeleton(s(args, 1), &strings(args, 2))
+            .map(Value::String),
+        "protoIndexTwice" => {
+            let before = cache.index()?;
+            let later =
+                std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_893_456_000);
+            for (file, content) in args[1].as_object().unwrap() {
+                std::fs::write(file, content.as_str().unwrap()).unwrap();
+                std::fs::File::options()
+                    .write(true)
+                    .open(file)
+                    .and_then(|f| f.set_modified(later))
+                    .unwrap();
+            }
+            Ok(json!({ "before": to_json(Ok(before))?, "after": to_json(cache.index())? }))
+        }
         other => panic!("no function {other}"),
     }
 }
@@ -410,4 +437,9 @@ fn inspect_matches_the_typescript() {
 #[test]
 fn environments_match_the_typescript() {
     replay("environments", call_plain);
+}
+
+#[test]
+fn protos_match_the_typescript() {
+    replay("protos", call_protos);
 }
