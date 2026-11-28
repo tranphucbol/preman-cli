@@ -28,4 +28,4 @@ pub use outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome,
     ItemStatus, RunOutcome, RunReport,
 };
-pub use run::{RunPorts, RunSelectionArgs, RunSelectionResult, run_selection};
+pub use run::{RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};

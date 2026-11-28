@@ -5,10 +5,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod bodies;
 mod engine;
 mod live;
 mod menu;
+mod run_live;
 mod runs;
 mod store;
 #[cfg(target_os = "macos")]
@@ -26,14 +26,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
+use core_runner_rs::BodyStore;
 use protocol::{EnginePush, EngineRequest, EngineResponse, GitStatus, Intent, RunArgs};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
-use crate::bodies::BodyStore;
 use crate::engine::Engine;
 use crate::live::{Live, Outgoing};
-use crate::runs::{NotPorted, Post, Runner, Runs};
+use crate::run_live::LiveRunner;
+use crate::runs::{Post, Runner, Runs};
 use crate::store::{PROFILE_ENV, Store};
 use crate::workspace::Workspace;
 
@@ -252,11 +253,10 @@ fn main() {
             });
             let bodies = Arc::new(Mutex::new(BodyStore::default()));
             let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
-            // The run seam's one swap: `core-runner-rs` replaces `NotPorted` once wave 5a lands.
-            let runner: Arc<dyn Runner> = if live.is_open() {
-                Arc::new(NotPorted)
-            } else {
-                engine.clone()
+            // The run seam's one swap: `core-runner-rs` runs a real workspace, the stub a sample.
+            let runner: Arc<dyn Runner> = match live.host() {
+                Some(host) => Arc::new(LiveRunner::new(host)),
+                None => engine.clone(),
             };
             let handle = app.handle().clone();
             let post: Post = Arc::new(move |push: EnginePush| {

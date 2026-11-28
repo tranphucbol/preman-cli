@@ -1,7 +1,7 @@
 //! `api/run.ts`: resolve what to run, run it, and hand back outcomes plus warnings. Nothing here
 //! knows whether a human, a file or a window is on the other end.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use core_api_rs::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use core_api_rs::selection::{
@@ -10,12 +10,12 @@ use core_api_rs::selection::{
 };
 use core_errors_rs::{Exit, PremanError};
 use core_http_rs::port::transport::AbortSignal;
-use core_tls_rustls_rs::certs::{TlsCertInput, TlsCertLayer, resolve_tls_certs};
+use core_tls_rustls_rs::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use core_workspace_rs::port::collections::{RunTarget, list_requests};
-use core_workspace_rs::port::discover::{load_preman_config, require_workspace};
-use core_workspace_rs::port::environments::load_globals;
+use core_workspace_rs::port::discover::{Workspace, load_preman_config, require_workspace};
+use core_workspace_rs::port::environments::{EnvironmentEntry, load_globals};
 use core_workspace_rs::port::files::FileReader;
-use core_workspace_rs::port::resources::load_resources;
+use core_workspace_rs::port::resources::{Resources, load_resources};
 use indexmap::IndexMap;
 use protocol::run::RunEvent;
 use serde_json::Value;
@@ -25,8 +25,8 @@ use crate::emit::wire_exit;
 use crate::events::RunEventSink;
 use crate::outcome::{GroupRunOutcome, RunOutcome};
 use crate::runner::{
-    GroupRun, Machine, RequestRun, RunOptions, SINGLE, collection_variables, new_store, run_group,
-    run_request,
+    GroupRun, Machine, RequestRun, RunOptions, SINGLE, Warm, collection_variables, new_store,
+    run_group, run_request,
 };
 
 /// A single-request run has exactly one request to report progress against.
@@ -130,27 +130,83 @@ fn on_run_thread<T: Send>(
     work: impl FnOnce() -> Result<T, PremanError> + Send,
 ) -> Result<T, PremanError> {
     std::thread::scope(|scope| {
-        let spawned = std::thread::Builder::new()
-            .name(RUN_THREAD_NAME.to_owned())
-            .stack_size(RUN_STACK_BYTES)
+        let spawned = run_thread()
             .spawn_scoped(scope, work)
-            .map_err(|e| PremanError::new(format!("the run could not start: {e}")))?;
-        spawned
-            .join()
-            .unwrap_or_else(|_| Err(PremanError::new("the run stopped unexpectedly")))
+            .map_err(could_not_start)?;
+        spawned.join().unwrap_or_else(|_| Err(stopped()))
     })
 }
 
-/// `runSelection`. Blocks until the run is over; the work happens on a dedicated thread (the
-/// script sandbox needs a deep stack and cannot move), with one sandbox, one cookie jar, one
-/// keep-alive pool and one set of gRPC channels for the whole run.
-///
-/// Cancel with `ports.signal`: the request on the wire ends as a transport failure that says it
-/// was cancelled, and a group run enters no further request.
-pub fn run_selection(
-    args: &RunSelectionArgs,
-    ports: RunPorts<'_>,
-) -> Result<RunSelectionResult, PremanError> {
+fn run_thread() -> std::thread::Builder {
+    std::thread::Builder::new()
+        .name(RUN_THREAD_NAME.to_owned())
+        .stack_size(RUN_STACK_BYTES)
+}
+
+fn could_not_start(error: std::io::Error) -> PremanError {
+    PremanError::new(format!("the run could not start: {error}"))
+}
+
+fn stopped() -> PremanError {
+    PremanError::new("the run stopped unexpectedly")
+}
+
+/// Everything `run_selection` resolves before a request runs, owned, so it can be handed to a
+/// run thread that outlives the call.
+struct Prepared {
+    ws: Workspace,
+    resources: Resources,
+    files: FileReader,
+    environment: Option<EnvironmentEntry>,
+    globals: IndexMap<String, String>,
+    vars: IndexMap<String, String>,
+    url: Option<String>,
+    tls: Option<bool>,
+    tls_certs: Arc<TlsCertOptions>,
+    timeout_ms: u64,
+    script_timeout_ms: u64,
+    safe_eval: bool,
+    prefer_descriptor: bool,
+    save: bool,
+    sink: Option<Arc<dyn RunEventSink>>,
+    bodies: Option<Arc<Mutex<BodyStore>>>,
+    signal: Option<AbortSignal>,
+    target: RunTarget,
+    rows: Vec<IndexMap<String, String>>,
+    iteration_count: Option<u32>,
+    bail: bool,
+    delay_request_ms: u64,
+    run_timeout_ms: u64,
+    warnings: Vec<String>,
+}
+
+impl Prepared {
+    fn options(&self) -> RunOptions<'_> {
+        RunOptions {
+            workspace: &self.ws,
+            resources: &self.resources,
+            environment: self.environment.as_ref(),
+            globals: &self.globals,
+            local_vars: &self.vars,
+            url_override: self.url.as_deref(),
+            tls_override: self.tls,
+            tls_certs: Arc::clone(&self.tls_certs),
+            files: &self.files,
+            timeout_ms: self.timeout_ms,
+            script_timeout_ms: self.script_timeout_ms,
+            safe_eval: self.safe_eval,
+            prefer_descriptor: self.prefer_descriptor,
+            save: self.save,
+            sink: self.sink.clone(),
+            bodies: self.bodies.clone(),
+            signal: self.signal.clone(),
+        }
+    }
+}
+
+/// The caller's half of `runSelection`: read the workspace and settle what runs, against which
+/// environment, before any thread is involved. Every error here is one nothing was emitted for.
+fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, PremanError> {
     let port = ports.select.unwrap_or(&FAIL_ON_AMBIGUITY);
     let ws = require_workspace(&args.dir)?;
     let files = FileReader::new(
@@ -188,48 +244,72 @@ pub fn run_selection(
     let tls_certs = resolve_tls_certs(&layers)?;
     warnings.extend(tls_certs.warnings.iter().cloned());
     let globals = load_globals(&ws)?;
+    let rows = rows.unwrap_or_default();
 
-    let options = RunOptions {
-        workspace: &ws,
-        resources: &resources,
-        environment: environment.as_ref(),
-        globals: &globals,
-        local_vars: &args.vars,
-        url_override: args.url.as_deref(),
-        tls_override: args.tls,
-        tls_certs: Arc::new(tls_certs),
-        files: &files,
-        timeout_ms: args.timeout_ms,
-        script_timeout_ms: args.script_timeout_ms,
+    if let RunTarget::Request(entry) = &target
+        && (args.iteration_count.unwrap_or(SINGLE) > SINGLE || rows.len() > 1)
+    {
+        return Err(PremanError::new(format!(
+            "iterations require a collection or folder; \"{}\" is a single request",
+            entry.path
+        ))
+        .with_details(["run its parent collection or folder instead"]));
+    }
+
+    Ok(Prepared {
         // The flag forces it on; the workspace config opts a checked-out repo in once.
         safe_eval: args.safe_eval || config.as_ref().is_some_and(|config| config.safe_eval),
+        ws,
+        resources,
+        files,
+        environment,
+        globals,
+        vars: args.vars.clone(),
+        url: args.url.clone(),
+        tls: args.tls,
+        tls_certs: Arc::new(tls_certs),
+        timeout_ms: args.timeout_ms,
+        script_timeout_ms: args.script_timeout_ms,
         prefer_descriptor: args.prefer_descriptor,
         save: args.save,
         sink: ports.sink,
         bodies: ports.bodies,
         signal: ports.signal,
-    };
-    let rows = rows.unwrap_or_default();
+        target,
+        rows,
+        iteration_count: args.iteration_count,
+        bail: args.bail,
+        delay_request_ms: args.delay_request_ms,
+        run_timeout_ms: args.run_timeout_ms,
+        warnings,
+    })
+}
 
-    match target {
+/// The run thread's half: run what `prepare` settled on `machine`, or report why there is none.
+fn execute(
+    prepared: &Prepared,
+    machine: Result<&mut Machine, PremanError>,
+) -> Result<RunSelectionResult, PremanError> {
+    let options = prepared.options();
+    let warnings = prepared.warnings.clone();
+    match &prepared.target {
         RunTarget::Group(group) => {
-            let outcome = on_run_thread(|| {
-                let mut machine =
-                    Machine::new(Arc::clone(&options.tls_certs), options.signal.clone())?;
-                run_group(
-                    &mut machine,
-                    &options,
-                    &GroupRun {
-                        entries: &group.requests,
-                        group_path: &group.path,
-                        bail: args.bail,
-                        iteration_count: resolve_iterations(args.iteration_count, rows.len()),
-                        data: &rows,
-                        delay_request_ms: args.delay_request_ms,
-                        run_timeout_ms: args.run_timeout_ms,
-                    },
-                )
-            })?;
+            let outcome = run_group(
+                machine?,
+                &options,
+                &GroupRun {
+                    entries: &group.requests,
+                    group_path: &group.path,
+                    bail: prepared.bail,
+                    iteration_count: resolve_iterations(
+                        prepared.iteration_count,
+                        prepared.rows.len(),
+                    ),
+                    data: &prepared.rows,
+                    delay_request_ms: prepared.delay_request_ms,
+                    run_timeout_ms: prepared.run_timeout_ms,
+                },
+            )?;
             Ok(RunSelectionResult {
                 exit_code: outcome.exit_code,
                 outcome: None,
@@ -238,32 +318,23 @@ pub fn run_selection(
             })
         }
         RunTarget::Request(entry) => {
-            if args.iteration_count.unwrap_or(SINGLE) > SINGLE || rows.len() > 1 {
-                return Err(PremanError::new(format!(
-                    "iterations require a collection or folder; \"{}\" is a single request",
-                    entry.path
-                ))
-                .with_details(["run its parent collection or folder instead"]));
-            }
             // `run_group` owns the run boundary for a group; a lone request has no group to own
             // it, so the seam that decided to run one emits it.
             emit(&options, |run_id| RunEvent::RunStart {
                 run_id,
                 total: SINGLE_REQUEST_TOTAL,
             });
-            let result = on_run_thread(|| {
-                let mut machine =
-                    Machine::new(Arc::clone(&options.tls_certs), options.signal.clone())?;
+            let result = machine.and_then(|machine| {
                 let mut store = new_store(
                     &options,
-                    collection_variables(&entry),
-                    rows.first().unwrap_or(&IndexMap::new()),
+                    collection_variables(entry),
+                    prepared.rows.first().unwrap_or(&IndexMap::new()),
                 );
                 run_request(
-                    &mut machine,
+                    machine,
                     &options,
                     RequestRun {
-                        entry: &entry,
+                        entry,
                         store: &mut store,
                         iteration: 0,
                         iteration_count: SINGLE,
@@ -285,6 +356,128 @@ pub fn run_selection(
             })
         }
     }
+}
+
+/// `runSelection`. Blocks until the run is over; the work happens on a dedicated thread (the
+/// script sandbox needs a deep stack and cannot move), with one sandbox, one cookie jar, one
+/// keep-alive pool and one set of gRPC channels for the whole run.
+///
+/// Cancel with `ports.signal`: the request on the wire ends as a transport failure that says it
+/// was cancelled, and a group run enters no further request.
+pub fn run_selection(
+    args: &RunSelectionArgs,
+    ports: RunPorts<'_>,
+) -> Result<RunSelectionResult, PremanError> {
+    let prepared = prepare(args, ports)?;
+    on_run_thread(|| {
+        let mut machine = Machine::new(Arc::clone(&prepared.tls_certs), prepared.signal.clone());
+        execute(&prepared, machine.as_mut().map_err(|error| error.clone()))
+    })
+}
+
+/// A job for a warm thread: it is handed what the last run left, and leaves the same for the next.
+type Job = Box<dyn FnOnce(&mut Option<Warm>) + Send>;
+
+/// A run thread between runs, waiting for the next one.
+struct Worker {
+    jobs: mpsc::Sender<Job>,
+}
+
+impl Worker {
+    fn spawn() -> Result<Self, PremanError> {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        run_thread()
+            .spawn(move || {
+                let mut warm = None;
+                while let Ok(job) = inbox.recv() {
+                    job(&mut warm);
+                }
+            })
+            .map_err(could_not_start)?;
+        Ok(Self { jobs })
+    }
+}
+
+/// `run_selection` for a front end that runs many times in one process: the desktop engine
+/// keeps one per workspace (ADR-039). A run's thread keeps its runtime, sandbox and keep-alive
+/// pool for the next run, as Node keeps its module cache and agent; the cookie jar and the gRPC
+/// channels are still the run's own.
+///
+/// Runs may overlap — a stream left open while another request is sent — so one warm thread is
+/// kept: a run that finds it busy gets a cold thread of its own, which exits afterwards unless
+/// the warm one has gone.
+#[derive(Default)]
+pub struct RunThread {
+    idle: Mutex<Option<Worker>>,
+}
+
+impl RunThread {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// As [`run_selection`], on the warm thread when it is free.
+    pub fn run_selection(
+        &self,
+        args: &RunSelectionArgs,
+        ports: RunPorts<'_>,
+    ) -> Result<RunSelectionResult, PremanError> {
+        let prepared = prepare(args, ports)?;
+        let worker = match self.take() {
+            Some(worker) => worker,
+            None => Worker::spawn()?,
+        };
+        let (reply, answer) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |warm| {
+            let _ = reply.send(execute_warm(&prepared, warm));
+        });
+        // A thread that panicked during an earlier run has gone with its warm state; neither
+        // `send` nor `recv` succeeds then, and the worker is not kept.
+        if worker.jobs.send(job).is_err() {
+            return Err(stopped());
+        }
+        let result = answer.recv().map_err(|_| stopped())?;
+        self.park(worker);
+        result
+    }
+
+    fn take(&self) -> Option<Worker> {
+        self.idle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    fn park(&self, worker: Worker) {
+        let mut idle = self
+            .idle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if idle.is_none() {
+            *idle = Some(worker);
+        }
+    }
+}
+
+fn execute_warm(
+    prepared: &Prepared,
+    slot: &mut Option<Warm>,
+) -> Result<RunSelectionResult, PremanError> {
+    let warm = match slot.take() {
+        Some(warm) => warm,
+        None => match Warm::new(&prepared.tls_certs) {
+            Ok(warm) => warm,
+            Err(error) => return execute(prepared, Err(error)),
+        },
+    };
+    let mut machine = Machine::with(
+        warm,
+        Arc::clone(&prepared.tls_certs),
+        prepared.signal.clone(),
+    );
+    let result = execute(prepared, Ok(&mut machine));
+    *slot = Some(machine.into_warm());
+    result
 }
 
 fn emit(options: &RunOptions<'_>, event: impl FnOnce(String) -> RunEvent) {

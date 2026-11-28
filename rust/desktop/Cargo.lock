@@ -759,6 +759,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-data-rs"
+version = "0.1.0"
+dependencies = [
+ "core-errors-rs",
+ "napi-build",
+ "ryu-js",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "core-errors-rs"
 version = "0.1.0"
 
@@ -932,6 +943,27 @@ dependencies = [
  "prost-reflect",
  "protox",
  "serde_json",
+]
+
+[[package]]
+name = "core-runner-rs"
+version = "0.1.0"
+dependencies = [
+ "core-api-rs",
+ "core-data-rs",
+ "core-errors-rs",
+ "core-grpc-rs",
+ "core-http-rs",
+ "core-protobuf-rs",
+ "core-scripts-rs",
+ "core-tls-rustls-rs",
+ "core-vars-rs",
+ "core-workspace-rs",
+ "core-yaml-rs",
+ "indexmap 2.14.2",
+ "preman-protocol",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -4453,7 +4485,9 @@ name = "preman-desktop"
 version = "0.1.0"
 dependencies = [
  "core-api-rs",
+ "core-runner-rs",
  "core-scripts-rs",
+ "core-workspace-rs",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -5080,6 +5114,12 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "ryu-js"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "salsa20"

@@ -2,9 +2,11 @@
 //! names. It answers `engine` and the intents that write files, and pushes a new catalog, external
 //! changes, the git overlay and a degraded watcher to the page as Electron's engine does.
 //!
-//! Runs and protos are not ported yet (MAP wave 5): a send goes through the run seam to a runner
-//! that fails as not ported, the method picker and message skeletons answer with an error that
-//! says so, and the stub keeps serving the sample workspaces.
+//! A send goes through the run seam to `core-runner-rs` (`run_live.rs`), which shares this host's
+//! catalog. Protos are not ported yet: the method picker and message skeletons answer with an
+//! error that says so, and the stub keeps serving the sample workspaces.
+
+use std::sync::Arc;
 
 use core_api_rs::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
 use core_api_rs::mutate::FieldEdit;
@@ -18,7 +20,7 @@ pub const WORKSPACE_ENV: &str = "PREMAN_WORKSPACE";
 /// An intent has no request id; its answer carries this one.
 const INTENT_ID: u64 = 0;
 const NOT_PORTED: &str = "the desktop engine does not do this yet";
-const NOT_PORTED_DETAIL: &str = "runs and protos wait for the run side of core/api (MAP wave 5)";
+const NOT_PORTED_DETAIL: &str = "the proto calls wait for their port of core/api";
 
 /// What the host says to the page: a catalog goes out as `catalog` with its JSON text, the rest
 /// as `engine-push`.
@@ -27,10 +29,10 @@ pub enum Outgoing {
     Push(EnginePush),
 }
 
-/// The host, when a workspace was named.
-pub struct Live(Option<EngineHost>);
+/// The host, when a workspace was named; shared with the runner, which selects from its catalog.
+pub struct Live(Option<Arc<EngineHost>>);
 
-fn engine_error(error: PremanError) -> EngineError {
+pub fn engine_error(error: PremanError) -> EngineError {
     EngineError {
         message: error.message,
         details: error.details,
@@ -96,21 +98,29 @@ impl Live {
             .filter(|dir| !dir.is_empty())
             .and_then(|dir| std::path::absolute(dir).ok());
         Self(root.map(|root| {
-            EngineHost::with_options(&root.to_string_lossy(), HostOptions::default(), move |push| {
-                if let Some(out) = outgoing(push) {
-                    post(out);
-                }
-            })
+            Arc::new(EngineHost::with_options(
+                &root.to_string_lossy(),
+                HostOptions::default(),
+                move |push| {
+                    if let Some(out) = outgoing(push) {
+                        post(out);
+                    }
+                },
+            ))
         }))
     }
 
     #[cfg(test)]
     pub fn open(host: EngineHost) -> Self {
-        Self(Some(host))
+        Self(Some(Arc::new(host)))
     }
 
     pub fn is_open(&self) -> bool {
         self.0.is_some()
+    }
+
+    pub fn host(&self) -> Option<Arc<EngineHost>> {
+        self.0.clone()
     }
 
     /// The catalog's JSON bytes; `Err` carries the reason the workspace did not open.
@@ -228,9 +238,9 @@ fn kind(call: &EngineCall) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use protocol::{DocumentKind, MutateResult as PageMutateResult, NodeDocument};
 
@@ -238,7 +248,7 @@ mod tests {
 
     const ECHO: &str = "postman/collections/payment/Echo.request.yaml";
 
-    fn fixture() -> (tempfile::TempDir, String) {
+    pub(crate) fn fixture() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures/ws");
         copy(&source, dir.path());
@@ -355,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn given_a_send_when_live_then_the_run_seam_has_it_and_bodies_stay_with_the_stub() {
+    fn given_a_send_when_live_then_the_run_seam_has_it_and_bodies_stay_with_the_shared_store() {
         let (_dir, root) = fixture();
         let (live, _) = live(&root);
         let send: Intent =
@@ -363,7 +373,10 @@ mod tests {
         assert!(live.intent(&send).is_none());
         live.catalog_bytes().unwrap().unwrap();
         assert_eq!(live.node(ECHO).unwrap().name, "Echo");
-        assert_eq!(not_ported("run").message, format!("{NOT_PORTED}: run"));
+        assert_eq!(
+            not_ported("list-methods").message,
+            format!("{NOT_PORTED}: list-methods")
+        );
         let body = live.answer(&request(EngineCall::BodyRelease { handle: "h".to_owned() }));
         assert!(body.is_none());
         live.dispose();
