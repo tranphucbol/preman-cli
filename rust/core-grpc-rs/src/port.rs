@@ -39,11 +39,11 @@ fn message(error: PremanError) -> String {
     error.message
 }
 
-fn optional(value: &Value) -> Option<&Value> {
+pub fn optional(value: &Value) -> Option<&Value> {
     Some(value).filter(|v| !v.is_null() && !js::is_undefined(v))
 }
 
-fn optional_string(value: &Value) -> Option<String> {
+pub fn optional_string(value: &Value) -> Option<String> {
     optional(value).map(js_string)
 }
 
@@ -59,7 +59,8 @@ fn rows(list: &PropertyList) -> Value {
     Value::Array(rows.collect())
 }
 
-fn property_list(value: &Value) -> PropertyList {
+/// A `PropertyList` from the rows the adapter hands over.
+pub fn property_list(value: &Value) -> PropertyList {
     let rows = value.as_array().map(Vec::as_slice).unwrap_or_default();
     PropertyList::metadata(
         rows.iter()
@@ -72,7 +73,7 @@ fn property_list(value: &Value) -> PropertyList {
     )
 }
 
-fn include_dirs(value: &Value) -> Vec<String> {
+pub fn include_dirs(value: &Value) -> Vec<String> {
     let dirs = value.as_array().map(Vec::as_slice).unwrap_or_default();
     dirs.iter().map(js_string).collect()
 }
@@ -162,7 +163,7 @@ pub fn resolve_method(options: Value) -> Result<Value, String> {
 }
 
 /// The `RequestEntry` the adapter builds: a file path and the ancestors' `auth` blocks.
-fn entry_of(value: &Value) -> RequestEntry {
+pub fn entry_of(value: &Value) -> RequestEntry {
     let groups = value["ancestors"].as_array().cloned().unwrap_or_default();
     let ancestors = groups.iter().map(|group| {
         let kind = match group["kind"].as_str() {
