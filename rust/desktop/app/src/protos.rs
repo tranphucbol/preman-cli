@@ -45,8 +45,9 @@ impl Protos {
         call(cache.get_or_insert_with(|| ProtoCache::new(root)))
     }
 
-    /// `writeSpecs`: after a call that changed what is declared or where a link points.
-    fn forget(&self) {
+    /// `writeSpecs`: after a call that changed what is declared or where a link points, and
+    /// after an import, which may have declared a spec.
+    pub fn forget(&self) {
         if let Ok(mut cache) = self.cache.lock() {
             *cache = None;
         }

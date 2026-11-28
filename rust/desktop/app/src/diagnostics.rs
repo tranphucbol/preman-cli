@@ -3,13 +3,20 @@
 //! The shell is the log's only writer. An engine process tags each line it writes to stderr with
 //! the level it meant (`<preman:warn>…`), the shell reads the tag off and writes the line at that
 //! level with the engine's name in front. Every line also goes to the shell's own stderr.
+//!
+//! While the Diagnostics tab streams the log (`logstream.ts`, repo ADR 056), each line written is
+//! also numbered and handed to the page in batches: the tail is read and the gate opened under the
+//! same lock every write takes, so no line is both in the tail and in the first batch, or in
+//! neither.
 
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use protocol::session::{LogBatch, LogLevel, LogLine};
 use serde::Serialize;
 
 pub const LOG_FILE: &str = "preman.log";
@@ -17,6 +24,12 @@ const LOG_ROTATED: &str = "preman.log.1";
 const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// How much of an engine's output a failure report carries, and how long one line may be.
 pub const HOST_OUTPUT_LINES: usize = 200;
+/// `LOG_TAIL_LINES`: what streaming starts from, and what the page keeps.
+pub const LOG_TAIL_LINES: usize = 500;
+/// `LOG_FLUSH_MS`: lines written close together reach the page as one batch.
+const LOG_FLUSH: Duration = Duration::from_millis(100);
+/// `LOG_BATCH_LIMIT`: a burst keeps its newest lines; the tail is exempt.
+const LOG_BATCH_LIMIT: usize = 200;
 pub const HOST_OUTPUT_LINE_LIMIT: usize = 4 * 1024;
 const LEVEL_WIDTH: usize = 5;
 const LOG_TAG_OPEN: &str = "<preman:";
@@ -83,6 +96,39 @@ pub fn read_tagged_line(line: &str) -> (Level, &str) {
         Some(level) => (level, &rest[close + LOG_TAG_CLOSE.len()..]),
         None => (Level::Info, line),
     }
+}
+
+impl Level {
+    fn wire(self) -> LogLevel {
+        match self {
+            Level::Info => LogLevel::Info,
+            Level::Warn => LogLevel::Warn,
+            Level::Error => LogLevel::Error,
+            Level::Fatal => LogLevel::Fatal,
+        }
+    }
+}
+
+/// `Date.parse` of what `iso_time` writes; `None` for anything else.
+pub fn parse_iso(stamp: &str) -> Option<f64> {
+    stamped(stamp)?;
+    let number = |range: std::ops::Range<usize>| stamp.get(range)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hours, minutes, seconds) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    let millis = match stamp.get(19..20) {
+        Some(".") => number(20..23)?,
+        _ => 0,
+    };
+    // Howard Hinnant's days-from-civil, the inverse of `iso_time`'s.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let seconds = days * 86_400 + hours * 3600 + minutes * 60 + seconds;
+    Some((seconds * 1000 + millis) as f64)
 }
 
 /// `Date.prototype.toISOString` for a time in milliseconds since the epoch.
@@ -180,9 +226,59 @@ fn stamped(stamp: &str) -> Option<()> {
     shape.then_some(())
 }
 
+type Sink = Box<dyn Fn(LogBatch) + Send + Sync>;
+
+#[derive(Default)]
+struct StreamState {
+    watching: bool,
+    /// Never reset: a line keeps its number across a stop and a restart.
+    seq: u64,
+    pending: Vec<LogLine>,
+    scheduled: bool,
+}
+
+#[derive(Default)]
+struct LogStream {
+    state: Mutex<StreamState>,
+    sink: OnceLock<Sink>,
+}
+
+impl LogStream {
+    fn lock(&self) -> MutexGuard<'_, StreamState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send(&self, batch: LogBatch) {
+        if let Some(sink) = self.sink.get() {
+            sink(batch);
+        }
+    }
+
+    fn flush(&self) {
+        let mut state = self.lock();
+        state.scheduled = false;
+        if state.pending.is_empty() {
+            return;
+        }
+        let lines = std::mem::take(&mut state.pending);
+        self.send(LogBatch { replace: false, lines });
+    }
+}
+
+fn number(state: &mut StreamState, at: f64, level: LogLevel, text: String) -> LogLine {
+    state.seq += 1;
+    LogLine {
+        seq: state.seq,
+        at,
+        level,
+        text,
+    }
+}
+
 pub struct Diagnostics {
     directory: PathBuf,
     log_file: PathBuf,
+    stream: Arc<LogStream>,
 }
 
 impl Diagnostics {
@@ -190,7 +286,37 @@ impl Diagnostics {
         Self {
             log_file: directory.join(LOG_FILE),
             directory,
+            stream: Arc::default(),
         }
+    }
+
+    /// Where streamed batches go: the window's `log-lines` event. Set once; later calls are
+    /// ignored.
+    pub fn stream_to(&self, sink: impl Fn(LogBatch) + Send + Sync + 'static) {
+        let _ = self.stream.sink.set(Box::new(sink));
+    }
+
+    /// `watchLog`: on, the tail is sent whole and every line written after it follows; off, the
+    /// lines not yet sent are dropped. Idempotent both ways.
+    pub fn watch_log(&self, watching: bool) {
+        let mut state = self.stream.lock();
+        if state.watching == watching {
+            return;
+        }
+        state.watching = watching;
+        if !watching {
+            state.pending.clear();
+            return;
+        }
+        let lines = self
+            .read_tail(LOG_TAIL_LINES)
+            .into_iter()
+            .map(|record| {
+                let at = parse_iso(&record.at).unwrap_or_default();
+                number(&mut state, at, record.level.wire(), record.text)
+            })
+            .collect();
+        self.stream.send(LogBatch { replace: true, lines });
     }
 
     pub fn log_file(&self) -> &Path {
@@ -204,9 +330,26 @@ impl Diagnostics {
     /// Stamped, to stderr, and appended to the file; a log that cannot be written never takes the
     /// app down with it.
     pub fn write(&self, level: Level, line: &str) {
-        let stamped = format!("{} {} {line}\n", iso_time(now_ms()), level.column());
+        let now = now_ms();
+        let stamped = format!("{} {} {line}\n", iso_time(now), level.column());
         eprint!("{stamped}");
+        let mut state = self.stream.lock();
         let _ = self.append(&stamped);
+        if !state.watching {
+            return;
+        }
+        let line = number(&mut state, now as f64, level.wire(), line.to_owned());
+        state.pending.push(line);
+        let over = state.pending.len().saturating_sub(LOG_BATCH_LIMIT);
+        state.pending.drain(..over);
+        if !state.scheduled {
+            state.scheduled = true;
+            let stream = self.stream.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(LOG_FLUSH);
+                stream.flush();
+            });
+        }
     }
 
     fn append(&self, stamped: &str) -> std::io::Result<()> {
@@ -282,6 +425,53 @@ mod tests {
         assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_time(1_795_849_168_818), "2026-11-28T06:59:28.818Z");
         assert_eq!(iso_time(951_782_400_123), "2000-02-29T00:00:00.123Z");
+    }
+
+    #[test]
+    fn given_an_iso_stamp_when_parsed_then_it_is_the_milliseconds_formatted() {
+        for ms in [0_u128, 1_700_000_000_123, 951_782_400_000, 4_102_444_799_999] {
+            assert_eq!(parse_iso(&iso_time(ms)), Some(ms as f64), "{ms}");
+        }
+        assert_eq!(parse_iso("yesterday"), None);
+    }
+
+    #[test]
+    fn given_a_streamed_log_when_lines_are_written_then_the_tail_then_batches_arrive_numbered() {
+        let dir = tempfile::tempdir().unwrap();
+        let diagnostics = Diagnostics::new(dir.path().to_path_buf());
+        let batches = Arc::new(Mutex::new(Vec::new()));
+        let seen = batches.clone();
+        diagnostics.stream_to(move |batch| seen.lock().unwrap().push(batch));
+        diagnostics.write(Level::Info, "before");
+        diagnostics.watch_log(true);
+        diagnostics.watch_log(true);
+        for line in 0..LOG_BATCH_LIMIT + 5 {
+            diagnostics.write(Level::Warn, &format!("burst {line}"));
+        }
+        std::thread::sleep(LOG_FLUSH * 4);
+        diagnostics.watch_log(false);
+        diagnostics.write(Level::Info, "after");
+        let batches = batches.lock().unwrap();
+        let (tail, appended) = batches.split_first().unwrap();
+        assert!(tail.replace);
+        assert_eq!(tail.lines.len(), 1);
+        assert_eq!((tail.lines[0].seq, tail.lines[0].text.as_str()), (1, "before"));
+        // Writes are slow enough that the burst may span several flushes; together they are
+        // every line, in order, numbered on from the tail, and none came after the stop.
+        assert!(
+            appended
+                .iter()
+                .all(|batch| !batch.replace && batch.lines.len() <= LOG_BATCH_LIMIT)
+        );
+        let seqs: Vec<u64> = appended
+            .iter()
+            .flat_map(|batch| batch.lines.iter().map(|line| line.seq))
+            .collect();
+        let first = *seqs.first().unwrap();
+        assert!(seqs.iter().zip(seqs.iter().skip(1)).all(|(a, b)| b == &(a + 1)));
+        assert_eq!(*seqs.last().unwrap(), (LOG_BATCH_LIMIT + 6) as u64);
+        assert!(first >= 2);
+        assert_eq!(appended[0].lines[0].level, LogLevel::Warn);
     }
 
     #[test]

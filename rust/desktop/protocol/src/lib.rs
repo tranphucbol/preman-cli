@@ -7,13 +7,15 @@
 //! status, the mutations a sidebar plans (`MutateOp`, `MutateResult`), `EngineError`, a session's
 //! tab (`SessionTab`) and the ordering constants; a run's events (`run`), and the requests,
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
-//! plans and report text (`specs`). Not mirrored: imports and phases, which no Rust pane reads yet.
+//! plans and report text (`specs`); an import plan and the Postman migration's answers (`import`).
+//! Not mirrored: phases, which only the performance budgets read.
 
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 mod dialog;
 pub mod engine;
+mod import;
 mod intent;
 pub mod run;
 #[cfg(feature = "sample")]
@@ -26,6 +28,10 @@ pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, TextPreview,
     VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
+};
+pub use import::{
+    CloudWorkspace, CloudWorkspaceList, DroppedFlag, ImportPlan, MigrateOutcome, MigrateResult, MigrationProgress,
+    SkippedItem,
 };
 pub use intent::Intent;
 pub use run::{
@@ -226,6 +232,13 @@ pub enum MutateOp {
     },
     Delete {
         target_id: String,
+    },
+    /// Writes the plan `plan-import` answered; `name` only when the user changed it.
+    ImportRequest {
+        parent_id: String,
+        plan: Box<ImportPlan>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// New `order:` values, written in one pass; a BTreeMap so the JSON is stable.
     Reorder {

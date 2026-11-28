@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::run::{RunArgs, RunEvent, double_option};
-use crate::specs::{LinkOverrides, ReportFormat, SpecPlan};
+use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
 
 /// How large one `body-window` is: the stride the windowed viewer walks.
@@ -191,8 +191,8 @@ pub struct EngineRequest {
     pub call: EngineCall,
 }
 
-/// The request kinds the panes use. The rest of `EngineRequest` (imports, phases) lands with
-/// their panes.
+/// The request kinds the panes use. `phases` is left out: it is a performance instrument, not
+/// something a pane reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum EngineCall {
@@ -277,6 +277,14 @@ pub enum EngineCall {
     },
     RemoveSpec {
         declared: String,
+    },
+    /// What importing a pasted cURL or grpcurl command would write, without writing it.
+    PlanImport {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<CommandFormat>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_id: Option<String>,
     },
     LinkCheckout {
         name: String,

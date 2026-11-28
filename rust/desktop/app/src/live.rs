@@ -176,7 +176,7 @@ impl Live {
             EngineCall::WriteText { node_id, text } => {
                 respond(id, host.write_text(node_id, text).map_err(engine_error))
             }
-            EngineCall::Mutate { op } => respond(id, mutate(host, std::slice::from_ref(op))),
+            EngineCall::Mutate { op } => respond(id, self.mutate(host, std::slice::from_ref(op))),
             EngineCall::Variables { environment, at } => respond(
                 id,
                 host.variables(environment.as_deref(), at.as_deref())
@@ -244,6 +244,17 @@ impl Live {
             EngineCall::RemoveSpec { declared } => {
                 respond(id, self.protos.remove_spec(host.root(), declared).map_err(engine_error))
             }
+            EngineCall::PlanImport {
+                text,
+                format,
+                parent_id,
+            } => respond(
+                id,
+                convert(format).and_then(|format| {
+                    host.plan_import(text, format, parent_id.as_deref())
+                        .map_err(engine_error)
+                }),
+            ),
             EngineCall::LinkCheckout { name, target, repoint } => respond(
                 id,
                 self.protos
@@ -272,7 +283,7 @@ impl Live {
                 }
                 .map_err(engine_error),
             )),
-            Intent::Apply { ops } => Some(respond(INTENT_ID, mutate(host, ops))),
+            Intent::Apply { ops } => Some(respond(INTENT_ID, self.mutate(host, ops))),
             _ => None,
         }
     }
@@ -286,13 +297,21 @@ impl Live {
 }
 
 /// Each change in order, stopping at the first that fails; the last one's result.
-fn mutate(host: &EngineHost, ops: &[protocol::MutateOp]) -> Result<Option<MutateResult>, EngineError> {
-    let mut last = None;
-    for op in ops {
-        let op: MutateOp = convert(op)?;
-        last = Some(host.mutate(&op).map_err(engine_error)?);
+impl Live {
+    /// An import may declare the spec its request names, so the proto cache goes with it, as
+    /// `host.ts` drops `protos` after `import-request`.
+    fn mutate(&self, host: &EngineHost, ops: &[protocol::MutateOp]) -> Result<Option<MutateResult>, EngineError> {
+        let mut last = None;
+        for op in ops {
+            let imports = matches!(op, protocol::MutateOp::ImportRequest { .. });
+            let op: MutateOp = convert(op)?;
+            last = Some(host.mutate(&op).map_err(engine_error)?);
+            if imports {
+                self.protos.forget();
+            }
+        }
+        Ok(last)
     }
-    Ok(last)
 }
 
 fn kind(call: &EngineCall) -> String {
@@ -518,6 +537,45 @@ pub(crate) mod tests {
             }
             assert_eq!(actual, expected, "{}", case["request"]);
         }
+        live.dispose();
+    }
+
+    #[test]
+    fn given_a_pasted_curl_when_planned_and_imported_then_the_request_is_written_where_asked() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let parent = "postman/collections/payment".to_owned();
+        let plan: protocol::ImportPlan = live
+            .answer(&request(EngineCall::PlanImport {
+                text: "curl -X POST https://api.example.com/orders -d '{}'".to_owned(),
+                format: None,
+                parent_id: Some(parent.clone()),
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(plan.label(), "POST");
+        assert_eq!(plan.target(), "https://api.example.com/orders");
+        let result: PageMutateResult = live
+            .answer(&request(EngineCall::Mutate {
+                op: protocol::MutateOp::ImportRequest {
+                    parent_id: parent.clone(),
+                    plan: Box::new(plan),
+                    name: Some("Place order".to_owned()),
+                },
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        let node = result.node_id.unwrap();
+        assert!(node.starts_with(&parent), "{node}");
+        assert!(Path::new(&root).join(&node).is_file(), "{node}");
+        let refused = live.answer(&request(EngineCall::PlanImport {
+            text: "wget https://x".to_owned(),
+            format: None,
+            parent_id: None,
+        }));
+        assert!(refused.unwrap().into_result::<protocol::ImportPlan>().is_err());
         live.dispose();
     }
 

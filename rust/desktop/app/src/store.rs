@@ -293,6 +293,15 @@ impl Store {
             .map(str::to_owned)
     }
 
+    /// `sharedProtoRoot` as Electron's Settings pane writes it: the path, or `null` for the default.
+    pub fn save_shared_proto_root(&self, root: Option<&str>) -> io::Result<()> {
+        self.update(|state| {
+            state
+                .preferences
+                .insert(SHARED_PROTO_ROOT_KEY.to_owned(), root.map_or(Value::Null, Value::from));
+        })
+    }
+
     /// Merged into what is stored. `background` and `barHeightPx` are written beside them, as the
     /// Electron renderer writes them, so an Electron build opened on this file opens on the right
     /// colour.
