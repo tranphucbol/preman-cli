@@ -1,5 +1,12 @@
 # Rust migration map
 
+**Status 2026-11-29: every phase done.** Final verification from the main checkout on
+`rust-migration` (b94fac3): `rust/cutover.sh verify` exit 0 (repo typecheck/lint/format, Rust CLI
+trycmd + `app replay` 741/741, rust/desktop cargo tests, `bun run tauri:test` sample 13/13 and live
+8/8 spec files, screen locked, ADR-064), `PREMAN_SKIP_PERF=1 bun run test` 2415 passed / 33
+skipped, `test/perf.test.ts` 7/7. What is left is the user's: `rust/cutover.sh switch`, then
+`rust/cutover.sh publish vX.Y.Z`.
+
 Goal: preman as a pure Rust app, CLI and Tauri 2 desktop app with a Rust UI, the TypeScript kept
 only as reference until the cutover. Branch `rust-migration`.
 
@@ -205,6 +212,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   (ADR-049, ADR-050).
 - Live `lifecycle.e2e.ts` quit-and-relaunch flaked once under load (session snapshot not written
   before quit); watch it in the final runs. Desktop-finish merge: sample 10/10, live 8/8 green.
+  Final runs 2026-11-29 (three full `tauri:test` runs incl. `cutover.sh verify`): did not recur.
 - `@wdio/tauri-service` removed from `rust/desktop/e2e/package.json` in packaging.
 - README GIFs for the Tauri app (ADR-021) not recorded: two of the three scenes need the command
   palette and the import window. Settled (orchestrator): record them in the round after
