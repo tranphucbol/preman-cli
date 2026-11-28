@@ -46,3 +46,5 @@ land; a unit names a thing the way this file does.
 | Stub engine | The app crate's stand-in behind the `intent` and `engine` commands until the engine round: answers lookups from sample data, plays runs back as `engine-push` events, writes no files | `engine/` utility process | `preman-desktop` `engine` command + `bodies.rs` |
 | Recorded run | The pushes one real `runSelection` run produced, kept as JSONL so the stub replays them and serde round trips are checked byte for byte | - | `rust/desktop/protocol/fixtures/run-events.jsonl` |
 | preman-protocol | Serde mirror of `engine/protocol.ts` (catalog, nodes, tabs, operations), same JSON | `engine/protocol.ts` | crate `rust/desktop/protocol` |
+| Live engine | The app crate's real engine, opened when `PREMAN_WORKSPACE` names a workspace: `core-api-rs` host behind the `engine` and `intent` commands | `engine/host.ts` | `preman-desktop` `live.rs` + `core_api_rs::host` |
+| Sample shell | The app without `PREMAN_WORKSPACE`: answers from `protocol::sample` so e2e runs with no files | - | `preman-desktop` sample mode |

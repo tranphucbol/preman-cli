@@ -275,6 +275,11 @@ skeleton, body windows) go through a second command, `engine(EngineRequest) -> E
 same request/answer envelope as `engine/protocol.ts`. Runs come back as `engine-push` events.
 Intents stay one-way. The stub answers from sample data and recorded runs; the engine round
 replaces it behind both commands.
+Amendment (2026-11-28, desktop engine round): an intent may answer. `intent` returns
+`Option<EngineResponse>`: `None` when the page needs nothing back (the sample shell), otherwise the
+result or the `EngineError` (a save answers the re-read document; a list of mutations answers the
+last result and stops at the first failure). Intents are still actions the page sends, not queries,
+and the e2e intent log is unchanged.
 
 ## ADR-031: The Tauri app keeps two extras and its own selected-row shade
 
@@ -303,3 +308,13 @@ bun into `core-scripts-rs/src/js/` and run inside rquickjs, not rewritten in Rus
 truth, and chai/faker have no Rust equivalent with the same output. `--check` keeps them current.
 Cost: those TS files stay in the repo after the lift, as script-engine assets, and bun is needed
 to regenerate them.
+
+## ADR-034: The Rust catalog reads request files in parallel, errors in tree order
+
+Status: accepted (2026-11-28)
+Decision: `core_api_rs` `build_catalog` lists the tree first, then reads request headers on up to
+eight threads, and raises the first error in the order the TypeScript walk would throw it (results
+kept in traversal order, raised while emitting; a test pins it). Opening files is ~150 µs each and
+dominates; YAML parsing is 17 ms of 5000 requests.
+Cost: a listing pass and a vector of headers; a second error that the TS would never reach is still
+read. Gain: 5000 requests 760-1180 ms single-threaded -> 230-280 ms (TS 1276 ms).

@@ -44,6 +44,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 031 | Tauri keeps tree arrow keys, tab reorder and its selected-row shade |
 | 032 | The live request is Rust state behind a JS wrapper |
 | 033 | `expect.ts` and `vars/dynamic/` run as JS bundled from their TS sources |
+| 034 | The Rust catalog reads request files in parallel, errors in tree order |
 
 ## Research
 
@@ -81,7 +82,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` claimed by wave 3c 2026-11-28 (`core-http-rs`) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
-| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side (`catalog`, `inspect`, `environments`, `variables`, `bodies`, `watch`, `git`, `grep`, `mutate`, `preview`, `select`/`selection` where possible) claimed by desktop engine round 2026-11-28 (`core-api-rs`); run side open |
+| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open |
 | 6 | `packages/core/src/report/` | 241 | open |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
 | 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
@@ -97,7 +98,7 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | claimed by desktop engine round 2026-11-28 (read side; runs wait for wave 5) |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
@@ -126,10 +127,15 @@ notes to `handoff/<task>.md`, and return open questions to the orchestrator. Des
 Round 2 (live traffic lights, `rust/desktop/protocol` = `preman-protocol`, sidebar, filter box, tab
 strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`). Round 3 (request editor,
 response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 2026-11-28 (see
-`handoff/desktop-round-3.md`).
+`handoff/desktop-round-3.md`). Engine round (live engine on `core-api-rs`, YAML in-place edits,
+conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 
 ## Open questions
 
+- Live engine: move `git status` (and other slow calls) off the single engine lock before cutover;
+  add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
+- Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
+  `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
 - Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28. Built
   meanwhile as the recommended option: `core_scripts_rs::FakerSource` (faker-js 9.9 in rquickjs).
   Runner must share one instance to keep today's process-wide seeded sequence.
@@ -154,6 +160,16 @@ response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 
 
 ## Merge notes
 
+- `rust/desktop-engine` merged 2026-11-28 (orchestrator committed the sub-session's work as
+  d49e6d3): `core-api-rs` 73 cargo tests, `core-yaml-rs` 28 (new `edit_in.rs`: set/delete one
+  field in place), app 23, ui 262, `bun run tauri:test` 9/9 spec files (35 passing, 6 skipped;
+  round 3's "40" was a miscount). 5000-request catalog 230-280 ms (ADR-034). Found a likely TS bug:
+  `host.ts` passes a folder's definition file to `reorderSiblings`, which appends
+  `.resources/definition.yaml` again, so folder reorder probably fails in Electron; the port passes
+  the directory (report upstream). Risks: one lock around every engine call, so a slow `git status`
+  (up to 5 s) can delay a save; watcher paths are mapped back to the root as given, so a root
+  reached through another symlink makes own saves look external; no e2e spec runs on a real
+  workspace yet. Catalog revision restarts at 1 after a mutation, as in `host.ts`.
 - `rust/phase-a-front-door` merged 2026-11-28. Recorded again from this checkout with
   `PREMAN_NATIVE=off` (the first recording had literal `date:` headers, written before the
   `httpdate` rule existed) and a new `grpcdeadline` rule (grpc-js timing text, ADR-012). Record and
