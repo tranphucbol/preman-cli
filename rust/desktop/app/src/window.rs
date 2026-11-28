@@ -161,10 +161,68 @@ pub fn apply_chrome<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -
     Ok(())
 }
 
+/// What a double click on the title bar does: System Settings' "Double-click a window's title
+/// bar to", which Electron reads for a `hiddenInset` window's drag region and so does this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoubleClick {
+    Zoom,
+    Minimise,
+    Nothing,
+}
+
+/// `AppleActionOnDoubleClick` as Electron maps it: `Minimize` and `None` are the two that are not
+/// a zoom; `Maximize`, `Fill`, a missing key and anything newer all zoom.
+pub fn double_click_action(setting: Option<&str>) -> DoubleClick {
+    match setting {
+        Some("Minimize") => DoubleClick::Minimise,
+        Some("None") => DoubleClick::Nothing,
+        _ => DoubleClick::Zoom,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn double_click_setting() -> Option<String> {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let key = NSString::from_str("AppleActionOnDoubleClick");
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&key)
+        .map(|value| value.to_string())
+}
+
+/// A double click on the title bar, done the way the system says: on macOS with AppKit's own
+/// zoom and miniaturize, elsewhere as the maximise toggle the window's own button is.
+pub fn title_bar_double_click<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        match double_click_action(double_click_setting().as_deref()) {
+            DoubleClick::Zoom => crate::traffic_lights::perform(window, false),
+            DoubleClick::Minimise => crate::traffic_lights::perform(window, true),
+            DoubleClick::Nothing => Ok(()),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if window.is_maximized()? {
+            window.unmaximize()
+        } else {
+            window.maximize()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use appearance::density::Density;
+
+    #[test]
+    fn given_the_double_click_setting_when_mapped_then_only_minimize_and_none_are_not_a_zoom() {
+        assert_eq!(double_click_action(Some("Minimize")), DoubleClick::Minimise);
+        assert_eq!(double_click_action(Some("None")), DoubleClick::Nothing);
+        assert_eq!(double_click_action(Some("Maximize")), DoubleClick::Zoom);
+        assert_eq!(double_click_action(Some("Fill")), DoubleClick::Zoom);
+        assert_eq!(double_click_action(None), DoubleClick::Zoom);
+    }
 
     #[test]
     fn traffic_lights_centre_in_each_bar() {

@@ -32,9 +32,10 @@ use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::motion;
 use crate::palette::CommandPalette;
 use crate::persist::{self, Persistence};
+use crate::popover::{Align, Anchor};
 use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
-use crate::response_pane::ResponsePane;
+use crate::response_pane::{ResponsePane, ResponseTabMemory};
 use crate::runner_pane::RunnerPane;
 use crate::search_pane::SearchStore;
 use crate::session::{Ask, CreateTarget, Failure, ImportAsk, Overlay, SessionStore};
@@ -901,8 +902,10 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
         String::new()
     };
     let session = use_context::<SessionStore>();
-    let mut picker = use_signal(|| None::<std::rc::Rc<MountedData>>);
-    let mut picking = use_signal(|| None::<(Vec<WorkspaceHandle>, f64, f64)>);
+    let mut picking = use_signal(|| None::<(Vec<WorkspaceHandle>, Anchor)>);
+    // Where the second press of a double click landed: the zoom waits for its release there, as
+    // AppKit's title bar does, so a double click that turns into a drag is still a drag.
+    let mut second_press = use_signal(|| None::<(f64, f64)>);
     let name = workspace.root.read().as_deref().map(|root| {
         root.rsplit('/')
             .find(|part| !part.is_empty())
@@ -914,30 +917,45 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
             id: "title-bar",
             class: "flex h-bar shrink-0 items-center gap-2 px-2 drag-region {surface}",
             style: padding,
-            "data-tauri-drag-region": "true",
+            onmousedown: move |event| {
+                let Some(press) = drag_press(&event) else {
+                    return;
+                };
+                if press.detail == 1 {
+                    bridge::control_window(DRAG_WINDOW);
+                } else if press.detail == 2 {
+                    second_press.set(Some((press.x, press.y)));
+                }
+            },
+            onmouseup: move |event| {
+                let Some(pressed) = second_press.take() else {
+                    return;
+                };
+                if drag_press(&event).is_some_and(|release| release.detail == 2 && (release.x, release.y) == pressed) {
+                    bridge::control_window(DOUBLE_CLICK_TITLE_BAR);
+                }
+            },
             div { class: "flex items-center no-drag",
                 button {
                     id: "workspace-picker",
                     class: "flex h-control items-center gap-1.5 rounded-sm px-1.5 text-xs text-ink hover:bg-hover",
                     r#type: "button",
                     aria_haspopup: "menu",
-                    onmounted: move |event| picker.set(Some(event.data())),
+                    "aria-expanded": "{picking.read().is_some()}",
+                    "data-state": if picking.read().is_some() { "open" } else { "closed" },
                     onclick: move |_| async move {
-                        let Some(button) = picker.peek().clone() else {
-                            return;
-                        };
-                        let Ok(rect) = button.get_client_rect().await else {
+                        let Some(anchor) = Anchor::below_element("#workspace-picker", Align::Start) else {
                             return;
                         };
                         let workspaces = bridge::list_workspaces().await.unwrap_or_default();
-                        picking.set(Some((workspaces, rect.origin.x, rect.origin.y + rect.size.height)));
+                        picking.set(Some((workspaces, anchor)));
                     },
                     {glyph(icons::COLLECTION, ICON_SIZE, "")}
                     span { class: "max-w-48 truncate font-medium", {name.unwrap_or_else(|| "No workspace".to_owned())} }
                     {glyph(icons::PICKER, icons::CARET_SIZE, "text-glyph")}
                 }
             }
-            div { class: "h-full flex-1", "data-tauri-drag-region": "true" }
+            div { class: "h-full flex-1" }
             div { class: "flex items-center gap-1 no-drag",
                 crate::update::UpdateChip {}
                 IconButton {
@@ -949,11 +967,10 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
             }
         }
         // A list, so each opening mounts afresh and takes focus.
-        for (workspaces, x, y) in picking() {
+        for (workspaces, anchor) in picking() {
             ContextMenu {
-                key: "{x}-{y}",
-                x,
-                y,
+                key: "{anchor.rect.left}-{anchor.rect.top}",
+                anchor,
                 entries: picker_entries(&workspaces),
                 on_pick: move |pick: Pick| match pick {
                     Pick::Switch(root) => open_root(root),
@@ -968,10 +985,41 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
                     }
                     Pick::Create => ask_create_workspace(session),
                 },
-                on_dismiss: move |()| picking.set(None),
+                on_dismiss: move |()| {
+                    picking.set(None);
+                    dom::focus("#workspace-picker");
+                },
             }
         }
     }
+}
+
+const DRAG_WINDOW: &str = "drag";
+const DOUBLE_CLICK_TITLE_BAR: &str = "title-bar-double-click";
+
+/// A primary press on the title bar itself: where `-webkit-app-region: drag` reaches in Electron,
+/// which is everything in the header but what sits inside a `no-drag` group.
+struct DragPress {
+    detail: i32,
+    x: f64,
+    y: f64,
+}
+
+fn drag_press(event: &MouseEvent) -> Option<DragPress> {
+    use wasm_bindgen::JsCast;
+    let native = event.data().downcast::<web_sys::MouseEvent>()?.clone();
+    if native.button() != 0 {
+        return None;
+    }
+    let target = native.target()?.dyn_into::<web_sys::Element>().ok()?;
+    if target.closest(".no-drag").ok().flatten().is_some() {
+        return None;
+    }
+    Some(DragPress {
+        detail: native.detail(),
+        x: f64::from(native.client_x()),
+        y: f64::from(native.client_y()),
+    })
 }
 
 /// Which overlay is up, as `AnimatePresence` keys it: the runner of another node is the same pane.
@@ -1096,12 +1144,23 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
                 }
             },
             Some((node_id, _)) => rsx! {
-                // One item, keyed: another request mounts its own exchange, as `key` does there.
-                for node_id in std::iter::once(node_id) {
-                    Exchange { key: "{node_id}", node_id: node_id.clone() }
-                }
+                ExchangeStage { node_id }
             },
             },
+        }
+    }
+}
+
+/// What outlives one request's exchange while request tabs are switched, as Electron's editor
+/// pane does: the response section picked. A group document or an overlay unmounts it, as it
+/// unmounts Electron's `ResponsePane`.
+#[component]
+fn ExchangeStage(node_id: String) -> Element {
+    use_context_provider(ResponseTabMemory::new);
+    rsx! {
+        // One item, keyed: another request mounts its own exchange, as `key` does there.
+        for node_id in std::iter::once(node_id) {
+            Exchange { key: "{node_id}", node_id: node_id.clone() }
         }
     }
 }
@@ -1259,8 +1318,12 @@ fn EnvironmentPicker() -> Element {
         ));
     }
     let separator = choices.len();
-    choices.push(Choice::new(CREATE_ENVIRONMENT, "New environment…"));
-    choices.push(Choice::new(CREATE_PERSONAL_ENVIRONMENT, "New personal environment…"));
+    choices.push(Choice::command(CREATE_ENVIRONMENT, "New environment…", icons::ADD));
+    choices.push(Choice::command(
+        CREATE_PERSONAL_ENVIRONMENT,
+        "New personal environment…",
+        icons::ADD,
+    ));
     rsx! {
         Select {
             id: "environment-select",

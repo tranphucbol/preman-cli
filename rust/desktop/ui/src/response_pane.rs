@@ -23,7 +23,7 @@ use crate::shell::AppearanceStore;
 use crate::stream_viewer::StreamViewer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResponseTab {
+pub enum ResponseTab {
     Body,
     Headers,
     Cookies,
@@ -48,19 +48,37 @@ const NO_BODY_HINT: &str = "This request returned no body.";
 const NOTHING_SENT: &str = "Nothing was sent.";
 const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
 
+/// The response section a request tab shows, kept by whatever outlives one request's exchange:
+/// Electron's `ResponsePane` is not remounted when the active tab changes, so the section the
+/// reader was on stays picked across tabs.
+#[derive(Clone, Copy)]
+pub struct ResponseTabMemory(pub Signal<ResponseTab>);
+
+impl ResponseTabMemory {
+    pub fn new() -> Self {
+        Self(Signal::new(ResponseTab::Body))
+    }
+}
+
 #[component]
 pub fn ResponsePane(node_id: String) -> Element {
     let session = use_context::<SessionStore>();
     let run = session.runs.read().latest_for(&node_id).cloned();
-    rsx! { ResponseView { run } }
+    let remembered = try_use_context::<ResponseTabMemory>().map(|memory| memory.0);
+    rsx! { ResponseView { run, remembered, group: "response-sections" } }
 }
 
 /// One request's response, wherever it came from: a request tab's latest send, or the item the
 /// runner has focused. The runner's detail is this same view, so the eleventh iteration of a
 /// request gets the same headers, cookies and assertions as any other.
 #[component]
-pub fn ResponseView(run: Option<RequestRun>) -> Element {
-    let mut tab = use_signal(|| ResponseTab::Body);
+pub fn ResponseView(
+    run: Option<RequestRun>,
+    #[props(default)] remembered: Option<Signal<ResponseTab>>,
+    #[props(default)] group: Option<&'static str>,
+) -> Element {
+    let local = use_signal(|| ResponseTab::Body);
+    let mut tab = remembered.unwrap_or(local);
     let Some(run) = run else {
         return rsx! {
             div { id: "response-pane", class: "relative flex min-h-0 flex-1 flex-col",
@@ -88,6 +106,7 @@ pub fn ResponseView(run: Option<RequestRun>) -> Element {
                         TabTrigger {
                             key: "{label}",
                             id: format!("response-tab-{}", label.to_lowercase()),
+                            group,
                             label,
                             active: each == current,
                             count: (each == ResponseTab::Tests && !run.tests.is_empty()).then_some(run.tests.len()),

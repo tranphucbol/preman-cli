@@ -69,7 +69,7 @@ tempfile = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSUserDefaults"] }
 
 # The workspace's lints, except that `unsafe_code` is `deny` rather than `forbid`: a `forbid` cannot
 # be lifted for one module, and ADR-029 needs exactly one. `main.rs` lifts it on `traffic_lights`

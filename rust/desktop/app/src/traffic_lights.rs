@@ -57,6 +57,22 @@ pub fn close_button_frame<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64,
     .flatten()
 }
 
+/// What the green and the yellow button do, for a double click on the title bar: `performZoom:`
+/// and `performMiniaturize:`, so the zoom is AppKit's own (a fill on a recent macOS) and animates
+/// as the button's does.
+pub fn perform<R: Runtime>(window: &WebviewWindow<R>, minimise: bool) -> tauri::Result<()> {
+    let target = window.clone();
+    window.run_on_main_thread(move || {
+        with_ns_window(&target, |ns_window| {
+            if minimise {
+                ns_window.performMiniaturize(None);
+            } else {
+                ns_window.performZoom(None);
+            }
+        });
+    })
+}
+
 fn reapply<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let target = window.clone();
     window.run_on_main_thread(move || {

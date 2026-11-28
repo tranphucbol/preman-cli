@@ -35,6 +35,22 @@ describe("the response pane", () => {
     await expect($("#response-pane")).toHaveText("Send this request to see the response.");
   });
 
+  it("givenAResponseSection_whenAnotherRequestTabIsShown_thenItStaysOnThatSection", async () => {
+    // Electron's ResponsePane is not remounted per request tab, so its section outlives the switch.
+    await open("Created");
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await $("#response-tab-headers").click();
+    await expect($("#response-tab-headers")).toHaveAttribute("aria-selected", "true");
+    await open("Event Stream");
+    await $("#request-send").click();
+    await expect($("#response-tab-headers")).toHaveAttribute("aria-selected", "true");
+    await $("#request-cancel").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await $('#tab-strip [role=tab][title="Created"]').click();
+    await expect($("#response-tab-headers")).toHaveAttribute("aria-selected", "true");
+  });
+
   it("givenAFiveMegabyteBody_whenItArrives_thenItIsShownAWindowAtATime", async () => {
     await open("Large Body");
     await $("#request-send").click();

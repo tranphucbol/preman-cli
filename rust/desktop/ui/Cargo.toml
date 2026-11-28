@@ -35,6 +35,7 @@ web-sys = { version = "0.3", features = [
     "HtmlTextAreaElement",
     "KeyboardEvent",
     "MediaQueryList",
+    "MouseEvent",
     "Node",
     "Navigator",
     "PointerEvent",
@@ -43,6 +44,7 @@ web-sys = { version = "0.3", features = [
     "ResizeObserver",
     "ResizeObserverEntry",
     "TextMetrics",
+    "UiEvent",
     "Window",
 ] }
 

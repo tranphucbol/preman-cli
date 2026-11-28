@@ -91,34 +91,40 @@ export async function waitForTree(count: number): Promise<void> {
   await expect($("#tree")).toBeDisplayed();
 }
 
-// The embedded WebDriver clicks an <option> without selecting it (WKWebView draws the list
-// natively), so the pick is made the way the page sees one: a new value and a bubbling `change`.
-// Wait for the option first: a select whose choices arrive with the catalog takes an unknown value
-// as "", silently, and the spec then runs on with nothing picked.
+/**
+ * Picks `value` in the select whose trigger `selector` names, as a reader does: opens its list,
+ * then clicks the option. Waits for the option first: a select whose choices arrive with the
+ * catalog would otherwise be picked from before they did.
+ */
 export async function pick(selector: string, value: string): Promise<void> {
   await expect($(selector)).toBeDisplayed();
+  const list = `${selector}-list`;
+  if (!(await $(list).isExisting())) await $(selector).click();
+  await expect($(list)).toBeDisplayed();
   await browser.waitUntil(
     () =>
       browser.execute(
         (target: string, next: string) =>
-          [...(document.querySelector<HTMLSelectElement>(target)?.options ?? [])].some(
-            (option) => option.value === next,
+          [...document.querySelectorAll<HTMLElement>(`${target} [role=option]`)].some(
+            (option) => option.dataset.value === next,
           ),
-        selector,
+        list,
         value,
       ),
     { timeoutMsg: `${selector} never offered ${value}` },
   );
   await browser.execute(
     (target: string, next: string) => {
-      const select = document.querySelector<HTMLSelectElement>(target);
-      if (!select) throw new Error(`no ${target}`);
-      select.value = next;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      const option = [...document.querySelectorAll<HTMLElement>(`${target} [role=option]`)].find(
+        (each) => each.dataset.value === next,
+      );
+      if (!option) throw new Error(`no ${next} in ${target}`);
+      option.click();
     },
-    selector,
+    list,
     value,
   );
+  await expect($(list)).not.toBeExisting();
 }
 
 /** Closes every open tab, discarding whatever an unsaved one holds. */

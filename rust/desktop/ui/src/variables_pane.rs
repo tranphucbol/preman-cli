@@ -14,9 +14,11 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use crate::controls::{Banner, BannerPresence, BannerTone, CellField, IconButton, Tone};
+use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::stream::row_window;
+use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 use crate::token_box::{ClickedToken, GLOBALS_READ_ONLY_HINT, TokenBox, session_environment};
@@ -38,10 +40,6 @@ const NO_VARIABLES_HINT: &str = "This workspace defines no variables yet.";
 const HINT_CLASS: &str = "p-gutter text-xs text-ink-faint";
 /// The viewport before the scroll container has reported one: enough rows for a tall window.
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
-/// `min-w-44`: the dropdown's width, for aligning it to the trigger's end as Radix's `align="end"`.
-const MENU_MIN_WIDTH_PX: f64 = 176.0;
-/// Radix's `sideOffset`.
-const MENU_OFFSET_PX: f64 = 4.0;
 const ESCAPE: &str = "Escape";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -135,8 +133,7 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
     let mut failure = use_signal(|| None::<(String, Vec<String>)>);
     let mut nonce = use_signal(|| 0_u32);
     let mut asked = use_signal(|| 0_u32);
-    let mut menu = use_signal(|| None::<(f64, f64)>);
-    let mut trigger = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut menu = use_signal(|| None::<Anchor>);
     use_escape(on_dismiss);
 
     let question = (environment.clone(), at.clone(), revision, writes, nonce());
@@ -225,32 +222,21 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                 span { id: "variables-environment", class: "truncate text-2xs text-ink-faint", "{label}" }
                 div { class: "flex-1" }
                 if source.is_some() {
-                    span {
-                        class: "contents",
-                        onmounted: move |event| trigger.set(Some(event.data())),
-                        IconButton {
-                            id: "variables-duplicate",
-                            label: "Duplicate environment",
-                            active: menu().is_some().then_some(true),
-                            onclick: move |_| async move {
-                                let Some(mounted) = trigger.peek().clone() else { return };
-                                if let Ok(rect) = mounted.get_client_rect().await {
-                                    let right = rect.origin.x + rect.size.width;
-                                    let bottom = rect.origin.y + rect.size.height;
-                                    menu.set(Some((right - MENU_MIN_WIDTH_PX, bottom + MENU_OFFSET_PX)));
-                                }
-                            },
-                            {glyph(icons::DUPLICATE, ICON_SIZE, "")}
-                        }
+                    // Measured off the button itself: a wrapper with `display: contents` has no box,
+                    // and its rect is the window's corner.
+                    IconButton {
+                        id: "variables-duplicate",
+                        label: "Duplicate environment",
+                        onclick: move |_| menu.set(Anchor::below_element("#variables-duplicate", Align::End)),
+                        {glyph(icons::DUPLICATE, ICON_SIZE, "")}
                     }
                 }
                 IconButton { id: "variables-reload", label: "Reload", onclick: move |_| nonce += 1, {glyph(icons::REFRESH, ICON_SIZE, "")} }
                 IconButton { id: "variables-close", label: "Close variables", onclick: move |_| on_dismiss.call(()), {glyph(icons::CLOSE, ICON_SIZE, "")} }
             }
-            if let (Some((x, y)), Some(source)) = (menu(), source.clone()) {
+            if let (Some(anchor), Some(source)) = (menu(), source.clone()) {
                 ContextMenu {
-                    x,
-                    y,
+                    anchor,
                     entries,
                     on_pick: move |copy: Copy| {
                         let personal = match copy {
@@ -268,7 +254,10 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                             }),
                         );
                     },
-                    on_dismiss: move |_| menu.set(None),
+                    on_dismiss: move |_| {
+                        menu.set(None);
+                        dom::focus("#variables-duplicate");
+                    },
                 }
             }
             BannerPresence {

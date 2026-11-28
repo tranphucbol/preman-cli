@@ -280,6 +280,7 @@ pub fn RequestEditor(node_id: String) -> Element {
                     TabTrigger {
                         key: "{sub_tab_id(entry.id)}",
                         id: format!("request-tab-{}", sub_tab_id(entry.id)),
+                        group: "request-sections",
                         label: entry.label,
                         active: entry.id == sub_tab,
                         onclick: {
@@ -380,6 +381,7 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
                     TabTrigger {
                         key: "{sub_tab_id(entry.id)}",
                         id: format!("group-tab-{}", sub_tab_id(entry.id)),
+                        group: "group-sections",
                         label: entry.label,
                         active: entry.id == sub_tab,
                         onclick: {
@@ -1109,6 +1111,7 @@ fn ViewSwitch(node_id: String, view: BodyView) -> Element {
                 TabTrigger {
                     key: "{label}",
                     id: format!("body-view-{}", label.to_lowercase()),
+                    group: "body-view",
                     label,
                     active: candidate == view,
                     onclick: {
