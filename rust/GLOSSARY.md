@@ -48,3 +48,9 @@ land; a unit names a thing the way this file does.
 | preman-protocol | Serde mirror of `engine/protocol.ts` (catalog, nodes, tabs, operations), same JSON | `engine/protocol.ts` | crate `rust/desktop/protocol` |
 | Live engine | The app crate's real engine, opened when `PREMAN_WORKSPACE` names a workspace: `core-api-rs` host behind the `engine` and `intent` commands | `engine/host.ts` | `preman-desktop` `live.rs` + `core_api_rs::host` |
 | Sample shell | The app without `PREMAN_WORKSPACE`: answers from `protocol::sample` so e2e runs with no files | - | `preman-desktop` sample mode |
+| HTTP engine | `pm.sendRequest`'s port: invokes HTTP for a script with the shared cookie jar | `http/invoke.ts` + `scripts/` send | `core_http_rs::port::engine::HttpEngine` (implements `send::HttpPort`) |
+| HTTP invoke | One HTTP exchange with redirects, cookies, decompression, SSE sink | `invokeHttp`, `HttpInvokeResult` | `core_http_rs::port::invoke` |
+| Cookie jar | Cookies kept across requests in a run | `http/cookies.ts` `CookieJar` | `core_http_rs::port::cookies::CookieJar` |
+| SSE parser | Splits a text/event-stream into frames | `http/sse.ts` | `core_http_rs::port::sse::{SseParser, SseFrame}` |
+| Stream sink, abort | Where a streamed body goes; cancellation of an exchange | `HttpStreamSink`, `AbortSignal` | `core_http_rs::port::transport` |
+| TLS client config | `--ssl-*` options resolved into one rustls config (CAs, identity, `-k`), for HTTP and gRPC | `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` | `core_tls_rustls_rs::{TlsCertOptions, client_config}` |

@@ -11,3 +11,5 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - Record from the main checkout with PREMAN_NATIVE=off, so the TypeScript recorded is not an already-built native port.
 - A wait on requestAnimationFrame in the Dioxus page needs a timeout (250 ms): a hidden page never runs one.
 - A port that parallelises reads must raise errors in the order the original throws them: keep each result in traversal order and raise while emitting.
+- A crate that depends on another bridged crate uses it with default-features = false, or the dependency's wire init replaces its own ('wire buffers are not registered').
+- When a gate fails on size because of code that is not bridged, move that code into a plain crate instead of growing the port.

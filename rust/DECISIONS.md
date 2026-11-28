@@ -113,6 +113,12 @@ with redirects, cookies, decompression, charset, header merging, multipart and S
 today's code. The protobuf JSON conversion in both directions is a hand port of protobufjs's
 converter with proto-loader's options.
 Consequences: a lot of hand-written code; the libraries' own JSON mapping is never used.
+Amendment (2026-11-28, wave 3c): HTTP is a hand-written HTTP/1.1 client on tokio, tokio-rustls and
+httparse, not hyper's client: hyper cannot send the header casing and order the user wrote, Node's
+own added `Host`/`Connection`/`Content-Length: 0`, keep the raw reason phrase and latin1 header
+bytes, or report a cut-off body as `aborted`. A wire test replays the bytes Node 22 sent. No
+connection reuse yet: the runner (wave 5) will own a keep-alive pool. TLS config is built in
+`core-tls-rustls-rs` (`client_config`), shared with gRPC in wave 4.
 
 ## ADR-012: Keep the wire details we control
 
@@ -352,3 +358,6 @@ silently, exactly like the TypeScript. `core-workspace-rs` drops its "fail namin
 and its 3 known diffs.
 Cost: the user still gets no hint that the file is broken; a clearer error stays possible later as
 a deliberate change to both implementations.
+Note (2026-11-28, wave 3c): `parseDocument` keeps whatever the yaml library recovered before the
+break; the Rust port drops the whole document. On the usual break (`values: [` left open) both give
+no values; a file broken after some complete entries keeps them in the TS only.

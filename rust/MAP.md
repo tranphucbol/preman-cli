@@ -79,10 +79,10 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 0 | `packages/core/src/json/` | 71 | done (`core-json-rs`, gate, 498/498) |
 | 0 | `packages/cli/src/postman.ts` | 15 | done (`cli-postman-rs`, gate, 1/1, macOS branch only recorded) |
 | 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
-| 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
+| 1 | `packages/core/src/tls/` | 191 | done (`core-tls-rs`, gate, 710/710, at its size limit; rustls glue in plain `core-tls-rustls-rs`: `secureContextOptions`/`httpsRequestOptions` = `client_config`, `grpcChannelCredentials` = `client_config` with h2 ALPN in wave 4) |
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
-| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` claimed by wave 3c 2026-11-28 (`core-http-rs`) |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
 | 4 | `packages/core/src/postman/` | 892 | open |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open |
@@ -140,13 +140,12 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
 - Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): not built yet;
-  schedule after wave 3c merges (it owns `core-scripts-rs` until then).
+  next task on `core-scripts-rs` (wave 3c has merged).
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
-- Broken YAML in an environment file (ADR-037): `core-workspace-rs` must load it with no values and
-  drop its 3 known diffs; handed to wave 3c, which owns that crate.
-- Where the copied `ScriptOrigin` (from `scripts/`) and `TlsCertInput` (from `tls/`) live in
-  `core-workspace-rs`: settle when `http/` (wave 3c) joins the crates; until then they are copies.
+- HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
+  request; ~390 us vs Node's ~128 us per local GET). Settled: the runner (wave 5) owns a keep-alive
+  pool and passes it into `HttpInvokeOptions`.
 - Bundled google protos for a Rust binary: beside the executable, else the checkout. Settle in
   Phase D packaging.
 - `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
@@ -159,6 +158,22 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   their slices of `api/` and `render/` are ported.
 
 ## Merge notes
+
+- `rust/wave-3c-http` merged 2026-11-28 (`core-http-rs`, new plain `core-tls-rustls-rs`). Gates from
+  this checkout: core-http-rs 969/969 (size 2.9x), core-tls-rs 710/710, core-workspace-rs 1538/1538
+  (ADR-037 applied, its 3 known diffs gone), core-json-rs, core-vars-rs, core-auth-rs pass; cargo
+  tests core-scripts-rs 119, core-tls-rustls-rs 7, core-workspace-rs 78, core-api-rs 73; desktop
+  workspace checks. Bench through napi 6.6x slower (only `normalizeKeyValues` 1.4x and `CookieJar`
+  1.1x faster): library, not enabled. Settled copies: `TlsCertInput` in `core_tls_rs::certs`,
+  `ScriptOrigin`/`ScriptLevel` in `core_workspace_rs::port::files` (`ScriptGroup.kind` is now
+  `GroupKind`). `core-json-rs` bindings moved behind a default `napi` feature. Wire fixtures are
+  Node 22's bytes: re-run `record/wire.mjs` after a Node upgrade. Commands in
+  `handoff/wave-3c-http.md`; re-rooting needs only `rust-anything.json`. Library or engine text
+  differences (ADR-003/012): zone-less ISO dates in cookies read as UTC; all-addresses-refused
+  `localhost` gives the first ECONNREFUSED text (Node 22: empty); an unjoinable redirect
+  `Location` returns `Invalid URL` instead of throwing; `utf16le` lone surrogates decode lossily;
+  GraphQL variable parse errors are serde_json's; a missing client certificate is rustls's text.
+  Each `pm.sendRequest` runs on its own OS thread.
 
 - `rust/desktop-engine` merged 2026-11-28 (orchestrator committed the sub-session's work as
   d49e6d3): `core-api-rs` 73 cargo tests, `core-yaml-rs` 28 (new `edit_in.rs`: set/delete one
