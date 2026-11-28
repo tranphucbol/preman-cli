@@ -84,7 +84,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
-| 4 | `packages/core/src/grpc/` | 476 | claimed (round 4, branch `rust/wave-4-grpc`) |
+| 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
 | 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open |
 | 6 | `packages/core/src/report/` | 241 | open |
@@ -145,8 +145,9 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
   request; ~390 us vs Node's ~128 us per local GET). Settled: the runner (wave 5) owns a keep-alive
   pool and passes it into `HttpInvokeOptions`.
-- Bundled google protos for a Rust binary: beside the executable, else the checkout. Settle in
-  Phase D packaging.
+- Bundled google protos for a Rust binary: loading uses protox's embedded copies (nothing on
+  disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
+  whether protox's copies match the ones protobufjs ships.
 - `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
 - Desktop frame timings (launch to first row, sidebar scroll/filter) were measured on a locked
   screen in round 3, where WebKit runs no animation frames; rerun on an unlocked screen before the
@@ -268,6 +269,17 @@ as questions during Phase A.
   4.3 -> 1.2 ms, warm script 0.055 -> 0.95 ms (inside the ADR's 1-3 ms; lazy Intl load could cut
   it). 17 known diffs (current numbers supersede the wave-3b note above). `js/build.ts --check`
   must run from the repo root. Cargo tests 37+33+2+53.
+- `rust/wave-4-grpc` merged 2026-11-28 (`core-grpc-rs`, `core-grpc-client-rs`, `core-protobuf-rs`;
+  re-recorded from the main checkout, known diff re-copied). Runner API: `resolve_grpc_call` ->
+  `ResolvedGrpcCall`, `GrpcEngine::send(&call, timeout_ms, &certs, Option<&AbortSignal>)` ->
+  `InvokeResult`; return_code/exit mapping stays with the runner (wave 5). Orchestrator settled
+  its questions in the ADR-011 amendment (hyper HTTP/2 + hand codec; keep `trailers: {}`; runner
+  uses `SharedChannels`). Library text deviations (ADR-003/012): protox vs protobufjs parse errors,
+  prost descriptor errors, TLS text beyond untrusted/wrong host, `Error: <hyper text>` on a failed
+  handshake; deadline text stops at `Deadline exceeded after N.NNNs`; no stderr warning for a
+  missing import; an unserializable message never reaches the server. Untested: proxies (unit
+  tests only), mTLS over gRPC, proto2 `required` on encode, descriptor-set name resolution.
+  Generated `index.cjs` drops `__proto__` keys in every bridged crate.
 
 ## Out of scope
 

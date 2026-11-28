@@ -13,3 +13,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - A port that parallelises reads must raise errors in the order the original throws them: keep each result in traversal order and raise while emitting.
 - A crate that depends on another bridged crate uses it with default-features = false, or the dependency's wire init replaces its own ('wire buffers are not registered').
 - When a gate fails on size because of code that is not bridged, move that code into a plain crate instead of growing the port.
+- Re-record core-grpc-client-rs/record/wire.mjs whenever @grpc/grpc-js changes, and add a case to core-protobuf-rs/record/converter.mjs with every change to core-protobuf-rs.

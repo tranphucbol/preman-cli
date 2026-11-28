@@ -49,6 +49,9 @@ land; a unit names a thing the way this file does.
 | Live engine | The app crate's real engine, opened when `PREMAN_WORKSPACE` names a workspace: `core-api-rs` host behind the `engine` and `intent` commands | `engine/host.ts` | `preman-desktop` `live.rs` + `core_api_rs::host` |
 | Sample shell | The app without `PREMAN_WORKSPACE`: answers from `protocol::sample` so e2e runs with no files | - | `preman-desktop` sample mode |
 | Postman migration | fetch a cloud or Desktop workspace, plan it, write it as files | `postman/` | `core_postman_rs::port::{fetch_cloud_workspace, plan_workspace, apply_plan, harvest_token}` |
+| gRPC engine | resolves and sends one unary gRPC call | `grpc/` | `core_grpc_rs::{resolve_grpc_call, GrpcEngine}` (`SharedChannels`/`FreshChannels` from `core_grpc_client_rs`) |
+| Trailers-only | a gRPC response whose single header block carries the status and ends the stream | grpc-js | `core_grpc_client_rs` |
+| Proto-file vs descriptor schema | a schema loaded from `.proto` vs a descriptor set: differ in enum alias names and camelCase of bundled google fields | `grpc/schema.ts` | `core_protobuf_rs` |
 | HTTP engine | `pm.sendRequest`'s port: invokes HTTP for a script with the shared cookie jar | `http/invoke.ts` + `scripts/` send | `core_http_rs::port::engine::HttpEngine` (implements `send::HttpPort`) |
 | HTTP invoke | One HTTP exchange with redirects, cookies, decompression, SSE sink | `invokeHttp`, `HttpInvokeResult` | `core_http_rs::port::invoke` |
 | Cookie jar | Cookies kept across requests in a run | `http/cookies.ts` `CookieJar` | `core_http_rs::port::cookies::CookieJar` |

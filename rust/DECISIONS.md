@@ -121,6 +121,16 @@ own added `Host`/`Connection`/`Content-Length: 0`, keep the raw reason phrase an
 bytes, or report a cut-off body as `aborted`. A wire test replays the bytes Node 22 sent. No
 connection reuse yet: the runner (wave 5) will own a keep-alive pool. TLS config is built in
 `core-tls-rustls-rs` (`client_config`), shared with gRPC in wave 4.
+Amendment (2026-11-28, wave 4): gRPC calls go over hyper's HTTP/2 client directly
+(`core-grpc-client-rs`), not a tonic `Channel`: tonic adds its own user-agent, merges trailers into
+one map and has its own error text, so matching grpc-js needs the raw frames. tonic stays for the
+in-process test server only. prost-reflect only reads descriptors; encoding, decoding and both
+JSON directions are a hand port of protobufjs 7.6.5 / proto-loader in `core-protobuf-rs`, so the
+bytes match. grpc-js quirks are kept (ADR-004): `trailers: {}` on success, a second response
+message waits for the deadline, a refused stream retried once, `grpc-message` through `decodeURI`.
+The runner (wave 5) uses `SharedChannels` (one connection per target per run), as with the HTTP
+keep-alive pool; `GrpcEngine::default()` dials per call like `invoke.ts`. Google protos load from
+protox's embedded copies, so loading reads nothing from disk.
 
 ## ADR-012: Keep the wire details we control
 
