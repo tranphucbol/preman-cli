@@ -1,1 +1,1 @@
-error: script "beforeInvoke" failed: SyntaxError: Unexpected token '='
+error: script "beforeInvoke" failed: SyntaxError: [..]

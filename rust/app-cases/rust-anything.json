@@ -14,9 +14,15 @@
     "durationms": "\"durationMs\": ?[0-9.]+",
     "googleprotos": "/[^ '\"\\n]*/google-protos",
     "grpcdeadline": "Deadline exceeded after [^\\n]*",
+    "grpcjsnoconn": "No connection established\\. Last error: (\\[\\.\\.\\]|[0-9A-F]{16}:error:[^\\n]*\\n) \\([^)\\n]*\\)\\. Resolution note: ",
     "httpdate": "[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT",
     "junittime": "time=\"[0-9.]+\"",
-    "postmandata": "/[^\\n]*?/(Library/Application Support|\\.config)/Postman/DevToolsActivePort"
+    "opensslkey": "error:[0-9A-F]{8}:[A-Za-z ]+ routines::[^\\n]*",
+    "openssltls": "(write EPROTO )?[0-9A-F]{16}:error:[0-9A-F]{8}:SSL routines:[^\\n]*\\n",
+    "postmandata": "/[^\\n]*?/(Library/Application Support|\\.config)/Postman/DevToolsActivePort",
+    "v8notfunction": "[A-Za-z_$][A-Za-z0-9_$.]* is not a function",
+    "v8syntax": "Unexpected token '[^'\\n]*'",
+    "yamlerror": "[A-Z][^:/\\n]* at line [0-9]+, column [0-9]+:\\n\\n[^\\n]*\\n\\n *\\^+\\n"
   },
   "timeout_secs": 30,
   "effects": {

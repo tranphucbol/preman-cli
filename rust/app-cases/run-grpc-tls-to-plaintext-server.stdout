@@ -2,5 +2,4 @@ payment/Ping  →  test.echo.EchoService.Ping
 target localhost:47101 [tls] (config/application-local.yml grpc.port) · schema proto-file
 
 ✗ UNAVAILABLE [..]
-No connection established. Last error: Error: 80FF1FFF01000000:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number:../deps/openssl/openssl/ssl/record/methods/tlsany_meth.c:78:
-. Resolution note: 
+No connection established. Last error: Error: [..]. Resolution note: 

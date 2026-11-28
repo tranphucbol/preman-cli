@@ -245,7 +245,7 @@ set-cookie:
   b=2; Pat…
 
 ✗ script "afterResponse"
-  TypeError: pm.response.headers.all is not a function
+  TypeError: [..]
 1 test · 1 failed
 
 10 requests · 7 ok · 2 business · 1 with failed tests · 9 assertions · 8 passed · 1 failed · [..]

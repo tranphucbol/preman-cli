@@ -13,6 +13,12 @@ permissions:
 
 env:
   PREMAN_SKIP_PERF: "1"
+  # Which CLI `npm i -g preman` installs: `typescript` publishes `packages/cli`'s bundle, `rust`
+  # publishes the launcher and one package per platform (rust/npm/, ADR-005) and attaches the
+  # binaries to the release. One release switches it, never back and forth (ADR-007); the Rust
+  # binaries are built for every target either way, so the switch cannot be the first time a
+  # target is compiled.
+  PREMAN_CLI: typescript
 
 jobs:
   # Read once, so a malformed tag fails in six seconds rather than after a DMG. The same job
@@ -24,6 +30,8 @@ jobs:
       version: ${{ steps.derive.outputs.version }}
       dist_tag: ${{ steps.derive.outputs.dist_tag }}
       prerelease: ${{ steps.derive.outputs.prerelease }}
+      # Workflow `env` is not readable in a job's `if`; this output is.
+      cli: ${{ steps.derive.outputs.cli }}
     steps:
       # Full history and every branch ref: the check below compares two of them.
       - uses: actions/checkout@v5
@@ -40,6 +48,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          case "$PREMAN_CLI" in
+            typescript|rust) echo "cli=$PREMAN_CLI" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::PREMAN_CLI is '$PREMAN_CLI'; it is 'typescript' or 'rust'"; exit 1 ;;
+          esac
 
           # npm does not infer this from semver: an unqualified `npm publish` moves the `latest`
           # dist-tag whatever the version says, so `v1.0.0-rc.1` would become the thing
@@ -122,6 +135,88 @@ jobs:
           path: rust/read-request-header-rs/prebuilt/
           if-no-files-found: error
 
+  # The Rust CLI, one binary per target (ADR-027). Linux is static musl, so one binary runs on any
+  # glibc or musl distribution and the runner's age does not matter as it does for a `.node`.
+  # Windows is MSVC; ADR-009 keeps a GNU build as the fallback if QuickJS stops compiling there.
+  cli:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: preman }
+          - { os: macos-latest, target: x86_64-apple-darwin, exe: preman }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-musl, exe: preman }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl, exe: preman }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: preman.exe }
+    runs-on: ${{ matrix.os }}
+    env:
+      # `cli-rs/build.rs` prints this from `--version`; without it the manifest's stale version.
+      PREMAN_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # QuickJS and ring are C; musl-gcc compiles them against musl so the link stays static.
+      - if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
+      - run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path rust/app/Cargo.toml
+      - name: Check the binary
+        shell: bash
+        env:
+          BIN: rust/app/target/${{ matrix.target }}/release/${{ matrix.exe }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            *-linux-musl)
+              if ! file "$BIN" | grep -Eq 'statically linked|static-pie linked'; then
+                echo "::error::$TARGET binary is not static: $(file "$BIN")"
+                exit 1
+              fi ;;
+          esac
+          # The x64 macOS binary is cross-built on an arm64 runner; it runs there only under Rosetta.
+          if [ "$TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::notice::no Rosetta on this runner; $TARGET is built but not run"
+            exit 0
+          fi
+          built=$("$BIN" --version)
+          if [ "$built" != "$PREMAN_VERSION" ]; then
+            echo "::error::$TARGET binary reports '$built', tag says '$PREMAN_VERSION'"
+            exit 1
+          fi
+      # One directory per target: `rust/npm/pack.mjs` reads this layout, and the release attaches
+      # an archive of each.
+      - name: Stage the binary and its archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p "cli/$TARGET" archive
+          cp "rust/app/target/$TARGET/release/${{ matrix.exe }}" "cli/$TARGET/"
+          # The archive is the binary plus the `google/**` import root it looks for beside itself
+          # (`bundled_proto_root`); `pack.mjs` adds the same tree to the npm packages.
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage"
+          cp "cli/$TARGET/${{ matrix.exe }}" README.md LICENSE "$stage/"
+          cp -R packages/core/vendor "$stage/vendor"
+          name="preman-$PREMAN_VERSION-$TARGET"
+          if [ "${{ matrix.exe }}" = preman.exe ]; then
+            (cd "$stage" && 7z a "$GITHUB_WORKSPACE/archive/$name.zip" . >/dev/null)
+          else
+            tar -czf "archive/$name.tar.gz" -C "$stage" .
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: |
+            cli/
+            archive/
+          if-no-files-found: error
+
   # macOS, because electron-builder cannot produce a DMG anywhere else. `macos-latest` is arm64,
   # so this is an arm64 DMG; an Intel or universal build is a `--x64` / `--universal` away and a
   # second artifact, not a change to this file's shape.
@@ -176,7 +271,7 @@ jobs:
 
   # Before npm, so that everything up to the irreversible step can be undone by deleting a release.
   release:
-    needs: [version, desktop]
+    needs: [version, desktop, cli]
     runs-on: ubuntu-latest
     # The signing key lives here and nowhere else. An environment can require a reviewer, so
     # editing a workflow is not by itself enough to sign something with preman's distribution root
@@ -196,6 +291,13 @@ jobs:
         with:
           name: mac
           path: mac
+      # The CLI's binaries ride along once they are what npm installs (ADR-005).
+      - if: needs.version.outputs.cli == 'rust'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: cli
 
       # The signed document the running app reads to learn this release happened. Skipped for a
       # prerelease entirely, on the same reasoning as npm's dist-tag above: a release candidate
@@ -236,6 +338,9 @@ jobs:
           if [ -f update-manifest.json ]; then
             assets="$assets update-manifest.json update-manifest.json.sig"
           fi
+          if [ -d cli/archive ]; then
+            assets="$assets cli/archive/*"
+          fi
           # shellcheck disable=SC2086 # deliberate: unset must vanish, not become an empty argument
           gh release create "$TAG" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $PRERELEASE $assets
@@ -243,6 +348,7 @@ jobs:
   # Last, because it is the only step here that cannot be taken back.
   npm:
     needs: [version, native, release]
+    if: needs.version.outputs.cli == 'typescript'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -314,3 +420,47 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public --tag "$DIST_TAG"
+
+  # The Rust CLI's npm release (ADR-005): one package per platform holding its binary, then
+  # `preman`, a launcher that names them all as optional dependencies so npm installs only the one
+  # that fits. Platform packages go first: a `preman` published before them installs nothing it
+  # can run. Last for the same reason as `npm` above.
+  npm-cli:
+    needs: [version, cli, release]
+    if: needs.version.outputs.cli == 'rust'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      DIST_TAG: ${{ needs.version.outputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: built
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+
+      - name: Lay out the packages
+        run: node rust/npm/pack.mjs "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
+
+      # A version npm already has is skipped rather than failed, so a run that died between two
+      # publishes can be re-run: npm never accepts the same version twice.
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          while read -r dir; do
+            name=$(jq -r .name "$dir/package.json")
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+              echo "$name@$VERSION is already published"
+              continue
+            fi
+            (cd "$dir" && npm publish --provenance --access public --tag "$DIST_TAG")
+          done < "$RUNNER_TEMP/order"
