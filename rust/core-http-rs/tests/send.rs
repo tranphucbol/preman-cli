@@ -12,7 +12,7 @@ use core_http_rs::port::engine::HttpEngine;
 use core_scripts_rs::faker::FakerSource;
 use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
 use core_scripts_rs::{Sandbox, ScriptOutcome, ScriptRun};
-use core_tls_rs::port::certs::empty_tls_certs;
+use core_tls_rustls_rs::certs::empty_tls_certs;
 use core_vars_rs::port::store::{Scope, VariableStore};
 
 const STACK: usize = 8 * 1024 * 1024;

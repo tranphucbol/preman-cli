@@ -70,7 +70,7 @@ pub fn require_workspace(start_dir: &str) -> Result<Workspace, PremanError> {
 const PREMAN_CONFIG_FILE: &str = "preman.yaml";
 
 /// `tls/certs.ts`'s `TlsCertInput`: `config.ts` imports it from there, and so does this.
-pub use core_tls_rs::port::certs::TlsCertInput;
+pub use core_tls_rs::certs::TlsCertInput;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PremanConfig {

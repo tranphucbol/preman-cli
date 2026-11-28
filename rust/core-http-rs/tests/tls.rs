@@ -20,8 +20,8 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 use core_http_rs::port::invoke::{HttpInvokeOptions, HttpInvokeResult, invoke_http};
-use core_tls_rs::port::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use core_tls_rs::port::config::root_store;
+use core_tls_rustls_rs::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use core_tls_rustls_rs::config::root_store;
 
 const CLIENT_KEY_PASSPHRASE: &str = "preman-test";
 const UNTRUSTED: &str = "unable to verify the first certificate";

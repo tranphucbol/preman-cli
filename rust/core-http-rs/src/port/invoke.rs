@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use core_scripts_rs::send::HeaderValue;
-use core_tls_rs::port::certs::TlsCertOptions;
+use core_tls_rustls_rs::certs::TlsCertOptions;
 use indexmap::IndexMap;
 use url::Url;
 

@@ -19,8 +19,10 @@ HEADER = """//! JS bindings for `packages/core/src/tls/`: generated from the sig
 //! Hand edit (wave 3c, for the http/ and grpc/ ports): the bindings sit behind the default `napi` feature, so a
 //! crate that uses this one as a Rust library (`default-features = false`) does not link a second
 //! copy of its exports, whose `rustAnythingWireInit` would replace the dependent's own. `refresh`
-//! drops this edit: run `record/napi-feature.py` after it.
+//! drops this edit: run `record/napi-feature.py` after it. It also declares `certs`, the
+//! `TlsCertInput` the workspace port holds, which is Rust-only and sits outside `port`.
 
+pub mod certs;
 pub mod js;
 pub mod port;
 pub mod wire;

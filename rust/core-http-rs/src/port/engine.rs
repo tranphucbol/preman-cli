@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use core_errors_rs::PremanError;
 use core_scripts_rs::send::{Completion, Header, HttpCall, HttpOutcome, HttpPort};
-use core_tls_rs::port::certs::TlsCertOptions;
+use core_tls_rustls_rs::certs::TlsCertOptions;
 use core_vars_rs::port::interpolate::DynamicSource;
 use core_vars_rs::port::store::VariableStore;
 use indexmap::IndexMap;

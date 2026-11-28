@@ -221,7 +221,7 @@ dependencies = [
  "core-errors-rs",
  "core-json-rs",
  "core-scripts-rs",
- "core-tls-rs",
+ "core-tls-rustls-rs",
  "core-vars-rs",
  "core-workspace-rs",
  "core-yaml-rs",
@@ -280,10 +280,20 @@ dependencies = [
  "napi-build",
  "pkcs1",
  "pkcs8",
- "rustls",
- "rustls-pki-types",
  "sec1",
  "serde",
+ "serde_json",
+ "x509-cert",
+]
+
+[[package]]
+name = "core-tls-rustls-rs"
+version = "0.1.0"
+dependencies = [
+ "core-errors-rs",
+ "core-tls-rs",
+ "rustls",
+ "rustls-pki-types",
  "serde_json",
  "webpki-roots",
  "x509-cert",

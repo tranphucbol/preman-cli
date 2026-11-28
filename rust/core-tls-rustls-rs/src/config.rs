@@ -13,21 +13,35 @@ use std::sync::Arc;
 
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
-use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, OtherError, RootCertStore, SignatureScheme};
+use rustls::crypto::{
+    CryptoProvider, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature,
+};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, OtherError, RootCertStore,
+    SignatureScheme,
+};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use x509_cert::der::Decode;
 
-use super::KeyForm;
-use super::certs::TlsCertOptions;
+use core_tls_rs::port::KeyForm;
+
+use crate::certs::TlsCertOptions;
 
 const HOSTNAME_MISMATCH_CODE: &str = "ERR_TLS_CERT_ALTNAME_INVALID";
 const HOSTNAME_MISMATCH_MESSAGE: &str = "Hostname/IP does not match certificate's altnames";
 const SELF_SIGNED: (&str, &str) = ("DEPTH_ZERO_SELF_SIGNED_CERT", "self-signed certificate");
-const SELF_SIGNED_IN_CHAIN: (&str, &str) =
-    ("SELF_SIGNED_CERT_IN_CHAIN", "self-signed certificate in certificate chain");
-const LEAF_UNVERIFIED: (&str, &str) = ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "unable to verify the first certificate");
-const NO_LOCAL_ISSUER: (&str, &str) = ("UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "unable to get local issuer certificate");
+const SELF_SIGNED_IN_CHAIN: (&str, &str) = (
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self-signed certificate in certificate chain",
+);
+const LEAF_UNVERIFIED: (&str, &str) = (
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate",
+);
+const NO_LOCAL_ISSUER: (&str, &str) = (
+    "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+    "unable to get local issuer certificate",
+);
 const EXPIRED: (&str, &str) = ("CERT_HAS_EXPIRED", "certificate has expired");
 const NOT_YET_VALID: (&str, &str) = ("CERT_NOT_YET_VALID", "certificate is not yet valid");
 
@@ -50,27 +64,35 @@ impl std::error::Error for NodeTlsError {}
 
 impl NodeTlsError {
     fn new((code, message): (&str, &str)) -> Self {
-        Self { code: code.to_owned(), message: message.to_owned(), reason: None }
+        Self {
+            code: code.to_owned(),
+            message: message.to_owned(),
+            reason: None,
+        }
     }
 
     /// The Node error behind a rustls error, when the verifier raised one.
     pub fn of(error: &rustls::Error) -> Option<&NodeTlsError> {
         match error {
-            rustls::Error::InvalidCertificate(CertificateError::Other(other)) => other.0.downcast_ref(),
+            rustls::Error::InvalidCertificate(CertificateError::Other(other)) => {
+                other.0.downcast_ref()
+            }
             _ => None,
         }
     }
 
     /// `tlsFailureHints` for this failure.
     pub fn hints(&self) -> Vec<String> {
-        super::failure_hints(Some(&self.code), &self.message, self.reason.as_deref())
+        core_tls_rs::port::failure_hints(Some(&self.code), &self.message, self.reason.as_deref())
     }
 }
 
 /// `tlsFailureHints` for a rustls handshake error: advice naming the flag that fixes it, or nothing
 /// when it is not a certificate problem.
 pub fn failure_hints(error: &rustls::Error) -> Vec<String> {
-    NodeTlsError::of(error).map(NodeTlsError::hints).unwrap_or_default()
+    NodeTlsError::of(error)
+        .map(NodeTlsError::hints)
+        .unwrap_or_default()
 }
 
 fn crypto() -> Arc<CryptoProvider> {
@@ -83,9 +105,15 @@ fn mismatch_reason(expected: &ServerName<'_>, presented: &[String]) -> String {
     let names: Vec<String> = presented
         .iter()
         .map(|name| {
-            if let Some(dns) = name.strip_prefix("DnsName(\"").and_then(|n| n.strip_suffix("\")")) {
+            if let Some(dns) = name
+                .strip_prefix("DnsName(\"")
+                .and_then(|n| n.strip_suffix("\")"))
+            {
                 format!("DNS:{dns}")
-            } else if let Some(ip) = name.strip_prefix("IpAddress(").and_then(|n| n.strip_suffix(')')) {
+            } else if let Some(ip) = name
+                .strip_prefix("IpAddress(")
+                .and_then(|n| n.strip_suffix(')'))
+            {
                 format!("IP Address:{ip}")
             } else {
                 name.clone()
@@ -95,15 +123,23 @@ fn mismatch_reason(expected: &ServerName<'_>, presented: &[String]) -> String {
     match expected {
         ServerName::IpAddress(ip) => {
             let ip = std::net::IpAddr::from(*ip);
-            let ips: Vec<&str> = names.iter().filter_map(|n| n.strip_prefix("IP Address:")).collect();
+            let ips: Vec<&str> = names
+                .iter()
+                .filter_map(|n| n.strip_prefix("IP Address:"))
+                .collect();
             format!("IP: {ip} is not in the cert's list: {}", ips.join(", "))
         }
-        other => format!("Host: {}. is not in the cert's altnames: {}", other.to_str(), names.join(", ")),
+        other => format!(
+            "Host: {}. is not in the cert's altnames: {}",
+            other.to_str(),
+            names.join(", ")
+        ),
     }
 }
 
 fn is_self_signed(der: &[u8]) -> bool {
-    x509_cert::Certificate::from_der(der).is_ok_and(|c| c.tbs_certificate().issuer() == c.tbs_certificate().subject())
+    x509_cert::Certificate::from_der(der)
+        .is_ok_and(|c| c.tbs_certificate().issuer() == c.tbs_certificate().subject())
 }
 
 /// The error OpenSSL would have reported for a chain rustls could not verify.
@@ -125,13 +161,16 @@ fn node_error(
                 NO_LOCAL_ISSUER
             })
         }
-        rustls::Error::InvalidCertificate(CertificateError::Expired | CertificateError::ExpiredContext { .. }) => {
-            NodeTlsError::new(EXPIRED)
-        }
+        rustls::Error::InvalidCertificate(
+            CertificateError::Expired | CertificateError::ExpiredContext { .. },
+        ) => NodeTlsError::new(EXPIRED),
         rustls::Error::InvalidCertificate(
             CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. },
         ) => NodeTlsError::new(NOT_YET_VALID),
-        rustls::Error::InvalidCertificate(CertificateError::NotValidForNameContext { expected, presented }) => {
+        rustls::Error::InvalidCertificate(CertificateError::NotValidForNameContext {
+            expected,
+            presented,
+        }) => {
             let reason = mismatch_reason(expected, presented);
             NodeTlsError {
                 code: HOSTNAME_MISMATCH_CODE.to_owned(),
@@ -235,9 +274,12 @@ impl ServerCertVerifier for Insecure {
 
 /// The trust store: the public roots, plus the extra CAs appended rather than replacing them.
 pub fn root_store(certs: &TlsCertOptions) -> RootCertStore {
-    let mut roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let mut roots = RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
     // A certificate webpki cannot take as an anchor is skipped, as OpenSSL skips what it cannot add.
-    let _ = roots.add_parsable_certificates(certs.extra_roots().into_iter().map(CertificateDer::from));
+    let _ =
+        roots.add_parsable_certificates(certs.extra_roots().into_iter().map(CertificateDer::from));
     roots
 }
 
@@ -251,23 +293,34 @@ pub fn client_config(certs: &TlsCertOptions, alpn: &[&[u8]]) -> Result<ClientCon
     let builder = if certs.insecure {
         builder
             .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Insecure(provider.signature_verification_algorithms)))
+            .with_custom_certificate_verifier(Arc::new(Insecure(
+                provider.signature_verification_algorithms,
+            )))
     } else {
-        let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(root_store(certs)), provider)
-            .build()
-            .map_err(|e| e.to_string())?;
-        builder.dangerous().with_custom_certificate_verifier(Arc::new(NodeVerifier(webpki)))
+        let webpki =
+            WebPkiServerVerifier::builder_with_provider(Arc::new(root_store(certs)), provider)
+                .build()
+                .map_err(|e| e.to_string())?;
+        builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(NodeVerifier(webpki)))
     };
     let mut config = match certs.client_identity()? {
         None => builder.with_no_client_auth(),
         Some(identity) => {
-            let chain = identity.chain.into_iter().map(CertificateDer::from).collect();
+            let chain = identity
+                .chain
+                .into_iter()
+                .map(CertificateDer::from)
+                .collect();
             let key = match identity.form {
                 KeyForm::Pkcs8 => PrivateKeyDer::Pkcs8(identity.key.into()),
                 KeyForm::Pkcs1 => PrivateKeyDer::Pkcs1(identity.key.into()),
                 KeyForm::Sec1 => PrivateKeyDer::Sec1(identity.key.into()),
             };
-            builder.with_client_auth_cert(chain, key).map_err(|e| e.to_string())?
+            builder
+                .with_client_auth_cert(chain, key)
+                .map_err(|e| e.to_string())?
         }
     };
     config.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
@@ -281,29 +334,52 @@ mod tests {
     #[test]
     fn given_a_dns_mismatch_when_worded_then_it_reads_like_node() {
         let name = ServerName::try_from("localhost").map(|n| n.to_owned());
-        let reason = name.map(|n| mismatch_reason(&n, &["DnsName(\"other.test\")".to_owned()])).ok();
-        assert_eq!(reason.as_deref(), Some("Host: localhost. is not in the cert's altnames: DNS:other.test"));
+        let reason = name
+            .map(|n| mismatch_reason(&n, &["DnsName(\"other.test\")".to_owned()]))
+            .ok();
+        assert_eq!(
+            reason.as_deref(),
+            Some("Host: localhost. is not in the cert's altnames: DNS:other.test")
+        );
     }
 
     #[test]
     fn given_an_ip_mismatch_when_worded_then_only_ip_names_are_listed() {
         let name = ServerName::try_from("127.0.0.1").map(|n| n.to_owned());
-        let presented = ["DnsName(\"a.test\")".to_owned(), "IpAddress(10.0.0.1)".to_owned()];
+        let presented = [
+            "DnsName(\"a.test\")".to_owned(),
+            "IpAddress(10.0.0.1)".to_owned(),
+        ];
         let reason = name.map(|n| mismatch_reason(&n, &presented)).ok();
-        assert_eq!(reason.as_deref(), Some("IP: 127.0.0.1 is not in the cert's list: 10.0.0.1"));
+        assert_eq!(
+            reason.as_deref(),
+            Some("IP: 127.0.0.1 is not in the cert's list: 10.0.0.1")
+        );
     }
 
     #[test]
     fn given_a_node_error_when_hinted_then_the_flag_is_named() {
         let name = ServerName::IpAddress(std::net::Ipv4Addr::LOCALHOST.into());
-        let error = node_error(rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer), &[], &[], &name);
+        let error = node_error(
+            rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer),
+            &[],
+            &[],
+            &name,
+        );
         assert_eq!(failure_hints(&error).len(), 1);
-        assert_eq!(NodeTlsError::of(&error).map(|e| e.code.as_str()), Some(LEAF_UNVERIFIED.0));
+        assert_eq!(
+            NodeTlsError::of(&error).map(|e| e.code.as_str()),
+            Some(LEAF_UNVERIFIED.0)
+        );
     }
 
     #[test]
     fn given_no_material_when_configured_then_no_alpn_and_no_client_auth() {
         let config = client_config(&TlsCertOptions::default(), &[]);
-        assert!(config.is_ok_and(|c| c.alpn_protocols.is_empty() && !c.client_auth_cert_resolver.has_certs()));
+        assert!(
+            config.is_ok_and(
+                |c| c.alpn_protocols.is_empty() && !c.client_auth_cert_resolver.has_certs()
+            )
+        );
     }
 }

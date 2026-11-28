@@ -1,25 +1,15 @@
 //! The typed Rust API of `tls/certs.ts`: what the workspace, the runner and the transports hold.
 //!
-//! [`resolve_tls_certs`] goes through the same `resolve` the bindings record against, so the
+//! [`resolve_tls_certs`] goes through the same `resolve` core-tls-rs records against, so the
 //! layering, the blame messages and the usability check have one implementation.
 
 use core_errors_rs::PremanError;
 use serde_json::{Map, Value};
 
-use super::{KeyForm, TlsError, pem_certificates, pem_private_key, resolve};
-
-/// Certificate material as the user spelled it: paths, a passphrase, a switch (`TlsCertInput`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TlsCertInput {
-    /// Path to a PEM bundle appended to the default trust store.
-    pub extra_ca_certs: Option<String>,
-    /// Path to the client certificate, or to a combined cert+key PEM.
-    pub client_cert: Option<String>,
-    pub client_key: Option<String>,
-    pub client_passphrase: Option<String>,
-    /// Skip server certificate verification (newman's `-k`).
-    pub insecure: Option<bool>,
-}
+pub use core_tls_rs::certs::TlsCertInput;
+use core_tls_rs::port::{
+    KeyForm, TlsError, failure_hints as hints, pem_certificates, pem_private_key, resolve,
+};
 
 /// One source of certificate input, with the directory its paths are relative to (`TlsCertLayer`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -54,16 +44,25 @@ impl TlsCertOptions {
 
     /// The certificates `--ssl-extra-ca-certs` adds to the default roots, as DER.
     pub fn extra_roots(&self) -> Vec<Vec<u8>> {
-        self.extra_ca_certs.as_deref().map(pem_certificates).unwrap_or_default()
+        self.extra_ca_certs
+            .as_deref()
+            .map(pem_certificates)
+            .unwrap_or_default()
     }
 
     /// The client certificate chain (leaf first) and its decrypted private key, when one was given.
     /// A lone `--ssl-client-cert` may be a combined PEM holding both halves.
     pub fn client_identity(&self) -> Result<Option<ClientIdentity>, String> {
-        let Some(cert) = &self.client_cert else { return Ok(None) };
+        let Some(cert) = &self.client_cert else {
+            return Ok(None);
+        };
         let key = self.client_key.as_deref().unwrap_or(cert);
         let (form, key) = pem_private_key(key, self.client_passphrase.as_deref())?;
-        Ok(Some(ClientIdentity { chain: pem_certificates(cert), form, key }))
+        Ok(Some(ClientIdentity {
+            chain: pem_certificates(cert),
+            form,
+            key,
+        }))
     }
 }
 
@@ -96,12 +95,22 @@ fn input_json(input: &TlsCertInput) -> Value {
 
 fn buffer(value: Option<&Value>) -> Option<Vec<u8>> {
     let bytes = value?.get("$buffer")?.as_array()?; // recorded-literal: the bindings' marker for a Node Buffer
-    Some(bytes.iter().filter_map(Value::as_u64).filter_map(|b| u8::try_from(b).ok()).collect())
+    Some(
+        bytes
+            .iter()
+            .filter_map(Value::as_u64)
+            .filter_map(|b| u8::try_from(b).ok())
+            .collect(),
+    )
 }
 
 fn pairs(value: Option<&Value>) -> Vec<(String, String)> {
-    let Some(Value::Object(map)) = value else { return Vec::new() };
-    map.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect()
+    let Some(Value::Object(map)) = value else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+        .collect()
 }
 
 /// `resolveTlsCerts`: layers are highest-precedence first, and the first layer that sets a field
@@ -121,7 +130,12 @@ pub fn resolve_tls_certs(layers: &[TlsCertLayer]) -> Result<TlsCertOptions, Prem
         TlsError::Preman(e) => e,
         TlsError::Js(message) => PremanError::new(message),
     })?;
-    let text = |name: &str| resolved.get(name).and_then(Value::as_str).map(str::to_owned);
+    let text = |name: &str| {
+        resolved
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     Ok(TlsCertOptions {
         extra_ca_certs: buffer(resolved.get("extraCaCerts")),
         client_cert: buffer(resolved.get("clientCert")),
@@ -133,7 +147,12 @@ pub fn resolve_tls_certs(layers: &[TlsCertLayer]) -> Result<TlsCertOptions, Prem
         warnings: resolved
             .get("warnings")
             .and_then(Value::as_array)
-            .map(|w| w.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .map(|w| {
+                w.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default(),
     })
 }
@@ -146,7 +165,7 @@ pub fn empty_tls_certs() -> TlsCertOptions {
 /// `tlsFailureHints` for a Rust caller holding the parts: the OpenSSL-style `code`, the message
 /// and the hostname `reason`.
 pub fn failure_hints(code: Option<&str>, text: &str, reason: Option<&str>) -> Vec<String> {
-    super::failure_hints(code, text, reason)
+    hints(code, text, reason)
 }
 
 #[cfg(test)]
@@ -154,7 +173,10 @@ mod tests {
     use super::*;
 
     fn testdata(name: &str) -> String {
-        format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"))
+        format!(
+            "{}/../core-tls-rs/testdata/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        )
     }
 
     #[test]
@@ -168,10 +190,16 @@ mod tests {
         let layer = TlsCertLayer {
             label: "--ssl-*".into(),
             base_dir: "/".into(),
-            input: TlsCertInput { client_key: Some(testdata("ca-chain.crt")), ..TlsCertInput::default() },
+            input: TlsCertInput {
+                client_key: Some(testdata("ca-chain.crt")),
+                ..TlsCertInput::default()
+            },
         };
         let error = resolve_tls_certs(&[layer]).err().map(|e| e.message);
-        assert_eq!(error.as_deref(), Some("--ssl-client-key needs --ssl-client-cert"));
+        assert_eq!(
+            error.as_deref(),
+            Some("--ssl-client-key needs --ssl-client-cert")
+        );
     }
 
     #[test]
@@ -179,10 +207,16 @@ mod tests {
         let layer = TlsCertLayer {
             label: "--ssl-*".into(),
             base_dir: "/".into(),
-            input: TlsCertInput { extra_ca_certs: Some(testdata("ca-chain.crt")), ..TlsCertInput::default() },
+            input: TlsCertInput {
+                extra_ca_certs: Some(testdata("ca-chain.crt")),
+                ..TlsCertInput::default()
+            },
         };
         let resolved = resolve_tls_certs(&[layer]).ok();
-        let roots = resolved.as_ref().map(TlsCertOptions::extra_roots).unwrap_or_default();
+        let roots = resolved
+            .as_ref()
+            .map(TlsCertOptions::extra_roots)
+            .unwrap_or_default();
         assert!(!roots.is_empty());
         assert_eq!(resolved.map(|r| r.sources.len()), Some(1));
     }

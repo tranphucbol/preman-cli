@@ -15,10 +15,6 @@ use serde_json::{Map, Value, json};
 
 use crate::js;
 
-pub mod certs;
-#[cfg(feature = "rustls")]
-pub mod config;
-
 const PATH_FIELDS: [&str; 3] = ["extraCaCerts", "clientCert", "clientKey"];
 const UNTRUSTED_CHAIN_CODES: [&str; 5] = [
     "DEPTH_ZERO_SELF_SIGNED_CERT",
@@ -84,7 +80,7 @@ pub fn tls_failure_hints(cause: Value) -> Result<Vec<String>, String> {
 }
 
 /// The hints for a TLS failure, from its OpenSSL `code`, its message and its `reason`.
-pub(crate) fn failure_hints(code: Option<&str>, text: &str, reason: Option<&str>) -> Vec<String> {
+pub fn failure_hints(code: Option<&str>, text: &str, reason: Option<&str>) -> Vec<String> {
     if code == Some(HOSTNAME_MISMATCH_CODE) || text.contains(HOSTNAME_MISMATCH_CODE) {
         return vec![match reason {
             Some(reason) => format!("{HOSTNAME_MISMATCH_HINT} ({reason})"),
@@ -108,7 +104,7 @@ fn flag(field: &str) -> &'static str {
     }
 }
 
-fn resolve(layers: &Value) -> Result<Value, TlsError> {
+pub fn resolve(layers: &Value) -> Result<Value, TlsError> {
     let layers = iterate(layers)?;
     let (mut sources, mut paths, mut warnings) = (Map::new(), Map::new(), Vec::new());
     let mut buffers = Vec::new();
@@ -511,50 +507,55 @@ fn block_der(block: &Block, passphrase: Option<&[u8]>) -> Result<(KeyForm, Vec<u
     }
 }
 
-/// The private key in one PEM block: `Err` when the block holds none OpenSSL would decode, and
-/// `Ok(Err)` for a key it decodes but cannot use.
+/// The private key in one PEM block: `Err` when it holds none OpenSSL decodes, `Ok(Err)` when unusable.
 fn block_key(block: &Block, passphrase: Option<&[u8]>) -> Result<Result<Public, String>, String> {
-    let (form, der) = block_der(block, passphrase)?;
-    match form {
-        KeyForm::Pkcs8 => pkcs8_public(&der),
-        KeyForm::Pkcs1 => rsa(false, &der, true).map(Ok),
-        KeyForm::Sec1 => ec(&der, None, None).map(Ok),
+    match block_der(block, passphrase)? {
+        (KeyForm::Pkcs8, der) => pkcs8_public(&der),
+        (KeyForm::Pkcs1, der) => rsa(false, &der, true).map(Ok),
+        (KeyForm::Sec1, der) => ec(&der, None, None).map(Ok),
     }
 }
 
-/// Every certificate in a PEM bundle as DER, the leaf first: the blocks OpenSSL reads a chain
-/// from, up to the first malformed one.
-pub(crate) fn pem_certificates(pem: &[u8]) -> Vec<Vec<u8>> {
+/// The certificate blocks OpenSSL reads a chain from (the leaf may be a `TRUSTED CERTIFICATE`),
+/// ending with `Err` at a malformed block.
+fn cert_blocks(pem: &[u8]) -> Vec<Result<Block, ()>> {
     let lines = lines(pem);
     let (mut at, mut out) = (0, Vec::new());
-    while let Some(Ok((block, next))) = read_block(&lines, at) {
+    while let Some(read) = read_block(&lines, at) {
+        let Ok((block, next)) = read else {
+            out.push(Err(()));
+            break;
+        };
         at = next;
-        let labels: &[&str] = if out.is_empty() { &LEAF_LABELS } else { &CHAIN_LABELS };
-        if !labels.contains(&block.label.as_str()) {
-            continue;
-        }
-        // A `TRUSTED CERTIFICATE` carries trust settings after the certificate itself.
-        let Some(der) = block.der else { break };
-        match SliceReader::new(&der).and_then(|mut r| x509_cert::Certificate::decode(&mut r)).and_then(|c| c.to_der()) {
-            Ok(cert) => out.push(cert),
-            Err(_) => break,
+        if (if out.is_empty() { &LEAF_LABELS[..] } else { &CHAIN_LABELS[..] }).contains(&block.label.as_str()) {
+            out.push(Ok(block));
         }
     }
     out
 }
 
-/// The private key `createSecureContext` would pick out of `key`, decrypted: the first block that
-/// holds one, as [`usable`] finds it.
-pub(crate) fn pem_private_key(key: &[u8], passphrase: Option<&str>) -> Result<(KeyForm, Vec<u8>), String> {
+/// The first block of `key` that holds a private key, with what decoding it gave.
+fn key_block(key: &[u8], secret: Option<&[u8]>) -> Option<(Block, Result<Public, String>)> {
     let lines = lines(key);
+    (0..lines.len()).filter(|i| begin_label(lines[*i]).is_some()).find_map(|i| match read_block(&lines, i) {
+        Some(Ok((block, _))) => block_key(&block, secret).ok().map(|public| (block, public)),
+        _ => None,
+    })
+}
+
+/// Every certificate in a PEM bundle as DER, the leaf first, up to the first malformed one.
+pub fn pem_certificates(pem: &[u8]) -> Vec<Vec<u8>> {
+    // A `TRUSTED CERTIFICATE` carries trust settings after the certificate itself.
+    let decode =
+        |der: Vec<u8>| SliceReader::new(&der).and_then(|mut r| x509_cert::Certificate::decode(&mut r))?.to_der();
+    cert_blocks(pem).into_iter().map_while(|block| decode(block.ok()?.der?).ok()).collect()
+}
+
+/// The private key `createSecureContext` would pick out of `key`, decrypted, as [`usable`] finds it.
+pub fn pem_private_key(key: &[u8], passphrase: Option<&str>) -> Result<(KeyForm, Vec<u8>), String> {
     let secret = passphrase.map(str::as_bytes);
-    (0..lines.len())
-        .filter(|i| begin_label(lines[*i]).is_some())
-        .find_map(|i| match read_block(&lines, i) {
-            Some(Ok((block, _))) => block_key(&block, secret).ok().and_then(|_| block_der(&block, secret).ok()),
-            _ => None,
-        })
-        .ok_or_else(|| "unsupported private key".to_owned())
+    let (block, _) = key_block(key, secret).ok_or("unsupported private key")?;
+    block_der(&block, secret)
 }
 
 /// What `createSecureContext({ cert, key, passphrase })` refuses: a leaf and chain that do not
@@ -564,27 +565,14 @@ pub(crate) fn usable(cert: &[u8], key: &[u8], passphrase: Option<&Value>) -> Res
         Some(Value::Null) | None => None,
         Some(v) => Some(String::from_utf16_lossy(&js::string_units(v).ok_or("options.passphrase must be a string")?)),
     };
-    let lines_of_cert = lines(cert);
-    let (mut at, mut leaf) = (0, None);
-    while let Some(read) = read_block(&lines_of_cert, at) {
-        let (block, next) = read.map_err(|()| "bad end line")?;
-        at = next;
-        let labels: &[&str] = if leaf.is_none() { &LEAF_LABELS } else { &CHAIN_LABELS };
-        if labels.contains(&block.label.as_str()) {
-            let public = cert_public(&block.der.ok_or("bad base64 decode")?, leaf.is_some())?;
-            leaf.get_or_insert(public);
-        }
+    let mut leaf = None;
+    for block in cert_blocks(cert) {
+        let block = block.map_err(|()| "bad end line")?;
+        let public = cert_public(&block.der.ok_or("bad base64 decode")?, leaf.is_some())?;
+        leaf.get_or_insert(public);
     }
     let leaf = leaf.ok_or("no start line")?;
-    let lines_of_key = lines(key);
-    let secret = passphrase.as_ref().map(String::as_bytes);
-    let public = (0..lines_of_key.len())
-        .filter(|i| begin_label(lines_of_key[*i]).is_some())
-        .find_map(|i| match read_block(&lines_of_key, i) {
-            Some(Ok((block, _))) => block_key(&block, secret).ok(),
-            _ => None,
-        })
-        .ok_or("unsupported private key")??;
+    let public = key_block(key, passphrase.as_ref().map(String::as_bytes)).ok_or("unsupported private key")?.1?;
     if public.fits(&leaf) { Ok(()) } else { Err("key values mismatch".to_owned()) }
 }
 

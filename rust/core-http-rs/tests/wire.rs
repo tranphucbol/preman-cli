@@ -9,7 +9,7 @@ use core_http_rs::port::body::BodyBytes;
 use core_http_rs::port::cookies::CookieJar;
 use core_http_rs::port::headers::KeyValue;
 use core_http_rs::port::invoke::{HttpInvokeOptions, invoke_http};
-use core_tls_rs::port::certs::empty_tls_certs;
+use core_tls_rustls_rs::certs::empty_tls_certs;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
