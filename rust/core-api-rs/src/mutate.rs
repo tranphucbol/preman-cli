@@ -44,7 +44,8 @@ pub enum RequestKind {
 }
 
 impl RequestKind {
-    fn tag(self) -> &'static str {
+    /// The `$kind` a file of this kind carries.
+    pub fn tag(self) -> &'static str {
         match self {
             RequestKind::Http => HTTP_KIND,
             RequestKind::Grpc => GRPC_KIND,
@@ -267,6 +268,38 @@ pub fn create_request_file(
     let order = order_or_next(order, parent_dir)?;
     let file = request_path_for(parent_dir, name)?;
     write_file_atomic(&file, &skeleton_for(kind, &sanitise_segment(name)?, order))?;
+    Ok(file)
+}
+
+/// `writeRequestFile`: a request's whole YAML (an import's), placed after its siblings and
+/// validated against its kind's schema, returning the path actually used.
+pub fn write_request_file(
+    parent_dir: &str,
+    name: &str,
+    contents: &str,
+    kind: RequestKind,
+    order: Option<f64>,
+) -> Result<String, PremanError> {
+    if !exists(parent_dir) {
+        return Err(usage(
+            format!("{parent_dir} does not exist"),
+            ["create the folder or collection first"],
+        ));
+    }
+    parse_document(contents, Mode::Strict)
+        .map_err(|m| usage("the imported request is not valid YAML", [m]))?;
+    let text = set_field(
+        contents,
+        ORDER_KEY,
+        Value::Num(order_or_next(order, parent_dir)?),
+    )?;
+    let file = request_path_for(parent_dir, name)?;
+    let schema = match kind {
+        RequestKind::Grpc => &GRPC_REQUEST,
+        RequestKind::Http => &HTTP_REQUEST,
+    };
+    validate_against(&file, &text, schema)?;
+    write_file_atomic(&file, &text)?;
     Ok(file)
 }
 

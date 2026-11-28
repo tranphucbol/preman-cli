@@ -107,7 +107,7 @@ async fn read_target_list(port: f64) -> Result<Value, PremanError> {
     let reached = if port > MAX_PORT {
         Err(format!("Failed to parse URL from {url}"))
     } else {
-        fetch(&url, "GET", &[], None, &empty_tls_certs()).await
+        fetch(&url, "GET", &[], None, &empty_tls_certs(), None).await
     };
     let response = reached.map_err(|cause| {
         transport(

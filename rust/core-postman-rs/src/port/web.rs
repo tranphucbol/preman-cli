@@ -8,6 +8,7 @@
 use std::io::Read;
 use std::time::{Duration, Instant};
 
+use core_http_rs::port::pool::ConnectionPool;
 use core_http_rs::port::transport::{Hop, Limits, first_value, send};
 use core_scripts_rs::send::HeaderValue;
 use core_tls_rustls_rs::certs::TlsCertOptions;
@@ -88,13 +89,15 @@ fn undici_headers(
     out
 }
 
-/// `fetch(url, {method, headers, body})`.
+/// `fetch(url, {method, headers, body})`. `pool` stands in for undici's global dispatcher, which
+/// keeps a socket alive for the next request to the same origin; `None` dials every time.
 pub async fn fetch(
     url: &str,
     method: &str,
     headers: &[(String, String)],
     body: Option<&[u8]>,
     tls: &TlsCertOptions,
+    pool: Option<&ConnectionPool>,
 ) -> Result<Response, String> {
     let mut current = Url::parse(url).map_err(|_| format!("Failed to parse URL from {url}"))?;
     let (mut method, mut headers, mut body) = (method.to_owned(), headers.to_vec(), body);
@@ -110,6 +113,7 @@ pub async fn fetch(
             headers: &wire,
             body,
             tls,
+            pool,
         };
         let limits = Limits {
             deadline: Instant::now() + UNDICI_TIMEOUT,

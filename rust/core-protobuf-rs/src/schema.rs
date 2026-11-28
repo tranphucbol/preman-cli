@@ -325,7 +325,7 @@ impl FileResolver for Resolver {
 /// The key protobufjs gives a field. Its bundled google types are JSON definitions written in
 /// camelCase (`stringValue`, `requestTypeUrl`), all but `Any.type_url`; a descriptor set
 /// carries its own names.
-pub(crate) fn field_key(field: &FieldDescriptor, proto_file: bool) -> String {
+pub fn field_key(field: &FieldDescriptor, proto_file: bool) -> String {
     let name = field.name();
     if !proto_file || name == ANY_TYPE_URL || !bundled(field.parent_message().parent_file().name())
     {

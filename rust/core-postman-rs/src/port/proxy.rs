@@ -2,6 +2,7 @@
 //! app holds.
 
 use core_errors_rs::{Exit, PremanError};
+use core_http_rs::port::pool::ConnectionPool;
 use core_tls_rustls_rs::certs::{TlsCertOptions, empty_tls_certs};
 use core_yaml_rs::value::Value;
 use futures::future::BoxFuture;
@@ -74,10 +75,15 @@ fn transport(message: String, details: Vec<String>) -> PremanError {
 
 /// `postmanProxy`: the client over HTTP. `tls` stays empty for Postman itself; tests point
 /// it at their own CA.
+///
+/// A migration is hundreds of calls to one origin, and Node's `fetch` sends them over kept-alive
+/// sockets; `pool` does the same, so only the first eight calls (the fetch walk's ceiling) pay a
+/// handshake. Its sockets belong to the tokio runtime that opened them: one proxy, one runtime.
 pub struct PostmanProxy {
     url: String,
     headers: Vec<(String, String)>,
     tls: TlsCertOptions,
+    pool: ConnectionPool,
 }
 
 impl PostmanProxy {
@@ -93,12 +99,18 @@ impl PostmanProxy {
             url: url.unwrap_or(DEFAULT_PROXY_URL).to_owned(),
             headers,
             tls: empty_tls_certs(),
+            pool: ConnectionPool::new(),
         }
     }
 
     pub fn with_tls(mut self, tls: TlsCertOptions) -> Self {
         self.tls = tls;
         self
+    }
+
+    /// Sockets parked for the next call; a test's proof that calls share them.
+    pub fn idle_connections(&self) -> usize {
+        self.pool.idle_count()
     }
 
     async fn send(&self, call: ProxyCall) -> Result<Value, PremanError> {
@@ -117,6 +129,7 @@ impl PostmanProxy {
             &headers,
             Some(body.as_bytes()),
             &self.tls,
+            Some(&self.pool),
         )
         .await
         .map_err(|cause| {

@@ -1,0 +1,31 @@
+{
+  "unit": "packages/core/src/import/",
+  "files": 4,
+  "fingerprint": "8f2a7f711fe3c322",
+  "cases": 756,
+  "cases_hash": "723c788aadcb130c",
+  "coverage": {
+    "lines": 1073,
+    "reached": 1073,
+    "files": [
+      {
+        "file": "packages/core/src/import/curl.ts",
+        "lines": 566,
+        "reached": 566,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/import/grpcurl.ts",
+        "lines": 289,
+        "reached": 289,
+        "missed": ""
+      },
+      {
+        "file": "packages/core/src/import/shell.ts",
+        "lines": 218,
+        "reached": 218,
+        "missed": ""
+      }
+    ]
+  }
+}
