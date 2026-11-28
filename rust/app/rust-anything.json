@@ -10,5 +10,22 @@
     "protos",
     "run"
   ],
-  "units": []
+  "units": [
+    {
+      "name": "cli",
+      "crate": "cli-rs",
+      "path": "../cli-rs",
+      "commands": [
+        "preman",
+        "copy",
+        "env",
+        "import",
+        "lint",
+        "list",
+        "protos",
+        "run"
+      ],
+      "switch": "RUST_ANYTHING_UNIT_CLI"
+    }
+  ]
 }

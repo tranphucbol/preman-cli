@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use clap::{Arg, ArgAction, Command, value_parser};
+use clap::{Arg, Command, value_parser};
 
 /// The command `units::dispatch` gets when argv names no subcommand.
 pub const ROOT: &str = "preman";
@@ -13,161 +13,40 @@ fn rest() -> Arg {
         .value_parser(value_parser!(OsString))
 }
 
-/// Routes argv to a command. Anything this parser rejects runs the original, so it never
-/// has to match every way the original accepts its arguments.
+/// Routes argv to a command. `cli-rs` ports the whole of `packages/cli`, its own argument
+/// parser included (`node:util` `parseArgs`), so this router accepts every argv and hands it
+/// over unparsed: a second parser here could only disagree with the one the CLI owns.
 pub fn command() -> Command {
     Command::new(ROOT)
         .disable_help_flag(true)
         .disable_version_flag(true)
         .disable_help_subcommand(true)
-        .args_conflicts_with_subcommands(true)
+        .allow_hyphen_values(true)
         .arg(rest())
-        .subcommand(
-            Command::new("copy")
-                .disable_help_flag(true)
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("short-k").short('k').action(ArgAction::Count))
-                .arg(
-                    Arg::new("ssl-client-cert")
-                        .long("ssl-client-cert")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("ssl-client-key")
-                        .long("ssl-client-key")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("ssl-extra-ca-certs")
-                        .long("ssl-extra-ca-certs")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("tls").long("tls").action(ArgAction::Count))
-                .arg(Arg::new("url").long("url").action(ArgAction::Count))
-                .arg(Arg::new("var").long("var").action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("env")
-                .disable_help_flag(true)
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("short-e").short('e').action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("import")
-                .disable_help_flag(true)
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(Arg::new("dry-run").long("dry-run").action(ArgAction::Count))
-                .arg(Arg::new("format").long("format").action(ArgAction::Count))
-                .arg(Arg::new("from").long("from").action(ArgAction::Count))
-                .arg(Arg::new("into").long("into").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("name").long("name").action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("lint")
-                .disable_help_flag(true)
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("short-v").short('v').action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("list")
-                .disable_help_flag(true)
-                .arg(
-                    Arg::new("dir")
-                        .long("dir")
-                        .num_args(1)
-                        .action(ArgAction::Append)
-                        .value_parser(value_parser!(OsString)),
-                )
-                .arg(Arg::new("help").long("help").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("short-v").short('v').action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("protos")
-                .disable_help_flag(true)
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(rest()),
-        )
-        .subcommand(
-            Command::new("run")
-                .disable_help_flag(true)
-                .arg(
-                    Arg::new("delay-request")
-                        .long("delay-request")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("dir").long("dir").action(ArgAction::Count))
-                .arg(
-                    Arg::new("iteration-data")
-                        .long("iteration-data")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("json").long("json").action(ArgAction::Count))
-                .arg(Arg::new("no-save").long("no-save").action(ArgAction::Count))
-                .arg(
-                    Arg::new("plaintext")
-                        .long("plaintext")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("reporter-junit-export")
-                        .long("reporter-junit-export")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("safe-eval")
-                        .long("safe-eval")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("short-k").short('k').action(ArgAction::Count))
-                .arg(Arg::new("short-n").short('n').action(ArgAction::Count))
-                .arg(Arg::new("short-r").short('r').action(ArgAction::Count))
-                .arg(Arg::new("short-v").short('v').action(ArgAction::Count))
-                .arg(
-                    Arg::new("ssl-client-cert")
-                        .long("ssl-client-cert")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("ssl-client-key")
-                        .long("ssl-client-key")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("ssl-client-passphrase")
-                        .long("ssl-client-passphrase")
-                        .action(ArgAction::Count),
-                )
-                .arg(
-                    Arg::new("ssl-extra-ca-certs")
-                        .long("ssl-extra-ca-certs")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("timeout").long("timeout").action(ArgAction::Count))
-                .arg(
-                    Arg::new("timeout-request")
-                        .long("timeout-request")
-                        .action(ArgAction::Count),
-                )
-                .arg(Arg::new("tls").long("tls").action(ArgAction::Count))
-                .arg(Arg::new("url").long("url").action(ArgAction::Count))
-                .arg(Arg::new("var").long("var").action(ArgAction::Count))
-                .arg(Arg::new("version").long("version").action(ArgAction::Count))
-                .arg(
-                    Arg::new("working-dir")
-                        .long("working-dir")
-                        .action(ArgAction::Count),
-                )
-                .arg(rest()),
-        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_any_argv_when_routed_then_it_parses_as_the_root() {
+        let shapes: &[&[&str]] = &[
+            &[],
+            &["--color", "list"],
+            &["--", "x"],
+            &["-h"],
+            &["--version"],
+            &["run", "--dir=x", "-kd", "y", "--", "--z"],
+            &["-v=1"],
+            &["--=x"],
+            &["-"],
+            &["migrate", "--list"],
+        ];
+        for shape in shapes {
+            let argv = std::iter::once(ROOT).chain(shape.iter().copied());
+            let matches = command().try_get_matches_from(argv);
+            assert!(matches.is_ok(), "{shape:?}: {matches:?}");
+        }
+    }
 }

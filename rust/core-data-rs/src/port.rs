@@ -34,9 +34,7 @@ pub fn load(input_path: &str) -> Result<Value, PremanError> {
     if extension != JSON_EXTENSION && extension != CSV_EXTENSION {
         return Err(error(&format!("expects {JSON_EXTENSION} or {CSV_EXTENSION}")));
     }
-    let source = std::fs::read(&path).map_err(|cause| {
-        PremanError::new(format!("could not read iteration data \"{path}\"")).with_details([cause.to_string()])
-    })?;
+    let source = std::fs::read(&path).map_err(|cause| read_failure(&cause, &path))?;
     // `readFile(path, "utf8")` replaces malformed bytes and keeps a BOM.
     let source = String::from_utf8_lossy(&source);
     let format = if extension == JSON_EXTENSION { "JSON" } else { "CSV" };
@@ -240,6 +238,13 @@ fn js_string(value: f64) -> String {
 /// JS `WhiteSpace` and `LineTerminator`, what `trimEnd` removes.
 fn is_js_whitespace(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
+/// Node's `readFile` rejection text is preman's detail: libuv's `<code>: <text>, open '<path>'`.
+fn read_failure(cause: &std::io::Error, path: &str) -> PremanError {
+    let missing = cause.kind() == std::io::ErrorKind::NotFound;
+    let detail = if missing { format!("ENOENT: no such file or directory, open '{path}'") } else { cause.to_string() };
+    PremanError::new(format!("could not read iteration data \"{path}\"")).with_details([detail])
 }
 
 /// `path.resolve(p)`: against the working directory, `.` and `..` folded, no trailing slash.

@@ -1,0 +1,43 @@
+[package]
+name = "cli-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Rust port of `packages/cli/src/` (main, bin, import, prompt, progress, desktop, render/, reporters/): the whole `preman` command line in front of the Rust engine. A plain library the front door in `rust/app` calls, not bridged; its proof is the recorded CLI cases (`rust/app-cases`, replayed with `rust-anything app replay`) and the cargo tests ported from the CLI's Vitest suites (ADR-028)."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+cli-postman-rs = { path = "../cli-postman-rs", default-features = false }
+core-api-rs = { path = "../core-api-rs" }
+core-errors-rs = { path = "../core-errors-rs" }
+core-grpc-rs = { path = "../core-grpc-rs", default-features = false }
+core-http-rs = { path = "../core-http-rs", default-features = false }
+core-postman-rs = { path = "../core-postman-rs", default-features = false }
+core-protobuf-rs = { path = "../core-protobuf-rs" }
+core-report-rs = { path = "../core-report-rs" }
+core-runner-rs = { path = "../core-runner-rs" }
+core-scripts-rs = { path = "../core-scripts-rs" }
+core-tls-rustls-rs = { path = "../core-tls-rustls-rs" }
+core-workspace-rs = { path = "../core-workspace-rs", default-features = false }
+crossterm = { version = "0.29", default-features = false }
+indexmap = "2"
+inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
+regex = "1"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "forbid"
