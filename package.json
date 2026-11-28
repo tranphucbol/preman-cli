@@ -31,7 +31,8 @@
     "tauri:run": "rust/desktop/scripts/build.sh app && rust/desktop/target/debug/preman",
     "tauri:package": "rust/desktop/scripts/build.sh bundle",
     "tauri:test": "rust/desktop/scripts/build.sh test",
-    "tauri:perf": "rust/desktop/scripts/build.sh perf"
+    "tauri:perf": "rust/desktop/scripts/build.sh perf",
+    "tauri:media": "rust/desktop/scripts/build.sh media"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

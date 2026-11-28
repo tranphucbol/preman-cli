@@ -20,6 +20,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
     "Clipboard",
     "CssStyleDeclaration",
     "Document",
@@ -28,11 +29,12 @@ web-sys = { version = "0.3", features = [
     "Element",
     "EventTarget",
     "FocusEvent",
-    "FontFaceSet",
+    "HtmlCanvasElement",
     "HtmlElement",
     "HtmlInputElement",
     "HtmlTextAreaElement",
     "KeyboardEvent",
+    "MediaQueryList",
     "Node",
     "Navigator",
     "PointerEvent",
@@ -40,6 +42,7 @@ web-sys = { version = "0.3", features = [
     "Performance",
     "ResizeObserver",
     "ResizeObserverEntry",
+    "TextMetrics",
     "Window",
 ] }
 

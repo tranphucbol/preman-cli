@@ -9,16 +9,16 @@
  */
 import type { Locator, Page } from "playwright-core";
 
-const KEY_DELAY_MS = 55;
+export const KEY_DELAY_MS = 55;
 export const STEP_PAUSE_MS = 700;
 export const END_PAUSE_MS = 1_500;
-const BADGE_MS = 900;
-const POINTER_MOVE_MS = 400;
+export const BADGE_MS = 900;
+export const POINTER_MOVE_MS = 400;
 const CENTRE = 2;
 /** Playwright's spelling of the renderer's `metaKey || ctrlKey`. */
 const MOD = "ControlOrMeta";
 /** The badge spells shortcuts the way the app's menus do, on every OS. */
-const KEY_GLYPHS: Record<string, string> = {
+export const KEY_GLYPHS: Record<string, string> = {
   Mod: "⌘",
   Shift: "⇧",
   Alt: "⌥",
@@ -28,7 +28,7 @@ const KEY_GLYPHS: Record<string, string> = {
   ArrowDown: "↓",
 };
 
-const OVERLAY_SCRIPT = `(() => {
+export const OVERLAY_SCRIPT = `(() => {
   if (document.getElementById("readme-pointer")) return;
   const pointer = document.createElement("div");
   pointer.id = "readme-pointer";

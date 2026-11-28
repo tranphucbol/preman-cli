@@ -8,6 +8,8 @@
 #           with `--features e2e` for `e2e/` to drive (ADR-019)
 #   test    e2e, then the WebdriverIO suite against it: the sample catalog, then a real workspace
 #   perf    e2e as a release build, then the performance gate (`e2e/wdio.perf.conf.ts`) against it
+#   media   e2e, then the README scenes (`e2e/wdio.media.conf.ts`) -> media/*.gif; needs ffmpeg, and
+#           the window on screen: a hidden page paints nothing
 # The island must exist before dx runs: the page binds it by global name and dx copies ui/public.
 set -euo pipefail
 
@@ -63,8 +65,12 @@ case "$command" in
       PREMAN_TAURI_BINARY="${PREMAN_TAURI_BINARY:-$here/target/release/preman}" \
       npx wdio run wdio.perf.conf.ts "$@")
     ;;
+  media)
+    e2e
+    (cd "$here/e2e" && PREMAN_TAURI_APP=1 PREMAN_README_MEDIA=1 npx wdio run wdio.media.conf.ts "$@")
+    ;;
   *)
-    echo "usage: build.sh [web|app|bundle|e2e|test|perf] [cargo, tauri or wdio arguments]" >&2
+    echo "usage: build.sh [web|app|bundle|e2e|test|perf|media] [cargo, tauri or wdio arguments]" >&2
     exit 1
     ;;
 esac

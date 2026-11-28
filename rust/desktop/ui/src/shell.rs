@@ -27,6 +27,7 @@ use crate::menu::{ContextMenu, Entry};
 use crate::migrate_pane::{MigratePane, MigrationFeed};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::motion;
 use crate::palette::CommandPalette;
 use crate::persist::{self, Persistence};
 use crate::protos_pane::ProtosPane;
@@ -809,6 +810,90 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
     }
 }
 
+/// Which overlay is up, as `AnimatePresence` keys it: the runner of another node is the same pane.
+fn overlay_kind(overlay: &Overlay) -> &'static str {
+    match overlay {
+        Overlay::Variables => "variables",
+        Overlay::Protos => "protos",
+        Overlay::Runner { .. } => "runner",
+        Overlay::Settings => "settings",
+    }
+}
+
+/// `AnimatePresence mode="wait" initial={false}` around the overlays: one overlay swapped for
+/// another fades out, then the next fades in, so two panes (and two editors) never overlap. The
+/// first overlay appears, and the last goes, with no fade: this stage mounts and unmounts with
+/// them, and only a swap within it moves.
+#[component]
+fn OverlayStage(wanted: Overlay) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut overlay = session.overlay;
+    let mut staged = use_signal(|| wanted.clone());
+    // The overlay the running fade-out gives way to; the newest wins, as `mode="wait"` keeps it.
+    let mut pending = use_signal(|| None::<Overlay>);
+    let mut stage = use_signal(|| None::<web_sys::Element>);
+    let mut fade_in = use_signal(|| false);
+    use_effect(use_reactive!(|wanted| {
+        if pending.peek().is_some() {
+            pending.set(Some(wanted));
+            return;
+        }
+        if overlay_kind(&staged.peek()) == overlay_kind(&wanted) {
+            if *staged.peek() != wanted {
+                staged.set(wanted);
+            }
+            return;
+        }
+        pending.set(Some(wanted));
+        if let Some(element) = stage.peek().as_ref() {
+            motion::fade(element, 1.0, 0.0, motion::OVERLAY_FADE_MS, true);
+        }
+        spawn(async move {
+            dom::sleep(motion::OVERLAY_FADE_MS).await;
+            if let Some(next) = pending.write().take() {
+                fade_in.set(true);
+                staged.set(next);
+            }
+        });
+    }));
+    let shown = staged();
+    let kind = overlay_kind(&shown);
+    rsx! {
+        // One item, keyed on the kind: a swap mounts a new pane, and only a swap.
+        for kind in std::iter::once(kind) {
+            div {
+                key: "{kind}",
+                class: "flex min-h-0 flex-1 flex-col",
+                onmounted: move |event| {
+                    let element = dom::element_of(&event.data());
+                    if *fade_in.peek() && let Some(element) = element.as_ref() {
+                        motion::fade(element, 0.0, 1.0, motion::OVERLAY_FADE_MS, false);
+                    }
+                    fade_in.set(false);
+                    stage.set(element);
+                },
+                match shown.clone() {
+                    Overlay::Settings => rsx! {
+                        SettingsPane { on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::Variables => rsx! {
+                        VariablesPane { on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::Protos => rsx! {
+                        ProtosPane { on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::Runner { node_id } => rsx! {
+                        // Keyed: another node's runner starts from its own options and no run.
+                        for node_id in std::iter::once(node_id) {
+                            RunnerPane { key: "{node_id}", node_id: node_id.clone(), on_dismiss: move |_| overlay.set(None) }
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
@@ -836,20 +921,8 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     rsx! {
         TabBar { confirm }
         match (shown, active) {
-            (Some(Overlay::Settings), _) => rsx! {
-                SettingsPane { on_dismiss: move |_| overlay.set(None) }
-            },
-            (Some(Overlay::Variables), _) => rsx! {
-                VariablesPane { on_dismiss: move |_| overlay.set(None) }
-            },
-            (Some(Overlay::Protos), _) => rsx! {
-                ProtosPane { on_dismiss: move |_| overlay.set(None) }
-            },
-            (Some(Overlay::Runner { node_id }), _) => rsx! {
-                // Keyed: another node's runner starts from its own options and no run.
-                for node_id in std::iter::once(node_id) {
-                    RunnerPane { key: "{node_id}", node_id: node_id.clone(), on_dismiss: move |_| overlay.set(None) }
-                }
+            (Some(wanted), _) => rsx! {
+                OverlayStage { wanted }
             },
             (None, active) => match active {
             None => rsx! { VacantEditor {} },

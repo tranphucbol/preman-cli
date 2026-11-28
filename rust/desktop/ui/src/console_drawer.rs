@@ -14,6 +14,7 @@ use crate::model::response::{
     status_tone, tone_class,
 };
 use crate::model::runs::RequestRun;
+use crate::motion;
 use crate::session::{SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
@@ -142,6 +143,8 @@ fn SideRequestRow(summary: SideRequestRecord) -> Element {
     }
 }
 
+const CARET_MOTION: &str = "shrink-0 transition-transform duration-(--duration-glyph) ease-out";
+
 #[component]
 fn CallRow(item_key: String, request: RequestRun) -> Element {
     let session = use_context::<SessionStore>();
@@ -152,7 +155,39 @@ fn CallRow(item_key: String, request: RequestRun) -> Element {
     let status_class = head.map_or("", |head| tone_class(status_tone(&head.status)));
     let duration = duration_of(head).map(format_duration);
     let label = request.target.clone().unwrap_or_else(|| request.name.clone());
-    let caret = format!("shrink-0{}", if expanded { " rotate-90" } else { "" });
+    let caret = format!("{CARET_MOTION}{}", if expanded { " rotate-90" } else { "" });
+    // Mounted from `expanded`, but unmounted only once its shut animation has run: the detail
+    // opens and closes by height in both directions, as `AnimatePresence` does around it.
+    let mut present = use_signal(|| expanded);
+    let mut detail = use_signal(|| None::<web_sys::Element>);
+    let mut shutting = use_signal(|| None::<motion::Running>);
+    let mut turn = use_signal(|| 0_u32);
+    use_effect(use_reactive!(|expanded| {
+        let this_turn = *turn.peek() + 1;
+        turn.set(this_turn);
+        if expanded {
+            // Opened again mid-shut: stop the shut and open from where it got to.
+            if let Some(running) = shutting.write().take() {
+                running.cancel();
+                if let Some(element) = detail.peek().as_ref() {
+                    motion::open_height(element);
+                }
+            } else if !*present.peek() {
+                present.set(true);
+            }
+        } else if *present.peek() {
+            let element = detail.peek().clone();
+            shutting.set(element.as_ref().and_then(motion::shut_height));
+            spawn(async move {
+                dom::sleep(motion::DETAIL_MS).await;
+                if *turn.peek() == this_turn {
+                    shutting.set(None);
+                    detail.set(None);
+                    present.set(false);
+                }
+            });
+        }
+    }));
     let toggle_key = item_key.clone();
     let focus_key = item_key.clone();
     let node_id = request.node_id.clone();
@@ -187,8 +222,18 @@ fn CallRow(item_key: String, request: RequestRun) -> Element {
                     }
                 }
             }
-            if expanded {
-                CallDetail { request }
+            if present() {
+                div {
+                    class: "overflow-hidden",
+                    onmounted: move |event| {
+                        let element = dom::element_of(&event.data());
+                        if let Some(element) = element.as_ref() {
+                            motion::open_height(element);
+                        }
+                        detail.set(element);
+                    },
+                    CallDetail { request }
+                }
             }
         }
     }

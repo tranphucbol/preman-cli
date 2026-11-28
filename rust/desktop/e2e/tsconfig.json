@@ -12,9 +12,11 @@
     "wdio.conf.ts",
     "wdio.live.conf.ts",
     "wdio.perf.conf.ts",
+    "wdio.media.conf.ts",
     "support.ts",
     "specs/**/*.ts",
     "live/**/*.ts",
-    "perf/**/*.ts"
+    "perf/**/*.ts",
+    "media/**/*.ts"
   ]
 }

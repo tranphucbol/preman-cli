@@ -25,7 +25,7 @@ describe("the engine-backed panes, pictured", () => {
     await closeSettings();
     await waitForTree(FIXTURE_ROW_COUNT);
     await $("#open-settings").click();
-    await pick("#theme-select", "preman-dark");
+    await $("#theme-preman-dark").click();
     await $("#window-style-islands").click();
     await $("#density-default").click();
     await closeSettings();

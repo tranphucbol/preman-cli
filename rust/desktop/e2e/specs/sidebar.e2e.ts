@@ -171,7 +171,7 @@ describe("the sidebar", () => {
 
   it("givenADensityChange_whenTheTreeRepaints_thenRowsJumpToTheirNewOffsetsRatherThanSlide", async () => {
     await $("#open-settings").click();
-    const before = await $("[id^=density-][aria-pressed=true]").getAttribute("id");
+    const before = await $("[id^=density-]:has(input:checked)").getAttribute("id");
     const next = before === "density-comfortable" ? "density-compact" : "density-comfortable";
     await $(`#${next}`).click();
     const row = next === "density-comfortable" ? COMFORTABLE_ROW_PX : COMPACT_ROW_PX;
