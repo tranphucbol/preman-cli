@@ -318,3 +318,37 @@ kept in traversal order, raised while emitting; a test pins it). Opening files i
 dominates; YAML parsing is 17 ms of 5000 requests.
 Cost: a listing pass and a vector of headers; a second error that the TS would never reach is still
 read. Gain: 5000 requests 760-1180 ms single-threaded -> 230-280 ms (TS 1276 ms).
+
+## ADR-035: Dynamic variables come from faker-js inside rquickjs
+
+Status: accepted (2026-11-28, the user)
+Decision: `{{$random…}}` values and `seededFaker` come from faker-js 9.9 (en) bundled into
+`core-scripts-rs` and run in rquickjs (`core_scripts_rs::FakerSource`, an implementation of
+`core_vars_rs::DynamicSource`). Values and `PREMAN_FAKER_SEED` sequences stay as today's; the runner
+shares one `FakerSource` per process so a seeded sequence continues across requests, as today.
+Rejected: hand-porting faker (thousands of lines to keep byte-identical) and the `fake` crate
+(different values and sequences, an ADR-003 change).
+Cost: about 1 MB of bundled JS, each value crosses into JS, and `core-vars-dynamic-rs` cannot depend
+on it (cycle), so callers pass the source in.
+
+## ADR-036: The script sandbox gets an en-US Intl shim and fresh built-ins per script
+
+Status: accepted (2026-11-28, the user)
+Decision: QuickJS has no `Intl`; the sandbox installs a small en-US shim (`Intl.DateTimeFormat`,
+`NumberFormat`, `Collator`, `PluralRules`, `toLocaleString` and friends for the common options);
+other locales format as en-US. Each script runs against fresh built-ins, so a patched
+`Array.prototype` does not reach the next script, as today with one Node realm per script; loaded
+modules stay cached per `Sandbox`.
+Rejected: the full formatjs polyfill (+1-2 MB, slow first use) and no `Intl` (breaks working
+scripts); sharing built-ins within a run (leaks patches).
+Cost: ~30 KB of shim, non-en-US output differs from Node (a known diff citing this ADR), and about
+1-3 ms per script for the fresh realm.
+
+## ADR-037: Broken YAML in an environment file loads with no values, as today
+
+Status: accepted (2026-11-28, the user)
+Decision: an environment file whose YAML does not parse loads as an environment with no values,
+silently, exactly like the TypeScript. `core-workspace-rs` drops its "fail naming the file" behavior
+and its 3 known diffs.
+Cost: the user still gets no hint that the file is broken; a clearer error stays possible later as
+a deliberate change to both implementations.

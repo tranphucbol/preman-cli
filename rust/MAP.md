@@ -45,6 +45,9 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 032 | The live request is Rust state behind a JS wrapper |
 | 033 | `expect.ts` and `vars/dynamic/` run as JS bundled from their TS sources |
 | 034 | The Rust catalog reads request files in parallel, errors in tree order |
+| 035 | Dynamic variables come from faker-js inside rquickjs |
+| 036 | Script sandbox: en-US Intl shim, fresh built-ins per script |
+| 037 | Broken environment YAML loads with no values, as today |
 
 ## Research
 
@@ -77,7 +80,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 0 | `packages/cli/src/postman.ts` | 15 | done (`cli-postman-rs`, gate, 1/1, macOS branch only recorded) |
 | 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
 | 1 | `packages/core/src/tls/` | 191 | partly (`core-tls-rs`, gate, 503/503; `secureContextOptions`, `httpsRequestOptions`, `grpcChannelCredentials` wait for wave 3/4 rustls glue) |
-| 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators open, see questions) |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` claimed by wave 3c 2026-11-28 (`core-http-rs`) |
 | 4 | `packages/core/src/grpc/` | 476 | open |
@@ -136,15 +139,12 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
-- Faker-backed `generateDynamicValue` / `seededFaker` (vars/dynamic): asked the user 2026-11-28. Built
-  meanwhile as the recommended option: `core_scripts_rs::FakerSource` (faker-js 9.9 in rquickjs).
-  Runner must share one instance to keep today's process-wide seeded sequence.
-- Script sandbox: no `Intl` in QuickJS, and patched built-in prototypes carry over between scripts
-  in one `Sandbox`: asked the user 2026-11-28 (recommended: en-US Intl shim, fresh built-ins per script).
+- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): not built yet;
+  schedule after wave 3c merges (it owns `core-scripts-rs` until then).
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
-- Broken YAML in an environment file: today it loads with no values; `core-workspace-rs` fails
-  naming the file (3 known diffs). Asked the user 2026-11-28 (ADR-003 covers text, not recovery).
+- Broken YAML in an environment file (ADR-037): `core-workspace-rs` must load it with no values and
+  drop its 3 known diffs; handed to wave 3c, which owns that crate.
 - Where the copied `ScriptOrigin` (from `scripts/`) and `TlsCertInput` (from `tls/`) live in
   `core-workspace-rs`: settle when `http/` (wave 3c) joins the crates; until then they are copies.
 - Bundled google protos for a Rust binary: beside the executable, else the checkout. Settle in
