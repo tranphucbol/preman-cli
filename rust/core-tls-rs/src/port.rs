@@ -15,6 +15,10 @@ use serde_json::{Map, Value, json};
 
 use crate::js;
 
+pub mod certs;
+#[cfg(feature = "rustls")]
+pub mod config;
+
 const PATH_FIELDS: [&str; 3] = ["extraCaCerts", "clientCert", "clientKey"];
 const UNTRUSTED_CHAIN_CODES: [&str; 5] = [
     "DEPTH_ZERO_SELF_SIGNED_CERT",
@@ -477,26 +481,80 @@ fn legacy_decrypt(headers: &[String], der: &[u8], passphrase: Option<&[u8]>) -> 
     }
 }
 
-/// The private key in one PEM block: `Err` when the block holds none OpenSSL would decode, and
-/// `Ok(Err)` for a key it decodes but cannot use.
-fn block_key(block: &Block, passphrase: Option<&[u8]>) -> Result<Result<Public, String>, String> {
+/// The DER form a decrypted private key is in, as a TLS stack takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyForm {
+    Pkcs8,
+    Pkcs1,
+    Sec1,
+}
+
+/// The decrypted DER in one PEM block, or `Err` when the block holds no key OpenSSL would decode.
+fn block_der(block: &Block, passphrase: Option<&[u8]>) -> Result<(KeyForm, Vec<u8>), String> {
     let mut der = block.der.clone().ok_or("bad base64 decode")?;
     if !block.headers.is_empty() {
         der = legacy_decrypt(&block.headers, &der, passphrase)?;
     }
     match block.label.as_str() {
-        "PRIVATE KEY" => pkcs8_public(&der),
+        "PRIVATE KEY" => Ok((KeyForm::Pkcs8, der)),
         "ENCRYPTED PRIVATE KEY" => match pkcs8::EncryptedPrivateKeyInfoRef::from_der(&der) {
             Ok(encrypted) => {
                 let plain = encrypted.decrypt(passphrase.ok_or("bad password read")?).map_err(|e| e.to_string())?;
-                pkcs8_public(plain.as_bytes())
+                Ok((KeyForm::Pkcs8, plain.as_bytes().to_vec()))
             }
-            Err(_) => pkcs8_public(&der),
+            Err(_) => Ok((KeyForm::Pkcs8, der)),
         },
-        "RSA PRIVATE KEY" => rsa(false, &der, true).map(Ok).or_else(|_| pkcs8_public(&der)),
-        "EC PRIVATE KEY" => ec(&der, None, None).map(Ok).or_else(|_| pkcs8_public(&der)),
+        "RSA PRIVATE KEY" if rsa(false, &der, true).is_ok() => Ok((KeyForm::Pkcs1, der)),
+        "EC PRIVATE KEY" if ec(&der, None, None).is_ok() => Ok((KeyForm::Sec1, der)),
+        "RSA PRIVATE KEY" | "EC PRIVATE KEY" => Ok((KeyForm::Pkcs8, der)),
         label => Err(format!("no private key in a {label} block")),
     }
+}
+
+/// The private key in one PEM block: `Err` when the block holds none OpenSSL would decode, and
+/// `Ok(Err)` for a key it decodes but cannot use.
+fn block_key(block: &Block, passphrase: Option<&[u8]>) -> Result<Result<Public, String>, String> {
+    let (form, der) = block_der(block, passphrase)?;
+    match form {
+        KeyForm::Pkcs8 => pkcs8_public(&der),
+        KeyForm::Pkcs1 => rsa(false, &der, true).map(Ok),
+        KeyForm::Sec1 => ec(&der, None, None).map(Ok),
+    }
+}
+
+/// Every certificate in a PEM bundle as DER, the leaf first: the blocks OpenSSL reads a chain
+/// from, up to the first malformed one.
+pub(crate) fn pem_certificates(pem: &[u8]) -> Vec<Vec<u8>> {
+    let lines = lines(pem);
+    let (mut at, mut out) = (0, Vec::new());
+    while let Some(Ok((block, next))) = read_block(&lines, at) {
+        at = next;
+        let labels: &[&str] = if out.is_empty() { &LEAF_LABELS } else { &CHAIN_LABELS };
+        if !labels.contains(&block.label.as_str()) {
+            continue;
+        }
+        // A `TRUSTED CERTIFICATE` carries trust settings after the certificate itself.
+        let Some(der) = block.der else { break };
+        match SliceReader::new(&der).and_then(|mut r| x509_cert::Certificate::decode(&mut r)).and_then(|c| c.to_der()) {
+            Ok(cert) => out.push(cert),
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// The private key `createSecureContext` would pick out of `key`, decrypted: the first block that
+/// holds one, as [`usable`] finds it.
+pub(crate) fn pem_private_key(key: &[u8], passphrase: Option<&str>) -> Result<(KeyForm, Vec<u8>), String> {
+    let lines = lines(key);
+    let secret = passphrase.map(str::as_bytes);
+    (0..lines.len())
+        .filter(|i| begin_label(lines[*i]).is_some())
+        .find_map(|i| match read_block(&lines, i) {
+            Some(Ok((block, _))) => block_key(&block, secret).ok().and_then(|_| block_der(&block, secret).ok()),
+            _ => None,
+        })
+        .ok_or_else(|| "unsupported private key".to_owned())
 }
 
 /// What `createSecureContext({ cert, key, passphrase })` refuses: a leaf and chain that do not
