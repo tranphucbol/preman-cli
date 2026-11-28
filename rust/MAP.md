@@ -91,7 +91,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 0 | `packages/cli/src/postman.ts` | 15 | done (`cli-postman-rs`, gate, 1/1, macOS branch only recorded) |
 | 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
 | 1 | `packages/core/src/tls/` | 191 | done (`core-tls-rs`, gate, 710/710, at its size limit; rustls glue in plain `core-tls-rustls-rs`: `secureContextOptions`/`httpsRequestOptions` = `client_config`, `grpcChannelCredentials` = `client_config` with h2 ALPN in wave 4) |
-| 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | done (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
 | 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
@@ -129,7 +129,7 @@ Rust from TypeScript and go away with the lift.
 | `app lift`: fallback rate 0, every unit gated | done by hand (ADR-043, cli-hand-lift): `rust/app` is the pure binary (`main` calls `cli_rs::run`; fallback, kill switch and clap gone, manifest `lifted: true`); replay 741/741 on macOS (from this checkout after merge), 734/741 on Linux (platform-only, ADR-047); trycmd subset `rust/app/tests/app_cases.rs` 175 cases. `preman --version` 4.5 ms vs Node 108 ms; binary 17.9 MB (14.9 MB stripped) |
 | npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles done (packaging: `desktop-tauri` job, 4 ADR-023 targets, `PREMAN_DESKTOP: electron\|tauri`; orchestrator added the update payload upload and made `tauri` drop the Electron build and sign the Tauri manifests, so the cutover is the two switches); only the macOS arm64 leg proven locally |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | done: `docs/decisions/063-rust-and-tauri-replace-node-and-electron.md`, 001 marked superseded, index rows 062 and 063 |
-| `rust/cutover.sh` | open |
+| `rust/cutover.sh` | done: `verify` (repo checks, CLI replay 741 + trycmd, desktop crates + `tauri:test`), `switch` (flips `PREMAN_CLI=rust`, `PREMAN_DESKTOP=tauri`, commits), `publish <tag>` (merge into main, push, tag; asks first). Only the user runs it |
 
 ## Orchestration
 
@@ -193,7 +193,9 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   desktop-finish, once its parity audit says whether the palette is ported.
 - `ci.yml` has no job that builds or tests `rust/desktop`, so a release would be the first Linux and
   Windows compile. Settled (orchestrator): add an Ubuntu 24.04 job (cargo fmt, clippy, test for
-  `rust/desktop`, wasm clippy) in the final round, sketch in `handoff/packaging.md`.
+  `rust/desktop`, wasm clippy) in the final round, sketch in `handoff/packaging.md`. Done: `ci.yml`
+  job `rust-desktop` (fmt, `build.sh web`, clippy workspace + `e2e` feature + ui on wasm32, tests);
+  Windows still compiles first in the release, as the CLI's Windows leg does.
 
 ## Merge notes
 
