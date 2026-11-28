@@ -93,7 +93,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `core-api-rs` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `core-import-rs` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
 | 6 | `packages/core/src/report/` | 241 | done (plain `core-report-rs`: json, junit, xml, origin; 6 cargo tests + replay; desktop report export uses it) |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | done (`cli-rs`; TTY picker on `inquire`, see open questions) |
-| 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
+| 7 | `packages/core/src/index.ts` (the library surface) | 149 | claimed by cli-lift 2026-11-28 |
 | 8 | `packages/cli/src/render/` | 665 | done (`cli-rs`, own picocolors copy) |
 | 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | done (`cli-rs`) |
 | 10 | `packages/cli/src/main.ts` | 503 | done (`cli-rs`, wired with `app wire . cli-rs --command preman --command copy ... --command run`, kill switch `RUST_ANYTHING_UNIT_CLI=original`; replay 730/741, fallback 0%) |
@@ -107,21 +107,21 @@ Rust from TypeScript and go away with the lift.
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
 | 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Open: `plan-import` and the import phases (Postman migration from the window) |
-| 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
+| 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | claimed by desktop-main 2026-11-28 |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
-| 10 | `packages/desktop/src/main/` | 1415 | open |
+| 10 | `packages/desktop/src/main/` | 1415 | claimed by desktop-main 2026-11-28 |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); open: import/migration window, React find bar (stays with the CodeMirror island) |
-| - | `test/app/` harness and perf budgets replacement | - | open |
+| - | `test/app/` harness and perf budgets replacement | - | harness part (throwaway profile, flakes) claimed by desktop-main 2026-11-28; perf budgets open |
 
 ### Phase D: lift and cutover
 
 | Step | State |
 | --- | --- |
-| `app lift`: fallback rate 0, every unit gated | open (fallback 0% since the CLI front door; replay 730/741, the 11 are library text or ADR-013 writes, see open questions) |
-| npm platform packages and Tauri bundles in `release.yml` | open |
+| `app lift`: fallback rate 0, every unit gated | open (fallback 0% since the CLI front door; replay 730/741, the 11 are library text or ADR-013 writes, ADR-040); claimed by cli-lift 2026-11-28 |
+| npm platform packages and Tauri bundles in `release.yml` | npm platform packages claimed by cli-lift 2026-11-28; Tauri bundles open |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
 | `rust/cutover.sh` | open |
 
