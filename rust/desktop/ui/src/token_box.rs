@@ -17,14 +17,12 @@ use wasm_bindgen::prelude::Closure;
 
 use crate::controls::{Button, Field, Tier, Variant};
 use crate::model::tokens::{TokenState, could_have_tokens, find_tokens, token_at, token_state};
+use crate::popover;
 use crate::session::SessionStore;
 use crate::workspace::WorkspaceStore;
 
 /// `Menu.tsx`'s surface: there is one kind of floating panel in this app.
 const CONTENT_CLASS: &str = "surface-enter fixed z-menu flex w-72 flex-col gap-2 rounded-popover border border-line-strong bg-panel p-2.5 shadow-popover";
-const CONTENT_WIDTH_PX: f64 = 288.0;
-/// Radix's collision padding: how close to the window's edge the box may sit.
-const EDGE_PX: f64 = 8.0;
 const NOTE_CLASS: &str = "text-2xs leading-snug text-ink-faint";
 const LABEL_CLASS: &str = "text-2xs text-ink-dim";
 /// The gap between the token and the box, matching every other floating surface here.
@@ -267,20 +265,36 @@ pub fn TokenBox(
         }
     };
 
-    let viewport = web_sys::window()
-        .and_then(|window| window.inner_width().ok())
-        .and_then(|width| width.as_f64())
-        .unwrap_or(f64::MAX);
-    let left = clicked.at.left.min(viewport - CONTENT_WIDTH_PX - EDGE_PX).max(EDGE_PX);
-    let top = clicked.at.top + clicked.at.height + SIDE_OFFSET;
+    // `side="bottom" align="start"` with Radix's collision handling, placed again whenever the
+    // box changes size: it opens on a loading line and grows when the answer lands.
+    let at = clicked.at;
+    let anchor = popover::Anchor {
+        rect: popover::Rect {
+            left: at.left,
+            top: at.top,
+            width: at.width,
+            height: at.height,
+        },
+        side: popover::Side::Bottom,
+        align: popover::Align::Start,
+        offset: SIDE_OFFSET,
+    };
     let state = view.read().as_ref().map(|view| token_state(view, &name));
+    let following = use_hook(popover::Following::default);
     rsx! {
+        div { class: popover::PROBE_CLASS, "aria-hidden": "true" }
         div {
             id: "token-box",
             class: CONTENT_CLASS,
-            style: "left: {left}px; top: {top}px",
+            style: "left: {at.left}px; top: {at.top + at.height + SIDE_OFFSET}px",
             "data-token": "{name}",
-            onmounted: move |event| content.set(crate::dom::element_of(&event.data())),
+            onmounted: move |event| {
+                let element = crate::dom::element_of(&event.data());
+                if let Some(element) = element.as_ref() {
+                    following.set(popover::follow(element, anchor, popover::MENU_PADDING_PX, |_, _| {}));
+                }
+                content.set(element);
+            },
             p { class: "font-mono text-xs text-ink", "{{{{{name}}}}}" }
             if let Some(message) = failure() {
                 p { class: "text-2xs text-danger", "{message}" }

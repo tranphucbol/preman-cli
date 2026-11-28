@@ -14,6 +14,7 @@ const BANNER_MS = 180;
 const UNDERLINE_AT_REST = "translateX(0px) scaleX(1)";
 const UNDERLINE_FROM_ELSEWHERE = /^translateX\(-?[\d.e-]+px\) scaleX\([\d.e-]+\)$/;
 const BANNER = "#auth-override-banner [role=alert]";
+const LOGIN_TAB = '#tab-strip [role=tab][title="Login"]';
 const INCLUDE_AUTHORIZATION = "input[type=checkbox][aria-label='Include authorization']";
 
 /** One running keyframe effect, read as the page sees it. */
@@ -97,6 +98,14 @@ async function overriddenHeaders(): Promise<void> {
   await pick("#auth-type", "bearer");
   await $("#request-tab-headers").click();
   await expect($(BANNER)).toBeDisplayed();
+}
+
+/** Opens `name` and leaves it on the section `section`, its underline at rest. */
+async function openOnSection(name: string, section: string): Promise<void> {
+  await open(name);
+  await $(section).click();
+  await expect($(`${section} [data-underline]`)).toBeExisting();
+  await browser.waitUntil(async () => (await running(`${section} [data-underline]`)) === 0);
 }
 
 describe("the ported motion", () => {
@@ -245,4 +254,33 @@ describe("the ported motion", () => {
     expect(arrived?.from).toEqual({ opacity: "0" });
     expect(arrived?.to).toEqual({ opacity: "1" });
   });
+
+  it("givenTwoRequestTabsOnDifferentSections_whenSwitched_thenTheSectionUnderlineSlidesAcross", async () => {
+    await openOnSection("Login", "#request-tab-params");
+    await openOnSection("Side Login", "#request-tab-headers");
+    const slid = await animationAfterClick(LOGIN_TAB, "#request-tab-params [data-underline]", "transform");
+    expect(slid).not.toBeNull();
+    expect(slid?.from.transform).toMatch(UNDERLINE_FROM_ELSEWHERE);
+    expect(slid?.to.transform).toBe(UNDERLINE_AT_REST);
+    expect(slid?.duration).toBe(UNDERLINE_MS);
+    expect(slid?.easing).toBe(OUT_EASING);
+    await browser.waitUntil(async () => (await running("#request-tab-params [data-underline]")) === 0, {
+      timeoutMsg: "the underline never came to rest",
+    });
+  });
+
+  it("givenTwoRequestTabsOnTheSameSection_whenSwitched_thenTheUnderlineStaysStill", async () => {
+    await openOnSection("Login", "#request-tab-headers");
+    await openOnSection("Side Login", "#request-tab-headers");
+    expect(await animationAfterClick(LOGIN_TAB, "#request-tab-headers [data-underline]", "transform", 150)).toBeNull();
+  });
+
+  it("givenReducedMotion_whenARequestTabIsSwitched_thenTheUnderlineSnaps", async () => {
+    await openOnSection("Login", "#request-tab-params");
+    await openOnSection("Side Login", "#request-tab-headers");
+    await reduceMotion();
+    expect(await animationAfterClick(LOGIN_TAB, "#request-tab-params [data-underline]", "transform", 150)).toBeNull();
+    await expect($("#request-tab-params [data-underline]")).toBeExisting();
+  });
 });
+

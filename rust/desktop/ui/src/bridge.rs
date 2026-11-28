@@ -130,6 +130,14 @@ pub fn report_panic(message: &str) {
     let _ = tauri_invoke_now("page_error", args.into());
 }
 
+/// One of the title bar's window gestures (`control_window`), sent while the press that asked for
+/// it is still down: AppKit can only start a window drag from the event it is handling.
+pub fn control_window(action: &str) {
+    let args = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&args, &JsValue::from_str("action"), &JsValue::from_str(action));
+    let _ = tauri_invoke_now("control_window", args.into());
+}
+
 pub async fn page_ready() -> Result<(), String> {
     tauri_invoke("page_ready", JsValue::UNDEFINED)
         .await

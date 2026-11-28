@@ -24,6 +24,7 @@ use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
+use crate::popover::Anchor;
 use crate::search_pane::{SearchPane, SearchStore};
 use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
@@ -930,8 +931,7 @@ fn TreeView() -> Element {
         for (node, x, y) in menu_node {
             ContextMenu {
                 key: "{node.id}-{x}-{y}",
-                x,
-                y,
+                anchor: Anchor::pointer(x, y),
                 entries: entries(&node),
                 on_pick: move |action| perform(store, session, action, &node),
                 on_dismiss: move |()| {

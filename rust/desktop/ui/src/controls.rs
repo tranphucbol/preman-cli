@@ -1,8 +1,7 @@
 //! `ui/Controls.tsx`, `ui/Tabs.tsx` and `ui/Skeleton.tsx`: the buttons, fields and selects every
 //! pane is built from, class string for class string. `docs/design-system.md` says which to use.
 //!
-//! Two deliberate deviations: a tooltip is the native `title`, and a select is the native
-//! `<select>` dressed as Radix's trigger (ADR-019), so its list is the system's.
+//! One deliberate deviation: a tooltip is the native `title`. The select is `select.rs`.
 
 use dioxus::prelude::*;
 use protocol::Status;
@@ -10,9 +9,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::dom;
-use crate::icons::{self, ICON_SIZE, glyph};
+use crate::icons::{self, glyph};
 use crate::model::response::{status_text, status_tone, tone_tag_class};
 use crate::motion;
+pub use crate::select::{Choice, Select};
 use crate::token_box::{ClickedToken, TokenOverlay, clicked_token, follow, pills_changed};
 
 const BASE_CONTROL: &str = "inline-flex select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100";
@@ -52,7 +52,7 @@ impl Variant {
 }
 
 impl Tier {
-    fn class(self) -> &'static str {
+    pub(crate) fn class(self) -> &'static str {
         match self {
             Self::Content => "h-control-lg",
             Self::Chrome => "h-control",
@@ -395,105 +395,30 @@ pub fn CellField(
     }
 }
 
-const SELECT_TRIGGER: &str = "inline-flex cursor-default select-none items-center gap-1 rounded-sm border border-line-strong bg-control pr-1 pl-2 text-xs text-ink outline-none transition-[color,background-color,border-color] duration-(--duration-press) ease-out";
-
-/// One option of a [`Select`]: its value, its label, and a class for its text.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Choice {
-    pub value: String,
-    pub label: String,
-    pub class: &'static str,
-    pub disabled: bool,
-}
-
-impl Choice {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            value: value.into(),
-            label: label.into(),
-            class: "",
-            disabled: false,
-        }
-    }
-}
-
-/// Radix's trigger as a native `<select>`: the trigger's classes, its caret drawn over the
-/// control, and the system's own list when it opens.
-#[component]
-pub fn Select(
-    value: String,
-    choices: Vec<Choice>,
-    label: String,
-    #[props(default)] id: Option<String>,
-    #[props(default = Tier::Content)] tier: Tier,
-    #[props(default)] mono: bool,
-    /// `full`: as wide as its container, where a trigger is otherwise as wide as its value.
-    #[props(default)]
-    full: bool,
-    /// Items after this index sit below a separator: `SelectSeparator`.
-    #[props(default)]
-    separator_before: Option<usize>,
-    on_change: EventHandler<String>,
-) -> Element {
-    let chosen = choices.iter().find(|choice| choice.value == value);
-    let current = chosen.map_or("", |choice| choice.class);
-    let shown = chosen.map_or(String::new(), |choice| choice.label.clone());
-    let mono = if mono { MONO } else { "" };
-    let tier = tier.class();
-    // Radix's trigger is as wide as its value; a native select is as wide as its longest option.
-    // So an invisible copy of the trigger holding the value sizes the box, and the select fills
-    // it. `pr-6` is Radix's `gap-1 pr-1` around the 16px caret.
-    let (wrapper, select_box) = if full {
-        ("relative inline-flex w-full shrink-0", "w-full")
-    } else {
-        ("relative inline-grid w-fit shrink-0", "absolute inset-0 h-full w-full")
-    };
-    rsx! {
-        span { class: wrapper,
-            if !full {
-                span {
-                    class: "{SELECT_TRIGGER} {tier} {mono} invisible pr-6 whitespace-pre",
-                    "aria-hidden": "true",
-                    "{shown}"
-                }
-            }
-            select {
-                id,
-                class: "{SELECT_TRIGGER} {tier} {mono} {select_box} appearance-none pr-6 {current}",
-                "aria-label": "{label}",
-                value: "{value}",
-                onchange: move |event| on_change.call(event.value()),
-                for (at , choice) in choices.iter().enumerate() {
-                    if separator_before == Some(at) {
-                        hr {}
-                    }
-                    option {
-                        value: "{choice.value}",
-                        class: choice.class,
-                        disabled: choice.disabled,
-                        selected: choice.value == value,
-                        "{choice.label}"
-                    }
-                }
-            }
-            span { class: "pointer-events-none absolute inset-y-0 right-1 flex items-center",
-                {glyph(icons::PICKER, ICON_SIZE, "text-glyph")}
-            }
-        }
-    }
-}
-
 const TAB_TRIGGER: &str = "relative h-tab shrink-0 border-b-2 border-transparent px-2.5 text-xs text-ink-dim transition-[color] duration-(--duration-press) ease-out hover:text-ink data-[state=active]:text-ink";
 
 /// `TabTrigger`: the underline sits under the active one, and slides there from the tab it left.
+/// `group` names the `useTabUnderline()` the list belongs to when the list is remounted per
+/// document while Electron's stays: its underline then slides across the swap too.
 #[component]
 pub fn TabTrigger(
     label: String,
     active: bool,
     #[props(default)] count: Option<usize>,
     #[props(default)] id: Option<String>,
+    #[props(default)] group: Option<&'static str>,
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
+    let holding = use_hook(|| Rc::new(Cell::new(active)));
+    holding.set(active);
+    use_drop({
+        let holding = holding.clone();
+        move || {
+            if let (Some(group), true) = (group, holding.get()) {
+                motion::underline_left(group);
+            }
+        }
+    });
     rsx! {
         button {
             r#type: "button",
@@ -514,7 +439,7 @@ pub fn TabTrigger(
                     "data-underline": "",
                     onmounted: move |event| {
                         if let Some(element) = dom::element_of(&event.data()) {
-                            motion::slide_underline(&element);
+                            motion::slide_underline(&element, group);
                         }
                     },
                 }

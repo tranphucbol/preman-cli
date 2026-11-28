@@ -106,3 +106,43 @@ describe("the request editor and response pane, pictured", () => {
     await shoot("tauri-response-large-body");
   });
 });
+
+describe("the window chrome, pictured", () => {
+  before(function () {
+    if (!OUTPUT_DIR) this.skip();
+  });
+
+  after(async () => {
+    if (!OUTPUT_DIR) return;
+    await closeAll();
+    await loadSample("ws", FIXTURE_ROW_COUNT);
+  });
+
+  /** Once the surface has finished entering, so it is pictured where and how it rests. */
+  async function shootSettled(selector: string, name: string): Promise<void> {
+    await expect($(selector)).toBeDisplayed();
+    await browser.waitUntil(
+      () => browser.execute((target: string) => document.querySelector(target)?.getAnimations().length === 0, selector),
+      { timeoutMsg: `${selector} never settled` },
+    );
+    await browser.pause(200);
+    await browser.saveScreenshot(join(OUTPUT_DIR ?? "", `${name}.png`));
+  }
+
+  it("givenTheHttpFixture_whenTheEnvironmentPickerAndTheDuplicateMenuOpen_thenBothAreSaved", async () => {
+    await closeSettings();
+    await useDefaults("default");
+    await loadSample("http-ws", HTTP_NODES);
+    await closeAll();
+    await open("Login");
+    await $("#environment-select").click();
+    await shootSettled("#environment-select-list", "tauri-env-picker-open");
+    await browser.keys(["Escape"]);
+    await expect($("#environment-select-list")).not.toBeExisting();
+    await $("#environment-variables").click();
+    await $("#variables-duplicate").click();
+    await shootSettled("[role=menu]", "tauri-variables-duplicate-menu");
+    await browser.keys(["Escape"]);
+    await $("#variables-close").click();
+  });
+});

@@ -263,15 +263,14 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
                     label: "In",
                     id: "ask-create-destination",
                     hint: at_root.then(|| ROOT_HINT.to_owned()),
-                    div { class: "[&>span]:w-full [&_select]:w-full",
-                        Select {
-                            id: "ask-create-destination",
-                            label: "In",
-                            value: destination(),
-                            choices,
-                            tier: Tier::Content,
-                            on_change: move |next| destination.set(next),
-                        }
+                    Select {
+                        id: "ask-create-destination",
+                        label: "In",
+                        value: destination(),
+                        choices,
+                        tier: Tier::Content,
+                        full: true,
+                        on_change: move |next| destination.set(next),
                     }
                 }
             }

@@ -11,6 +11,9 @@
 //! snap, an opacity still fades. The sidebar is a CSS transition in Electron, which that block
 //! does reach, so it snaps too.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use wasm_bindgen::{JsCast, JsValue};
 
 /// `--ease-out`, restated: a custom property is not readable from a keyframe effect's timing.
@@ -149,11 +152,46 @@ fn banner_frame(properties: &[&'static str], opacity: &str, transform: &str) -> 
         .collect()
 }
 
+/// Where a group's underline last sat, as an offset into its tablist, and when that tablist went.
+#[derive(Clone, Copy)]
+struct Remembered {
+    offset: f64,
+    width: f64,
+    left_at: Option<f64>,
+}
+
+thread_local! {
+    /// Per underline group: the request editor's section tabs are one group across every request,
+    /// as `useTabUnderline()` is one id across every tab the one `RequestEditor` shows. Here each
+    /// request mounts its own editor, so the tab it left is gone by the time the new one mounts;
+    /// the group remembers where it was.
+    static GROUPS: RefCell<HashMap<&'static str, Remembered>> = RefCell::new(HashMap::new());
+}
+
+/// How soon after a group's tablist went another must mount to count as the same list swapped: a
+/// tab switch replaces one with the other in a single render, while going to a group document
+/// and back mounts a new editor, which Electron does not slide into either.
+const SWAP_WINDOW_MS: f64 = 250.0;
+/// A slide shorter than this is the same tab in the same place: nothing to show.
+const UNDERLINE_STILL_PX: f64 = 0.5;
+
+/// The active trigger of `group` is going away with its tablist; the next one to mount may slide
+/// from where it was.
+pub fn underline_left(group: &'static str) {
+    let now = crate::dom::now();
+    GROUPS.with_borrow_mut(|groups| {
+        if let Some(remembered) = groups.get_mut(group) {
+            remembered.left_at = Some(now);
+        }
+    });
+}
+
 /// The underline that just mounted under the active tab sliding over from the tab it left, as a
-/// shared `layoutId` does: from that tab's centre and width to its own. Nothing moves the first
-/// time a tablist shows an underline, when the tab it left is gone, or under reduced motion,
-/// where Motion drops a layout animation outright.
-pub fn slide_underline(underline: &web_sys::Element) -> Option<Running> {
+/// shared `layoutId` does: from that tab's centre and width to its own. The tab it left is in the
+/// same tablist, or - for a `group` - in the one this tablist just replaced. Nothing moves the
+/// first time a group shows an underline, or under reduced motion, where Motion drops a layout
+/// animation outright.
+pub fn slide_underline(underline: &web_sys::Element, group: Option<&'static str>) -> Option<Running> {
     let trigger = underline.parent_element()?;
     let list = trigger.closest("[role=tablist]").ok().flatten()?;
     let key = JsValue::from_str(UNDERLINE_LAST);
@@ -161,17 +199,46 @@ pub fn slide_underline(underline: &web_sys::Element) -> Option<Running> {
         .ok()
         .and_then(|value| value.dyn_into::<web_sys::Element>().ok());
     let _ = js_sys::Reflect::set(&list, &key, &trigger);
-    let last = last?;
-    if last.is_same_node(Some(&trigger)) || !last.is_connected() || reduced_motion() {
-        return None;
-    }
-    let from = last.get_bounding_client_rect();
     let to = trigger.get_bounding_client_rect();
-    if to.width() <= 0.0 {
+    let origin = list.get_bounding_client_rect().left();
+    let previous = group.and_then(|group| {
+        GROUPS.with_borrow_mut(|groups| {
+            groups.insert(
+                group,
+                Remembered {
+                    offset: to.left() - origin,
+                    width: to.width(),
+                    left_at: None,
+                },
+            )
+        })
+    });
+    let from = match last {
+        Some(last) if last.is_same_node(Some(&trigger)) => return None,
+        Some(last) if last.is_connected() => {
+            let rect = last.get_bounding_client_rect();
+            (rect.left(), rect.width())
+        }
+        Some(_) => return None,
+        None => {
+            let previous = previous?;
+            let fresh = previous
+                .left_at
+                .is_some_and(|left_at| crate::dom::now() - left_at <= SWAP_WINDOW_MS);
+            if !fresh {
+                return None;
+            }
+            (origin + previous.offset, previous.width)
+        }
+    };
+    if reduced_motion() || to.width() <= 0.0 {
         return None;
     }
-    let shift = (from.left() + from.width() / 2.0) - (to.left() + to.width() / 2.0);
-    let scale = from.width() / to.width();
+    let shift = (from.0 + from.1 / 2.0) - (to.left() + to.width() / 2.0);
+    let scale = from.1 / to.width();
+    if shift.abs() < UNDERLINE_STILL_PX && (from.1 - to.width()).abs() < UNDERLINE_STILL_PX {
+        return None;
+    }
     animate(
         underline,
         &[

@@ -1,0 +1,467 @@
+//! `Select` in `ui/Controls.tsx`: Radix's select, trigger and list both drawn by the app.
+//!
+//! It was a native `<select>` dressed as the trigger, which put the one moment the control does
+//! its job - the open list - in the system's hands: a macOS menu with its own font, tick column
+//! and highlight, overlaying the trigger instead of dropping below it (ADR-060). The list is now
+//! Radix's popper list: under the trigger, at least as wide as it, the tick on the right, a command
+//! row wearing an icon, and Radix's keyboard - arrows without wrapping, Home and End, typeahead,
+//! Enter or Space to pick, Escape to close, focus back on the trigger.
+
+use dioxus::prelude::*;
+use wasm_bindgen::{JsCast, JsValue};
+
+use crate::controls::Tier;
+use crate::dom;
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::popover::{self, Align, Anchor, PROBE_CLASS, Rect, SELECT_PADDING_PX};
+
+/// The trigger's resting classes, Radix's states included.
+const TRIGGER: &str = "inline-flex cursor-default select-none items-center gap-1 rounded-sm border border-line-strong bg-control pr-1 pl-2 text-xs text-ink outline-none transition-[color,background-color,border-color] duration-(--duration-press) ease-out data-placeholder:text-ink-faint data-disabled:text-ink-faint";
+/// `SELECT_CONTENT_CLASS` and `SELECT_VIEWPORT_CLASS` on one element: the width floor and the
+/// height bound are written by the placement, as Radix writes its two custom properties.
+const CONTENT: &str = "surface-enter fixed z-menu w-max overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover outline-none";
+const ITEM: &str = "flex h-control cursor-default select-none items-center gap-4 rounded-sm px-2 text-xs text-ink outline-none data-highlighted:bg-hover data-disabled:text-ink-faint";
+const COMMAND: &str = "flex h-control cursor-default select-none items-center gap-2 rounded-sm px-2 text-xs text-ink outline-none data-highlighted:bg-hover";
+const SEPARATOR: &str = "-mx-1 my-1 h-px bg-line";
+const MONO: &str = "font-mono";
+/// Radix's typeahead forgets what was typed after this long without a key.
+const TYPEAHEAD_RESET_MS: f64 = 1000.0;
+
+/// One row of a [`Select`]: a value with a label, or (with `icon`) a command row that does
+/// something instead of being an answer - `SelectCommand`, which wears its icon and never a tick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+    pub class: &'static str,
+    pub disabled: bool,
+    pub icon: Option<&'static str>,
+}
+
+impl Choice {
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+            class: "",
+            disabled: false,
+            icon: None,
+        }
+    }
+
+    pub fn command(value: impl Into<String>, label: impl Into<String>, icon: &'static str) -> Self {
+        Self {
+            icon: Some(icon),
+            ..Self::new(value, label)
+        }
+    }
+}
+
+/// The next row a key reaches from `from`: Radix's select moves through enabled rows and stops at
+/// either end rather than wrapping.
+fn step(choices: &[Choice], from: Option<usize>, forward: bool) -> Option<usize> {
+    let enabled = |at: &usize| !choices[*at].disabled;
+    match (from, forward) {
+        (None, true) => (0..choices.len()).find(enabled),
+        (None, false) => (0..choices.len()).rev().find(enabled),
+        (Some(at), true) => (at + 1..choices.len()).find(enabled).or(Some(at)),
+        (Some(at), false) => (0..at).rev().find(enabled).or(Some(at)),
+    }
+}
+
+fn first(choices: &[Choice], last: bool) -> Option<usize> {
+    step(choices, None, !last)
+}
+
+/// Radix's `getNextMatch`: the first enabled row after `from`, wrapping, whose label starts with
+/// what was typed. A run of one repeated letter cycles through the rows starting with it.
+fn next_match(choices: &[Choice], typed: &str, from: Option<usize>) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    let repeated = typed
+        .chars()
+        .next()
+        .filter(|first| typed.chars().all(|each| each == *first));
+    let search = repeated.map_or(typed.clone(), String::from);
+    let start = from.map_or(0, |at| at + 1);
+    let len = choices.len();
+    (0..len)
+        .map(|offset| (start + offset) % len)
+        .filter(|at| !(repeated.is_some() && Some(*at) == from))
+        .find(|at| !choices[*at].disabled && choices[*at].label.to_lowercase().starts_with(&search))
+}
+
+/// What a typed key adds to the typeahead: one printable character, unmodified.
+fn typed_character(event: &KeyboardEvent) -> Option<String> {
+    let modifiers = event.modifiers();
+    if modifiers.ctrl() || modifiers.meta() || modifiers.alt() {
+        return None;
+    }
+    match event.key() {
+        Key::Character(text) if text.chars().count() == 1 => Some(text),
+        _ => None,
+    }
+}
+
+/// The typeahead's buffer and when it last grew.
+#[derive(Clone, Default)]
+struct Typeahead {
+    typed: String,
+    at: f64,
+}
+
+impl Typeahead {
+    fn push(&mut self, character: &str, now: f64) -> String {
+        if now - self.at > TYPEAHEAD_RESET_MS {
+            self.typed.clear();
+        }
+        self.typed.push_str(character);
+        self.at = now;
+        self.typed.clone()
+    }
+
+    fn active(&self, now: f64) -> bool {
+        !self.typed.is_empty() && now - self.at <= TYPEAHEAD_RESET_MS
+    }
+}
+
+fn focus(element: Option<&web_sys::Element>) {
+    if let Some(element) = element.and_then(|element| element.dyn_ref::<web_sys::HtmlElement>()) {
+        let _ = element.focus();
+    }
+}
+
+/// `scrollIntoView({ block: "nearest" })` on the row the highlight moved to.
+fn reveal(list: &web_sys::Element, at: usize) {
+    let Ok(Some(row)) = list.query_selector(&format!("[data-index=\"{at}\"]")) else {
+        return;
+    };
+    let options = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&options, &JsValue::from_str("block"), &JsValue::from_str("nearest"));
+    if let Ok(method) = js_sys::Reflect::get(&row, &JsValue::from_str("scrollIntoView"))
+        && let Ok(method) = method.dyn_into::<js_sys::Function>()
+    {
+        let _ = method.call1(&row, &options);
+    }
+}
+
+#[component]
+pub fn Select(
+    value: String,
+    choices: Vec<Choice>,
+    label: String,
+    #[props(default)] id: Option<String>,
+    #[props(default = Tier::Content)] tier: Tier,
+    #[props(default)] mono: bool,
+    /// `full`: as wide as its container, where a trigger is otherwise as wide as its value.
+    #[props(default)]
+    full: bool,
+    /// Items after this index sit below a separator: `SelectSeparator`.
+    #[props(default)]
+    separator_before: Option<usize>,
+    on_change: EventHandler<String>,
+) -> Element {
+    let mut trigger = use_signal(|| None::<web_sys::Element>);
+    let mut open = use_signal(|| None::<Rect>);
+    let mut typeahead = use_signal(Typeahead::default);
+    let chosen = choices.iter().position(|choice| choice.value == value);
+    let shown = chosen.map(|at| choices[at].clone());
+    let mono_class = if mono { MONO } else { "" };
+    let width = if full { "w-full" } else { "w-fit" };
+    let expanded = open.read().is_some();
+    let list_id = id.as_ref().map(|id| format!("{id}-list"));
+
+    let mut show = move || {
+        if let Some(element) = trigger.peek().as_ref() {
+            open.set(Some(Rect::of(element)));
+        }
+    };
+    let pick = {
+        let value = value.clone();
+        move |next: String| {
+            open.set(None);
+            focus(trigger.peek().as_ref());
+            if next != value {
+                on_change.call(next);
+            }
+        }
+    };
+    let typed_choices = choices.clone();
+    let typed_value = value.clone();
+
+    rsx! {
+        button {
+            r#type: "button",
+            role: "combobox",
+            id,
+            class: "{TRIGGER} {tier.class()} {mono_class} {width}",
+            "aria-label": "{label}",
+            "aria-expanded": "{expanded}",
+            "aria-haspopup": "listbox",
+            "aria-controls": if expanded { list_id.clone() } else { None },
+            "aria-autocomplete": "none",
+            "data-state": if expanded { "open" } else { "closed" },
+            // What a spec or a form reads, as a `<select>`'s value was.
+            value: "{value}",
+            onmounted: move |event| trigger.set(dom::element_of(&event.data())),
+            // Radix opens on the press for a mouse, not on the release.
+            onpointerdown: move |event| {
+                let mouse = event
+                    .data()
+                    .downcast::<web_sys::PointerEvent>()
+                    .is_some_and(|native| native.pointer_type() == "mouse" && native.button() == 0);
+                if mouse && open.peek().is_none() {
+                    event.prevent_default();
+                    show();
+                }
+            },
+            onclick: move |_| {
+                if open.peek().is_none() {
+                    show();
+                }
+            },
+            onkeydown: move |event| {
+                match event.key() {
+                    Key::Enter | Key::ArrowDown | Key::ArrowUp => {
+                        event.prevent_default();
+                        show();
+                    }
+                    _ => {
+                        let Some(character) = typed_character(&event) else {
+                            return;
+                        };
+                        let now = dom::now();
+                        let typing = typeahead.peek().active(now);
+                        if character == " " && !typing {
+                            event.prevent_default();
+                            show();
+                            return;
+                        }
+                        // Typing on the closed trigger picks the match outright, as Radix's does.
+                        let typed = typeahead.write().push(&character, now);
+                        let from = typed_choices.iter().position(|choice| choice.value == typed_value);
+                        if let Some(at) = next_match(&typed_choices, &typed, from) {
+                            event.prevent_default();
+                            if typed_choices[at].icon.is_none() && typed_choices[at].value != typed_value {
+                                on_change.call(typed_choices[at].value.clone());
+                            }
+                        }
+                    }
+                }
+            },
+            span { class: "pointer-events-none {shown.as_ref().map_or(\"\", |choice| choice.class)}",
+                {shown.as_ref().map(|choice| choice.label.clone()).unwrap_or_default()}
+            }
+            {glyph(icons::PICKER, ICON_SIZE, "text-glyph")}
+        }
+        // A list, so each opening mounts afresh: placed, focused and highlighted anew.
+        for rect in open() {
+            SelectList {
+                key: "{rect.left}-{rect.top}",
+                id: list_id.clone(),
+                rect,
+                choices: choices.clone(),
+                chosen,
+                separator_before,
+                mono,
+                on_pick: pick.clone(),
+                on_dismiss: move |()| {
+                    open.set(None);
+                    focus(trigger.peek().as_ref());
+                },
+            }
+        }
+    }
+}
+
+#[component]
+fn SelectList(
+    id: Option<String>,
+    rect: Rect,
+    choices: Vec<Choice>,
+    chosen: Option<usize>,
+    separator_before: Option<usize>,
+    mono: bool,
+    on_pick: EventHandler<String>,
+    on_dismiss: EventHandler<()>,
+) -> Element {
+    // Opening lands on the row you are on, as Radix focuses the selected item.
+    let mut highlighted = use_signal(|| chosen.filter(|at| !choices[*at].disabled));
+    let mut typeahead = use_signal(Typeahead::default);
+    let mut list = use_signal(|| None::<web_sys::Element>);
+    let following = use_hook(popover::Following::default);
+    let anchor = Anchor::below(rect, Align::Start);
+    let mono_class = if mono { MONO } else { "" };
+    let key_choices = choices.clone();
+    let mut move_to = move |at: Option<usize>| {
+        highlighted.set(at);
+        if let (Some(at), Some(list)) = (at, list.peek().as_ref()) {
+            reveal(list, at);
+        }
+    };
+
+    rsx! {
+        div {
+            class: "fixed inset-0 z-menu",
+            onpointerdown: move |event| {
+                event.prevent_default();
+                on_dismiss.call(());
+            },
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                on_dismiss.call(());
+            },
+        }
+        div { class: PROBE_CLASS, "aria-hidden": "true" }
+        div {
+            id,
+            class: "{CONTENT} {mono_class}",
+            role: "listbox",
+            tabindex: "-1",
+            "data-state": "open",
+            style: "left: {rect.left}px; top: {rect.top + rect.height + popover::TRIGGER_OFFSET_PX}px; min-width: {rect.width}px",
+            onmounted: move |event| {
+                let Some(element) = dom::element_of(&event.data()) else {
+                    return;
+                };
+                following.set(popover::follow(&element, anchor, SELECT_PADDING_PX, |surface, placement| {
+                    if let Some(html) = surface.dyn_ref::<web_sys::HtmlElement>() {
+                        let _ = html.style().set_property("max-height", &format!("{}px", placement.available_height));
+                    }
+                }));
+                focus(Some(&element));
+                if let Some(at) = *highlighted.peek() {
+                    reveal(&element, at);
+                }
+                list.set(Some(element));
+            },
+            onkeydown: move |event| {
+                let now = dom::now();
+                // Read once: a guard held across `move_to` or a pick would still be borrowed when
+                // the signal is written or dropped.
+                let at = *highlighted.peek();
+                match event.key() {
+                    Key::ArrowDown => move_to(step(&key_choices, at, true)),
+                    Key::ArrowUp => move_to(step(&key_choices, at, false)),
+                    Key::Home => move_to(first(&key_choices, false)),
+                    Key::End => move_to(first(&key_choices, true)),
+                    Key::Enter => {
+                        if let Some(at) = at {
+                            on_pick.call(key_choices[at].value.clone());
+                        }
+                    }
+                    Key::Escape => {
+                        event.stop_propagation();
+                        on_dismiss.call(());
+                    }
+                    // Radix keeps the focus inside an open list.
+                    Key::Tab => {}
+                    _ => {
+                        let Some(character) = typed_character(&event) else {
+                            return;
+                        };
+                        let typing = typeahead.peek().active(now);
+                        if character == " " && !typing {
+                            if let Some(at) = at {
+                                on_pick.call(key_choices[at].value.clone());
+                            }
+                        } else {
+                            let typed = typeahead.write().push(&character, now);
+                            if let Some(next) = next_match(&key_choices, &typed, at) {
+                                move_to(Some(next));
+                            }
+                        }
+                    }
+                }
+                event.prevent_default();
+            },
+            for (at , choice) in choices.into_iter().enumerate() {
+                Fragment { key: "{at}",
+                    if separator_before == Some(at) {
+                        div { class: SEPARATOR, role: "separator" }
+                    }
+                    div {
+                        class: if choice.icon.is_some() { COMMAND } else { ITEM },
+                        role: "option",
+                        "data-index": "{at}",
+                        "data-value": "{choice.value}",
+                        "aria-selected": "{chosen == Some(at)}",
+                        "aria-disabled": choice.disabled.then_some("true"),
+                        "data-disabled": choice.disabled.then_some(""),
+                        "data-highlighted": (*highlighted.read() == Some(at)).then_some(""),
+                        onpointermove: move |_| {
+                            let current = *highlighted.peek();
+                            if !choice.disabled && current != Some(at) {
+                                highlighted.set(Some(at));
+                            }
+                        },
+                        onpointerleave: move |_| highlighted.set(None),
+                        onclick: {
+                            let value = choice.value.clone();
+                            move |_| {
+                                if !choice.disabled {
+                                    on_pick.call(value.clone());
+                                }
+                            }
+                        },
+                        if let Some(icon) = choice.icon {
+                            {glyph(icon, ICON_SIZE, "")}
+                        }
+                        span { class: choice.class, "{choice.label}" }
+                        if chosen == Some(at) && choice.icon.is_none() {
+                            span { class: "ml-auto text-accent", {glyph(icons::CHECK, ICON_SIZE, "")} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choices() -> Vec<Choice> {
+        vec![
+            Choice {
+                disabled: true,
+                ..Choice::new("unchosen", "Select environment")
+            },
+            Choice::new("none", "No environment"),
+            Choice::new("qc", "QC"),
+            Choice::new("qa", "QA"),
+            Choice::command("create", "New environment…", icons::ADD),
+        ]
+    }
+
+    #[test]
+    fn given_the_ends_when_stepping_then_the_highlight_stops_there_and_skips_disabled_rows() {
+        let choices = choices();
+        assert_eq!(step(&choices, None, true), Some(1));
+        assert_eq!(step(&choices, Some(1), false), Some(1));
+        assert_eq!(step(&choices, Some(4), true), Some(4));
+        assert_eq!(step(&choices, Some(2), true), Some(3));
+        assert_eq!(first(&choices, true), Some(4));
+        assert_eq!(first(&choices, false), Some(1));
+    }
+
+    #[test]
+    fn given_typed_letters_when_matching_then_the_label_prefix_wins_and_a_repeat_cycles() {
+        let choices = choices();
+        assert_eq!(next_match(&choices, "q", None), Some(2));
+        assert_eq!(next_match(&choices, "q", Some(2)), Some(3));
+        assert_eq!(next_match(&choices, "qq", Some(3)), Some(2));
+        assert_eq!(next_match(&choices, "qa", Some(2)), Some(3));
+        assert_eq!(next_match(&choices, "s", None), None);
+        assert_eq!(next_match(&choices, "new", None), Some(4));
+    }
+
+    #[test]
+    fn given_a_pause_when_typing_then_the_typeahead_starts_over() {
+        let mut typeahead = Typeahead::default();
+        assert_eq!(typeahead.push("q", 0.0), "q");
+        assert_eq!(typeahead.push("a", 500.0), "qa");
+        assert!(typeahead.active(1400.0));
+        assert_eq!(typeahead.push("n", 2600.0), "n");
+    }
+}

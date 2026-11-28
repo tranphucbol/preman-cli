@@ -548,13 +548,23 @@ fn read_clipboard(app: AppHandle) -> String {
     app.clipboard().read_text().unwrap_or_default()
 }
 
-/// `windowControl`: the buttons a frameless window draws itself.
+/// `windowControl`: the buttons a frameless window draws itself, and the title bar's own two
+/// gestures - a press that drags the window and a double click that zooms it. `-webkit-app-region`
+/// gives Electron both; here the page asks for them (ADR-059).
 #[tauri::command]
 fn control_window(app: AppHandle, action: String) -> Result<(), String> {
     let Some(window) = app.get_webview_window(window::MAIN_LABEL) else {
         return Ok(());
     };
+    #[cfg(feature = "e2e")]
+    if let Some(gestures) = app.try_state::<E2eGestures>()
+        && gestures.record(&action)
+    {
+        return Ok(());
+    }
     match action.as_str() {
+        "drag" => window.start_dragging(),
+        "title-bar-double-click" => window::title_bar_double_click(&window),
         "close" => window.close(),
         "minimise" => window.minimize(),
         "maximise" => match window.is_maximized() {
@@ -564,6 +574,43 @@ fn control_window(app: AppHandle, action: String) -> Result<(), String> {
         _ => Ok(()),
     }
     .map_err(|error| error.to_string())
+}
+
+/// The title bar's gestures while a spec records them, instead of dragging or zooming the window:
+/// the page's `__TAURI__` is frozen, so a spec cannot stand in front of `control_window` there.
+#[cfg(feature = "e2e")]
+#[derive(Default)]
+struct E2eGestures(Mutex<Option<Vec<String>>>);
+
+#[cfg(feature = "e2e")]
+impl E2eGestures {
+    const RECORDED: [&str; 2] = ["drag", "title-bar-double-click"];
+
+    /// Whether `action` was taken down rather than performed.
+    fn record(&self, action: &str) -> bool {
+        let mut recording = lock(&self.0);
+        match recording.as_mut() {
+            Some(seen) if Self::RECORDED.contains(&action) => {
+                seen.push(action.to_owned());
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Starts (with an empty log) or stops recording the title bar's gestures.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_record_gestures(gestures: State<'_, E2eGestures>, on: bool) {
+    *lock(&gestures.0) = on.then(Vec::new);
+}
+
+/// The gestures recorded since recording started.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_gestures(gestures: State<'_, E2eGestures>) -> Vec<String> {
+    lock(&gestures.0).clone().unwrap_or_default()
 }
 
 /// The answer the next dialog gives instead of showing: WebDriver cannot reach a native sheet.
@@ -886,7 +933,9 @@ fn main() {
             e2e_menu_items,
             e2e_intents,
             e2e_load_sample,
-            e2e_traffic_light_frame
+            e2e_traffic_light_frame,
+            e2e_record_gestures,
+            e2e_gestures
         ]);
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -934,6 +983,8 @@ fn main() {
         .setup(move |app| {
             #[cfg(feature = "e2e")]
             app.add_capability(include_str!("../e2e/capability.json"))?;
+            #[cfg(feature = "e2e")]
+            app.manage(E2eGestures::default());
             let webview = tauri::webview_version().unwrap_or_default();
             log.write(
                 Level::Info,
