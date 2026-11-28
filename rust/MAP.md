@@ -74,6 +74,8 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 061 | One popover module places every menu |
 | 062 | The editor keeps its per-request remount; underline and response tab carry over |
 | 063 | The method picker is the command palette's dialog |
+| 064 | Motion specs hold the animation and set its time |
+| 065 | Select dismissal follows Radix, focus included |
 
 ## Research
 
@@ -492,6 +494,13 @@ as questions during Phase A.
   `@layer base` rule draws every checkbox like Chromium's (WebKit ignores `accent-color`). No ADR.
   Checked both from the main checkout: rust/desktop fmt, clippy (workspace + wasm), cargo test
   (ui 336, app 57).
+
+- `rust/desktop-followups` merged 2026-11-29 (285a1d4, fdc0600, e386b3c, 65ab85c, 40fc5a9;
+  handoff `handoff/desktop-followups.md`). Harness brings the app window to the front; motion
+  specs hold animations (ADR-064); select closes on blur/resize, follows a scrolling pane,
+  refocuses as Electron (ADR-065). Orchestrator after merge: hidden window warns by default,
+  lifecycle spec bounds fit a laptop panel. `bun run tauri:test` from the main checkout with the
+  screen locked: sample 13/13, live 8/8.
 
 ## Out of scope
 

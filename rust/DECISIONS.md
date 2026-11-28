@@ -750,3 +750,41 @@ Electron's id `spec#methodPath`. "Manage protos" has no search in Electron, so n
 Rejected: a filter input on the old dropdown, a second ranking and keyboard model.
 Cost: the palette takes ids and callbacks instead of reading `session.palette` itself; it mounts
 every ranked row (at most 200) where Electron virtualizes.
+
+## ADR-064: Motion specs hold the animation and set its time
+
+Status: accepted, 2026-11-29 (desktop-followups).
+Context: motion specs that sampled animations on the clock failed under load and on a covered or
+locked window, where no animation frame runs.
+Decision: `e2e/held.ts` wraps `Element.prototype.animate`, pauses each app animation as it is
+made (animations made in one task move together), sets `currentTime`, asserts geometry and
+opacity, then finishes it. No sleeps. Because held frames read the same on a hidden page, a hidden
+window is a warning, not a failure; `PREMAN_E2E_HIDDEN_OK=0` makes it fail. The harness still
+brings the app window to the front at each spec file (macOS, System Events).
+Cost: an animation made by a CSS transition instead of `Element.animate` escapes the hold; every
+app motion uses Web Animations (ADR-053), so none does today.
+
+## ADR-065: Select dismissal follows Radix, focus included
+
+Status: accepted, 2026-11-29 (desktop-followups). Amends the ADR-006 amendment of 2026-11-29,
+which said "refocus the trigger after keyboard dismissal only".
+Context: measured in Electron, Radix's FocusScope refocuses the trigger after every close: pick,
+Escape, click outside, window blur and resize.
+Decision: the Tauri select closes on window blur and resize, re-places itself when an ancestor
+scrolls or the trigger resizes (`popover::follow_trigger`), and refocuses the trigger after every
+dismissal, as Electron does.
+Accepted deviations: Radix's `RemoveScroll` (a wheel over the backdrop can still scroll the pane;
+the list follows it), closing when a press on the trigger is released more than 10px away, and
+menus and the token box following a scrolling ancestor (they are placed from a rectangle, not an
+element; a pane rarely scrolls under an open menu).
+Cost: three small Radix behaviours left out, listed above.
+
+## ADR-006 amendment, 2026-11-29: desktop-followups questions settled
+
+- A hidden test window no longer fails motion specs (ADR-064).
+- Select refocuses its trigger after every dismissal, as Electron (ADR-065).
+- The lifecycle spec writes the recorded Electron profile with window bounds that fit a
+  1512x982 panel (1080x700 at 153,110); the cargo fixture keeps the recorded 1447x900.
+- `RemoveScroll`, the 10px release close and menu/token-box scroll-following are accepted
+  deviations (ADR-065).
+

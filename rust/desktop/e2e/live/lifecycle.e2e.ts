@@ -30,6 +30,7 @@ const PING_METHOD = "test.echo.EchoService.Ping";
 const PERSIST_TIMEOUT_MS = 5_000;
 const EXIT_TIMEOUT_MS = 10_000;
 const MOVED = { x: 120, y: 90, width: 1100, height: 760 };
+const RECORDED_BOUNDS = { x: 153, y: 110, width: 1080, height: 700 };
 const MENU_RETRY_MS = 500;
 // HOST_RESPAWN_LIMIT in hosts.ts and hosts.rs.
 const ENGINE_RESPAWN_LIMIT = 3;
@@ -247,7 +248,11 @@ describe("the app's lifecycle and the data it keeps", () => {
       .replaceAll("postman/collections/Payments HTTP/00 System", NESTED_ID)
       .replace('"body",\n                "content"', '"methodPath"')
       .replace('"value": "{\\n  \\"domain\\": \\"payment\\"\\n}"', `"value": "${PING_METHOD}"`);
-    writeFileSync(join(profile, STATE_FILE), recorded);
+    // Only the window is changed: the recorded 1447x900 does not fit a 1512x982 laptop panel, and
+    // macOS pulls an oversized window back on screen, so the bounds read back would be the OS's.
+    const profileState = JSON.parse(recorded) as { window: typeof RECORDED_BOUNDS };
+    profileState.window = RECORDED_BOUNDS;
+    writeFileSync(join(profile, STATE_FILE), JSON.stringify(profileState, null, 2));
 
     const { browser } = await start({ [PROFILE_ENV]: profile });
     await waitForTree(browser, FOLDED_ROW_COUNT);
@@ -261,7 +266,7 @@ describe("the app's lifecycle and the data it keeps", () => {
     await browser.$(`${TAB_SELECTOR}[data-node-id="${ECHO_ID}"]`).click();
     await expect(browser.$("#request-method-path")).toHaveValue(PING_METHOD);
     await expect(browser.$("#request-editor")).toHaveAttribute("data-dirty", "true");
-    expect(await invoke(browser, "e2e_bounds")).toEqual({ x: 153, y: 110, width: 1447, height: 900 });
+    expect(await invoke(browser, "e2e_bounds")).toEqual(RECORDED_BOUNDS);
 
     // The picker lists both, newest first, and switching reads the other's session.
     await browser.$("#workspace-picker").click();

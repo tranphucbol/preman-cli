@@ -39,9 +39,9 @@ export async function toFront(session: WebdriverIO.Browser, pid?: number): Promi
 export async function requireVisible(session: WebdriverIO.Browser, pid?: number): Promise<void> {
   if (await toFront(session, pid)) return;
   // The motion specs hold each animation and set its time (held.ts), so a hidden page reads the
-  // same frames; whether that is enough to drop this fail is an open question (desktop-followups).
-  if (process.env[HIDDEN_OK_ENV] === "1") {
-    console.warn(`the test window is hidden; ${HIDDEN_OK_ENV}=1 runs the motion specs anyway`);
+  // same frames (ADR-064). A hidden page is therefore a warning; HIDDEN_OK_ENV=0 makes it a failure.
+  if (process.env[HIDDEN_OK_ENV] !== "0") {
+    console.warn(`the test window is hidden; the motion specs read held frames (${HIDDEN_OK_ENV}=0 fails instead)`);
     return;
   }
   if (screenLocked()) {
