@@ -1,5 +1,6 @@
 // The api functions a scenario may call, by the name `tests/recorded.rs` dispatches on.
 import { utimesSync, writeFileSync } from "node:fs";
+import { copySelection } from "@preman/core/api/command.js";
 import { readEnvironment, writeEnvironmentValue } from "@preman/core/api/environments.js";
 import { describeWorkspace } from "@preman/core/api/inspect.js";
 import { applyImportPlan, planImport } from "@preman/core/api/import.js";
@@ -26,7 +27,26 @@ const importArgs = (root, text, format, parentDir) => ({
   parentDir: parentDir ?? undefined,
 });
 
+/**
+ * `copySelection` with JSON-shaped options: an absent key is `undefined`, and `env` keeps its
+ * three values (absent asks, `null` is none, a string names one).
+ */
+const copyArgs = (dir, options) => ({
+  dir,
+  selector: options.selector,
+  env: options.env,
+  url: options.url,
+  tls: options.tls,
+  tlsCerts: options.tlsCerts ?? {},
+  certBaseDir: options.certBaseDir ?? dir,
+  vars: options.vars ?? {},
+  workingDir: options.workingDir,
+  insecureFileRead: options.insecureFileRead ?? false,
+  draft: options.draft,
+});
+
 export const FUNCTIONS = {
+  copySelection: (dir, options) => copySelection(copyArgs(dir, options ?? {})),
   planImport: (root, text, format, parentDir) => planImport(importArgs(root, text, format, parentDir)),
   /** Plans, then applies that plan into `parentDir`, under `name` when one is given. */
   planAndApplyImport: (root, text, format, parentDir, name) => {

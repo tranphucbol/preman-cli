@@ -20,6 +20,7 @@ use core_yaml_rs::check::{Schema, safe_parse};
 use core_yaml_rs::emit::stringify;
 use serde::{Serialize, Serializer};
 
+pub use crate::command::format::CommandFormat;
 use crate::fs::usage;
 use crate::mutate::{RequestKind, write_request_file};
 use crate::specs::{PlanOptions, SpecPlan, apply_spec_plan, plan_specs_in};
@@ -36,33 +37,7 @@ const COMMAND_SEPARATORS: [&str; 5] = [";", "&&", "||", "|", "&"];
 const NOTHING_TO_IMPORT: &str = "there is nothing to import";
 const PASTE_ADVICE: &str = "paste a curl or grpcurl command";
 
-/// `CommandFormat`: which program a command line is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CommandFormat {
-    Curl,
-    Grpcurl,
-}
-
-impl CommandFormat {
-    pub fn name(self) -> &'static str {
-        match self {
-            CommandFormat::Curl => "curl",
-            CommandFormat::Grpcurl => "grpcurl",
-        }
-    }
-
-    /// `FORMAT_BY_COMMAND`, over a program name already lowered.
-    fn of_program(program: &str) -> Option<CommandFormat> {
-        match program {
-            "curl" => Some(CommandFormat::Curl),
-            "grpcurl" => Some(CommandFormat::Grpcurl),
-            _ => None,
-        }
-    }
-}
-
-fn kind_tag<S: Serializer>(kind: &RequestKind, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn kind_tag<S: Serializer>(kind: &RequestKind, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(kind.tag())
 }
 

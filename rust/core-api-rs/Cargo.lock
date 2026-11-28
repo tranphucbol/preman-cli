@@ -217,6 +217,8 @@ dependencies = [
  "core-import-rs",
  "core-postman-rs",
  "core-protobuf-rs",
+ "core-scripts-rs",
+ "core-tls-rustls-rs",
  "core-vars-rs",
  "core-workspace-rs",
  "core-yaml-rs",

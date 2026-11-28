@@ -35,6 +35,7 @@ impl Dirs {
             .replace(&self.shared, "$SHARED")
             .replace(&self.out, "$OUT")
             .replace(&self.tmp, "$TMP")
+            .replace(&process_dir(), "$CWD")
             .replace(&cwd(), "$CWD")
     }
 
@@ -54,8 +55,19 @@ impl Dirs {
     }
 }
 
-fn cwd() -> String {
+/// Where a relative path resolves: the crate here, the repository root for the recorder.
+fn process_dir() -> String {
     std::env::current_dir()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The repository root, where the recorder ran: `$CWD` in a recording.
+fn cwd() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
         .unwrap()
         .to_string_lossy()
         .into_owned()
@@ -184,7 +196,11 @@ fn error_json(error: &PremanError, dirs: &Dirs) -> Value {
 
 /// A library's own words after preman's `failed to parse <path>: ` or `cannot load <spec>: `
 /// (ADR-003).
-const LIBRARY_PREFIXES: [&str; 2] = ["failed to parse ", "cannot load "];
+const LIBRARY_PREFIXES: [&str; 3] = [
+    "failed to parse ",
+    "cannot load ",
+    "request body is not valid JSON: ",
+];
 const LOAD_WARNING: &str = " does not load: ";
 
 /// Fields holding a library's own text: compared by presence only (ADR-003).
@@ -344,6 +360,63 @@ fn call_import(name: &str, args: &[Value]) -> Result<Value, PremanError> {
     }
 }
 
+fn text_of(options: &Value, key: &str) -> Option<String> {
+    options.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn copy_args(args: &[Value]) -> core_api_rs::command::CopySelectionArgs {
+    use core_api_rs::selection::EnvironmentChoice;
+    let dir = s(args, 0).to_owned();
+    let options = args.get(1).cloned().unwrap_or(Value::Null);
+    let certs = options.get("tlsCerts").cloned().unwrap_or(Value::Null);
+    core_api_rs::command::CopySelectionArgs {
+        selector: text_of(&options, "selector"),
+        env: match options.get("env") {
+            None => EnvironmentChoice::Unchosen,
+            Some(Value::Null) => EnvironmentChoice::NoEnvironment,
+            Some(name) => EnvironmentChoice::Named(name.as_str().unwrap().to_owned()),
+        },
+        url: text_of(&options, "url"),
+        tls: options.get("tls").and_then(Value::as_bool),
+        tls_certs: core_tls_rustls_rs::certs::TlsCertInput {
+            extra_ca_certs: text_of(&certs, "extraCaCerts"),
+            client_cert: text_of(&certs, "clientCert"),
+            client_key: text_of(&certs, "clientKey"),
+            client_passphrase: text_of(&certs, "clientPassphrase"),
+            insecure: certs.get("insecure").and_then(Value::as_bool),
+        },
+        cert_base_dir: text_of(&options, "certBaseDir").unwrap_or_else(|| dir.clone()),
+        vars: options
+            .get("vars")
+            .and_then(Value::as_object)
+            .map(|vars| {
+                vars.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        working_dir: text_of(&options, "workingDir"),
+        insecure_file_read: options
+            .get("insecureFileRead")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        draft: options.get("draft").map(core_yaml_rs::Value::from_json),
+        dir,
+    }
+}
+
+fn call_command(name: &str, args: &[Value]) -> Result<Value, PremanError> {
+    use core_vars_rs::port::interpolate::NoGenerators;
+    match name {
+        "copySelection" => to_json(core_api_rs::command::copy_selection(
+            &copy_args(args),
+            None,
+            &mut NoGenerators,
+        )),
+        other => panic!("no function {other}"),
+    }
+}
+
 // The shared root a scenario's call reads: a thread-local stand-in for the environment, since
 // the `_in` twins take it as an argument.
 thread_local! {
@@ -481,4 +554,9 @@ fn protos_match_the_typescript() {
 #[test]
 fn import_matches_the_typescript() {
     replay("import", call_import);
+}
+
+#[test]
+fn command_matches_the_typescript() {
+    replay("command", call_command);
 }

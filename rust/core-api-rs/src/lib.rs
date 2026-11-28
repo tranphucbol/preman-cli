@@ -8,11 +8,13 @@
 //!   and `env` commands read and write.
 //! - [`protos`]: the method index and request skeletons over the declared specs.
 //! - [`import`]: a pasted `curl` or `grpcurl`, planned as a request file, then written.
+//! - [`command`]: a request copied back out as a `curl` or `grpcurl` command, scripts unrun.
 //! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
 //!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
+pub mod command;
 pub mod environments;
 mod fs;
 pub mod git;
