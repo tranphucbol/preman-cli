@@ -71,3 +71,5 @@ land; a unit names a thing the way this file does.
 | Command plan | A request copied back out as `curl`/`grpcurl`, scripts unrun | `api/command.ts`, `command/` | `core_api_rs::command::{plan_command, plan::CommandPlan}` |
 | Cloud migration | Postman cloud workspace through Desktop's proxy, written as files | `api/migrate.ts` | `core_api_rs::migrate::migrate_cloud_workspace` (async) |
 | Run seam | Where the desktop engine hands a run to a runner: events batched to the page, bodies stored, cancel | `engine/host.ts` runs | `preman-desktop` `runs.rs` `Runner` trait + `Runs` |
+| Run thread | The desktop's warm `preman-run` thread per workspace (runtime, sandbox, keep-alive pool); overlapping runs get a cold one | Node's process-wide module cache and agent | `core_runner_rs::RunThread` |
+| Live runner | The desktop runner for a real workspace: builds the selector and arguments as Electron's `startRun` | `engine/host.ts` `startRun` | `preman-desktop` `run_live.rs` `LiveRunner` |
