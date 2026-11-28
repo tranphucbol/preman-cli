@@ -62,6 +62,7 @@ use crate::workspace::Workspace;
 /// showing the background colour and whatever the page did manage, rather than nothing at all.
 const SHOW_FALLBACK: Duration = Duration::from_secs(3);
 const STARTUP_LABEL: &str = "preman: first frame ";
+const SHELL_PANIC_LABEL: &str = "panic in the main process: ";
 /// The workspace the window now shows (`String`, or `null` for none): the page resumes it.
 const WORKSPACE_EVENT: &str = "workspace";
 /// `onHostFailure`: an engine that stopped, as the banner shows it.
@@ -785,6 +786,12 @@ fn main() {
         throwaway,
         dirs::home_dir().as_deref(),
     )));
+    // Electron's `uncaughtExceptionMonitor`: observe and die. The build aborts on a panic, so this
+    // line is the only account of it the log gets.
+    let dying = Arc::clone(&log);
+    std::panic::set_hook(Box::new(move |info| {
+        dying.write(Level::Fatal, &format!("{SHELL_PANIC_LABEL}{info}"));
+    }));
     let refusals = Arc::clone(&log);
     let store = Store::open(&profile, move |file, code| {
         refusals.write(
