@@ -80,10 +80,14 @@ pub fn load_globals(ws: &Workspace) -> Result<IndexMap<String, String>, PremanEr
 }
 
 /// `loadEnvironment`. Read like `parseDocument().toJS()`: a repeated key keeps the last value.
+///
+/// A file that is not valid YAML loads as an environment with no values, silently (ADR-037):
+/// `parseDocument` never throws on a syntax error, and on the broken files users write
+/// (`values: [` left open) its recovery yields no values. Only a file that cannot be read fails.
 pub fn load_environment(file_path: &str) -> Result<EnvironmentEntry, PremanError> {
-    let raw = read_utf8(file_path)
-        .and_then(|text| parse(&text, Mode::Lenient))
+    let text = read_utf8(file_path)
         .map_err(|message| PremanError::new(format!("failed to parse {file_path}: {message}")))?;
+    let raw = parse(&text, Mode::Lenient).unwrap_or(Value::Null);
     let data = safe_parse(&ENVIRONMENT, &or_empty(raw)).map_err(|issues| {
         PremanError::new(format!("unexpected shape in {file_path}"))
             .with_details(issues.iter().map(|i| i.line(ROOT_PATH)))

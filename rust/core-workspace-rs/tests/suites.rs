@@ -16,7 +16,7 @@ use core_workspace_rs::port::collections::{
 use core_workspace_rs::port::definitions::{GroupDefinition, GroupKind};
 use core_workspace_rs::port::discover::{Workspace, find_workspace, require_workspace};
 use core_workspace_rs::port::environments::{
-    find_environment, list_environments, load_globals, save_environment_values,
+    find_environment, list_environments, load_environment, load_globals, save_environment_values,
 };
 use core_workspace_rs::port::files::{FileReader, ScriptLevel, ScriptOrigin, resolve_auth};
 use core_workspace_rs::port::links::{
@@ -1106,4 +1106,36 @@ fn given_an_http_only_workspace_when_a_proto_is_loaded_then_the_bundled_root_is_
         with_bundled_proto_root(&[])
     );
     assert!(bundled_proto_root().is_some());
+}
+
+// ---- ADR-037 -----------------------------------------------------------------------------------
+
+#[test]
+fn given_environment_file_with_broken_yaml_when_loaded_then_it_has_no_values_and_no_error() {
+    let file = path::resolve(&[
+        env!("CARGO_MANIFEST_DIR"),
+        "fixtures/ws-bad-env-yaml/postman/environments/broken.environment.yaml",
+    ]);
+    let loaded = load_environment(&file).map_err(|e| e.message);
+    let loaded = loaded.unwrap_or_else(|message| panic!("{message}"));
+    assert_eq!(loaded.name, "broken");
+    assert!(loaded.values.is_empty());
+}
+
+#[test]
+fn given_unreadable_environment_file_when_loaded_then_it_still_fails_to_parse() {
+    let file = path::resolve(&[
+        env!("CARGO_MANIFEST_DIR"),
+        "fixtures/missing.environment.yaml",
+    ]);
+    let Err(error) = load_environment(&file) else {
+        panic!("a missing file loaded");
+    };
+    assert!(
+        error
+            .message
+            .starts_with(&format!("failed to parse {file}: ENOENT")),
+        "{}",
+        error.message
+    );
 }
