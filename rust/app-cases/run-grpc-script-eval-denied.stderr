@@ -1,1 +1,1 @@
-error: script "beforeInvoke" failed: TypeError: eval is not a function
+error: script "beforeInvoke" failed: TypeError: [..]
