@@ -57,6 +57,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 044 | npm platform packages under `@preman`; the Rust build does not block releases before the cutover |
 | 045 | Engine hosts are processes of the app's own binary |
 | 046 | Electron's `state.json` in place; one app per app data directory |
+| 047 | The CLI's cases are replayed on macOS only |
 
 ## Research
 
@@ -124,8 +125,8 @@ Rust from TypeScript and go away with the lift.
 
 | Step | State |
 | --- | --- |
-| `app lift`: fallback rate 0, every unit gated | replay 741/741, fallback 0% (ADR-040 re-record, cli-lift round); `app lift` refuses (`cli-rs` not bridged), so lift by hand per ADR-043: open |
-| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job to be made non-blocking before the cutover); CI replay job open; Tauri bundles open |
+| `app lift`: fallback rate 0, every unit gated | done by hand (ADR-043, cli-hand-lift): `rust/app` is the pure binary (`main` calls `cli_rs::run`; fallback, kill switch and clap gone, manifest `lifted: true`); replay 741/741 on macOS (from this checkout after merge), 734/741 on Linux (platform-only, ADR-047); trycmd subset `rust/app/tests/app_cases.rs` 175 cases. `preman --version` 4.5 ms vs Node 108 ms; binary 17.9 MB (14.9 MB stripped) |
+| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles open |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
 | `rust/cutover.sh` | open |
 
@@ -154,7 +155,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   pool and passes it into `HttpInvokeOptions`.
 - Bundled google protos for a Rust binary: loading uses protox's embedded copies (nothing on
   disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
-  whether protox's copies match the ones protobufjs ships.
+  whether protox's copies match the ones protobufjs ships. Claimed by packaging.
 - `read-request-header-rs` keeps its own yaml-rust2 parser. The Rust CLI does not link it (only the
   TypeScript CLI and Electron engine load it), so it retires with them at the cutover; no move.
 - Desktop wasm is 2.28 MB (786 KB gzip, +8.3% in the protos round) and grows each round: set a
@@ -173,16 +174,23 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - Native dialogs in the Tauri app (`tauri-plugin-dialog` behind one `dialog` command) cannot set
   button labels ("Search here", "Link to this" read "Open"): accepted, ADR-042.
 - The packaged Tauri `.app` does not ship `vendor/google-protos` yet (loading uses protox's
-  embedded copies); settle with the bundled-protos question in Phase D.
+  embedded copies); settle with the bundled-protos question in Phase D. Claimed by packaging.
 - Desktop size and launch budgets (ADR-020): desktop-main measured with the screen locked (.app
   17.80 MiB, DMG 9.90 MiB, launch to first row ~870 ms warm / 4,050 ms cold, two 250 ms rAF
   timeouts each; estimated ~360-400 ms warm unlocked). Re-measure unlocked before setting budgets.
 - Desktop diagnostics leftovers: Settings Diagnostics tab, live log stream and the resource sampler
-  (Electron-only metrics) are not ported; ask the user whether to port or drop the sampler.
+  (Electron-only metrics) are not ported. Settled (ADR-006 amendment, orchestrator): port all three;
+  the sampler measures the shell, each engine host and the webview. Claimed by desktop-finish.
 - `@wdio/tauri-service` is still listed in `rust/desktop/e2e/package.json` but unused: remove when
   the e2e package is next touched.
 
 ## Merge notes
+
+- `rust/cli-hand-lift` merged 2026-11-28 (a1c0e7e; handoff `handoff/cli-hand-lift.md`). Checks here:
+  `rust/app` cargo build + trycmd test, `bun run build`, `app replay` 741/741. Orchestrator
+  settled its questions: macOS-only replay (ADR-047); `[profile.release]` strip/LTO goes to the
+  packaging round; `cli-replay` runs on every push (no path filter); the dead `switch` field stays
+  (rust-anything 5.0.1 requires it).
 
 - `rust/desktop-main` merged 2026-11-28 (5b17bc5, 919dd6e, 52ab0cf, e70c716): Electron's
   `state.json` read and written in place (`PREMAN_PROFILE_DIR` overrides; fixture

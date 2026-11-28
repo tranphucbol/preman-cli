@@ -64,6 +64,10 @@ before `preman`.
 Status: accepted (2026-11-28)
 Decision: after each wave of `MAP.md` I stop and report gate and replay results, the fallback
 rate and what is left, and wait for the go-ahead.
+Amendment (2026-11-28, the user): "You do all remaining phase, only stop when all phase done". From
+the cli-hand-lift merge on, the orchestrator runs every remaining round without stopping, settles
+open questions itself (recommended, non-door-closing option, recorded here), and reports once when
+Phase D is done. Steps only the user may take (publish, push, tag) still go to `cutover.sh`.
 
 ## ADR-007: Switch at once
 
@@ -515,3 +519,16 @@ newer field survives the older app. The app is single-instance per app data dire
 on macOS only; one writer per `state.json` is the reason to extend it.
 Cost: on Windows and Linux a second window of the same profile is no longer possible; two profiles
 still can run side by side.
+
+## ADR-047: The CLI's cases are replayed on macOS only
+
+Status: accepted (2026-11-28, orchestrator under the ADR-006 amendment)
+Decision: the `cli-replay` job in `ci.yml` runs on `macos-latest`, where the 741 cases were
+recorded. Seven cases depend on the platform, not on the port (case-insensitive APFS collision in
+`import-several-collections-no-into`, Postman's config directory in three `migrate-*` cases, the
+macOS-only desktop app in three `open-*` cases); the TypeScript takes the same branches. Linux and
+Windows binaries are proven by the release `cli` job's build and `--version` only.
+`rust/app/tests/app_cases.rs` replays the 175 cases that need no server or fixture folder with
+trycmd (amends ADR-043's "which a trycmd test cannot"); `app replay` stays the gate.
+Rejected for now: per-platform recordings (a second recorder run per OS, two sets to keep).
+Cost: a platform-only bug (path case, config directories) ships unseen until someone replays there.
