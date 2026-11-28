@@ -148,12 +148,20 @@ describe("the ported motion", () => {
     const share = Number(await $("#sidebar").getAttribute("data-share"));
     const back = await browser.execute(async (full: number) => {
       const toggle = document.querySelector<HTMLElement>("#toggle-sidebar");
-      const grow = () => Number(getComputedStyle(document.querySelector("#sidebar")!).flexGrow);
+      const shutting = () =>
+        document
+          .querySelector("#sidebar")
+          ?.getAnimations()
+          .find((animation) => Number((animation.effect as KeyframeEffect).getKeyframes().at(-1)?.flexGrow) < full);
       toggle?.click();
-      // Under load the first frame of the shut can come late: wait until it has moved, not a fixed time.
-      for (let tick = 0; tick < 100 && grow() >= full - 0.001; tick += 1) {
+      // Under load a timer can outlast the whole slide, so hold the shut a third of the way instead.
+      let shut = shutting();
+      for (let tick = 0; tick < 400 && !shut; tick += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
+        shut = shutting();
       }
+      shut?.pause();
+      if (shut) shut.currentTime = 60;
       toggle?.click();
       for (let tick = 0; tick < 40; tick += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
