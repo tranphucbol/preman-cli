@@ -556,3 +556,54 @@ Cost: on Windows the swap replaces only `preman.exe`, so Apps & features keeps t
 installer wrote until the next installer run. The macOS swap script differs from Electron's in one
 comment. The darwin-arm64 Tauri payload is built but unsigned until Electron stops publishing
 `update-manifest.json`.
+
+## ADR-049: No Node diagnostics in the Rust app; panics are logged at `fatal`
+
+Status: accepted, 2026-11-28 (desktop-finish).
+Context: Electron writes Node diagnostic reports and opens an inspector when `PREMAN_INSPECT` is
+set (repo ADR 035/036). The Rust shell and its engine hosts run no Node.
+Decision: a panic in the shell, an engine host or the page is written to `preman.log` at `fatal`
+with its location and backtrace; to debug a host, attach `lldb` (or the platform debugger) to the
+pid Settings > Resources shows. `PREMAN_INSPECT` is read by nothing and is documented as such.
+Rejected: a JS inspector bridge into the embedded QuickJS (no debugger protocol to speak).
+Cost: no heap snapshot or report file to attach to a bug report; the log line is all there is.
+
+## ADR-050: Resources counts WebKit's helper processes by start time
+
+Status: accepted, 2026-11-28 (desktop-finish).
+Context: Electron reads Chromium's own process list (repo ADR 040). On macOS WebKit's content and
+network processes are XPC services with no public link to the app that started them.
+Decision: Resources shows resident memory per process (the shell, each engine host, the WebView)
+and counts WebKit helper processes started after the app; the tab says so. Peak is the highest
+value seen while the tab was open.
+Rejected: dropping the helpers (understates memory by about half); private WebKit SPI.
+Cost: another WebKit app launched later is counted too.
+
+## ADR-051: The layout lives in `state.json`
+
+Status: accepted, 2026-11-28 (desktop-finish).
+Context: Electron keeps the sidebar/console/exchange split in the page's localStorage. A Tauri
+WebView's storage is per bundle id and lost with a reinstall, and ADR-046 already reads
+`state.json` in place.
+Decision: the layout is a `layout` key in `state.json`, written by the `save_layout` command.
+Electron ignores the key (ADR-046 keeps unknown keys), so going back loses only the layout.
+Cost: a layout set in Electron is not carried over; the first Tauri launch starts at defaults.
+
+## ADR-052: Postman migration runs in the shell; import planning in the engine host
+
+Status: accepted, 2026-11-28 (desktop-finish).
+Context: Electron runs migration in the main process (it talks to Postman Desktop and writes a
+new workspace that has no engine yet) and import planning in the workspace's engine.
+Decision: the same split. `app/src/migration.rs` runs `core_api_rs::migrate` on its own tokio
+runtime in the shell; `plan-import` and the import phases go to the engine host like any request.
+Cost: the shell links `core-postman-rs` and a tokio runtime it otherwise would not.
+
+## ADR-006 amendment, 2026-11-28: desktop-finish questions settled
+
+- Resources keeps counting WebKit processes it cannot tie to the app (ADR-050).
+- Force Reload stays and acts as Reload, for the shortcut; WebKit has no cache-bypassing reload.
+- Theme picker: ported as Electron's 43 swatch cards, with the density px sub-label and the font
+  hint wording, in the polish round (ADR-001 ports the whole UI; a select was the appearance
+  round's stopgap). The overlay crossfade and console expand animation are ported there too.
+- Settings > Updates sits above Diagnostics as in Electron. Check for Updates… opens Settings on
+  that tab (Electron opens Appearance, hiding the check it just started): a deliberate deviation.
