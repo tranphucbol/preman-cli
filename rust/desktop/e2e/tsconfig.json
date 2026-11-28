@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework", "@wdio/tauri-service"]
   },
-  "include": ["wdio.conf.ts", "support.ts", "specs/**/*.ts"]
+  "include": ["wdio.conf.ts", "wdio.live.conf.ts", "support.ts", "specs/**/*.ts", "live/**/*.ts"]
 }
