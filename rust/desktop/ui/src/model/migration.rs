@@ -61,7 +61,10 @@ fn label(kind: &str, count: u64) -> String {
 /// zero is left out.
 pub fn count_lines(counts: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
     let count = |kind: &str| counts.get(kind).and_then(serde_json::Value::as_u64).unwrap_or(0);
-    let known = KIND_LABELS.iter().map(|(kind, ..)| *kind).filter(|kind| count(kind) > 0);
+    let known = KIND_LABELS
+        .iter()
+        .map(|(kind, ..)| *kind)
+        .filter(|kind| count(kind) > 0);
     let rest = counts
         .keys()
         .map(String::as_str)
@@ -99,6 +102,9 @@ mod tests {
     fn given_counts_when_listed_then_known_kinds_lead_and_zeros_drop() {
         let counts = serde_json::json!({"http-request": 3, "mystery": 2, "collection": 1, "folder": 0});
         let counts = counts.as_object().cloned().unwrap_or_default();
-        assert_eq!(count_lines(&counts), vec!["1 collection", "3 HTTP requests", "2 mystery"]);
+        assert_eq!(
+            count_lines(&counts),
+            vec!["1 collection", "3 HTTP requests", "2 mystery"]
+        );
     }
 }

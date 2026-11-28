@@ -17,19 +17,20 @@ use crate::bridge;
 use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
 use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
+use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::menu::{ContextMenu, Entry};
 use crate::import_pane::ImportPane;
+use crate::menu::{ContextMenu, Entry};
 use crate::migrate_pane::{MigratePane, MigrationFeed};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::palette::CommandPalette;
 use crate::persist::{self, Persistence};
 use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
-use crate::palette::CommandPalette;
 use crate::runner_pane::RunnerPane;
 use crate::search_pane::SearchStore;
 use crate::session::{Ask, CreateTarget, ImportAsk, Overlay, SessionStore};
@@ -46,8 +47,6 @@ const ISLAND_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidd
 const CLASSIC_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col";
 /// The chrome that sits on the frame under Islands: its `bg-panel` reads as the frame.
 const FRAME_SURFACE: &str = "bg-panel [--color-panel:var(--color-frame)] [--color-hover:var(--color-frame-raised)]";
-
-pub const BUTTON_QUIET: &str = "inline-flex h-control shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none focus:border-accent";
 
 /// The menu items the page answers, as the shell names them.
@@ -144,13 +143,16 @@ pub fn App() -> Element {
     let session = use_context_provider(SessionStore::new);
     let search = use_context_provider(SearchStore::new);
     let feed = use_context_provider(|| MigrationFeed(Signal::new(None)));
+    let log = use_context_provider(LogStore::new);
+    let resources = use_context_provider(ResourcesStore::new);
+    use_diagnostics_listeners(log, resources);
     let mut overlay = session.overlay;
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
     let mut console_share = use_signal(|| CONSOLE_OPEN);
     let mut group_height = use_signal(|| 0.0_f64);
 
-    let mut host_failure = use_signal(|| None::<HostFailure>);
+    let mut host_failure = session.host_failure;
 
     // What the window shows, in the order it was told: the workspace at launch, another one
     // opened later, and the catalogs the engine pushes in between. One queue, so a catalog pushed
@@ -214,9 +216,12 @@ pub fn App() -> Element {
 
     use_future(move || async move {
         let mut progress = feed.0;
-        if let Err(error) = bridge::listen(bridge::MIGRATE_PROGRESS_EVENT, move |next: protocol::MigrationProgress| {
-            progress.set(Some(next));
-        })
+        if let Err(error) = bridge::listen(
+            bridge::MIGRATE_PROGRESS_EVENT,
+            move |next: protocol::MigrationProgress| {
+                progress.set(Some(next));
+            },
+        )
         .await
         {
             web_sys::console::info_1(&format!("no migration progress: {error}").into());
@@ -474,7 +479,11 @@ pub(crate) fn ask_create_workspace(session: SessionStore) {
 /// `CREATE_ENVIRONMENT_ASK` and its personal twin: the picker's last two entries and the
 /// palette's two commands. A refused name keeps the dialog open; a created one is selected.
 pub(crate) fn ask_create_environment(workspace: WorkspaceStore, session: SessionStore, personal: bool) {
-    let title = if personal { "New personal environment" } else { "New environment" };
+    let title = if personal {
+        "New personal environment"
+    } else {
+        "New environment"
+    };
     session.ask_checked_name(
         title.to_owned(),
         "Create",

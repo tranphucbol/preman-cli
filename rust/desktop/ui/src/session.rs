@@ -116,6 +116,8 @@ pub struct SessionStore {
     pub migrate: Signal<bool>,
     /// `CommandPalette`: open or not.
     pub palette: Signal<bool>,
+    /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
+    pub host_failure: Signal<Option<protocol::session::HostFailure>>,
 }
 
 /// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
@@ -147,6 +149,7 @@ impl SessionStore {
             import: Signal::new(None),
             migrate: Signal::new(false),
             palette: Signal::new(false),
+            host_failure: Signal::new(None),
         }
     }
 
@@ -340,9 +343,7 @@ impl SessionStore {
             Ok(node_id) => node_id,
             Err(error) => return Some(error.message),
         };
-        let Some(node_id) = node_id else {
-            return None;
-        };
+        let node_id = node_id?;
         // The catalog is a separate event in Tauri, so it may land a little after the answer.
         for _ in 0..CREATED_FRAMES {
             let name = workspace
@@ -386,7 +387,6 @@ async fn open_created(workspace: WorkspaceStore, node_id: Option<String>) {
 }
 
 impl SessionStore {
-
     /// `saveTab` for Cmd+S and the Save button.
     pub fn save(self, workspace: WorkspaceStore, node_id: &str) {
         let node_id = node_id.to_owned();

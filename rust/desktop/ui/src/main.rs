@@ -12,6 +12,7 @@ mod bridge;
 mod command_pane;
 mod console_drawer;
 mod controls;
+mod diagnostics_pane;
 mod dialog;
 mod dom;
 mod editor;
@@ -42,5 +43,6 @@ mod variables_pane;
 mod workspace;
 
 fn main() {
+    std::panic::set_hook(Box::new(|info| bridge::report_panic(&format!("panicked: {info}"))));
     dioxus::launch(shell::App);
 }

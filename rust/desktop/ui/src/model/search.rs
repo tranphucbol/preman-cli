@@ -79,8 +79,14 @@ mod tests {
     #[test]
     fn given_field_paths_when_mapped_then_the_typescript_sections_come_back() {
         assert_eq!(section_for(&[key("url")]), None);
-        assert_eq!(section_for(&[key("metadata"), FieldStep::Index(0)]), Some(SubTab::Params));
-        assert_eq!(section_for(&[key("scripts"), FieldStep::Index(0), key("code")]), Some(SubTab::Scripts));
+        assert_eq!(
+            section_for(&[key("metadata"), FieldStep::Index(0)]),
+            Some(SubTab::Params)
+        );
+        assert_eq!(
+            section_for(&[key("scripts"), FieldStep::Index(0), key("code")]),
+            Some(SubTab::Scripts)
+        );
         assert_eq!(section_for(&[key("tls")]), Some(SubTab::Yaml));
         assert_eq!(section_for(&[FieldStep::Index(3)]), Some(SubTab::Yaml));
         assert_eq!(section_for(&[]), Some(SubTab::Yaml));
@@ -88,7 +94,10 @@ mod tests {
 
     #[test]
     fn given_a_path_when_described_then_steps_join_with_dots() {
-        assert_eq!(describe_field_path(&[key("scripts"), FieldStep::Index(0), key("code")]), "scripts.0.code");
+        assert_eq!(
+            describe_field_path(&[key("scripts"), FieldStep::Index(0), key("code")]),
+            "scripts.0.code"
+        );
     }
 
     #[test]

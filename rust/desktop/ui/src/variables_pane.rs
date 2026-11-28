@@ -97,7 +97,7 @@ fn value_text(layer: &VariableLayer, key: &str) -> Option<String> {
 
 /// `useEscapeToDismiss`: every cell commits on blur, so Escape saves a half-typed value the way
 /// the close button does.
-fn use_escape(on_dismiss: EventHandler<()>) {
+pub(crate) fn use_escape(on_dismiss: EventHandler<()>) {
     let listener = use_hook(|| {
         let key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
             if event.key() == ESCAPE && !event.default_prevented() {

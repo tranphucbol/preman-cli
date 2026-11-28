@@ -10,7 +10,9 @@ use wasm_bindgen::JsCast;
 use crate::bridge;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::model::palette::{PALETTE_LIMIT, PaletteItem, PaletteKind, PaletteRow, commands, palette_items, rank_palette};
+use crate::model::palette::{
+    PALETTE_LIMIT, PaletteItem, PaletteKind, PaletteRow, commands, palette_items, rank_palette,
+};
 use crate::search_pane::SearchStore;
 use crate::session::{ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::{ask_create_environment, ask_create_workspace, save_active, send_active};
@@ -72,7 +74,12 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
         let index = active();
         if let Some(row) = web_sys::window()
             .and_then(|window| window.document())
-            .and_then(|document| document.query_selector(&format!("#palette-rows [data-index=\"{index}\"]")).ok().flatten())
+            .and_then(|document| {
+                document
+                    .query_selector(&format!("#palette-rows [data-index=\"{index}\"]"))
+                    .ok()
+                    .flatten()
+            })
             .and_then(|row| row.dyn_into::<web_sys::Element>().ok())
         {
             let options = web_sys::ScrollIntoViewOptions::new();
@@ -156,7 +163,7 @@ fn PaletteBody(sidebar_open: Signal<bool>) -> Element {
                             row,
                             height: row_height,
                             active: index == active(),
-                            on_choose: move |index| choose(index),
+                            on_choose: choose,
                         }
                     }
                 }
@@ -183,6 +190,9 @@ fn RowView(index: usize, row: PaletteRow, height: f64, active: bool, on_choose: 
                 event.prevent_default();
                 on_choose.call(index);
             },
+            // A press the mouse-down already chose unmounts the row first; a click that arrives
+            // without one (the keyboard, assistive tech, WebDriver) still chooses.
+            onclick: move |_| on_choose.call(index),
             {glyph(kind_icon(row.item.kind), ICON_SIZE, "shrink-0 text-ink-faint")}
             span { class: "min-w-0 flex-1 truncate text-xs text-ink",
                 Highlighted { label: row.item.label.clone(), hits: row.hits.clone() }

@@ -330,11 +330,13 @@ describe("the app's lifecycle and the data it keeps", () => {
     expect(file?.slice(0, 5)).toEqual([
       "Open Workspace…",
       "Create New Workspace…",
-      "Migrate from Postman… (disabled)",
+      "Migrate from Postman…",
       "Import from cURL or grpcurl…",
       "Copy as cURL or grpcurl",
     ]);
     expect(menus.map(([title]) => title).slice(-4)).toEqual(["File", "Edit", "View", "Window"]);
+    const view = menus.find(([title]) => title === "View")?.[1] ?? [];
+    expect(view).toEqual(expect.arrayContaining(["Reload", "Force Reload", "Actual Size", "Zoom In", "Zoom Out"]));
     if (process.platform === "darwin") {
       const app = menus[0]?.[1] ?? [];
       expect(app).toContain("Check for Updates… (disabled)");

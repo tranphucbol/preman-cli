@@ -167,7 +167,12 @@ pub fn rank_palette(items: &[PaletteItem], query: &str, limit: usize) -> Vec<Pal
     };
     by_score(&mut named);
     by_score(&mut located);
-    named.into_iter().chain(located).take(limit).map(|(_, row)| row).collect()
+    named
+        .into_iter()
+        .chain(located)
+        .take(limit)
+        .map(|(_, row)| row)
+        .collect()
 }
 
 fn match_location(item: &PaletteItem, needle: &[char]) -> Option<PaletteRow> {
@@ -177,7 +182,11 @@ fn match_location(item: &PaletteItem, needle: &[char]) -> Option<PaletteRow> {
     Some(PaletteRow {
         item: item.clone(),
         score,
-        hits: hits.iter().filter(|hit| **hit >= label_from).map(|hit| hit - label_from).collect(),
+        hits: hits
+            .iter()
+            .filter(|hit| **hit >= label_from)
+            .map(|hit| hit - label_from)
+            .collect(),
         detail_hits: hits.into_iter().filter(|hit| *hit < label_from - 1).collect(),
     })
 }
@@ -198,7 +207,11 @@ fn match_subsequence(label: &str, needle: &[char]) -> Option<(i64, Vec<usize>)> 
     let mut cursor = 0_usize;
     let mut previous: Option<usize> = None;
     for character in needle {
-        let found = cursor + haystack.get(cursor..)?.iter().position(|candidate| candidate == character)?;
+        let found = cursor
+            + haystack
+                .get(cursor..)?
+                .iter()
+                .position(|candidate| candidate == character)?;
         score += CHARACTER_SCORE;
         if found == 0 {
             score += START_BONUS;
@@ -233,15 +246,24 @@ mod tests {
 
     #[test]
     fn given_an_empty_query_when_ranked_then_the_order_is_kept() {
-        let items = vec![item(PaletteKind::Command, "Save", None), item(PaletteKind::Request, "Echo", None)];
+        let items = vec![
+            item(PaletteKind::Command, "Save", None),
+            item(PaletteKind::Request, "Echo", None),
+        ];
         let rows = rank_palette(&items, "  ", PALETTE_LIMIT);
-        assert_eq!(rows.iter().map(|row| row.item.label.as_str()).collect::<Vec<_>>(), ["Save", "Echo"]);
+        assert_eq!(
+            rows.iter().map(|row| row.item.label.as_str()).collect::<Vec<_>>(),
+            ["Save", "Echo"]
+        );
         assert!(rows[0].hits.is_empty());
     }
 
     #[test]
     fn given_a_prefix_when_ranked_then_it_beats_a_scattered_match() {
-        let items = vec![item(PaletteKind::Request, "Deep Echo", None), item(PaletteKind::Request, "Echo", None)];
+        let items = vec![
+            item(PaletteKind::Request, "Deep Echo", None),
+            item(PaletteKind::Request, "Echo", None),
+        ];
         let rows = rank_palette(&items, "ec", PALETTE_LIMIT);
         assert_eq!(rows[0].item.label, "Echo");
         assert_eq!(rows[0].hits, [0, 1]);
@@ -254,8 +276,9 @@ mod tests {
         let items = vec![item(PaletteKind::Request, "Echo", Some("payment"))];
         let rows = rank_palette(&items, "pmecho", PALETTE_LIMIT);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].detail_hits, [0, 2]);
-        assert_eq!(rows[0].hits, [0, 1, 2, 3]);
+        // Greedy, as Electron's: the `e` of `payment` is taken before the `E` of `Echo`.
+        assert_eq!(rows[0].detail_hits, [0, 3, 4]);
+        assert_eq!(rows[0].hits, [1, 2, 3]);
     }
 
     #[test]
@@ -277,7 +300,11 @@ mod tests {
 
     #[test]
     fn given_a_catalog_when_items_are_built_then_requests_carry_their_folder_chain() {
-        let nodes = vec![collection("c", 0.0), folder("f", "c", 0.0, 1), request("r", "f", 0.0, 2)];
+        let nodes = vec![
+            collection("c", 0.0),
+            folder("f", "c", 0.0, 1),
+            request("r", "f", 0.0, 2),
+        ];
         let items = palette_items(commands(), ["dev"], &nodes);
         assert_eq!(items.len(), COMMANDS.len() + 2);
         let environment = &items[COMMANDS.len()];

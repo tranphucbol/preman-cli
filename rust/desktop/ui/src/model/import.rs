@@ -93,7 +93,10 @@ mod tests {
     #[test]
     fn given_a_clipboard_when_read_then_only_a_command_is_kept() {
         assert_eq!(pasted_command("  curl https://x\n"), "curl https://x");
-        assert_eq!(pasted_command("grpcurl.exe -d {} host Svc/M"), "grpcurl.exe -d {} host Svc/M");
+        assert_eq!(
+            pasted_command("grpcurl.exe -d {} host Svc/M"),
+            "grpcurl.exe -d {} host Svc/M"
+        );
         assert_eq!(pasted_command("hello curl"), "");
         assert_eq!(pasted_command("   "), "");
     }

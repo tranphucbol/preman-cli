@@ -175,7 +175,9 @@ pub fn SearchPane() -> Element {
                     oninput: move |event| search.search_text.set(event.value()),
                     onkeydown: move |event| {
                         if event.key() == Key::Enter {
-                            search.run(search.search_text.peek().clone());
+                            // Bound first: a peek guard held across `run` would meet its own write.
+                            let query = search.search_text.peek().clone();
+                            search.run(query);
                         }
                     },
                 }

@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
 
+use crate::bridge;
 use crate::controls::skeleton_block;
 use crate::dom;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
@@ -23,7 +24,6 @@ use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
-use crate::bridge;
 use crate::search_pane::{SearchPane, SearchStore};
 use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
@@ -138,7 +138,11 @@ fn IconButton(
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
-    let class = if active { format!("{ICON_BUTTON} {ICON_BUTTON_ACTIVE}") } else { ICON_BUTTON.to_owned() };
+    let class = if active {
+        format!("{ICON_BUTTON} {ICON_BUTTON_ACTIVE}")
+    } else {
+        ICON_BUTTON.to_owned()
+    };
     rsx! {
         button {
             id,
@@ -191,7 +195,10 @@ fn TreeFilterBox() -> Element {
                 },
                 oninput: move |event| store.filter.set(event.value()),
                 onkeydown: move |event| match event.key() {
-                    Key::Enter => search.run(store.filter.peek().clone()),
+                    Key::Enter => {
+                        let query = store.filter.peek().clone();
+                        search.run(query);
+                    }
                     Key::Escape if !store.filter.peek().is_empty() => {
                         event.prevent_default();
                         event.stop_propagation();
@@ -358,12 +365,15 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 ("New HTTP request", RequestKind::HttpRequest)
             };
             session.ask_name(title.to_owned(), CREATE_SUBMIT, String::new(), move |name| {
-                session.mutate_and_open(store, MutateOp::CreateRequest {
-                    parent_id: node_id.clone(),
-                    name,
-                    kind,
-                    order: None,
-                });
+                session.mutate_and_open(
+                    store,
+                    MutateOp::CreateRequest {
+                        parent_id: node_id.clone(),
+                        name,
+                        kind,
+                        order: None,
+                    },
+                );
             });
         }
         Action::NewFolder => {

@@ -12,9 +12,9 @@ use crate::icons::{self, ICON_SIZE, glyph};
 use crate::method::method_class;
 use crate::model::body::CodeLanguage;
 use crate::model::import::{
-    CLOSE_LABEL, DESTINATION_LABEL, DROPPED_TITLE, IMPORT_LABEL, NAME_LABEL, NO_GROUPS_HINT, PANE_TITLE,
-    PASTE_LABEL, PASTE_PLACEHOLDER, PLANNING_HINT, Preview, WARNINGS_TITLE, can_import, default_target,
-    import_op, import_targets, pasted_command,
+    CLOSE_LABEL, DESTINATION_LABEL, DROPPED_TITLE, IMPORT_LABEL, NAME_LABEL, NO_GROUPS_HINT, PANE_TITLE, PASTE_LABEL,
+    PASTE_PLACEHOLDER, PLANNING_HINT, Preview, WARNINGS_TITLE, can_import, default_target, import_op, import_targets,
+    pasted_command,
 };
 use crate::session::{Failure, SessionStore};
 use crate::shell::{AppearanceStore, FIELD};

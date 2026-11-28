@@ -30,11 +30,11 @@ pub use engine::{
     EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, TextPreview,
     VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
 };
+pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
     CloudWorkspace, CloudWorkspaceList, DroppedFlag, ImportPlan, MigrateOutcome, MigrateResult, MigrationProgress,
     SkippedItem,
 };
-pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use intent::Intent;
 pub use run::{
     ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead,

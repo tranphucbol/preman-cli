@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
-use protocol::session::{
-    CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle,
-};
+use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::{
     Catalog, CloudWorkspaceList, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse,
     GitStatus, Intent, MigrateResult,
@@ -64,6 +62,10 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
     async fn tauri_invoke(command: &str, args: JsValue) -> Result<JsValue, JsValue>;
 
+    /// The same call, not awaited: what a panic hook can still make before the module aborts.
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
+    fn tauri_invoke_now(command: &str, args: JsValue) -> Result<js_sys::Promise, JsValue>;
+
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"], js_name = listen, catch)]
     async fn tauri_listen(event: &str, handler: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
 }
@@ -104,6 +106,14 @@ pub async fn save_preferences(preferences: &Preferences) -> Result<(), String> {
 
 /// The first frame is on screen: the shell shows the window, which it kept hidden until now so
 /// the first thing the user sees is the page and not an empty frame.
+/// Hands a panic's message to the shell's log. The build aborts on panic, so the message is the
+/// only trace left: without it the log says only that unreachable code ran.
+pub fn report_panic(message: &str) {
+    let args = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&args, &JsValue::from_str("message"), &JsValue::from_str(message));
+    let _ = tauri_invoke_now("page_error", args.into());
+}
+
 pub async fn page_ready() -> Result<(), String> {
     tauri_invoke("page_ready", JsValue::UNDEFINED)
         .await
@@ -276,7 +286,9 @@ struct Target<'a> {
 /// Shows `target` in Finder (or the platform's file manager), selected.
 pub async fn reveal_in_file_manager(target: &str) -> Result<(), EngineError> {
     let args = to_js(&Target { target }).map_err(unreachable)?;
-    invoke_json::<Option<()>>("reveal_in_file_manager", args).await.map(drop)
+    invoke_json::<Option<()>>("reveal_in_file_manager", args)
+        .await
+        .map(drop)
 }
 
 /// The text on the clipboard, read by the shell: the webview's own clipboard API asks the user
@@ -341,7 +353,9 @@ struct ProtoRoot<'a> {
 /// Stores the override (`None` for the default) and stops every engine, which read it at spawn.
 pub async fn save_shared_proto_root(root: Option<&str>) -> Result<(), EngineError> {
     let args = to_js(&ProtoRoot { root }).map_err(unreachable)?;
-    invoke_json::<Option<()>>("save_shared_proto_root", args).await.map(drop)
+    invoke_json::<Option<()>>("save_shared_proto_root", args)
+        .await
+        .map(drop)
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

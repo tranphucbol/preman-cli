@@ -36,7 +36,10 @@ enum Stage {
     /// Carries the list, so a dismissed destination dialog goes back to the choice.
     Working(Vec<CloudWorkspace>),
     Done(MigrateOutcome),
-    Failed { message: String, details: Vec<String> },
+    Failed {
+        message: String,
+        details: Vec<String>,
+    },
 }
 
 #[component]
@@ -139,7 +142,9 @@ fn Waiting(message: &'static str, #[props(default)] progress: Option<MigrationPr
     let said = progress
         .as_ref()
         .map_or(message, |progress| phase_message(&progress.phase, message));
-    let (done, total) = progress.as_ref().map_or((0, None), |progress| (progress.done, progress.total));
+    let (done, total) = progress
+        .as_ref()
+        .map_or((0, None), |progress| (progress.done, progress.total));
     rsx! {
         div {
             p { id: "migrate-message", class: "text-xs leading-relaxed text-ink-dim", aria_live: "polite", "{said}" }
@@ -155,7 +160,12 @@ fn Waiting(message: &'static str, #[props(default)] progress: Option<MigrationPr
 
 #[component]
 fn Choice(workspaces: Vec<CloudWorkspace>, on_migrate: EventHandler<String>, on_dismiss: EventHandler<()>) -> Element {
-    let mut chosen = use_signal(|| workspaces.first().map(|workspace| workspace.id.clone()).unwrap_or_default());
+    let mut chosen = use_signal(|| {
+        workspaces
+            .first()
+            .map(|workspace| workspace.id.clone())
+            .unwrap_or_default()
+    });
     if workspaces.is_empty() {
         return rsx! {
             p { class: "text-xs leading-relaxed text-ink-dim", {NOTHING_TO_MIGRATE} }
