@@ -8,7 +8,10 @@ use appearance::islands::WindowStyle;
 use appearance::preferences::Preferences;
 use dioxus::prelude::*;
 use futures_util::StreamExt;
-use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
+use std::rc::Rc;
+
+use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, WorkspaceHandle};
+use protocol::{Catalog, DocumentKind, EnginePush, Intent, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::command_pane::CommandPane;
@@ -17,8 +20,10 @@ use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Ti
 use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::menu::{ContextMenu, Entry};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::persist::{self, Persistence};
 use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
@@ -41,8 +46,13 @@ const FRAME_SURFACE: &str = "bg-panel [--color-panel:var(--color-frame)] [--colo
 pub const BUTTON_QUIET: &str = "inline-flex h-control shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none focus:border-accent";
 
-/// The menu item that opens Settings, as the shell names it.
+/// The menu items the page answers, as the shell names them.
 const MENU_SETTINGS: &str = "settings";
+const MENU_CREATE_WORKSPACE: &str = "create-workspace";
+const MENU_IMPORT: &str = "import-command";
+const MENU_COPY_COMMAND: &str = "copy-command";
+/// `CREATE_WORKSPACE_ASK`'s title in `App.tsx`.
+const CREATE_WORKSPACE_TITLE: &str = "Create new workspace";
 /// Frames to wait for the first row before giving up on timing a catalog's paint.
 const PAINT_FRAMES: u32 = 120;
 
@@ -133,32 +143,62 @@ pub fn App() -> Element {
     let mut console_share = use_signal(|| CONSOLE_OPEN);
     let mut group_height = use_signal(|| 0.0_f64);
 
+    let mut host_failure = use_signal(|| None::<HostFailure>);
+
+    // What the window shows, in the order it was told: the workspace at launch, another one
+    // opened later, and the catalogs the engine pushes in between. One queue, so a catalog pushed
+    // for the last workspace is never painted over the next one's.
     use_future(move || async move {
-        let started = dom::now();
-        let catalog = bridge::catalog().await.unwrap_or_else(|error| {
-            web_sys::console::warn_1(&format!("no catalog: {error}").into());
+        let (sender, mut shown) = futures_channel::mpsc::unbounded::<Shown>();
+        let reopening = bridge::reopening().await.unwrap_or_else(|error| {
+            web_sys::console::info_1(&format!("no workspace to reopen: {}", error.message).into());
             None
         });
-        show_catalog(workspace, session, catalog, started, true).await;
-        match bridge::git_status().await {
-            Ok(status) => workspace.apply_git(status),
-            Err(error) => web_sys::console::info_1(&format!("no git status: {error}").into()),
-        }
-        let (sender, mut pushed) = futures_channel::mpsc::unbounded::<String>();
+        drop(sender.unbounded_send(Shown::Workspace {
+            root: reopening,
+            launch: true,
+        }));
+        let catalogs = sender.clone();
         if let Err(error) = bridge::listen(bridge::CATALOG_EVENT, move |text: String| {
-            drop(sender.unbounded_send(text))
+            drop(catalogs.unbounded_send(Shown::Catalog(text)))
         })
         .await
         {
             web_sys::console::info_1(&format!("no catalog pushes: {error}").into());
-            return;
         }
-        while let Some(text) = pushed.next().await {
-            let started = dom::now();
-            match bridge::parse_catalog(&text) {
-                Ok(catalog) => show_catalog(workspace, session, catalog, started, false).await,
-                Err(error) => web_sys::console::warn_1(&format!("catalog push unreadable: {error}").into()),
+        let workspaces = sender.clone();
+        if let Err(error) = bridge::listen(bridge::WORKSPACE_EVENT, move |root: Option<String>| {
+            drop(workspaces.unbounded_send(Shown::Workspace { root, launch: false }))
+        })
+        .await
+        {
+            web_sys::console::info_1(&format!("no workspace switches: {error}").into());
+        }
+        drop(sender);
+        while let Some(next) = shown.next().await {
+            match next {
+                Shown::Workspace { root, launch } => {
+                    host_failure.set(None);
+                    open_session(workspace, session, root, launch).await;
+                }
+                Shown::Catalog(text) => {
+                    let started = dom::now();
+                    match bridge::parse_catalog(&text) {
+                        Ok(catalog) => show_catalog(workspace, session, catalog, started, false, None).await,
+                        Err(error) => web_sys::console::warn_1(&format!("catalog push unreadable: {error}").into()),
+                    }
+                }
             }
+        }
+    });
+
+    use_future(move || async move {
+        if let Err(error) = bridge::listen(bridge::HOST_FAILURE_EVENT, move |failure: HostFailure| {
+            host_failure.set(Some(failure));
+        })
+        .await
+        {
+            web_sys::console::info_1(&format!("no host failures: {error}").into());
         }
     });
 
@@ -225,8 +265,17 @@ pub fn App() -> Element {
             return;
         }
         while let Some(id) = picks.next().await {
-            if id == MENU_SETTINGS {
-                overlay.set(Some(Overlay::Settings));
+            match id.as_str() {
+                MENU_SETTINGS => overlay.set(Some(Overlay::Settings)),
+                MENU_CREATE_WORKSPACE => ask_create_workspace(session),
+                MENU_IMPORT if workspace.root.peek().is_some() => {
+                    workspace.intent(Intent::Import { parent_id: None });
+                }
+                MENU_COPY_COMMAND => {
+                    let mut command_open = session.command_open;
+                    command_open.toggle();
+                }
+                _ => {}
             }
         }
     });
@@ -249,6 +298,24 @@ pub fn App() -> Element {
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
+            if let Some(current) = host_failure() {
+                div { id: "host-failure-banner", class: "contents",
+                    Banner { tone: BannerTone::Danger, message: current.message.clone(), details: current.details.clone(),
+                        Button {
+                            variant: Variant::Neutral,
+                            onclick: move |_| {
+                                let root = current.root.clone();
+                                spawn(async move {
+                                    if let Err(error) = bridge::open_workspace(&root).await {
+                                        web_sys::console::warn_1(&format!("workspace not reopened: {}", error.message).into());
+                                    }
+                                });
+                            },
+                            "Retry"
+                        }
+                    }
+                }
+            }
             if let Some(current) = failure() {
                 div { id: "failure-banner", class: "contents",
                     Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
@@ -309,8 +376,71 @@ pub fn App() -> Element {
             StatusBar { sidebar_open }
             CloseConfirm { confirm }
             AskDialog {}
+            Persistence {}
         }
     }
+}
+
+/// What the window is told to show next.
+enum Shown {
+    /// A workspace to open, or `None` for none; `launch` for the one the window opened with.
+    Workspace { root: Option<String>, launch: bool },
+    /// A catalog the engine pushed, as JSON text.
+    Catalog(String),
+}
+
+/// `resume` and `setClient` in `stores/session.ts`: a workspace other than the one on screen
+/// clears everything the last one left, then its catalog and its saved session come back
+/// together, and from then on its session is persisted.
+async fn open_session(workspace: WorkspaceStore, session: SessionStore, root: Option<String>, launch: bool) {
+    let started = dom::now();
+    if !launch {
+        persist::stop(workspace, session).await;
+        session.reset();
+        workspace.replace(None);
+        workspace.apply_git(None);
+        let mut status = workspace.status;
+        status.set(Status::Opening);
+    }
+    let resume = match &root {
+        Some(root) => bridge::read_session(root).await.ok(),
+        None => None,
+    };
+    let catalog = bridge::catalog().await.unwrap_or_else(|error| {
+        web_sys::console::warn_1(&format!("no catalog: {error}").into());
+        None
+    });
+    show_catalog(workspace, session, catalog, started, launch, resume.as_ref()).await;
+    // Electron does not wait for git either: the session is kept from the moment it is restored.
+    if let Some(root) = root {
+        persist::start(root, resume, workspace, session);
+    }
+    match bridge::git_status().await {
+        Ok(status) => workspace.apply_git(status),
+        Err(error) => web_sys::console::info_1(&format!("no git status: {error}").into()),
+    }
+}
+
+/// The one naming dialog a workspace is created from: the File menu and the title bar's picker.
+fn ask_create_workspace(session: SessionStore) {
+    session.ask_checked_name(
+        CREATE_WORKSPACE_TITLE.to_owned(),
+        "Create",
+        Rc::new(|name: String| {
+            Box::pin(async move {
+                match bridge::create_workspace(&name).await {
+                    Ok(CreateWorkspaceResult::Created { root, .. }) => {
+                        if let Err(error) = bridge::open_workspace(&root).await {
+                            return Some(error.message);
+                        }
+                        None
+                    }
+                    Ok(CreateWorkspaceResult::Refused { message, .. }) => Some(message),
+                    Err(error) => Some(error.message),
+                }
+            })
+        }),
+    );
 }
 
 /// Hands a catalog to the store and, once its first row is on screen, writes how long that took
@@ -323,6 +453,7 @@ async fn show_catalog(
     catalog: Option<Catalog>,
     started: f64,
     launch: bool,
+    resume: Option<&SessionSnapshot>,
 ) {
     let nodes = catalog.as_ref().map_or(0, |catalog| catalog.nodes.len());
     let received = dom::now();
@@ -330,6 +461,13 @@ async fn show_catalog(
         session.adopt_sole_environment(&catalog.environments);
     }
     workspace.replace(catalog);
+    if let Some(resume) = resume {
+        // In the same turn as the catalog, so the first paint already has the folds and tabs.
+        persist::restore_collapse(workspace, resume);
+        for node_id in persist::restore_open_state(workspace, session, resume) {
+            crate::session::load(workspace, node_id);
+        }
+    }
     if nodes == 0 {
         return;
     }
@@ -417,6 +555,36 @@ pub(crate) fn Handle(
     }
 }
 
+/// What the workspace picker offers.
+#[derive(Clone, PartialEq)]
+enum Pick {
+    Switch(String),
+    Open,
+    Create,
+}
+
+/// `WorkspacePicker`: the workspaces opened before, newest first, then the two ways to another.
+fn picker_entries(workspaces: &[WorkspaceHandle]) -> Vec<Entry<Pick>> {
+    let mut entries: Vec<Entry<Pick>> = workspaces
+        .iter()
+        .map(|workspace| Entry::item(workspace.name.clone(), rsx! {}, Pick::Switch(workspace.root.clone())))
+        .collect();
+    if !entries.is_empty() {
+        entries.push(Entry::Separator);
+    }
+    entries.push(Entry::item("Open workspace…", rsx! {}, Pick::Open).shortcut("⌘⇧O"));
+    entries.push(Entry::item("Create new workspace…", rsx! {}, Pick::Create));
+    entries
+}
+
+fn open_root(root: String) {
+    spawn(async move {
+        if let Err(error) = bridge::open_workspace(&root).await {
+            web_sys::console::warn_1(&format!("workspace not opened: {}", error.message).into());
+        }
+    });
+}
+
 #[component]
 fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
     let store = use_context::<AppearanceStore>();
@@ -431,6 +599,9 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
     } else {
         String::new()
     };
+    let session = use_context::<SessionStore>();
+    let mut picker = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut picking = use_signal(|| None::<(Vec<WorkspaceHandle>, f64, f64)>);
     let name = workspace.root.read().as_deref().map(|root| {
         root.rsplit('/')
             .find(|part| !part.is_empty())
@@ -448,6 +619,18 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
                     id: "workspace-picker",
                     class: "flex h-control items-center gap-1.5 rounded-sm px-1.5 text-xs text-ink hover:bg-hover",
                     r#type: "button",
+                    aria_haspopup: "menu",
+                    onmounted: move |event| picker.set(Some(event.data())),
+                    onclick: move |_| async move {
+                        let Some(button) = picker.peek().clone() else {
+                            return;
+                        };
+                        let Ok(rect) = button.get_client_rect().await else {
+                            return;
+                        };
+                        let workspaces = bridge::list_workspaces().await.unwrap_or_default();
+                        picking.set(Some((workspaces, rect.origin.x, rect.origin.y + rect.size.height)));
+                    },
                     {glyph(icons::COLLECTION, ICON_SIZE, "")}
                     span { class: "max-w-48 truncate font-medium", {name.unwrap_or_else(|| "No workspace".to_owned())} }
                     {glyph(icons::PICKER, icons::CARET_SIZE, "text-glyph")}
@@ -461,6 +644,29 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
                     onclick: move |_| on_settings.call(()),
                     {glyph(icons::SETTINGS, ICON_SIZE, "")}
                 }
+            }
+        }
+        // A list, so each opening mounts afresh and takes focus.
+        for (workspaces, x, y) in picking() {
+            ContextMenu {
+                key: "{x}-{y}",
+                x,
+                y,
+                entries: picker_entries(&workspaces),
+                on_pick: move |pick: Pick| match pick {
+                    Pick::Switch(root) => open_root(root),
+                    Pick::Open => {
+                        spawn(async move {
+                            match bridge::pick_workspace().await {
+                                Ok(Some(root)) => open_root(root),
+                                Ok(None) => {}
+                                Err(error) => web_sys::console::warn_1(&format!("no workspace picked: {}", error.message).into()),
+                            }
+                        });
+                    }
+                    Pick::Create => ask_create_workspace(session),
+                },
+                on_dismiss: move |()| picking.set(None),
             }
         }
     }

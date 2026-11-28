@@ -32,6 +32,9 @@ pub enum CreateTarget {
     Folder,
 }
 
+/// A name's refusal, decided by the shell: `None` accepts it.
+pub type NameCheck = Rc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>>>>>;
+
 /// `Ask` in `ui/Dialog.tsx`: a question the window waits on.
 pub enum Ask {
     Name {
@@ -40,6 +43,8 @@ pub enum Ask {
         initial: String,
         submit: String,
         on_confirm: Rc<dyn Fn(String)>,
+        /// Asked before the dialog closes; `Some(message)` keeps it open showing why.
+        check: Option<NameCheck>,
     },
     Confirm {
         title: String,
@@ -133,6 +138,16 @@ impl SessionStore {
         self.ask.set(Some(Rc::new(ask)));
     }
 
+    /// Another workspace: nothing of the last one's session stays on screen (`setClient`).
+    pub fn reset(mut self) {
+        self.runs.set(Runs::default());
+        self.environment.set(None);
+        self.ask.set(None);
+        self.failure.set(None);
+        self.overlay.set(None);
+        self.command_open.set(false);
+    }
+
     pub fn fail(mut self, failure: impl Into<Failure>) {
         self.failure.set(Some(failure.into()));
     }
@@ -144,6 +159,20 @@ impl SessionStore {
             initial,
             submit: submit.to_owned(),
             on_confirm: Rc::new(on_confirm),
+            check: None,
+        });
+    }
+
+    /// A name the shell may refuse: the dialog stays open on the refusal's message until the
+    /// reader changes the name or cancels (`createNewWorkspace`'s `{ ok: false, message }`).
+    pub fn ask_checked_name(self, title: String, submit: &str, check: NameCheck) {
+        self.ask(Ask::Name {
+            title,
+            label: "Name".to_owned(),
+            initial: String::new(),
+            submit: submit.to_owned(),
+            on_confirm: Rc::new(|_| {}),
+            check: Some(check),
         });
     }
 
@@ -280,7 +309,7 @@ pub fn open_node(workspace: WorkspaceStore, node_id: &str) {
     }
 }
 
-fn load(workspace: WorkspaceStore, node_id: String) {
+pub(crate) fn load(workspace: WorkspaceStore, node_id: String) {
     spawn_forever(async move {
         let answer = bridge::engine::<NodeDocument>(EngineCall::ReadNode {
             node_id: node_id.clone(),

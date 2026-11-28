@@ -20,6 +20,7 @@ mod key_value_grid;
 mod menu;
 mod method;
 mod model;
+mod persist;
 mod protos_pane;
 mod request_editor;
 mod response_pane;

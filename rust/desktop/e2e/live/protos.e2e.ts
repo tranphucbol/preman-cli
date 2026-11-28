@@ -6,7 +6,7 @@ import { $, $$, browser, expect } from "@wdio/globals";
 import { closeAll, closeSettings, invoke, open, pickItem, rightClick, waitForTree } from "../support.js";
 
 // The proto calls, the three surfaces built on them and the runner, against the real workspace.
-// Runs before run.e2e.ts and workspace.e2e.ts, and leaves the copy's files as it found them.
+// The spec file has its own copy of the workspace (wdio.live.conf.ts).
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const RESOURCES_FILE = join(WORKSPACE, ".postman", "resources.yaml");
 const FIXTURE_ROW_COUNT = 7;
@@ -19,6 +19,10 @@ const REMOVED = DECLARED[1] ?? "";
 const PLAN_TIMEOUT_MS = 10_000;
 // Every request in the collection fails to connect; the slowest is a refused gRPC channel.
 const RUN_TIMEOUT_MS = 30_000;
+// Every spec file starts its own app, so the first two tests meet a cold engine: it resolves the
+// workspace's protos on first use, which a debug build on a loaded machine stretches past the
+// default wait. Only those two calls wait this long; a hung engine still fails them.
+const COLD_PROTOS_TIMEOUT_MS = 30_000;
 
 /** What the next native dialog answers: the shell takes it instead of showing one. */
 async function answerDialog(paths: string[]): Promise<void> {
@@ -53,7 +57,7 @@ describe("protos, the command and the runner in a real workspace", () => {
     // fields, or the click opens a picker the second paint throws away.
     await expect($("#request-method-path")).toHaveValue(ECHO_METHOD);
     await $("#request-pick-method").click();
-    await expect($("#method-picker")).toBeDisplayed();
+    await expect($("#method-picker")).toBeDisplayed({ wait: COLD_PROTOS_TIMEOUT_MS });
     const methods = await browser.execute(() =>
       [...document.querySelectorAll("#method-picker [role=option] .font-mono")].map((item) => item.textContent ?? ""),
     );
@@ -76,7 +80,7 @@ describe("protos, the command and the runner in a real workspace", () => {
     await expect($("#ask-dialog")).toBeDisplayed();
     await $("#ask-submit").click();
     await browser.waitUntil(async () => (await text("#request-editor .cm-content")).includes("MODE_UNSPECIFIED"), {
-      timeout: PLAN_TIMEOUT_MS,
+      timeout: COLD_PROTOS_TIMEOUT_MS,
       timeoutMsg: "the message never became the skeleton",
     });
     const message = await text("#request-editor .cm-content");

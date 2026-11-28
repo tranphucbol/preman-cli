@@ -489,13 +489,41 @@ fn e2e_set_bounds(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Re
         .map_err(|error| error.to_string())
 }
 
-/// The window's outer bounds now, and the log file, for the lifecycle specs.
+/// The window's outer bounds now, for the lifecycle specs.
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn e2e_bounds(app: AppHandle) -> Option<WindowBounds> {
     app.get_webview_window(window::MAIN_LABEL)
         .and_then(|window| window::bounds(&window))
 }
+
+/// Picks a menu item as a click would: WebDriver reaches only the page, never the native menu.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_menu(app: AppHandle, id: String) {
+    on_menu(&app, &id);
+}
+
+/// The menu bar as `[title, items]`, each item its text, `-` a separator, and a disabled one
+/// marked `(disabled)`.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_menu_items(app: AppHandle) -> Vec<(String, Vec<String>)> {
+    app.menu().map(|bar| menu::describe(&bar)).unwrap_or_default()
+}
+
+/// Quits as ⌘Q does, a moment after answering: a killed app would save no window bounds.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_quit(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(E2E_QUIT_DELAY);
+        app.exit(0);
+    });
+}
+
+#[cfg(feature = "e2e")]
+const E2E_QUIT_DELAY: Duration = Duration::from_millis(100);
 
 /// Every intent the page sent, for the WebdriverIO suite to check what a gesture asked for.
 #[cfg(feature = "e2e")]
@@ -562,9 +590,17 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
                     .collect(),
             },
         ),
+        HostEvent::Respawned { root } if current(&root) => app.emit(WORKSPACE_EVENT, Some(root)),
         HostEvent::Failure(failure) => app.emit(HOST_FAILURE_EVENT, failure),
         _ => Ok(()),
     };
+}
+
+fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    match id {
+        menu::OPEN_WORKSPACE => open_workspace_dialog(app),
+        id => menu::forward(app, id),
+    }
 }
 
 fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
@@ -668,6 +704,9 @@ fn main() {
             e2e_messages,
             e2e_set_bounds,
             e2e_bounds,
+            e2e_quit,
+            e2e_menu,
+            e2e_menu_items,
             e2e_intents,
             e2e_load_sample,
             e2e_traffic_light_frame
@@ -698,10 +737,7 @@ fn main() {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .menu(menu::build)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            menu::OPEN_WORKSPACE => open_workspace_dialog(app),
-            id => menu::forward(app, id),
-        })
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(move |app| {
             #[cfg(feature = "e2e")]
             app.add_capability(include_str!("../e2e/capability.json"))?;

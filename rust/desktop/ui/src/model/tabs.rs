@@ -19,6 +19,32 @@ pub enum SubTab {
 
 pub const DEFAULT_SUB_TAB: SubTab = SubTab::Body;
 
+/// Every sub-tab under the id it persists as (`SUB_TABS` in `persist.ts`).
+const SUB_TAB_IDS: [(SubTab, &str); 8] = [
+    (SubTab::Params, "params"),
+    (SubTab::Auth, "auth"),
+    (SubTab::Headers, "headers"),
+    (SubTab::Body, "body"),
+    (SubTab::Scripts, "scripts"),
+    (SubTab::Settings, "settings"),
+    (SubTab::Variables, "variables"),
+    (SubTab::Yaml, "yaml"),
+];
+
+impl SubTab {
+    /// The id a sub-tab persists as, and is reachable by in e2e: `request-tab-<id>`.
+    pub fn id(self) -> &'static str {
+        SUB_TAB_IDS
+            .iter()
+            .find(|(tab, _)| *tab == self)
+            .map_or("body", |(_, id)| id)
+    }
+
+    pub fn from_id(id: &str) -> Option<SubTab> {
+        SUB_TAB_IDS.iter().find(|(_, known)| *known == id).map(|(tab, _)| *tab)
+    }
+}
+
 /// One entry of an editor's sub-tab row: the id it persists as, and how it is read out loud.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubTabEntry {

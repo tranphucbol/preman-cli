@@ -92,6 +92,41 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Ok(menu)
 }
 
+/// The menu bar as text, for the e2e suite to compare with Electron's template.
+#[cfg(feature = "e2e")]
+pub fn describe<R: Runtime>(bar: &Menu<R>) -> Vec<(String, Vec<String>)> {
+    use tauri::menu::MenuItemKind;
+    let text = |item: &MenuItemKind<R>| -> String {
+        let (text, enabled) = match item {
+            MenuItemKind::MenuItem(item) => (item.text(), item.is_enabled()),
+            MenuItemKind::Predefined(item) => (item.text(), Ok(true)),
+            MenuItemKind::Submenu(item) => (item.text(), item.is_enabled()),
+            MenuItemKind::Check(item) => (item.text(), item.is_enabled()),
+            MenuItemKind::Icon(item) => (item.text(), item.is_enabled()),
+        };
+        let text = text.unwrap_or_default();
+        match enabled {
+            Ok(false) => format!("{text} (disabled)"),
+            _ if text.is_empty() => SEPARATOR_TEXT.to_owned(),
+            _ => text,
+        }
+    };
+    bar.items()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|kind| match kind {
+            MenuItemKind::Submenu(submenu) => Some((
+                submenu.text().unwrap_or_default(),
+                submenu.items().unwrap_or_default().iter().map(text).collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(feature = "e2e")]
+const SEPARATOR_TEXT: &str = "-";
+
 /// Every custom item reaches the page; the predefined ones never get here.
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let _ = app.emit(MENU_EVENT, id);

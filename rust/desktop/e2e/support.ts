@@ -72,8 +72,8 @@ export function row(name: string): ChainablePromiseElement {
 type ChainablePromiseElement = ReturnType<typeof $>;
 
 /**
- * The specs share one app, and `shell.e2e.ts` leaves Settings open over the editor and its tabs:
- * back to the editor before a spec that needs it.
+ * Back to the editor from Settings, which covers it and its tabs. Each spec file starts with its own
+ * app (`launch.ts`), so this only matters after a spec opened Settings itself.
  */
 export async function closeSettings(): Promise<void> {
   const close = $("#close-settings");

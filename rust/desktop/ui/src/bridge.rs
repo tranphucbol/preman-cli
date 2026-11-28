@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
+use protocol::session::{CreateWorkspaceResult, SessionSnapshot, WorkspaceHandle};
 use protocol::{
     Catalog, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent,
 };
@@ -31,6 +32,13 @@ pub const CATALOG_EVENT: &str = "catalog";
 
 /// Everything the engine says without being asked: run events, run ends, external changes.
 pub const ENGINE_PUSH_EVENT: &str = "engine-push";
+
+/// The window now shows another workspace, with its root as the payload: the menu's Open
+/// Workspace, a file opened from Finder, a second launch, or the page's own `open_workspace`.
+pub const WORKSPACE_EVENT: &str = "workspace";
+
+/// A workspace's engine stopped for good (`HostFailure`).
+pub const HOST_FAILURE_EVENT: &str = "host-failure";
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
@@ -200,6 +208,61 @@ async fn invoke_json<T: DeserializeOwned>(command: &str, args: JsValue) -> Resul
         .map(String::from)
         .map_err(|error| unreachable(describe(error)))?;
     serde_json::from_str(&text).map_err(|error| unreachable(error.to_string()))
+}
+
+#[derive(Serialize)]
+struct Root<'a> {
+    root: &'a str,
+}
+
+#[derive(Serialize)]
+struct Name<'a> {
+    name: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveSession<'a> {
+    root: &'a str,
+    snapshot: &'a SessionSnapshot,
+}
+
+/// The workspace the shell has open, or is about to: known before its catalog is.
+pub async fn reopening() -> Result<Option<String>, EngineError> {
+    invoke_json("reopening", JsValue::UNDEFINED).await
+}
+
+/// The workspaces opened before, newest first.
+pub async fn list_workspaces() -> Result<Vec<WorkspaceHandle>, EngineError> {
+    invoke_json("list_workspaces", JsValue::UNDEFINED).await
+}
+
+/// Asks the shell for a workspace directory: the picked root, or `None` when the reader
+/// cancelled or picked a directory that is not a workspace (the shell said so itself).
+pub async fn pick_workspace() -> Result<Option<String>, EngineError> {
+    invoke_json("pick_workspace", JsValue::UNDEFINED).await
+}
+
+/// Opens `root` in the window. The shell answers with `WORKSPACE_EVENT` once it has switched.
+pub async fn open_workspace(root: &str) -> Result<(), EngineError> {
+    let args = to_js(&Root { root }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("open_workspace", args).await.map(drop)
+}
+
+pub async fn create_workspace(name: &str) -> Result<CreateWorkspaceResult, EngineError> {
+    let args = to_js(&Name { name }).map_err(unreachable)?;
+    invoke_json("create_workspace", args).await
+}
+
+/// What the window looked like when `root` was last open; empty when it never was.
+pub async fn read_session(root: &str) -> Result<SessionSnapshot, EngineError> {
+    let args = to_js(&Root { root }).map_err(unreachable)?;
+    invoke_json("read_session", args).await
+}
+
+pub async fn save_session(root: &str, snapshot: &SessionSnapshot) -> Result<(), EngineError> {
+    let args = to_js(&SaveSession { root, snapshot }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("save_session", args).await.map(drop)
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

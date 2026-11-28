@@ -51,6 +51,11 @@ pub enum HostEvent {
     Stopped {
         root: String,
     },
+    /// A new process took the stopped one's place: the window opens the workspace again, as
+    /// Electron's renderer resumes on the new port `attach` sends it.
+    Respawned {
+        root: String,
+    },
     Failure(HostFailure),
 }
 
@@ -321,6 +326,9 @@ impl Hosts {
         }
         host.respawns.fetch_add(1, Ordering::SeqCst);
         self.spawn(host);
+        (self.0.sink)(HostEvent::Respawned {
+            root: host.root.clone(),
+        });
     }
 
     fn fail(&self, host: &Host, code: Option<i32>, tail: Vec<String>) {

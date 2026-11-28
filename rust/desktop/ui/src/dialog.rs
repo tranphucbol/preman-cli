@@ -71,14 +71,17 @@ fn NameForm(ask: Rc<Ask>) -> Element {
         initial,
         submit,
         on_confirm,
+        check,
         ..
     } = &*ask
     else {
         return rsx! {};
     };
     let mut name = use_signal(|| initial.clone());
+    let mut refusal = use_signal(String::new);
     let trimmed = name().trim().to_owned();
     let on_confirm = Rc::clone(on_confirm);
+    let check = check.clone();
     let mut asked = session.ask;
     rsx! {
         form {
@@ -86,6 +89,15 @@ fn NameForm(ask: Rc<Ask>) -> Element {
                 event.prevent_default();
                 let trimmed = name.peek().trim().to_owned();
                 if trimmed.is_empty() {
+                    return;
+                }
+                if let Some(check) = check.clone() {
+                    spawn(async move {
+                        match check(trimmed).await {
+                            Some(message) => refusal.set(message),
+                            None => asked.set(None),
+                        }
+                    });
                     return;
                 }
                 asked.set(None);
@@ -99,10 +111,13 @@ fn NameForm(ask: Rc<Ask>) -> Element {
                 spellcheck: "false",
                 autocomplete: "off",
                 value: "{name}",
-                oninput: move |event| name.set(event.value()),
+                oninput: move |event| {
+                    name.set(event.value());
+                    refusal.set(String::new());
+                },
                 onmounted: autofocus,
             }
-            p { class: "mt-1 text-2xs text-danger", "aria-live": "polite" }
+            p { id: "ask-name-refusal", class: "mt-1 text-2xs text-danger", "aria-live": "polite", "{refusal}" }
             Actions { submit: submit.clone(), disabled: trimmed.is_empty(), danger: false }
         }
     }
