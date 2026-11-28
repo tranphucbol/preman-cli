@@ -20,7 +20,8 @@ pub mod sample;
 
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
-    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft,
+    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, TextPreview,
+    VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
 };
 pub use intent::Intent;
 pub use run::{

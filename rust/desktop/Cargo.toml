@@ -33,3 +33,8 @@ panic = "abort"
 # wasm-bindgen reads its metadata from custom sections a strip removes; `dx` runs `wasm-opt` on
 # the bindgen output instead, which is where the size comes off.
 strip = false
+
+# QuickJS's C frames are several times larger unoptimised (see core-scripts-rs): the faker the
+# variables preview draws from must not overflow its stack in a debug build.
+[profile.dev.package.rquickjs-sys]
+opt-level = 2

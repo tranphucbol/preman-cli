@@ -101,6 +101,64 @@ pub struct BodyMatch {
     pub preview: String,
 }
 
+/// Which layer a variable write lands in. Globals are read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VariableScope {
+    Environment,
+    Collection,
+}
+
+/// A layer the variable editors write to and the value to put there. `environment` and `at` are
+/// both sent whichever layer is written: the answer is the re-read view, which needs both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariableWrite {
+    pub scope: VariableScope,
+    pub environment: Option<String>,
+    pub at: Option<String>,
+    pub key: String,
+    pub value: String,
+}
+
+/// One scope's variables, lowest precedence first in [`VariableView::layers`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariableLayer {
+    /// `globals`, `collection` or `environment`.
+    pub scope: String,
+    pub label: String,
+    pub file: String,
+    pub writable: bool,
+    /// Key to value in file order (`serde_json`'s `preserve_order`).
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+/// What one key resolves to, and the scopes beneath it that it hides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariableBinding {
+    pub key: String,
+    pub value: String,
+    pub scope: String,
+    pub shadowed: Vec<String>,
+}
+
+/// Every persisted variable in play for one environment and one node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariableView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    pub layers: Vec<VariableLayer>,
+    pub bindings: Vec<VariableBinding>,
+}
+
+/// A text with its tokens replaced, and the tokens that could not be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextPreview {
+    pub text: String,
+    pub missing: Vec<String>,
+    pub unsupported: Vec<String>,
+}
+
 /// One method the picker offers, with what writing it into a request needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,8 +190,8 @@ pub struct EngineRequest {
     pub call: EngineCall,
 }
 
-/// The request kinds the editor, the response pane and the sidebar use. The rest of
-/// `EngineRequest` (variables, specs, imports, grep, reports, phases) lands with their panes.
+/// The request kinds the editor, the response pane, the sidebar and the variables overlay use. The
+/// rest of `EngineRequest` (specs, imports, reports, phases) lands with their panes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum EngineCall {
@@ -168,6 +226,25 @@ pub enum EngineCall {
         at: Option<String>,
     },
     GitStatus,
+    /// `at` is the node looked from: its collection's variables are a layer.
+    Variables {
+        environment: Option<String>,
+        at: Option<String>,
+    },
+    WriteVariable {
+        write: VariableWrite,
+    },
+    /// What `text` would become on the next run.
+    Preview {
+        text: String,
+        environment: Option<String>,
+        at: Option<String>,
+    },
+    Grep {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+    },
     PlanCommand {
         node_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]

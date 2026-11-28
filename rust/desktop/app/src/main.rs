@@ -9,6 +9,7 @@ mod bodies;
 mod engine;
 mod live;
 mod menu;
+mod runs;
 mod store;
 #[cfg(target_os = "macos")]
 #[expect(
@@ -21,15 +22,18 @@ mod workspace;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
-use protocol::{EnginePush, EngineRequest, EngineResponse, GitStatus, Intent};
+use protocol::{EnginePush, EngineRequest, EngineResponse, GitStatus, Intent, RunArgs};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+use crate::bodies::BodyStore;
 use crate::engine::Engine;
 use crate::live::{Live, Outgoing};
+use crate::runs::{NotPorted, Post, Runner, Runs};
 use crate::store::{PROFILE_ENV, Store};
 use crate::workspace::Workspace;
 
@@ -82,7 +86,12 @@ fn page_ready(app: AppHandle, shell: State<'_, Shell>) {
 ///
 /// A workspace that does not open answers `null` and says why as a `degraded` push, which the
 /// page shows as a banner.
-#[tauri::command]
+///
+/// This and the other engine commands are `async`: Tauri runs them off the main thread, so a slow
+/// git or a large catalog never holds up another command or the window. What must stay in order
+/// is kept in order where it is decided: the host's lock orders its pushes, and the page sends its
+/// intents one at a time (`bridge::intent`).
+#[tauri::command(async)]
 fn catalog(app: AppHandle, workspace: State<'_, Workspace>, live: State<'_, Live>) -> Response {
     match live.catalog_bytes() {
         None => Response::new(workspace.catalog_bytes()),
@@ -99,7 +108,7 @@ fn catalog(app: AppHandle, workspace: State<'_, Workspace>, live: State<'_, Live
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_status(workspace: State<'_, Workspace>, live: State<'_, Live>) -> Option<GitStatus> {
     if live.is_open() {
         return live.git_status();
@@ -108,58 +117,43 @@ fn git_status(workspace: State<'_, Workspace>, live: State<'_, Live>) -> Option<
 }
 
 /// Something only an engine can do: run, save, write a file. The real engine answers a save with
-/// the re-read document and an apply with the last change's result; the stub answers nothing, logs
-/// it, and plays a send back as `engine-push` events. Every intent is recorded either way.
-#[tauri::command]
+/// the re-read document and an apply with the last change's result; the stub answers nothing. A
+/// send starts a run through the run seam, whose events arrive as `engine-push`. Every intent is
+/// recorded either way.
+#[tauri::command(async)]
 fn intent(
-    app: AppHandle,
     workspace: State<'_, Workspace>,
-    engine: State<'_, Engine>,
     live: State<'_, Live>,
+    runs: State<'_, Arc<Runs>>,
     intent: Intent,
 ) -> Option<EngineResponse> {
     let answer = live.intent(&intent);
-    if !live.is_open() {
-        match &intent {
-            Intent::Send { node_id, .. } => {
-                let (run_id, steps) = workspace.with_catalog(|catalog| engine.send(catalog, node_id));
-                std::thread::spawn(move || play(&app, &run_id, steps));
-            }
-            Intent::Cancel { run_id } => engine.cancel(run_id),
-            _ => {}
+    match &intent {
+        Intent::Send { node_id, environment } => {
+            let node = if live.is_open() {
+                live.node(node_id)
+            } else {
+                workspace.with_catalog(|catalog| {
+                    catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == *node_id).cloned())
+                })
+            };
+            let mut args = RunArgs::new(node_id.clone());
+            args.environment.clone_from(environment);
+            runs.start(args, node);
         }
+        Intent::Cancel { run_id } => runs.cancel(run_id),
+        _ => {}
     }
     workspace.record(intent);
     answer
 }
 
-/// Emits a run's events in order, ending it early with a cancelled `run-done` once asked to.
-fn play(app: &AppHandle, run_id: &str, steps: Vec<engine::Step>) {
-    let engine = app.state::<Engine>();
-    for step in steps {
-        std::thread::sleep(step.delay);
-        if engine.take_cancelled(run_id) {
-            let _ = app.emit(
-                engine::PUSH_EVENT,
-                EnginePush::RunDone {
-                    run_id: run_id.to_owned(),
-                    warnings: Vec::new(),
-                    cancelled: true,
-                    error: None,
-                },
-            );
-            return;
-        }
-        let _ = app.emit(engine::PUSH_EVENT, step.push);
-    }
-}
-
 /// What the page asks an engine and waits for: a document, a window of a body. Electron's
 /// `EngineRequest`, answered by the real engine when a workspace is open and by the stub otherwise.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine(
     workspace: State<'_, Workspace>,
-    engine: State<'_, Engine>,
+    engine: State<'_, Arc<Engine>>,
     live: State<'_, Live>,
     request: EngineRequest,
 ) -> EngineResponse {
@@ -248,15 +242,29 @@ fn main() {
             let preferences = store.preferences();
             app.manage(Workspace::from_env());
             let pushes = app.handle().clone();
-            app.manage(Live::from_env(move |out| match out {
+            let live = Live::from_env(move |out| match out {
                 Outgoing::Catalog(json) => {
                     let _ = pushes.emit(workspace::CATALOG_EVENT, json);
                 }
                 Outgoing::Push(push) => {
                     let _ = pushes.emit(engine::PUSH_EVENT, push);
                 }
-            }));
-            app.manage(Engine::new());
+            });
+            let bodies = Arc::new(Mutex::new(BodyStore::default()));
+            let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
+            // The run seam's one swap: `core-runner-rs` replaces `NotPorted` once wave 5a lands.
+            let runner: Arc<dyn Runner> = if live.is_open() {
+                Arc::new(NotPorted)
+            } else {
+                engine.clone()
+            };
+            let handle = app.handle().clone();
+            let post: Post = Arc::new(move |push: EnginePush| {
+                let _ = handle.emit(engine::PUSH_EVENT, push);
+            });
+            app.manage(live);
+            app.manage(engine);
+            app.manage(Arc::new(Runs::new(runner, bodies, post)));
             app.manage(Shell {
                 store,
                 started,
