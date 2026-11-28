@@ -5,6 +5,8 @@ import { APP_PID_ENV, bringToFront, screenLocked } from "./launch.js";
 
 const VISIBLE_TIMEOUT_MS = 3_000;
 const VISIBLE_POLL_MS = 50;
+/** Set to 1 to run the motion specs on a hidden page instead of failing them. */
+export const HIDDEN_OK_ENV = "PREMAN_E2E_HIDDEN_OK";
 
 function appPid(pid: number | undefined): number | undefined {
   return pid ?? (Number(process.env[APP_PID_ENV]) || undefined);
@@ -36,6 +38,12 @@ export async function toFront(session: WebdriverIO.Browser, pid?: number): Promi
  */
 export async function requireVisible(session: WebdriverIO.Browser, pid?: number): Promise<void> {
   if (await toFront(session, pid)) return;
+  // The motion specs hold each animation and set its time (held.ts), so a hidden page reads the
+  // same frames; whether that is enough to drop this fail is an open question (desktop-followups).
+  if (process.env[HIDDEN_OK_ENV] === "1") {
+    console.warn(`the test window is hidden; ${HIDDEN_OK_ENV}=1 runs the motion specs anyway`);
+    return;
+  }
   if (screenLocked()) {
     throw new Error(
       "the test window is hidden because the screen is locked (document.hidden is true), so no " +
