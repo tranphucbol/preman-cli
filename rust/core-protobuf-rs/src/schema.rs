@@ -159,71 +159,110 @@ pub fn load_descriptor_set(bytes: &[u8]) -> Result<Schema, String> {
 }
 
 /// `Root.fromDescriptor` resolves type names across the whole set and ignores `dependency`, so
-/// a set written by protobufjs's own `toDescriptor` (which declares none) still loads there.
-/// prost-reflect needs the imports: declare each file that defines a referenced type.
+/// a set written by protobufjs's own `toDescriptor` (which declares none) or by Postman (which
+/// also writes names relative to their scope, `Asset` for `.pe.aev2.Asset`) still loads there.
+/// prost-reflect needs fully qualified names and the imports: qualify each name the way protobuf
+/// scoping does (innermost scope outwards, then any type of that name, as protobufjs's deep
+/// lookup does), and declare each file that defines a referenced type.
 fn with_inferred_dependencies(bytes: &[u8]) -> Option<DescriptorPool> {
     use prost_reflect::prost::Message;
+    use prost_reflect::prost_types::field_descriptor_proto::Type;
     use prost_reflect::prost_types::{DescriptorProto, FileDescriptorSet};
 
-    fn defined(prefix: &str, messages: &[DescriptorProto], out: &mut Vec<String>) {
+    /// Every defined type: its full name, whether it is an enum, and its file.
+    type Defs = Vec<(String, bool, String)>;
+    fn defined(prefix: &str, messages: &[DescriptorProto], file: &str, out: &mut Defs) {
         for message in messages {
             let name = format!("{prefix}.{}", message.name());
-            out.extend(
-                message
-                    .enum_type
-                    .iter()
-                    .map(|e| format!("{name}.{}", e.name())),
-            );
-            defined(&name, &message.nested_type, out);
-            out.push(name);
+            for e in &message.enum_type {
+                out.push((format!("{name}.{}", e.name()), true, file.to_owned()));
+            }
+            defined(&name, &message.nested_type, file, out);
+            out.push((name, false, file.to_owned()));
         }
     }
-    fn referenced(messages: &[DescriptorProto], out: &mut Vec<String>) {
+    fn qualify<'a>(scope: &str, name: &str, defs: &'a Defs) -> Option<&'a (String, bool, String)> {
+        let find = |full: &str| defs.iter().find(|d| d.0 == full);
+        if name.starts_with('.') {
+            return find(name);
+        }
+        let mut scope = scope;
+        loop {
+            if let Some(found) = find(&format!("{scope}.{name}")) {
+                return Some(found);
+            }
+            match scope.rfind('.') {
+                Some(at) => scope = &scope[..at],
+                None => break,
+            }
+        }
+        let suffix = format!(".{name}");
+        defs.iter().find(|d| d.0.ends_with(&suffix))
+    }
+    fn rewrite(scope: &str, messages: &mut [DescriptorProto], defs: &Defs, used: &mut Vec<String>) {
         for message in messages {
-            out.extend(message.field.iter().map(|f| f.type_name().to_owned()));
-            out.extend(message.extension.iter().map(|f| f.extendee().to_owned()));
-            referenced(&message.nested_type, out);
+            let scope = format!("{scope}.{}", message.name());
+            for field in message.field.iter_mut().chain(message.extension.iter_mut()) {
+                if let Some(found) = field
+                    .type_name
+                    .as_deref()
+                    .and_then(|n| qualify(&scope, n, defs))
+                {
+                    field.type_name = Some(found.0.clone());
+                    if field.r#type.is_none() {
+                        field.set_type(if found.1 { Type::Enum } else { Type::Message });
+                    }
+                    used.push(found.2.clone());
+                }
+                if let Some(found) = field
+                    .extendee
+                    .as_deref()
+                    .and_then(|n| qualify(&scope, n, defs))
+                {
+                    field.extendee = Some(found.0.clone());
+                    used.push(found.2.clone());
+                }
+            }
+            rewrite(&scope, &mut message.nested_type, defs, used);
         }
     }
 
     let mut set = FileDescriptorSet::decode(bytes).ok()?;
-    let owners: Vec<(String, String)> = set
-        .file
-        .iter()
-        .flat_map(|file| {
-            let prefix = match file.package() {
-                "" => String::new(),
-                package => format!(".{package}"),
-            };
-            let mut names: Vec<String> = file
-                .enum_type
-                .iter()
-                .map(|e| format!("{prefix}.{}", e.name()))
-                .collect();
-            defined(&prefix, &file.message_type, &mut names);
-            names
-                .into_iter()
-                .map(|n| (n, file.name().to_owned()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    for file in &mut set.file {
-        let mut names = Vec::new();
-        referenced(&file.message_type, &mut names);
-        names.extend(file.extension.iter().map(|f| f.extendee().to_owned()));
-        for method in file.service.iter().flat_map(|s| &s.method) {
-            names.extend([
-                method.input_type().to_owned(),
-                method.output_type().to_owned(),
-            ]);
+    let mut defs = Defs::new();
+    for file in &set.file {
+        let prefix = match file.package() {
+            "" => String::new(),
+            package => format!(".{package}"),
+        };
+        for e in &file.enum_type {
+            defs.push((
+                format!("{prefix}.{}", e.name()),
+                true,
+                file.name().to_owned(),
+            ));
         }
-        for name in names {
-            let owner = owners
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, f)| f.clone());
-            if let Some(owner) = owner.filter(|o| o != file.name() && !file.dependency.contains(o))
-            {
+        defined(&prefix, &file.message_type, file.name(), &mut defs);
+    }
+    for file in &mut set.file {
+        let prefix = match file.package() {
+            "" => String::new(),
+            package => format!(".{package}"),
+        };
+        let mut used = Vec::new();
+        rewrite(&prefix, &mut file.message_type, &defs, &mut used);
+        for service in &mut file.service {
+            let scope = format!("{prefix}.{}", service.name());
+            for method in &mut service.method {
+                for name in [&mut method.input_type, &mut method.output_type] {
+                    if let Some(found) = name.as_deref().and_then(|n| qualify(&scope, n, &defs)) {
+                        *name = Some(found.0.clone());
+                        used.push(found.2.clone());
+                    }
+                }
+            }
+        }
+        for owner in used {
+            if owner != file.name() && !file.dependency.contains(&owner) {
                 file.dependency.push(owner);
             }
         }

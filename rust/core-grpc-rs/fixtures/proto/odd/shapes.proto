@@ -1,0 +1,21 @@
+syntax = "proto3";
+package odd.shapes;
+
+import "echo/common.proto";
+import "google/protobuf/timestamp.proto";
+
+message Req {
+  string name = 1;
+  test.echo.ReturnCode code = 2;
+  google.protobuf.Timestamp at = 3;
+  map<string, int64> counts = 4;
+  repeated bytes blobs = 5;
+  optional bool flag = 6;
+}
+
+service Nothing {}
+
+service Shapes {
+  rpc Go(Req) returns (Req);
+  rpc Back(Req) returns (Req);
+}
