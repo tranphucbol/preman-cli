@@ -78,3 +78,5 @@ land; a unit names a thing the way this file does.
 | Held report | The newest 20 run results the desktop keeps for export | `engine/host.ts` `remember(runId, result)` | `preman-desktop` `reports.rs` `ReportWriter` / `CoreWriter` |
 | Dialog ask | A native open/save/confirm dialog the page asks the app for | `main/` dialog IPC | `preman_protocol::dialog::DialogAsk` + `dialog` command |
 | Command aside | The copy-as-cURL/grpcurl panel beside the editor | renderer command aside | `preman-ui` `command_pane.rs` |
+| Library surface | Everything `@preman/core` exports | `core/src/index.ts` | `preman_core` (`rust/core-rs`) |
+| npm launcher | The `preman` npm command that runs the platform binary | `packages/cli/src/bin.ts` | `rust/npm/launcher.cjs` + `@preman/cli-<os>-<cpu>` (`rust/npm/pack.mjs`) |

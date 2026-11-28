@@ -467,3 +467,27 @@ Decision: the page asks for open, save and confirm dialogs through one `dialog` 
 calls `tauri-plugin-dialog`; e2e builds queue answers through `e2e_answer_dialog`.
 Cost: custom button labels are lost: "Search here" and "Link to this" read "Open"; the window text
 says what the pick does. Adds the plugin's rfd and tauri-plugin-fs crates.
+
+## ADR-043: The CLI is lifted by hand; the 741 replay cases are its proof
+
+Status: accepted (2026-11-28, the user)
+Decision: `rust-anything app lift` refuses because the CLI unit (`cli-rs`) was written by hand and
+never bridged, so `gate` cannot run on it. The lift follows the tool's steps by hand instead: the
+fallback, kill switch and clap router leave `rust/app`, `main` calls `cli_rs::run`, and the pure
+binary must replay 741/741. CI runs `app replay` (it starts the fixture servers and copies the
+fixture folders, which a trycmd test cannot) as the CLI's gate; `cli-rs` keeps fmt, clippy and its
+unit tests. Bridging `main.ts` only to satisfy `gate` was rejected: it records exit codes only and
+the lift would strip the bindings again.
+Cost: the CLI has no `rust-anything gate` stamp; its proof is the replay job, so that job must stay
+in CI and its cases may only change per ADR-040.
+
+## ADR-044: npm platform packages under `@preman`; the Rust build does not block releases before the cutover
+
+Status: accepted (2026-11-28, the user)
+Decision: the Rust CLI ships as `preman` (the launcher, `rust/npm/launcher.cjs`) plus five optional
+`@preman/cli-<os>-<cpu>` packages laid out by `rust/npm/pack.mjs`; the user owns the `@preman` org.
+`release.yml` picks the published CLI with `PREMAN_CLI: typescript|rust`. While it is `typescript`,
+the `cli` job (five Rust targets) runs on every tag but its failure does not stop the TypeScript
+release; at the cutover it becomes required.
+Cost: a broken Rust target can sit unnoticed in release runs until the cutover; the CI replay job
+is what catches it earlier.

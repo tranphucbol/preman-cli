@@ -53,6 +53,8 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 040 | Replay normalizes library error text in the cases |
 | 041 | The CLI's interactive picker is drawn by `inquire` |
 | 042 | Desktop native dialogs through `tauri-plugin-dialog`, behind one command |
+| 043 | The CLI is lifted by hand; the 741 replay cases are its proof |
+| 044 | npm platform packages under `@preman`; the Rust build does not block releases before the cutover |
 
 ## Research
 
@@ -93,7 +95,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `core-api-rs` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `core-import-rs` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
 | 6 | `packages/core/src/report/` | 241 | done (plain `core-report-rs`: json, junit, xml, origin; 6 cargo tests + replay; desktop report export uses it) |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | done (`cli-rs`; TTY picker on `inquire`, see open questions) |
-| 7 | `packages/core/src/index.ts` (the library surface) | 149 | claimed by cli-lift 2026-11-28 |
+| 7 | `packages/core/src/index.ts` (the library surface) | 149 | done (`rust/core-rs` = `preman-core`, re-exports the surface in `index.ts` order, a test names every item; shape differences listed in its crate doc) |
 | 8 | `packages/cli/src/render/` | 665 | done (`cli-rs`, own picocolors copy) |
 | 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | done (`cli-rs`) |
 | 10 | `packages/cli/src/main.ts` | 503 | done (`cli-rs`, wired with `app wire . cli-rs --command preman --command copy ... --command run`, kill switch `RUST_ANYTHING_UNIT_CLI=original`; replay 730/741, fallback 0%) |
@@ -120,8 +122,8 @@ Rust from TypeScript and go away with the lift.
 
 | Step | State |
 | --- | --- |
-| `app lift`: fallback rate 0, every unit gated | open (fallback 0% since the CLI front door; replay 730/741, the 11 are library text or ADR-013 writes, ADR-040); claimed by cli-lift 2026-11-28 |
-| npm platform packages and Tauri bundles in `release.yml` | npm platform packages claimed by cli-lift 2026-11-28; Tauri bundles open |
+| `app lift`: fallback rate 0, every unit gated | replay 741/741, fallback 0% (ADR-040 re-record, cli-lift round); `app lift` refuses (`cli-rs` not bridged), so lift by hand per ADR-043: open |
+| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job to be made non-blocking before the cutover); CI replay job open; Tauri bundles open |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
 | `rust/cutover.sh` | open |
 
@@ -151,7 +153,8 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - Bundled google protos for a Rust binary: loading uses protox's embedded copies (nothing on
   disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
   whether protox's copies match the ones protobufjs ships.
-- `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
+- `read-request-header-rs` keeps its own yaml-rust2 parser. The Rust CLI does not link it (only the
+  TypeScript CLI and Electron engine load it), so it retires with them at the cutover; no move.
 - Desktop wasm is 2.28 MB (786 KB gzip, +8.3% in the protos round) and grows each round: set a
   size budget with the ADR-020 re-measure (frame timings now measured unlocked, engine round 2
   merge note).
@@ -159,7 +162,10 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - `app replay` 730/741 with the CLI front door: 11 cases differ only by library error text
   (ADR-003: YAML parser, V8 vs QuickJS, OpenSSL/grpc-js vs rustls) or by the ADR-013 write
   (`env-set-crlf-file`: TS rewrites CRLF as LF and folds two blank lines, the splice keeps both).
-  Settled by ADR-040: re-record them with named `--normalize` patterns (lift round).
+  Settled by ADR-040 and done in the lift round: six named masks in `app-cases/rust-anything.json`,
+  741/741. `run-grpc-script-modules.stderr` came out as `...` in the re-record (the recorder's two
+  runs differed under load) and was restored by hand to the exact stderr; check the noise list after
+  any later `app record`.
 - The CLI's TTY picker is drawn by `inquire`, not `@inquirer/prompts` (same messages and filter,
   different look; no replay case reaches it): accepted, ADR-041.
 - Native dialogs in the Tauri app (`tauri-plugin-dialog` behind one `dialog` command) cannot set
@@ -174,6 +180,16 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   `workspace.e2e.ts` waits were hardened in the protos round. Fix with the throwaway-profile work.
 
 ## Merge notes
+
+- `rust/cli-lift` merged 2026-11-28 (2cddd77: ADR-040 re-record with masks `grpcjsnoconn`,
+  `opensslkey`, `openssltls`, `v8notfunction`, `v8syntax`, `yamlerror`; `env-set-crlf-file` input
+  has one blank line; `rust/core-rs`; `rust/npm` launcher and pack script, installed from packed
+  tarballs only the matching platform package lands, launcher passes version, exit codes and
+  signals; `vendor/google-protos` beside the binary in every package and archive; `release.yml` jobs
+  `cli` (5 targets, static Linux check, `--version` = tag) and `npm-cli` (platform packages before
+  `preman`, skips versions npm has), actionlint clean). Orchestrator replayed from rust-migration:
+  741/741, fallback 0%. Every bridged crate's `rust-anything.json` `root` is the main checkout, so
+  `gate` run from a worktree checks the main checkout's TypeScript.
 
 - `rust/cli-front-door` merged 2026-11-28 (44ac891: `cli-rs`, `core-report-rs`, `rust/app` hands
   every argv to `cli_rs::run`). Fixes to preman's own messages in other crates found by replay:
