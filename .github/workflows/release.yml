@@ -310,6 +310,16 @@ jobs:
           merge-multiple: true
           path: cli
 
+      # The Tauri app's payloads, one directory per target, laid out by
+      # `rust/desktop/scripts/update-payload.sh` in the job that bundles it. None exist until that
+      # job does, and a pattern that matches nothing is not this job's failure.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: desktop-update-*
+          merge-multiple: true
+          path: desktop-update
+
       # The signed document the running app reads to learn this release happened. Skipped for a
       # prerelease entirely, on the same reasoning as npm's dist-tag above: a release candidate
       # must not become the thing existing installs upgrade to. `releases/latest/download/…` is
@@ -325,6 +335,38 @@ jobs:
         run: |
           asset=$(ls mac/*-mac.zip)
           ASSET="$asset" node .github/sign-manifest.mjs
+
+      # The same document once per Tauri target, each naming its platform (ADR-048). darwin-arm64's
+      # name is `update-manifest.json`, the Electron app's: until the release that drops Electron
+      # (ADR-007) that file is the Electron zip's, and the Tauri arm64 payload is left unsigned.
+      - name: Write and sign the Tauri update manifests
+        if: needs.version.outputs.prerelease != 'true' && hashFiles('desktop-update/**') != ''
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          PREMAN_UPDATE_KEY: ${{ secrets.PREMAN_UPDATE_KEY }}
+        run: |
+          for dir in desktop-update/*/; do
+            target=$(basename "$dir")
+            platform=${target%-*}
+            arch=${target#*-}
+            output="update-manifest-$target.json"
+            if [ "$target" = darwin-arm64 ]; then
+              if ls mac/*-mac.zip >/dev/null 2>&1; then
+                echo "::notice::darwin-arm64 is still Electron's update-manifest.json"
+                continue
+              fi
+              output=update-manifest.json
+            fi
+            payloads=("$dir"*)
+            if [ "${#payloads[@]}" -ne 1 ]; then
+              echo "::error::$dir holds ${#payloads[@]} payloads; update-payload.sh writes one"
+              exit 1
+            fi
+            ASSET="${payloads[0]}" OUTPUT="$output" PLATFORM="$platform" ARCH="$arch" \
+              node .github/sign-manifest.mjs
+          done
 
       - name: Publish the GitHub Release
         env:
@@ -351,6 +393,15 @@ jobs:
           fi
           if [ -d cli/archive ]; then
             assets="$assets cli/archive/*"
+          fi
+          # A payload is uploaded only beside the manifest that names it: unsigned, nothing reads it.
+          for manifest in update-manifest-*.json; do
+            [ -f "$manifest" ] || continue
+            target=${manifest#update-manifest-}
+            assets="$assets $manifest $manifest.sig desktop-update/${target%.json}/*"
+          done
+          if [ -f update-manifest.json ] && [ -d desktop-update/darwin-arm64 ] && ! ls mac/*-mac.zip >/dev/null 2>&1; then
+            assets="$assets desktop-update/darwin-arm64/*"
           fi
           # shellcheck disable=SC2086 # deliberate: unset must vanish, not become an empty argument
           gh release create "$TAG" --title "$TAG" \
