@@ -28,6 +28,8 @@ core-runner-rs = { path = "../../core-runner-rs" }
 core-workspace-rs = { path = "../../core-workspace-rs", default-features = false }
 # `{{$random…}}` values for the variables preview, from the same faker the runner will use.
 core-scripts-rs = { path = "../../core-scripts-rs" }
+# A command aside's raw-YAML draft, parsed as the host parses it before `copySelection`.
+core-yaml-rs = { path = "../../core-yaml-rs" }
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
 protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
 serde = { version = "1", features = ["derive"] }
@@ -35,6 +37,10 @@ serde_json = "1"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+# The five native pickers Electron's main process shows (`src/dialogs.rs`): proto files, a proto
+# folder, a checkout, a data file, and where to save a report. Used from Rust only, so the page is
+# granted none of its JavaScript commands.
+tauri-plugin-dialog = "2.8"
 
 [dev-dependencies]
 tempfile = "3"

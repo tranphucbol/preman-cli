@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
-use protocol::{Catalog, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent};
+use protocol::{
+    Catalog, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse, GitStatus, Intent,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -64,6 +66,18 @@ pub fn boot() -> Boot {
         .filter(|value| !value.is_undefined())
         .and_then(|value| serde_wasm_bindgen::from_value(value).ok())
         .unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct Dialog<'a> {
+    ask: &'a DialogAsk,
+}
+
+/// A native picker, shown by the shell: what was picked, empty when the reader cancelled. A report
+/// is written by the shell too, so the page never holds a path it did not get from a dialog.
+pub async fn dialog(ask: &DialogAsk) -> Result<DialogAnswer, EngineError> {
+    let args = to_js(&Dialog { ask }).map_err(unreachable)?;
+    invoke_json("dialog", args).await
 }
 
 #[derive(Serialize)]

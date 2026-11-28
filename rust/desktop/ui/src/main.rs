@@ -9,6 +9,7 @@
 mod body_preview;
 mod body_viewer;
 mod bridge;
+mod command_pane;
 mod console_drawer;
 mod controls;
 mod dialog;
@@ -19,8 +20,10 @@ mod key_value_grid;
 mod menu;
 mod method;
 mod model;
+mod protos_pane;
 mod request_editor;
 mod response_pane;
+mod runner_pane;
 mod session;
 mod settings;
 mod shell;
