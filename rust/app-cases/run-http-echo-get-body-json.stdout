@@ -1,0 +1,56 @@
+{
+  "request": {
+    "name": "Echo Get Body",
+    "path": "admin/Echo Get Body",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/echo",
+  "finalUrl": "http://127.0.0.1:47120/echo",
+  "request_headers": {
+    "content-type": "text/plain",
+    "content-length": "20"
+  },
+  "request_body": "{\"kept\": \"verbatim\"}",
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "method": "GET",
+    "query": {},
+    "body": "{\"kept\": \"verbatim\"}",
+    "cookie": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

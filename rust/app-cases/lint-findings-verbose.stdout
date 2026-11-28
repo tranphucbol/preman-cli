@@ -1,0 +1,16 @@
+workspace [CWD]/test/fixtures/http-ws
+
+  admin/Profile  postman/collections/admin/Profile.request.yaml
+    warn  headers.Authorization  bearer auth replaces the authored "Authorization" header [auth-header-replaced]
+           delete the auth block to send the header instead, or delete the header
+  admin/Bad Auth  postman/collections/admin/Bad Auth.request.yaml
+    error auth.type  auth type "oauth2" is not supported; the request throws before it is sent [auth-type-unknown]
+           use one of: noauth, bearer, basic, apikey
+  admin/Misplaced Body  postman/collections/admin/Misplaced Body.request.yaml
+    warn  body.urlencoded  body.urlencoded is never read because body.type is "json" [body-parts-ignored]
+           set body.type: urlencoded, or delete body.urlencoded
+  admin/Missing Upload  postman/collections/admin/Missing Upload.request.yaml
+    error body.file.src  body.file.src names "upload/missing.bin", which is not on disk [body-file-absent]
+           correct the path
+
+2 errors, 2 warnings in 13 requests checked

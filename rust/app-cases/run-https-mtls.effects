@@ -1,0 +1,8 @@
+db
+HTTP https-mtls GET /echo
+  connection: keep-alive
+  content-length: 20
+  content-type: text/plain
+  host: localhost:47122
+  body: "{\"kept\": \"verbatim\"}"
+  peer: preman test client

@@ -1,0 +1,2 @@
+error: "POST" does not name a service and a method
+expected pkg.Service/Method, which preman holds as pkg.Service.Method

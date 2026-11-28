@@ -1,0 +1,2 @@
+error: unexpected shape in [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml
+values: Expected array, received string

@@ -1,0 +1,26 @@
+payment/Scripted  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+script log: info 1 {"a":[1,2]} null undefined
+script warn: careful
+script error: bad
+script log: 0 OK
+request metadata:
+  x-collection-script: payment
+request body:
+{
+  "text": "edited by hello world"
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "edited by hello world"
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: Fri, 27 Nov 2026 [..] GMT
+  x-initial: fixture
+
+✓ echoed edit
+1 test · 1 passed

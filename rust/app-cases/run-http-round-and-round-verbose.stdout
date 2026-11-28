@@ -1,0 +1,16 @@
+admin/Round And Round  →  GET /loop
+target http://127.0.0.1:47120 [plaintext] (request url)
+warn: stopped after 5 redirects
+
+✗ 302 Found [..]
+redirect 302: http://127.0.0.1:47120/loop → http://127.0.0.1:47120/loop5
+redirect 302: http://127.0.0.1:47120/loop5 → http://127.0.0.1:47120/loop6
+redirect 302: http://127.0.0.1:47120/loop6 → http://127.0.0.1:47120/loop6
+redirect 302: http://127.0.0.1:47120/loop6 → http://127.0.0.1:47120/loop6
+redirect 302: http://127.0.0.1:47120/loop6 → http://127.0.0.1:47120/loop6
+response headers:
+  connection: keep-alive
+  date: Fri, 27 Nov 2026 [..] GMT
+  keep-alive: timeout=5
+  location: /loop6
+  transfer-encoding: chunked

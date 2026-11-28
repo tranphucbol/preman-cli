@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "admin/Body", "--dir", "test/fixtures/http-ws", "--var", "http_url=http://127.0.0.1:47120", "--insecure-file-read"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "run-http-body-outside-insecure-read.in"

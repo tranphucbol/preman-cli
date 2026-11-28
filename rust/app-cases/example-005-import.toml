@@ -1,0 +1,4 @@
+bin.name = "preman"
+args = ["import", "--into", "payment", "--", "grpcurl", "-plaintext", "-proto", "~/src/refund-core/api/refund/v1/refund.proto", "-d", '{"id":"r-1"}', "localhost:9090", "refund.v1.RefundService/Get"]
+status.code = 1
+fs.sandbox = true

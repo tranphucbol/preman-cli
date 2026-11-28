@@ -1,0 +1,18 @@
+$kind: grpc-request
+name: Auth
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+auth:
+  type: bearer
+  credentials:
+    token: tok-{{greeting}}
+order: 99

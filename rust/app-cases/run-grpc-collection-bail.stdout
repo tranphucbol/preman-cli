@@ -1,0 +1,10 @@
+payment  2 requests
+
+✓ payment/Ping  OK / OK [..] 1/1 tests
+✗ payment/Echo  OK / INVALID_ARGUMENT [..] 1/2 tests
+  ✗ return_code is as expected
+    expected 'INVALID_ARGUMENT' to equal 'OK'
+
+2 requests · 1 ok · 1 business · 3 assertions · 2 passed · 1 failed · [..]
+stopped early: --bail
+saved trans_id=[..] last_return_code=INVALID_ARGUMENT → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

@@ -1,0 +1,22 @@
+{
+  "root": "[CWD]/test/fixtures/http-ws",
+  "workspace": [],
+  "requests": [
+    {
+      "path": "admin/Profile",
+      "file": "postman/collections/admin/Profile.request.yaml",
+      "findings": [
+        {
+          "rule": "auth-header-replaced",
+          "severity": "warning",
+          "field": "headers.Authorization",
+          "message": "bearer auth replaces the authored \"Authorization\" header",
+          "remedy": "delete the auth block to send the header instead, or delete the header"
+        }
+      ]
+    }
+  ],
+  "checked": 9,
+  "errors": 0,
+  "warnings": 1
+}

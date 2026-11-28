@@ -1,0 +1,2 @@
+error: request body is not valid JSON after pre-request scripts: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+  line 1: {not json

@@ -1,0 +1,10 @@
+admin/Echo Get Body  →  GET /echo
+target http://localhost:47120 [plaintext] (--url)
+
+✓ 200 OK [..]
+{
+  "method": "GET",
+  "query": {},
+  "body": "{\"kept\": \"verbatim\"}",
+  "cookie": ""
+}

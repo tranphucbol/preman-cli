@@ -1,0 +1,76 @@
+{
+  "request": {
+    "name": "Round And Round",
+    "path": "admin/Round And Round",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Round And Round.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [
+    "stopped after 5 redirects"
+  ],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 3,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/loop",
+  "finalUrl": "http://127.0.0.1:47120/loop6",
+  "request_headers": {},
+  "request_body": null,
+  "ok": false,
+  "status": {
+    "code": 302,
+    "name": "Found",
+    "message": ""
+  },
+  [..],
+  "response": null,
+  "responseHeaders": {
+    "location": "/loop6",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": [
+    {
+      "status": 302,
+      "from": "http://127.0.0.1:47120/loop",
+      "to": "http://127.0.0.1:47120/loop5"
+    },
+    {
+      "status": 302,
+      "from": "http://127.0.0.1:47120/loop5",
+      "to": "http://127.0.0.1:47120/loop6"
+    },
+    {
+      "status": 302,
+      "from": "http://127.0.0.1:47120/loop6",
+      "to": "http://127.0.0.1:47120/loop6"
+    },
+    {
+      "status": 302,
+      "from": "http://127.0.0.1:47120/loop6",
+      "to": "http://127.0.0.1:47120/loop6"
+    },
+    {
+      "status": 302,
+      "from": "http://127.0.0.1:47120/loop6",
+      "to": "http://127.0.0.1:47120/loop6"
+    }
+  ]
+}

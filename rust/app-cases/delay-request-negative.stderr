@@ -1,0 +1,4 @@
+error: Option '--delay-request' argument is ambiguous.
+Did you forget to specify the option argument for '--delay-request'?
+To specify an option argument starting with a dash use '--delay-request=-XYZ'.
+run `preman --help` for usage

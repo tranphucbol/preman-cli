@@ -1,0 +1,45 @@
+{
+  "plan": {
+    "format": "grpcurl",
+    "kind": "grpc-request",
+    "name": "Echo (2)",
+    "request": {
+      "$kind": "grpc-request",
+      "name": "Echo (2)",
+      "url": "localhost:19099",
+      "methodPath": "test.echo.EchoService.Echo",
+      "message": {
+        "content": "{\"text\":\"hi\"}"
+      },
+      "metadata": [
+        {
+          "key": "x-team",
+          "value": "core"
+        }
+      ],
+      "schema": {
+        "source": "file",
+        "location": "echo/echo.proto"
+      }
+    },
+    "contents": "$kind: grpc-request\nname: Echo (2)\nurl: localhost:19099\nmethodPath: test.echo.EchoService.Echo\nschema:\n  source: file\n  location: echo/echo.proto\nmessage:\n  content: '{\"text\":\"hi\"}'\nmetadata:\n  - key: x-team\n    value: core\n",
+    "dropped": [
+      {
+        "flag": "-plaintext",
+        "reason": "preman infers TLS from the target and layers certificates through --ssl-*"
+      },
+      {
+        "flag": "-import-path",
+        "reason": "preman derives include dirs by climbing from the .proto to its checkout"
+      }
+    ],
+    "warnings": [
+      "echo/echo.proto is not on this machine, so it is named but not declared",
+      "point a link at its checkout with `preman protos link <name> <checkout>`"
+    ],
+    "specs": null
+  },
+  "name": "Echo (2)",
+  "destination": "payment",
+  "file": null
+}

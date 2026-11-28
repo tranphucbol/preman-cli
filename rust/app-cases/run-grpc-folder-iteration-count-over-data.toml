@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "payment/nested", "--dir", "test/fixtures/ws", "-n", "3", "--iteration-data", "test/fixtures/data/users.json"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 0
+fs.sandbox = true
+fs.base = "run-grpc-folder-iteration-count-over-data.in"

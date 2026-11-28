@@ -1,0 +1,25 @@
+payment/Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+warn: afterResponse scripts skipped: the call failed at the transport level
+script log: generated trans_id [..]
+request metadata:
+  x-collection-script: payment
+  x-request-id: [..]
+  x-scripted: beforeInvoke
+request body:
+{
+  "text": "hello [..]",
+  "amount": "9007199254740993",
+  "trans_id": "[..]",
+  "mode": "TRANSPORT_FAIL"
+}
+
+✗ INTERNAL [..]
+handler exploded
+response metadata:
+  content-type: application/grpc+proto
+  date: Fri, 27 Nov 2026 [..] GMT
+  x-initial: fixture
+trailers:
+  x-handled-by: fixture-server
+saved trans_id=[..] → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

@@ -1,0 +1,6 @@
+{
+  "name": "LOCAL",
+  "file": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+  "key": "greeting",
+  "value": "hi"
+}

@@ -1,0 +1,13 @@
+[2mworkspace [CWD]/test/fixtures/ws[22m
+
+[1mrequests[22m
+  [36mpayment[39m
+    Ping  [2mgrpc[22m
+    Echo  [2mgrpc[22m
+    Legacy Http  [33mwebsocket-request[39m
+    Descriptor Only  [2mgrpc[22m
+  [36mpayment/nested[39m
+    Deep Echo  [2mgrpc[22m
+
+[1menvironments[22m
+  LOCAL  [2m5 vars[22m

@@ -1,0 +1,12 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.request.method = "FROB";
+order: 99

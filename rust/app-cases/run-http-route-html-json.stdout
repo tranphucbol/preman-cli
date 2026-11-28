@@ -1,0 +1,48 @@
+{
+  "request": {
+    "name": "Route",
+    "path": "admin/Route",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Route.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/html",
+  "finalUrl": "http://127.0.0.1:47120/html",
+  "request_headers": {},
+  "request_body": null,
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": "<!doctype html><html><head><title>Fixture</title></head><body><h1 id='t'>Hello</h1></body></html>",
+  "responseHeaders": {
+    "content-type": "text/html; charset=utf-8",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

@@ -1,0 +1,11 @@
+$kind: http-request
+name: Apikey Query
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: apikey
+  credentials:
+    key: api_key
+    value: k
+    in: query
+order: 99

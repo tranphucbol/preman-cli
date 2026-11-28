@@ -1,0 +1,10 @@
+admin/Body  →  POST /echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "method": "POST",
+  "query": {},
+  "body": "note=a%2Bb%2Fc%3D&%C3%BCn%C3%AF=%E2%9C%93+%F0%9F%9A%80",
+  "cookie": ""
+}

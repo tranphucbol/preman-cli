@@ -1,0 +1,6 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47111 [tls] (--url) · schema proto-file
+
+✗ UNAVAILABLE [..]
+No connection established. Last error: 80FF1FFF01000000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 116
+ ([..]). Resolution note: 

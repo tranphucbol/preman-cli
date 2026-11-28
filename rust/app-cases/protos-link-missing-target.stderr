@@ -1,0 +1,2 @@
+error: usage: preman protos link <name> <path-to-checkout>
+run `preman protos` to see which links are missing

@@ -1,0 +1,53 @@
+{
+  "root": "[CWD]/test/fixtures/ws",
+  "workspaceId": "[..]",
+  "requests": [
+    {
+      "path": "payment/Ping",
+      "name": "Ping",
+      "kind": "grpc-request",
+      "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Ping.request.yaml"
+    },
+    {
+      "path": "payment/Echo",
+      "name": "Echo",
+      "kind": "grpc-request",
+      "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Echo.request.yaml"
+    },
+    {
+      "path": "payment/Legacy Http",
+      "name": "Legacy Http",
+      "kind": "websocket-request",
+      "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Legacy Http.request.yaml"
+    },
+    {
+      "path": "payment/Descriptor Only",
+      "name": "Descriptor Only",
+      "kind": "grpc-request",
+      "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Descriptor Only.request.yaml"
+    },
+    {
+      "path": "payment/nested/Deep Echo",
+      "name": "Deep Echo",
+      "kind": "grpc-request",
+      "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml"
+    }
+  ],
+  "environments": [
+    {
+      "name": "LOCAL",
+      "file": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+      "keys": [
+        "grpc_url",
+        "trans_id",
+        "greeting",
+        "mode",
+        "nested_token"
+      ]
+    }
+  ],
+  "specs": [
+    "[CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto",
+    "[CWD]/test/fixtures/ws/src/main/proto/echo/common.proto"
+  ]
+}

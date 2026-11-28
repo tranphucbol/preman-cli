@@ -1,0 +1,6 @@
+db
+GRPC plain Echo
+  authorization: Basic w7xzZXI6cDpzcw==
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  message: {"text":"hi"}

@@ -1,0 +1,8 @@
+# crlf file
+name: LOCAL
+values:
+  - key: greeting
+    value: hi
+
+  - key: other # keep me
+    value: x

@@ -1,0 +1,4 @@
+db
+CDP signedOut GET /json/list
+CDP signedOut ws {"id":1,"method":"DOMStorage.enable","params":{}}
+CDP signedOut ws {"id":2,"method":"DOMStorage.getDOMStorageItems","params":{"storageId":{"securityOrigin":"https://desktop.postman.com","isLocalStorage":true}}}

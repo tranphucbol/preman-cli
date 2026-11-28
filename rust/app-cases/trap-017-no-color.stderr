@@ -1,0 +1,2 @@
+error: Unknown option '--no-color'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--no-color"
+run `preman --help` for usage

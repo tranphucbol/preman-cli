@@ -1,0 +1,84 @@
+{
+  "request": {
+    "name": "Login",
+    "path": "admin/Login",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Login.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [
+    {
+      "name": "logged in",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    },
+    {
+      "name": "the live cookie survived the delete-then-set pair",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "token": "jwt-123"
+  },
+  "savedTo": "[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml",
+  "exitCode": 0,
+  "method": "POST",
+  "url": "http://127.0.0.1:47120/login",
+  "finalUrl": "http://127.0.0.1:47120/login",
+  "request_headers": {
+    "content-type": "application/json",
+    "content-length": "45"
+  },
+  "request_body": "{\n  \"user_name\": \"admin\",\n  \"password\": \"1\"\n}",
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "reason_code": "SUCCESSFUL",
+    "data": {
+      "token": "jwt-123"
+    }
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "set-cookie": [
+      "sid=; Path=/legacy; Max-Age=0",
+      "sid=session-abc; Path=/; HttpOnly"
+    ],
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [
+    "sid=; Path=/legacy; Max-Age=0",
+    "sid=session-abc; Path=/; HttpOnly"
+  ],
+  "redirects": []
+}

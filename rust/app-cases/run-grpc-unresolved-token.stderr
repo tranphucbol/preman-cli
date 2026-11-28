@@ -1,0 +1,3 @@
+error: could not resolve all variables in message body
+undefined variables: {{never_defined}}
+define them in the environment file, or pass --var key=value

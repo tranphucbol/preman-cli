@@ -1,0 +1,21 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+script log [collection payment]: from-collection hello
+request body:
+{
+  "text": "ping"
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "ping"
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: Fri, 27 Nov 2026 [..] GMT
+  x-initial: fixture
+
+✓ message echoes what we sent
+1 test · 1 passed

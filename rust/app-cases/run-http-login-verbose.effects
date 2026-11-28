@@ -1,0 +1,7 @@
+db
+HTTP http POST /login
+  connection: keep-alive
+  content-length: 45
+  content-type: application/json
+  host: 127.0.0.1:47120
+  body: "{\n  \"user_name\": \"admin\",\n  \"password\": \"1\"\n}"

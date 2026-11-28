@@ -1,0 +1,4 @@
+name: QC
+values:
+  - key: grpc_url
+    value: localhost:1

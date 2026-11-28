@@ -1,0 +1,15 @@
+$kind: grpc-request
+name: Dynamic
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "x",
+      "no_such_field": 1
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+order: 99

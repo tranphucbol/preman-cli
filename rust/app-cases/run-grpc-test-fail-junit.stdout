@@ -1,0 +1,8 @@
+<testsuites name="preman" tests="2" failures="1" errors="0" [..]>
+  <testsuite name="payment/Echo" tests="2" failures="1" errors="0" [..]>
+    <testcase classname="payment/Echo" name="return_code is as expected" [..]>
+      <failure type="AssertionError">expected &apos;OK&apos; to equal &apos;NOPE&apos;</failure>
+    </testcase>
+    <testcase classname="payment/Echo" name="grpc status is OK" [..]/>
+  </testsuite>
+</testsuites>

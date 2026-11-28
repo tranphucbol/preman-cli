@@ -1,0 +1,14 @@
+$kind: http-request
+name: Quoting
+url: "{{http_url}}/echo?a=it's&b=$HOME"
+method: POST
+headers:
+  x-quote: "it's a \"test\" $(rm -rf) `tick`"
+body:
+  type: text
+  content: |-
+    line 'one'
+    line "two" ✓
+auth:
+  type: noauth
+order: 99

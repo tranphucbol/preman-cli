@@ -1,0 +1,12 @@
+$kind: http-request
+name: Misplaced Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: json
+  urlencoded:
+    - key: a
+      value: b
+auth:
+  type: noauth
+order: 99

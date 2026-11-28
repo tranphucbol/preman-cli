@@ -1,0 +1,3 @@
+error: put the pasted command after a `--` fence
+preman owns -d, -e, -k, -n, -r and -v, and curl spells all six differently
+example: preman import curl --into acme -- curl -k -H 'accept: application/json' https://api.test/orders

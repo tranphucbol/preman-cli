@@ -1,0 +1,11 @@
+error: "admin" is a collection of 9 requests
+copy one request at a time
+  admin/Login
+  admin/Profile
+  admin/Denied
+  admin/Echo Get Body
+  admin/Squeezed
+  admin/Round And Round
+  admin/Side Login
+  admin/Callback Login
+  admin/Signed Form

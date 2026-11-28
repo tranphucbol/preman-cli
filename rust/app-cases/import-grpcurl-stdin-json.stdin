@@ -1,0 +1,1 @@
+grpcurl -plaintext -import-path src/main/proto -proto echo/echo.proto -H 'x-team: core' -d '{"text":"hi"}' localhost:19099 test.echo.EchoService/Echo

@@ -1,0 +1,6 @@
+payment  1 request
+
+✓ payment/Ping  OK / OK [..] 1/1 tests
+
+1 request · 1 ok · 1 assertion · 1 passed · [..]
+stopped early: run budget exhausted

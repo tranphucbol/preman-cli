@@ -1,0 +1,1 @@
+curl -u 'user:pa ss' -F 'note=hi' -F 'file=@upload/receipt.txt' http://127.0.0.1:47120/echo

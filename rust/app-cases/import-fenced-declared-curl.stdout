@@ -1,0 +1,6 @@
+Would import GET echo into admin
+
+$kind: http-request
+name: echo
+method: GET
+url: http://127.0.0.1:47120/echo

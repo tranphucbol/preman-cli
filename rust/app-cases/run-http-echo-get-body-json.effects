@@ -1,0 +1,7 @@
+db
+HTTP http GET /echo
+  connection: keep-alive
+  content-length: 20
+  content-type: text/plain
+  host: 127.0.0.1:47120
+  body: "{\"kept\": \"verbatim\"}"

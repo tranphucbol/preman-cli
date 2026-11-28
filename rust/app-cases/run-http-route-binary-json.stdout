@@ -1,0 +1,48 @@
+{
+  "request": {
+    "name": "Route",
+    "path": "admin/Route",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Route.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/binary",
+  "finalUrl": "http://127.0.0.1:47120/binary",
+  "request_headers": {},
+  "request_body": null,
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": "\u0000\u0001\u0002\u0003���PNG",
+  "responseHeaders": {
+    "content-type": "application/octet-stream",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

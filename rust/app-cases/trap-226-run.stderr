@@ -1,0 +1,8 @@
+error: no request or collection matches "héllo wörld"
+available:
+  payment/Ping
+  payment/Echo
+  payment/Legacy Http
+  payment/Descriptor Only
+  payment/Slow
+  payment/nested/Deep Echo

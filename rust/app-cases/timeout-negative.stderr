@@ -1,0 +1,4 @@
+error: Option '--timeout' argument is ambiguous.
+Did you forget to specify the option argument for '--timeout'?
+To specify an option argument starting with a dash use '--timeout=-XYZ'.
+run `preman --help` for usage

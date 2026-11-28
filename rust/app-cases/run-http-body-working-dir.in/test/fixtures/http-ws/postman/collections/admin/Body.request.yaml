@@ -1,0 +1,11 @@
+$kind: http-request
+name: Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: file
+  file:
+    src: receipt.txt
+auth:
+  type: noauth
+order: 99

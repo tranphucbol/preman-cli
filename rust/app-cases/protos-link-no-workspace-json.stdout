@@ -1,0 +1,5 @@
+{
+  "name": "echo",
+  "target": "[CWD]/test/fixtures/ws/src/main/proto",
+  "resolves": true
+}

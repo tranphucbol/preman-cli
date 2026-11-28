@@ -1,0 +1,1 @@
+set greeting=hi in LOCAL ([CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml)

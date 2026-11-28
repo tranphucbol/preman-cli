@@ -1,0 +1,7 @@
+db
+HTTP http POST /echo
+  connection: keep-alive
+  content-length: 54
+  content-type: application/x-www-form-urlencoded
+  host: 127.0.0.1:47120
+  body: "note=a%2Bb%2Fc%3D&%C3%BCn%C3%AF=%E2%9C%93+%F0%9F%9A%80"

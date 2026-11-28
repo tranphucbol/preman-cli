@@ -1,0 +1,12 @@
+$kind: http-request
+name: Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: graphql
+  graphql:
+    query: 'query Receipt($id: Int!) { receipt(id: $id) { id } }'
+    variables: '{"id":7}'
+auth:
+  type: noauth
+order: 99

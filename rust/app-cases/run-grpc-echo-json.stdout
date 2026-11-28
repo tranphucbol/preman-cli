@@ -1,0 +1,91 @@
+{
+  "request": {
+    "name": "Echo",
+    "path": "payment/Echo",
+    "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Echo.request.yaml"
+  },
+  "protocol": "grpc",
+  "target": {
+    "authority": "localhost:47101",
+    "tls": false,
+    "source": "config/application-local.yml grpc.port"
+  },
+  "warnings": [],
+  "console": [
+    {
+      "level": "log",
+      "text": "generated trans_id [..]",
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "sideRequests": [],
+  "tests": [
+    {
+      "name": "return_code is as expected",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    },
+    {
+      "name": "grpc status is OK",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "trans_id": "[..]",
+    "last_return_code": "OK"
+  },
+  "savedTo": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+  "exitCode": 0,
+  "methodPath": "test.echo.EchoService.Echo",
+  "schemaSource": "proto-file",
+  "request_message": {
+    "text": "hello [..]",
+    "amount": "9007199254740993",
+    "trans_id": "[..]",
+    "mode": "SUCCEED"
+  },
+  "request_metadata": {
+    "x-request-id": "[..]",
+    "x-collection-script": "payment",
+    "x-scripted": "beforeInvoke"
+  },
+  "ok": true,
+  "status": {
+    "code": 0,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "OK",
+    "message": "done",
+    "echoed": "hello [..]",
+    "amount": "9007199254740993",
+    "trans_id": "[..]"
+  },
+  "responseMetadata": {
+    "content-type": "application/grpc+proto",
+    "x-initial": "fixture",
+    "date": "Fri, 27 Nov 2026 [..] GMT"
+  },
+  "trailers": {},
+  "returnCode": "OK"
+}

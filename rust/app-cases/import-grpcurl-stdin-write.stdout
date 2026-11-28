@@ -1,0 +1,9 @@
+Imported gRPC Echo (2) -> postman/collections/payment/Echo (2).request.yaml
+
+  Not imported
+    -plaintext    preman infers TLS from the target and layers certificates through --ssl-*
+    -import-path  preman derives include dirs by climbing from the .proto to its checkout
+
+  Warnings
+    echo/echo.proto is not on this machine, so it is named but not declared
+    point a link at its checkout with `preman protos link <name> <checkout>`

@@ -1,0 +1,13 @@
+db
+HTTP http POST /redirect-preserve
+  connection: keep-alive
+  content-length: 18
+  content-type: image/png
+  host: 127.0.0.1:47120
+  body: "PNG fixture bytes\n"
+HTTP http POST /echo?redirected=true
+  connection: keep-alive
+  content-length: 18
+  content-type: image/png
+  host: 127.0.0.1:47120
+  body: "PNG fixture bytes\n"

@@ -1,0 +1,5 @@
+[CWD]/test/fixtures/ws/.postman/resources.yaml
+
+not on a shared link
+  ../src/main/proto/echo/echo.proto
+  ../src/main/proto/echo/common.proto

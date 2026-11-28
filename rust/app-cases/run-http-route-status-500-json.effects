@@ -1,0 +1,5 @@
+db
+HTTP http GET /status/500
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)

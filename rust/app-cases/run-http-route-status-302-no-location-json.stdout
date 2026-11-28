@@ -1,0 +1,51 @@
+{
+  "request": {
+    "name": "Route",
+    "path": "admin/Route",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Route.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 3,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/status/302",
+  "finalUrl": "http://127.0.0.1:47120/status/302",
+  "request_headers": {},
+  "request_body": null,
+  "ok": false,
+  "status": {
+    "code": 302,
+    "name": "Found",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "FAILED",
+    "status": 302
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "Fri, 27 Nov 2026 [..] GMT",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

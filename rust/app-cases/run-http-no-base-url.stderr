@@ -1,0 +1,3 @@
+error: could not determine an HTTP origin from "/login"
+the url has no scheme or host after interpolation
+set the base url variable in the environment (e.g. admin_http_url), or pass --url <origin>

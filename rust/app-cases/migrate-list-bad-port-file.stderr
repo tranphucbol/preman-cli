@@ -1,0 +1,3 @@
+error: could not read a debugging port from home/Library/Application Support/Postman/DevToolsActivePort
+line 1 was "not-a-port"
+open Postman Desktop and sign in, then try again

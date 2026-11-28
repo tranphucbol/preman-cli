@@ -1,0 +1,7 @@
+db
+GRPC plain Echo
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  x-request-id: [..]
+  x-scripted: beforeInvoke
+  message: {"text":"hello [..]","amount":"9007199254740993","trans_id":"[..]","mode":"SUCCEED"}

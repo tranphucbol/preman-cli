@@ -1,0 +1,10 @@
+admin/Body  →  POST /echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "method": "POST",
+  "query": {},
+  "body": "{\"query\":\"query Receipt($id: Int!) { receipt(id: $id) { id } }\",\"variables\":{\"id\":7}}",
+  "cookie": ""
+}

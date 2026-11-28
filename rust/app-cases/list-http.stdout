@@ -1,0 +1,16 @@
+workspace [CWD]/test/fixtures/http-ws
+
+requests
+  admin
+    Login  http-request
+    Profile  http-request
+    Denied  http-request
+    Echo Get Body  http-request
+    Squeezed  http-request
+    Round And Round  http-request
+    Side Login  http-request
+    Callback Login  http-request
+    Signed Form  http-request
+
+environments
+  QC  2 vars

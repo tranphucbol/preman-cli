@@ -1,0 +1,6 @@
+admin/Echo Get Body  →  GET /echo
+target https://localhost:47121 [tls] (--url)
+warn: the server certificate is not trusted; pass --ssl-extra-ca-certs <path> to trust its CA, or -k to skip verification
+
+✗ no response [..]
+unable to verify the first certificate

@@ -1,0 +1,13 @@
+$kind: http-request
+name: Body
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: formdata
+  formdata:
+    - key: receipt
+      type: file
+      src: missing.pdf
+auth:
+  type: noauth
+order: 99

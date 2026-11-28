@@ -1,0 +1,9 @@
+admin/Echo Get Body  →  GET /echo
+target https://localhost:47121 [tls] (--url)
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "peer": null,
+  "path": "/echo"
+}

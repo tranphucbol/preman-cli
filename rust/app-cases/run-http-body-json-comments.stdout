@@ -1,0 +1,10 @@
+admin/Body  →  POST /echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "method": "POST",
+  "query": {},
+  "body": "{\n  // comment\n  \"a\": \"uploaded\", /* more */\n  \"url\": \"http://x/*y*/\"\n}",
+  "cookie": ""
+}

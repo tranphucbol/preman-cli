@@ -1,0 +1,2 @@
+error: auth type "hawk" is not supported
+supported types: noauth, bearer, basic, apikey

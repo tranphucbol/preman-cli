@@ -1,0 +1,10 @@
+bin.name = "preman"
+args = ["env", "héllo wörld", "--dir", "test/fixtures/ws"]
+env.add.FORCE_COLOR = "1"
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "trap-040-env.in"

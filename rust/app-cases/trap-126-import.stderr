@@ -1,0 +1,2 @@
+error: could not read "héllo wörld"
+ENOENT: no such file or directory, open 'héllo wörld'

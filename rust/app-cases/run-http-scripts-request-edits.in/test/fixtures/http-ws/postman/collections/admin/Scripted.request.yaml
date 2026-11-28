@@ -1,0 +1,28 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/echo"
+method: POST
+headers:
+  - key: x-stamp
+    value: "{{stamp}}"
+body:
+  type: text
+  content: '{"stamp": "{{stamp}}"}'
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.environment.set("stamp", "set-by-the-script");
+      pm.request.headers.upsert("X-Added", "yes");
+      pm.request.url.query.add("added", "1");
+      console.log(pm.request.method, String(pm.request.url));
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const b = pm.response.json();
+      pm.test("status", () => pm.response.to.have.status(200));
+      pm.test("fails on purpose", () => pm.expect(b.method).to.equal("GET"));
+      console.log(pm.response.code, pm.response.headers.get("content-type"), pm.response.responseTime >= 0);
+order: 99

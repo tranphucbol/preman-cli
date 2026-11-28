@@ -1,0 +1,15 @@
+payment/Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "hello [..]",
+  "amount": "9007199254740993",
+  "trans_id": "[..]"
+}
+
+✓ return_code is as expected
+✓ grpc status is OK
+2 tests · 2 passed
