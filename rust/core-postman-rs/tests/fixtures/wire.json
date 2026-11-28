@@ -1,0 +1,1260 @@
+[
+ {
+  "name": "proxy read",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA3MQ0KDQp7ImRhdGEiOnsibmFtZSI6IkFkYXB0ZXIiLCJpdGVtcyI6W3siaWQiOiJpIiwiJGtpbmQiOiJodHRwLXJlcXVlc3QifV19fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy read without team",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "t"
+    },
+    "call": {
+     "service": "sync",
+     "path": "/workspace/w?populate=true"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA3MQ0KDQp7ImRhdGEiOnsibmFtZSI6IkFkYXB0ZXIiLCJpdGVtcyI6W3siaWQiOiJpIiwiJGtpbmQiOiJodHRwLXJlcXVlc3QifV19fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: t\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 69\r\n\r\n{\"service\":\"sync\",\"method\":\"GET\",\"path\":\"/workspace/w?populate=true\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy explicit method",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "workspaces",
+     "path": "/workspaces",
+     "method": "POST"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCltd"
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 61\r\n\r\n{\"service\":\"workspaces\",\"method\":\"POST\",\"path\":\"/workspaces\"}"
+  ],
+  "result": {
+   "ok": []
+  }
+ },
+ {
+  "name": "proxy gzip",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtRW5jb2Rpbmc6IGd6aXANCkNvbnRlbnQtTGVuZ3RoOiA4Ng0KDQofiwgAAAAAAAATFcYxCoAwDEDRu3wc6wWyeQ5xCDRgEEtt41R6d/FNb5A1FBkUvQ1hy1rDGgkPuzuyDzwjOInl8vL/jKhrs+e1Hsxjzg9IhLzIRwAAAA=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy deflate",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtRW5jb2Rpbmc6IGRlZmxhdGUNCkNvbnRlbnQtTGVuZ3RoOiA3NA0KDQp4nBXGMQqAMAxA0bt8HOsFsnkOcQg0YBBLbeNUenfxTW+QNRQZFL0NYctawxoJD7s7sg88IziJ5fLy/4yoa7PntR7MY84PLfwXTw=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy brotli",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtRW5jb2Rpbmc6IGJyDQpDb250ZW50LUxlbmd0aDogNzUNCg0KG0YAIKwOeDPmqgRTU4OSXLmvRfbItmZaEEnr9HWxTBE4uQhrkZYyurABB07hMuA4iG7DxtgZLosgh0NUG79vU+SxOJiW5OYqoHoB"
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy chunked",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KDQo0DQp7ImEiDQozDQo6MX0NCjANCg0K"
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "a": 1
+   }
+  }
+ },
+ {
+  "name": "proxy refusal by name",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNDA0IE5vdCBGb3VuZA0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uDQpDb250ZW50LUxlbmd0aDogNzYNCg0KeyJlcnJvciI6eyJuYW1lIjoiaW52YWxpZFBhdGhFcnJvciIsIm1lc3NhZ2UiOiJjb2xsZWN0aW9uIG1heSBub3QgcmVhZCBpdCJ9fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy refused collection /v3/collections/c1: invalidPathError",
+    "details": [
+     "collection may not read it",
+     "Postman no longer allows this path through the proxy"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy refusal by code with 200",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAzOQ0KDQp7ImVycm9yIjp7ImNvZGUiOiJSRVNPVVJDRV9OT1RfRk9VTkQifX0="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy refused collection /v3/collections/c1: RESOURCE_NOT_FOUND",
+    "details": [],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy refusal unknown name",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNDAwIEJhZCBSZXF1ZXN0DQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA2MA0KDQp7ImVycm9yIjp7Im5hbWUiOiJzb21ldGhpbmdFbHNlIiwiY29kZSI6IlgiLCJtZXNzYWdlIjoibm8ifX0="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy refused collection /v3/collections/c1: somethingElse",
+    "details": [
+     "no"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy error without name or code",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNTAwIEludGVybmFsIFNlcnZlciBFcnJvcg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uDQpDb250ZW50LUxlbmd0aDogMjgNCg0KeyJlcnJvciI6eyJtZXNzYWdlIjoiYm9vbSJ9fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy answered 500 for collection /v3/collections/c1",
+    "details": [
+     "the token may have expired; bring Postman Desktop to the front and try again"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy unauthorised",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNDAxIFVuYXV0aG9yaXplZA0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uDQpDb250ZW50LUxlbmd0aDogMjENCg0KeyJtZXNzYWdlIjoiZXhwaXJlZCJ9"
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy answered 401 for collection /v3/collections/c1",
+    "details": [
+     "the token may have expired; bring Postman Desktop to the front and try again"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy html",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNTAyIEJhZCBHYXRld2F5DQpDb250ZW50LVR5cGU6IHRleHQvaHRtbA0KQ29udGVudC1MZW5ndGg6IDIyDQoNCjxodG1sPmJhZCBnYXRld2F5PC9odD4="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy returned 502 and no JSON for /v3/collections/c1",
+    "details": [
+     "Unexpected token '<', \"<html>bad \"... is not valid JSON"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy empty body",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMA0KDQo="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy returned 200 and no JSON for /v3/collections/c1",
+    "details": [
+     "Unexpected end of JSON input"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy no content",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjA0IE5vIENvbnRlbnQNCg0K"
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy returned 204 and no JSON for /v3/collections/c1",
+    "details": [
+     "Unexpected end of JSON input"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy trailing garbage",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA5DQoNCnsiYSI6MX0geA=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy returned 200 and no JSON for /v3/collections/c1",
+    "details": [
+     "Unexpected non-whitespace character after JSON at position 8 (line 1 column 9)"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy redirect 307",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzA3IFRlbXBvcmFyeSBSZWRpcmVjdA0KTG9jYXRpb246IC93cy9wcm94eTINCkNvbnRlbnQtTGVuZ3RoOiAwDQoNCg=="
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA3MQ0KDQp7ImRhdGEiOnsibmFtZSI6IkFkYXB0ZXIiLCJpdGVtcyI6W3siaWQiOiJpIiwiJGtpbmQiOiJodHRwLXJlcXVlc3QifV19fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}",
+   "POST /ws/proxy2 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy redirect 303",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAzIFNlZSBPdGhlcg0KTG9jYXRpb246IGh0dHA6Ly8xMjcuMC4wLjE6e3BvcnR9L2Vsc2V3aGVyZQ0KQ29udGVudC1MZW5ndGg6IDANCg0K"
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA3MQ0KDQp7ImRhdGEiOnsibmFtZSI6IkFkYXB0ZXIiLCJpdGVtcyI6W3siaWQiOiJpIiwiJGtpbmQiOiJodHRwLXJlcXVlc3QifV19fQ=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}",
+   "GET /elsewhere HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "ok": {
+    "data": {
+     "name": "Adapter",
+     "items": [
+      {
+       "id": "i",
+       "$kind": "http-request"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "proxy truncated body",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMjANCg0KeyJkYXRhIg=="
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "the Postman proxy returned 200 and no JSON for /v3/collections/c1",
+    "details": [
+     "terminated"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy connection closed",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    }
+   }
+  },
+  "responses": [
+   {
+    "data": ""
+   }
+  ],
+  "received": [
+   "POST /ws/proxy HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\ncontent-type: application/json\r\nx-access-token: not-a-real-token\r\nx-entity-team-id: 77\r\nx-entity-type: collection\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 67\r\n\r\n{\"service\":\"collection\",\"method\":\"GET\",\"path\":\"/v3/collections/c1\"}"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "could not reach the Postman proxy for collection /v3/collections/c1",
+    "details": [
+     "fetch failed",
+     "migration needs network access to Postman"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "proxy bad url",
+  "call": {
+   "proxy": {
+    "session": {
+     "accessToken": "not-a-real-token",
+     "teamId": "77"
+    },
+    "call": {
+     "service": "collection",
+     "path": "/v3/collections/c1",
+     "entityType": "collection"
+    },
+    "url": "not a url"
+   }
+  },
+  "responses": [],
+  "received": [],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "could not reach the Postman proxy for collection /v3/collections/c1",
+    "details": [
+     "Failed to parse URL from not a url",
+     "migration needs network access to Postman"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "json list refused",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNDA0IE5vdCBGb3VuZA0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uDQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman Desktop answered 404 on /json/list",
+    "details": [
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "json list not json",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogOQ0KDQpub3QganNvbiE="
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": false,
+    "message": "Unexpected token 'o', \"not json!\" is not valid JSON"
+   }
+  }
+ },
+ {
+  "name": "json list truncated",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMjANCg0KW3sidHlwZSI="
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": false,
+    "message": "terminated"
+   }
+  }
+ },
+ {
+  "name": "json list wrong shape",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA2Mw0KDQpbeyJ0eXBlIjoxLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEifV0="
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman returned an unexpected shape for /json/list",
+    "details": [
+     "0.type: Expected string, received number",
+     "this is an undocumented Postman API; it may have changed"
+    ],
+    "exitCode": 2
+   }
+  }
+ },
+ {
+  "name": "json list without window",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAzMTUNCg0KW3sidHlwZSI6InNlcnZpY2Vfd29ya2VyIiwidXJsIjoiaHR0cHM6Ly9kZXNrdG9wLnBvc3RtYW4uY29tLz90ZWFtSWQ9NDImeD0xIiwid2ViU29ja2V0RGVidWdnZXJVcmwiOiJ3czovLzEyNy4wLjAuMTp7cG9ydH0vZGV2dG9vbHMvcGFnZS8xIn0seyJ0eXBlIjoicGFnZSIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifSx7InR5cGUiOiJwYWdlIiwidXJsIjoiaHR0cHM6Ly9kZXNrdG9wLnBvc3RtYW4uY29tLz90ZWFtSWQ9NDImeD0xIn1d"
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman Desktop is listening on port {port} but its main window was not found",
+    "details": [
+     "no page target served from desktop.postman.com",
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 1
+   }
+  }
+ },
+ {
+  "name": "json list bad page url",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMDgNCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJkZXNrdG9wLnBvc3RtYW4uY29tIiwid2ViU29ja2V0RGVidWdnZXJVcmwiOiJ3czovLzEyNy4wLjAuMTp7cG9ydH0vZGV2dG9vbHMvcGFnZS8xIn1d"
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": false,
+    "message": "Invalid URL"
+   }
+  }
+ },
+ {
+  "name": "json list bad debugger url",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMjENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6ImZ0cDovL2Rlc2t0b3AucG9zdG1hbi5jb20veCJ9XQ=="
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n"
+  ],
+  "result": {
+   "error": {
+    "preman": false,
+    "message": "Expected a ws: or wss: protocol, got ftp:"
+   }
+  }
+ },
+ {
+  "name": "signed in",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAyNjINCg0KW3sidHlwZSI6Im90aGVyIiwidXJsIjoiaHR0cHM6Ly9kZXNrdG9wLnBvc3RtYW4uY29tLz90ZWFtSWQ9NDImeD0xIiwid2ViU29ja2V0RGVidWdnZXJVcmwiOiJ3czovLzEyNy4wLjAuMTp7cG9ydH0vZGV2dG9vbHMvcGFnZS8xIn0seyJ0eXBlIjoicGFnZSIsInVybCI6Imh0dHBzOi8vZGVza3RvcC5wb3N0bWFuLmNvbS8/dGVhbUlkPTQyJng9MSIsIndlYlNvY2tldERlYnVnZ2VyVXJsIjoid3M6Ly8xMjcuMC4wLjE6e3BvcnR9L2RldnRvb2xzL3BhZ2UvMSJ9XQ=="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gRR7ImlkIjoxLCJyZXN1bHQiOnt9fQ==",
+      "gUZ7ImlkIjoyLCJyZXN1bHQiOnsiZW50cmllcyI6W1sib3RoZXIiLCJ4Il0sWyJhY2Nlc3NfdG9rZW4iLCJ0b2stMSJdXX19"
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "ok": {
+    "accessToken": "tok-1",
+    "teamId": "42"
+   }
+  }
+ },
+ {
+  "name": "signed in without team",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzQNCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vd29ya3NwYWNlP3RlYW1JZD0iLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gUZ7ImlkIjoyLCJyZXN1bHQiOnsiZW50cmllcyI6W1sib3RoZXIiLCJ4Il0sWyJhY2Nlc3NfdG9rZW4iLCJ0b2stMiJdXX19"
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "ok": {
+    "accessToken": "tok-2"
+   }
+  }
+ },
+ {
+  "name": "noise before the reply",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "iQRwaW5n",
+      "gQhub3QganNvbg==",
+      "ggZiaW5hcnk=",
+      "gTd7Im1ldGhvZCI6IkRPTVN0b3JhZ2UuZG9tU3RvcmFnZUl0ZW1BZGRlZCIsInBhcmFtcyI6e319",
+      "gQp7ImlkIjoiMiJ9",
+      "gSJ7ImlkIjoyLCJyZXN1bHQiOnsiZW50cmllcyI6Im5vIn19",
+      "AQp7ImlkIjoyLCJy",
+      "gDxlc3VsdCI6eyJlbnRyaWVzIjpbWyJvdGhlciIsIngiXSxbImFjY2Vzc190b2tlbiIsInRvay0zIl1dfX0="
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 10,
+      "text": "ping"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "ok": {
+    "accessToken": "tok-3",
+    "teamId": "42"
+   }
+  }
+ },
+ {
+  "name": "compressed reply",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "extensions": true,
+     "frames": [
+      "wUQEwUEKgCAQQNG7/PW0iVZeRSTCBgpDwZkgEO/ee4P7JKxCV3sfJwy0er/VCDHS/NKO8JEkcuSsZru3ohXBW1k2UprzBw=="
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "ok": {
+    "accessToken": "tok-4",
+    "teamId": "42"
+   }
+  }
+ },
+ {
+  "name": "storage refused",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gS17ImlkIjoyLCJlcnJvciI6eyJtZXNzYWdlIjoibm8gc3VjaCBvcmlnaW4ifX0="
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman Desktop refused to read its own storage: no such origin",
+    "details": [
+     "asked for https://desktop.postman.com localStorage over DOMStorage.getDOMStorageItems",
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 1
+   }
+  }
+ },
+ {
+  "name": "nobody signed in",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gTN7ImlkIjoyLCJyZXN1bHQiOnsiZW50cmllcyI6W1siYWNjZXNzX3Rva2VuIiwiIl1dfX0="
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman Desktop is running but nobody is signed in",
+    "details": [
+     "no access_token in the window's storage",
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 1
+   }
+  }
+ },
+ {
+  "name": "token entry without value",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gTB7ImlkIjoyLCJyZXN1bHQiOnsiZW50cmllcyI6W1siYWNjZXNzX3Rva2VuIl1dfX0="
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     },
+     {
+      "opcode": 8,
+      "text": ""
+     }
+    ]
+   }
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "Postman Desktop is running but nobody is signed in",
+    "details": [
+     "no access_token in the window's storage",
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 1
+   }
+  }
+ },
+ {
+  "name": "invalid opcode",
+  "call": {
+   "harvest": {}
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAxMzENCg0KW3sidHlwZSI6InBhZ2UiLCJ1cmwiOiJodHRwczovL2Rlc2t0b3AucG9zdG1hbi5jb20vP3RlYW1JZD00MiZ4PTEiLCJ3ZWJTb2NrZXREZWJ1Z2dlclVybCI6IndzOi8vMTI3LjAuMC4xOntwb3J0fS9kZXZ0b29scy9wYWdlLzEifV0="
+   },
+   {
+    "ws": {
+     "frames": [
+      "gwF4"
+     ]
+    }
+   }
+  ],
+  "received": [
+   "GET /json/list HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: keep-alive\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n\r\n",
+   {
+    "head": "GET /devtools/page/1 HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\nsec-websocket-extensions: permessage-deflate; client_max_window_bits\r\naccept: */*\r\naccept-language: *\r\nsec-fetch-mode: websocket\r\nuser-agent: node\r\npragma: no-cache\r\ncache-control: no-cache\r\naccept-encoding: gzip, deflate\r\n\r\n",
+    "frames": [
+     {
+      "opcode": 1,
+      "text": "{\"id\":1,\"method\":\"DOMStorage.enable\",\"params\":{}}"
+     },
+     {
+      "opcode": 1,
+      "text": "{\"id\":2,\"method\":\"DOMStorage.getDOMStorageItems\",\"params\":{\"storageId\":{\"securityOrigin\":\"https://desktop.postman.com\",\"isLocalStorage\":true}}}"
+     }
+    ]
+   }
+  ],
+  "result": {
+   "error": {
+    "preman": true,
+    "message": "could not attach to Postman Desktop at ws://127.0.0.1:{port}/devtools/page/1",
+    "details": [
+     "open Postman Desktop and sign in, then try again"
+    ],
+    "exitCode": 2
+   }
+  }
+ }
+]
