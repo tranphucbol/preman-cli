@@ -192,3 +192,28 @@ export async function pickItem(label: string): Promise<void> {
   }
   throw new Error(`no menu item ${label}`);
 }
+
+/**
+ * The classes under `selector` that no rule in the page's stylesheets names: a utility Tailwind
+ * never generated because no `@source` it scanned says it. CodeMirror's own classes are skipped;
+ * it styles them from JavaScript.
+ */
+export function unstyledClasses(selector: string): Promise<string[]> {
+  return browser.execute((query: string) => {
+    const selectors: string[] = [];
+    const collect = (rules: CSSRuleList): void => {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) selectors.push(rule.selectorText);
+        if ("cssRules" in rule) collect((rule as CSSGroupingRule).cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) collect(sheet.cssRules);
+    const root = document.querySelector(query);
+    if (!root) throw new Error(`nothing matches ${query}`);
+    const classes = new Set<string>();
+    for (const element of [root, ...root.querySelectorAll("*")]) {
+      for (const name of element.classList) if (!name.startsWith("cm-") && !name.startsWith("ͼ")) classes.add(name);
+    }
+    return [...classes].filter((name) => !selectors.some((text) => text.includes(`.${CSS.escape(name)}`))).sort();
+  }, selector);
+}

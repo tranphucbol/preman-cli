@@ -5,8 +5,8 @@ import { row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
 // proven against (`rust/desktop/appearance/tests/parity.rs`).
-const DEFAULT_THEME = { id: "preman-dark", canvas: "#0e1016", status: "preman Dark · dark · default" };
-const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3", status: "Solarized · light · default" };
+const DEFAULT_THEME = { id: "preman-dark", canvas: "#0e1016" };
+const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3" };
 // `app/src/window.rs` pins the e2e build's content to this, as `test/app/harness.ts` does.
 const PINNED_VIEWPORT = { width: 1200, height: 800 };
 const COMPACT_BAR = "36px";
@@ -47,7 +47,8 @@ describe("the Tauri shell", () => {
 
     expect(await rootStyle("--color-canvas")).toBe(DEFAULT_THEME.canvas);
     expect(await rootStyle("color-scheme")).toBe("dark");
-    await expect($("#status-theme")).toHaveText(DEFAULT_THEME.status);
+    // Electron's status bar names no theme: the theme is what the window is painted in.
+    await expect($("#status-theme")).not.toExist();
   });
 
   it("givenARequest_whenItsRowIsClicked_thenTheEditorIslandShowsItsMessage", async () => {
@@ -67,7 +68,6 @@ describe("the Tauri shell", () => {
       timeoutMsg: `--color-canvas never became ${NEXT_THEME.canvas}`,
     });
     expect(await rootStyle("color-scheme")).toBe("light");
-    await expect($("#status-theme")).toHaveText(NEXT_THEME.status);
 
     await $("#density-compact").click();
     await browser.waitUntil(async () => (await rootStyle("--spacing-bar")) === COMPACT_BAR, {

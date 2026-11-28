@@ -1,5 +1,5 @@
 import { $, $$, browser, expect } from "@wdio/globals";
-import { closeAll, closeSettings, intents, loadSample, open, waitForTree } from "../support.js";
+import { closeAll, closeSettings, intents, loadSample, open, unstyledClasses, waitForTree } from "../support.js";
 
 // The shell's `responses` sample: four requests the stub engine answers with a 5 MB JSON body, a
 // twelve-event stream a quarter second apart, a thousand events in bursts of a hundred, and a small
@@ -80,6 +80,8 @@ describe("the response pane", () => {
     await $("#body-viewer button[aria-label='Find (⌘F)']").click();
     const bar = $("#body-viewer [role=search][aria-label=Find]");
     await expect(bar).toBeDisplayed();
+    // The bar is Electron's `FindBar.tsx`; every class it names must reach the Tauri stylesheet.
+    expect(await unstyledClasses("#body-viewer [role=search][aria-label=Find]")).toEqual([]);
     await browser.keys("Escape");
     await expect(bar).not.toExist();
   });

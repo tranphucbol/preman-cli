@@ -1397,13 +1397,11 @@ fn StatusBar(sidebar_open: Signal<bool>) -> Element {
     let store = use_context::<AppearanceStore>();
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let preferences = (store.preferences)();
     let surface = if store.islands() {
         FRAME_SURFACE
     } else {
         "border-t border-line bg-panel"
     };
-    let variant = preferences.theme().variant.as_str();
     let branch = workspace.branch.read().clone();
     let mut console_open = session.console_open;
     let lines = session.runs.read().console_len();
@@ -1424,9 +1422,6 @@ fn StatusBar(sidebar_open: Signal<bool>) -> Element {
                 }
             }
             div { class: "flex-1" }
-            span { id: "status-theme", class: "text-2xs text-ink-faint",
-                "{preferences.theme().name} · {variant} · {preferences.density.as_str()}"
-            }
             if lines > 0 && !console_open() {
                 span { id: "status-console-count", class: "text-2xs text-ink-faint", "{lines}" }
             }
