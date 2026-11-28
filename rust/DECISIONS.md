@@ -679,3 +679,60 @@ Cost: the sidebar's own state (scroll, filter box focus) rebuilds on open; a del
   200 ms, reversible, and recorded as deliberate deviations rather than opening another round.
 - A possible first-frame full-width flash of an opening sidebar was never seen; if it shows, the
   fix is to set the start width before mount.
+
+## ADR-059: The title bar drags through the page, not Tauri's drag region
+
+Status: accepted, 2026-11-29 (desktop-bugs-chrome; user bug "I cannot drag the window").
+Context: `data-tauri-drag-region` calls the window plugin, which the app's capabilities do not
+allow, and its double click always maximizes, ignoring macOS's `AppleActionOnDoubleClick`.
+Decision: the title bar handles pointer-down and double click itself and asks the shell through
+`control_window` (start dragging; zoom, minimize or nothing per the macOS setting). Only the title
+bar drags, as in Electron; controls inside it stay `.no-drag`.
+Cost: one IPC hop before a drag starts; specs prove the request, not the native move (WebDriver
+events never reach the OS drag).
+
+## ADR-060: `Select` draws its own list, like Radix
+
+Status: accepted, 2026-11-29 (desktop-bugs-chrome; user bug "the list dropdown of env is not
+same").
+Context: a native `<select>` shows the OS menu; Electron uses a Radix select (tick, separators,
+icons, open motion, typeahead).
+Decision: `ui/src/select.rs` replaces every native `<select>` with a page-drawn list placed and
+driven like Radix (4 px gap, 10 px collision padding, flip, min trigger width, arrows without
+wrap, Home/End, typeahead, Enter/Space, Escape).
+Cost: ~470 lines of keyboard, typeahead and placement code to keep in step with Radix.
+
+## ADR-061: One popover module places every menu
+
+Status: accepted, 2026-11-29 (desktop-bugs-chrome; user bug "bug with copy here").
+Context: Dioxus has no portal; the duplicate menu measured a `display: contents` wrapper (no
+box) and landed at 0,0.
+Decision: `ui/src/popover.rs` positions every menu, select list and token popup like Radix
+(side/align, flip, shift, corrected inside transformed dialogs, re-placed on resize). New menus
+use it; none measures its own anchor.
+Cost: one shared module every popup depends on.
+
+## ADR-062: The editor keeps its per-request remount; underline and response tab carry over
+
+Status: accepted, 2026-11-29 (desktop-bugs-chrome; user bug "you miss the motion when change
+tab").
+Context: Electron reuses one editor across request tabs, so the section underline slides from the
+old request's section and the response sub-tab carries over; the Tauri editor remounts per
+request (Dioxus key remount, RULES).
+Decision: keep the remount; the underline remembers its last box for 250 ms across it and slides
+(150 ms, same easing, snaps under reduced motion); a shared memory keeps the chosen response
+sub-tab. Removing the remount was rejected for now: it moves ownership of every editor field's
+state and reopens settled specs.
+Cost: two small memories that exist only because of the remount.
+
+## ADR-006 amendment, 2026-11-29: desktop-bugs-chrome questions settled
+
+- Motion specs do not skip on a hidden page: a covered test window (another app in front) is the
+  harness's problem. e2e builds bring the app window to the front when a spec starts, and a motion
+  spec that finds `document.hidden` fails saying the window is covered, not with a timing error.
+- The editor keeps its remount (ADR-062).
+- The gRPC method picker follows Electron (centred command palette) if the desktop-bugs-panes
+  round has not already made it so.
+- The select list's remaining Radix differences are ported: it closes on window blur and resize,
+  refocuses the trigger only after keyboard dismissal, and re-places itself when an ancestor
+  scrolls.

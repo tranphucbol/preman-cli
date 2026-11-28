@@ -69,6 +69,10 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 056 | Banners leave through one presence wrapper |
 | 057 | Reduced-motion specs override `matchMedia` |
 | 058 | The sidebar slides by script and unmounts once shut |
+| 059 | The title bar drags through the page, not Tauri's drag region |
+| 060 | `Select` draws its own list, like Radix |
+| 061 | One popover module places every menu |
+| 062 | The editor keeps its per-request remount; underline and response tab carry over |
 
 ## Research
 
@@ -466,6 +470,15 @@ as questions during Phase A.
 - rust/desktop-motion (2026-11-28): merged clean. `motion.rs` banner presence, tab underline,
   sidebar slide; `e2e/specs/motion.e2e.ts` 7 tests; its checks: cargo workspace green (ui 324),
   repo checks clean, `tauri:test` sample 11/11 and live 8/8 first try.
+
+- `rust/desktop-bugs-chrome` merged 2026-11-29 (85b047a, 7af4248; handoff
+  `handoff/desktop-bugs-chrome.md` with Electron/Tauri screenshots). Fixes the user's bugs: window
+  drag + macOS double-click action (ADR-059), environment picker list as Radix (ADR-060), menus
+  anchored to their trigger (ADR-061; the Variables duplicate menu sat at 0,0), section underline
+  slide and response sub-tab carried across request tabs (ADR-062). New specs `chrome.e2e.ts` +
+  motion/response specs (failing before). Its full-run motion failures came from a covered test
+  window (another app in front), not load; settled in the ADR-006 amendment of 2026-11-29.
+  Checked from the main checkout: rust/desktop fmt, clippy, cargo test (ui 334, app 57).
 
 ## Out of scope
 
