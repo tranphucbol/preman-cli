@@ -4,9 +4,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use core_api_rs::catalog::NodeKind;
+use core_api_rs::git::GitStatus;
 use core_api_rs::host::{
-    DocumentKind, EngineHost, HostPush, MutateOp, RequestKindTag, VariableScope, VariableWrite,
-    resolve_within_root,
+    DocumentKind, EngineHost, GIT_STATUS_DEBOUNCE, GitReader, HostOptions, HostPush, MutateOp,
+    RequestKindTag, VariableScope, VariableWrite, resolve_within_root,
 };
 use core_api_rs::mutate::FieldEdit;
 use core_api_rs::{Step, Value};
@@ -450,5 +451,136 @@ fn given_external_and_own_writes_when_watching_then_only_the_external_one_is_rep
     let own = wait_for(&pushes, before_own, |p| changes(p).is_some());
     let reported = changes(&pushes.lock().unwrap()[own]).cloned().unwrap();
     assert!(!reported.iter().any(|id| id == PING), "{reported:?}");
+    host.dispose();
+}
+
+/// A git that answers only when the test lets it, counting the reads it was asked for.
+struct GatedGit {
+    open: Mutex<bool>,
+    turn: std::sync::Condvar,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl GatedGit {
+    fn new() -> Arc<GatedGit> {
+        Arc::new(GatedGit {
+            open: Mutex::new(false),
+            turn: std::sync::Condvar::new(),
+            reads: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn reader(self: &Arc<Self>) -> GitReader {
+        let gate = self.clone();
+        Arc::new(move |_root: &str| {
+            gate.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut open = gate.open.lock().unwrap();
+            while !*open {
+                open = gate.turn.wait(open).unwrap();
+            }
+            GitStatus {
+                repository: false,
+                branch: None,
+                files: Default::default(),
+                warning: Some("gated".into()),
+            }
+        })
+    }
+
+    fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.turn.notify_all();
+    }
+}
+
+fn gated_host(root: &str, git: &Arc<GatedGit>) -> (EngineHost, Pushes) {
+    let pushes: Pushes = Arc::default();
+    let sink = pushes.clone();
+    let options = HostOptions {
+        git: git.reader(),
+        ..HostOptions::default()
+    };
+    let host = EngineHost::with_options(root, options, move |push| sink.lock().unwrap().push(push));
+    (host, pushes)
+}
+
+#[test]
+fn given_a_git_status_that_hangs_when_saving_then_the_save_does_not_wait_for_it() {
+    let clone = clone_ws();
+    let git = GatedGit::new();
+    let (host, _) = gated_host(&clone.root, &git);
+    host.catalog().unwrap();
+
+    let asking = host.clone();
+    let status = std::thread::spawn(move || asking.git_status().unwrap());
+    while git.reads.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let edit = FieldEdit {
+        path: vec![Step::Key("methodPath".into())],
+        value: Some(Value::Str("test.echo.EchoService.Beep".into())),
+    };
+    let started = Instant::now();
+    let saved = host.write_node(PING, &[edit]).unwrap();
+    let read = host.read_node(ECHO).unwrap();
+    let variables = host.variables(None, Some(PING)).unwrap();
+    let found = host.grep("Beep", None).unwrap();
+    let waited = started.elapsed();
+
+    assert!(!status.is_finished(), "git answered before it was let go");
+    assert!(waited < Duration::from_secs(1), "{waited:?}");
+    assert_eq!(
+        saved.data["methodPath"],
+        json!("test.echo.EchoService.Beep")
+    );
+    assert_eq!(read.node_id, ECHO);
+    assert!(variables.environment.is_none());
+    assert!(!found.matches.is_empty());
+    git.release();
+    assert_eq!(status.join().unwrap().warning.as_deref(), Some("gated"));
+    host.dispose();
+}
+
+#[test]
+fn given_a_watcher_batch_when_git_is_read_then_its_push_follows_the_catalog_and_a_stale_read_is_dropped()
+ {
+    let clone = clone_ws();
+    let git = GatedGit::new();
+    let (host, pushes) = gated_host(&clone.root, &git);
+    host.catalog().unwrap();
+    let echo = collection_path(&clone.root, &["payment", "Echo.request.yaml"]);
+    let ping = collection_path(&clone.root, &["payment", "Ping.request.yaml"]);
+
+    host.reconcile(std::slice::from_ref(&echo)).unwrap();
+    while git.reads.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The first read is stuck in git; a second batch schedules a second read.
+    host.reconcile(std::slice::from_ref(&ping)).unwrap();
+    std::thread::sleep(GIT_STATUS_DEBOUNCE);
+    git.release();
+    std::thread::sleep(GIT_STATUS_DEBOUNCE + Duration::from_millis(200));
+
+    let pushes = pushes.lock().unwrap().clone();
+    let kinds: Vec<&str> = pushes
+        .iter()
+        .map(|p| match p {
+            HostPush::Catalog(_) => "catalog",
+            HostPush::ExternalChange(_) => "external-change",
+            HostPush::GitStatus(_) => "git-status",
+            HostPush::Degraded(_) => "degraded",
+        })
+        .filter(|kind| *kind != "degraded")
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "catalog",
+            "external-change",
+            "catalog",
+            "external-change",
+            "git-status"
+        ]
+    );
     host.dispose();
 }

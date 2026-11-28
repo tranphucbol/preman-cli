@@ -3,8 +3,15 @@
 //! on its own: a new catalog, which nodes changed outside the app, the git overlay, and a watcher
 //! that could not watch. Runs are wave 5's.
 //!
-//! Every call holds one lock, so a mutation, a field edit and a watcher batch never interleave:
-//! the TypeScript gets the same from its single thread and its chained `reconcile`.
+//! Every write holds one lock, so a mutation, a field edit and a watcher batch never interleave:
+//! the TypeScript gets the same from its single thread and its chained `reconcile`. Reads that
+//! only touch files (a document, variables, a preview, a grep, `git status`) take the lock long
+//! enough to look at the state and do their I/O after it, so a slow git or a whole-workspace grep
+//! never holds a save back. Files are replaced by an atomic rename, so a read outside the lock
+//! sees the old bytes or the new ones, never half of each.
+//!
+//! Every push leaves while the lock is held, so the order the window hears them in is the order
+//! the state changed in: the git overlay read after a batch cannot overtake that batch's catalog.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -174,10 +181,31 @@ pub struct VariableWrite {
 }
 
 type Post = Arc<dyn Fn(HostPush) + Send + Sync>;
+/// How the host reads the git overlay: [`read_git_status`], or a stand-in for a test that needs
+/// a slow or a scripted git.
+pub type GitReader = Arc<dyn Fn(&str) -> GitStatus + Send + Sync>;
+
+/// What a host is built with besides its root and its post.
+#[derive(Clone)]
+pub struct HostOptions {
+    /// The watcher's quiet period.
+    pub debounce: Duration,
+    pub git: GitReader,
+}
+
+impl Default for HostOptions {
+    fn default() -> Self {
+        HostOptions {
+            debounce: DEFAULT_DEBOUNCE,
+            git: Arc::new(read_git_status),
+        }
+    }
+}
 
 #[derive(Default)]
 struct State {
-    catalog: Option<Catalog>,
+    /// Shared so a read can keep using the catalog it started with after the lock is gone.
+    catalog: Option<Arc<Catalog>>,
     /// The bytes this host last wrote to a path, so a watcher batch can tell its own writes
     /// from someone else's. Cleared by every batch.
     written: HashMap<String, String>,
@@ -189,6 +217,7 @@ struct Inner {
     root: String,
     post: Post,
     debounce: Duration,
+    git: GitReader,
     state: Mutex<State>,
     git_generation: AtomicU64,
 }
@@ -250,11 +279,28 @@ impl EngineHost {
         debounce: Duration,
         post: impl Fn(HostPush) + Send + Sync + 'static,
     ) -> EngineHost {
+        EngineHost::with_options(
+            root,
+            HostOptions {
+                debounce,
+                ..HostOptions::default()
+            },
+            post,
+        )
+    }
+
+    /// [`EngineHost::new`] with every option spelled out.
+    pub fn with_options(
+        root: &str,
+        options: HostOptions,
+        post: impl Fn(HostPush) + Send + Sync + 'static,
+    ) -> EngineHost {
         EngineHost {
             inner: Arc::new(Inner {
                 root: root.to_string(),
                 post: Arc::new(post),
-                debounce,
+                debounce: options.debounce,
+                git: options.git,
                 state: Mutex::new(State::default()),
                 git_generation: AtomicU64::new(0),
             }),
@@ -303,40 +349,45 @@ impl EngineHost {
         }
     }
 
-    fn ensure_catalog<'a>(&self, state: &'a mut State) -> Result<&'a Catalog, PremanError> {
+    fn ensure_catalog(&self, state: &mut State) -> Result<Arc<Catalog>, PremanError> {
         if state.catalog.is_none() {
-            state.catalog = Some(build_catalog(&self.inner.root)?);
+            state.catalog = Some(Arc::new(build_catalog(&self.inner.root)?));
             if state.watch.is_none() {
                 self.start_watching(state);
             }
         }
         state
             .catalog
-            .as_ref()
+            .clone()
             .ok_or_else(|| PremanError::new("the catalog was not built"))
     }
 
     fn publish(&self, state: &mut State, next: Catalog) -> u64 {
         let revision = next.revision;
-        state.catalog = Some(next.clone());
+        state.catalog = Some(Arc::new(next.clone()));
         self.post(HostPush::Catalog(next));
         revision
     }
 
     /// `catalog`: built on the first call, which also starts the watcher.
     pub fn catalog(&self) -> Result<Catalog, PremanError> {
+        self.shared_catalog().map(|catalog| (*catalog).clone())
+    }
+
+    /// The catalog in hand without copying it: what a run or a serializer reads.
+    pub fn shared_catalog(&self) -> Result<Arc<Catalog>, PremanError> {
         let mut state = self.lock()?;
-        self.ensure_catalog(&mut state).cloned()
+        self.ensure_catalog(&mut state)
     }
 
     /// `reconcile`: a watcher batch. The catalog and the git overlay follow every change; only
     /// `external-change` leaves out the files whose bytes are still what this host wrote.
     pub fn reconcile(&self, paths: &[String]) -> Result<(), PremanError> {
         let mut state = self.lock()?;
-        let Some(prev) = state.catalog.as_ref() else {
+        let Some(prev) = state.catalog.clone() else {
             return Ok(());
         };
-        let next = refresh_catalog(prev, paths);
+        let next = refresh_catalog(&prev, paths);
         let external: Vec<String> = paths
             .iter()
             .filter(|p| !matches_own_write(&state.written, p))
@@ -357,12 +408,17 @@ impl EngineHost {
         std::thread::spawn(move || {
             std::thread::sleep(GIT_STATUS_DEBOUNCE);
             let Some(inner) = weak.upgrade() else { return };
-            if inner.git_generation.load(Ordering::SeqCst) != generation {
+            let current = || inner.git_generation.load(Ordering::SeqCst) == generation;
+            if !current() {
                 return;
             }
-            let disposed = inner.state.lock().map_or(true, |s| s.disposed);
-            if !disposed {
-                (inner.post)(HostPush::GitStatus(read_git_status(&inner.root)));
+            // Read without the lock: git can take seconds, and a save must not wait on it.
+            let status = (inner.git)(&inner.root);
+            let state = inner.state.lock().unwrap_or_else(|p| p.into_inner());
+            // A later batch scheduled a later read, whose answer is the one to show: this one
+            // could land after it and paint an older tree.
+            if !state.disposed && current() {
+                (inner.post)(HostPush::GitStatus(status));
             }
         });
     }
@@ -430,8 +486,7 @@ impl EngineHost {
 
     /// `readNode`.
     pub fn read_node(&self, node_id: &str) -> Result<NodeDocument, PremanError> {
-        let mut state = self.lock()?;
-        let (file, kind) = self.locate(&mut state, node_id)?;
+        let (file, kind) = self.locate(&mut *self.lock()?, node_id)?;
         Self::read_located(node_id, file, kind)
     }
 
@@ -614,7 +669,7 @@ impl EngineHost {
         environment: Option<&str>,
         at: Option<&str>,
     ) -> Result<VariableView, PremanError> {
-        let _state = self.lock()?;
+        drop(self.lock()?);
         read_variables(&self.inner.root, environment, at)
     }
 
@@ -626,24 +681,20 @@ impl EngineHost {
         at: Option<&str>,
         source: &mut dyn DynamicSource,
     ) -> Result<TextPreview, PremanError> {
-        let _state = self.lock()?;
+        drop(self.lock()?);
         preview_text(&self.inner.root, environment, text, at, source)
     }
 
-    /// `grep`, over the catalog in hand.
+    /// `grep`, over the catalog in hand when it started.
     pub fn grep(&self, query: &str, limit: Option<usize>) -> Result<GrepResult, PremanError> {
-        let mut state = self.lock()?;
-        Ok(grep_workspace(
-            self.ensure_catalog(&mut state)?,
-            query,
-            limit,
-        ))
+        let catalog = self.shared_catalog()?;
+        Ok(grep_workspace(&catalog, query, limit))
     }
 
-    /// `git-status`.
+    /// `git-status`, read outside the lock.
     pub fn git_status(&self) -> Result<GitStatus, PremanError> {
         drop(self.lock()?);
-        Ok(read_git_status(&self.inner.root))
+        Ok((self.inner.git)(&self.inner.root))
     }
 
     /// `dispose`: stops the watcher; every later call is refused.
