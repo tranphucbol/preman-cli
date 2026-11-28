@@ -78,6 +78,9 @@ impl Tab {
 pub struct Tabs {
     pub tabs: Vec<Tab>,
     pub active: Option<String>,
+    /// Bumped by every request to look at a tab, the active one included: `revealEditor` in
+    /// `stores/tabs.ts`, which is what dismisses an overlay covering the editor.
+    pub activations: u64,
 }
 
 impl Tabs {
@@ -104,6 +107,7 @@ impl Tabs {
             });
         }
         self.active = Some(node.id.clone());
+        self.activations += 1;
     }
 
     /// Closing the active tab activates the one that takes its place: the next, or else the last.
@@ -124,6 +128,7 @@ impl Tabs {
     pub fn activate(&mut self, node_id: &str) {
         if self.find(node_id).is_some() {
             self.active = Some(node_id.to_owned());
+            self.activations += 1;
         }
     }
 

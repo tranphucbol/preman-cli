@@ -219,5 +219,12 @@ describe("a real workspace", () => {
     expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toContain("# Comments and key order here must survive a writeback.");
     await $("#variables-close").click();
     await expect($("#variables-pane")).not.toBeExisting();
+
+    // The strip stays above the overlay, and looking at a tab is a request to see the editor.
+    await $("#environment-variables").click();
+    await expect($("#variables-pane")).toBeDisplayed();
+    await $("#tab-strip [role=tab][aria-selected=true]").click();
+    await expect($("#variables-pane")).not.toBeExisting();
+    await expect($("#request-editor, #group-editor")).toBeDisplayed();
   });
 });

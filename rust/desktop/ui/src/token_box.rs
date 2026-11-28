@@ -180,7 +180,8 @@ fn use_dismiss(on_dismiss: EventHandler<()>) -> Signal<Option<web_sys::Element>>
             }
         });
         if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-            let _ = document.add_event_listener_with_callback_and_bool("pointerdown", press.as_ref().unchecked_ref(), true);
+            let _ =
+                document.add_event_listener_with_callback_and_bool("pointerdown", press.as_ref().unchecked_ref(), true);
             let _ = document.add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref());
         }
         std::rc::Rc::new((press, key))

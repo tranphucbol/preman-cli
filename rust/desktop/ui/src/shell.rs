@@ -22,11 +22,11 @@ use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
 use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
 use crate::settings::SettingsPane;
-use crate::variables_pane::VariablesPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
 use crate::style;
 use crate::tab_strip::{CloseConfirm, TabStrip};
+use crate::variables_pane::VariablesPane;
 use crate::workspace::{Status, WorkspaceStore};
 
 /// `Island.tsx`: a pane as a rounded `canvas` card on the frame, re-pointing `--color-panel`.
@@ -270,17 +270,7 @@ pub fn App() -> Element {
                             class: "flex min-w-0 flex-col",
                             style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
                             div { class: island_class(islands, ""),
-                                match overlay() {
-                                    Some(Overlay::Settings) => rsx! {
-                                        SettingsPane { on_dismiss: move |_| overlay.set(None) }
-                                    },
-                                    Some(Overlay::Variables) => rsx! {
-                                        VariablesPane { on_dismiss: move |_| overlay.set(None) }
-                                    },
-                                    None => rsx! {
-                                        EditorPane { confirm }
-                                    },
-                                }
+                                EditorPane { confirm }
                             }
                         }
                     }
@@ -458,16 +448,37 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
 #[component]
 fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let mut overlay = session.overlay;
     let tabs = workspace.tabs.read();
+    let activations = tabs.activations;
     let active = tabs
         .active
         .as_deref()
         .and_then(|id| tabs.get(id))
         .map(|tab| (tab.node_id.clone(), tab.kind));
     drop(tabs);
+    // Looking at a tab is a request to see the editor: whatever covers it stops (`revealEditor`).
+    let mut seen = use_signal(|| activations);
+    use_effect(use_reactive!(|activations| {
+        if activations != *seen.peek() {
+            seen.set(activations);
+            overlay.set(None);
+        }
+    }));
+    // The overlays replace the editor and keep the strip above them, so going back to what you
+    // were editing is one click.
+    let shown = overlay();
     rsx! {
         TabBar { confirm }
-        match active {
+        match (shown, active) {
+            (Some(Overlay::Settings), _) => rsx! {
+                SettingsPane { on_dismiss: move |_| overlay.set(None) }
+            },
+            (Some(Overlay::Variables), _) => rsx! {
+                VariablesPane { on_dismiss: move |_| overlay.set(None) }
+            },
+            (None, active) => match active {
             None => rsx! { VacantEditor {} },
             Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {
                 for node_id in std::iter::once(node_id) {
@@ -479,6 +490,7 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
                 for node_id in std::iter::once(node_id) {
                     Exchange { key: "{node_id}", node_id: node_id.clone() }
                 }
+            },
             },
         }
     }

@@ -179,7 +179,10 @@ mod tests {
 
     #[test]
     fn given_text_when_scanned_then_tokens_match_the_wire_pattern() {
-        assert_eq!(names("{{url}}/a/{{ id }}"), vec![("url".into(), 0, 7), ("id".into(), 10, 18)]);
+        assert_eq!(
+            names("{{url}}/a/{{ id }}"),
+            vec![("url".into(), 0, 7), ("id".into(), 10, 18)]
+        );
         assert!(names("{{}} {{ }} plain").is_empty());
         assert_eq!(names("{{{a}}"), vec![("a".into(), 1, 6)]);
         assert!(names("{{a}b}}").is_empty());
@@ -222,7 +225,10 @@ mod tests {
         let view = VariableView {
             environment: Some("LOCAL".into()),
             layers: vec![layer("globals", "Globals", false), layer("environment", "LOCAL", true)],
-            bindings: vec![binding("host", "environment", &["globals"]), binding("g", "globals", &[])],
+            bindings: vec![
+                binding("host", "environment", &["globals"]),
+                binding("g", "globals", &[]),
+            ],
         };
         assert_eq!(token_state(&view, "$guid"), TokenState::Dynamic);
         assert_eq!(

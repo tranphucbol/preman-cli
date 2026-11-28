@@ -11,12 +11,12 @@ use futures_util::FutureExt;
 use protocol::{CatalogNode, EngineCall, FieldEdit, Intent, MethodChoice, MethodChoices, PathStep};
 use serde_json::Value;
 
+use crate::body_preview::BodyPreview;
 use crate::bridge;
 use crate::controls::{
     Banner, BannerTone, Button, CellField, Choice, CopyButton, CopyRead, FIELD_LEAD_BUTTON, Field, IconButton,
     Labelled, Select, TabTrigger, Tier, Variant, notice,
 };
-use crate::body_preview::BodyPreview;
 use crate::editor::{CodeEditor, EditorEvent, Unresolved};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::key_value_grid::KeyValueGrid;
@@ -357,7 +357,11 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
         return notice(NOTHING_LOADED);
     };
     let data = project(&saved.data, &tab.edits);
-    let entries: &[SubTabEntry] = if collection { &COLLECTION_SUB_TABS } else { &FOLDER_SUB_TABS };
+    let entries: &[SubTabEntry] = if collection {
+        &COLLECTION_SUB_TABS
+    } else {
+        &FOLDER_SUB_TABS
+    };
     let sub_tab = resolve_sub_tab(entries, tab.sub_tab);
     let dirty = tab.dirty();
     // A group with no definition file opens empty; the first save creates it.

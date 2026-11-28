@@ -7,7 +7,9 @@
 //! active tab's collection and the chosen environment.
 
 use dioxus::prelude::*;
-use protocol::{EngineCall, MutateOp, SnapshotEnvironment, VariableBinding, VariableLayer, VariableView, VariableWrite};
+use protocol::{
+    EngineCall, MutateOp, SnapshotEnvironment, VariableBinding, VariableLayer, VariableView, VariableWrite,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
@@ -170,7 +172,11 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                 } else {
                     protocol::VariableScope::Environment
                 },
-                environment: if collection { environment.clone() } else { Some(layer.label.clone()) },
+                environment: if collection {
+                    environment.clone()
+                } else {
+                    Some(layer.label.clone())
+                },
                 at: at.clone(),
                 key,
                 value,
@@ -193,7 +199,11 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
         .as_ref()
         .map(|source| {
             vec![
-                Entry::item(format!("Duplicate “{}”…", source.name), glyph(icons::DUPLICATE, ICON_SIZE, ""), Copy::Same),
+                Entry::item(
+                    format!("Duplicate “{}”…", source.name),
+                    glyph(icons::DUPLICATE, ICON_SIZE, ""),
+                    Copy::Same,
+                ),
                 Entry::item(
                     format!("Duplicate as {}…", if source.personal { "shared" } else { "personal" }),
                     glyph(icons::DUPLICATE, ICON_SIZE, ""),
@@ -461,11 +471,24 @@ mod tests {
 
     #[test]
     fn given_layers_when_choosing_where_a_key_goes_then_the_environment_wins() {
-        let layers = [layer("globals", false), layer("collection", true), layer("environment", true)];
-        assert_eq!(writable_layer(&layers).map(|layer| layer.scope.as_str()), Some("environment"));
-        assert_eq!(writable_layer(&layers[..2]).map(|layer| layer.scope.as_str()), Some("collection"));
+        let layers = [
+            layer("globals", false),
+            layer("collection", true),
+            layer("environment", true),
+        ];
+        assert_eq!(
+            writable_layer(&layers).map(|layer| layer.scope.as_str()),
+            Some("environment")
+        );
+        assert_eq!(
+            writable_layer(&layers[..2]).map(|layer| layer.scope.as_str()),
+            Some("collection")
+        );
         assert!(writable_layer(&layers[..1]).is_none());
-        assert_eq!(template(&layers[..2]), "minmax(10rem, 1fr) minmax(12rem, 2fr) minmax(12rem, 2fr)");
+        assert_eq!(
+            template(&layers[..2]),
+            "minmax(10rem, 1fr) minmax(12rem, 2fr) minmax(12rem, 2fr)"
+        );
     }
 
     #[test]

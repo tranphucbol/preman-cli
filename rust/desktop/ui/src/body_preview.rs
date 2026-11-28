@@ -100,7 +100,13 @@ pub fn BodyPreview(
         .as_ref()
         .map(|preview| unresolved_details(preview, &label))
         .unwrap_or_default();
-    let doc = use_memo(move || preview.read().as_ref().map(|preview| preview.text.clone()).unwrap_or_default());
+    let doc = use_memo(move || {
+        preview
+            .read()
+            .as_ref()
+            .map(|preview| preview.text.clone())
+            .unwrap_or_default()
+    });
     rsx! {
         div { id: "body-preview", class: "flex min-h-0 flex-1 flex-col",
             if let Some((message, details)) = failure() {
@@ -143,6 +149,16 @@ mod tests {
                 "Not implemented by preman: {{$randomBankAccountIban}}".to_owned(),
             ]
         );
-        assert!(unresolved_details(&TextPreview { missing: Vec::new(), ..preview }, "x").len() == 1);
+        assert!(
+            unresolved_details(
+                &TextPreview {
+                    missing: Vec::new(),
+                    ..preview
+                },
+                "x"
+            )
+            .len()
+                == 1
+        );
     }
 }
