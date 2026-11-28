@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "window": {
+    "x": 153,
+    "y": 110,
+    "width": 1447,
+    "height": 900
+  },
+  "preferences": {
+    "themeId": "catppuccin-dark",
+    "density": "default",
+    "editorFontSize": 12,
+    "fontMono": null,
+    "fontSans": null,
+    "windowStyle": "islands",
+    "background": "#302d41",
+    "barHeightPx": 40,
+    "sharedProtoRoot": "/Users/someone/.preman/protos",
+    "autoCheckUpdates": true
+  },
+  "activeRoot": "/Users/someone/work/payments",
+  "workspaces": [
+    {
+      "root": "/Users/someone/work/payments",
+      "lastOpenedAt": 1795170232808,
+      "activeNodeId": "postman/collections/Payments HTTP/List Roles.request.yaml",
+      "collapsedIds": [
+        "postman/collections/Payments HTTP/00 System",
+        "postman/collections/Payments HTTP gRPC"
+      ],
+      "tabs": [
+        {
+          "nodeId": "postman/collections/Payments HTTP/Health Check.request.yaml",
+          "subTab": "body"
+        },
+        {
+          "nodeId": "postman/collections/Payments HTTP/List Roles.request.yaml",
+          "subTab": "body"
+        }
+      ],
+      "drafts": [
+        {
+          "nodeId": "postman/collections/Payments HTTP/Health Check.request.yaml",
+          "edits": [
+            {
+              "path": [
+                "body",
+                "content"
+              ],
+              "value": "{\n  \"domain\": \"payment\"\n}"
+            }
+          ],
+          "text": null
+        }
+      ],
+      "activeEnvironment": "LOCAL"
+    },
+    {
+      "root": "/Users/someone/work/preman-ws",
+      "lastOpenedAt": 1795841957286,
+      "activeNodeId": "postman/collections/Echo/Get Order.request.yaml",
+      "collapsedIds": [
+        "postman/collections/Echo/00 System",
+        "postman/collections/Echo gRPC"
+      ],
+      "tabs": [
+        {
+          "nodeId": "postman/collections/Echo/Health Check.request.yaml",
+          "subTab": "body"
+        },
+        {
+          "nodeId": "postman/collections/Echo/List Roles.request.yaml",
+          "subTab": "body"
+        },
+        {
+          "nodeId": "postman/collections/Echo/Get Order.request.yaml",
+          "subTab": "params"
+        }
+      ],
+      "drafts": [],
+      "activeEnvironment": "QC"
+    }
+  ],
+  "lastUpdateCheckAt": 1795849168818
+}

@@ -7,15 +7,15 @@ use serde::Serialize;
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::store::WindowBounds;
+
 pub const MAIN_LABEL: &str = "main";
 const TITLE: &str = "preman";
-/// `main.ts`'s defaults: the store's first-launch bounds and the window's floor.
-const DEFAULT_WIDTH: f64 = 1440.0;
-const DEFAULT_HEIGHT: f64 = 900.0;
+/// `main.ts`'s floor; the first-launch size is the store's default bounds.
 const MIN_WIDTH: f64 = 900.0;
 const MIN_HEIGHT: f64 = 560.0;
 /// The content size the app tests pin, as `test/app/harness.ts` does for Electron, so a layout
-/// assertion never depends on the screen it runs on.
+/// assertion never depends on the screen it runs on: the first-launch size of a throwaway profile.
 #[cfg(feature = "e2e")]
 const E2E_SIZE: (f64, f64) = (1200.0, 800.0);
 /// The frontend half of the WebDriver plugin (`e2e/vite.plugin.config.ts` writes it). Only an
@@ -96,19 +96,31 @@ pub fn boot_script(preferences: &Preferences) -> String {
     )
 }
 
-pub fn create<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> tauri::Result<WebviewWindow<R>> {
+/// The window where it was last closed (`createWindow`): the stored size, and the stored place
+/// when there is one.
+pub fn create<R: Runtime>(
+    app: &AppHandle<R>,
+    preferences: &Preferences,
+    bounds: WindowBounds,
+) -> tauri::Result<WebviewWindow<R>> {
     let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::default())
         .title(TITLE)
-        .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+        .inner_size(bounds.width, bounds.height)
         .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
         .background_color(background(preferences))
         // Shown once the page has painted (`page_ready`), as Electron's `ready-to-show`.
         .visible(false)
         .initialization_script(boot_script(preferences));
+    let builder = match (bounds.x, bounds.y) {
+        (Some(x), Some(y)) => builder.position(x, y),
+        _ => builder,
+    };
     #[cfg(feature = "e2e")]
-    let builder = builder
-        .inner_size(E2E_SIZE.0, E2E_SIZE.1)
-        .initialization_script(E2E_PLUGIN_SCRIPT);
+    let builder = match bounds.x {
+        None => builder.inner_size(E2E_SIZE.0, E2E_SIZE.1),
+        Some(_) => builder,
+    }
+    .initialization_script(E2E_PLUGIN_SCRIPT);
     // No `traffic_light_position`: tao would re-apply that first value on every redraw and undo a
     // live move, so `traffic_lights` places the buttons instead (ADR-029).
     #[cfg(target_os = "macos")]
@@ -119,6 +131,19 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -> taur
     #[cfg(target_os = "macos")]
     crate::traffic_lights::attach(&window, traffic_light_position(preferences.bar_height_px()))?;
     Ok(window)
+}
+
+/// `getBounds()`: the outer frame in logical points, what the store keeps.
+pub fn bounds<R: Runtime>(window: &WebviewWindow<R>) -> Option<WindowBounds> {
+    let scale = window.scale_factor().ok()?;
+    let position = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.outer_size().ok()?.to_logical::<f64>(scale);
+    Some(WindowBounds {
+        x: Some(position.x.round()),
+        y: Some(position.y.round()),
+        width: size.width.round(),
+        height: size.height.round(),
+    })
 }
 
 /// Repaints what no stylesheet reaches after a preference changed: the background, and on macOS

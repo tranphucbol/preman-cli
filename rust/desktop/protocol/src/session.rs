@@ -1,0 +1,120 @@
+//! What the window and the shell say about workspaces rather than inside one: the session a
+//! workspace remembers, the recent list, a new workspace's outcome and an engine that gave up.
+//! `bridge.ts`'s `SessionSnapshot`, `WorkspaceHandle`, `CreateWorkspaceResult` and `HostFailure`.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::SessionTab;
+
+/// An unsaved draft as app data keeps it. `edits` stays JSON: a hand-edited file must not be able
+/// to put a malformed edit into a tab, so the page reads it field by field (`persist.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDraft {
+    pub node_id: String,
+    #[serde(default)]
+    pub edits: serde_json::Value,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+/// What a workspace restores: the environment, the open tabs, what was collapsed, what was not
+/// saved. `active_environment` is `None` when nobody chose (the key is absent, so the sole
+/// environment is still adopted) and `Some(None)` for an explicit "No environment".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub active_environment: Option<Option<String>>,
+    #[serde(default)]
+    pub active_node_id: Option<String>,
+    #[serde(default)]
+    pub collapsed_ids: Vec<String>,
+    #[serde(default)]
+    pub tabs: Vec<SessionTab>,
+    #[serde(default)]
+    pub drafts: Vec<SessionDraft>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+/// A registered workspace as the picker lists it, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceHandle {
+    pub root: String,
+    pub name: String,
+    pub last_opened_at: f64,
+}
+
+/// `createWorkspace`'s answer: the new root, or the sentence the naming dialog shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CreateWorkspaceResult {
+    Created { ok: bool, root: String },
+    Refused { ok: bool, message: String },
+}
+
+impl CreateWorkspaceResult {
+    pub fn created(root: String) -> Self {
+        Self::Created { ok: true, root }
+    }
+
+    pub fn refused(message: String) -> Self {
+        Self::Refused { ok: false, message }
+    }
+}
+
+/// An engine that stopped: the window shows it as an error state, not a spinner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostFailure {
+    pub root: String,
+    pub message: String,
+    pub details: Vec<String>,
+}
+
+/// Where the log is and which build wrote it: the Settings pane's Diagnostics section.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsInfo {
+    pub log_file: String,
+    pub directory: String,
+    pub app_version: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_no_environment_key_when_read_then_nobody_chose() {
+        let snapshot: SessionSnapshot =
+            serde_json::from_str(r#"{"activeNodeId":null,"collapsedIds":[],"tabs":[],"drafts":[]}"#)
+                .unwrap_or_default();
+        assert_eq!(snapshot.active_environment, None);
+        let json = serde_json::to_string(&snapshot).unwrap_or_default();
+        assert_eq!(json, r#"{"activeNodeId":null,"collapsedIds":[],"tabs":[],"drafts":[]}"#);
+    }
+
+    #[test]
+    fn given_an_explicit_none_when_read_then_it_round_trips_as_null() {
+        let snapshot: SessionSnapshot =
+            serde_json::from_str(r#"{"activeEnvironment":null,"activeNodeId":"a"}"#).unwrap_or_default();
+        assert_eq!(snapshot.active_environment, Some(None));
+        let json = serde_json::to_string(&snapshot).unwrap_or_default();
+        assert!(
+            json.starts_with(r#"{"activeEnvironment":null,"activeNodeId":"a""#),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn given_a_result_when_serialized_then_it_is_the_bridge_shape() {
+        let created = serde_json::to_string(&CreateWorkspaceResult::created("/w".into())).unwrap_or_default();
+        assert_eq!(created, r#"{"ok":true,"root":"/w"}"#);
+        let refused = serde_json::to_string(&CreateWorkspaceResult::refused("no".into())).unwrap_or_default();
+        assert_eq!(refused, r#"{"ok":false,"message":"no"}"#);
+    }
+}

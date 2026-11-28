@@ -3,7 +3,7 @@ import { closeAll, closeSettings, open, waitForTree } from "../support.js";
 
 // A send from the real workspace runs through core-runner-rs (ADR-039), not the stub's replay.
 // Nothing listens on the fixture's configured gRPC port, so the run's one outcome is a transport
-// failure. Runs before workspace.e2e.ts, which renames Echo.
+// failure.
 const FIXTURE_ROW_COUNT = 7;
 const ECHO_ID = "postman/collections/payment/Echo.request.yaml";
 

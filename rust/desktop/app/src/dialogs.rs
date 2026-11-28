@@ -27,21 +27,60 @@ const PROTO_FOLDER_DIALOG_TITLE: &str = "Choose a directory to search for .proto
 const CHECKOUT_DIALOG_TITLE_PREFIX: &str = "Locate the ";
 const CHECKOUT_DIALOG_TITLE_SUFFIX: &str = " checkout";
 const REPORT_DIALOG_TITLE: &str = "Export run report";
+const WORKSPACE_DIALOG_TITLE: &str = "Open a Postman workspace";
 
-/// Answers queued by the WebdriverIO suite, taken before any native dialog is shown.
+/// Answers queued by the WebdriverIO suite, taken before any native dialog is shown; and in an
+/// `e2e` build the message boxes, kept for the suite to read instead of shown, since WebDriver
+/// cannot reach a native sheet to dismiss it.
 #[derive(Default)]
-pub struct Queued(Mutex<VecDeque<DialogAnswer>>);
+pub struct Queued {
+    answers: Mutex<VecDeque<DialogAnswer>>,
+    #[cfg(feature = "e2e")]
+    messages: Mutex<Vec<[String; 2]>>,
+}
 
 impl Queued {
     #[cfg(feature = "e2e")]
     pub fn push(&self, answer: DialogAnswer) {
-        if let Ok(mut queue) = self.0.lock() {
+        if let Ok(mut queue) = self.answers.lock() {
             queue.push_back(answer);
         }
     }
 
     fn take(&self) -> Option<DialogAnswer> {
-        self.0.lock().ok().and_then(|mut queue| queue.pop_front())
+        self.answers.lock().ok().and_then(|mut queue| queue.pop_front())
+    }
+
+    /// Every message box shown so far, as `[message, detail]`.
+    #[cfg(feature = "e2e")]
+    pub fn messages(&self) -> Vec<[String; 2]> {
+        self.messages.lock().map(|shown| shown.clone()).unwrap_or_default()
+    }
+}
+
+/// `dialog.showMessageBox` with `type: "warning"`: `message` as the title line, `detail` under it.
+/// Not waited on: nothing depends on its dismissal.
+pub fn warn<R: Runtime>(app: &AppHandle<R>, queued: &Queued, message: &str, detail: &str) {
+    #[cfg(feature = "e2e")]
+    {
+        let _ = app;
+        if let Ok(mut shown) = queued.messages.lock() {
+            shown.push([message.to_owned(), detail.to_owned()]);
+        }
+    }
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = queued;
+        let builder = app
+            .dialog()
+            .message(detail)
+            .title(message)
+            .kind(tauri_plugin_dialog::MessageDialogKind::Warning);
+        let builder = match app.get_webview_window(window::MAIN_LABEL) {
+            Some(parent) => builder.parent(&parent),
+            None => builder,
+        };
+        builder.show(drop);
     }
 }
 
@@ -91,6 +130,7 @@ fn native<R: Runtime>(app: &AppHandle<R>, ask: &DialogAsk) -> DialogAnswer {
                 .set_file_name(suggested_name)
                 .blocking_save_file(),
         ),
+        DialogAsk::Workspace => paths(picker(app, WORKSPACE_DIALOG_TITLE).blocking_pick_folder()),
     }
 }
 

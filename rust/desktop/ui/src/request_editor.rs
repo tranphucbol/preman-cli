@@ -156,16 +156,7 @@ const NO_SETTINGS: &str = "None set, so core applies its defaults.";
 
 /// The id a sub-tab is reachable by in e2e: `request-tab-<id>`.
 fn sub_tab_id(tab: SubTab) -> &'static str {
-    match tab {
-        SubTab::Params => "params",
-        SubTab::Auth => "auth",
-        SubTab::Headers => "headers",
-        SubTab::Body => "body",
-        SubTab::Scripts => "scripts",
-        SubTab::Settings => "settings",
-        SubTab::Variables => "variables",
-        SubTab::Yaml => "yaml",
-    }
+    tab.id()
 }
 
 fn script_label(r#type: &str) -> &str {

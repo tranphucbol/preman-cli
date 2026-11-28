@@ -30,14 +30,17 @@ export async function loadSample(name: string, nodes: number): Promise<void> {
   });
   await invoke("e2e_load_sample", { name });
   await browser.waitUntil(
-    async () =>
-      (await browser.execute(() => document.documentElement.dataset.catalogNodes ?? "")) === `${nodes}.0`,
+    async () => (await browser.execute(() => document.documentElement.dataset.catalogNodes ?? "")) === `${nodes}.0`,
     { timeoutMsg: `the ${name} sample never painted` },
   );
 }
 
 /** A `data-*` measurement the page wrote on the root element. */
 export async function measurement(name: string): Promise<number> {
+  // The page writes it a frame after the row it times is mounted, so a wait for rows can win.
+  await browser
+    .waitUntil(() => browser.execute((key: string) => key in document.documentElement.dataset, name))
+    .catch(() => undefined);
   return Number(await browser.execute((key: string) => document.documentElement.dataset[key] ?? "NaN", name));
 }
 
@@ -72,8 +75,8 @@ export function row(name: string): ChainablePromiseElement {
 type ChainablePromiseElement = ReturnType<typeof $>;
 
 /**
- * The specs share one app, and `shell.e2e.ts` leaves Settings open over the editor and its tabs:
- * back to the editor before a spec that needs it.
+ * Back to the editor from Settings, which covers it and its tabs. Each spec file starts with its own
+ * app (`launch.ts`), so this only matters after a spec opened Settings itself.
  */
 export async function closeSettings(): Promise<void> {
   const close = $("#close-settings");

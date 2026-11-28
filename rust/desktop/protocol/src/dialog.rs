@@ -17,6 +17,8 @@ pub enum DialogAsk {
     Checkout { name: String, start_in: Option<String> },
     /// Where to write a report the engine already rendered; the shell writes `text` there.
     SaveReport { suggested_name: String, text: String },
+    /// A directory to open as a workspace: `main.ts`'s `openWorkspaceDialog`.
+    Workspace,
 }
 
 /// What was picked, in order; empty when the reader cancelled.
