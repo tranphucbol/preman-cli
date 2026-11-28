@@ -257,6 +257,7 @@ version = "0.1.0"
 dependencies = [
  "core-errors-rs",
  "core-vars-rs",
+ "core-workspace-rs",
  "getrandom 0.3.4",
  "indexmap",
  "rquickjs",
@@ -315,6 +316,7 @@ name = "core-workspace-rs"
 version = "0.1.0"
 dependencies = [
  "core-errors-rs",
+ "core-tls-rs",
  "core-yaml-rs",
  "icu_collator",
  "indexmap",

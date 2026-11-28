@@ -1,9 +1,8 @@
 //! Port of `scripts/chain.ts`: which declared scripts a request runs, and in what order.
 //!
-//! `workspace/` is ported elsewhere, so [`ScriptGroup`] and [`RequestScript`] mirror only the
-//! fields of `GroupDefinition` and `RequestScript` this reads.
-
-use serde::Serialize;
+//! [`ScriptGroup`] and [`RequestScript`] hold only the fields of `GroupDefinition` and
+//! `RequestScript` this reads; [`ScriptOrigin`] is core-workspace-rs's, which an inherited auth
+//! carries too.
 
 /// The two wire protocols preman can invoke (`Protocol`), also the legal group-level prefixes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +30,6 @@ pub const POST_SCRIPT_TYPES: [&str; 4] = ["afterresponse", "test", "postresponse
 
 const SCRIPT_SCOPE_SEPARATOR: char = ':';
 const SCRIPT_PROTOCOL_PREFIXES: [Protocol; 2] = [Protocol::Grpc, Protocol::Http];
-const REQUEST_LEVEL: &str = "request";
 
 /// `KNOWN_SCRIPT_TYPES`, in the order the TypeScript set iterates.
 pub fn known_script_types() -> impl Iterator<Item = &'static str> {
@@ -41,41 +39,15 @@ pub fn known_script_types() -> impl Iterator<Item = &'static str> {
         .chain(POST_SCRIPT_TYPES)
 }
 
-/// Where a script came from (`ScriptOrigin`): `request`, or the collection or folder it inherits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ScriptOrigin {
-    pub level: String,
-    pub label: String,
-}
+pub use core_workspace_rs::port::definitions::GroupKind;
+pub use core_workspace_rs::port::files::{ScriptLevel, ScriptOrigin};
 
-impl ScriptOrigin {
-    /// `REQUEST_ORIGIN`.
-    pub fn request() -> Self {
-        Self {
-            level: REQUEST_LEVEL.into(),
-            label: REQUEST_LEVEL.into(),
-        }
-    }
-
-    /// `originOf(group)`: `{ level: kind, label: "<kind> <name>" }`.
-    pub fn of(kind: &str, name: &str) -> Self {
-        Self {
-            level: kind.into(),
-            label: format!("{kind} {name}"),
-        }
-    }
-
-    pub(crate) fn inherited(&self) -> bool {
-        self.level != REQUEST_LEVEL
-    }
-
-    /// `attribute`: only non-request origins are tagged (decision 8).
-    fn attribute(&self, message: String) -> String {
-        if self.inherited() {
-            format!("{} {message}", self.label)
-        } else {
-            message
-        }
+/// `attribute`: only non-request origins are tagged (decision 8).
+fn attribute(origin: &ScriptOrigin, message: String) -> String {
+    if origin.inherited() {
+        format!("{} {message}", origin.label)
+    } else {
+        message
     }
 }
 
@@ -89,7 +61,7 @@ pub struct RequestScript {
 /// The fields of `GroupDefinition` the chain reads: `kind` is `collection` or `folder`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptGroup {
-    pub kind: String,
+    pub kind: GroupKind,
     pub name: String,
     pub scripts: Vec<RequestScript>,
 }
@@ -143,7 +115,7 @@ fn classify(
         let warning = format!(
             "script type \"{raw_type}\" has an unrecognised protocol prefix, so it was not run (known prefixes: {known})"
         );
-        return (None, Some(origin.attribute(warning)));
+        return (None, Some(attribute(origin, warning)));
     }
     if prefix != protocol.as_str() {
         // Decision 4: silent, or every request of the other protocol in a mixed folder warns.
@@ -164,14 +136,14 @@ fn classify_event(
         let warning = format!(
             "script type \"{raw_type}\" has no protocol prefix, so it was not run (expected \"grpc:<event>\" or \"http:<event>\")"
         );
-        return (None, Some(origin.attribute(warning)));
+        return (None, Some(attribute(origin, warning)));
     }
     if !known_script_types().any(|known| known == event) {
         let known = known_script_types().collect::<Vec<_>>().join(", ");
         let warning = format!(
             "script type \"{raw_type}\" is not recognised, so it was not run (known types: {known})"
         );
-        return (None, Some(origin.attribute(warning)));
+        return (None, Some(attribute(origin, warning)));
     }
     let code = script.code.clone().unwrap_or_default();
     if js_trim(&code).is_empty() {
@@ -204,7 +176,7 @@ pub fn resolve_script_chain(
     for ancestor in ancestors {
         collect(
             &ancestor.scripts,
-            &ScriptOrigin::of(&ancestor.kind, &ancestor.name),
+            &ScriptOrigin::of(ancestor.kind, &ancestor.name),
         );
     }
     collect(
@@ -227,9 +199,9 @@ mod tests {
 
     const DEFAULT_CODE: &str = "pm.variables.set('x', 1);";
 
-    fn group(kind: &str, name: &str, scripts: Vec<RequestScript>) -> ScriptGroup {
+    fn group(kind: GroupKind, name: &str, scripts: Vec<RequestScript>) -> ScriptGroup {
         ScriptGroup {
-            kind: kind.into(),
+            kind,
             name: name.into(),
             scripts,
         }
@@ -249,7 +221,7 @@ mod tests {
     #[test]
     fn given_no_scripts_anywhere_when_resolved_then_chain_is_empty() {
         let result = resolve_script_chain(
-            &[group("collection", "payment", vec![])],
+            &[group(GroupKind::Collection, "payment", vec![])],
             None,
             Protocol::Grpc,
         );
@@ -261,12 +233,12 @@ mod tests {
         let result = resolve_script_chain(
             &[
                 group(
-                    "collection",
+                    GroupKind::Collection,
                     "payment",
                     vec![script("grpc:beforeInvoke", "// c")],
                 ),
                 group(
-                    "folder",
+                    GroupKind::Folder,
                     "nested",
                     vec![script("grpc:beforeInvoke", "// f")],
                 ),
@@ -288,20 +260,31 @@ mod tests {
     #[test]
     fn given_prefixed_script_when_protocol_matches_then_event_is_stripped_and_raw_type_kept() {
         let result = resolve_script_chain(
-            &[group("folder", "ZAS", vec![typed("http:beforeRequest")])],
+            &[group(
+                GroupKind::Folder,
+                "ZAS",
+                vec![typed("http:beforeRequest")],
+            )],
             None,
             Protocol::Http,
         );
         assert_eq!(result.scripts.len(), 1);
         assert_eq!(result.scripts[0].event, "beforerequest");
         assert_eq!(result.scripts[0].raw_type, "http:beforeRequest");
-        assert_eq!(result.scripts[0].origin, ScriptOrigin::of("folder", "ZAS"));
+        assert_eq!(
+            result.scripts[0].origin,
+            ScriptOrigin::of(GroupKind::Folder, "ZAS")
+        );
     }
 
     #[test]
     fn given_grpc_prefixed_group_script_when_http_request_resolves_then_skipped_silently() {
         let result = resolve_script_chain(
-            &[group("folder", "mixed", vec![typed("grpc:beforeInvoke")])],
+            &[group(
+                GroupKind::Folder,
+                "mixed",
+                vec![typed("grpc:beforeInvoke")],
+            )],
             None,
             Protocol::Http,
         );
@@ -311,7 +294,11 @@ mod tests {
     #[test]
     fn given_unprefixed_group_script_when_resolved_then_warns_and_skips() {
         let result = resolve_script_chain(
-            &[group("folder", "ZAS", vec![typed("beforeRequest")])],
+            &[group(
+                GroupKind::Folder,
+                "ZAS",
+                vec![typed("beforeRequest")],
+            )],
             None,
             Protocol::Http,
         );
@@ -328,7 +315,7 @@ mod tests {
     fn given_unknown_prefix_in_group_script_when_resolved_then_warns_and_skips() {
         let result = resolve_script_chain(
             &[group(
-                "collection",
+                GroupKind::Collection,
                 "payment",
                 vec![typed("ws:beforeInvoke")],
             )],
@@ -348,7 +335,7 @@ mod tests {
     fn given_unknown_event_in_group_script_when_resolved_then_warns_and_skips() {
         let result = resolve_script_chain(
             &[group(
-                "folder",
+                GroupKind::Folder,
                 "nested",
                 vec![typed("grpc:onLunarEclipse")],
             )],
@@ -367,7 +354,7 @@ mod tests {
     #[test]
     fn given_unknown_event_in_request_script_when_resolved_then_warning_is_not_attributed() {
         let result = resolve_script_chain(
-            &[group("collection", "payment", vec![])],
+            &[group(GroupKind::Collection, "payment", vec![])],
             Some(&[typed("onLunarEclipse")]),
             Protocol::Grpc,
         );
@@ -377,7 +364,7 @@ mod tests {
     #[test]
     fn given_prefixed_request_script_when_protocol_matches_then_prefix_is_honoured() {
         let result = resolve_script_chain(
-            &[group("collection", "payment", vec![])],
+            &[group(GroupKind::Collection, "payment", vec![])],
             Some(&[typed("grpc:afterResponse")]),
             Protocol::Grpc,
         );
@@ -388,7 +375,7 @@ mod tests {
     #[test]
     fn given_prefixed_request_script_when_protocol_differs_then_skipped_silently() {
         let result = resolve_script_chain(
-            &[group("collection", "admin", vec![])],
+            &[group(GroupKind::Collection, "admin", vec![])],
             Some(&[typed("grpc:afterResponse")]),
             Protocol::Http,
         );
@@ -403,7 +390,7 @@ mod tests {
         };
         let result = resolve_script_chain(
             &[group(
-                "folder",
+                GroupKind::Folder,
                 "nested",
                 vec![script("grpc:beforeInvoke", "   \n")],
             )],
@@ -417,7 +404,7 @@ mod tests {
     fn given_mixed_case_and_padded_type_when_resolved_then_normalised_for_matching() {
         let result = resolve_script_chain(
             &[group(
-                "folder",
+                GroupKind::Folder,
                 "nested",
                 vec![typed(" GRPC : BeforeInvoke ")],
             )],

@@ -16,7 +16,7 @@ pub mod sandbox;
 pub mod send;
 pub mod tests;
 
-pub use chain::ScriptOrigin;
+pub use chain::{GroupKind, ScriptLevel, ScriptOrigin};
 pub use sandbox::{
     ConsoleLine, DEFAULT_TIMEOUT_MS, Sandbox, ScriptObserver, ScriptOutcome, ScriptResponse,
     ScriptRun, SideRequestRecord,

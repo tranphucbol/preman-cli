@@ -30,9 +30,17 @@ const WRONG_HOST: &str = "Hostname/IP does not match certificate's altnames: Hos
 const WRONG_HOST_HINT: &str = "the server certificate does not cover the host you dialled; dial a host it covers, or pass -k to skip verification (Host: localhost. is not in the cert's altnames: DNS:wrong.example)";
 
 fn ssl(name: &str) -> String {
-    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "test", "fixtures", "ssl", name]
-        .iter()
-        .collect();
+    let path: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "..",
+        "test",
+        "fixtures",
+        "ssl",
+        name,
+    ]
+    .iter()
+    .collect();
     path.to_string_lossy().into_owned()
 }
 
@@ -104,7 +112,12 @@ async fn start(cert: &str, mutual: bool) -> Server {
                 let Ok(mut stream) = acceptor.accept(socket).await else {
                     return;
                 };
-                if let Some(leaf) = stream.get_ref().1.peer_certificates().and_then(|c| c.first()) {
+                if let Some(leaf) = stream
+                    .get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|c| c.first())
+                {
                     seen.lock().map(|mut s| s.push(leaf.to_vec())).ok();
                 }
                 let mut head = Vec::new();
@@ -181,7 +194,10 @@ async fn given_second_ca_only_when_run_against_first_cas_server_then_handshake_f
         ..TlsCertInput::default()
     };
     let result = get(&server, &tls_options(other)).await;
-    assert_eq!((result.status_code, result.message.as_str()), (0, UNTRUSTED));
+    assert_eq!(
+        (result.status_code, result.message.as_str()),
+        (0, UNTRUSTED)
+    );
     assert_eq!(result.warnings, [UNTRUSTED_HINT]);
 }
 
@@ -197,7 +213,10 @@ fn given_public_roots_needed_when_custom_ca_supplied_then_public_roots_still_ver
 async fn given_hostname_not_in_san_when_run_then_error_names_the_host_and_the_cert_name() {
     let server = start("wrong-host", false).await;
     let result = get(&server, &tls_options(trusting_the_ca())).await;
-    assert_eq!((result.status_code, result.message.as_str()), (0, WRONG_HOST));
+    assert_eq!(
+        (result.status_code, result.message.as_str()),
+        (0, WRONG_HOST)
+    );
     assert_eq!(result.warnings, [WRONG_HOST_HINT]);
 }
 
@@ -291,8 +310,8 @@ async fn given_plaintext_target_and_cert_flags_when_run_then_flags_are_ignored_w
         ..trusting_the_ca()
     };
     let tls = tls_options(input);
-    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/echo"))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let url =
+        url::Url::parse(&format!("http://127.0.0.1:{port}/echo")).unwrap_or_else(|e| panic!("{e}"));
     let result = invoke_http(HttpInvokeOptions {
         url,
         method: "GET".to_owned(),

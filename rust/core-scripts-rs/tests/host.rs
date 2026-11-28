@@ -11,7 +11,7 @@ use core_errors_rs::{Exit, PremanError};
 use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
 use core_scripts_rs::send::{Completion, Header, HeaderValue, HttpCall, HttpOutcome, HttpPort};
 use core_scripts_rs::{
-    ConsoleLine, Sandbox, ScriptObserver, ScriptOrigin, ScriptOutcome, ScriptRun,
+    ConsoleLine, GroupKind, Sandbox, ScriptObserver, ScriptOrigin, ScriptOutcome, ScriptRun,
     SideRequestRecord, TestResult,
 };
 use core_vars_rs::port::store::{Scope, VariableStore};
@@ -269,7 +269,7 @@ fn given_throwing_timer_when_run_then_error_logged_and_script_continues() {
 #[test]
 fn given_inherited_script_when_it_throws_then_message_prefixed_and_group_aborted() {
     let mut script = Script::new("console.log(\"x\"); throw new Error(\"nope\");");
-    script.origin = ScriptOrigin::of("collection", "Payments");
+    script.origin = ScriptOrigin::of(GroupKind::Collection, "Payments");
     let error = script.run().unwrap_err();
     assert_eq!(
         error.message,
