@@ -9,7 +9,6 @@ use base64::Engine;
 use bytes::Bytes;
 use core_tls_rustls_rs::certs::TlsCertOptions;
 use core_tls_rustls_rs::config::{NodeTlsError, client_config};
-use http_body_util::Full;
 use hyper::client::conn::http2::{Builder, SendRequest};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -18,7 +17,37 @@ use tokio::net::TcpStream;
 use crate::status::{Status, UNAVAILABLE};
 
 /// One open HTTP/2 connection; clones share it.
-pub type Sender = SendRequest<Full<Bytes>>;
+pub type Sender = SendRequest<Message>;
+
+/// A request body of unknown length: hyper writes `content-length` for a body whose size it
+/// knows, and grpc-js never sends one.
+pub struct Message(Option<Bytes>);
+
+impl Message {
+    pub fn new(bytes: Bytes) -> Self {
+        Self(Some(bytes))
+    }
+}
+
+impl hyper::body::Body for Message {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+        std::task::Poll::Ready(
+            self.0
+                .take()
+                .map(|bytes| Ok(hyper::body::Frame::data(bytes))),
+        )
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.0.is_none()
+    }
+}
 
 const ALPN_H2: &[u8] = b"h2";
 const PROXY_ENV: [&str; 3] = ["grpc_proxy", "https_proxy", "http_proxy"];
@@ -190,8 +219,6 @@ fn unavailable(details: String) -> Status {
     Status::new(UNAVAILABLE, details)
 }
 
-/// A connection to `authority`, or the status grpc-js fails the call with when it gets none:
-/// `Name resolution failed ...` or `No connection established. Last error: ...`.
 /// `host` and `port` of a bare authority, as target.ts's `parseAuthority` splits one.
 fn split_authority(authority: &str) -> (&str, Option<&str>) {
     if let Some(end) = authority.find(']').filter(|_| authority.starts_with('[')) {
@@ -203,6 +230,8 @@ fn split_authority(authority: &str) -> (&str, Option<&str>) {
     }
 }
 
+/// A connection to `authority`, or the status grpc-js fails the call with when it gets none:
+/// `Name resolution failed ...` or `No connection established. Last error: ...`.
 pub async fn connect(authority: &str, tls: bool, certs: &TlsCertOptions) -> Result<Sender, Status> {
     let resolution =
         |target: &str| unavailable(format!("Name resolution failed for target dns:{target}"));

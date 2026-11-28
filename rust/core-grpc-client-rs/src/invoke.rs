@@ -11,7 +11,7 @@ use core_http_rs::port::transport::AbortSignal;
 use core_protobuf_rs::Method;
 use core_tls_rustls_rs::certs::TlsCertOptions;
 use http::{HeaderMap, HeaderName, HeaderValue, Request};
-use http_body_util::{BodyExt, Full};
+use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -21,7 +21,7 @@ use crate::status::{
     CANCELLED, DEADLINE_EXCEEDED, INTERNAL, Metadata, OK, PERMISSION_DENIED, RESOURCE_EXHAUSTED,
     Status, UNAVAILABLE, UNIMPLEMENTED, UNKNOWN, code_name, from_trailers, http_status,
 };
-use crate::transport::{Sender, connect};
+use crate::transport::{Message, Sender, connect};
 
 pub const USER_AGENT: &str = "grpc-node-js/1.14.4";
 const ACCEPT_ENCODINGS: &str = "identity,deflate,gzip";
@@ -34,6 +34,7 @@ const TIMEOUT_UNITS: [(char, f64); 4] = [
 ];
 const TIMEOUT_LIMIT: f64 = 1e8;
 const CANCELLED_ON_CLIENT: &str = "Cancelled on client";
+const REFUSED_STREAM: &str = "Stream refused by server";
 const BINARY_SUFFIX: &str = "-bin";
 
 /// `InvokeOptions`.
@@ -155,12 +156,14 @@ fn reset_status(error: &hyper::Error, http_status_code: u16) -> Status {
     };
     let code = u32::from(reason);
     match reason {
-        h2::Reason::NO_ERROR if http_status_code != 200 => http_status(http_status_code),
+        h2::Reason::NO_ERROR if http_status_code != 0 && http_status_code != 200 => {
+            http_status(http_status_code)
+        }
         h2::Reason::NO_ERROR => Status::new(
             INTERNAL,
             format!("Received RST_STREAM with code {code} (Call ended without gRPC status)"),
         ),
-        h2::Reason::REFUSED_STREAM => Status::new(UNAVAILABLE, "Stream refused by server"),
+        h2::Reason::REFUSED_STREAM => Status::new(UNAVAILABLE, REFUSED_STREAM),
         h2::Reason::CANCEL => Status::new(CANCELLED, "Call cancelled"),
         h2::Reason::ENHANCE_YOUR_CALM => Status::new(
             RESOURCE_EXHAUSTED,
@@ -254,9 +257,6 @@ fn receive(
             format!("Response message parsing error: {message}"),
         )
     })?;
-    if received.response.is_some() {
-        return Err(Status::new(UNIMPLEMENTED, "Too many responses received"));
-    }
     received.response = Some(response);
     Ok(())
 }
@@ -264,7 +264,7 @@ fn receive(
 /// The response side of the call, up to the status that ends it.
 async fn exchange(
     sender: &mut Sender,
-    request: Request<Full<Bytes>>,
+    request: Request<Message>,
     method: &Method,
     received: &mut Received,
 ) -> Status {
@@ -311,6 +311,11 @@ async fn exchange(
                         Err(status) => return status,
                     }
                 {
+                    // grpc-js's unary call reads one message and holds the status back until
+                    // every message is read, so a second one leaves the call to its deadline.
+                    if received.response.is_some() {
+                        return std::future::pending().await;
+                    }
                     if let Err(status) = receive(method, &encoding, compressed, &payload, received)
                     {
                         return status;
@@ -355,25 +360,32 @@ pub async fn invoke_unary(
                 Err(status) => return status,
             },
         };
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let headers = match request_headers(metadata, remaining.as_secs_f64() * 1000.0) {
-            Ok(headers) => headers,
-            Err(error) => return Status::new(INTERNAL, error),
-        };
         let scheme = if tls { "https" } else { "http" };
+        let uri = format!("{scheme}://{}{}", authority, options.method.path);
         let mut body = BytesMut::with_capacity(frame.len() + 5);
         body.extend_from_slice(&[0]);
         body.extend_from_slice(&u32::try_from(frame.len()).unwrap_or(u32::MAX).to_be_bytes());
         body.extend_from_slice(&frame);
-        let mut request = Request::post(format!("{scheme}://{}{}", authority, options.method.path))
-            .body(Full::new(body.freeze()));
-        match &mut request {
-            Ok(request) => *request.headers_mut() = headers,
-            Err(error) => return Status::new(INTERNAL, error.to_string()),
-        }
-        match request {
-            Ok(request) => exchange(&mut sender, request, options.method, &mut received).await,
-            Err(error) => Status::new(INTERNAL, error.to_string()),
+        let body = body.freeze();
+        // grpc-js retries a refused stream once, transparently, as a new attempt.
+        let mut retried = false;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let headers = match request_headers(metadata.clone(), remaining.as_secs_f64() * 1000.0)
+            {
+                Ok(headers) => headers,
+                Err(error) => return Status::new(INTERNAL, error),
+            };
+            let mut request = match Request::post(&uri).body(Message::new(body.clone())) {
+                Ok(request) => request,
+                Err(error) => return Status::new(INTERNAL, error.to_string()),
+            };
+            *request.headers_mut() = headers;
+            let status = exchange(&mut sender, request, options.method, &mut received).await;
+            if retried || status.details.as_deref() != Some(REFUSED_STREAM) {
+                return status;
+            }
+            retried = true;
         }
     };
     let cancelled = async {
@@ -408,7 +420,9 @@ pub async fn invoke_unary(
                 response: Some(response),
                 duration_ms,
                 metadata,
-                trailers: status.metadata.flatten(),
+                // invoke.ts reads trailers from the `status` event, which grpc-js emits after
+                // the unary callback has already settled: a successful call reports none.
+                trailers: IndexMap::new(),
                 warnings: Vec::new(),
             });
         }
