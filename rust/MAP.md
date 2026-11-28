@@ -140,8 +140,6 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
-- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): implemented on
-  branch `rust/sandbox-adr-036` (round 4), awaiting merge; see the note under ADR-036.
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
@@ -261,6 +259,15 @@ as questions during Phase A.
   serde_json text; truncated bodies read "fetch failed"; `wss:` debugger URLs refused. A refused
   WebSocket upgrade crashes Node with a stack overflow (`session.ts` recursion); Rust returns a
   transport error (ADR-038: TS left as is). `tests/session.rs` waits out a real 10 s timeout.
+- `rust/sandbox-adr-036` merged 2026-11-28 (ADR-036 built in `core-scripts-rs`): one module realm
+  per `Sandbox` keeps required libraries cached, each script runs in a fresh QuickJS context
+  (`pm.js` as an ES module, bytecode compiled once per process, rquickjs `loader` feature), shared
+  `Symbol.hasInstance` keeps `instanceof` working across realms. en-US Intl shim `js/intl.ts` with
+  tables generated from Node's ICU (`js/intl-data.mjs`), 11,441 Node answers replayed exactly in
+  `tests/intl.rs`. Shim is ~63 KB + ~100 KB tables (ADR said ~30 KB). Release: `Sandbox::new`
+  4.3 -> 1.2 ms, warm script 0.055 -> 0.95 ms (inside the ADR's 1-3 ms; lazy Intl load could cut
+  it). 17 known diffs (current numbers supersede the wave-3b note above). `js/build.ts --check`
+  must run from the repo root. Cargo tests 37+33+2+53.
 
 ## Out of scope
 
