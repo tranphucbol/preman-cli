@@ -8,7 +8,7 @@
 use dioxus::prelude::*;
 use protocol::{EngineCall, TextPreview};
 
-use crate::controls::{Banner, BannerTone};
+use crate::controls::{Banner, BannerPresence, BannerTone};
 use crate::editor::{CodeEditor, Unresolved};
 use crate::model::body::CodeLanguage;
 use crate::session::SessionStore;
@@ -109,11 +109,13 @@ pub fn BodyPreview(
     });
     rsx! {
         div { id: "body-preview", class: "flex min-h-0 flex-1 flex-col",
-            if let Some((message, details)) = failure() {
-                Banner { tone: BannerTone::Danger, message, details }
+            BannerPresence {
+                shown: failure(),
+                render: move |(message, details): (String, Vec<String>)| rsx! { Banner { tone: BannerTone::Danger, message, details } },
             }
-            if !details.is_empty() {
-                Banner { tone: BannerTone::Warn, message: UNRESOLVED_MESSAGE.to_owned(), details }
+            BannerPresence {
+                shown: (!details.is_empty()).then_some(details),
+                render: move |details: Vec<String>| rsx! { Banner { tone: BannerTone::Warn, message: UNRESOLVED_MESSAGE.to_owned(), details } },
             }
             CodeEditor {
                 doc,

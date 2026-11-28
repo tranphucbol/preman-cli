@@ -1,22 +1,48 @@
-//! The two Motion animations Electron runs from script, on the Web Animations API: the overlay
-//! crossfade (`OVERLAY_TIMING` in `App.tsx`) and the console call detail (`DETAIL_TIMING` in
-//! `ConsoleDrawer.tsx`). Everything else that moves is CSS in `app.css`, which the page imports.
+//! The animations Electron runs from script, on the Web Animations API: the overlay crossfade
+//! (`OVERLAY_TIMING` in `App.tsx`), the console call detail (`DETAIL_TIMING` in
+//! `ConsoleDrawer.tsx`), a banner arriving and leaving (`BANNER_MOTION` in `Banner.tsx`), the tab
+//! underline sliding (`layoutId` in `Tabs.tsx`) and the sidebar sliding (`data-sliding` in
+//! `App.tsx`). Everything else that moves is CSS in `app.css`, which the page imports.
 //!
 //! Script animations, not CSS ones, because each must start from a value read at that moment (a
-//! measured height) or run before an element leaves. `app.css`'s reduced-motion block does not
-//! reach them, so `reduced_motion` restates what `MotionConfig reducedMotion="user"` does: a height
-//! snaps, an opacity still fades.
+//! measured height, the tab the underline left, a share part-way through a slide) or run before an
+//! element leaves. `app.css`'s reduced-motion block does not reach them, so `reduced_motion`
+//! restates what `MotionConfig reducedMotion="user"` does: a height, a transform and a layout
+//! snap, an opacity still fades. The sidebar is a CSS transition in Electron, which that block
+//! does reach, so it snaps too.
 
 use wasm_bindgen::{JsCast, JsValue};
 
 /// `--ease-out`, restated: a custom property is not readable from a keyframe effect's timing.
 const EASE_OUT: &str = "cubic-bezier(0.23, 1, 0.32, 1)";
+/// `--ease-drawer`, restated for the same reason.
+const EASE_DRAWER: &str = "cubic-bezier(0.32, 0.72, 0, 1)";
 const REDUCED_MOTION_QUERY: &str = "(prefers-reduced-motion: reduce)";
 
 /// One overlay swap: shorter than any token, because it is a swap and not an arrival.
 pub const OVERLAY_FADE_MS: u32 = 140;
 /// The call detail, both ways.
 pub const DETAIL_MS: u32 = 150;
+/// A banner arriving or leaving: `--duration-panel`, as `Banner.tsx`'s `TIMING` restates it.
+pub const BANNER_MS: u32 = 180;
+/// The tab underline moving to the active tab: `--duration-menu`, as `UNDERLINE_TIMING` has it.
+pub const UNDERLINE_MS: u32 = 150;
+/// The sidebar opening or shutting: `--duration-panel`, as `App.tsx`'s `SIDEBAR_SLIDE_MS` has it.
+pub const SIDEBAR_SLIDE_MS: u32 = 180;
+
+/// `Banner.tsx`'s `LEAVE` and `ENTER`: a banner rises 4px as it fades out, and falls back in.
+const BANNER_AWAY_OPACITY: &str = "0";
+const BANNER_AWAY_TRANSFORM: &str = "translateY(-4px)";
+const BANNER_HERE_OPACITY: &str = "1";
+const BANNER_HERE_TRANSFORM: &str = "translateY(0px)";
+const UNDERLINE_HERE: &str = "translateX(0px) scaleX(1)";
+/// The tab a tablist's underline last sat under, kept on the tablist element itself: the trigger
+/// that gains the underline is a different component from the one that loses it, and only the
+/// list they share outlives the swap.
+const UNDERLINE_LAST: &str = "__premanUnderlineTrigger";
+const OPACITY: &str = "opacity";
+const TRANSFORM: &str = "transform";
+const FLEX_GROW: &str = "flex-grow";
 
 /// A running keyframe effect, kept so a reversal can stop it.
 pub struct Running(JsValue);
@@ -39,6 +65,7 @@ pub fn fade(element: &web_sys::Element, from: f64, to: f64, ms: u32, forwards: b
         element,
         &[&[("opacity", from.to_string())], &[("opacity", to.to_string())]],
         ms,
+        EASE_OUT,
         forwards,
     )
 }
@@ -57,6 +84,7 @@ pub fn open_height(element: &web_sys::Element) -> Option<Running> {
             &[("height", height), ("opacity", "1".to_owned())],
         ],
         DETAIL_MS,
+        EASE_OUT,
         false,
     )
 }
@@ -74,22 +102,148 @@ pub fn shut_height(element: &web_sys::Element) -> Option<Running> {
             &[("height", "0px".to_owned()), ("opacity", "0".to_owned())],
         ],
         DETAIL_MS,
+        EASE_OUT,
         true,
     )
 }
 
-fn animate(element: &web_sys::Element, frames: &[&[(&str, String)]], ms: u32, forwards: bool) -> Option<Running> {
+/// A banner arriving. With `interrupted` (its leave, still running) it comes back from wherever
+/// that leave got to; without, from `LEAVE`. Under reduced motion it only fades.
+pub fn banner_in(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    let properties = banner_properties();
+    let from = match interrupted {
+        Some(running) => current(element, properties, running),
+        None => banner_frame(properties, BANNER_AWAY_OPACITY, BANNER_AWAY_TRANSFORM),
+    };
+    let to = banner_frame(properties, BANNER_HERE_OPACITY, BANNER_HERE_TRANSFORM);
+    animate(element, &[&from[..], &to[..]], BANNER_MS, EASE_OUT, false)
+}
+
+/// A banner leaving, held at its last frame until the caller removes it. With `interrupted` (its
+/// arrival, still running) it leaves from wherever that got to.
+pub fn banner_out(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    let properties = banner_properties();
+    let from = match interrupted {
+        Some(running) => current(element, properties, running),
+        None => banner_frame(properties, BANNER_HERE_OPACITY, BANNER_HERE_TRANSFORM),
+    };
+    let to = banner_frame(properties, BANNER_AWAY_OPACITY, BANNER_AWAY_TRANSFORM);
+    animate(element, &[&from[..], &to[..]], BANNER_MS, EASE_OUT, true)
+}
+
+fn banner_properties() -> &'static [&'static str] {
+    if reduced_motion() {
+        &[OPACITY]
+    } else {
+        &[OPACITY, TRANSFORM]
+    }
+}
+
+fn banner_frame(properties: &[&'static str], opacity: &str, transform: &str) -> Vec<(&'static str, String)> {
+    properties
+        .iter()
+        .map(|&property| {
+            let value = if property == OPACITY { opacity } else { transform };
+            (property, value.to_owned())
+        })
+        .collect()
+}
+
+/// The underline that just mounted under the active tab sliding over from the tab it left, as a
+/// shared `layoutId` does: from that tab's centre and width to its own. Nothing moves the first
+/// time a tablist shows an underline, when the tab it left is gone, or under reduced motion,
+/// where Motion drops a layout animation outright.
+pub fn slide_underline(underline: &web_sys::Element) -> Option<Running> {
+    let trigger = underline.parent_element()?;
+    let list = trigger.closest("[role=tablist]").ok().flatten()?;
+    let key = JsValue::from_str(UNDERLINE_LAST);
+    let last = js_sys::Reflect::get(&list, &key)
+        .ok()
+        .and_then(|value| value.dyn_into::<web_sys::Element>().ok());
+    let _ = js_sys::Reflect::set(&list, &key, &trigger);
+    let last = last?;
+    if last.is_same_node(Some(&trigger)) || !last.is_connected() || reduced_motion() {
+        return None;
+    }
+    let from = last.get_bounding_client_rect();
+    let to = trigger.get_bounding_client_rect();
+    if to.width() <= 0.0 {
+        return None;
+    }
+    let shift = (from.left() + from.width() / 2.0) - (to.left() + to.width() / 2.0);
+    let scale = from.width() / to.width();
+    animate(
+        underline,
+        &[
+            &[(TRANSFORM, format!("translateX({shift}px) scaleX({scale})"))],
+            &[(TRANSFORM, UNDERLINE_HERE.to_owned())],
+        ],
+        UNDERLINE_MS,
+        EASE_OUT,
+        false,
+    )
+}
+
+/// The share a sidebar slide has got to: the computed `flex-grow`, which a running animation
+/// writes, so a reversal starts from where the slide is rather than from where it was headed.
+pub fn grow_of(element: &web_sys::Element) -> Option<f64> {
+    computed(element, FLEX_GROW)?.parse().ok()
+}
+
+/// One pane of the sidebar row sliding its `flex-grow` from `from` to `to` on `--ease-drawer`.
+/// `forwards` holds the last frame, for a pane about to go or to take its resting style.
+pub fn slide_grow(element: &web_sys::Element, from: f64, to: f64, forwards: bool) -> Option<Running> {
+    animate(
+        element,
+        &[&[(FLEX_GROW, from.to_string())], &[(FLEX_GROW, to.to_string())]],
+        SIDEBAR_SLIDE_MS,
+        EASE_DRAWER,
+        forwards,
+    )
+}
+
+/// Whether `element` is `display: contents`, a wrapper with no box of its own to animate.
+pub fn displays_contents(element: &web_sys::Element) -> bool {
+    computed(element, "display").as_deref() == Some("contents")
+}
+
+/// Where `running` has got `properties` to, read before it is cancelled: once cancelled the
+/// element would read its resting style instead.
+fn current(element: &web_sys::Element, properties: &[&'static str], running: &Running) -> Vec<(&'static str, String)> {
+    let frame = properties
+        .iter()
+        .filter_map(|&property| Some((property, computed(element, property)?)))
+        .collect();
+    running.cancel();
+    frame
+}
+
+fn computed(element: &web_sys::Element, property: &str) -> Option<String> {
+    let style = web_sys::window()?.get_computed_style(element).ok().flatten()?;
+    style
+        .get_property_value(property)
+        .ok()
+        .filter(|value| !value.is_empty())
+}
+
+fn animate(
+    element: &web_sys::Element,
+    frames: &[&[(&str, String)]],
+    ms: u32,
+    easing: &str,
+    forwards: bool,
+) -> Option<Running> {
     let keyframes = js_sys::Array::new();
     for frame in frames {
         let keyframe = js_sys::Object::new();
         for (property, value) in *frame {
-            set(&keyframe, property, &JsValue::from_str(value));
+            set(&keyframe, &keyframe_key(property), &JsValue::from_str(value));
         }
         keyframes.push(&keyframe);
     }
     let options = js_sys::Object::new();
     set(&options, "duration", &JsValue::from(ms));
-    set(&options, "easing", &JsValue::from_str(EASE_OUT));
+    set(&options, "easing", &JsValue::from_str(easing));
     set(
         &options,
         "fill",
@@ -97,6 +251,20 @@ fn animate(element: &web_sys::Element, frames: &[&[(&str, String)]], ms: u32, fo
     );
     let animation = call(element, "animate", &[keyframes.into(), options.into()])?;
     Some(Running(animation))
+}
+
+/// A keyframe names a property in camel case, as `element.style` does: `flex-grow` is `flexGrow`.
+fn keyframe_key(property: &str) -> String {
+    let mut parts = property.split('-');
+    let mut key = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let mut letters = part.chars();
+        if let Some(first) = letters.next() {
+            key.extend(first.to_uppercase());
+            key.push_str(letters.as_str());
+        }
+    }
+    key
 }
 
 fn set(target: &js_sys::Object, key: &str, value: &JsValue) {
@@ -111,4 +279,16 @@ fn call(target: &JsValue, method: &str, arguments: &[JsValue]) -> Option<JsValue
         .ok()?;
     let arguments = arguments.iter().collect::<js_sys::Array>();
     function.apply(target, &arguments).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_a_css_property_when_keyed_then_it_is_camel_cased_as_a_keyframe_wants() {
+        assert_eq!(keyframe_key("flex-grow"), "flexGrow");
+        assert_eq!(keyframe_key("opacity"), "opacity");
+        assert_eq!(keyframe_key("border-top-left-radius"), "borderTopLeftRadius");
+    }
 }

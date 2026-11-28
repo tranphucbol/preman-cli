@@ -13,7 +13,7 @@ use protocol::{
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-use crate::controls::{Banner, BannerTone, CellField, IconButton, Tone};
+use crate::controls::{Banner, BannerPresence, BannerTone, CellField, IconButton, Tone};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::stream::row_window;
@@ -271,8 +271,9 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                     on_dismiss: move |_| menu.set(None),
                 }
             }
-            if let Some((message, details)) = failure() {
-                Banner { tone: BannerTone::Danger, message, details }
+            BannerPresence {
+                shown: failure(),
+                render: move |(message, details): (String, Vec<String>)| rsx! { Banner { tone: BannerTone::Danger, message, details } },
             }
             match view() {
                 None => rsx! { p { class: HINT_CLASS, "{LOADING_HINT}" } },

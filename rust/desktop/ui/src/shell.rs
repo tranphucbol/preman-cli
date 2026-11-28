@@ -16,7 +16,9 @@ use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 use crate::bridge;
 use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
-use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
+use crate::controls::{
+    Banner, BannerPresence, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block,
+};
 use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
 use crate::dom;
@@ -35,7 +37,7 @@ use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
 use crate::runner_pane::RunnerPane;
 use crate::search_pane::SearchStore;
-use crate::session::{Ask, CreateTarget, ImportAsk, Overlay, SessionStore};
+use crate::session::{Ask, CreateTarget, Failure, ImportAsk, Overlay, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
@@ -158,6 +160,9 @@ pub fn App() -> Element {
     use_layout_persistence(layout, session.console_open);
     let mut sidebar_open = layout.sidebar_open;
     let mut sidebar_share = layout.sidebar;
+    let slide = use_sidebar_slide(sidebar_open, sidebar_share);
+    let sidebar_present = (slide.present)();
+    let sidebar_sliding = (slide.sliding)();
     let mut row_width = use_signal(|| 0.0_f64);
     let confirm = use_signal(|| None::<String>);
     let mut console_share = layout.console;
@@ -344,37 +349,46 @@ pub fn App() -> Element {
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
-            if let Some(current) = host_failure() {
-                div { id: "host-failure-banner", class: "contents",
-                    Banner { tone: BannerTone::Danger, message: current.message.clone(), details: current.details.clone(),
-                        Button {
-                            variant: Variant::Neutral,
-                            onclick: move |_| {
-                                let root = current.root.clone();
-                                spawn(async move {
-                                    if let Err(error) = bridge::open_workspace(&root).await {
-                                        web_sys::console::warn_1(&format!("workspace not reopened: {}", error.message).into());
-                                    }
-                                });
-                            },
-                            "Retry"
+            BannerPresence {
+                shown: host_failure(),
+                render: move |current: HostFailure| rsx! {
+                    div { id: "host-failure-banner", class: "contents",
+                        Banner { tone: BannerTone::Danger, message: current.message.clone(), details: current.details.clone(),
+                            Button {
+                                variant: Variant::Neutral,
+                                onclick: move |_| {
+                                    let root = current.root.clone();
+                                    spawn(async move {
+                                        if let Err(error) = bridge::open_workspace(&root).await {
+                                            web_sys::console::warn_1(&format!("workspace not reopened: {}", error.message).into());
+                                        }
+                                    });
+                                },
+                                "Retry"
+                            }
                         }
                     }
-                }
+                },
             }
-            if let Some(message) = degraded() {
-                div { id: "degraded-banner", class: "contents",
-                    Banner { tone: BannerTone::Warn, message,
-                        Button { variant: Variant::Neutral, onclick: move |_| degraded.set(None), "Dismiss" }
+            BannerPresence {
+                shown: degraded(),
+                render: move |message: String| rsx! {
+                    div { id: "degraded-banner", class: "contents",
+                        Banner { tone: BannerTone::Warn, message,
+                            Button { variant: Variant::Neutral, onclick: move |_| degraded.set(None), "Dismiss" }
+                        }
                     }
-                }
+                },
             }
-            if let Some(current) = failure() {
-                div { id: "failure-banner", class: "contents",
-                    Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
-                        Button { variant: Variant::Neutral, onclick: move |_| failure.set(None), "Dismiss" }
+            BannerPresence {
+                shown: failure(),
+                render: move |current: Failure| rsx! {
+                    div { id: "failure-banner", class: "contents",
+                        Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
+                            Button { variant: Variant::Neutral, onclick: move |_| failure.set(None), "Dismiss" }
+                        }
                     }
-                }
+                },
             }
             div {
                 class: if islands { "flex min-h-0 flex-1 flex-col pt-island-gap pr-island-gap" } else { "flex min-h-0 flex-1 flex-col" },
@@ -391,16 +405,22 @@ pub fn App() -> Element {
                                 row_width.set(size.width);
                             }
                         },
-                        if sidebar_open() {
+                        if sidebar_present {
                             aside {
                                 id: "sidebar",
-                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col bg-panel" },
+                                class: format!(
+                                    "flex min-w-0 flex-col{}{}",
+                                    if islands { "" } else { " bg-panel" },
+                                    if sidebar_sliding { " overflow-hidden" } else { "" },
+                                ),
                                 style: "flex: {sidebar_share()} 1 0%",
                                 "data-share": "{sidebar_share()}",
+                                "data-sliding": sidebar_sliding.then_some(""),
+                                onmounted: move |event| slide.arrive(dom::element_of(&event.data())),
                                 div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
                             }
                         }
-                        if sidebar_open() || islands {
+                        if sidebar_present || islands {
                             Handle {
                                 gutter: true,
                                 column: true,
@@ -416,7 +436,12 @@ pub fn App() -> Element {
                         }
                         main {
                             class: "flex min-w-0 flex-col",
-                            style: if sidebar_open() { format!("flex: {} 1 0%", 1.0 - sidebar_share()) } else { "flex: 1 1 0%".to_owned() },
+                            style: if sidebar_present { format!("flex: {} 1 0%", 1.0 - sidebar_share()) } else { "flex: 1 1 0%".to_owned() },
+                            "data-sliding": sidebar_sliding.then_some(""),
+                            onmounted: move |event| {
+                                let mut main = slide.main;
+                                main.set(dom::element_of(&event.data()));
+                            },
                             div { class: island_class(islands, ""),
                                 EditorPane { confirm }
                             }
@@ -452,6 +477,145 @@ pub fn App() -> Element {
             CommandPalette { sidebar_open }
             Persistence {}
         }
+    }
+}
+
+/// `App.tsx`'s sidebar slide: the sidebar and the editor beside it trade `flex-grow` over
+/// `SIDEBAR_SLIDE_MS` on `--ease-drawer` whenever the sidebar opens or shuts, however that was
+/// asked for. Both panes move on one curve, so their shares still sum to one and the editor fills
+/// every frame. The sidebar stays mounted until it has slid shut; Electron keeps it mounted at
+/// size zero, which here would leave its tree rendering behind nothing.
+#[derive(Clone, Copy)]
+struct SidebarSlide {
+    present: Signal<bool>,
+    sliding: Signal<bool>,
+    aside: Signal<Option<web_sys::Element>>,
+    main: Signal<Option<web_sys::Element>>,
+    running: Signal<Vec<motion::Running>>,
+    arriving: Signal<bool>,
+    share: Signal<f64>,
+}
+
+impl SidebarSlide {
+    /// The sidebar just mounted: slide it open from nothing, unless it mounted with the window.
+    fn arrive(mut self, element: Option<web_sys::Element>) {
+        if std::mem::take(&mut *self.arriving.write())
+            && let (Some(aside), Some(main)) = (element.as_ref(), self.main.peek().as_ref())
+        {
+            let share = *self.share.peek();
+            let started = [
+                motion::slide_grow(aside, 0.0, share, false),
+                motion::slide_grow(main, 1.0, 1.0 - share, false),
+            ];
+            self.running.write().extend(started.into_iter().flatten());
+        }
+        self.aside.set(element);
+    }
+}
+
+fn use_sidebar_slide(open: Signal<bool>, share: Signal<f64>) -> SidebarSlide {
+    let mut present = use_signal(|| *open.peek());
+    let mut sliding = use_signal(|| false);
+    let mut aside = use_signal(|| None::<web_sys::Element>);
+    let main = use_signal(|| None::<web_sys::Element>);
+    let mut running = use_signal(Vec::<motion::Running>::new);
+    let mut arriving = use_signal(|| false);
+    let mut closing = use_signal(|| false);
+    let mut turn = use_signal(|| 0_u32);
+    use_effect(move || {
+        let open = open();
+        let shutting = *closing.peek();
+        if open == *present.peek() && !shutting {
+            return;
+        }
+        let this_turn = *turn.peek() + 1;
+        turn.set(this_turn);
+        let reduced = motion::reduced_motion();
+        let target = *share.peek();
+        let panes = aside.peek().clone().zip(main.peek().clone());
+        // Where the row is now, read before the slide that put it there stops.
+        let at = panes
+            .as_ref()
+            .and_then(|(aside, main)| motion::grow_of(aside).zip(motion::grow_of(main)));
+        for slide in running.write().drain(..) {
+            slide.cancel();
+        }
+        let settle = move |shut: bool| {
+            spawn(async move {
+                dom::sleep(motion::SIDEBAR_SLIDE_MS).await;
+                if *turn.peek() != this_turn {
+                    return;
+                }
+                sliding.set(false);
+                if shut {
+                    closing.set(false);
+                    aside.set(None);
+                    present.set(false);
+                    // The editor holds its last frame until the style it slid to is its own.
+                    dom::next_frame_within().await;
+                    if *turn.peek() != this_turn {
+                        return;
+                    }
+                }
+                for slide in running.write().drain(..) {
+                    slide.cancel();
+                }
+            });
+        };
+        if open {
+            closing.set(false);
+            if shutting {
+                // Opened again mid-shut: back from where the shut got to.
+                if let (false, Some((aside, main)), Some((aside_at, main_at))) = (reduced, panes.as_ref(), at) {
+                    let started = [
+                        motion::slide_grow(aside, aside_at, target, false),
+                        motion::slide_grow(main, main_at, 1.0 - target, false),
+                    ];
+                    running.set(started.into_iter().flatten().collect());
+                    sliding.set(true);
+                    settle(false);
+                } else {
+                    sliding.set(false);
+                }
+            } else {
+                arriving.set(!reduced);
+                sliding.set(!reduced);
+                present.set(true);
+                if !reduced {
+                    settle(false);
+                }
+            }
+        } else {
+            arriving.set(false);
+            match (reduced, panes.as_ref()) {
+                (false, Some((aside, main))) => {
+                    let (aside_at, main_at) = at.unwrap_or((target, 1.0 - target));
+                    let started = [
+                        motion::slide_grow(aside, aside_at, 0.0, true),
+                        motion::slide_grow(main, main_at, 1.0, true),
+                    ];
+                    running.set(started.into_iter().flatten().collect());
+                    closing.set(true);
+                    sliding.set(true);
+                    settle(true);
+                }
+                _ => {
+                    closing.set(false);
+                    sliding.set(false);
+                    aside.set(None);
+                    present.set(false);
+                }
+            }
+        }
+    });
+    SidebarSlide {
+        present,
+        sliding,
+        aside,
+        main,
+        running,
+        arriving,
+        share,
     }
 }
 

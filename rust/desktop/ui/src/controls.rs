@@ -6,9 +6,13 @@
 
 use dioxus::prelude::*;
 use protocol::Status;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
+use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::response::{status_text, status_tone, tone_tag_class};
+use crate::motion;
 use crate::token_box::{ClickedToken, TokenOverlay, clicked_token, follow, pills_changed};
 
 const BASE_CONTROL: &str = "inline-flex select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100";
@@ -481,7 +485,7 @@ pub fn Select(
 
 const TAB_TRIGGER: &str = "relative h-tab shrink-0 border-b-2 border-transparent px-2.5 text-xs text-ink-dim transition-[color] duration-(--duration-press) ease-out hover:text-ink data-[state=active]:text-ink";
 
-/// `TabTrigger`: the underline sits under the active one.
+/// `TabTrigger`: the underline sits under the active one, and slides there from the tab it left.
 #[component]
 pub fn TabTrigger(
     label: String,
@@ -505,7 +509,15 @@ pub fn TabTrigger(
                 span { class: "ml-1 text-ink-faint", "{count}" }
             }
             if active {
-                span { class: "absolute inset-x-0 -bottom-0.5 h-0.5 bg-accent" }
+                span {
+                    class: "absolute inset-x-0 -bottom-0.5 h-0.5 bg-accent",
+                    "data-underline": "",
+                    onmounted: move |event| {
+                        if let Some(element) = dom::element_of(&event.data()) {
+                            motion::slide_underline(&element);
+                        }
+                    },
+                }
             }
         }
     }
@@ -594,8 +606,18 @@ pub fn Banner(
         let text = copied.clone();
         Box::pin(async move { text }) as futures_util::future::LocalBoxFuture<'static, Option<String>>
     });
+    // Every banner arrives as `BANNER_MOTION`'s `initial` says; inside a presence, the presence
+    // runs both ways instead.
+    let presented = try_use_context::<InPresence>().is_some();
     rsx! {
-        div { role: "alert", class: "flex shrink-0 items-start gap-2 border-b px-gutter py-1.5 {surface}",
+        div {
+            role: "alert",
+            class: "flex shrink-0 items-start gap-2 border-b px-gutter py-1.5 {surface}",
+            onmounted: move |event| {
+                if !presented && let Some(element) = dom::element_of(&event.data()) {
+                    motion::banner_in(&element, None);
+                }
+            },
             {glyph(icons::WARNING_FILL, icons::ICON_SIZE, &format!("mt-px shrink-0 {ink}"))}
             div { class: "flex min-w-0 flex-1 flex-col",
                 div { class: "flex min-w-0 items-center gap-2",
@@ -623,6 +645,99 @@ pub fn Banner(
             }
         }
     }
+}
+
+/// Marks the banners a [`BannerPresence`] runs, so they leave their arrival to it.
+#[derive(Clone, Copy)]
+struct InPresence;
+
+/// `<AnimatePresence>` around a banner: `render` draws it while `shown` holds a value, and it
+/// stays drawn from the last value for one `BANNER_MS` after `shown` empties, so it leaves as
+/// `BANNER_MOTION`'s `exit` says rather than at once. Shown again mid-leave, it comes back from
+/// where the leave got to. `initial: false` is `initial={false}`: a banner already shown when the
+/// presence first renders appears without arriving.
+#[component]
+pub fn BannerPresence<T: Clone + PartialEq + 'static>(
+    shown: Option<T>,
+    render: Callback<T, Element>,
+    #[props(default = true)] initial: bool,
+) -> Element {
+    use_context_provider(|| InPresence);
+    let showing = shown.is_some();
+    // What a leaving banner is drawn from. Not a signal: it follows `shown` on every render, and
+    // a write during render would schedule another.
+    let kept = use_hook(|| Rc::new(RefCell::new(None::<T>)));
+    if let Some(value) = shown.as_ref() {
+        *kept.borrow_mut() = Some(value.clone());
+    }
+    let skip_arrival = use_hook(|| Rc::new(Cell::new(!initial && showing)));
+    let mut present = use_signal(|| showing);
+    let mut wrapper = use_signal(|| None::<web_sys::Element>);
+    let mut running = use_signal(|| None::<motion::Running>);
+    let mut leaving = use_signal(|| false);
+    let mut turn = use_signal(|| 0_u32);
+    use_effect(use_reactive!(|showing| {
+        let this_turn = *turn.peek() + 1;
+        turn.set(this_turn);
+        if showing {
+            if *leaving.peek() {
+                leaving.set(false);
+                let interrupted = running.write().take();
+                let element = wrapper.peek().as_ref().and_then(moving_part);
+                running.set(element.and_then(|element| motion::banner_in(&element, interrupted.as_ref())));
+            } else if !*present.peek() {
+                present.set(true);
+            }
+        } else if *present.peek() {
+            leaving.set(true);
+            let interrupted = running.write().take();
+            let element = wrapper.peek().as_ref().and_then(moving_part);
+            running.set(element.and_then(|element| motion::banner_out(&element, interrupted.as_ref())));
+            spawn(async move {
+                dom::sleep(motion::BANNER_MS).await;
+                if *turn.peek() == this_turn {
+                    running.set(None);
+                    wrapper.set(None);
+                    leaving.set(false);
+                    present.set(false);
+                }
+            });
+        }
+    }));
+    let drawn = if present() {
+        shown.or_else(|| kept.borrow().clone())
+    } else {
+        None
+    };
+    let Some(value) = drawn else {
+        return rsx! {};
+    };
+    rsx! {
+        div {
+            class: "contents",
+            "data-banner-presence": if leaving() { "leaving" } else { "shown" },
+            onmounted: move |event| {
+                let element = dom::element_of(&event.data());
+                if skip_arrival.replace(false) {
+                    wrapper.set(element);
+                    return;
+                }
+                running.set(element.as_ref().and_then(moving_part).and_then(|part| motion::banner_in(&part, None)));
+                wrapper.set(element);
+            },
+            {render.call(value)}
+        }
+    }
+}
+
+/// The first element under `wrapper` that has a box: the presence's wrapper and a call site's own
+/// id wrapper are `display: contents`, and an element without a box shows no animation.
+fn moving_part(wrapper: &web_sys::Element) -> Option<web_sys::Element> {
+    let mut element = wrapper.first_element_child()?;
+    while motion::displays_contents(&element) {
+        element = element.first_element_child()?;
+    }
+    Some(element)
 }
 
 const PROGRESS_TRACK: &str = "relative h-1 w-full overflow-hidden rounded-full bg-control";
