@@ -39,6 +39,7 @@ napi = ["dep:napi", "dep:napi-derive"]
 napi-build = "2"
 
 [dev-dependencies]
+bytes = "1"
 tonic = { version = "0.14", default-features = false, features = ["server", "router", "codegen"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 
