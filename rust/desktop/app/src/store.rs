@@ -532,6 +532,8 @@ mod tests {
         let dir = scratch()?;
         let store = open(dir.path());
         store.opened("/a")?;
+        // Both opens in one millisecond tie, in Electron's Date.now() order too.
+        std::thread::sleep(std::time::Duration::from_millis(2));
         store.opened("/b")?;
         let snapshot = SessionSnapshot {
             active_environment: Some(None),
