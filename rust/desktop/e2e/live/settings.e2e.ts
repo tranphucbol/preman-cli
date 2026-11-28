@@ -14,6 +14,8 @@ const FIXTURE_ROW_COUNT = 7;
 const MARKER = "e2e diagnostics marker";
 // One reading a second (resources.rs): two of them, with room for a slow first one.
 const SAMPLE_TIMEOUT_MS = 5_000;
+// `gap-2` in the row: a button beside the text and not across the pane from it.
+const GAP_BESIDE_PX = 8;
 
 interface SharedProtoRoot {
   configured: string | null;
@@ -82,6 +84,49 @@ describe("settings", () => {
     await expect($("#diagnostics-log")).not.toExist();
   });
 
+  it("givenTheDiagnosticsTab_whenLaidOut_thenItsRowsAreElectrons", async () => {
+    await openSettings("diagnostics");
+    // Updates is drawn with Diagnostics' rows: one term column for both sections, and the check
+    // beside the headline rather than at the far edge.
+    const running = await $("#update-running").getLocation("x");
+    expect(running).toBe(await $("#diagnostics-versions").getLocation("x"));
+    const status = await $("#update-status");
+    const headlineEnd = (await status.getLocation("x")) + (await status.getSize("width"));
+    const gap = (await $("#update-check").getLocation("x")) - headlineEnd;
+    expect(gap).toBeLessThanOrEqual(GAP_BESIDE_PX);
+
+    await $("#diagnostics-stream").click();
+    await browser.waitUntil(async () => Number(await $("#diagnostics-log").getAttribute("data-lines")) > 0, {
+      timeoutMsg: "the tail never arrived",
+    });
+    const layout = await browser.execute(() => {
+      const log = document.querySelector("#diagnostics-log");
+      const edge = document.querySelector("[role=separator][aria-label='Resize the log']");
+      return {
+        // The edge sits in the box's own frame, under the log, as Electron's does.
+        edgeBesideLog: edge?.parentElement === log?.parentElement,
+        valueNow: edge?.getAttribute("aria-valuenow"),
+        height: log?.getBoundingClientRect().height,
+      };
+    });
+    expect(layout.edgeBesideLog).toBe(true);
+    expect(Number(layout.valueNow)).toBe(layout.height);
+
+    await $("#log-find").click();
+    await $("#log-search").setValue("info");
+    await browser.waitUntil(async () => (await $$("#diagnostics-log .bg-match, #diagnostics-log .bg-match-active").length) > 0, {
+      timeoutMsg: "nothing was banded",
+    });
+    // Banded in spans, never `mark`, whose own style recolours the text; and the field leads with
+    // its glyph, as Electron's `Field` does.
+    expect(await $$("#diagnostics-log mark").length).toBe(0);
+    expect(await browser.execute(() => document.querySelector("#log-search")?.parentElement?.querySelector("svg") !== null)).toBe(true);
+    await browser.keys(Key.Escape);
+    await $("#diagnostics-stream").click();
+    await $("#log-clear").click();
+    await expect($("#diagnostics-log")).not.toExist();
+  });
+
   it("givenTheResourcesTab_whenOpen_thenTheShellTheEngineAndTheWindowAreSampled", async () => {
     await openSettings("resources");
     const table = $("#resources");
@@ -101,6 +146,8 @@ describe("settings", () => {
   it("givenTheProtosTab_whenTheRootIsMoved_thenTheWorkspaceReopensAndTheDefaultComesBack", async () => {
     await openSettings("protos");
     const field = $("#settings-shared-proto-root");
+    // The button that resets the field sits on its row, as Electron's does.
+    expect(await $("#settings-default-proto-root").getLocation("y")).toBe(await field.getLocation("y"));
     const moved = mkdtempSync(join(tmpdir(), "preman-live-root-"));
     await field.setValue(moved);
     await $("#settings-tab-protos").click();

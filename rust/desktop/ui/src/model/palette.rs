@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use protocol::engine::MethodChoice;
 use protocol::{CatalogNode, CatalogNodeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -14,6 +15,8 @@ pub enum PaletteKind {
     Request,
     Environment,
     Command,
+    /// A gRPC method, in the request editor's method picker.
+    Method,
 }
 
 impl PaletteKind {
@@ -22,6 +25,7 @@ impl PaletteKind {
             Self::Request => "request",
             Self::Environment => "environment",
             Self::Command => "command",
+            Self::Method => "method",
         }
     }
 }
@@ -230,6 +234,30 @@ fn match_subsequence(label: &str, needle: &[char]) -> Option<(i64, Vec<usize>)> 
     Some((score, hits))
 }
 
+/// `methodChoiceId`: the same service is often declared in more than one proto, so the path alone
+/// would collide, and choosing would write the first spec's location.
+pub fn method_choice_id(choice: &MethodChoice) -> String {
+    format!("{}#{}", choice.spec, choice.method_path)
+}
+
+/// `useMethodPicker`'s items: the method path to match, and the proto it is in as the detail.
+/// Streaming is offered and refused on send, so it is named rather than left out.
+pub fn method_items(choices: &[MethodChoice]) -> Vec<PaletteItem> {
+    choices
+        .iter()
+        .map(|choice| PaletteItem {
+            kind: PaletteKind::Method,
+            id: method_choice_id(choice),
+            label: choice.method_path.clone(),
+            detail: Some(if choice.streaming {
+                format!("{} · streaming", choice.spec_label)
+            } else {
+                choice.spec_label.clone()
+            }),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,5 +340,54 @@ mod tests {
         let last = &items[COMMANDS.len() + 1];
         assert_eq!(last.kind, PaletteKind::Request);
         assert_eq!(last.detail.as_deref(), Some("c/f"));
+    }
+
+    fn choice(method_path: &str, spec: &str, streaming: bool) -> MethodChoice {
+        MethodChoice {
+            method_path: method_path.to_owned(),
+            service_name: String::new(),
+            method_name: String::new(),
+            spec: spec.to_owned(),
+            spec_label: format!("src/main/proto/{spec}"),
+            request_type: String::new(),
+            response_type: String::new(),
+            streaming,
+            schema_location: None,
+        }
+    }
+
+    #[test]
+    fn given_methods_when_made_items_then_the_spec_keys_them_and_streaming_is_said() {
+        let items = method_items(&[
+            choice("test.echo.EchoService.Echo", "echo.proto", false),
+            choice("test.echo.EchoService.Echo", "copy.proto", true),
+        ]);
+        assert_eq!(items[0].id, "echo.proto#test.echo.EchoService.Echo");
+        assert_eq!(items[0].kind, PaletteKind::Method);
+        assert_eq!(items[0].detail.as_deref(), Some("src/main/proto/echo.proto"));
+        assert_eq!(items[1].id, "copy.proto#test.echo.EchoService.Echo");
+        assert_eq!(
+            items[1].detail.as_deref(),
+            Some("src/main/proto/copy.proto · streaming")
+        );
+    }
+
+    #[test]
+    fn given_the_fixtures_methods_when_filtered_then_they_rank_and_highlight_as_electron() {
+        let items = method_items(&[
+            choice("test.echo.EchoService.Echo", "echo.proto", false),
+            choice("test.echo.EchoService.Ping", "echo.proto", false),
+        ]);
+        let rows = rank_palette(&items, "ec", PALETTE_LIMIT);
+        assert_eq!(
+            rows.iter().map(|row| row.item.label.as_str()).collect::<Vec<_>>(),
+            ["test.echo.EchoService.Echo", "test.echo.EchoService.Ping"]
+        );
+        // Greedy, as the screenshot of Electron's picker shows: `t[e]st.e[c]ho`.
+        assert_eq!(rows[0].hits, [1, 6]);
+        let rows = rank_palette(&items, "ping", PALETTE_LIMIT);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].item.label, "test.echo.EchoService.Ping");
+        assert!(rank_palette(&items, "echozzz", PALETTE_LIMIT).is_empty());
     }
 }

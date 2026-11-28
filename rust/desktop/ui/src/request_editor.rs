@@ -30,6 +30,7 @@ use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
 use crate::model::command::{HIDE_LABEL, command_title, format_for};
 use crate::model::format::format_json_template;
+use crate::model::palette::{PaletteItem, method_choice_id, method_items};
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
@@ -37,6 +38,7 @@ use crate::model::request::{
     read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
+use crate::palette::{PaletteDialog, PaletteIds};
 use crate::session::{Ask, Failure, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
@@ -702,86 +704,80 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     }
 }
 
-/// `useMethodPicker`: the methods the engine finds in the workspace's protos, as a list under the
-/// glyph. Electron shows them in its command palette; this port has none yet.
+/// `useMethodPicker`: the methods the engine finds in the workspace's protos, offered in the
+/// command palette's dialog so they can be filtered as Electron's are.
 #[component]
 fn MethodPicker(node_id: String) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let mut methods = use_signal(|| None::<Vec<MethodChoice>>);
+    let mut open = use_signal(|| false);
+    // Kept between openings and replaced by each one's answer, as Electron's state is.
+    let mut choices = use_signal(Vec::<MethodChoice>::new);
+    let items = use_memo(move || method_items(&choices.read()));
     let picked = node_id.clone();
     rsx! {
-        div { class: "relative",
-            IconButton {
-                id: "request-pick-method",
-                label: PICK_METHOD_LABEL,
-                active: methods.read().is_some(),
-                onclick: move |_| {
-                    if methods.peek().is_some() {
-                        methods.set(None);
+        IconButton {
+            id: "request-pick-method",
+            label: PICK_METHOD_LABEL,
+            onclick: move |_| {
+                open.set(true);
+                // Asked for on every open: the engine caches the parse by mtime, and a list held
+                // here would go stale the moment a proto changed.
+                let node_id = node_id.clone();
+                spawn(async move {
+                    match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
+                        node_id: Some(node_id),
+                    })
+                    .await
+                    {
+                        Ok(found) => {
+                            choices.set(found.methods);
+                            // A spec that would not load is why an expected method is missing.
+                            if !found.warnings.is_empty() {
+                                session.fail(Failure {
+                                    message: PROTO_WARNINGS.to_owned(),
+                                    details: found.warnings,
+                                });
+                            }
+                        }
+                        Err(error) => {
+                            open.set(false);
+                            session.fail(error);
+                        }
+                    }
+                });
+            },
+            {glyph(icons::PICKER, ICON_SIZE, "")}
+        }
+        if open() {
+            PaletteDialog {
+                ids: METHOD_PICKER,
+                label: METHOD_PICKER_LABEL,
+                placeholder: METHOD_PICKER_PLACEHOLDER,
+                items,
+                on_dismiss: move |()| open.set(false),
+                on_choose: move |item: PaletteItem| {
+                    let Some(choice) = choices.peek().iter().find(|choice| method_choice_id(choice) == item.id).cloned() else {
                         return;
+                    };
+                    let mut edits = vec![edit(steps(field::METHOD_PATH), Some(Value::String(choice.method_path)))];
+                    if let Some(location) = choice.schema_location {
+                        edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location))));
                     }
-                    let node_id = node_id.clone();
-                    spawn(async move {
-                        match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
-                            node_id: Some(node_id),
-                        })
-                        .await
-                        {
-                            Ok(found) => {
-                                if !found.warnings.is_empty() {
-                                    session.fail(Failure {
-                                        message: PROTO_WARNINGS.to_owned(),
-                                        details: found.warnings,
-                                    });
-                                }
-                                methods.set(Some(found.methods));
-                            }
-                            Err(error) => session.fail(error),
-                        }
-                    });
+                    apply(workspace, &picked, edits);
                 },
-                {glyph(icons::PICKER, ICON_SIZE, "")}
-            }
-            if let Some(list) = methods() {
-                div { class: "fixed inset-0 z-menu", onclick: move |_| methods.set(None) }
-                div {
-                    id: "method-picker",
-                    role: "listbox",
-                    class: "surface-enter absolute top-full right-0 z-menu mt-1 max-h-80 w-96 overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover",
-                    for choice in list {
-                        button {
-                            key: "{choice.spec}#{choice.method_path}",
-                            r#type: "button",
-                            role: "option",
-                            class: "flex h-control w-full cursor-default select-none items-center gap-2 rounded-sm px-2 text-left text-xs text-ink hover:bg-hover",
-                            onclick: {
-                                let node_id = picked.clone();
-                                let choice = choice.clone();
-                                move |_| {
-                                    let mut edits = vec![edit(
-                                        steps(field::METHOD_PATH),
-                                        Some(Value::String(choice.method_path.clone())),
-                                    )];
-                                    if let Some(location) = &choice.schema_location {
-                                        edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location.clone()))));
-                                    }
-                                    apply(workspace, &node_id, edits);
-                                    methods.set(None);
-                                }
-                            },
-                            span { class: "min-w-0 flex-1 truncate font-mono", "{choice.method_path}" }
-                            span { class: "shrink-0 text-2xs text-ink-faint",
-                                "{choice.spec_label}"
-                                if choice.streaming { " · streaming" }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
 }
+
+const METHOD_PICKER: PaletteIds = PaletteIds {
+    dialog: "method-picker",
+    input: "method-picker-input",
+    rows: "method-picker-rows",
+};
+const METHOD_PICKER_LABEL: &str = "Pick a gRPC method";
+const METHOD_PICKER_PLACEHOLDER: &str = "Filter methods";
 
 /// `PairPane`: a list field as a key-value grid. `nested` puts it under `body`, for the
 /// url-encoded and form-data bodies whose lists live there.

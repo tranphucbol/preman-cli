@@ -12,8 +12,8 @@ use crate::controls::IconButton;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::log::{
-    LOG_HEIGHT_DEFAULT, LogSegment, format_clock, level_class, level_name, matching_lines, remember, resize_log,
-    split_matches, step_match,
+    LOG_HEIGHT_DEFAULT, LOG_HEIGHT_MIN, LogSegment, format_clock, level_class, level_name, matching_lines, remember,
+    resize_log, split_matches, step_match,
 };
 use crate::model::resources::{
     SPARKLINE_VIEW_HEIGHT, SPARKLINE_VIEW_WIDTH, format_cpu, format_memory, load_class, sparkline_area,
@@ -28,7 +28,14 @@ const PIN_SLACK_PX: f64 = 4.0;
 const RESIZE_STEP_PX: f64 = 24.0;
 /// The log may grow until this much of the window is left for everything else.
 const RESIZE_CEILING_MARGIN_PX: f64 = 80.0;
-const SEARCH_FIELD: &str = "h-control w-48 min-w-0 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink placeholder:text-ink-faint";
+/// `Field mono` with a `lead`, as Electron draws the log's search; controlled here, since the
+/// matches follow every keystroke and `controls::Field` reports only on blur.
+const SEARCH_BOX: &str = "relative block w-full min-w-0 rounded-sm bg-control";
+const SEARCH_FIELD: &str = "h-control-lg w-full min-w-0 border pl-8 pr-2 font-mono text-xs rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint text-ink bg-transparent";
+const SEARCH_LEAD: &str = "absolute inset-y-0 left-0 flex items-center pl-0.5";
+const NO_WORKSPACE: &str = "No workspace open";
+/// What a value not read yet shows, as Electron's `UNKNOWN_VALUE`.
+pub const UNKNOWN_VALUE: &str = "…";
 const TOOLBAR: &str =
     "absolute top-1 right-2.5 z-chrome flex items-center gap-0.5 rounded-sm border border-line bg-panel p-0.5";
 const STOPPED_CAPTION: &str = "Stopped. These are the lines that were collected while it was on.";
@@ -159,8 +166,9 @@ pub fn Section(title: &'static str, hint: &'static str, children: Element) -> El
     }
 }
 
+/// `DiagnosticsRow`: a term and what it names, the shape of every row in Updates and Diagnostics.
 #[component]
-fn Row(term: &'static str, children: Element) -> Element {
+pub fn Row(term: &'static str, children: Element) -> Element {
     rsx! {
         div { class: "flex min-w-0 items-center gap-2",
             dt { class: "w-24 shrink-0 text-2xs text-ink-faint", {term} }
@@ -192,25 +200,26 @@ pub fn DiagnosticsSection() -> Element {
     let directory = info.as_ref().map(|info| info.directory.clone()).unwrap_or_default();
     rsx! {
         Section { title: "Diagnostics", hint: "What a bug report needs, and where the app writes things down.",
-            dl { id: "diagnostics", class: "flex flex-col gap-1.5",
+            dl { id: "diagnostics", class: "flex flex-col gap-2",
                 Row { term: "Versions",
                     span { id: "diagnostics-versions", class: "text-2xs text-ink-dim", "{versions(info.as_ref())}" }
                 }
                 Row { term: "Engine",
-                    if let Some(root) = root {
-                        span { id: "diagnostics-engine-root", class: "min-w-0 truncate font-mono text-2xs text-ink-dim", title: "{root}", "{root}" }
-                        span {
-                            id: "diagnostics-engine-state",
-                            class: if failed { "shrink-0 text-2xs text-danger" } else { "shrink-0 text-2xs text-ink-faint" },
-                            if failed { "Stopped" } else { "Running" }
-                        }
-                    } else {
-                        span { class: "text-2xs text-ink-faint", "No workspace open" }
+                    span {
+                        id: "diagnostics-engine-root",
+                        class: "min-w-0 truncate font-mono text-2xs text-ink-dim",
+                        title: root.clone().unwrap_or_default(),
+                        {root.clone().unwrap_or_else(|| NO_WORKSPACE.to_owned())}
+                    }
+                    span {
+                        id: "diagnostics-engine-state",
+                        class: if failed { "shrink-0 text-2xs text-danger" } else { "shrink-0 text-2xs text-ink-faint" },
+                        if failed { "Stopped" } else { "Running" }
                     }
                 }
                 Row { term: "Log",
                     span { id: "diagnostics-log-file", class: "min-w-0 truncate font-mono text-2xs text-ink-dim",
-                        {info.as_ref().map(|info| info.log_file.clone()).unwrap_or_default()}
+                        {info.as_ref().map_or_else(|| UNKNOWN_VALUE.to_owned(), |info| info.log_file.clone())}
                     }
                     IconButton {
                         id: "diagnostics-stream",
@@ -295,6 +304,7 @@ fn LogStream() -> Element {
     };
     let needle = query();
     rsx! {
+        div { class: "flex flex-col gap-1.5",
         p { id: "log-caption", class: "min-w-0 text-2xs text-ink-faint", {caption} }
         div { class: "relative",
             div {
@@ -320,8 +330,11 @@ fn LogStream() -> Element {
                     }
                 }
             }
+            LogResize { height: log.height }
             div { class: TOOLBAR,
                 if searching() {
+                    div { class: "w-48",
+                    span { class: SEARCH_BOX,
                     input {
                         id: "log-search",
                         class: SEARCH_FIELD,
@@ -351,6 +364,9 @@ fn LogStream() -> Element {
                             _ => {}
                         },
                     }
+                    span { class: SEARCH_LEAD, {glyph(icons::SEARCH, ICON_SIZE, "text-glyph")} }
+                    }
+                    }
                     span { id: "log-search-count", class: "px-1 text-2xs text-ink-faint tabular-nums",
                         "{current.map_or(0, |index| index + 1)}/{count}"
                     }
@@ -358,7 +374,7 @@ fn LogStream() -> Element {
                         {glyph(icons::PREVIOUS_MATCH, ICON_SIZE, "")}
                     }
                     IconButton { label: "Next match", disabled: count == 0, onclick: move |_| step(1),
-                        {glyph(icons::PICKER, ICON_SIZE, "")}
+                        {glyph(icons::NEXT_MATCH, ICON_SIZE, "")}
                     }
                     IconButton { label: "Close the search", onclick: move |_| close_search(),
                         {glyph(icons::CLOSE, ICON_SIZE, "")}
@@ -374,7 +390,7 @@ fn LogStream() -> Element {
                 }
             }
         }
-        LogResize { height: log.height }
+        }
     }
 }
 
@@ -388,7 +404,8 @@ fn marked(text: &str, query: &str, active: bool) -> Element {
     rsx! {
         for LogSegment { text , hit: is_hit } in segments {
             if is_hit {
-                mark { class: hit, "{text}" }
+                // A span, as Electron's `Marked`: the user agent styles `mark` with its own colour.
+                span { class: hit, "{text}" }
             } else {
                 "{text}"
             }
@@ -418,30 +435,35 @@ fn ceiling() -> f64 {
 #[component]
 fn LogResize(height: Signal<f64>) -> Element {
     let mut height = height;
-    let mut last = use_signal(|| None::<f64>);
+    // The box's top and the ceiling, read when the drag starts. The height is measured from that
+    // top to the pointer rather than summed from deltas, so the edge never drifts off the cursor
+    // and a drag back from the floor grows on its first pixel.
+    let mut drag = use_signal(|| None::<(f64, f64)>);
     rsx! {
         div {
             role: "separator",
             aria_orientation: "horizontal",
             aria_label: "Resize the log",
+            aria_valuenow: "{height}",
+            aria_valuemin: "{LOG_HEIGHT_MIN}",
             tabindex: "0",
-            class: "group -mb-1 flex h-2 cursor-row-resize touch-none items-center justify-center focus-visible:outline-none",
+            class: "group -mb-1 flex h-2 cursor-row-resize touch-none items-center justify-center focus-visible:outline-1 focus-visible:outline-accent",
             onpointerdown: move |event| {
-                event.prevent_default();
-                dom::capture_pointer(&event);
-                last.set(Some(event.client_coordinates().y));
-            },
-            onpointermove: move |event| {
-                let Some(previous) = *last.peek() else {
+                let Some(top) = dom::top_of(LOG_SELECTOR) else {
                     return;
                 };
-                let y = event.client_coordinates().y;
-                let next = resize_log(*height.peek() + (y - previous), ceiling());
-                last.set(Some(y));
-                height.set(next);
+                event.prevent_default();
+                dom::capture_pointer(&event);
+                drag.set(Some((top, ceiling())));
             },
-            onpointerup: move |_| last.set(None),
-            onpointercancel: move |_| last.set(None),
+            onpointermove: move |event| {
+                let Some((top, limit)) = *drag.peek() else {
+                    return;
+                };
+                height.set(resize_log(event.client_coordinates().y - top, limit));
+            },
+            onpointerup: move |_| drag.set(None),
+            onpointercancel: move |_| drag.set(None),
             onkeydown: move |event: KeyboardEvent| {
                 let delta = match event.key() {
                     Key::ArrowDown => RESIZE_STEP_PX,
@@ -452,7 +474,7 @@ fn LogResize(height: Signal<f64>) -> Element {
                 let next = resize_log(*height.peek() + delta, ceiling());
                 height.set(next);
             },
-            div { class: "h-px w-10 rounded-full bg-line transition-colors group-hover:bg-glyph group-active:bg-accent group-focus-visible:bg-accent" }
+            div { class: "h-px w-10 rounded-full bg-line transition-colors duration-(--duration-glyph) ease-out group-hover:bg-glyph group-active:bg-accent" }
         }
     }
 }
