@@ -146,10 +146,14 @@ describe("the ported motion", () => {
 
   it("givenASidebarSlidingShut_whenToggledAgain_thenItSlidesBackFromWhereItGot", async () => {
     const share = Number(await $("#sidebar").getAttribute("data-share"));
-    const back = await browser.execute(async () => {
+    const back = await browser.execute(async (full: number) => {
       const toggle = document.querySelector<HTMLElement>("#toggle-sidebar");
+      const grow = () => Number(getComputedStyle(document.querySelector("#sidebar")!).flexGrow);
       toggle?.click();
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      // Under load the first frame of the shut can come late: wait until it has moved, not a fixed time.
+      for (let tick = 0; tick < 100 && grow() >= full - 0.001; tick += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
       toggle?.click();
       for (let tick = 0; tick < 40; tick += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -161,7 +165,7 @@ describe("the ported motion", () => {
         if (frames) return { from: Number(frames[0].flexGrow), to: Number(frames.at(-1)?.flexGrow) };
       }
       return null;
-    });
+    }, share);
     expect(back).not.toBeNull();
     expect(back?.from).toBeLessThan(share);
     expect(back?.to).toBeCloseTo(share, 3);
