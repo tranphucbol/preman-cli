@@ -50,6 +50,9 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 037 | Broken environment YAML loads with no values, as today |
 | 038 | Refused Postman Desktop upgrade: TS left crashing, Rust returns a transport error |
 | 039 | One run thread owns sandbox, pools and events; events are `preman-protocol` types; warm thread in the desktop |
+| 040 | Replay normalizes library error text in the cases |
+| 041 | The CLI's interactive picker is drawn by `inquire` |
+| 042 | Desktop native dialogs through `tauri-plugin-dialog`, behind one command |
 
 ## Research
 
@@ -156,11 +159,11 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - `app replay` 730/741 with the CLI front door: 11 cases differ only by library error text
   (ADR-003: YAML parser, V8 vs QuickJS, OpenSSL/grpc-js vs rustls) or by the ADR-013 write
   (`env-set-crlf-file`: TS rewrites CRLF as LF and folds two blank lines, the splice keeps both).
-  `app replay` has no known-diffs file; asked the user how to record them before `app lift`.
+  Settled by ADR-040: re-record them with named `--normalize` patterns (lift round).
 - The CLI's TTY picker is drawn by `inquire`, not `@inquirer/prompts` (same messages and filter,
-  different look; no replay case reaches it): asked the user.
+  different look; no replay case reaches it): accepted, ADR-041.
 - Native dialogs in the Tauri app (`tauri-plugin-dialog` behind one `dialog` command) cannot set
-  button labels ("Search here", "Link to this" read "Open"): asked the user.
+  button labels ("Search here", "Link to this" read "Open"): accepted, ADR-042.
 - The packaged Tauri `.app` does not ship `vendor/google-protos` yet (loading uses protox's
   embedded copies); settle with the bundled-protos question in Phase D.
 - Desktop e2e: settled, the next desktop round gives each launch a throwaway profile as Electron's

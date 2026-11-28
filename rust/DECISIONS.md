@@ -434,3 +434,36 @@ behind a stream. The cookie jar, the gRPC channels and the abort signal belong t
 Measured warm: one request 5.6 ms, a group of 9 31.4 ms (TS 4.6 / 19.5; cold 10.9 / 61.3). Run
 results are not kept for report export (Electron's `remember(runId, result)`) until a Rust export
 exists.
+Amendment (2026-11-28, orchestrator, desktop protos round): run results are kept again, the
+newest 20 per workspace, and written as reports with `core-report-rs` (`app/src/reports.rs`).
+
+## ADR-040: Replay normalizes library error text in the cases
+
+Status: accepted (2026-11-28, the user)
+Decision: the 11 `app replay` cases that differ only by library error text (ADR-003: the YAML
+parser, V8 vs QuickJS, OpenSSL/grpc-js vs rustls) are re-recorded with named `--normalize`
+patterns that mask that text and nothing around it; preman's own words stay compared byte for
+byte. `env-set-crlf-file` (TS rewrites CRLF as LF and folds two blank lines, the Rust splice keeps
+both) is accepted under ADR-013, and its case gets an input that does not depend on the fold, with
+the difference listed here. Normalizing happens in the cases, never in the port.
+Cost: replay no longer proves those error texts; a regression in preman's wording right next to a
+masked span could hide inside a pattern that is too wide, so each pattern stays anchored on the
+fixed text before and after it.
+
+## ADR-041: The CLI's interactive picker is drawn by `inquire`
+
+Status: accepted (2026-11-28, the user)
+Decision: the TTY request picker in `cli-rs` uses the `inquire` crate: same prompt text, filter
+and keys as `@inquirer/prompts`, a slightly different drawing. No replay case reaches it (replay
+has no TTY).
+Cost: the picker looks different after the cutover; its behaviour is proven only by cli-rs unit
+tests.
+
+## ADR-042: Desktop native dialogs through `tauri-plugin-dialog`, behind one command
+
+Status: accepted (2026-11-28, the user)
+Decision: the page asks for open, save and confirm dialogs through one `dialog` command taking
+`preman_protocol::dialog::DialogAsk` and returning the picked paths (empty = cancelled). Only Rust
+calls `tauri-plugin-dialog`; e2e builds queue answers through `e2e_answer_dialog`.
+Cost: custom button labels are lost: "Search here" and "Link to this" read "Open"; the window text
+says what the pick does. Adds the plugin's rfd and tauri-plugin-fs crates.
