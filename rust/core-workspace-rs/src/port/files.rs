@@ -22,7 +22,21 @@ pub struct FileReader {
 fn realpath(candidate: &str) -> Result<String, String> {
     std::fs::canonicalize(candidate)
         .map(|p| p.to_string_lossy().into_owned())
-        .map_err(|e| io_message(&e, "lstat", candidate))
+        .map_err(|e| realpath_failure(candidate, &e))
+}
+
+/// `realpathSync` walks the path one part at a time, `lstat`ing each, so its error names the
+/// first part that is not there (after the links before it are followed), not the whole path.
+fn realpath_failure(candidate: &str, error: &std::io::Error) -> String {
+    let mut current = std::path::PathBuf::new();
+    for part in std::path::Path::new(candidate).components() {
+        let next = current.join(part);
+        if let Err(e) = std::fs::symlink_metadata(&next) {
+            return io_message(&e, "lstat", &next.to_string_lossy());
+        }
+        current = std::fs::canonicalize(&next).unwrap_or(next);
+    }
+    io_message(error, "lstat", candidate)
 }
 
 impl FileReader {

@@ -403,7 +403,7 @@ fn given_infinite_loop_when_run_then_times_out() {
     let error = case.run(&mut VariableStore::new()).unwrap_err();
     assert_eq!(
         error.message,
-        "script \"beforeInvoke\" failed: Script execution timed out after 50ms"
+        "script \"beforeInvoke\" failed: Error: Script execution timed out after 50ms"
     );
 }
 

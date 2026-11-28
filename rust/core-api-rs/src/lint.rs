@@ -56,10 +56,12 @@ pub enum LintSeverity {
 pub struct LintFinding {
     pub rule: &'static str,
     pub severity: LintSeverity,
-    pub message: String,
     /// Dotted path into the request document, or `None` for a workspace-level finding.
+    /// Declared before `message`: `finding()` in `lint.ts` builds the object in this order,
+    /// and `preman lint --json` prints it as built.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    pub message: String,
     /// What to do about it. Never empty: a finding nobody can act on is noise.
     pub remedy: String,
 }

@@ -870,7 +870,11 @@ impl Sandbox {
         let completion = match completion.catch(ctx) {
             Ok(value) => value,
             Err(_) if self.interrupted.get() => {
-                let message = format!("Script execution timed out after {}ms", timeout.as_millis());
+                // vm throws from the context realm: `messageOf` falls to `String(cause)`, name included.
+                let message = format!(
+                    "Error: Script execution timed out after {}ms",
+                    timeout.as_millis()
+                );
                 return Err(self.failure(event_name, &message));
             }
             Err(e) => return Err(self.caught(ctx, e, event_name)),
