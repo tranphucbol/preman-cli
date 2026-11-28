@@ -138,6 +138,8 @@ jobs:
   # The Rust CLI, one binary per target (ADR-027). Linux is static musl, so one binary runs on any
   # glibc or musl distribution and the runner's age does not matter as it does for a `.node`.
   # Windows is MSVC; ADR-009 keeps a GNU build as the fallback if QuickJS stops compiling there.
+  # Runs on every tag, but blocks the release only when `PREMAN_CLI` is `rust` (ADR-044; the
+  # condition is on `release`).
   cli:
     needs: version
     strategy:
@@ -270,8 +272,17 @@ jobs:
           if-no-files-found: error
 
   # Before npm, so that everything up to the irreversible step can be undone by deleting a release.
+  # `cli` is required only once it is what npm installs (ADR-044): before the cutover a Rust target
+  # that fails leaves the run red but does not stop the TypeScript release. A job's default
+  # `success()` would skip this one on any failed need, hence the condition spelled out;
+  # `!cancelled()` keeps a cancelled run from releasing.
   release:
     needs: [version, desktop, cli]
+    if: >-
+      !cancelled()
+      && needs.version.result == 'success'
+      && needs.desktop.result == 'success'
+      && (needs.cli.result == 'success' || needs.version.outputs.cli == 'typescript')
     runs-on: ubuntu-latest
     # The signing key lives here and nowhere else. An environment can require a reviewer, so
     # editing a workflow is not by itself enough to sign something with preman's distribution root
@@ -346,9 +357,15 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $PRERELEASE $assets
 
   # Last, because it is the only step here that cannot be taken back.
+  # `success()` counts every job upstream, so a failed `cli` would skip this one through `release`
+  # even though `release` ran; the needs it has are checked one by one instead.
   npm:
     needs: [version, native, release]
-    if: needs.version.outputs.cli == 'typescript'
+    if: >-
+      !cancelled()
+      && needs.version.outputs.cli == 'typescript'
+      && needs.native.result == 'success'
+      && needs.release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read

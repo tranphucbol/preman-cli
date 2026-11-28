@@ -27,5 +27,6 @@
       ],
       "switch": "RUST_ANYTHING_UNIT_CLI"
     }
-  ]
+  ],
+  "lifted": true
 }
