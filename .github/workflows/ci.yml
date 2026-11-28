@@ -104,3 +104,56 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  # The Rust CLI's gate (ADR-043): the pure binary against the 741 cases recorded from the
+  # TypeScript. `app replay` starts the fixture servers (Node, with the repo's grpc-js) and copies
+  # the fixture folders into each case; `cargo test` runs only the cases that need neither, so it
+  # fails fast and runs without Node. The cases change only per ADR-040; a red case is a bug in the
+  # port. macOS because that is where the cases were recorded: on Linux 7 of them differ by
+  # platform alone (a case-sensitive filesystem, Postman's config path, `open` being macOS-only),
+  # and the TypeScript would differ the same way.
+  cli-replay:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The fixture servers import @grpc/grpc-js and @grpc/proto-loader from the root install.
+      - run: bun install --frozen-lockfile
+      # The version that recorded the cases; a newer one may match them differently.
+      - run: npm install -g rust-anything@5.0.1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/app
+      - run: cargo fmt --check
+        working-directory: rust/app
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: rust/app
+      - run: cargo build --release --locked
+        working-directory: rust/app
+      # The cases that need no fixture server or folder (`tests/app_cases.rs`), with trycmd.
+      # `--release` reuses the build above.
+      - run: env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked
+        working-directory: rust/app
+
+      # Cases were recorded with `CI`, `FORCE_COLOR` and `NO_COLOR` unset: picocolors, and the port
+      # after it, turns colour on for any `CI`, which the runner always sets.
+      - name: Replay the cases against the binary
+        run: env -u CI -u FORCE_COLOR -u NO_COLOR rust-anything app replay . --build "$PWD/rust/app/target/release/preman"
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-replay-report
+          path: rust/app-cases/replay-report.md
+          if-no-files-found: ignore
