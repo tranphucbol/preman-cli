@@ -49,6 +49,16 @@ impl Map {
         }
     }
 
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        self.0.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    /// `delete object[key]`.
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        let at = self.0.iter().position(|(k, _)| k == key)?;
+        Some(self.0.remove(at).1)
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -128,6 +138,23 @@ impl Value {
             Value::Num(n) => Some(number_to_string(*n)),
             Value::Str(s) => Some(s.clone()),
             _ => None,
+        }
+    }
+
+    /// A JSON value as `doc.createNode(value)` takes it in: what a window sends for a field.
+    pub fn from_json(json: &serde_json::Value) -> Value {
+        use serde_json::Value as J;
+        match json {
+            J::Null => Value::Null,
+            J::Bool(b) => Value::Bool(*b),
+            J::Number(n) => Value::Num(n.as_f64().unwrap_or(f64::NAN)),
+            J::String(s) => Value::Str(s.clone()),
+            J::Array(items) => Value::Seq(items.iter().map(Value::from_json).collect()),
+            J::Object(map) => Value::Map(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), Value::from_json(v)))
+                    .collect(),
+            ),
         }
     }
 

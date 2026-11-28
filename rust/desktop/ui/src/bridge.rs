@@ -20,8 +20,8 @@ pub const BOOT_GLOBAL: &str = "__PREMAN_BOOT__";
 /// Menu items arrive as this event, with the item's id as the payload.
 pub const MENU_EVENT: &str = "menu";
 
-/// A whole new catalog, pushed by the shell: the engine's `catalog` push, which today only the
-/// e2e build sends when a spec switches sample workspaces.
+/// A whole new catalog, pushed by the shell: the engine's `catalog` push after files changed, and
+/// the e2e build's when a spec switches sample workspaces.
 pub const CATALOG_EVENT: &str = "catalog";
 
 /// Everything the engine says without being asked: run events, run ends, external changes.
@@ -105,7 +105,7 @@ struct SendIntent<'a> {
     intent: &'a Intent,
 }
 
-/// Hands the shell something only an engine can do; today the shell logs it.
+/// Hands the shell something only an engine can do, without waiting for what it did.
 pub fn intent(intent: Intent) {
     wasm_bindgen_futures::spawn_local(async move {
         let sent = match to_js(&SendIntent { intent: &intent }) {
@@ -116,6 +116,14 @@ pub fn intent(intent: Intent) {
             web_sys::console::info_1(&format!("intent {intent:?} not delivered: {error}").into());
         }
     });
+}
+
+/// Hands the shell an intent that writes (a save, a tree change) and waits for what it did: `None`
+/// from the stub, which writes nothing, and the engine's answer as `T` from the real engine.
+pub async fn intent_answer<T: DeserializeOwned>(intent: Intent) -> Result<Option<T>, EngineError> {
+    let args = to_js(&SendIntent { intent: &intent }).map_err(unreachable)?;
+    let response: Option<EngineResponse> = invoke_json("intent", args).await?;
+    response.map(EngineResponse::into_result).transpose()
 }
 
 #[derive(Serialize)]
@@ -129,13 +137,22 @@ pub async fn engine<T: DeserializeOwned>(call: EngineCall) -> Result<T, EngineEr
         id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
         call,
     };
-    let unreachable = |message: String| EngineError {
+    let args = to_js(&SendRequest { request: &request }).map_err(unreachable)?;
+    let response: EngineResponse = invoke_json("engine", args).await?;
+    response.into_result()
+}
+
+/// A failure of the bridge itself, read as the engine error the caller already shows.
+fn unreachable(message: String) -> EngineError {
+    EngineError {
         message,
         details: Vec::new(),
         exit_code: 1,
-    };
-    let args = to_js(&SendRequest { request: &request }).map_err(unreachable)?;
-    let value = tauri_invoke("engine", args)
+    }
+}
+
+async fn invoke_json<T: DeserializeOwned>(command: &str, args: JsValue) -> Result<T, EngineError> {
+    let value = tauri_invoke(command, args)
         .await
         .map_err(|error| unreachable(describe(error)))?;
     // Through JSON text rather than `serde_wasm_bindgen`: a JavaScript number reads back as a
@@ -143,8 +160,7 @@ pub async fn engine<T: DeserializeOwned>(call: EngineCall) -> Result<T, EngineEr
     let text = js_sys::JSON::stringify(&value)
         .map(String::from)
         .map_err(|error| unreachable(describe(error)))?;
-    let response: EngineResponse = serde_json::from_str(&text).map_err(|error| unreachable(error.to_string()))?;
-    response.into_result()
+    serde_json::from_str(&text).map_err(|error| unreachable(error.to_string()))
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

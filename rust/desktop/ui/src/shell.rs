@@ -20,7 +20,7 @@ use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::request_editor::RequestEditor;
 use crate::response_pane::ResponsePane;
-use crate::session::{self, Ask, CreateTarget, SessionStore};
+use crate::session::{Ask, CreateTarget, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
@@ -163,7 +163,7 @@ pub fn App() -> Element {
             return;
         }
         while let Some(push) = pushed.next().await {
-            session.receive(push);
+            session.receive(workspace, push);
         }
     });
 
@@ -180,7 +180,7 @@ pub fn App() -> Element {
                 Shortcut::Settings => settings_open.set(true),
                 Shortcut::Save => {
                     if let Some(node_id) = active {
-                        session::save(workspace, &node_id);
+                        session.save(workspace, &node_id);
                     }
                 }
                 Shortcut::Send => {

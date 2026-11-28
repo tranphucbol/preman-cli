@@ -9,6 +9,7 @@
 
 pub mod check;
 pub mod edit;
+pub mod edit_in;
 pub mod emit;
 pub mod parse;
 pub mod value;

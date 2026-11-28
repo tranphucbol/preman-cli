@@ -20,6 +20,8 @@ e2e = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
+# The real engine (ADR-016): `core-api-rs` is a plain rlib, so no napi reaches the app.
+core-api-rs = { path = "../../core-api-rs" }
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
 protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +29,9 @@ serde_json = "1"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 # ADR-029: the window buttons are moved through AppKit directly (`src/traffic_lights.rs`). The same
 # versions tao already links, so this adds no crate to the build.

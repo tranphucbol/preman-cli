@@ -1,7 +1,7 @@
-//! The workspace the page shows, until there is an engine to open one: a sample catalog picked by
-//! `PREMAN_SAMPLE_CATALOG`, and a stub that logs what the page asks an engine to do.
+//! The sample workspace the page shows when no real one is open (`live::WORKSPACE_ENV`): a catalog
+//! picked by `PREMAN_SAMPLE_CATALOG`, and the log of every intent the page sent.
 //!
-//! Without the variable the window opens with no workspace, as Electron's does on first launch.
+//! Without either variable the window opens with no workspace, as Electron's does on first launch.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -10,8 +10,7 @@ use protocol::{Catalog, GitFileStatus, GitStatus, Intent, sample};
 
 /// `ws`, `http-ws`, `big` or `big:N`; see `protocol::sample::named`.
 pub const SAMPLE_ENV: &str = "PREMAN_SAMPLE_CATALOG";
-/// The page's `bridge::CATALOG_EVENT`. Only the e2e sample switch pushes one until the engine does.
-#[cfg_attr(not(feature = "e2e"), expect(dead_code, reason = "pushed only by e2e_load_sample"))]
+/// The page's `bridge::CATALOG_EVENT`: the real engine's catalog push, and the e2e sample switch.
 pub const CATALOG_EVENT: &str = "catalog";
 const INTENT_LABEL: &str = "preman intent: ";
 

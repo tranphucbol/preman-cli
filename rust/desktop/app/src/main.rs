@@ -7,6 +7,7 @@
 
 mod bodies;
 mod engine;
+mod live;
 mod menu;
 mod store;
 #[cfg(target_os = "macos")]
@@ -28,6 +29,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::engine::Engine;
+use crate::live::{Live, Outgoing};
 use crate::store::{PROFILE_ENV, Store};
 use crate::workspace::Workspace;
 
@@ -77,29 +79,58 @@ fn page_ready(app: AppHandle, shell: State<'_, Shell>) {
 
 /// The open workspace's catalog as JSON bytes (`null` with none): the page parses them in wasm,
 /// which costs a fraction of reading five thousand nodes back out of JavaScript objects.
+///
+/// A workspace that does not open answers `null` and says why as a `degraded` push, which the
+/// page shows as a banner.
 #[tauri::command]
-fn catalog(workspace: State<'_, Workspace>) -> Response {
-    Response::new(workspace.catalog_bytes())
+fn catalog(app: AppHandle, workspace: State<'_, Workspace>, live: State<'_, Live>) -> Response {
+    match live.catalog_bytes() {
+        None => Response::new(workspace.catalog_bytes()),
+        Some(Ok(bytes)) => Response::new(bytes),
+        Some(Err(error)) => {
+            let message = std::iter::once(error.message)
+                .chain(error.details)
+                .collect::<Vec<_>>()
+                .join("\n");
+            eprintln!("preman: {message}");
+            let _ = app.emit(engine::PUSH_EVENT, EnginePush::Degraded { message });
+            Response::new(b"null".to_vec())
+        }
+    }
 }
 
 #[tauri::command]
-fn git_status(workspace: State<'_, Workspace>) -> Option<GitStatus> {
+fn git_status(workspace: State<'_, Workspace>, live: State<'_, Live>) -> Option<GitStatus> {
+    if live.is_open() {
+        return live.git_status();
+    }
     workspace.git_status()
 }
 
-/// Something only an engine can do: run, save, write a file. There is no engine yet, so the shell
-/// logs it; a send or a cancel also plays the stub's run back as `engine-push` events.
+/// Something only an engine can do: run, save, write a file. The real engine answers a save with
+/// the re-read document and an apply with the last change's result; the stub answers nothing, logs
+/// it, and plays a send back as `engine-push` events. Every intent is recorded either way.
 #[tauri::command]
-fn intent(app: AppHandle, workspace: State<'_, Workspace>, engine: State<'_, Engine>, intent: Intent) {
-    match &intent {
-        Intent::Send { node_id, .. } => {
-            let (run_id, steps) = workspace.with_catalog(|catalog| engine.send(catalog, node_id));
-            std::thread::spawn(move || play(&app, &run_id, steps));
+fn intent(
+    app: AppHandle,
+    workspace: State<'_, Workspace>,
+    engine: State<'_, Engine>,
+    live: State<'_, Live>,
+    intent: Intent,
+) -> Option<EngineResponse> {
+    let answer = live.intent(&intent);
+    if !live.is_open() {
+        match &intent {
+            Intent::Send { node_id, .. } => {
+                let (run_id, steps) = workspace.with_catalog(|catalog| engine.send(catalog, node_id));
+                std::thread::spawn(move || play(&app, &run_id, steps));
+            }
+            Intent::Cancel { run_id } => engine.cancel(run_id),
+            _ => {}
         }
-        Intent::Cancel { run_id } => engine.cancel(run_id),
-        _ => {}
     }
     workspace.record(intent);
+    answer
 }
 
 /// Emits a run's events in order, ending it early with a cancelled `run-done` once asked to.
@@ -124,9 +155,17 @@ fn play(app: &AppHandle, run_id: &str, steps: Vec<engine::Step>) {
 }
 
 /// What the page asks an engine and waits for: a document, a window of a body. Electron's
-/// `EngineRequest`, answered by the stub until the engine round.
+/// `EngineRequest`, answered by the real engine when a workspace is open and by the stub otherwise.
 #[tauri::command]
-fn engine(workspace: State<'_, Workspace>, engine: State<'_, Engine>, request: EngineRequest) -> EngineResponse {
+fn engine(
+    workspace: State<'_, Workspace>,
+    engine: State<'_, Engine>,
+    live: State<'_, Live>,
+    request: EngineRequest,
+) -> EngineResponse {
+    if let Some(response) = live.answer(&request) {
+        return response;
+    }
     let git = workspace.git_status();
     workspace.with_catalog(|catalog| engine.answer(catalog, git, request))
 }
@@ -208,6 +247,15 @@ fn main() {
             let store = Store::new(&profile_dir(app.handle())?);
             let preferences = store.preferences();
             app.manage(Workspace::from_env());
+            let pushes = app.handle().clone();
+            app.manage(Live::from_env(move |out| match out {
+                Outgoing::Catalog(json) => {
+                    let _ = pushes.emit(workspace::CATALOG_EVENT, json);
+                }
+                Outgoing::Push(push) => {
+                    let _ = pushes.emit(engine::PUSH_EVENT, push);
+                }
+            }));
             app.manage(Engine::new());
             app.manage(Shell {
                 store,
