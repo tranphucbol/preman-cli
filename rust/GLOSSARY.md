@@ -80,3 +80,7 @@ land; a unit names a thing the way this file does.
 | Command aside | The copy-as-cURL/grpcurl panel beside the editor | renderer command aside | `preman-ui` `command_pane.rs` |
 | Library surface | Everything `@preman/core` exports | `core/src/index.ts` | `preman_core` (`rust/core-rs`) |
 | npm launcher | The `preman` npm command that runs the platform binary | `packages/cli/src/bin.ts` | `rust/npm/launcher.cjs` + `@preman/cli-<os>-<cpu>` (`rust/npm/pack.mjs`) |
+| Engine host | One open workspace's engine process | `main/hosts.ts` utilityProcess | `preman --engine-host <root>`, `preman-desktop` `engine_host.rs` |
+| Hosts | The shell's registry of engine hosts | `main/hosts.ts` | `preman-desktop` `hosts.rs` |
+| Throwaway profile | An app data directory used for one test launch; logs go under it | `test/app/harness.ts` | `PREMAN_PROFILE_DIR`, `rust/desktop/e2e/launch.ts` |
+| Session snapshot | A workspace's open tabs, drafts, folds and environment in `state.json` | `renderer/stores/session.ts` | `preman_protocol::session::SessionSnapshot`, written by `ui/src/persist.rs` |

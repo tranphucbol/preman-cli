@@ -17,3 +17,6 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - A crate other crates depend on must not force features on shared dependencies (e.g. serde_json/arbitrary_precision); put such features behind its default napi feature.
 - A wdio click that moves the desktop body viewer must retry while a body window is still loading: the viewer drops moves during a load, as Electron's does.
 - Progress or counters that depend on task interleaving are compared as phase order plus count, never by exact value.
+- Each wdio spec file gets its own app and throwaway profile (rust/desktop/e2e/launch.ts); a spec never relies on what another spec left.
+- A wdio read of a data-* measurement waits until the page has written it.
+- An e2e command that ends the app is sent without awaiting its reply.

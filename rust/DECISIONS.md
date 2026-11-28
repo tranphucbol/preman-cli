@@ -491,3 +491,27 @@ the `cli` job (five Rust targets) runs on every tag but its failure does not sto
 release; at the cutover it becomes required.
 Cost: a broken Rust target can sit unnoticed in release runs until the cutover; the CI replay job
 is what catches it earlier.
+
+## ADR-045: Engine hosts are processes of the app's own binary
+
+Status: accepted (2026-11-28, orchestrator, implements ADR-016)
+Decision: each open workspace runs `preman --engine-host <root>` (the desktop app's own binary),
+speaking JSON lines on stdin/stdout to the shell (`app/src/{hosts,engine_host}.rs`). As `hosts.ts`:
+respawn up to 3 times, reap 5 minutes after release, then the failure banner with Electron's text.
+Threads were rejected: a thread can catch a panic but not an abort, a stack overflow (QuickJS, gRPC
+decoding), out-of-memory or a stuck native call, and ADR-016 asks that one workspace's crash leave
+the others running.
+Cost: ~12 MiB and a pipe hop per workspace; the catalog still reaches the page 8-10 ms after it
+asks; a very large response body crosses the pipe as JSON (one extra copy).
+
+## ADR-046: Electron's `state.json` in place; one app per app data directory
+
+Status: accepted (2026-11-28, orchestrator, implements ADR-004)
+Decision: the Tauri app reads and writes Electron's own `userData/state.json` where Electron keeps
+it (`PREMAN_PROFILE_DIR` overrides), in Electron's format, with no migration step, so either app
+can open the same profile. Top-level keys it does not know are kept (Electron drops them), so a
+newer field survives the older app. The app is single-instance per app data directory on every OS
+(`<profile>/instance`); a second launch hands its arguments to the first. Electron enforces that
+on macOS only; one writer per `state.json` is the reason to extend it.
+Cost: on Windows and Linux a second window of the same profile is no longer possible; two profiles
+still can run side by side.

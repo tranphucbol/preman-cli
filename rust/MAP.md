@@ -55,6 +55,8 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 042 | Desktop native dialogs through `tauri-plugin-dialog`, behind one command |
 | 043 | The CLI is lifted by hand; the 741 replay cases are its proof |
 | 044 | npm platform packages under `@preman`; the Rust build does not block releases before the cutover |
+| 045 | Engine hosts are processes of the app's own binary |
+| 046 | Electron's `state.json` in place; one app per app data directory |
 
 ## Research
 
@@ -109,14 +111,14 @@ Rust from TypeScript and go away with the lift.
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
 | 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Open: `plan-import` and the import phases (Postman migration from the window) |
-| 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | claimed by desktop-main 2026-11-28 |
+| 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | done (desktop-main): replaced by commands and events, mapping table in `handoff/desktop-main.md` |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
-| 10 | `packages/desktop/src/main/` | 1415 | claimed by desktop-main 2026-11-28 |
+| 10 | `packages/desktop/src/main/` | 1415 | done except `update/` (desktop-main): `app/src/{main,store,diagnostics,hosts,engine_host,lifecycle,window,menu,dialogs}.rs`, ADR-045/046; not ported: `resources.ts` sampler, `logstream.ts` live tee, Postman migration handlers, Settings Diagnostics tab |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); open: import/migration window, React find bar (stays with the CodeMirror island) |
-| - | `test/app/` harness and perf budgets replacement | - | harness part (throwaway profile, flakes) claimed by desktop-main 2026-11-28; perf budgets open |
+| - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets open |
 
 ### Phase D: lift and cutover
 
@@ -172,14 +174,27 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   button labels ("Search here", "Link to this" read "Open"): accepted, ADR-042.
 - The packaged Tauri `.app` does not ship `vendor/google-protos` yet (loading uses protox's
   embedded copies); settle with the bundled-protos question in Phase D.
-- Desktop e2e: settled, the next desktop round gives each launch a throwaway profile as Electron's
-  `test/app/harness.ts` does (the environment choice carries over between specs today).
-
-- Live wdio flakes under load: `e2e/live/run.e2e.ts` `#response-failure` wait (~1 in 5) and the
-  first two `e2e/live/protos.e2e.ts` tests on a cold start (passed alone and on the next full run).
-  `workspace.e2e.ts` waits were hardened in the protos round. Fix with the throwaway-profile work.
+- Desktop size and launch budgets (ADR-020): desktop-main measured with the screen locked (.app
+  17.80 MiB, DMG 9.90 MiB, launch to first row ~870 ms warm / 4,050 ms cold, two 250 ms rAF
+  timeouts each; estimated ~360-400 ms warm unlocked). Re-measure unlocked before setting budgets.
+- Desktop diagnostics leftovers: Settings Diagnostics tab, live log stream and the resource sampler
+  (Electron-only metrics) are not ported; ask the user whether to port or drop the sampler.
+- `@wdio/tauri-service` is still listed in `rust/desktop/e2e/package.json` but unused: remove when
+  the e2e package is next touched.
 
 ## Merge notes
+
+- `rust/desktop-main` merged 2026-11-28 (5b17bc5, 919dd6e, 52ab0cf, e70c716): Electron's
+  `state.json` read and written in place (`PREMAN_PROFILE_DIR` overrides; fixture
+  `app/tests/fixtures/electron-state.json` from a real Electron 43.4.1 profile), diagnostics per repo
+  ADR 035/036, engine host processes (ADR-045), lifecycle, single instance, menu, session snapshot
+  (`ui/src/persist.rs`), workspace switcher, host-failure banner; `@wdio/tauri-service` dropped for
+  `e2e/launch.ts`; `live/lifecycle.e2e.ts` 9 tests. Checked from the main checkout: rust/desktop
+  cargo tests (app 47, protocol 21, appearance 24+4), fmt, repo checks clean, `bun run tauri:test`
+  sample 9/9 + live 5/5. Orchestrator settled its questions 1-2 in ADR-046 (keep unknown keys;
+  single instance on every OS). Deviations: `null` shared proto root leaves the env var alone;
+  throwaway-profile logs under `<profile>/logs`; OS/library message text (ADR-003); non-blocking
+  warning box; startup line names tauri/webview; large bodies cross a pipe as JSON (one copy).
 
 - `rust/cli-lift` merged 2026-11-28 (2cddd77: ADR-040 re-record with masks `grpcjsnoconn`,
   `opensslkey`, `openssltls`, `v8notfunction`, `v8syntax`, `yamlerror`; `env-set-crlf-file` input
