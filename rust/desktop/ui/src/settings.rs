@@ -111,6 +111,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                     suggestions: &SANS_SUGGESTIONS,
                     on_change: move |family: String| change(|next, family| next.font_sans = non_empty(family), family),
                 }
+                crate::update::UpdatesSection {}
             }
         }
     }

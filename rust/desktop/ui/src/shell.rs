@@ -48,6 +48,8 @@ pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-li
 
 /// The menu items the page answers, as the shell names them.
 const MENU_SETTINGS: &str = "settings";
+/// The shell has started the check; the page shows it where the Updates section is.
+const MENU_CHECK_FOR_UPDATES: &str = "check-for-updates";
 const MENU_CREATE_WORKSPACE: &str = "create-workspace";
 const MENU_IMPORT: &str = "import-command";
 const MENU_COPY_COMMAND: &str = "copy-command";
@@ -137,6 +139,7 @@ pub fn App() -> Element {
     });
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
+    crate::update::use_updates();
     let mut overlay = session.overlay;
     let mut sidebar_open = use_signal(|| true);
     let confirm = use_signal(|| None::<String>);
@@ -266,7 +269,7 @@ pub fn App() -> Element {
         }
         while let Some(id) = picks.next().await {
             match id.as_str() {
-                MENU_SETTINGS => overlay.set(Some(Overlay::Settings)),
+                MENU_SETTINGS | MENU_CHECK_FOR_UPDATES => overlay.set(Some(Overlay::Settings)),
                 MENU_CREATE_WORKSPACE => ask_create_workspace(session),
                 MENU_IMPORT if workspace.root.peek().is_some() => {
                     workspace.intent(Intent::Import { parent_id: None });
@@ -638,6 +641,7 @@ fn TitleBar(gutter: f64, on_settings: EventHandler<()>) -> Element {
             }
             div { class: "h-full flex-1", "data-tauri-drag-region": "true" }
             div { class: "flex items-center gap-1 no-drag",
+                crate::update::UpdateChip {}
                 IconButton {
                     id: "open-settings",
                     label: "Settings",

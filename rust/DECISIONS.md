@@ -532,3 +532,27 @@ Windows binaries are proven by the release `cli` job's build and `--version` onl
 trycmd (amends ADR-043's "which a trycmd test cannot"); `app replay` stays the gate.
 Rejected for now: per-platform recordings (a second recorder run per OS, two sets to keep).
 Cost: a platform-only bug (path case, config directories) ships unseen until someone replays there.
+
+## ADR-048: One signed manifest per target; the swap is the installer's own file
+
+Status: accepted (2026-11-28, desktop-update, implements ADR-017, ADR-025, ADR-026)
+Decision: `rust/desktop/update` (`preman-update`) is `main/update/` in Rust: the same Ed25519 key,
+schema 1, the same eligibility order, the same staging beside the install and a detached swap
+script that outlives the app. darwin-arm64 reads Electron's `update-manifest.json` unchanged, so an
+Electron install upgrades to the Tauri app once the cutover release signs the Tauri zip under that
+name. Every other target reads `update-manifest-<platform>-<arch>.json` (Node's names), the same
+document plus a `platform` field the app checks against its own (absent means darwin; Electron
+ignores it). Payloads are what each installer put down: the `.app` zipped with
+`ditto --keepParent`, the AppImage file, the NSIS-installed `preman.exe`
+(`rust/desktop/scripts/update-payload.sh`). macOS and AppImage swap with `/bin/sh`, Windows with a
+PowerShell script; a `.deb` (a binary under `/usr/`) never swaps and shows `released` with a link
+to the release page. HTTP is `ureq` over the rustls and webpki roots the engine already links.
+The e2e build reads a manifest URL, a public key and a fake install path from its environment;
+`e2e/specs/update.e2e.ts` publishes a release from a local server and watches the swap start the
+new copy. Rejected: Tauri's updater plugin (ADR-017: its own key format and manifest, and no
+upgrade path from Electron); a Windows installer as payload (a UAC prompt and a second install
+location).
+Cost: on Windows the swap replaces only `preman.exe`, so Apps & features keeps the version the
+installer wrote until the next installer run. The macOS swap script differs from Electron's in one
+comment. The darwin-arm64 Tauri payload is built but unsigned until Electron stops publishing
+`update-manifest.json`.

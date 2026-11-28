@@ -34,6 +34,11 @@ core-scripts-rs = { path = "../../core-scripts-rs" }
 core-yaml-rs = { path = "../../core-yaml-rs" }
 appearance = { package = "preman-appearance", path = "../appearance", default-features = false, features = ["serde"] }
 protocol = { package = "preman-protocol", path = "../protocol", features = ["sample"] }
+# The app replacing itself (ADR-017); `updates.rs` gives it the network and the app data.
+update = { package = "preman-update", path = "../update" }
+# The updater's two GETs. Over the rustls and `ring` the engine already links, with the same
+# bundled roots its HTTP client trusts.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 # `raw_value`: an engine process's answer reaches the page as the bytes it wrote, never re-parsed.
 serde_json = { version = "1", features = ["raw_value"] }
