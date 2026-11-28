@@ -45,6 +45,8 @@ use crate::{dom, editor};
 
 const LOADING: &str = "Loading.";
 const CHANGED_ON_DISK: &str = "This file changed on disk while you were editing it.";
+const DELETED_ON_DISK: &str = "This file was deleted while you were editing it.";
+const ORPHANED_MESSAGE: &str = "This file is gone from disk. Saving will write it back.";
 const NOTHING_LOADED: &str = "Nothing loaded.";
 const URL_PLACEHOLDER: &str = "{{base_url}}/path";
 const AUTHORITY_PLACEHOLDER: &str = "{{grpc_host}}";
@@ -269,7 +271,16 @@ pub fn RequestEditor(node_id: String) -> Element {
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
             if tab.conflicted {
-                ConflictBanner { node_id: node_id.clone() }
+                ConflictBanner { node_id: node_id.clone(), orphaned: tab.orphaned }
+            }
+            if tab.orphaned {
+                div { id: "orphan-banner", class: "contents",
+                    Banner {
+                        tone: BannerTone::Danger,
+                        message: ORPHANED_MESSAGE.to_owned(),
+                        detail: tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default(),
+                    }
+                }
             }
             RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
             div {
@@ -371,7 +382,16 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
             if tab.conflicted {
-                ConflictBanner { node_id: node_id.clone() }
+                ConflictBanner { node_id: node_id.clone(), orphaned: tab.orphaned }
+            }
+            if tab.orphaned {
+                div { id: "orphan-banner", class: "contents",
+                    Banner {
+                        tone: BannerTone::Danger,
+                        message: ORPHANED_MESSAGE.to_owned(),
+                        detail: tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default(),
+                    }
+                }
             }
             // Save hangs on the sub-tab row: a group has no target to address, so there is no bar.
             div {
@@ -422,20 +442,24 @@ fn load_failure(message: &str, details: &[String]) -> Element {
     }
 }
 
-/// `DocumentChrome`'s `ConflictBanner`: the file changed on disk under unsaved work.
+/// `DocumentChrome`'s `ConflictBanner`: the file changed on disk under unsaved work. On a file
+/// that is gone there is no theirs to take, so only Keep mine stays.
 #[component]
-fn ConflictBanner(node_id: String) -> Element {
+fn ConflictBanner(node_id: String, orphaned: bool) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let mut tabs = workspace.tabs;
     let theirs = node_id.clone();
+    let message = if orphaned { DELETED_ON_DISK } else { CHANGED_ON_DISK };
     rsx! {
         div { id: "conflict-banner", class: "contents",
-            Banner { tone: BannerTone::Warn, message: CHANGED_ON_DISK.to_owned(),
-                Button {
-                    variant: Variant::Neutral,
-                    id: "conflict-theirs",
-                    onclick: move |_| take_theirs(workspace, &theirs),
-                    "Take theirs"
+            Banner { tone: BannerTone::Warn, message: message.to_owned(),
+                if !orphaned {
+                    Button {
+                        variant: Variant::Neutral,
+                        id: "conflict-theirs",
+                        onclick: move |_| take_theirs(workspace, &theirs),
+                        "Take theirs"
+                    }
                 }
                 Button {
                     variant: Variant::Neutral,
@@ -459,8 +483,12 @@ fn DocumentChrome(node_id: String) -> Element {
             .iter()
             .map(|node| node.name.clone())
             .collect();
-        let name = tree.get(&node_id).map(|node| node.name.clone()).unwrap_or_default();
+        let name = tree.get(&node_id).map(|node| node.name.clone());
         (crumbs, name)
+    };
+    // An orphaned tab has its banner; a breadcrumb into a tree without the node would be a lie.
+    let Some(name) = name else {
+        return rsx! {};
     };
     let path = {
         let tree = workspace.tree.read();

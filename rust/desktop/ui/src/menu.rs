@@ -10,6 +10,7 @@ const CONTENT_CLASS: &str = "surface-enter fixed z-menu min-w-44 rounded-popover
 const ITEM_CLASS: &str = "flex h-control cursor-default select-none items-center gap-2 rounded-sm px-2 text-xs text-ink outline-none data-highlighted:bg-hover data-disabled:text-ink-faint";
 const DANGER_ITEM_CLASS: &str = "flex h-control cursor-default select-none items-center gap-2 rounded-sm px-2 text-xs outline-none text-danger data-highlighted:bg-danger/15 data-highlighted:text-danger";
 const SEPARATOR_CLASS: &str = "-mx-1 my-1 h-px bg-line";
+const LABEL_CLASS: &str = "flex h-control items-center px-2 text-2xs tracking-wide text-ink-faint";
 const SHORTCUT_CLASS: &str = "ml-auto font-mono text-2xs text-ink-faint";
 /// Radix's collision padding: how close to the window's edge the menu may sit.
 const EDGE_PX: f64 = 8.0;
@@ -24,6 +25,8 @@ pub enum Entry<A: Clone + PartialEq + 'static> {
         action: A,
     },
     Separator,
+    /// A heading over the items after it, which the highlight passes over: `DropdownLabel`.
+    Label(&'static str),
 }
 
 impl<A: Clone + PartialEq + 'static> Entry<A> {
@@ -52,7 +55,7 @@ impl<A: Clone + PartialEq + 'static> Entry<A> {
                 danger,
                 action,
             },
-            Self::Separator => Self::Separator,
+            other => other,
         }
     }
 
@@ -71,7 +74,7 @@ impl<A: Clone + PartialEq + 'static> Entry<A> {
                 danger: true,
                 action,
             },
-            Self::Separator => Self::Separator,
+            other => other,
         }
     }
 }
@@ -174,6 +177,9 @@ pub fn ContextMenu<A: Clone + PartialEq + 'static>(
                 match entry {
                     Entry::Separator => rsx! {
                         div { key: "{index}", class: SEPARATOR_CLASS, role: "separator" }
+                    },
+                    Entry::Label(text) => rsx! {
+                        div { key: "{index}", class: LABEL_CLASS, role: "presentation", "{text}" }
                     },
                     Entry::Item { label, icon, shortcut, danger, .. } => {
                         let click_pick = pick.clone();

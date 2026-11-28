@@ -118,6 +118,9 @@ pub struct SessionStore {
     pub palette: Signal<bool>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
+    /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
+    /// not a failure, so it neither replaces nor is replaced by the failure banner.
+    pub degraded: Signal<Option<String>>,
 }
 
 /// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
@@ -150,6 +153,7 @@ impl SessionStore {
             migrate: Signal::new(false),
             palette: Signal::new(false),
             host_failure: Signal::new(None),
+            degraded: Signal::new(None),
         }
     }
 
@@ -167,6 +171,7 @@ impl SessionStore {
         self.command_open.set(false);
         self.import.set(None);
         self.palette.set(false);
+        self.degraded.set(None);
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
@@ -218,10 +223,7 @@ impl SessionStore {
                 .finish(&run_id, &warnings, cancelled, error.as_ref(), dom::epoch_ms()),
             EnginePush::ExternalChange { node_ids } => external_change(workspace, &node_ids),
             EnginePush::GitStatus { status } => workspace.apply_git(Some(status)),
-            EnginePush::Degraded { message } => self.fail(Failure {
-                message,
-                details: Vec::new(),
-            }),
+            EnginePush::Degraded { message } => self.degraded.set(Some(message)),
             EnginePush::Catalog { .. } => {}
         }
     }
@@ -281,10 +283,19 @@ impl SessionStore {
     /// A structural change: the engine answers with a fresh catalog, or says why it refused.
     pub fn mutate(self, op: MutateOp) {
         spawn_forever(async move {
-            if let Err(error) = apply(vec![op]).await {
-                self.fail(error);
-            }
+            self.mutated(op).await;
         });
+    }
+
+    /// One mutation, its refusal on the failure banner; whether it was carried out.
+    pub async fn mutated(self, op: MutateOp) -> bool {
+        match apply(vec![op]).await {
+            Ok(_) => true,
+            Err(error) => {
+                self.fail(error);
+                false
+            }
+        }
     }
 
     /// `mutate(op, { open: true })`: and then follow the result, because creating a request and
@@ -397,7 +408,8 @@ impl SessionStore {
 }
 
 /// `applyExternalChange`: a clean tab reads the file again, a dirty one asks which to keep. A tab
-/// whose node went is closed by the catalog that came before this push.
+/// whose node the catalog before this push no longer has is orphaned, not read: the read could
+/// only fail, and its error would paint over the banner written for exactly this.
 fn external_change(workspace: WorkspaceStore, node_ids: &[String]) {
     let mut tabs = workspace.tabs;
     for node_id in node_ids {
@@ -405,7 +417,9 @@ fn external_change(workspace: WorkspaceStore, node_ids: &[String]) {
             Some(tab) => tab.dirty(),
             None => continue,
         };
-        if dirty {
+        if workspace.tree.peek().get(node_id).is_none() {
+            tabs.write().orphan(node_id);
+        } else if dirty {
             tabs.write().conflict(node_id);
         } else {
             load(workspace, node_id.clone());

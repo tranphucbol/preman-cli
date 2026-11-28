@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
@@ -150,5 +150,26 @@ describe("the panes over the window", () => {
     expect(before).not.toContain(copy);
     await waitForActiveTab(copy);
     await expect(row(copy)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("givenAnOpenRequest_whenItsFileGoesFromOutside_thenTheTabStaysWithTheOrphanBanner", async () => {
+    const file = join(COLLECTION, "Gone.request.yaml");
+    const ping = readFileSync(join(COLLECTION, "Ping.request.yaml"), "utf8");
+    writeFileSync(file, ping.replace("name: Ping", "name: Gone"));
+    await row("Gone").waitForExist({ timeout: DISK_TIMEOUT_MS });
+    await row("Gone").click();
+    await waitForActiveTab("Gone");
+    await expect($("#breadcrumb")).toExist();
+
+    rmSync(file);
+    await expect($("#orphan-banner")).toHaveText(
+      expect.stringContaining("This file is gone from disk. Saving will write it back."),
+    );
+    await expect($("#orphan-banner")).toHaveText(expect.stringContaining(file));
+    await expect(row("Gone")).not.toExist();
+    expect(await activeTab()).toBe("Gone");
+    // Its breadcrumb would point into a tree without it.
+    await expect($("#breadcrumb")).not.toExist();
+    expect(existsSync(file)).toBe(false);
   });
 });

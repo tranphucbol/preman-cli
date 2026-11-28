@@ -131,6 +131,12 @@ function enginePids(root: string): number[] {
   }
 }
 
+const SIDEBAR_HANDLE = "[role=separator][aria-label='Resize the sidebar']";
+// The default 22% and two keyboard steps of 5%; the step is a share of the row, so the share is
+// exact up to the row's rounding to whole pixels.
+const WIDENED_SIDEBAR = 0.32;
+const SHARE_SLACK = 0.01;
+
 function readState(profile: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(profile, STATE_FILE), "utf8")) as Record<string, unknown>;
 }
@@ -174,11 +180,21 @@ describe("the app's lifecycle and the data it keeps", () => {
     await browser.keys("ArrowLeft");
     await expect(browser.$(`${ROW_SELECTOR}[data-node-id="${NESTED_ID}"]`)).toHaveAttribute("aria-expanded", "false");
     await invoke(browser, "e2e_set_bounds", MOVED);
+    // Two steps of the sidebar's divider, from the keyboard as `react-resizable-panels` takes it.
+    await browser.execute((selector: string) => {
+      (document.querySelector(selector) as HTMLElement | null)?.focus();
+    }, SIDEBAR_HANDLE);
+    await browser.keys(["ArrowRight", "ArrowRight"]);
 
     await browser.waitUntil(
       () => {
         const saved = storedWorkspace(profile, workspace);
-        return (saved?.drafts.length ?? 0) === 1 && (saved?.collapsedIds.length ?? 0) === 1;
+        const layout = readState(profile).layout as { sidebar?: number } | undefined;
+        return (
+          (saved?.drafts.length ?? 0) === 1 &&
+          (saved?.collapsedIds.length ?? 0) === 1 &&
+          Math.abs((layout?.sidebar ?? 0) - WIDENED_SIDEBAR) < SHARE_SLACK
+        );
       },
       {
         timeout: PERSIST_TIMEOUT_MS,
@@ -212,6 +228,8 @@ describe("the app's lifecycle and the data it keeps", () => {
     await expect(again.$(`${ROW_SELECTOR}[data-node-id="${NESTED_ID}"]`)).toHaveAttribute("aria-expanded", "false");
     await expect(again.$("#workspace-picker")).toHaveText(expect.stringContaining(basename(workspace)));
     expect(await invoke(again, "e2e_bounds")).toEqual(MOVED);
+    const share = Number(await again.$("#sidebar").getAttribute("data-share"));
+    expect(Math.abs(share - WIDENED_SIDEBAR)).toBeLessThan(SHARE_SLACK);
   });
 
   it("givenAnElectronProfile_whenLaunched_thenItsWorkspacesSessionAndWindowAreRead", async () => {

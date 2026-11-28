@@ -38,7 +38,9 @@ use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use core_runner_rs::BodyStore;
-use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, HostFailure, SessionSnapshot, WorkspaceHandle};
+use protocol::session::{
+    CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
+};
 use protocol::{
     DialogAnswer, DialogAsk, EngineCall, EnginePush, EngineRequest, EngineResponse, GitStatus, Intent,
     RunAcknowledgement,
@@ -180,7 +182,7 @@ fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     shell.shown.store(false, Ordering::SeqCst);
     let state = shell.store.read();
-    let window = window::create(app, &shell.store.preferences(), state.window)?;
+    let window = window::create(app, &shell.store.preferences(), &shell.store.layout(), state.window)?;
     *lock(&shell.bounds) = window::bounds(&window);
     let handle = app.clone();
     window.on_window_event(move |event| match event {
@@ -212,6 +214,12 @@ fn save_preferences(app: AppHandle, shell: State<'_, Shell>, preferences: Prefer
         .store
         .save_preferences(&preferences)
         .map_err(|error| error.to_string())
+}
+
+/// Where the dividers were left, for the next launch's first frame.
+#[tauri::command]
+fn save_layout(shell: State<'_, Shell>, layout: Layout) -> Result<(), String> {
+    shell.store.save_layout(&layout).map_err(|error| error.to_string())
 }
 
 /// What went wrong in the page, in the log: a webview's console is not somewhere anyone looks,
@@ -809,6 +817,7 @@ fn main() {
         .plugin(tauri_plugin_wdio_webdriver::init())
         .invoke_handler(tauri::generate_handler![
             save_preferences,
+            save_layout,
             page_ready,
             page_error,
             catalog,
@@ -849,6 +858,7 @@ fn main() {
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         save_preferences,
+        save_layout,
         page_ready,
         page_error,
         catalog,

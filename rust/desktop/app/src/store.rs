@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use appearance::preferences::Preferences;
-use protocol::session::{SessionSnapshot, WorkspaceHandle};
+use protocol::session::{Layout, SessionSnapshot, WorkspaceHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -34,6 +34,8 @@ const LEGACY_BACKGROUND_KEY: &str = "canvas";
 const BACKGROUND_KEY: &str = "background";
 const BAR_HEIGHT_KEY: &str = "barHeightPx";
 const SHARED_PROTO_ROOT_KEY: &str = "sharedProtoRoot";
+/// A key Electron's `store.ts` does not know: its layout lives in the page's `localStorage`.
+const LAYOUT_KEY: &str = "layout";
 /// The errnos `store.ts` reports as a refusal rather than a corrupt file: `EPERM` and `EACCES`.
 const REFUSALS: [(i32, &str); 2] = [(1, "EPERM"), (13, "EACCES")];
 pub const DEFAULT_WIDTH: f64 = 1440.0;
@@ -317,6 +319,23 @@ impl Store {
             state
                 .preferences
                 .insert(BAR_HEIGHT_KEY.to_owned(), js(preferences.bar_height_px()));
+        })
+    }
+
+    /// Where the dividers were left; the defaults when nothing was, or what was is unreadable.
+    pub fn layout(&self) -> Layout {
+        self.lock()
+            .extra
+            .get(LAYOUT_KEY)
+            .cloned()
+            .and_then(|layout| serde_json::from_value(layout).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_layout(&self, layout: &Layout) -> io::Result<()> {
+        let layout = serde_json::to_value(layout)?;
+        self.update(|state| {
+            state.extra.insert(LAYOUT_KEY.to_owned(), layout);
         })
     }
 

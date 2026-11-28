@@ -144,6 +144,29 @@ pub struct ResourceSample {
     pub processes: Vec<ProcessReading>,
 }
 
+/// Where the window's dividers were left: `react-resizable-panels`' `useDefaultLayout`, which
+/// Electron keeps in `localStorage` under `preman:panes`, `preman:shell`, `preman:exchange` and
+/// `preman:runner`. Here app data keeps it, under the profile, so a throwaway profile starts from
+/// the defaults. Shares are of the group the divider splits; a missing one is the default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<f64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

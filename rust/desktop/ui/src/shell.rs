@@ -22,6 +22,7 @@ use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::import_pane::ImportPane;
+use crate::layout::{LayoutStore, sidebar_share as sidebar_share_within, use_layout_persistence};
 use crate::menu::{ContextMenu, Entry};
 use crate::migrate_pane::{MigratePane, MigrationFeed};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
@@ -62,12 +63,8 @@ const PAINT_FRAMES: u32 = 120;
 
 /// `App.tsx`'s split defaults, as shares of the group: the console's height when it opens, the
 /// request's share of the exchange, and the floors a drag stops at.
-/// `SIDEBAR_OPEN` in `App.tsx`: the sidebar's share of the row, the editor taking the rest.
-const SIDEBAR_SHARE: &str = "flex: 22 1 0%";
-const EDITOR_SHARE: &str = "flex: 78 1 0%";
-const CONSOLE_OPEN: f64 = 0.30;
+/// The defaults themselves are `layout.rs`'s, which keeps what a drag left.
 const CONSOLE_MIN: f64 = 0.12;
-const REQUEST_DEFAULT: f64 = 0.55;
 const REQUEST_MIN: f64 = 0.20;
 const RESPONSE_MIN: f64 = 0.15;
 const EDITOR_SKELETON_LINES: usize = 6;
@@ -88,10 +85,12 @@ const HANDLE_GUTTER_PAINT: &str = "relative z-handle shrink-0 outline-none after
 const HANDLE_GUTTER_ROW: &str =
     "h-island-gap cursor-row-resize after:absolute after:inset-x-0 after:top-1/2 after:h-0.5 after:-translate-y-1/2";
 const HANDLE_COLUMN: &str = "w-px cursor-col-resize";
+/// `react-resizable-panels`' keyboard step, 5% of the group, and Home/End's "as far as it goes".
+const HANDLE_KEY_STEP: f64 = 0.05;
+const HANDLE_FAR: f64 = 20.0;
 const HANDLE_GUTTER_COLUMN: &str =
     "w-island-gap cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2";
-/// `App.tsx`'s `COMMAND_DEFAULT` and `COMMAND_MIN`: the aside opens on a third of the exchange.
-const COMMAND_DEFAULT: f64 = 1.0 / 3.0;
+/// `App.tsx`'s `COMMAND_MIN`: the aside opens on a third of the exchange (`COMMAND_DEFAULT`).
 const COMMAND_MIN: f64 = 0.20;
 const EXCHANGE_MIN: f64 = 0.30;
 
@@ -147,9 +146,17 @@ pub fn App() -> Element {
     let resources = use_context_provider(ResourcesStore::new);
     use_diagnostics_listeners(log, resources);
     let mut overlay = session.overlay;
-    let mut sidebar_open = use_signal(|| true);
+    let layout = use_context_provider(|| LayoutStore::new(&boot.layout));
+    use_hook(move || {
+        let mut console_open = session.console_open;
+        console_open.set(boot.layout.console_open.unwrap_or(false));
+    });
+    use_layout_persistence(layout, session.console_open);
+    let mut sidebar_open = layout.sidebar_open;
+    let mut sidebar_share = layout.sidebar;
+    let mut row_width = use_signal(|| 0.0_f64);
     let confirm = use_signal(|| None::<String>);
-    let mut console_share = use_signal(|| CONSOLE_OPEN);
+    let mut console_share = layout.console;
     let mut group_height = use_signal(|| 0.0_f64);
 
     let mut host_failure = session.host_failure;
@@ -319,6 +326,7 @@ pub fn App() -> Element {
     let islands = store.islands();
     let console_open = (session.console_open)();
     let mut failure = session.failure;
+    let mut degraded = session.degraded;
     let workspace_style = if console_open {
         format!("flex: {} 1 0%", 1.0 - console_share())
     } else {
@@ -345,6 +353,13 @@ pub fn App() -> Element {
                     }
                 }
             }
+            if let Some(message) = degraded() {
+                div { id: "degraded-banner", class: "contents",
+                    Banner { tone: BannerTone::Warn, message,
+                        Button { variant: Variant::Neutral, onclick: move |_| degraded.set(None), "Dismiss" }
+                    }
+                }
+            }
             if let Some(current) = failure() {
                 div { id: "failure-banner", class: "contents",
                     Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
@@ -360,21 +375,39 @@ pub fn App() -> Element {
                     }
                 },
                 div { class: "flex min-h-0 flex-col", style: workspace_style,
-                    div { class: "flex min-h-0 flex-1",
+                    div {
+                        class: "flex min-h-0 flex-1",
+                        onresize: move |event| {
+                            if let Ok(size) = event.data().get_content_box_size() {
+                                row_width.set(size.width);
+                            }
+                        },
                         if sidebar_open() {
                             aside {
                                 id: "sidebar",
-                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col border-r border-line bg-panel" },
-                                style: SIDEBAR_SHARE,
+                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col bg-panel" },
+                                style: "flex: {sidebar_share()} 1 0%",
+                                "data-share": "{sidebar_share()}",
                                 div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
                             }
                         }
-                        if islands {
-                            div { class: "w-island-gap shrink-0" }
+                        if sidebar_open() || islands {
+                            Handle {
+                                gutter: true,
+                                column: true,
+                                label: "Resize the sidebar",
+                                on_drag: move |delta: f64| {
+                                    let width = *row_width.peek();
+                                    if width > 0.0 && *sidebar_open.peek() {
+                                        let next = sidebar_share_within(*sidebar_share.peek() + delta / width);
+                                        sidebar_share.set(next);
+                                    }
+                                },
+                            }
                         }
                         main {
                             class: "flex min-w-0 flex-col",
-                            style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
+                            style: if sidebar_open() { format!("flex: {} 1 0%", 1.0 - sidebar_share()) } else { "flex: 1 1 0%".to_owned() },
                             div { class: island_class(islands, ""),
                                 EditorPane { confirm }
                             }
@@ -568,7 +601,8 @@ async fn show_catalog(
 
 /// A boundary you drag up and down, or with `column` left and right. `react-resizable-panels`
 /// sets `data-separator`; here the pointer handlers do, and report each move's distance for the
-/// owner to turn into a share.
+/// owner to turn into a share. The library's keys too: an arrow along the axis moves it by a
+/// twentieth of the group, Home and End as far as it goes.
 #[component]
 pub(crate) fn Handle(
     #[props(default)] gutter: bool,
@@ -597,6 +631,19 @@ pub(crate) fn Handle(
             tabindex: "0",
             class,
             "data-separator": state(),
+            onkeydown: move |event: KeyboardEvent| {
+                let sign = match (event.key(), column) {
+                    (Key::ArrowRight, true) | (Key::ArrowDown, false) => 1.0,
+                    (Key::ArrowLeft, true) | (Key::ArrowUp, false) => -1.0,
+                    (Key::End, _) => HANDLE_FAR,
+                    (Key::Home, _) => -HANDLE_FAR,
+                    _ => return,
+                };
+                event.prevent_default();
+                if let Some(extent) = dom::focused_parent_extent(column) {
+                    on_drag.call(sign * extent * HANDLE_KEY_STEP);
+                }
+            },
             onpointerenter: move |_| {
                 if last.peek().is_none() {
                     state.set("hover");
@@ -633,6 +680,8 @@ pub(crate) fn Handle(
     }
 }
 
+const RECENT_LABEL: &str = "Recent";
+
 /// What the workspace picker offers.
 #[derive(Clone, PartialEq)]
 enum Pick {
@@ -648,6 +697,7 @@ fn picker_entries(workspaces: &[WorkspaceHandle]) -> Vec<Entry<Pick>> {
         .map(|workspace| Entry::item(workspace.name.clone(), rsx! {}, Pick::Switch(workspace.root.clone())))
         .collect();
     if !entries.is_empty() {
+        entries.insert(0, Entry::Label(RECENT_LABEL));
         entries.push(Entry::Separator);
     }
     entries.push(Entry::item("Open workspace…", rsx! {}, Pick::Open).shortcut("⌘⇧O"));
@@ -815,7 +865,7 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
 fn Exchange(node_id: String) -> Element {
     let session = use_context::<SessionStore>();
     let mut command_open = session.command_open;
-    let mut aside = use_signal(|| COMMAND_DEFAULT);
+    let mut aside = use_context::<LayoutStore>().command;
     let mut width = use_signal(|| 0.0_f64);
     let open = command_open();
     // The exchange is the same element either way, so opening the aside keeps the editor's state.
@@ -853,7 +903,7 @@ fn Exchange(node_id: String) -> Element {
 
 #[component]
 fn Stacked(node_id: String) -> Element {
-    let mut share = use_signal(|| REQUEST_DEFAULT);
+    let mut share = use_context::<LayoutStore>().request;
     let mut height = use_signal(|| 0.0_f64);
     rsx! {
         div {

@@ -3,6 +3,7 @@
 use appearance::apply::preference_declarations;
 use appearance::color::rgb;
 use appearance::preferences::Preferences;
+use protocol::session::Layout;
 use serde::Serialize;
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -36,6 +37,7 @@ const OPAQUE: u8 = 255;
 struct Boot<'a> {
     preferences: &'a Preferences,
     title_bar_gutter: f64,
+    layout: &'a Layout,
 }
 
 /// Where the traffic lights go for a bar of this height: `main.ts`'s `trafficLightPosition`.
@@ -64,10 +66,11 @@ fn gutter() -> f64 {
 /// every custom property already written, so the first frame the webview paints is the chosen
 /// theme rather than `app.css`'s literals corrected once the wasm has loaded. ADR-022's synchronous
 /// preload read, in the shape a webview offers it.
-pub fn boot_script(preferences: &Preferences) -> String {
+pub fn boot_script(preferences: &Preferences, layout: &Layout) -> String {
     let boot = Boot {
         preferences,
         title_bar_gutter: gutter(),
+        layout,
     };
     let declarations: Vec<(String, Option<String>)> =
         preference_declarations(preferences.theme(), &preferences.appearance())
@@ -101,6 +104,7 @@ pub fn boot_script(preferences: &Preferences) -> String {
 pub fn create<R: Runtime>(
     app: &AppHandle<R>,
     preferences: &Preferences,
+    layout: &Layout,
     bounds: WindowBounds,
 ) -> tauri::Result<WebviewWindow<R>> {
     let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::default())
@@ -110,7 +114,7 @@ pub fn create<R: Runtime>(
         .background_color(background(preferences))
         // Shown once the page has painted (`page_ready`), as Electron's `ready-to-show`.
         .visible(false)
-        .initialization_script(boot_script(preferences));
+        .initialization_script(boot_script(preferences, layout));
     let builder = match (bounds.x, bounds.y) {
         (Some(x), Some(y)) => builder.position(x, y),
         _ => builder,
@@ -171,7 +175,7 @@ mod tests {
 
     #[test]
     fn boot_script_carries_preferences_and_every_token() {
-        let script = boot_script(&Preferences::default());
+        let script = boot_script(&Preferences::default(), &Layout::default());
         assert!(script.starts_with("window.__PREMAN_BOOT__ = {\"preferences\":{\"themeId\":\"preman-dark\""));
         assert!(script.contains(r##"["--color-canvas","#0e1016"]"##));
         assert!(script.contains(r##"["--color-frame","#20232c"]"##));

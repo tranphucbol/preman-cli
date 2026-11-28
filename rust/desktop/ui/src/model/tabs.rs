@@ -91,6 +91,9 @@ pub struct Tab {
     pub error: Option<EngineError>,
     /// The file changed on disk while this tab had unsaved work: the editor asks which to keep.
     pub conflicted: bool,
+    /// The file went from disk under this tab. The tab stays, unsaved work and all, and a save
+    /// writes the file back: a `git checkout` must not cost an afternoon's edits.
+    pub orphaned: bool,
 }
 
 impl Tab {
@@ -130,6 +133,7 @@ impl Tabs {
                 loading: true,
                 error: None,
                 conflicted: false,
+                orphaned: false,
             });
         }
         self.active = Some(node.id.clone());
@@ -203,13 +207,18 @@ impl Tabs {
             tab.saved = Some(document);
             tab.loading = false;
             tab.error = None;
+            tab.orphaned = false;
         });
     }
 
+    /// A read that failed. On an orphaned tab with a copy in hand the failure is only the gone
+    /// file, which the banner already says, so the copy stays on screen.
     pub fn failed(&mut self, node_id: &str, error: EngineError) {
         self.update(node_id, |tab| {
             tab.loading = false;
-            tab.error = Some(error);
+            if !(tab.orphaned && tab.saved.is_some()) {
+                tab.error = Some(error);
+            }
         });
     }
 
@@ -234,6 +243,7 @@ impl Tabs {
             tab.edits.clear();
             tab.text = None;
             tab.conflicted = false;
+            tab.orphaned = false;
         });
     }
 
@@ -247,26 +257,32 @@ impl Tabs {
         self.update(node_id, |tab| tab.conflicted = true);
     }
 
+    /// `markOrphaned`: the file is gone from under the tab.
+    pub fn orphan(&mut self, node_id: &str) {
+        self.update(node_id, |tab| tab.orphaned = true);
+    }
+
     /// The conflict banner's Keep mine: the draft stays, and the next save overwrites the file.
     pub fn keep_mine(&mut self, node_id: &str) {
         self.update(node_id, |tab| tab.conflicted = false);
     }
 
-    /// A catalog arrived: tabs whose node is gone close, the rest take the node's current name.
+    /// A catalog arrived (`orphanMissingTabs`): tabs whose node is gone stay open, orphaned, and
+    /// the rest take the node's current name. Only a delete from inside the app closes a tab.
     pub fn retain_known(&mut self, find: impl Fn(&str) -> Option<String>) {
-        let gone: Vec<String> = self
-            .tabs
-            .iter_mut()
-            .filter_map(|tab| match find(&tab.node_id) {
-                Some(name) => {
-                    tab.title = name;
-                    None
+        for tab in &mut self.tabs {
+            match find(&tab.node_id) {
+                Some(name) => tab.title = name,
+                None => {
+                    tab.orphaned = true;
+                    // A read raced the catalog to the deletion and lost: its "cannot read" is the
+                    // gone file, which the orphan banner says properly over the last good copy.
+                    if tab.saved.is_some() {
+                        tab.error = None;
+                        tab.loading = false;
+                    }
                 }
-                None => Some(tab.node_id.clone()),
-            })
-            .collect();
-        for id in gone {
-            self.close(&id);
+            }
         }
     }
 }
@@ -351,11 +367,14 @@ mod tests {
     }
 
     #[test]
-    fn given_a_new_catalog_when_retained_then_missing_tabs_close_and_names_follow() {
+    fn given_a_new_catalog_when_retained_then_missing_tabs_are_orphaned_and_names_follow() {
         let mut tabs = three();
         tabs.retain_known(|id| (id != "b").then(|| format!("{id}!")));
-        assert_eq!(ids(&tabs), ["a", "c"]);
+        assert_eq!(ids(&tabs), ["a", "b", "c"]);
         assert_eq!(tabs.tabs[0].title, "a!");
+        assert!(tabs.get("b").unwrap().orphaned && !tabs.get("a").unwrap().orphaned);
+        tabs.saved("b", None);
+        assert!(!tabs.get("b").unwrap().orphaned);
     }
 
     fn edit(path: &str, value: &str) -> FieldEdit {

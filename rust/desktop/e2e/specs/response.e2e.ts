@@ -59,6 +59,13 @@ describe("the response pane", () => {
       await $("#body-range").$("button=Start").click();
       return (await rangeText()).startsWith("0 B –");
     });
+
+    // The viewer's own find button, as `BodyViewer.tsx` offers it beside ⌘F.
+    await $("#body-viewer button[aria-label='Find (⌘F)']").click();
+    const bar = $("#body-viewer [role=search][aria-label=Find]");
+    await expect(bar).toBeDisplayed();
+    await browser.keys("Escape");
+    await expect(bar).not.toExist();
   });
 
   it("givenAnEventStream_whenItRuns_thenFramesArriveNewestFirstUntilItCloses", async () => {

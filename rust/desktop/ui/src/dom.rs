@@ -111,6 +111,17 @@ pub fn blur_active() {
     }
 }
 
+/// The size, along one axis, of the element holding the focused one: a divider's group.
+pub fn focused_parent_extent(column: bool) -> Option<f64> {
+    let parent = web_sys::window()?.document()?.active_element()?.parent_element()?;
+    let extent = if column {
+        parent.client_width()
+    } else {
+        parent.client_height()
+    };
+    Some(f64::from(extent))
+}
+
 /// Writes `text` to the clipboard; resolves to whether it got there.
 pub async fn copy_text(text: &str) -> bool {
     let Some(window) = web_sys::window() else {

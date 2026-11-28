@@ -55,6 +55,8 @@ pub struct Boot {
     /// The space the window's own controls take at the start of the title bar; 0 when it has a
     /// native frame.
     pub title_bar_gutter: f64,
+    /// Where the dividers were left at the last launch.
+    pub layout: protocol::session::Layout,
 }
 
 #[wasm_bindgen]
@@ -102,6 +104,16 @@ struct SavePreferences<'a> {
 pub async fn save_preferences(preferences: &Preferences) -> Result<(), String> {
     let args = to_js(&SavePreferences { preferences })?;
     tauri_invoke("save_preferences", args).await.map(drop).map_err(describe)
+}
+
+#[derive(Serialize)]
+struct SaveLayout<'a> {
+    layout: &'a protocol::session::Layout,
+}
+
+pub async fn save_layout(layout: &protocol::session::Layout) -> Result<(), String> {
+    let args = to_js(&SaveLayout { layout })?;
+    tauri_invoke("save_layout", args).await.map(drop).map_err(describe)
 }
 
 /// The first frame is on screen: the shell shows the window, which it kept hidden until now so

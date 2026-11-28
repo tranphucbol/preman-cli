@@ -421,9 +421,22 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 body: delete_warning(node.kind.is_group(), closes_unsaved),
                 submit: "Delete".to_owned(),
                 on_confirm: Rc::new(move || {
-                    session.mutate(MutateOp::Delete {
+                    // `deleteNode`: a file deleted from here closes its tabs, where one that went
+                    // from outside leaves them orphaned. Only on success: a refused delete keeps
+                    // tabs whose files are still there.
+                    let doomed = doomed_tabs(store, &node_id);
+                    let op = MutateOp::Delete {
                         target_id: node_id.clone(),
-                    })
+                    };
+                    spawn_forever(async move {
+                        if session.mutated(op).await {
+                            let mut tabs = store.tabs;
+                            let mut tabs = tabs.write();
+                            for id in &doomed {
+                                tabs.close(id);
+                            }
+                        }
+                    });
                 }),
             });
         }
@@ -432,20 +445,31 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
 
 const CREATE_SUBMIT: &str = "Create";
 
-/// Whether deleting `node` closes a tab with unsaved edits: the node's own, or one under it.
-fn closes_unsaved(store: WorkspaceStore, node: &CatalogNode) -> bool {
+/// The open tabs deleting `node_id` closes: the node's own, and every one under it.
+fn doomed_tabs(store: WorkspaceStore, node_id: &str) -> Vec<String> {
     let tree = store.tree.peek().clone();
     let tabs = store.tabs.peek();
-    tabs.tabs.iter().filter(|tab| tab.dirty()).any(|tab| {
-        let mut at = tree.get(&tab.node_id);
-        while let Some(current) = at {
-            if current.id == node.id {
-                return true;
+    tabs.tabs
+        .iter()
+        .filter(|tab| {
+            let mut at = tree.get(&tab.node_id);
+            while let Some(current) = at {
+                if current.id == node_id {
+                    return true;
+                }
+                at = current.parent_id.as_deref().and_then(|parent| tree.get(parent));
             }
-            at = current.parent_id.as_deref().and_then(|parent| tree.get(parent));
-        }
-        false
-    })
+            false
+        })
+        .map(|tab| tab.node_id.clone())
+        .collect()
+}
+
+/// Whether deleting `node` closes a tab with unsaved edits: the node's own, or one under it.
+fn closes_unsaved(store: WorkspaceStore, node: &CatalogNode) -> bool {
+    let doomed = doomed_tabs(store, &node.id);
+    let tabs = store.tabs.peek();
+    doomed.iter().any(|id| tabs.get(id).is_some_and(|tab| tab.dirty()))
 }
 
 /// `deleteWarning` in `App.tsx`.
@@ -951,6 +975,7 @@ mod tests {
             .map(|entry| match entry {
                 Entry::Item { label, .. } => label.as_ref(),
                 Entry::Separator => "-",
+                Entry::Label(text) => text,
             })
             .collect();
         assert_eq!(
