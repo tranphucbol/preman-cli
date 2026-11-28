@@ -736,3 +736,17 @@ Cost: two small memories that exist only because of the remount.
 - The select list's remaining Radix differences are ported: it closes on window blur and resize,
   refocuses the trigger only after keyboard dismissal, and re-places itself when an ancestor
   scrolls.
+
+## ADR-063: The method picker is the command palette's dialog
+
+Status: accepted, 2026-11-29 (desktop-bugs-panes; user bug "the search method of proto not
+same").
+Context: Electron's method caret opens `CommandPalette.tsx`'s dialog ("Pick a gRPC method",
+"Filter methods"), ranked by `rankPalette`, keyboard driven. The Tauri caret opened a plain
+dropdown with no filter.
+Decision: one `PaletteDialog` (`ui/src/palette.rs`) serves ⌘K and the method caret, with
+`PaletteKind::Method` ranked by the ported `rankPalette`; a method choice is found again by
+Electron's id `spec#methodPath`. "Manage protos" has no search in Electron, so none is added.
+Rejected: a filter input on the old dropdown, a second ranking and keyboard model.
+Cost: the palette takes ids and callbacks instead of reading `session.palette` itself; it mounts
+every ranked row (at most 200) where Electron virtualizes.

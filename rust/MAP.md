@@ -73,6 +73,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 060 | `Select` draws its own list, like Radix |
 | 061 | One popover module places every menu |
 | 062 | The editor keeps its per-request remount; underline and response tab carry over |
+| 063 | The method picker is the command palette's dialog |
 
 ## Research
 
@@ -479,6 +480,18 @@ as questions during Phase A.
   motion/response specs (failing before). Its full-run motion failures came from a covered test
   window (another app in front), not load; settled in the ADR-006 amendment of 2026-11-29.
   Checked from the main checkout: rust/desktop fmt, clippy, cargo test (ui 334, app 57).
+
+- `rust/desktop-bugs-panes` merged 2026-11-29 (d76806f; handoff `handoff/desktop-bugs-panes.md`
+  with screenshots). Settings Protos/Updates/Diagnostics/log stream/log search laid out as
+  `SettingsPane.tsx` (shared `DiagnosticsRow`, handle inside the log box, `bg-match` hits); the
+  gRPC method picker is the palette dialog (ADR-063). Specs `live/settings.e2e.ts`,
+  `live/protos.e2e.ts` extended (failing before).
+- `rust/desktop-bugs-visual` merged 2026-11-29 (3b0f760; handoff `handoff/desktop-bugs-visual.md`).
+  Removed the status bar theme text; `web/shell.css` now scans `packages/desktop/src/renderer/ui`
+  so the island's find bar, tooltips and token overlay get their Tailwind classes; one Tauri-only
+  `@layer base` rule draws every checkbox like Chromium's (WebKit ignores `accent-color`). No ADR.
+  Checked both from the main checkout: rust/desktop fmt, clippy (workspace + wasm), cargo test
+  (ui 336, app 57).
 
 ## Out of scope
 
