@@ -78,7 +78,8 @@ pub struct BuildBodyOptions<'a> {
     /// The request's `body` as the JS value the schema produced.
     pub body: Option<&'a Value>,
     pub store: &'a VariableStore,
-    pub files: &'a FileReader,
+    /// `None` stands for `NO_FILES`: a file-backed body is then an error.
+    pub files: Option<&'a FileReader>,
     pub dynamic: &'a mut dyn DynamicSource,
     /// Pins the multipart boundary in tests.
     pub boundary: Option<String>,
@@ -94,7 +95,9 @@ fn field<'a>(value: Option<&'a Value>, name: &str) -> Option<&'a Value> {
 }
 
 fn text_field(value: Option<&Value>, name: &str) -> Option<String> {
-    field(value, name).and_then(Value::as_str).map(str::to_string)
+    field(value, name)
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 fn strict(
@@ -146,6 +149,13 @@ fn part_header_value(value: &str, label: &str) -> Result<String, PremanError> {
     Ok(value.to_string())
 }
 
+const NO_FILES_MESSAGE: &str = "file-backed request bodies require a configured working directory";
+
+/// `NO_FILES` in `request.ts`: a reader that refuses every file.
+fn files(reader: Option<&FileReader>) -> Result<&FileReader, PremanError> {
+    reader.ok_or_else(|| PremanError::new(NO_FILES_MESSAGE))
+}
+
 /// A fresh `--------------------------<24 hex>` boundary.
 pub fn random_boundary() -> String {
     let mut bytes = [0u8; BOUNDARY_BYTES];
@@ -185,8 +195,13 @@ fn multipart_body(
                 )));
             }
             let label = format!("formdata field \"{key}\"");
-            let src = strict(&src, options.store, &format!("{label} source"), options.dynamic)?;
-            options.files.resolve(&src, &label)?;
+            let src = strict(
+                &src,
+                options.store,
+                &format!("{label} source"),
+                options.dynamic,
+            )?;
+            files(options.files)?.resolve(&src, &label)?;
             let filename = escape_disposition(&part_header_value(
                 basename(&src),
                 &format!("{label} filename"),
@@ -202,11 +217,16 @@ fn multipart_body(
                 )
                 .as_bytes(),
             );
-            out.extend_from_slice(&options.files.read(&src, &label)?);
+            out.extend_from_slice(&files(options.files)?.read(&src, &label)?);
             out.extend_from_slice(CRLF.as_bytes());
         } else {
             let raw = scalar_text(field(Some(entry), "value"));
-            let value = strict(&raw, options.store, &format!("formdata field \"{key}\""), options.dynamic)?;
+            let value = strict(
+                &raw,
+                options.store,
+                &format!("formdata field \"{key}\""),
+                options.dynamic,
+            )?;
             out.extend_from_slice(
                 format!("Content-Disposition: form-data; name=\"{name}\"{CRLF}{CRLF}{value}{CRLF}")
                     .as_bytes(),
@@ -262,9 +282,11 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
             return built(WireBody::default(), warnings);
         }
         let src = strict(&src, options.store, "file body source", options.dynamic)?;
-        options.files.resolve(&src, "file body")?;
+        files(options.files)?.resolve(&src, "file body")?;
         let wire = WireBody {
-            content: Some(BodyBytes::Binary(options.files.read(&src, "file body")?)),
+            content: Some(BodyBytes::Binary(
+                files(options.files)?.read(&src, "file body")?,
+            )),
             content_type: Some(file_type(&src).to_string()),
         };
         return built(wire, warnings);
@@ -304,7 +326,9 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
             .filter(|e| e.disabled != Some(true))
             .collect();
         let content = urlencoded_wire(&entries, options.store, options.dynamic)?;
-        let content_type = content.as_ref().map(|_| URLENCODED_CONTENT_TYPE.to_string());
+        let content_type = content
+            .as_ref()
+            .map(|_| URLENCODED_CONTENT_TYPE.to_string());
         let wire = WireBody {
             content: content.map(BodyBytes::Text),
             content_type,
@@ -344,16 +368,18 @@ fn graphql_variables(source: &str, label: Option<&str>) -> Result<Option<Value>,
     if all_comments {
         return Ok(None);
     }
-    serde_json::from_str::<Value>(&masked).map(Some).map_err(|cause| {
-        let label = label.map_or_else(|| "request".to_string(), |l| format!("request {l}"));
-        let message = cause.to_string();
-        let mut details = vec![message];
-        if let Some(line) = source.split('\n').nth(cause.line().saturating_sub(1)) {
-            details.push(format!("  line {}: {}", cause.line(), js_trim(line)));
-        }
-        PremanError::new(format!("GraphQL variables in {label} are not valid JSON"))
-            .with_details(details)
-    })
+    serde_json::from_str::<Value>(&masked)
+        .map(Some)
+        .map_err(|cause| {
+            let label = label.map_or_else(|| "request".to_string(), |l| format!("request {l}"));
+            let message = cause.to_string();
+            let mut details = vec![message];
+            if let Some(line) = source.split('\n').nth(cause.line().saturating_sub(1)) {
+                details.push(format!("  line {}: {}", cause.line(), js_trim(line)));
+            }
+            PremanError::new(format!("GraphQL variables in {label} are not valid JSON"))
+                .with_details(details)
+        })
 }
 
 /// `readRequestBody`: the body off a parsed request, without touching variables.

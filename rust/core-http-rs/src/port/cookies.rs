@@ -46,8 +46,7 @@ fn default_path(pathname: &str) -> String {
 
 /// RFC 6265 §5.1.3.
 fn domain_matches(host: &str, cookie: &Cookie) -> bool {
-    host == cookie.domain
-        || (!cookie.host_only && host.ends_with(&format!(".{}", cookie.domain)))
+    host == cookie.domain || (!cookie.host_only && host.ends_with(&format!(".{}", cookie.domain)))
 }
 
 /// RFC 6265 §5.1.4.
@@ -101,7 +100,10 @@ fn parse_set_cookie(header: &str, url: &Url, now: f64) -> Option<ParsedSetCookie
     let mut max_age = None;
     for attribute in parts {
         let (key, value) = match attribute.find('=') {
-            Some(sep) => (&attribute[..sep], super::headers::js_trim(&attribute[sep + 1..])),
+            Some(sep) => (
+                &attribute[..sep],
+                super::headers::js_trim(&attribute[sep + 1..]),
+            ),
             None => (attribute, ""),
         };
         match super::headers::js_trim(key).to_lowercase().as_str() {

@@ -28,7 +28,8 @@ fn write(value: &Value, out: &mut String) {
             out.push(']');
         }
         Value::Object(map) => {
-            let ordered = super::headers::js_order(map.iter().map(|(k, v)| (k.clone(), v)).collect());
+            let ordered =
+                super::headers::js_order(map.iter().map(|(k, v)| (k.clone(), v)).collect());
             out.push('{');
             for (index, (key, item)) in ordered.iter().enumerate() {
                 if index > 0 {

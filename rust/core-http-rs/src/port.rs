@@ -11,11 +11,15 @@ pub mod auth;
 pub mod body;
 pub mod cookies;
 pub mod date;
+pub mod engine;
 pub mod headers;
+pub mod invoke;
 pub mod json;
 pub mod query;
+pub mod request;
 pub mod sse;
 pub mod target;
+pub mod transport;
 
 /// Port of `applyAuth` (`packages/core/src/http/auth.ts:35`).
 pub fn apply_auth(options: serde_json::Value) -> Result<Vec<String>, String> {

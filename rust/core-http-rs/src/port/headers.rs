@@ -22,20 +22,14 @@ pub fn js_trim(text: &str) -> &str {
 fn is_js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n'
-            | '\u{0B}'
-            | '\u{0C}'
-            | '\r'
-            | ' '
-            | '\u{A0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200A}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202F}'
-            | '\u{205F}'
-            | '\u{3000}'
-            | '\u{FEFF}'
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
     )
 }
 
@@ -126,10 +120,7 @@ fn read_shape(source: &Value) -> Result<Vec<KeyValue>, String> {
         }
         // A scalar here means the YAML said `headers: something`, which cannot be read
         // as either shape. Guessing would silently drop the author's intent.
-        other => Err(format!(
-            "expected a map or a list, got {}",
-            type_of(other)
-        )),
+        other => Err(format!("expected a map or a list, got {}", type_of(other))),
     }
 }
 

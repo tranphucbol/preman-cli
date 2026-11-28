@@ -41,7 +41,7 @@ fn time_ms(hour: f64, minute: f64, second: f64, milli: f64) -> Option<f64> {
     let valid = (0.0..60.0).contains(&minute)
         && (0.0..60.0).contains(&second)
         && ((0.0..24.0).contains(&hour) || (hour == 24.0 && minute + second + milli == 0.0));
-    valid.then(|| hour * MS_PER_HOUR + minute * MS_PER_MINUTE + second * MS_PER_SECOND + milli)
+    valid.then_some(hour * MS_PER_HOUR + minute * MS_PER_MINUTE + second * MS_PER_SECOND + milli)
 }
 
 /// `Date.parse(text)`, `None` for NaN.
@@ -94,7 +94,10 @@ fn parse_iso(text: &str) -> Option<f64> {
         second = digits(text, at + 1, 2)?;
         at += 3;
         if bytes.get(at) == Some(&b'.') {
-            let run = bytes[at + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
+            let run = bytes[at + 1..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
             if run == 0 {
                 return None;
             }
@@ -145,11 +148,20 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
         } else if depth > 0 || b.is_ascii_whitespace() {
             at += 1;
         } else if b.is_ascii_digit() {
-            at += bytes[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+            at += bytes[at..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit())
+                .count();
             let width = at - start;
-            out.push(Token::Number(text[start..at].parse().unwrap_or(f64::NAN), width));
+            out.push(Token::Number(
+                text[start..at].parse().unwrap_or(f64::NAN),
+                width,
+            ));
         } else if b.is_ascii_alphabetic() {
-            at += bytes[at..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+            at += bytes[at..]
+                .iter()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .count();
             out.push(Token::Word(&text[start..at]));
         } else {
             let width = text[at..].chars().next().map_or(1, char::len_utf8);
@@ -188,11 +200,12 @@ fn parse_legacy(text: &str) -> Option<f64> {
                         slot += 1;
                         index += 2;
                     }
-                    if slot == 3 && tokens.get(index) == Some(&Token::Symbol(b'.')) {
-                        if let Some(Token::Number(v, w)) = tokens.get(index + 1) {
-                            parts[3] = (v / 10f64.powi(*w as i32 - 3)).floor();
-                            index += 2;
-                        }
+                    if slot == 3
+                        && tokens.get(index) == Some(&Token::Symbol(b'.'))
+                        && let Some(Token::Number(v, w)) = tokens.get(index + 1)
+                    {
+                        parts[3] = (v / 10f64.powi(*w as i32 - 3)).floor();
+                        index += 2;
                     }
                     state.time = Some(parts);
                     continue;
@@ -212,11 +225,12 @@ fn parse_legacy(text: &str) -> Option<f64> {
                     (v / 100.0).floor() * 60.0 + v % 100.0
                 };
                 index += 2;
-                if *width <= 2 && tokens.get(index) == Some(&Token::Symbol(b':')) {
-                    if let Some(Token::Number(m, _)) = tokens.get(index + 1) {
-                        minutes += m;
-                        index += 2;
-                    }
+                if *width <= 2
+                    && tokens.get(index) == Some(&Token::Symbol(b':'))
+                    && let Some(Token::Number(m, _)) = tokens.get(index + 1)
+                {
+                    minutes += m;
+                    index += 2;
                 }
                 state.offset = Some(if sign == b'-' { -minutes } else { minutes });
                 continue;
@@ -253,7 +267,13 @@ fn parse_legacy(text: &str) -> Option<f64> {
         _ => {}
     }
     let offset = state.offset.unwrap_or(0.0) * MS_PER_MINUTE;
-    compose(year, month, day, time_ms(hour, minute, second, milli)?, offset)
+    compose(
+        year,
+        month,
+        day,
+        time_ms(hour, minute, second, milli)?,
+        offset,
+    )
 }
 
 fn widen(year: f64, width: usize) -> f64 {
