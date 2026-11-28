@@ -21,7 +21,7 @@ if (!APP_TESTS_ENABLED) {
 }
 
 /** The variables one spec file's app starts with, made fresh for each. */
-export type AppEnvironment = () => Record<string, string>;
+export type AppEnvironment = () => Record<string, string> | Promise<Record<string, string>>;
 
 // The shell without a workspace shows the catalog of the committed fixture workspace, and a spec
 // switches to another sample with the e2e-only `e2e_load_sample` command.
@@ -66,7 +66,7 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
     onWorkerStart: async (cid, capabilities) => {
       // The worker is forked after this hook with a copy of this process's environment, so the
       // spec reads the same profile and workspace its app was given.
-      const env = { ...environment(), [PROFILE_ENV]: throwawayProfile() };
+      const env = { ...(await environment()), [PROFILE_ENV]: throwawayProfile() };
       Object.assign(process.env, env);
       const app = await launch({ env });
       apps.set(cid, app);
