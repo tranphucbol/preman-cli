@@ -222,12 +222,14 @@ dependencies = [
  "core-vars-rs",
  "core-workspace-rs",
  "core-yaml-rs",
+ "futures",
  "indexmap",
  "notify",
  "prost-reflect",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@
 //! - [`protos`]: the method index and request skeletons over the declared specs.
 //! - [`import`]: a pasted `curl` or `grpcurl`, planned as a request file, then written.
 //! - [`command`]: a request copied back out as a `curl` or `grpcurl` command, scripts unrun.
+//! - [`migrate`]: a Postman cloud workspace fetched through Desktop's proxy and written out.
 //! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
 //!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
@@ -23,6 +24,7 @@ pub mod host;
 pub mod import;
 pub mod inspect;
 pub mod lint;
+pub mod migrate;
 pub mod mutate;
 pub mod protos;
 pub mod select;

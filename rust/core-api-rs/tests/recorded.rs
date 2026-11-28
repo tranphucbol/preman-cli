@@ -360,6 +360,106 @@ fn call_import(name: &str, args: &[Value]) -> Result<Value, PremanError> {
     }
 }
 
+/// The recorder's table proxy: `"service path"` to a payload or a refusal, every call logged.
+struct TableProxy {
+    routes: serde_json::Map<String, Value>,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+impl core_postman_rs::port::proxy::ProxyClient for TableProxy {
+    fn call(
+        &self,
+        call: core_postman_rs::port::proxy::ProxyCall,
+    ) -> futures::future::BoxFuture<'_, Result<core_api_rs::Value, PremanError>> {
+        let key = format!("{} {}", call.service, call.path);
+        let logged = match &call.entity_type {
+            Some(entity) => format!("{key} {entity}"),
+            None => key.clone(),
+        };
+        self.calls.lock().unwrap().push(logged);
+        let answer = match self.routes.get(&key) {
+            None => Err(PremanError::new(format!("no route for {key}"))
+                .with_exit_code(core_errors_rs::Exit::Transport)),
+            Some(route) => match route.get("error") {
+                Some(error) => {
+                    let exit = match error["exitCode"].as_u64() {
+                        Some(2) => core_errors_rs::Exit::Transport,
+                        _ => core_errors_rs::Exit::Cli,
+                    };
+                    Err(PremanError::new(error["message"].as_str().unwrap())
+                        .with_exit_code(exit)
+                        .with_details(strings(std::slice::from_ref(&error["details"]), 0)))
+                }
+                None => Ok(core_api_rs::Value::from_json(&route["payload"])),
+            },
+        };
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+const LIVENESS_INTERVAL: u64 = 25;
+
+/// A migration's progress less what the scheduler decides. Eight walks run at once, and how
+/// their reads interleave is the event loop's in TypeScript and tokio's here, so the read count
+/// a report carries, and where an every-25th liveness report falls, are not the port's to match.
+/// What stays: every phase report in order, and how many liveness reports there were.
+fn scheduler_free(value: &mut Value) {
+    let Some(Value::Array(progress)) = value.pointer_mut("/result/progress") else {
+        return;
+    };
+    let state = |p: &Value| (p["phase"].clone(), p["done"].clone(), p["total"].clone());
+    let mut kept = Vec::new();
+    let mut liveness = 0;
+    let mut last = None;
+    for report in progress.iter() {
+        let calls = report["calls"].as_u64().unwrap();
+        if calls > 0 && calls % LIVENESS_INTERVAL == 0 && last == Some(state(report)) {
+            liveness += 1;
+            continue;
+        }
+        last = Some(state(report));
+        kept.push(
+            json!({ "phase": report["phase"], "done": report["done"], "total": report["total"] }),
+        );
+    }
+    *progress = kept;
+    value["result"]["liveness"] = json!(liveness);
+}
+
+fn call_migrate(name: &str, args: &[Value]) -> Result<Value, PremanError> {
+    use core_api_rs::migrate::*;
+    assert_eq!(name, "migrateThroughProxy");
+    let proxy = TableProxy {
+        routes: args[1].as_object().unwrap().clone(),
+        calls: std::sync::Mutex::new(Vec::new()),
+    };
+    let reports = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&reports);
+    let args = MigrateArgs {
+        target: s(args, 0).to_owned(),
+        workspace: s(args, 2).to_owned(),
+        dry_run: args[3].as_bool().unwrap(),
+        on_progress: Some(Box::new(move |p| {
+            sink.lock().unwrap().push(json!({
+                "phase": p.phase.as_str(),
+                "done": p.done,
+                "total": p.total,
+                "calls": p.calls,
+            }));
+        })),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let outcome = runtime.block_on(migrate_through_proxy(&proxy, args))?;
+    let mut calls = proxy.calls.into_inner().unwrap();
+    // `Array.prototype.sort`: UTF-16 order, which is byte order for these ASCII keys.
+    calls.sort();
+    let progress = reports.lock().unwrap().clone();
+    Ok(json!({ "outcome": to_json(Ok(outcome))?, "progress": progress, "calls": calls }))
+}
+
 fn text_of(options: &Value, key: &str) -> Option<String> {
     options.get(key).and_then(Value::as_str).map(str::to_owned)
 }
@@ -460,6 +560,8 @@ fn replay(module: &str, call: Call) {
         };
         mask_library_text(&mut actual);
         mask_library_text(&mut expected);
+        scheduler_free(&mut actual);
+        scheduler_free(&mut expected);
         actual["written"] = written;
         expected["written"] = scenario["written"].clone();
         if PARSED_ONLY.contains(&name.as_str()) {
@@ -559,4 +661,9 @@ fn import_matches_the_typescript() {
 #[test]
 fn command_matches_the_typescript() {
     replay("command", call_command);
+}
+
+#[test]
+fn migrate_matches_the_typescript() {
+    replay("migrate", call_migrate);
 }
