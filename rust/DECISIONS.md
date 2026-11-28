@@ -135,6 +135,10 @@ Amendment (2026-11-28, wave 5a): implemented. `ConnectionPool` lives in the `cor
 and comes in through `HttpInvokeOptions.pool` (`None` dials per request, as before). A pool belongs
 to the tokio runtime that opened its sockets, so `core-runner-rs` owns one per run thread;
 `pm.sendRequest` runs on its own thread and does not pool. gRPC uses one `SharedChannels` per run.
+Amendment (2026-11-28, wave 5b): the Postman Desktop proxy (`core-postman-rs`) reuses connections
+through the same `ConnectionPool`, one per migration. `core-api-rs` scenarios are recorded with
+`node --experimental-transform-types` because `api/protos.ts` uses a constructor parameter
+property that strip-only mode rejects.
 
 ## ADR-012: Keep the wire details we control
 

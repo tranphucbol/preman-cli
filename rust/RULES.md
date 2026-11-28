@@ -16,3 +16,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - Re-record core-grpc-client-rs/record/wire.mjs whenever @grpc/grpc-js changes, and add a case to core-protobuf-rs/record/converter.mjs with every change to core-protobuf-rs.
 - A crate other crates depend on must not force features on shared dependencies (e.g. serde_json/arbitrary_precision); put such features behind its default napi feature.
 - A wdio click that moves the desktop body viewer must retry while a body window is still loading: the viewer drops moves during a load, as Electron's does.
+- Progress or counters that depend on task interleaving are compared as phase order plus count, never by exact value.

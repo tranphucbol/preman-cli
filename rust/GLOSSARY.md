@@ -63,4 +63,11 @@ land; a unit names a thing the way this file does.
 | Run event sink | Receives a run's events (`run_id` + `emit`) as `preman_protocol::run::RunEvent` | `api/events.ts` | `core_runner_rs::RunEventSink` (trait) |
 | Environment choice | Unchosen / no environment / a named one (undefined / null / name in TS) | `RunSelectionOptions.environment` | `core_runner_rs::EnvironmentChoice` |
 | Connection pool | HTTP keep-alive sockets owned by a run thread's tokio runtime | Node's agent | `core_http_rs` `ConnectionPool` via `HttpInvokeOptions.pool` |
+| Lint report | The runner's warnings restated per request without sending anything | `api/lint.ts` | `core_api_rs::lint::{lint_workspace, LintReport}` |
+| Workspace snapshot | What `list` prints: requests, groups, environments, specs | `api/inspect.ts` | `core_api_rs::inspect::{describe_workspace, WorkspaceSnapshot}` |
+| Spec plan | Declaring a `.proto`: links, load check, the `resources.yaml` write | `api/specs.ts` | `core_api_rs::specs::{plan_specs, apply_spec_plan, SpecPlan}` |
+| Proto cache | Method index and request skeletons over the declared specs, reloaded on mtime | `api/protos.ts` | `core_api_rs::protos::{ProtoCache, ProtoIndex, ProtoMethod}` |
+| Import plan | A pasted `curl`/`grpcurl` planned as a request file, then written | `api/import.ts`, `import/` | `core_api_rs::import::ImportPlan`; parsers `core_import_rs` |
+| Command plan | A request copied back out as `curl`/`grpcurl`, scripts unrun | `api/command.ts`, `command/` | `core_api_rs::command::{plan_command, plan::CommandPlan}` |
+| Cloud migration | Postman cloud workspace through Desktop's proxy, written as files | `api/migrate.ts` | `core_api_rs::migrate::migrate_cloud_workspace` (async) |
 | Run seam | Where the desktop engine hands a run to a runner: events batched to the page, bodies stored, cancel | `engine/host.ts` runs | `preman-desktop` `runs.rs` `Runner` trait + `Runs` |

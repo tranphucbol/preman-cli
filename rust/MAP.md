@@ -87,7 +87,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
 | 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
 | 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
-| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` + `import/` claimed by wave-5b-commands 2026-11-28 (modules in `core-api-rs`) |
+| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `core-api-rs` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `core-import-rs` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
 | 6 | `packages/core/src/report/` | 241 | open |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
 | 7 | `packages/core/src/index.ts` (the library surface) | 149 | open |
@@ -150,8 +150,12 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   re-measure (frame timings now measured unlocked, engine round 2 merge note).
 
 - No CLI command is answered by Rust yet: every ported unit so far is a library, and `app wire`
-  hands a whole command to a unit. The first commands to wire are `list`, `lint` and `env`, once
-  their slices of `api/` and `render/` are ported.
+  hands a whole command to a unit. `api/` is now ported (entry points `lint::lint_workspace`,
+  `inspect::describe_workspace`, `environments::{read_environment, write_environment_value}`,
+  result types `Serialize` with the TS field names); `list`, `lint` and `env` still need their
+  slices of `render/` (wave 8) before `app wire`.
+- `copy` with an ambiguous selector in `rust/app`: no terminal prompt yet, so it fails as a non-TTY
+  run does. The TTY `SelectionPort` comes with `prompt.ts` (wave 6).
 
 ## Merge notes
 
@@ -297,6 +301,18 @@ as questions during Phase A.
   missing import; an unserializable message never reaches the server. Untested: proxies (unit
   tests only), mTLS over gRPC, proto2 `required` on encode, descriptor-set name resolution.
   Generated `index.cjs` drops `__proto__` keys in every bridged crate.
+- `rust/wave-5b-commands` merged 2026-11-28 (one conflict: `core-api-rs/src/lib.rs` module list;
+  its cherry-picks of 5a's select and pool commits merged clean). Re-rooted `core-import-rs`;
+  `core-api-rs` scenarios re-recorded from the main checkout with no change (paths are `$ROOT`
+  tokens). Checks here: gates core-import-rs 756/756, core-postman-rs 118/118, core-http-rs
+  969/969; core-api-rs cargo tests (recorded 8 over 537 scenarios), clippy clean; repo checks
+  clean. In-process bench vs TS: lint 1.9x, describeWorkspace 2.4x, planImport 3.3x,
+  copySelection 2.0x, cold ProtoCache.index 1.9x faster. Postman proxy reuses connections (closes
+  wave 4 deviation 5). Deviations: library text masked (YAML, protox, V8 `JSON.parse`); protox
+  rejects some `.proto` protobufjs loads (becomes a "cannot load" warning; accepted by ADR-012,
+  orchestrator settled: no relaxing); skeleton omits extension fields declared inside a message;
+  flow-style `specs: [..]` written back as a block list (ADR-013, compared parsed); migrate
+  "still reading" counts compared as phase order + count. Details in `handoff/wave-5b-commands.md`.
 
 ## Out of scope
 
