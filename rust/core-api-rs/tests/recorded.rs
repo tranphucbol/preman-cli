@@ -185,6 +185,7 @@ fn error_json(error: &PremanError, dirs: &Dirs) -> Value {
 /// A library's own words after preman's `failed to parse <path>: ` or `cannot load <spec>: `
 /// (ADR-003).
 const LIBRARY_PREFIXES: [&str; 2] = ["failed to parse ", "cannot load "];
+const LOAD_WARNING: &str = " does not load: ";
 
 /// Fields holding a library's own text: compared by presence only (ADR-003).
 fn mask_library_text(value: &mut Value) {
@@ -192,6 +193,12 @@ fn mask_library_text(value: &mut Value) {
         Value::String(text) if LIBRARY_PREFIXES.iter().any(|p| text.starts_with(p)) => {
             if let Some((preman, _)) = text.split_once(": ") {
                 *text = format!("{preman}: <library text>");
+            }
+        }
+        // An import's warning about a `-proto` that does not load: protox's words, not protobufjs's.
+        Value::String(text) if text.contains(LOAD_WARNING) => {
+            if let Some((preman, _)) = text.split_once(LOAD_WARNING) {
+                *text = format!("{preman}{LOAD_WARNING}<library text>");
             }
         }
         Value::Object(map) => {
@@ -305,6 +312,33 @@ fn call_protos(name: &str, args: &[Value]) -> Result<Value, PremanError> {
                     .unwrap();
             }
             Ok(json!({ "before": to_json(Ok(before))?, "after": to_json(cache.index())? }))
+        }
+        other => panic!("no function {other}"),
+    }
+}
+
+fn import_args(args: &[Value]) -> core_api_rs::import::PlanImportArgs {
+    core_api_rs::import::PlanImportArgs {
+        root: s(args, 0).to_owned(),
+        text: s(args, 1).to_owned(),
+        format: args
+            .get(2)
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()).unwrap()),
+        parent_dir: opt(args, 3).map(str::to_owned),
+    }
+}
+
+fn call_import(name: &str, args: &[Value]) -> Result<Value, PremanError> {
+    use core_api_rs::import::*;
+    let shared = shared();
+    let plan = plan_import_in(&import_args(args), &shared);
+    match name {
+        "planImport" => to_json(plan),
+        "planAndApplyImport" => {
+            let plan = plan?;
+            let file = apply_import_plan(s(args, 0), s(args, 3), &plan, opt(args, 4))?;
+            Ok(json!({ "plan": to_json(Ok(plan))?, "file": file }))
         }
         other => panic!("no function {other}"),
     }
@@ -442,4 +476,9 @@ fn environments_match_the_typescript() {
 #[test]
 fn protos_match_the_typescript() {
     replay("protos", call_protos);
+}
+
+#[test]
+fn import_matches_the_typescript() {
+    replay("import", call_import);
 }
