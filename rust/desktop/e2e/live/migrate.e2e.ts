@@ -54,7 +54,7 @@ async function start(env: Record<string, string | undefined>): Promise<Browser> 
     logLevel: "warn",
     waitforTimeout: 10_000,
   });
-  await prepare(browser);
+  await prepare(browser, launched.child.pid);
   running.push({ launched, browser });
   return browser;
 }

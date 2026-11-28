@@ -57,7 +57,7 @@ async function start(env: Record<string, string | undefined>, args: string[] = [
     logLevel: "warn",
     waitforTimeout: 10_000,
   });
-  await prepare(browser);
+  await prepare(browser, launched.child.pid);
   const app = { launched, browser };
   running.push(app);
   return app;

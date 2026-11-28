@@ -3,7 +3,7 @@
 // spawns a single app for the whole run, so whatever one spec chose (an environment, a tab, a
 // window size) was still there for the next. `test/app/harness.ts` gives every Electron launch its
 // own profile for the same reason.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -115,4 +115,43 @@ export async function launch(options: LaunchOptions): Promise<Launched> {
     await sleep(POLL_MS);
   }
   return { port, profile, child, output: () => [...lines], stop };
+}
+
+/** The variable a spec's worker reads its own app's process id from: `onWorkerStart` sets it. */
+export const APP_PID_ENV = "PREMAN_E2E_APP_PID";
+const FRONT_TIMEOUT_MS = 5_000;
+
+/**
+ * Makes the app with process id `pid` the frontmost one, so its window is not covered and its page
+ * is not hidden: a hidden page runs no animation and no `requestAnimationFrame` (ADR-053). The
+ * chrome round did this by hand with `osascript`; macOS only, as nothing else hides a page this
+ * way. Returns why it could not, rather than failing the spec: a missing Automation permission
+ * leaves the window where it was, and a spec that needs it visible says so itself.
+ */
+const SCREEN_LOCKED = /"CGSSessionScreenIsLocked"\s*=\s*Yes/;
+
+export function bringToFront(pid: number | undefined = Number(process.env[APP_PID_ENV]) || undefined): string | null {
+  if (process.platform !== "darwin" || pid === undefined) return null;
+  const script = `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`;
+  try {
+    execFileSync("osascript", ["-e", script], { stdio: ["ignore", "ignore", "pipe"], timeout: FRONT_TIMEOUT_MS });
+    return null;
+  } catch (error) {
+    const stderr = (error as { stderr?: Buffer }).stderr?.toString("utf8").trim();
+    return stderr || (error as Error).message;
+  }
+}
+
+/**
+ * Whether the macOS session's screen is locked: every window is then occluded, so the page is
+ * hidden however frontmost the app is, and the cause a spec should name is the lock, not a window.
+ */
+export function screenLocked(): boolean {
+  if (process.platform !== "darwin") return false;
+  try {
+    const root = execFileSync("ioreg", ["-n", "Root", "-d1"], { encoding: "utf8", timeout: FRONT_TIMEOUT_MS });
+    return SCREEN_LOCKED.test(root);
+  } catch {
+    return false;
+  }
 }
