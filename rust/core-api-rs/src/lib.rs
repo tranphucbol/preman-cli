@@ -4,14 +4,20 @@
 //! - [`mutate`]: field edits, raw text, and every tree change, spliced and validated.
 //! - [`variables`]: the scope chain behind a token, its two writes, and the preview.
 //! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
+//! - [`lint`], [`specs`], [`inspect`], [`environments`]: what the CLI `lint`, `protos`, `list`
+//!   and `env` commands read and write.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
+pub mod environments;
 mod fs;
 pub mod git;
 pub mod grep;
 pub mod host;
+pub mod inspect;
+pub mod lint;
 pub mod mutate;
+pub mod specs;
 pub mod variables;
 pub mod watch;
 

@@ -10,7 +10,10 @@ description = "Rust port of the read side of `packages/core/src/api/`: the catal
 crate-type = ["rlib"]
 
 [dependencies]
+core-auth-rs = { path = "../core-auth-rs", default-features = false }
 core-errors-rs = { path = "../core-errors-rs" }
+core-http-rs = { path = "../core-http-rs", default-features = false }
+core-protobuf-rs = { path = "../core-protobuf-rs" }
 core-vars-rs = { path = "../core-vars-rs", default-features = false }
 core-workspace-rs = { path = "../core-workspace-rs", default-features = false }
 core-yaml-rs = { path = "../core-yaml-rs" }
