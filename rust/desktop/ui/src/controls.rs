@@ -9,6 +9,7 @@ use protocol::Status;
 
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::response::{status_text, status_tone, tone_tag_class};
+use crate::token_box::{ClickedToken, TokenOverlay, clicked_token, follow, pills_changed};
 
 const BASE_CONTROL: &str = "inline-flex select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100";
 
@@ -199,6 +200,9 @@ impl Tone {
 /// `Field`, uncontrolled: it opens on `value` and reports on blur only when the text changed.
 /// A new `value` from outside remounts it, so what the reader typed and did not commit is
 /// replaced the way React's `key` replaces it.
+///
+/// `on_token` is present only where core interpolates the value: it paints `{{token}}`s as pills
+/// behind the text and reports the one clicked.
 #[component]
 pub fn Field(
     value: String,
@@ -208,55 +212,137 @@ pub fn Field(
     #[props(default)] mono: bool,
     #[props(default)] tone: Tone,
     #[props(default)] lead: Option<Element>,
+    #[props(default)] on_token: Option<EventHandler<ClickedToken>>,
     on_commit: EventHandler<String>,
 ) -> Element {
     let pad = if lead.is_some() { FIELD_LEAD_PAD } else { FIELD_PAD };
     let mono = if mono { MONO } else { "" };
-    let fill = if lead.is_some() { "bg-transparent" } else { FIELD_FILL };
-    let input_class = format!("{FIELD_METRICS} {pad} {mono} {FIELD_INK} {} {fill}", tone.class());
-    let initial = value.clone();
+    let boxed = lead.is_some() || on_token.is_some();
+    let fill = if boxed { "bg-transparent" } else { FIELD_FILL };
+    // One string for the input and the backdrop, so the lead's inset moves the pills with the text.
+    let metrics = format!("{FIELD_METRICS} {pad} {mono}");
+    let input_class = format!("{metrics} {FIELD_INK} {} {fill}", tone.class());
     let input = rsx! {
         for key in std::iter::once(value) {
-            input {
+            FieldInput {
                 key: "{key}",
+                initial: key.clone(),
                 id: id.clone(),
-                class: "{input_class}",
-                r#type: "text",
-                spellcheck: "false",
-                autocomplete: "off",
-                placeholder: "{placeholder}",
-                "aria-label": "{label}",
-                initial_value: "{key}",
-                onkeydown: move |event: KeyboardEvent| {
-                    if event.key() == Key::Enter {
-                        crate::dom::blur_active();
-                    }
-                },
-                onblur: {
-                    let initial = initial.clone();
-                    move |event: FocusEvent| {
-                        let typed = crate::dom::event_value(&event);
-                        if typed.as_deref().is_some_and(|typed| typed != initial) {
-                            on_commit.call(typed.unwrap_or_default());
-                        }
-                    }
-                },
+                class: input_class.clone(),
+                overlay_class: format!("{metrics} border-transparent"),
+                placeholder: placeholder.clone(),
+                label: label.clone(),
+                on_token,
+                on_commit,
             }
         }
     };
-    match lead {
-        Some(lead) => rsx! {
-            span { class: "relative block w-full min-w-0 {FIELD_FILL}",
-                {input}
+    if !boxed {
+        return input;
+    }
+    rsx! {
+        span { class: "relative block w-full min-w-0 {FIELD_FILL}",
+            {input}
+            if let Some(lead) = lead {
                 span { class: FIELD_LEAD, {lead} }
             }
-        },
-        None => input,
+        }
+    }
+}
+
+/// The input of a [`Field`] or a [`CellField`], and with `on_token` the backdrop before it: the
+/// backdrop keeps its own copy of the text and re-renders only for a keystroke that can change a
+/// pill.
+#[component]
+fn FieldInput(
+    initial: String,
+    id: Option<String>,
+    class: String,
+    overlay_class: String,
+    placeholder: String,
+    label: String,
+    on_token: Option<EventHandler<ClickedToken>>,
+    on_commit: EventHandler<String>,
+) -> Element {
+    let mut pills = use_signal(|| initial.clone());
+    let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
+    let input_element = move || element.peek().clone();
+    rsx! {
+        if on_token.is_some() {
+            TokenOverlay { value: pills(), class: overlay_class }
+        }
+        input {
+            id,
+            class: "{class}",
+            r#type: "text",
+            spellcheck: "false",
+            autocomplete: "off",
+            placeholder: "{placeholder}",
+            "aria-label": "{label}",
+            initial_value: "{initial}",
+            onmounted: move |event| {
+                element.set(
+                    crate::dom::element_of(&event.data())
+                        .and_then(|element| wasm_bindgen::JsCast::dyn_into(element).ok()),
+                );
+            },
+            oninput: move |event: FormEvent| {
+                if on_token.is_none() {
+                    return;
+                }
+                let next = event.value();
+                if let Some(input) = input_element() {
+                    follow(&input);
+                }
+                if pills_changed(&pills.peek(), &next) {
+                    pills.set(next);
+                }
+            },
+            onscroll: move |_| {
+                if on_token.is_some()
+                    && let Some(input) = input_element()
+                {
+                    follow(&input);
+                }
+            },
+            onmouseup: move |_| {
+                if let Some(report) = on_token
+                    && let Some(input) = input_element()
+                    && let Some(token) = clicked_token(&input)
+                {
+                    report.call(token);
+                }
+            },
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Enter {
+                    crate::dom::blur_active();
+                }
+            },
+            onblur: {
+                let initial = initial.clone();
+                move |event: FocusEvent| {
+                    let typed = crate::dom::event_value(&event);
+                    if typed.as_deref().is_some_and(|typed| typed != initial) {
+                        on_commit.call(typed.unwrap_or_default());
+                    }
+                }
+            },
+        }
     }
 }
 
 const CELL_METRICS: &str = "h-row w-full min-w-0 truncate px-2 text-xs";
 const CELL_INK: &str = "bg-transparent transition-[color,background-color] duration-(--duration-press) ease-out placeholder:text-ink-faint focus:outline-none";
+
+/// What a cell's token backdrop shares with its input: everything that places a character.
+pub fn cell_metrics(mono: bool) -> String {
+    format!("{CELL_METRICS} {}", if mono { MONO } else { "" })
+}
+
+/// A cell's input in front of a token backdrop: the focus fill moves to the wrapper, behind it.
+pub fn cell_token_class(mono: bool, tone: Tone) -> String {
+    format!("{} {CELL_INK} {}", cell_metrics(mono), tone.class())
+}
 
 pub fn cell_class(mono: bool, tone: Tone) -> String {
     format!(
@@ -267,6 +353,7 @@ pub fn cell_class(mono: bool, tone: Tone) -> String {
 }
 
 /// `CellField`, uncontrolled like [`Field`]: a borderless input in a list row that reports on blur.
+/// With `on_token` the focus fill moves to the wrapper, behind the pills.
 #[component]
 pub fn CellField(
     value: String,
@@ -274,37 +361,34 @@ pub fn CellField(
     #[props(default)] placeholder: String,
     #[props(default = true)] mono: bool,
     #[props(default)] tone: Tone,
+    #[props(default)] on_token: Option<EventHandler<ClickedToken>>,
     on_commit: EventHandler<String>,
 ) -> Element {
-    let class = cell_class(mono, tone);
-    let initial = value.clone();
-    rsx! {
+    let metrics = cell_metrics(mono);
+    let class = match on_token {
+        Some(_) => cell_token_class(mono, tone),
+        None => cell_class(mono, tone),
+    };
+    let input = rsx! {
         for key in std::iter::once(value) {
-            input {
+            FieldInput {
                 key: "{key}",
-                class: "{class}",
-                r#type: "text",
-                spellcheck: "false",
-                autocomplete: "off",
-                placeholder: "{placeholder}",
-                "aria-label": "{label}",
-                initial_value: "{key}",
-                onkeydown: move |event: KeyboardEvent| {
-                    if event.key() == Key::Enter {
-                        crate::dom::blur_active();
-                    }
-                },
-                onblur: {
-                    let initial = initial.clone();
-                    move |event: FocusEvent| {
-                        let typed = crate::dom::event_value(&event);
-                        if typed.as_deref().is_some_and(|typed| typed != initial) {
-                            on_commit.call(typed.unwrap_or_default());
-                        }
-                    }
-                },
+                initial: key.clone(),
+                id: None,
+                class: class.clone(),
+                overlay_class: metrics.clone(),
+                placeholder: placeholder.clone(),
+                label: label.clone(),
+                on_token,
+                on_commit,
             }
         }
+    };
+    if on_token.is_none() {
+        return input;
+    }
+    rsx! {
+        span { class: "relative block w-full min-w-0 focus-within:bg-control", {input} }
     }
 }
 

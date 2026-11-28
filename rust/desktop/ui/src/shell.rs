@@ -12,13 +12,13 @@ use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::console_drawer::ConsoleDrawer;
-use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, notice, skeleton_block};
+use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
 use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
-use crate::request_editor::RequestEditor;
+use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
 use crate::session::{Ask, CreateTarget, SessionStore};
 use crate::settings::SettingsPane;
@@ -462,7 +462,11 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
         TabBar { confirm }
         match active {
             None => rsx! { VacantEditor {} },
-            Some((_, kind)) if kind != DocumentKind::Request => notice("Collections and folders open in the engine round."),
+            Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {
+                for node_id in std::iter::once(node_id) {
+                    GroupEditor { key: "{node_id}", node_id: node_id.clone(), collection: kind == DocumentKind::Collection }
+                }
+            },
             Some((node_id, _)) => rsx! {
                 // One item, keyed: another request mounts its own exchange, as `key` does there.
                 for node_id in std::iter::once(node_id) {

@@ -97,6 +97,8 @@ pub struct SessionStore {
     pub console_open: Signal<bool>,
     pub ask: Signal<Option<Rc<Ask>>>,
     pub failure: Signal<Option<Failure>>,
+    /// Bumped by every variable write, for the panes that show a resolved value to read again.
+    pub variable_writes: Signal<u32>,
 }
 
 impl SessionStore {
@@ -107,6 +109,7 @@ impl SessionStore {
             console_open: Signal::new(false),
             ask: Signal::new(None),
             failure: Signal::new(None),
+            variable_writes: Signal::new(0),
         }
     }
 

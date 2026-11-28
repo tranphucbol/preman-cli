@@ -13,7 +13,6 @@ pub enum SubTab {
     Body,
     Scripts,
     Settings,
-    #[expect(dead_code, reason = "a group's tab; groups open in the engine round")]
     Variables,
     Yaml,
 }
