@@ -18,6 +18,7 @@ describe("a run in a real workspace", () => {
   it("givenAGrpcCallThatCannotConnect_whenSent_thenTheRunnerReportsTheFailure", async () => {
     await open("Echo");
     await expect($("#request-editor")).toHaveAttribute("data-node", ECHO_ID);
+    await expect($("#request-method-path")).toHaveValue("test.echo.EchoService.Echo");
     await $("#request-send").click();
     await expect($("#response-failure")).toBeDisplayed();
     await expect($("#response-failure")).toHaveText(expect.stringContaining("UNAVAILABLE"));

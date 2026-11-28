@@ -128,7 +128,11 @@ describe("the sidebar", () => {
     await expect(menu()).toBeDisplayed();
     await browser.keys([Key.ArrowDown, Key.ArrowDown]);
     await browser.keys(Key.Enter);
-    expect(await lastIntent()).toEqual({ intent: "run", nodeId: NESTED_ID });
+    // "Run…" opens the collection runner over the editor; nothing is handed to the shell yet.
+    await expect($("#runner-pane")).toBeDisplayed();
+    await expect($("#runner-pane")).toHaveAttribute("data-node", NESTED_ID);
+    await $("#runner-close").click();
+    await expect($("#runner-pane")).not.toBeExisting();
 
     await rightClick("payment");
     await browser.keys(Key.Escape);

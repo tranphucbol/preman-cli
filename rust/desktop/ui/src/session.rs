@@ -101,13 +101,17 @@ pub struct SessionStore {
     pub variable_writes: Signal<u32>,
     /// `stores/overlay.ts`: the one pane over the editor area that is not a file, if any.
     pub overlay: Signal<Option<Overlay>>,
+    /// `stores/aside.ts`: the command beside a request. It follows the active tab rather than
+    /// belonging to one, and a group gets no aside.
+    pub command_open: Signal<bool>,
 }
 
-/// The panes that are not a file, one at a time. The runner and the proto manager wait for the
-/// run side of core (MAP wave 5).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The panes that are not a file, one at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Overlay {
     Variables,
+    Protos,
+    Runner { node_id: String },
     Settings,
 }
 
@@ -121,6 +125,7 @@ impl SessionStore {
             failure: Signal::new(None),
             variable_writes: Signal::new(0),
             overlay: Signal::new(None),
+            command_open: Signal::new(false),
         }
     }
 

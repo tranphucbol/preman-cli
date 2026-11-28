@@ -51,8 +51,16 @@ const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
 #[component]
 pub fn ResponsePane(node_id: String) -> Element {
     let session = use_context::<SessionStore>();
-    let mut tab = use_signal(|| ResponseTab::Body);
     let run = session.runs.read().latest_for(&node_id).cloned();
+    rsx! { ResponseView { run } }
+}
+
+/// One request's response, wherever it came from: a request tab's latest send, or the item the
+/// runner has focused. The runner's detail is this same view, so the eleventh iteration of a
+/// request gets the same headers, cookies and assertions as any other.
+#[component]
+pub fn ResponseView(run: Option<RequestRun>) -> Element {
+    let mut tab = use_signal(|| ResponseTab::Body);
     let Some(run) = run else {
         return rsx! {
             div { id: "response-pane", class: "relative flex min-h-0 flex-1 flex-col",

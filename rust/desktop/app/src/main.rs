@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dialogs;
 mod engine;
 mod live;
 mod menu;
@@ -29,7 +30,10 @@ use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use core_runner_rs::BodyStore;
-use protocol::{EnginePush, EngineRequest, EngineResponse, GitStatus, Intent, RunArgs};
+use protocol::{
+    DialogAnswer, DialogAsk, EngineCall, EnginePush, EngineRequest, EngineResponse, GitStatus, Intent,
+    RunAcknowledgement, RunArgs,
+};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -133,16 +137,9 @@ fn intent(
     let answer = live.intent(&intent);
     match &intent {
         Intent::Send { node_id, environment } => {
-            let node = if live.is_open() {
-                live.node(node_id)
-            } else {
-                workspace.with_catalog(|catalog| {
-                    catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == *node_id).cloned())
-                })
-            };
             let mut args = RunArgs::new(node_id.clone());
             args.environment.clone_from(environment);
-            runs.start(args, node);
+            runs.start(args, node_for(&workspace, &live, node_id));
         }
         Intent::Cancel { run_id } => runs.cancel(run_id),
         _ => {}
@@ -151,20 +148,57 @@ fn intent(
     answer
 }
 
+fn node_for(workspace: &Workspace, live: &Live, node_id: &str) -> Option<protocol::CatalogNode> {
+    if live.is_open() {
+        return live.node(node_id);
+    }
+    workspace.with_catalog(|catalog| {
+        catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == node_id).cloned())
+    })
+}
+
 /// What the page asks an engine and waits for: a document, a window of a body. Electron's
 /// `EngineRequest`, answered by the real engine when a workspace is open and by the stub otherwise.
+///
+/// `run` and `cancel` are the runner's: Electron's host answers `run` with the run id and streams
+/// the rest, so both go to the run seam here, as a Send intent does.
 #[tauri::command(async)]
 fn engine(
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
     live: State<'_, Live>,
+    runs: State<'_, Arc<Runs>>,
     request: EngineRequest,
 ) -> EngineResponse {
+    match &request.call {
+        EngineCall::Run { args } => {
+            let run_id = runs.start(args.clone(), node_for(&workspace, &live, &args.node_id));
+            return EngineResponse::ok(request.id, &RunAcknowledgement { run_id });
+        }
+        EngineCall::Cancel { run_id } => {
+            runs.cancel(run_id);
+            return EngineResponse::ok(request.id, &serde_json::Value::Null);
+        }
+        _ => {}
+    }
     if let Some(response) = live.answer(&request) {
         return response;
     }
     let git = workspace.git_status();
     workspace.with_catalog(|catalog| engine.answer(catalog, git, request))
+}
+
+/// A native picker, or for a report the save sheet and the write (`dialogs.rs`).
+#[tauri::command(async)]
+fn dialog(app: AppHandle, queued: State<'_, dialogs::Queued>, ask: DialogAsk) -> Result<DialogAnswer, String> {
+    dialogs::answer(&app, &queued, &ask)
+}
+
+/// The answer the next dialog gives instead of showing: WebDriver cannot reach a native sheet.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_answer_dialog(queued: State<'_, dialogs::Queued>, answer: DialogAnswer) {
+    queued.push(answer);
 }
 
 /// Every intent the page sent, for the WebdriverIO suite to check what a gesture asked for.
@@ -221,6 +255,8 @@ fn main() {
             git_status,
             intent,
             engine,
+            dialog,
+            e2e_answer_dialog,
             e2e_intents,
             e2e_load_sample,
             e2e_traffic_light_frame
@@ -233,9 +269,11 @@ fn main() {
         catalog,
         git_status,
         intent,
-        engine
+        engine,
+        dialog
     ]);
     let result = builder
+        .plugin(tauri_plugin_dialog::init())
         .menu(menu::build)
         .on_menu_event(|app, event| menu::forward(app, event.id().as_ref()))
         .setup(move |app| {
@@ -244,6 +282,7 @@ fn main() {
             let store = Store::new(&profile_dir(app.handle())?);
             let preferences = store.preferences();
             app.manage(Workspace::from_env());
+            app.manage(dialogs::Queued::default());
             let pushes = app.handle().clone();
             let live = Live::from_env(move |out| match out {
                 Outgoing::Catalog(json) => {

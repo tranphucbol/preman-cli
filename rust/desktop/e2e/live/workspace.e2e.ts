@@ -2,7 +2,17 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
-import { ROW_SELECTOR, open, pick, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
+import {
+  ROW_SELECTOR,
+  open,
+  pick,
+  pickItem,
+  rightClick,
+  row,
+  rowNames,
+  settled,
+  waitForTree,
+} from "../support.js";
 
 // A throwaway copy of test/fixtures/ws that wdio.live.conf.ts made and the app opened.
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
@@ -38,19 +48,6 @@ async function waitForFile(path: string, present: boolean): Promise<void> {
     timeout: DISK_TIMEOUT_MS,
     timeoutMsg: `${path} never ${present ? "appeared" : "went away"}`,
   });
-}
-
-/** Where a row rests once the tree has stopped moving: a removed row slides its neighbours up. */
-async function settled(name: string): Promise<{ x: number; y: number }> {
-  let last = await row(name).getLocation();
-  await browser.waitUntil(async () => {
-    await browser.pause(SETTLE_PAUSE_MS);
-    const next = await row(name).getLocation();
-    const still = next.x === last.x && next.y === last.y;
-    last = next;
-    return still;
-  });
-  return last;
 }
 
 describe("a real workspace", () => {
@@ -162,9 +159,18 @@ describe("a real workspace", () => {
   it("givenATokenInAField_whenItsPillIsClicked_thenTheTokenBoxSaysWhereItResolves", async () => {
     await pick("#environment-select", "LOCAL");
     await open("Echo Two");
+    // The tab is active before its document is painted: click the pill of Echo Two, once it rests.
+    await expect($("#request-editor")).toHaveAttribute("data-node", expect.stringContaining("Echo Two.request.yaml"));
     const pill = $("#request-editor [data-token-from]");
     await expect(pill).toBeExisting();
-    const at = await pill.getLocation();
+    let at = await pill.getLocation();
+    await browser.waitUntil(async () => {
+      await browser.pause(SETTLE_PAUSE_MS);
+      const next = await pill.getLocation();
+      const still = next.x === at.x && next.y === at.y;
+      at = next;
+      return still;
+    });
     const size = await pill.getSize();
     await browser
       .action("pointer")

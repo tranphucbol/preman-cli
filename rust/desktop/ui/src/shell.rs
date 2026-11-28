@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
+use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
 use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
 use crate::dialog::AskDialog;
@@ -18,8 +19,10 @@ use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
+use crate::runner_pane::RunnerPane;
 use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
@@ -70,6 +73,13 @@ const HANDLE_ROW: &str = "h-px cursor-row-resize";
 const HANDLE_GUTTER_PAINT: &str = "relative z-handle shrink-0 outline-none after:rounded-full after:transition-colors after:duration-(--duration-glyph) after:ease-out data-[separator=hover]:after:bg-glyph data-[separator=active]:after:bg-accent focus-visible:after:bg-accent";
 const HANDLE_GUTTER_ROW: &str =
     "h-island-gap cursor-row-resize after:absolute after:inset-x-0 after:top-1/2 after:h-0.5 after:-translate-y-1/2";
+const HANDLE_COLUMN: &str = "w-px cursor-col-resize";
+const HANDLE_GUTTER_COLUMN: &str =
+    "w-island-gap cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2";
+/// `App.tsx`'s `COMMAND_DEFAULT` and `COMMAND_MIN`: the aside opens on a third of the exchange.
+const COMMAND_DEFAULT: f64 = 1.0 / 3.0;
+const COMMAND_MIN: f64 = 0.20;
+const EXCHANGE_MIN: f64 = 0.30;
 
 /// The appearance preferences and the one way to change them.
 #[derive(Clone, Copy)]
@@ -100,7 +110,7 @@ fn island_class(islands: bool, extra: &str) -> String {
 }
 
 /// A share kept between a floor and what the other side's floor leaves.
-fn clamp_share(share: f64, min: f64, other_min: f64) -> f64 {
+pub(crate) fn clamp_share(share: f64, min: f64, other_min: f64) -> f64 {
     share.clamp(min, 1.0 - other_min)
 }
 
@@ -340,22 +350,33 @@ async fn show_catalog(
     }
 }
 
-/// A boundary you drag up and down. `react-resizable-panels` sets `data-separator`; here the
-/// pointer handlers do, and report each move's distance for the owner to turn into a share.
+/// A boundary you drag up and down, or with `column` left and right. `react-resizable-panels`
+/// sets `data-separator`; here the pointer handlers do, and report each move's distance for the
+/// owner to turn into a share.
 #[component]
-fn Handle(#[props(default)] gutter: bool, label: &'static str, on_drag: EventHandler<f64>) -> Element {
+pub(crate) fn Handle(
+    #[props(default)] gutter: bool,
+    #[props(default)] column: bool,
+    label: &'static str,
+    on_drag: EventHandler<f64>,
+) -> Element {
     let islands = use_context::<AppearanceStore>().islands();
     let mut state = use_signal(|| "inactive");
     let mut last = use_signal(|| None::<f64>);
-    let class = if gutter && islands {
-        format!("{HANDLE_GUTTER_PAINT} {HANDLE_GUTTER_ROW}")
-    } else {
-        format!("{HANDLE_PAINT} {HANDLE_ROW}")
+    let class = match (gutter && islands, column) {
+        (true, false) => format!("{HANDLE_GUTTER_PAINT} {HANDLE_GUTTER_ROW}"),
+        (true, true) => format!("{HANDLE_GUTTER_PAINT} {HANDLE_GUTTER_COLUMN}"),
+        (false, false) => format!("{HANDLE_PAINT} {HANDLE_ROW}"),
+        (false, true) => format!("{HANDLE_PAINT} {HANDLE_COLUMN}"),
+    };
+    let along = move |event: &PointerEvent| {
+        let point = event.client_coordinates();
+        if column { point.x } else { point.y }
     };
     rsx! {
         div {
             role: "separator",
-            aria_orientation: "horizontal",
+            aria_orientation: if column { "vertical" } else { "horizontal" },
             aria_label: label,
             tabindex: "0",
             class,
@@ -373,16 +394,16 @@ fn Handle(#[props(default)] gutter: bool, label: &'static str, on_drag: EventHan
             onpointerdown: move |event| {
                 event.prevent_default();
                 dom::capture_pointer(&event);
-                last.set(Some(event.client_coordinates().y));
+                last.set(Some(along(&event)));
                 state.set("active");
             },
             onpointermove: move |event| {
                 let Some(previous) = *last.peek() else {
                     return;
                 };
-                let y = event.client_coordinates().y;
-                last.set(Some(y));
-                on_drag.call(y - previous);
+                let at = along(&event);
+                last.set(Some(at));
+                on_drag.call(at - previous);
             },
             onpointerup: move |_| {
                 last.set(None);
@@ -478,6 +499,15 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
             (Some(Overlay::Variables), _) => rsx! {
                 VariablesPane { on_dismiss: move |_| overlay.set(None) }
             },
+            (Some(Overlay::Protos), _) => rsx! {
+                ProtosPane { on_dismiss: move |_| overlay.set(None) }
+            },
+            (Some(Overlay::Runner { node_id }), _) => rsx! {
+                // Keyed: another node's runner starts from its own options and no run.
+                for node_id in std::iter::once(node_id) {
+                    RunnerPane { key: "{node_id}", node_id: node_id.clone(), on_dismiss: move |_| overlay.set(None) }
+                }
+            },
             (None, active) => match active {
             None => rsx! { VacantEditor {} },
             Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {
@@ -496,9 +526,49 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
     }
 }
 
-/// The request above, what came back below.
+/// The request above, what came back below, and the command beside both when it is open.
 #[component]
 fn Exchange(node_id: String) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut command_open = session.command_open;
+    let mut aside = use_signal(|| COMMAND_DEFAULT);
+    let mut width = use_signal(|| 0.0_f64);
+    let open = command_open();
+    // The exchange is the same element either way, so opening the aside keeps the editor's state.
+    let share = if open { 1.0 - aside() } else { 1.0 };
+    rsx! {
+        div {
+            class: "flex min-h-0 flex-1",
+            onresize: move |event| {
+                if let Ok(size) = event.data().get_content_box_size() {
+                    width.set(size.width);
+                }
+            },
+            div { class: "flex min-w-0 flex-col", style: "flex: {share} 1 0%",
+                Stacked { node_id: node_id.clone() }
+            }
+            if open {
+                Handle {
+                    column: true,
+                    label: "Resize the command",
+                    on_drag: move |delta: f64| {
+                        let total = *width.peek();
+                        if total > 0.0 {
+                            let current = *aside.peek();
+                            aside.set(clamp_share(current - delta / total, COMMAND_MIN, EXCHANGE_MIN));
+                        }
+                    },
+                }
+                div { class: "flex min-w-0 flex-col", style: "flex: {aside()} 1 0%",
+                    CommandPane { key: "{node_id}", node_id: node_id.clone(), on_dismiss: move |_| command_open.set(false) }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Stacked(node_id: String) -> Element {
     let mut share = use_signal(|| REQUEST_DEFAULT);
     let mut height = use_signal(|| 0.0_f64);
     rsx! {

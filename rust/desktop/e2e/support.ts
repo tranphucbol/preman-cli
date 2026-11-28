@@ -90,8 +90,22 @@ export async function waitForTree(count: number): Promise<void> {
 
 // The embedded WebDriver clicks an <option> without selecting it (WKWebView draws the list
 // natively), so the pick is made the way the page sees one: a new value and a bubbling `change`.
+// Wait for the option first: a select whose choices arrive with the catalog takes an unknown value
+// as "", silently, and the spec then runs on with nothing picked.
 export async function pick(selector: string, value: string): Promise<void> {
   await expect($(selector)).toBeDisplayed();
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        (target: string, next: string) =>
+          [...(document.querySelector<HTMLSelectElement>(target)?.options ?? [])].some(
+            (option) => option.value === next,
+          ),
+        selector,
+        value,
+      ),
+    { timeoutMsg: `${selector} never offered ${value}` },
+  );
   await browser.execute(
     (target: string, next: string) => {
       const select = document.querySelector<HTMLSelectElement>(target);
@@ -112,9 +126,29 @@ export async function closeAll(): Promise<void> {
   }
 }
 
-/** Opens each named request from the sidebar, waiting for its tab to become the active one. */
+const SETTLE_PAUSE_MS = 100;
+
+/** Where a row rests once the tree has stopped moving: a removed row slides its neighbours up. */
+export async function settled(name: string): Promise<{ x: number; y: number }> {
+  let last = await row(name).getLocation();
+  await browser.waitUntil(async () => {
+    await browser.pause(SETTLE_PAUSE_MS);
+    const next = await row(name).getLocation();
+    const still = next.x === last.x && next.y === last.y;
+    last = next;
+    return still;
+  });
+  return last;
+}
+
+/**
+ * Opens each named request from the sidebar, waiting for its tab to become the active one. The row
+ * is clicked where it rests: right after a move or a delete the tree is still sliding, and a click
+ * then lands on the row passing under the pointer.
+ */
 export async function open(...names: string[]): Promise<void> {
   for (const name of names) {
+    await settled(name);
     await row(name).click();
     await expect($(`${TAB_SELECTOR}[aria-selected=true][title="${name}"]`)).toBeDisplayed();
   }

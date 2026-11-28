@@ -22,7 +22,7 @@ use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
-use crate::session::{Ask, SessionStore, open_node};
+use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::{Status, WorkspaceStore};
 
@@ -318,14 +318,18 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             open_node(store, &node_id);
             return session.send(store, &node_id);
         }
+        // Both stay in the page, as Electron's renderer keeps them: the aside and the runner are
+        // views, and the engine hears from them only when they ask it something.
         Action::CopyAsCommand => {
             open_node(store, &node_id);
-            Intent::CopyAsCommand { node_id }
+            let mut open = session.command_open;
+            return open.set(true);
         }
         Action::Edit => return open_node(store, &node_id),
         Action::Run => {
             store.select(&node_id);
-            Intent::Run { node_id }
+            let mut overlay = session.overlay;
+            return overlay.set(Some(Overlay::Runner { node_id }));
         }
         Action::NewHttp | Action::NewGrpc => {
             let (title, kind) = if action == Action::NewGrpc {

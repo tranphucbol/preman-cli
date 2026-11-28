@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
+mod dialog;
 pub mod engine;
 mod intent;
 pub mod run;
@@ -19,6 +20,7 @@ pub mod run;
 pub mod sample;
 pub mod specs;
 
+pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, TextPreview,

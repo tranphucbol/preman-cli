@@ -8,7 +8,7 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{CatalogNode, EngineCall, FieldEdit, Intent, MethodChoice, MethodChoices, PathStep};
+use protocol::{CatalogNode, EngineCall, FieldEdit, MethodChoice, MethodChoices, PathStep};
 use serde_json::Value;
 
 use crate::body_preview::BodyPreview;
@@ -28,6 +28,7 @@ use crate::model::auth::{
 };
 use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
+use crate::model::command::{HIDE_LABEL, command_title, format_for};
 use crate::model::format::format_json_template;
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
@@ -36,7 +37,7 @@ use crate::model::request::{
     read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
-use crate::session::{Ask, Failure, SessionStore, open_node, take_theirs};
+use crate::session::{Ask, Failure, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
 use crate::workspace::WorkspaceStore;
@@ -56,8 +57,6 @@ const MANAGE_PROTOS_LABEL: &str = "Manage protos";
 const PROTO_WARNINGS: &str = "Some protos could not be loaded.";
 const SAVE_LABEL: &str = "Save (Cmd+S)";
 const SAVED_LABEL: &str = "Saved";
-const COPY_AS_CURL: &str = "Copy as cURL";
-const COPY_AS_GRPCURL: &str = "Copy as grpcurl";
 const SECTION_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-dim uppercase";
 const ACTION_GROUP: &str = "ml-auto flex shrink-0 items-center gap-1";
 const COPIED_LABEL: &str = "Copied";
@@ -548,7 +547,8 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
             {glyph(if tls { icons::SECURE } else { icons::INSECURE }, ICON_SIZE, "")}
         }
     };
-    let command_label = if grpc { COPY_AS_GRPCURL } else { COPY_AS_CURL };
+    let command_label = command_title(format_for(grpc));
+    let command_open = (session.command_open)();
     let mut clicked = use_signal(|| None::<ClickedToken>);
 
     rsx! {
@@ -616,8 +616,15 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         }
                     }
                     MethodPicker { node_id: node_id.clone() }
-                    // The protos pane is a later round; the glyph keeps the row's geometry.
-                    IconButton { label: MANAGE_PROTOS_LABEL, onclick: |_| {},
+                    // The other half of the same sentence: a method missing from the picker means
+                    // its proto is not declared here, and this is the door to declaring it.
+                    IconButton {
+                        id: "request-manage-protos",
+                        label: MANAGE_PROTOS_LABEL,
+                        onclick: move |_| {
+                            let mut overlay = session.overlay;
+                            overlay.set(Some(Overlay::Protos));
+                        },
                         {glyph(icons::LINK, ICON_SIZE, "")}
                     }
                 }
@@ -652,11 +659,15 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                 },
                 {glyph(icons::SAVE, ICON_SIZE, "")}
             }
+            // It toggles rather than opens, and says so while the aside is up: a control that only
+            // ever opens leaves the panel the sole way to shut it.
             IconButton {
-                label: command_label,
-                onclick: {
-                    let node_id = node_id.clone();
-                    move |_| bridge::intent(Intent::CopyAsCommand { node_id: node_id.clone() })
+                id: "request-command",
+                label: if command_open { HIDE_LABEL } else { command_label },
+                active: command_open,
+                onclick: move |_| {
+                    let mut open = session.command_open;
+                    open.toggle();
                 },
                 {glyph(icons::COMMAND, ICON_SIZE, "")}
             }
@@ -1207,10 +1218,12 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
             let method_path = method_path.clone();
             let environment = environment.clone();
             spawn_forever(async move {
+                // `at` is the request itself, as Electron's `activeNodeId()`: its collection's
+                // variables are tokens the skeleton may use too.
                 match bridge::engine::<String>(EngineCall::MessageSkeleton {
                     method_path,
                     environment,
-                    at: None,
+                    at: Some(node_id.clone()),
                 })
                 .await
                 {
