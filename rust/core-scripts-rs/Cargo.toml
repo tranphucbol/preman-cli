@@ -8,7 +8,7 @@ description = "Rust port of `packages/core/src/scripts/`: the pm sandbox on rqui
 
 [dependencies]
 core-errors-rs = { path = "../core-errors-rs" }
-core-vars-rs = { path = "../core-vars-rs" }
+core-vars-rs = { path = "../core-vars-rs", default-features = false }
 getrandom = "0.3"
 indexmap = { version = "2", features = ["serde"] }
 rquickjs = { version = "0.14", features = ["classes", "properties"] }

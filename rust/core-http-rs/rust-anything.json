@@ -277,36 +277,6 @@
       "uses_instanceof": false
     },
     {
-      "name": "finaliseHttpRequest",
-      "file": "packages/core/src/http/request.ts",
-      "line": 208,
-      "params": [
-        {
-          "name": "request",
-          "ts_type": "LiveHttpRequest",
-          "optional": false,
-          "rest": false
-        },
-        {
-          "name": "target",
-          "ts_type": "HttpTarget",
-          "optional": false,
-          "rest": false
-        },
-        {
-          "name": "preparedBody",
-          "ts_type": "PreparedWireBody",
-          "optional": true,
-          "rest": false
-        }
-      ],
-      "returns": "BuiltHttpRequest",
-      "is_async": false,
-      "is_generator": false,
-      "type_params": [],
-      "uses_instanceof": false
-    },
-    {
       "name": "isEventStream",
       "file": "packages/core/src/http/sse.ts",
       "line": 33,
@@ -553,6 +523,12 @@
       "file": "packages/core/src/http/request.ts",
       "line": 246,
       "reason": "uses `BuildHttpRequestOptions`, which has function members"
+    },
+    {
+      "name": "finaliseHttpRequest",
+      "file": "packages/core/src/http/request.ts",
+      "line": 208,
+      "reason": "takes a `LiveHttpRequest`, which is Rust state (ADR-032); proven by cargo tests"
     }
   ]
 }

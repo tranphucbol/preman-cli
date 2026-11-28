@@ -98,6 +98,12 @@ impl SseParser {
         self.consume(&text, at, false)
     }
 
+    /// A chunk that is already text: `StringDecoder.write` hands a string back untouched,
+    /// leaving any bytes it holds for the next buffer.
+    pub fn push_text(&mut self, text: &str, at: f64) -> Vec<SseFrame> {
+        self.consume(text, at, false)
+    }
+
     /// Close the stream. An unterminated last block is dispatched, not discarded: nothing
     /// reconnects here to see it again.
     pub fn end(&mut self, at: f64) -> Vec<SseFrame> {

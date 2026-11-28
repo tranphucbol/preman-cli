@@ -383,6 +383,7 @@ async fn handshake(
         }
         Some(Host::Domain(name)) => rustls_pki_types::ServerName::try_from(name.to_owned())
             .map_err(|e| Failure::new(e.to_string()))?,
+        // recorded-literal: the WHATWG URL parser's own error text, which Node reports
         None => return Err(Failure::new("Invalid URL")),
     };
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));

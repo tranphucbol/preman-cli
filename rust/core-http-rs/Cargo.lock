@@ -245,9 +245,7 @@ dependencies = [
 name = "core-json-rs"
 version = "0.1.0"
 dependencies = [
- "napi",
  "napi-build",
- "napi-derive",
  "serde",
  "serde_json",
 ]
@@ -306,9 +304,7 @@ dependencies = [
  "core-errors-rs",
  "core-vars-dynamic-rs",
  "indexmap",
- "napi",
  "napi-build",
- "napi-derive",
  "serde",
  "serde_json",
 ]

@@ -47,19 +47,18 @@ const fromUnits = (units) => {
 
 module.exports = { ...native }
 const specs = {
-  applyAuth: [[1], 'raw', false],
+  applyAuth: [[1], 'json', false],
   readRequestBody: [[1], 'json', false],
   serializeUrlencoded: [[1], 'raw', false],
   renderBody: [[1, 1], 'raw', false],
   normalizeKeyValues: [[1, 0], 'json', false],
   findHeader: [[1, 0], 'json', false],
   hasHeader: [[1, 0], 'raw', false],
-  setHeaderIfAbsent: [[1, 0, 0], 'raw', false],
-  replaceHeader: [[1, 0, 0], 'raw', false],
+  setHeaderIfAbsent: [[1, 0, 0], 'json', false],
+  replaceHeader: [[1, 0, 0], 'json', false],
   dropEmptyValues: [[1], 'json', false],
   toOutgoingHeaders: [[1], 'json', false],
-  mergeQuery: [[1, 1], 'raw', false],
-  finaliseHttpRequest: [[1, 1, 1], 'json', false],
+  mergeQuery: [[1, 1], 'json', false],
   resolveHttpUrl: [[1], 'json', false],
 }
 const classes = {
@@ -774,6 +773,7 @@ return true
 }
 const decode = () => {
 let t
+t = rDyn()
 return t
 }
 module.exports.setHeaderIfAbsent = function setHeaderIfAbsent (a0, a1, a2) {
@@ -1162,130 +1162,6 @@ return t
 module.exports.mergeQuery = function mergeQuery (a0, a1) {
   try {
     if (arguments.length <= 2 && encode(a0, a1) && wireCall(call)) return decode()
-    return json(...arguments)
-  } catch (e) {
-    throw jsError(e)
-  }
-}
-}
-
-// `finaliseHttpRequest`: binary wire; the JSON version handles inputs of other shapes.
-{
-const json = module.exports.finaliseHttpRequest
-const call = native.finaliseHttpRequestWire
-const encode = (a0, a1, a2) => {
-at = 0
-if (!wDyn(a0)) return false
-if (!wDyn(a1)) return false
-if (!wDyn(a2)) return false
-return true
-}
-const decode = () => {
-let t
-{
-const o0 = {}
-const n0 = rU8()
-for (let j0 = 0; j0 < n0; j0++) {
-switch (rU8()) {
-case 0: {
-let v0
-v0 = rDyn()
-o0["url"] = v0
-break
-}
-case 1: {
-let v0
-v0 = rStr()
-o0["method"] = v0
-break
-}
-case 2: {
-let v0
-if (rU8() === 0) v0 = null
-else {
-const n1 = rU32()
-const a1 = new Array(n1)
-for (let i1 = 0; i1 < n1; i1++) {
-let v1
-v1 = rDyn()
-a1[i1] = v1
-}
-v0 = a1
-}
-o0["headers"] = v0
-break
-}
-case 3: {
-let v0
-v0 = rDyn()
-o0["body"] = v0
-break
-}
-case 4: {
-let v0
-{
-const o1 = {}
-const n1 = rU8()
-for (let j1 = 0; j1 < n1; j1++) {
-switch (rU8()) {
-case 0: {
-let v1
-v1 = rStr()
-o1["origin"] = v1
-break
-}
-case 1: {
-let v1
-v1 = rU8() === 1
-o1["tls"] = v1
-break
-}
-case 2: {
-let v1
-v1 = rStr()
-o1["source"] = v1
-break
-}
-default: {
-const k1 = rStr()
-o1[k1] = rDyn()
-}
-}
-}
-v0 = o1
-}
-o0["target"] = v0
-break
-}
-case 5: {
-let v0
-if (rU8() === 0) v0 = null
-else {
-const n1 = rU32()
-const a1 = new Array(n1)
-for (let i1 = 0; i1 < n1; i1++) {
-let v1
-v1 = rStr()
-a1[i1] = v1
-}
-v0 = a1
-}
-o0["warnings"] = v0
-break
-}
-default: {
-const k0 = rStr()
-o0[k0] = rDyn()
-}
-}
-}
-t = o0
-}
-return t
-}
-module.exports.finaliseHttpRequest = function finaliseHttpRequest (a0, a1, a2) {
-  try {
-    if (arguments.length <= 3 && encode(a0, a1, a2) && wireCall(call)) return decode()
     return json(...arguments)
   } catch (e) {
     throw jsError(e)

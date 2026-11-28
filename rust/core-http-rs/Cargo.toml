@@ -16,7 +16,7 @@ base64 = "0.22"
 brotli-decompressor = "6"
 core-auth-rs = { path = "../core-auth-rs", default-features = false }
 core-errors-rs = { path = "../core-errors-rs" }
-core-json-rs = { path = "../core-json-rs" }
+core-json-rs = { path = "../core-json-rs", default-features = false }
 core-scripts-rs = { path = "../core-scripts-rs" }
 core-tls-rs = { path = "../core-tls-rs", default-features = false, features = ["rustls"] }
 core-vars-rs = { path = "../core-vars-rs", default-features = false }
