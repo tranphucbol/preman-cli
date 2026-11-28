@@ -17,7 +17,7 @@ use protocol::{CatalogNode, EngineCall, EngineError, EnginePush, EngineRequest, 
 use serde::Serialize;
 
 use crate::protos::{Protos, plan_command, plan_options};
-use crate::reports::{Reports, UnportedWriter};
+use crate::reports::{CoreWriter, Reports};
 
 /// The workspace directory to open; without it the window shows a sample or nothing.
 pub const WORKSPACE_ENV: &str = "PREMAN_WORKSPACE";
@@ -123,7 +123,7 @@ impl Live {
         Self {
             host,
             protos: Protos::default(),
-            reports: Arc::new(Reports::new(Box::new(UnportedWriter))),
+            reports: Arc::new(Reports::new(Box::new(CoreWriter))),
         }
     }
 

@@ -946,6 +946,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-report-rs"
+version = "0.1.0"
+dependencies = [
+ "core-errors-rs",
+ "core-grpc-rs",
+ "core-http-rs",
+ "core-protobuf-rs",
+ "core-runner-rs",
+ "core-scripts-rs",
+ "core-workspace-rs",
+ "indexmap 2.14.2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "core-runner-rs"
 version = "0.1.0"
 dependencies = [
@@ -4485,6 +4501,7 @@ name = "preman-desktop"
 version = "0.1.0"
 dependencies = [
  "core-api-rs",
+ "core-report-rs",
  "core-runner-rs",
  "core-scripts-rs",
  "core-workspace-rs",

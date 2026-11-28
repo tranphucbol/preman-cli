@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -163,7 +163,7 @@ describe("protos, the command and the runner in a real workspace", () => {
     await expect($("#request-editor")).toBeDisplayed();
   });
 
-  it("givenACollection_whenRunFromTheRunner_thenEveryRequestIsListedAndTheReportWaitsForItsWriter", async () => {
+  it("givenACollection_whenRunFromTheRunner_thenEveryRequestIsListedAndTheReportIsSaved", async () => {
     await rightClick("payment");
     await pickItem("Run…");
     await expect($("#runner-pane")).toBeDisplayed();
@@ -179,12 +179,19 @@ describe("protos, the command and the runner in a real workspace", () => {
     await $("#runner-list [data-item]").click();
     await expect($("#runner-detail #response-pane")).toBeExisting();
 
-    // The writers are core/report's, which this app does not hold yet: the engine says so.
+    // The report is core/report's group JSON, written where the save dialog says.
+    const saved = join(mkdtempSync(join(tmpdir(), "preman-report-")), "payment.json");
     await expect($("#runner-export-json")).toBeEnabled();
+    await answerDialog([saved]);
     await $("#runner-export-json").click();
-    await expect($("#runner-pane [role=alert]")).toHaveText(
-      expect.stringContaining("the desktop app cannot write reports yet"),
-    );
+    await browser.waitUntil(() => existsSync(saved), {
+      timeout: RUN_TIMEOUT_MS,
+      timeoutMsg: "the report was never saved",
+    });
+    const report = JSON.parse(readFileSync(saved, "utf8")) as { group?: string; items?: unknown[] };
+    expect(report.group).toBe("payment");
+    expect(report.items?.length).toBeGreaterThan(0);
+    await expect($("#runner-pane [role=alert]")).not.toBeExisting();
     await $("#runner-close").click();
     await expect($("#runner-pane")).not.toBeExisting();
   });

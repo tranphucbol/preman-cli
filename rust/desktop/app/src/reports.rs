@@ -1,11 +1,12 @@
 //! The last runs' outcomes, kept so a finished run can be exported (Electron's `remember` and
-//! `runReport` in `engine/host.ts`). The bytes come from core's reporters, which this crate does
-//! not have yet: `ReportWriter` is the seam they plug into, and until then an export says so.
+//! `runReport` in `engine/host.ts`). The bytes come from `core-report-rs`, the reporters the CLI
+//! writes with, behind `ReportWriter` so a test can hand in its own.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use core_api_rs::PremanError;
+use core_report_rs::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
 use core_runner_rs::outcome::{GroupRunOutcome, RunOutcome};
 use core_runner_rs::run::RunSelectionResult;
 use protocol::{EngineError, ReportFormat, RunReportText};
@@ -17,8 +18,7 @@ const RETAINED_REPORTS: usize = 20;
 const SELECTOR_SEPARATOR: char = '/';
 const NAME_SEPARATOR: &str = "-";
 const NO_REPORT_DETAIL: &str = "only the most recent runs can be exported";
-const NO_WRITER: &str = "the desktop app cannot write reports yet";
-const NO_WRITER_DETAIL: &str = "the JSON and JUnit writers wait for the port of core/report";
+const JSON_INDENT: usize = 2;
 
 /// What a run produced, as a reporter reads it.
 #[derive(Debug, Clone)]
@@ -38,17 +38,25 @@ impl HeldReport {
 }
 
 /// Core's `toJsonReport`/`toGroupJsonReport` (pretty-printed as `JSON.stringify(_, null, 2)`) and
-/// `toJunitReport`. The orchestrator connects the `report/` port here once both branches merge.
+/// `toJunitReport`.
 pub trait ReportWriter: Send + Sync {
     fn render(&self, report: &HeldReport, format: ReportFormat) -> Result<String, PremanError>;
 }
 
-/// The writer until `report/` is ported: every export is refused with the reason.
-pub struct UnportedWriter;
+/// `renderReport` in `engine/host.ts`, on the same writers the CLI's reporters use.
+pub struct CoreWriter;
 
-impl ReportWriter for UnportedWriter {
-    fn render(&self, _: &HeldReport, _: ReportFormat) -> Result<String, PremanError> {
-        Err(PremanError::new(NO_WRITER).with_details(vec![NO_WRITER_DETAIL.to_owned()]))
+impl ReportWriter for CoreWriter {
+    fn render(&self, report: &HeldReport, format: ReportFormat) -> Result<String, PremanError> {
+        let run = match report {
+            HeldReport::Single(outcome) => RunReport::Single(outcome),
+            HeldReport::Group(outcome) => RunReport::Group(outcome),
+        };
+        Ok(match (format, run) {
+            (ReportFormat::Junit, run) => to_junit_report(run),
+            (ReportFormat::Json, RunReport::Single(outcome)) => stringify(&to_json_report(outcome), JSON_INDENT),
+            (ReportFormat::Json, RunReport::Group(outcome)) => stringify(&to_group_json_report(outcome), JSON_INDENT),
+        })
     }
 }
 
@@ -145,7 +153,7 @@ mod tests {
 
     #[test]
     fn given_no_run_when_exported_then_the_engine_says_only_recent_runs_are_held() {
-        let reports = Reports::new(Box::new(UnportedWriter));
+        let reports = Reports::new(Box::new(CoreWriter));
         let error = reports.report("run-1", ReportFormat::Json).unwrap_err();
         assert_eq!(error.message, "no report is held for run-1");
         assert_eq!(error.details, vec![NO_REPORT_DETAIL.to_owned()]);

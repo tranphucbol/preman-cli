@@ -24,6 +24,8 @@ tauri-build = { version = "2.7", features = [] }
 core-api-rs = { path = "../../core-api-rs" }
 # Runs (ADR-039): `run_selection` on a warm run thread, and the one `BodyStore` every run publishes into.
 core-runner-rs = { path = "../../core-runner-rs" }
+# The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
+core-report-rs = { path = "../../core-report-rs" }
 # The candidates a `SelectionPort` is shown; without its napi bindings, as core-runner-rs uses it.
 core-workspace-rs = { path = "../../core-workspace-rs", default-features = false }
 # `{{$random…}}` values for the variables preview, from the same faker the runner will use.
