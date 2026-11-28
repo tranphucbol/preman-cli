@@ -65,7 +65,14 @@ async function start(env: Record<string, string | undefined>, args: string[] = [
 
 /** Quits the app as ⌘Q does, so it saves its window, and waits for the process to end. */
 async function quit(app: App): Promise<void> {
-  await invoke(app.browser, "e2e_quit");
+  // Not awaited in the page: the app may be gone before its webdriver server answers.
+  await app.browser
+    .execute(() => {
+      void (
+        window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> } }
+      ).__TAURI_INTERNALS__.invoke("e2e_quit");
+    })
+    .catch(() => undefined);
   await app.browser.deleteSession().catch(() => undefined);
   const deadline = Date.now() + EXIT_TIMEOUT_MS;
   while (app.launched.child.exitCode === null && Date.now() < deadline)
