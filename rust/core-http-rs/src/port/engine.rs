@@ -159,6 +159,7 @@ impl HttpPort for HttpEngine {
                     tls_certs: &tls,
                     signal,
                     stream: None,
+                    pool: None,
                 });
                 if let Some(done) = finish.lock().ok().and_then(|mut d| d.take()) {
                     done(Ok(outcome(result)));

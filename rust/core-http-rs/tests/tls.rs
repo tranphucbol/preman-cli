@@ -151,6 +151,7 @@ async fn get(server: &Server, tls: &TlsCertOptions) -> HttpInvokeResult {
         tls_certs: tls,
         signal: None,
         stream: None,
+        pool: None,
     })
     .await
 }
@@ -323,6 +324,7 @@ async fn given_plaintext_target_and_cert_flags_when_run_then_flags_are_ignored_w
         tls_certs: &tls,
         signal: None,
         stream: None,
+        pool: None,
     })
     .await;
     assert_eq!(result.status_code, 200, "{}", result.message);

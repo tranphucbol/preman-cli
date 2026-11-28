@@ -34,6 +34,7 @@ async fn main() -> Result<(), String> {
             tls_certs: &tls,
             signal: None,
             stream: None,
+            pool: None,
         })
         .await;
         if !result.ok {
