@@ -84,7 +84,7 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
 | 4 | `packages/core/src/grpc/` | 476 | claimed (round 4, branch `rust/wave-4-grpc`) |
-| 4 | `packages/core/src/postman/` | 892 | claimed (round 4, branch `rust/wave-4-postman`) |
+| 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open |
 | 6 | `packages/core/src/report/` | 241 | open |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
@@ -141,6 +141,8 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
 - Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): claimed (round 4,
   branch `rust/sandbox-adr-036`).
+- `session.ts` recurses forever when Postman Desktop refuses the WebSocket upgrade (non-101):
+  asked the user whether to fix it in the TypeScript too; the Rust port returns a transport error.
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
@@ -251,6 +253,15 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 - Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
   are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.
+- `rust/wave-4-postman` merged 2026-11-28 (`core-postman-rs`; re-recorded from the main checkout
+  because `harvestToken` inputs hold absolute paths). Rust API under `src/port/`, bindings behind
+  default `napi`. Wave 5 composes `fetch_cloud_workspace` -> `plan_workspace` -> `apply_plan` with
+  one progress tracker (see `tests/fetch.rs` `migrate`), and owns proxy connection reuse. Library
+  text deviations (ADR-003): non-preman throws (`Invalid URL`, `JSON.parse`, WebSocket URL,
+  `EISDIR`) become `PremanError` exit 1 with the same message; rarer `JSON.parse` messages carry
+  serde_json text; truncated bodies read "fetch failed"; `wss:` debugger URLs refused. A refused
+  WebSocket upgrade crashes Node with a stack overflow (`session.ts` recursion); Rust returns a
+  transport error (asked the user). `tests/session.rs` waits out a real 10 s timeout.
 
 ## Out of scope
 

@@ -48,6 +48,7 @@ land; a unit names a thing the way this file does.
 | preman-protocol | Serde mirror of `engine/protocol.ts` (catalog, nodes, tabs, operations), same JSON | `engine/protocol.ts` | crate `rust/desktop/protocol` |
 | Live engine | The app crate's real engine, opened when `PREMAN_WORKSPACE` names a workspace: `core-api-rs` host behind the `engine` and `intent` commands | `engine/host.ts` | `preman-desktop` `live.rs` + `core_api_rs::host` |
 | Sample shell | The app without `PREMAN_WORKSPACE`: answers from `protocol::sample` so e2e runs with no files | - | `preman-desktop` sample mode |
+| Postman migration | fetch a cloud or Desktop workspace, plan it, write it as files | `postman/` | `core_postman_rs::port::{fetch_cloud_workspace, plan_workspace, apply_plan, harvest_token}` |
 | HTTP engine | `pm.sendRequest`'s port: invokes HTTP for a script with the shared cookie jar | `http/invoke.ts` + `scripts/` send | `core_http_rs::port::engine::HttpEngine` (implements `send::HttpPort`) |
 | HTTP invoke | One HTTP exchange with redirects, cookies, decompression, SSE sink | `invokeHttp`, `HttpInvokeResult` | `core_http_rs::port::invoke` |
 | Cookie jar | Cookies kept across requests in a run | `http/cookies.ts` `CookieJar` | `core_http_rs::port::cookies::CookieJar` |
