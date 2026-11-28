@@ -69,16 +69,8 @@ pub fn require_workspace(start_dir: &str) -> Result<Workspace, PremanError> {
 
 const PREMAN_CONFIG_FILE: &str = "preman.yaml";
 
-/// `tls/certs.ts`'s `TlsCertInput`, mirrored: the TLS crate takes it as a value, and wave 3
-/// should not depend on a crate another session is porting.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TlsCertInput {
-    pub extra_ca_certs: Option<String>,
-    pub client_cert: Option<String>,
-    pub client_key: Option<String>,
-    pub client_passphrase: Option<String>,
-    pub insecure: Option<bool>,
-}
+/// `tls/certs.ts`'s `TlsCertInput`: `config.ts` imports it from there, and so does this.
+pub use core_tls_rs::certs::TlsCertInput;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PremanConfig {

@@ -17,14 +17,20 @@ core-errors-rs = { version = "0.1.0", path = "../core-errors-rs" }
 der = "0.8"
 des = "0.9"
 md-5 = "0.11"
-napi = "3"
-napi-derive = "3"
+napi = { version = "3", optional = true }
+napi-derive = { version = "3", optional = true }
 pkcs1 = "0.8"
 pkcs8 = { version = "0.11", features = ["encryption", "3des", "des-insecure", "sha1-insecure"] }
 sec1 = "0.8"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 x509-cert = "0.3"
+
+# Hand edit (wave 3c): the bindings are a default feature, so core-tls-rustls-rs and the workspace
+# port can use this crate as a Rust library without linking its exports.
+[features]
+default = ["napi"]
+napi = ["dep:napi", "dep:napi-derive"]
 
 [build-dependencies]
 napi-build = "2"

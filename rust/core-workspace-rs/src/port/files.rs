@@ -3,9 +3,10 @@
 
 use core_errors_rs::PremanError;
 use core_yaml_rs::Value;
+use serde::Serialize;
 
 use super::collections::RequestEntry;
-use super::definitions::GroupDefinition;
+use super::definitions::{GroupDefinition, GroupKind};
 use super::path::{self, SEP};
 use super::text::io_message;
 
@@ -88,8 +89,10 @@ impl FileReader {
     }
 }
 
-/// `scripts/chain.ts`'s `ScriptLevel`, mirrored: the scripts port owns it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `scripts/chain.ts`'s `ScriptLevel`. It lives here, below the scripts port, so that an
+/// inherited auth and an inherited script carry one origin type (core-scripts-rs re-exports it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ScriptLevel {
     Collection,
     Folder,
@@ -106,32 +109,49 @@ impl ScriptLevel {
     }
 }
 
-/// `scripts/chain.ts`'s `ScriptOrigin`, mirrored.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `scripts/chain.ts`'s `ScriptOrigin`: `request`, or the collection or folder it inherits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ScriptOrigin {
     pub level: ScriptLevel,
     /// `collection payment`, `folder ZAS`, `request`.
     pub label: String,
 }
 
+impl ScriptOrigin {
+    /// `REQUEST_ORIGIN`.
+    pub fn request() -> Self {
+        ScriptOrigin {
+            level: ScriptLevel::Request,
+            label: ScriptLevel::Request.name().into(),
+        }
+    }
+
+    /// `originOf` for a group of this kind and name: `{ level: kind, label: "<kind> <name>" }`.
+    pub fn of(kind: GroupKind, name: &str) -> Self {
+        let level = match kind {
+            GroupKind::Collection => ScriptLevel::Collection,
+            GroupKind::Folder => ScriptLevel::Folder,
+        };
+        ScriptOrigin {
+            level,
+            label: format!("{} {name}", level.name()),
+        }
+    }
+
+    /// Anything but the request's own.
+    pub fn inherited(&self) -> bool {
+        self.level != ScriptLevel::Request
+    }
+}
+
 /// `REQUEST_ORIGIN`.
 pub fn request_origin() -> ScriptOrigin {
-    ScriptOrigin {
-        level: ScriptLevel::Request,
-        label: ScriptLevel::Request.name().into(),
-    }
+    ScriptOrigin::request()
 }
 
 /// `originOf`.
 pub fn origin_of(group: &GroupDefinition) -> ScriptOrigin {
-    let level = match group.kind {
-        super::definitions::GroupKind::Collection => ScriptLevel::Collection,
-        super::definitions::GroupKind::Folder => ScriptLevel::Folder,
-    };
-    ScriptOrigin {
-        level,
-        label: format!("{} {}", level.name(), group.name),
-    }
+    ScriptOrigin::of(group.kind, &group.name)
 }
 
 #[derive(Clone, Debug, PartialEq)]
