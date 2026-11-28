@@ -278,7 +278,9 @@ async fn given_plaintext_target_and_cert_flags_when_run_then_flags_are_ignored_w
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
             let mut buf = [0u8; 4096];
-            socket.read(&mut buf).await.ok();
+            if !matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {
+                return;
+            }
             let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             socket.write_all(reply).await.ok();
         }
