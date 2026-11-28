@@ -84,3 +84,4 @@ land; a unit names a thing the way this file does.
 | Hosts | The shell's registry of engine hosts | `main/hosts.ts` | `preman-desktop` `hosts.rs` |
 | Throwaway profile | An app data directory used for one test launch; logs go under it | `test/app/harness.ts` | `PREMAN_PROFILE_DIR`, `rust/desktop/e2e/launch.ts` |
 | Session snapshot | A workspace's open tabs, drafts, folds and environment in `state.json` | `renderer/stores/session.ts` | `preman_protocol::session::SessionSnapshot`, written by `ui/src/persist.rs` |
+| Updater | `packages/desktop/src/main/update/` | `rust/desktop/update` (`preman-update`: manifest, eligibility, swap, updater) + `app/src/updates.rs` |

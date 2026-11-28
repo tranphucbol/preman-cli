@@ -58,6 +58,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 045 | Engine hosts are processes of the app's own binary |
 | 046 | Electron's `state.json` in place; one app per app data directory |
 | 047 | The CLI's cases are replayed on macOS only |
+| 048 | One signed manifest per target; the swap is the installer's own file |
 
 ## Research
 
@@ -181,10 +182,21 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - Desktop diagnostics leftovers: Settings Diagnostics tab, live log stream and the resource sampler
   (Electron-only metrics) are not ported. Settled (ADR-006 amendment, orchestrator): port all three;
   the sampler measures the shell, each engine host and the webview. Claimed by desktop-finish.
+- Live `lifecycle.e2e.ts` quit-and-relaunch flaked once under load (session snapshot not written
+  before quit); watch it in the final runs.
 - `@wdio/tauri-service` is still listed in `rust/desktop/e2e/package.json` but unused: remove when
   the e2e package is next touched.
 
 ## Merge notes
+
+- `rust/desktop-update` merged 2026-11-28 (f8e3734, fb734b5, ae95344; handoff
+  `handoff/desktop-update.md`). Checks here: rust/desktop fmt + `cargo test --workspace`, repo
+  typecheck/lint/format, `bun run tauri:test` sample 10/10, live 4/5 on the first run
+  (`lifecycle.e2e.ts` quit-and-relaunch: "the session was never written", with two other rounds
+  building on the machine), then that spec 9/9 twice alone. Untested on real Windows/Linux: the
+  PowerShell swap (text only) and the AppImage swap (sh tests on macOS). Packaging must upload
+  `desktop-update-<platform>-<arch>` from `scripts/update-payload.sh`; the cutover signs the Tauri
+  arm64 zip as `update-manifest.json` so Electron arm64 users move over (ADR-007, ADR-048).
 
 - `rust/cli-hand-lift` merged 2026-11-28 (a1c0e7e; handoff `handoff/cli-hand-lift.md`). Checks here:
   `rust/app` cargo build + trycmd test, `bun run build`, `app replay` 741/741. Orchestrator
