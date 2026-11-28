@@ -425,3 +425,12 @@ Cost: a cold run is slower than Node in the bench (one request 12.9 ms vs 6.3 ms
 60 ms vs 21.5 ms): ~3 ms to build the sandbox, ~3 ms to load chai, ~4 ms per required library, and
 1-3 ms per script for its fresh realm (ADR-036). The warm desktop thread pays the first three once.
 A preman-protocol change now rebuilds the runner.
+Amendment (2026-11-28, orchestrator, desktop runs): `run_selection` splits into `prepare` (caller's
+thread) and `execute`. The desktop holds one `core_runner_rs::RunThread` per workspace: one warm
+`preman-run` thread with its runtime, `Sandbox` and keep-alive pool, the pool reused only while
+the `TlsCertOptions` match. A run that overlaps a busy one (an open stream plus another send) gets
+a cold thread that exits afterwards, so runs stay concurrent as in Electron rather than queueing
+behind a stream. The cookie jar, the gRPC channels and the abort signal belong to each run.
+Measured warm: one request 5.6 ms, a group of 9 31.4 ms (TS 4.6 / 19.5; cold 10.9 / 61.3). Run
+results are not kept for report export (Electron's `remember(runId, result)`) until a Rust export
+exists.

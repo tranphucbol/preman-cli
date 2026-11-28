@@ -103,7 +103,7 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Runs claimed by desktop-runs 2026-11-28 (core-runner-rs behind the seam); protos after 5b |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Open: `list-methods` and `message-skeleton` (wire to `core_api_rs::protos`), bodies for sample shell only, run results for report export |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
@@ -157,7 +157,21 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 - `copy` with an ambiguous selector in `rust/app`: no terminal prompt yet, so it fails as a non-TTY
   run does. The TTY `SelectionPort` comes with `prompt.ts` (wave 6).
 
+- Live wdio `e2e/live/workspace.e2e.ts` failed twice in a row right after the desktop-runs merge
+  (token pill on "Echo Two", preview of `{{greeting}}`; run took 22 s instead of 2 s), then
+  passed on the next two runs unchanged. Likely timing under load after a cold `cargo build`;
+  harden those two waits when the next desktop round touches the suite.
+
 ## Merge notes
+
+- `rust/desktop-runs` merged 2026-11-28 (875b2c3 core-runner-rs `prepare`/`execute` +
+  `RunThread`; e1a7352 app `LiveRunner`, abort-signal cancel, shared `BodyStore`). Conflict only in
+  `rust/desktop/Cargo.lock` (took theirs, rebuilt). Checks here: core-runner-rs cargo tests
+  release pass, rust/desktop workspace tests pass (app 30), clippy with and without `--features
+  e2e` and fmt clean, `bun run tauri:test` sample 9/9 + live 3/3 (see open question on the flake).
+  Orchestrator settled: ADR-039 amendment (one warm thread, cold threads for overlapping runs).
+  Not measured: release binary size and launch time with core-runner-rs. Details in
+  `handoff/desktop-runs.md`.
 
 - `rust/desktop-engine-2` merged 2026-11-28. Checks here: core-api-rs 89 tests, rust/desktop
   workspace 345 tests, `bun run tauri:test` sample 9/9 spec files + live 2/2 (16 passing), repo
