@@ -116,6 +116,43 @@ pub fn frame_detail_lines(text: &str) -> usize {
     text.split(NEWLINE).count().clamp(DETAIL_MIN_LINES, DETAIL_MAX_LINES)
 }
 
+/// The rows of a variable-height list a viewport paints: `@tanstack/react-virtual` with measured
+/// rows, reduced to what the frame list asks of it.
+#[derive(Debug, PartialEq)]
+pub struct RowWindow {
+    /// The first painted row.
+    pub first: usize,
+    /// One past the last painted row.
+    pub last: usize,
+    /// Every row's top, so a painted row is placed without summing again.
+    pub tops: Vec<f64>,
+    /// The scroll height.
+    pub total: f64,
+}
+
+/// The rows of `heights` that `viewport` pixels from `scroll_top` show, `overscan` more either side.
+pub fn row_window(heights: &[f64], scroll_top: f64, viewport: f64, overscan: usize) -> RowWindow {
+    let mut tops = Vec::with_capacity(heights.len());
+    let mut total = 0.0;
+    for height in heights {
+        tops.push(total);
+        total += height;
+    }
+    let bottom = scroll_top + viewport;
+    let shown_from = tops
+        .iter()
+        .zip(heights)
+        .position(|(top, height)| top + height > scroll_top)
+        .unwrap_or(heights.len());
+    let shown_to = tops.iter().position(|top| *top >= bottom).unwrap_or(heights.len());
+    RowWindow {
+        first: shown_from.saturating_sub(overscan),
+        last: (shown_to + overscan).min(heights.len()),
+        tops,
+        total,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +240,40 @@ mod tests {
     fn given_a_long_frame_when_sized_then_the_box_stops_and_scrolls_instead() {
         let long = (0..400).map(|index| index.to_string()).collect::<Vec<_>>().join("\n");
         assert_eq!(frame_detail_lines(&long), 18);
+    }
+
+    #[test]
+    fn given_a_long_list_when_windowed_then_only_the_rows_in_view_and_the_overscan_are_painted() {
+        let heights = vec![25.0; 1000];
+        let window = row_window(&heights, 2500.0, 250.0, 2);
+        assert_eq!((window.first, window.last), (98, 112));
+        assert_eq!(window.tops[100], 2500.0);
+        assert_eq!(window.total, 25_000.0);
+    }
+
+    #[test]
+    fn given_an_expanded_row_when_windowed_then_the_rows_below_it_move_down() {
+        let heights = [25.0, 200.0, 25.0, 25.0];
+        let window = row_window(&heights, 0.0, 100.0, 0);
+        assert_eq!((window.first, window.last), (0, 2));
+        assert_eq!(window.tops, vec![0.0, 25.0, 225.0, 250.0]);
+        let scrolled = row_window(&heights, 230.0, 100.0, 0);
+        assert_eq!((scrolled.first, scrolled.last), (2, 4));
+    }
+
+    #[test]
+    fn given_the_ends_of_the_list_when_windowed_then_the_window_stays_inside_it() {
+        let heights = [25.0; 4];
+        assert_eq!(row_window(&heights, 0.0, 1000.0, 12).last, 4);
+        assert_eq!(row_window(&heights, 5000.0, 100.0, 1).first, 3);
+        assert_eq!(
+            row_window(&[], 0.0, 100.0, 12),
+            RowWindow {
+                first: 0,
+                last: 0,
+                tops: Vec::new(),
+                total: 0.0
+            }
+        );
     }
 }

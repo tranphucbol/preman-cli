@@ -15,7 +15,7 @@ const INTERACTION_SETTLE_MS = 1_000;
 const TYPED_TEXT = "preman keystroke budget sample";
 const SAMPLE_FLOOR_MS = 1;
 const PROBE_KEY = "__premanProbe";
-const RESPONSE_NODES = 4;
+const RESPONSE_NODES = 5;
 /** Opening a 5 MB body: the stub engine's own pacing is in it, so this is a ceiling, not a target. */
 const BODY_OPEN_BUDGET_MS = 1_000;
 

@@ -1,9 +1,11 @@
 //! `panes/StreamViewer.tsx`: a `text/event-stream` response, one row per event, newest first.
 //!
-//! Electron virtualizes the rows; the runs store keeps at most `STREAM_MAX_FRAMES` of them, so this
-//! port renders them all and lets the list scroll.
+//! Virtualized as Electron's is: a collapsed row is estimated at the density's row height plus its
+//! rule, every painted row reports its measured height, and only the rows in view and `OVERSCAN`
+//! either side are in the document. Heights are keyed by the frame's sequence, so an expanded row
+//! keeps its size while newer frames arrive above it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use protocol::SseFrame;
@@ -13,9 +15,16 @@ use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::runs::StreamState;
-use crate::model::stream::{frame_count_label, frame_detail_lines, frame_pretty, frame_summary, frame_time};
+use crate::model::stream::{
+    frame_count_label, frame_detail_lines, frame_pretty, frame_summary, frame_time, row_window,
+};
 use crate::shell::AppearanceStore;
 
+const OVERSCAN: usize = 12;
+/// The `border-b` under each row, which the density's row height does not include.
+const ROW_RULE_PX: f64 = 1.0;
+/// Until the list reports its size: enough rows for any window the app opens at.
+const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 const ARROW_SIZE: u32 = 12;
 const WAITING_HINT: &str = "Waiting for the first event…";
 const EMPTY_HINT: &str = "The stream closed without sending an event.";
@@ -27,6 +36,11 @@ const TIME_COLUMN: &str = "w-[6.5rem]";
 #[component]
 pub fn StreamViewer(stream: StreamState, content_type: Option<String>) -> Element {
     let mut expanded = use_signal(HashSet::<u64>::new);
+    let mut measured = use_signal(HashMap::<u64, f64>::new);
+    let mut scroll_top = use_signal(|| 0.0_f64);
+    let mut viewport = use_signal(|| FALLBACK_VIEWPORT_PX);
+    let appearance = use_context::<AppearanceStore>();
+    let estimate = appearance.preferences.read().density.tokens().row + ROW_RULE_PX;
     let shown = stream.frames.len() as u64;
     let content_type = content_type.unwrap_or_else(|| DEFAULT_CONTENT_TYPE.to_owned());
     let (state_class, state_label) = if stream.open {
@@ -55,19 +69,60 @@ pub fn StreamViewer(stream: StreamState, content_type: Option<String>) -> Elemen
                     if stream.open { "{WAITING_HINT}" } else { "{EMPTY_HINT}" }
                 }
             } else {
-                div { class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-                    for frame in stream.frames.iter().rev() {
-                        FrameRow {
-                            key: "{frame.seq}",
-                            frame: frame.clone(),
-                            open: expanded.read().contains(&frame.seq),
-                            offset,
-                            on_toggle: move |seq: u64| {
-                                let mut open = expanded.write();
-                                if !open.remove(&seq) {
-                                    open.insert(seq);
+                div {
+                    class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+                    onscroll: move |event| scroll_top.set(event.data().scroll_top()),
+                    onresize: move |event| {
+                        if let Ok(size) = event.data().get_content_box_size() {
+                            viewport.set(size.height);
+                        }
+                    },
+                    {
+                        // Newest first: the store appends in wire order, reversing is this pane's business.
+                        let rows: Vec<&SseFrame> = stream.frames.iter().rev().collect();
+                        let open = expanded.read();
+                        let sizes = measured.read();
+                        let heights: Vec<f64> = rows
+                            .iter()
+                            .map(|frame| match open.contains(&frame.seq) {
+                                true => sizes.get(&frame.seq).copied().unwrap_or(estimate),
+                                false => estimate,
+                            })
+                            .collect();
+                        let window = row_window(&heights, scroll_top(), viewport(), OVERSCAN);
+                        rsx! {
+                            div { class: "relative w-full", style: "height: {window.total}px",
+                                for index in window.first..window.last {
+                                    div {
+                                        key: "{rows[index].seq}",
+                                        class: "absolute top-0 left-0 w-full",
+                                        style: "transform: translateY({window.tops[index]}px)",
+                                        onresize: {
+                                            let seq = rows[index].seq;
+                                            move |event: Event<ResizeData>| {
+                                                // Only an open row can differ from the estimate.
+                                                if let Ok(size) = event.data().get_border_box_size()
+                                                    && expanded.peek().contains(&seq)
+                                                    && measured.peek().get(&seq) != Some(&size.height)
+                                                {
+                                                    measured.write().insert(seq, size.height);
+                                                }
+                                            }
+                                        },
+                                        FrameRow {
+                                            frame: rows[index].clone(),
+                                            open: open.contains(&rows[index].seq),
+                                            offset,
+                                            on_toggle: move |seq: u64| {
+                                                let mut open = expanded.write();
+                                                if !open.remove(&seq) {
+                                                    open.insert(seq);
+                                                }
+                                            },
+                                        }
+                                    }
                                 }
-                            },
+                            }
                         }
                     }
                 }

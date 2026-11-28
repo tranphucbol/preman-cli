@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use protocol::run::EXIT_OK;
-use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID};
+use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID, LONG_STREAM_ID};
 use protocol::{
     Catalog, CatalogNode, CatalogProtocol, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse,
     MethodChoice, MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
@@ -28,6 +28,9 @@ const EVENT_GAP: Duration = Duration::from_millis(40);
 /// Between two frames of the sample stream.
 const FRAME_GAP: Duration = Duration::from_millis(250);
 const STREAM_FRAMES: u64 = 12;
+/// The long sample: more frames than the list paints, and as many as the runs store keeps.
+const LONG_STREAM_FRAMES: u64 = 1000;
+const LONG_STREAM_BURST: u64 = 100;
 const STREAM_WORDS: [&str; 6] = ["Hel", "lo", ", ", "wor", "ld", "!"];
 const STREAM_DONE: &str = "[DONE]";
 const STREAM_EVENT: &str = "delta";
@@ -159,7 +162,10 @@ impl Engine {
         let name = node.map_or_else(|| node_id.to_owned(), |node| node.name.clone());
         let pushes = match node_id {
             LARGE_BODY_ID => self.large_body(run_id, node_id, &name),
-            EVENT_STREAM_ID => return self.stream(run_id, node_id, &name),
+            EVENT_STREAM_ID => return self.stream(run_id, node_id, &name, STREAM_FRAMES, 1, FRAME_GAP),
+            LONG_STREAM_ID => {
+                return self.stream(run_id, node_id, &name, LONG_STREAM_FRAMES, LONG_STREAM_BURST, EVENT_GAP);
+            }
             _ => self.replay(run_id, node_id).unwrap_or_else(|| {
                 let grpc = node.is_some_and(|node| node.protocol == Some(CatalogProtocol::Grpc));
                 self.small_ok(run_id, node_id, &name, grpc)
@@ -283,7 +289,8 @@ impl Engine {
         pushes
     }
 
-    fn stream(&self, run_id: &str, node_id: &str, name: &str) -> Vec<Step> {
+    /// `frames` events, `burst` to a push and `gap` between pushes, the last one `[DONE]`.
+    fn stream(&self, run_id: &str, node_id: &str, name: &str, frames: u64, burst: u64, gap: Duration) -> Vec<Step> {
         let (sent, target) = Self::http_get("event-stream");
         let quick = |push| Step { delay: EVENT_GAP, push };
         let mut steps: Vec<Step> = Self::opening(run_id, node_id, name, sent, target)
@@ -300,37 +307,41 @@ impl Engine {
         )));
         let mut raw = String::new();
         let started = now_ms();
-        for seq in 1..=STREAM_FRAMES {
-            let data = if seq == STREAM_FRAMES {
+        let mut pending = Vec::new();
+        for seq in 1..=frames {
+            let data = if seq == frames {
                 STREAM_DONE.to_owned()
             } else {
                 let word = STREAM_WORDS[usize::try_from(seq).unwrap_or(0) % STREAM_WORDS.len()];
                 serde_json::json!({ "delta": word }).to_string()
             };
             raw.push_str(&format!("event: {STREAM_EVENT}\ndata: {data}\n\n"));
-            #[expect(clippy::cast_precision_loss, reason = "a dozen frames")]
-            let at = started + (seq as f64) * 250.0;
-            steps.push(Step {
-                delay: FRAME_GAP,
-                push: event(RunEvent::ResponseFrames {
-                    run_id: run_id.to_owned(),
-                    node_id: node_id.to_owned(),
-                    frames: vec![SseFrame {
-                        seq,
-                        at,
-                        event: STREAM_EVENT.to_owned(),
-                        data,
-                        id: String::new(),
-                    }],
-                    dropped: 0,
-                    byte_length: u64::try_from(raw.len()).unwrap_or(u64::MAX),
-                }),
+            #[expect(clippy::cast_precision_loss, reason = "at most a thousand frames")]
+            let at = started + ((seq / burst) as f64) * gap.as_secs_f64() * 1000.0;
+            pending.push(SseFrame {
+                seq,
+                at,
+                event: STREAM_EVENT.to_owned(),
+                data,
+                id: String::new(),
             });
+            if seq % burst == 0 || seq == frames {
+                steps.push(Step {
+                    delay: gap,
+                    push: event(RunEvent::ResponseFrames {
+                        run_id: run_id.to_owned(),
+                        node_id: node_id.to_owned(),
+                        frames: std::mem::take(&mut pending),
+                        dropped: 0,
+                        byte_length: u64::try_from(raw.len()).unwrap_or(u64::MAX),
+                    }),
+                });
+            }
         }
         steps.push(quick(event(RunEvent::StreamEnd {
             run_id: run_id.to_owned(),
             node_id: node_id.to_owned(),
-            total: STREAM_FRAMES,
+            total: frames,
             duration_ms: 3012.6,
             cut_short: None,
         })));
