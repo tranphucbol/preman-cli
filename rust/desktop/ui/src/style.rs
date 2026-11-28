@@ -34,13 +34,45 @@ pub fn apply_preferences(preferences: &Preferences) {
     let _ = root.remove_attribute(RETHEME_ATTRIBUTE);
 }
 
-/// Whether a font family is installed, as `isFontAvailable` asks it.
+thread_local! {
+    static PROBE: Option<web_sys::CanvasRenderingContext2d> = probe_context();
+}
+
+fn probe_context() -> Option<web_sys::CanvasRenderingContext2d> {
+    let canvas = web_sys::window()?.document()?.create_element("canvas").ok()?;
+    canvas
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .ok()?
+        .get_context("2d")
+        .ok()??
+        .dyn_into()
+        .ok()
+}
+
+fn probe_width(context: &web_sys::CanvasRenderingContext2d, font: &str) -> Option<f64> {
+    context.set_font(font);
+    context
+        .measure_text(appearance::fonts::PROBE_TEXT)
+        .ok()
+        .map(|metrics| metrics.width())
+}
+
+/// Whether a font family is installed, which `isFontAvailable` asks of `document.fonts.check`.
+///
+/// Measured instead: WebKit's `check` answers true for any family no `@font-face` declares, so in
+/// this webview it never reported a typo. A family that resolves draws the probe at a width other
+/// than at least one generic it falls back to; one that does not draws exactly that generic.
 pub fn is_font_available(family: &str) -> bool {
-    let Some(query) = appearance::fonts::font_check_query(family) else {
-        return false;
-    };
-    web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.fonts().check(&query).ok())
-        .unwrap_or(false)
+    use appearance::fonts::{PROBE_GENERICS, font_probe};
+    PROBE.with(|context| {
+        let Some(context) = context else {
+            return false;
+        };
+        PROBE_GENERICS.iter().any(|generic| {
+            let (Some(with), Some(without)) = (font_probe(Some(family), generic), font_probe(None, generic)) else {
+                return false;
+            };
+            probe_width(context, &with) != probe_width(context, &without)
+        })
+    })
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
-import { pick, row, waitForTree } from "../support.js";
+import { row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
 // proven against (`rust/desktop/appearance/tests/parity.rs`).
@@ -13,6 +13,10 @@ const COMPACT_BAR = "36px";
 const STATE_FILE = "state.json";
 const FIXTURE_ROW_COUNT = 7;
 const PING_MESSAGE = '"text": "ping"';
+const THEME_COUNT = 43;
+const SWATCH_COUNT = 9;
+const COMPACT_ROW_LABEL = "24px row";
+const MISSING_FAMILY = "Preman Missing Mono";
 
 function rootStyle(property: string): Promise<string> {
   return browser.execute(
@@ -57,7 +61,7 @@ describe("the Tauri shell", () => {
 
   it("givenSettings_whenAnotherThemeAndDensityArePicked_thenTheTokensChangeAndPersist", async () => {
     await $("#open-settings").click();
-    await pick("#theme-select", NEXT_THEME.id);
+    await $(`#theme-${NEXT_THEME.id}`).click();
 
     await browser.waitUntil(async () => (await rootStyle("--color-canvas")) === NEXT_THEME.canvas, {
       timeoutMsg: `--color-canvas never became ${NEXT_THEME.canvas}`,
@@ -74,5 +78,62 @@ describe("the Tauri shell", () => {
       timeoutMsg: "the shell never wrote the preferences to the profile",
     });
     expect(savedPreferences()).toMatchObject({ themeId: NEXT_THEME.id, density: "compact" });
+  });
+
+  it("givenAppearance_whenItRenders_thenThemesAreSwatchCardsAndDensitiesNameTheirRow", async () => {
+    if (!(await $("#settings").isExisting())) await $("#open-settings").click();
+    const cards = await browser.execute(() =>
+      [...document.querySelectorAll("[role=radiogroup][aria-label=Theme] > label")].map(
+        (card) => card.querySelectorAll("[aria-hidden=true] > span").length,
+      ),
+    );
+    expect(cards).toHaveLength(THEME_COUNT);
+    expect(new Set(cards)).toEqual(new Set([SWATCH_COUNT]));
+    await expect($(`#theme-${NEXT_THEME.id} input`)).toBeSelected();
+    await expect($("#density-compact")).toHaveText(expect.stringContaining(COMPACT_ROW_LABEL));
+  });
+
+  it("givenAMissingFamily_whenItIsTypedThenLeft_thenTheHintIsLiveAndTheFamilyCommitsOnBlur", async () => {
+    if (!(await $("#settings").isExisting())) await $("#open-settings").click();
+    const field = $("#settings-font-mono");
+    await field.setValue(MISSING_FAMILY);
+    await expect($("p*=Not installed on this machine")).toBeDisplayed();
+    expect(savedPreferences().fontMono ?? null).toBeNull();
+
+    await $("#settings-font-sans").click();
+    await browser.waitUntil(() => savedPreferences().fontMono === MISSING_FAMILY, {
+      timeoutMsg: "the family was never committed on blur",
+    });
+    await field.clearValue();
+    await $("#settings-font-sans").click();
+    await browser.waitUntil(() => (savedPreferences().fontMono ?? null) === null, {
+      timeoutMsg: "an emptied family never went back to the shipped stack",
+    });
+  });
+
+  it("givenSettings_whenVariablesReplaceIt_thenOneFadesOutBeforeTheOtherFadesIn", async () => {
+    if (!(await $("#settings").isExisting())) await $("#open-settings").click();
+    // Read in the page: the swap is over in under a third of a second, a round trip each.
+    const swap = await browser.execute(async () => {
+      const settings = document.querySelector("#settings");
+      document.querySelector<HTMLButtonElement>("#environment-variables")?.click();
+      const fading = (element: Element | null | undefined): boolean =>
+        element?.getAnimations().some((animation) =>
+          (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => "opacity" in frame),
+        ) ?? false;
+      let out = false;
+      let overlapped = false;
+      for (let tick = 0; tick < 60; tick += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        out ||= settings?.isConnected === true && fading(settings.parentElement);
+        const variables = document.querySelector("#variables-pane");
+        overlapped ||= variables !== null && settings?.isConnected === true;
+        if (variables) return { out, overlapped, in: fading(variables.parentElement) };
+      }
+      return { out, overlapped, in: false };
+    });
+    expect(swap).toEqual({ out: true, overlapped: false, in: true });
+    await $("#variables-close").click();
+    await expect($("#variables-pane")).not.toBeExisting();
   });
 });

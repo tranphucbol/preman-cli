@@ -15,12 +15,7 @@ const STREAM_FRAMES = 12;
 
 async function useDefaults(density: string): Promise<void> {
   await $("#open-settings").click();
-  await browser.execute(() => {
-    const select = document.querySelector<HTMLSelectElement>("#theme-select");
-    if (!select) throw new Error("no #theme-select");
-    select.value = "preman-dark";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await $("#theme-preman-dark").click();
   await $("#window-style-islands").click();
   await $(`#density-${density}`).click();
   await closeSettings();

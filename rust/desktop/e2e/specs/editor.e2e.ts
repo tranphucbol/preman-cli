@@ -144,6 +144,26 @@ describe("the request editor", () => {
     await $("#toggle-console").click();
     await expect($("#console-drawer")).toBeDisplayed();
     expect(await $$("[data-console=call]").length).toBeGreaterThan(0);
+    // The call detail opens and shuts by animation, and stays mounted until the shut has run.
+    const opened = await browser.execute(async () => {
+      const call = document.querySelector("[data-console=call]");
+      call?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click();
+      for (let tick = 0; tick < 40; tick += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const moving = call
+          ?.querySelector(":scope > .overflow-hidden")
+          ?.getAnimations()
+          .some((animation) =>
+            (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => "opacity" in frame),
+          );
+        if (moving) return true;
+      }
+      return false;
+    });
+    expect(opened).toBe(true);
+    await $("[data-console=call] button[aria-expanded=true]").click();
+    await expect($("[data-console=call] button[aria-expanded=false]")).toBeExisting();
+    await expect($("[data-console=call] > .overflow-hidden")).not.toBeExisting();
     await $("#console-clear").click();
     expect(await $$("[data-console]").length).toBe(0);
     await $("#console-hide").click();

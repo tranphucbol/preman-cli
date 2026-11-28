@@ -24,6 +24,7 @@ mod menu;
 mod method;
 mod migrate_pane;
 mod model;
+mod motion;
 mod palette;
 mod persist;
 mod protos_pane;
