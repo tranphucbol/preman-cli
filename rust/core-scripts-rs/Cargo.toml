@@ -12,7 +12,7 @@ core-vars-rs = { path = "../core-vars-rs", default-features = false }
 core-workspace-rs = { path = "../core-workspace-rs", default-features = false }
 getrandom = "0.3"
 indexmap = { version = "2", features = ["serde"] }
-rquickjs = { version = "0.14", features = ["classes", "properties"] }
+rquickjs = { version = "0.14", features = ["classes", "loader", "properties"] }
 serde = { version = "1", features = ["derive"] }
 url = "2"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

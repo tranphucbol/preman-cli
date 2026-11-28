@@ -39,7 +39,8 @@ JIT. Nothing in the fixtures is CPU-bound.
 
 ## Crate layout
 
-- `sandbox.rs`: `Sandbox` (one rquickjs `Runtime` + one `Context`, i.e. one realm; `new()`, or
+- `sandbox.rs`: `Sandbox` (one rquickjs `Runtime`, a module realm that keeps the libraries, and
+  since ADR-036 a fresh script realm per run; `new()`, or
   `with_dynamic_source(Box<dyn DynamicSource>)`), `Sandbox::run(ScriptRun) -> Result<ScriptOutcome,
   PremanError>`. `ScriptRun` borrows `&mut VariableStore` and `&mut LiveRequest` and carries
   `code, request_name, event_name, origin, response: Option<&ScriptResponse>, timeout_ms
@@ -73,13 +74,20 @@ JIT. Nothing in the fixtures is CPU-bound.
   (ADR-010). Sync stretch over the limit: `script "x" failed: Script execution timed out after
   Nms` (vm's text); after an await: `script "x" timed out after Nms`. A promise that can never
   settle (nothing pending) fails at once with the timeout message instead of waiting it out.
-- **One realm** (ADR-010): `[] instanceof Array` is true now. Error text rule kept: native error
+- **Realms** (ADR-010, ADR-036): `[] instanceof Array` is true. Wave 3b had one realm; ADR-036
+  replaced it with a module realm (pm booted with the Rust host, every `require`d library
+  evaluated and cached there) and a fresh `Context` per run. `pm.js` is an ES module compiled to
+  bytecode once per process and loaded into each realm (~0.4 ms); the realm is dropped after the
+  run. `instanceof` holds across the two because every intrinsic constructor of both realms
+  carries one shared own `Symbol.hasInstance` that compares registered constructors and
+  prototypes (subclasses fall back to the ordinary check). Error text rule kept: native error
   classes (TypeError, ReferenceError, ...) print as `TypeError: msg`, every other Error as its
-  message, exactly as today's output reads.
-- **Globals per run.** `seal()` snapshots globalThis once; every run installs its globals and
-  puts the snapshot back afterwards, so globals and `var`s do not leak between scripts. Changes to
-  built-in prototypes do leak within one `Sandbox` (one realm). Library modules are memoised per
-  `Sandbox`, like today's per-process memo; a new `Sandbox` is a clean slate.
+  message, exactly as today's output reads, whichever realm threw.
+- **Globals per run.** Each run's realm is new, so globals, `var`s and patches to built-in
+  prototypes do not reach the next script. The module realm snapshots its globalThis once
+  (`seal()`) and is restored after every run. Library modules are memoised per `Sandbox`, like
+  today's per-process memo, so `chai.use`, `moment.locale` and `_.mixin` still persist within one
+  `Sandbox`; a new `Sandbox` is a clean slate. Timers are fired in whichever realm made them.
 - **Function / eval.** Hidden from scripts as today; library factories receive the real ones as
   parameters, and `instantiate` exposes them on globalThis only while a library initialises
   (lodash's `runInContext` reads `globalThis.Function`). ajv compile and `_.template` work.
@@ -99,9 +107,19 @@ JIT. Nothing in the fixtures is CPU-bound.
   does at its edges; extra fields on an entry beyond key/value/disabled are dropped (the TS kept
   them on the object). `pm.request.url = <object>` parses `String(obj)`.
 - **Engine-only globals** `queueMicrotask`, `performance`, `DOMException`, `navigator` are deleted
-  (a Node vm context never had them). `Intl` does not exist (ADR-009).
-- `known-diffs.jsonl` lists the 11 measured differences against today's TypeScript (same script
-  run through both), each citing ADR-003, 009 or 010. Since nothing is recorded, it is
+  (a Node vm context never had them).
+- **Intl** (ADR-036): `js/intl.ts` is an en-US shim installed in every realm (and the faker
+  runtime): `Intl.NumberFormat`, `DateTimeFormat`, `Collator`, `PluralRules`,
+  `RelativeTimeFormat`, `ListFormat`, `getCanonicalLocales`, `supportedValuesOf`, and the
+  `toLocale*String` / `localeCompare` methods routed through them. Its tables (`js/intl-data.ts`)
+  are generated from Node's ICU by `node rust/core-scripts-rs/js/intl-data.mjs`: CLDR en patterns,
+  currencies, units, all 418 IANA zones (names, aliases, offsets and DST rules for 2010-2040), and
+  a root-collation table for Latin, Greek, Cyrillic and common symbols. The local zone comes from
+  `TZ`, else the `/etc/localtime` link, else UTC. `tests/intl.rs` replays 11441 answers recorded
+  from Node by `js/intl-cases.mjs` (plus a per-local-zone file) and expects every one; rerun the
+  recorder with `TZ` unset and with `TZ=UTC` after changing it.
+- `known-diffs.jsonl` lists the measured differences against today's TypeScript (same script
+  run through both), each citing ADR-003, 009, 010 or 036. Since nothing is recorded, it is
   documentation, not a gate input; `today` holds the TS output.
 
 ## What stays TypeScript, and why

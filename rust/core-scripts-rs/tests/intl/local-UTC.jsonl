@@ -1,0 +1,32 @@
+{"expr":"new Date(0).toLocaleString()","json":"\"1/1/1970, 12:00:00 AM\""}
+{"expr":"new Date(0).toLocaleDateString()","json":"\"1/1/1970\""}
+{"expr":"new Date(0).toLocaleTimeString()","json":"\"12:00:00 AM\""}
+{"expr":"new Date(0).toLocaleString(\"en-US\", { timeZoneName: \"short\" })","json":"\"1/1/1970, 12:00:00 AM UTC\""}
+{"expr":"new Date(0).toLocaleString(\"en-US\", { timeZoneName: \"long\" })","json":"\"1/1/1970, 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"full\", timeStyle: \"full\" }).format(0)","json":"\"Thursday, January 1, 1970 at 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Date(1767366245006).toLocaleString()","json":"\"1/2/2026, 3:04:05 PM\""}
+{"expr":"new Date(1767366245006).toLocaleDateString()","json":"\"1/2/2026\""}
+{"expr":"new Date(1767366245006).toLocaleTimeString()","json":"\"3:04:05 PM\""}
+{"expr":"new Date(1767366245006).toLocaleString(\"en-US\", { timeZoneName: \"short\" })","json":"\"1/2/2026, 3:04:05 PM UTC\""}
+{"expr":"new Date(1767366245006).toLocaleString(\"en-US\", { timeZoneName: \"long\" })","json":"\"1/2/2026, 3:04:05 PM Coordinated Universal Time\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"full\", timeStyle: \"full\" }).format(1767366245006)","json":"\"Friday, January 2, 2026 at 3:04:05 PM Coordinated Universal Time\""}
+{"expr":"new Date(1783123200000).toLocaleString()","json":"\"7/4/2026, 12:00:00 AM\""}
+{"expr":"new Date(1783123200000).toLocaleDateString()","json":"\"7/4/2026\""}
+{"expr":"new Date(1783123200000).toLocaleTimeString()","json":"\"12:00:00 AM\""}
+{"expr":"new Date(1783123200000).toLocaleString(\"en-US\", { timeZoneName: \"short\" })","json":"\"7/4/2026, 12:00:00 AM UTC\""}
+{"expr":"new Date(1783123200000).toLocaleString(\"en-US\", { timeZoneName: \"long\" })","json":"\"7/4/2026, 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"full\", timeStyle: \"full\" }).format(1783123200000)","json":"\"Saturday, July 4, 2026 at 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Date(170812800000).toLocaleString()","json":"\"6/1/1975, 12:00:00 AM\""}
+{"expr":"new Date(170812800000).toLocaleDateString()","json":"\"6/1/1975\""}
+{"expr":"new Date(170812800000).toLocaleTimeString()","json":"\"12:00:00 AM\""}
+{"expr":"new Date(170812800000).toLocaleString(\"en-US\", { timeZoneName: \"short\" })","json":"\"6/1/1975, 12:00:00 AM UTC\""}
+{"expr":"new Date(170812800000).toLocaleString(\"en-US\", { timeZoneName: \"long\" })","json":"\"6/1/1975, 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"full\", timeStyle: \"full\" }).format(170812800000)","json":"\"Sunday, June 1, 1975 at 12:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Date(1772953200000).toLocaleString()","json":"\"3/8/2026, 7:00:00 AM\""}
+{"expr":"new Date(1772953200000).toLocaleDateString()","json":"\"3/8/2026\""}
+{"expr":"new Date(1772953200000).toLocaleTimeString()","json":"\"7:00:00 AM\""}
+{"expr":"new Date(1772953200000).toLocaleString(\"en-US\", { timeZoneName: \"short\" })","json":"\"3/8/2026, 7:00:00 AM UTC\""}
+{"expr":"new Date(1772953200000).toLocaleString(\"en-US\", { timeZoneName: \"long\" })","json":"\"3/8/2026, 7:00:00 AM Coordinated Universal Time\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"full\", timeStyle: \"full\" }).format(1772953200000)","json":"\"Sunday, March 8, 2026 at 7:00:00 AM Coordinated Universal Time\""}
+{"expr":"Intl.DateTimeFormat().resolvedOptions().timeZone","json":"\"UTC\""}
+{"expr":"new Intl.DateTimeFormat(\"en-US\", { hour: \"numeric\" }).resolvedOptions()","json":"{\"locale\":\"en-US\",\"calendar\":\"gregory\",\"numberingSystem\":\"latn\",\"timeZone\":\"UTC\",\"hourCycle\":\"h12\",\"hour12\":true,\"hour\":\"numeric\"}"}

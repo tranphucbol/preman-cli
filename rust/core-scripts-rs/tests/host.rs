@@ -209,6 +209,82 @@ fn given_one_realm_when_checking_array_instanceof_then_true() {
     );
 }
 
+// --- ADR-036: a fresh realm per script, modules kept in the module realm ----------------------
+
+#[test]
+fn given_two_scripts_in_one_sandbox_when_first_patches_built_ins_then_second_has_fresh_ones() {
+    let mut sandbox = Sandbox::new().unwrap();
+    let mut store = VariableStore::new();
+    Script::new(
+        "Array.prototype.first = function () { return this[0]; }; \
+         Object.prototype.polluted = true; JSON.stringify = () => \"patched\"; Math.PI = 3;",
+    )
+    .run_in(&mut sandbox, &mut store)
+    .unwrap();
+    let outcome = Script::new(
+        "console.log(typeof [].first, ({}).polluted, JSON.stringify({ a: 1 }), Math.PI > 3);",
+    )
+    .run_in(&mut sandbox, &mut store)
+    .unwrap();
+    assert_eq!(texts(&outcome), ["undefined undefined {\"a\":1} true"]);
+}
+
+#[test]
+fn given_library_values_when_checked_against_script_built_ins_then_instanceof_holds() {
+    assert_eq!(
+        logs(
+            "const _ = require(\"lodash\"); const moment = require(\"moment\"); \
+             console.log(_.map([1], (x) => x) instanceof Array, _.clone({}) instanceof Object, \
+             moment(0).toDate() instanceof Date, _.noop instanceof Object, \
+             require(\"csv-parse/lib/sync\").parse(\"a,b\")[0] instanceof Array, \
+             pm.response === undefined, [] instanceof Array, Array.isArray(_.range(2)));"
+        ),
+        ["true true true true true true true true"]
+    );
+}
+
+#[test]
+fn given_errors_from_either_realm_when_asserted_then_chai_and_logs_see_their_class() {
+    let outcome = Script::new(
+        "pm.test(\"script error\", () => pm.expect(() => { throw new TypeError(\"x\"); }).to.throw(TypeError)); \
+         pm.test(\"library error\", () => pm.expect(() => require(\"lodash\").template(\"<%= a b %>\")()).to.throw(SyntaxError)); \
+         pm.test(\"instance\", () => pm.expect(require(\"lodash\").range(1)).to.be.an.instanceof(Array)); \
+         pm.test(\"fails\", () => pm.expect(1).to.equal(2)); \
+         class Mine extends Array {} \
+         console.log(new Mine() instanceof Mine, [] instanceof Mine, new Mine() instanceof Array);",
+    )
+    .run()
+    .unwrap();
+    let tests: Vec<(String, String)> = outcome
+        .tests
+        .iter()
+        .map(|t| (t.name.clone(), t.error.clone().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        tests,
+        [
+            ("script error".to_string(), String::new()),
+            ("library error".to_string(), String::new()),
+            ("instance".to_string(), String::new()),
+            ("fails".to_string(), "expected 1 to equal 2".to_string()),
+        ]
+    );
+    assert_eq!(texts(&outcome), ["true false true"]);
+}
+
+#[test]
+fn given_script_values_when_handed_to_a_library_then_it_reads_them() {
+    assert_eq!(
+        logs(
+            "const CryptoJS = require(\"crypto-js\"); \
+             const words = CryptoJS.lib.WordArray.create(new Uint8Array([104, 105])); \
+             console.log(CryptoJS.enc.Utf8.stringify(words), require(\"moment\").utc(new Date(0)).year(), \
+             require(\"lodash\").isPlainObject({}), require(\"lodash\").isDate(new Date()));"
+        ),
+        ["hi 1970 true true"]
+    );
+}
+
 #[test]
 fn given_infinite_loop_after_await_when_run_then_times_out() {
     let mut script = Script::new("await null; while (true) {}");
