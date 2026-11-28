@@ -120,15 +120,15 @@ Rust from TypeScript and go away with the lift.
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); open: import/migration window, React find bar (stays with the CodeMirror island), claimed by desktop-finish 2026-11-28 |
-| - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets claimed by packaging 2026-11-28 |
+| - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets done (packaging: `bun run tauri:perf` 9/9, cargo perf tests in core-api-rs and preman-ui, `docs/performance.md` Tauri section) |
 
 ### Phase D: lift and cutover
 
 | Step | State |
 | --- | --- |
 | `app lift`: fallback rate 0, every unit gated | done by hand (ADR-043, cli-hand-lift): `rust/app` is the pure binary (`main` calls `cli_rs::run`; fallback, kill switch and clap gone, manifest `lifted: true`); replay 741/741 on macOS (from this checkout after merge), 734/741 on Linux (platform-only, ADR-047); trycmd subset `rust/app/tests/app_cases.rs` 175 cases. `preman --version` 4.5 ms vs Node 108 ms; binary 17.9 MB (14.9 MB stripped) |
-| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles claimed by packaging 2026-11-28 |
-| Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | open |
+| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles done (packaging: `desktop-tauri` job, 4 ADR-023 targets, `PREMAN_DESKTOP: electron\|tauri`; orchestrator added the update payload upload and made `tauri` drop the Electron build and sign the Tauri manifests, so the cutover is the two switches); only the macOS arm64 leg proven locally |
+| Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | done: `docs/decisions/063-rust-and-tauri-replace-node-and-electron.md`, 001 marked superseded, index rows 062 and 063 |
 | `rust/cutover.sh` | open |
 
 ## Orchestration
@@ -154,14 +154,16 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
   request; ~390 us vs Node's ~128 us per local GET). Settled: the runner (wave 5) owns a keep-alive
   pool and passes it into `HttpInvokeOptions`.
-- Bundled google protos for a Rust binary: loading uses protox's embedded copies (nothing on
-  disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
-  whether protox's copies match the ones protobufjs ships. Claimed by packaging.
+- Bundled google protos for a Rust binary: settled in packaging. `bundled_proto_root()` looks
+  beside the executable, then `../Resources` (macOS), then `../lib/preman` (Linux), then the
+  checkout; `copy` prints that path. protox's well-known types match protobufjs's for every type a
+  request uses; `type.proto`, `api.proto` and `descriptor.proto` differ by protobuf release
+  (recorded in `handoff/packaging.md`, no action). The TypeScript cannot load a proto importing
+  `google/protobuf/api.proto` alone and a few pairs; the Rust loads them (left better).
 - `read-request-header-rs` keeps its own yaml-rust2 parser. The Rust CLI does not link it (only the
   TypeScript CLI and Electron engine load it), so it retires with them at the cutover; no move.
-- Desktop wasm is 2.28 MB (786 KB gzip, +8.3% in the protos round) and grows each round: set a
-  size budget with the ADR-020 re-measure (frame timings now measured unlocked, engine round 2
-  merge note).
+- Desktop wasm size: settled in packaging, budget 2.5 MiB wasm and 3.5 MiB for the whole embedded
+  page (2.36 MB and 3.24 MB measured), asserted by `bun run tauri:perf`.
 
 - `app replay` 730/741 with the CLI front door: 11 cases differ only by library error text
   (ADR-003: YAML parser, V8 vs QuickJS, OpenSSL/grpc-js vs rustls) or by the ADR-013 write
@@ -174,20 +176,36 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   different look; no replay case reaches it): accepted, ADR-041.
 - Native dialogs in the Tauri app (`tauri-plugin-dialog` behind one `dialog` command) cannot set
   button labels ("Search here", "Link to this" read "Open"): accepted, ADR-042.
-- The packaged Tauri `.app` does not ship `vendor/google-protos` yet (loading uses protox's
-  embedded copies); settle with the bundled-protos question in Phase D. Claimed by packaging.
-- Desktop size and launch budgets (ADR-020): desktop-main measured with the screen locked (.app
-  17.80 MiB, DMG 9.90 MiB, launch to first row ~870 ms warm / 4,050 ms cold, two 250 ms rAF
-  timeouts each; estimated ~360-400 ms warm unlocked). Re-measure unlocked before setting budgets.
+- The packaged Tauri `.app` ships `vendor/google-protos` (61 files, 452 KB, `bundle.resources`);
+  `desktop-tauri` checks every bundle carries it. Done in packaging.
+- Desktop size and launch budgets (ADR-020): settled in packaging, `docs/performance.md` "The Rust
+  desktop (Tauri)": launch to first row 1200 ms from spawn (800 in the page; measured 867-879),
+  5000 requests 4000 ms (1480-1810), idle memory of every process 350 MB (188-267; Electron ~370);
+  .app 18.13 MiB, DMG 10.4 MB.
 - Desktop diagnostics leftovers: Settings Diagnostics tab, live log stream and the resource sampler
   (Electron-only metrics) are not ported. Settled (ADR-006 amendment, orchestrator): port all three;
   the sampler measures the shell, each engine host and the webview. Claimed by desktop-finish.
 - Live `lifecycle.e2e.ts` quit-and-relaunch flaked once under load (session snapshot not written
   before quit); watch it in the final runs.
-- `@wdio/tauri-service` is still listed in `rust/desktop/e2e/package.json` but unused: remove when
-  the e2e package is next touched.
+- `@wdio/tauri-service` removed from `rust/desktop/e2e/package.json` in packaging.
+- README GIFs for the Tauri app (ADR-021) not recorded: two of the three scenes need the command
+  palette and the import window. Settled (orchestrator): record them in the round after
+  desktop-finish, once its parity audit says whether the palette is ported.
+- `ci.yml` has no job that builds or tests `rust/desktop`, so a release would be the first Linux and
+  Windows compile. Settled (orchestrator): add an Ubuntu 24.04 job (cargo fmt, clippy, test for
+  `rust/desktop`, wasm clippy) in the final round, sketch in `handoff/packaging.md`.
 
 ## Merge notes
+
+- `rust/packaging` merged 2026-11-28 (8910ebf, handoff `handoff/packaging.md`; one conflict in
+  `release.yml`, both blocks kept). Orchestrator added to `desktop-tauri` the `update-payload.sh`
+  step and `desktop-update-<target>` artifact, and made `PREMAN_DESKTOP: tauri` skip the Electron
+  `desktop` job, its `mac` download and manifest, and sign the Tauri manifests (darwin-arm64 as
+  `update-manifest.json`); under `electron` no Tauri manifest is signed. Checks here: release
+  profile `rust/app` 11,958,352 B (fat LTO, cgu 1, strip; 1m44s), `app replay` 741/741,
+  core-workspace-rs tests pass from the main checkout (its lib test reads the checkout path, so it
+  fails in a worktree only), actionlint clean. `bun run test` timing of `buildCatalog` 1000 fails
+  under load only (passes alone; `PREMAN_SKIP_PERF=1` green).
 
 - `rust/desktop-update` merged 2026-11-28 (f8e3734, fb734b5, ae95344; handoff
   `handoff/desktop-update.md`). Checks here: rust/desktop fmt + `cargo test --workspace`, repo
