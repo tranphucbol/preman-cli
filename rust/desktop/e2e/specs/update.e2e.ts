@@ -177,6 +177,7 @@ async function start(install: string): Promise<App> {
 
 async function openUpdates(browser: Browser): Promise<void> {
   await browser.$("#open-settings").click();
+  await browser.$("#settings-tab-diagnostics").click();
   await browser.$("#updates").waitForDisplayed();
 }
 

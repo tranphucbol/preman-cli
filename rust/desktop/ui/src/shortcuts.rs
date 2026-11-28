@@ -8,6 +8,10 @@ use wasm_bindgen::prelude::Closure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
+    /// Cmd+K, wherever the focus is.
+    Palette,
+    /// Cmd+Shift+F: the sidebar's workspace search.
+    Search,
     /// Cmd+F outside the code editor, which keeps Cmd+F for its own find.
     Filter,
     /// Cmd+B.
@@ -39,6 +43,8 @@ pub fn shortcut(key: &str, command: bool, ctrl: bool, shift: bool, in_editor: bo
         key.to_owned()
     };
     match (key.as_str(), shift) {
+        ("k", _) => Some(Shortcut::Palette),
+        ("f", true) => Some(Shortcut::Search),
         ("f", false) if !in_editor => Some(Shortcut::Filter),
         ("b", false) => Some(Shortcut::Sidebar),
         (",", _) => Some(Shortcut::Settings),
@@ -102,6 +108,8 @@ mod tests {
         assert_eq!(shortcut("s", true, false, false, false), Some(Shortcut::Save));
         assert_eq!(shortcut("Enter", true, false, false, false), Some(Shortcut::Send));
         assert_eq!(shortcut(",", true, false, false, false), Some(Shortcut::Settings));
+        assert_eq!(shortcut("k", true, false, false, true), Some(Shortcut::Palette));
+        assert_eq!(shortcut("F", true, false, true, true), Some(Shortcut::Search));
     }
 
     #[test]

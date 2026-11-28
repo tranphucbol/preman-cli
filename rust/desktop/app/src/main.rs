@@ -15,8 +15,10 @@ mod hosts;
 mod lifecycle;
 mod live;
 mod menu;
+mod migration;
 mod protos;
 mod reports;
+mod resources;
 mod run_live;
 mod runs;
 mod store;
@@ -37,7 +39,9 @@ use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use core_runner_rs::BodyStore;
-use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, HostFailure, SessionSnapshot, WorkspaceHandle};
+use protocol::session::{
+    CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
+};
 use protocol::{
     DialogAnswer, DialogAsk, EngineCall, EnginePush, EngineRequest, EngineResponse, GitStatus, Intent,
     RunAcknowledgement,
@@ -46,7 +50,7 @@ use serde_json::value::RawValue;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 
-use crate::diagnostics::{Diagnostics, Level, LogRecord};
+use crate::diagnostics::{Diagnostics, LOG_TAIL_LINES, Level, LogRecord};
 use crate::engine::Engine;
 use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
 use crate::hosts::{HostEvent, Hosts, Reply};
@@ -60,12 +64,14 @@ use crate::workspace::Workspace;
 /// showing the background colour and whatever the page did manage, rather than nothing at all.
 const SHOW_FALLBACK: Duration = Duration::from_secs(3);
 const STARTUP_LABEL: &str = "preman: first frame ";
+const SHELL_PANIC_LABEL: &str = "panic in the main process: ";
 /// The workspace the window now shows (`String`, or `null` for none): the page resumes it.
 const WORKSPACE_EVENT: &str = "workspace";
 /// `onHostFailure`: an engine that stopped, as the banner shows it.
 const HOST_FAILURE_EVENT: &str = "host-failure";
+/// `logLines`: the streamed log's batches.
+const LOG_LINES_EVENT: &str = "log-lines";
 const SHARED_PROTO_ROOT_ENV: &str = "PREMAN_SHARED_PROTO_ROOT";
-const LOG_TAIL_LINES: usize = 500;
 
 struct Shell {
     store: Store,
@@ -78,6 +84,8 @@ struct Shell {
     bounds: Mutex<Option<WindowBounds>>,
     started: Instant,
     shown: AtomicBool,
+    /// The View menu's zoom level, as Chromium counts it: 0 is actual size.
+    zoom: Mutex<f64>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -177,7 +185,7 @@ fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     shell.shown.store(false, Ordering::SeqCst);
     let state = shell.store.read();
-    let window = window::create(app, &shell.store.preferences(), state.window)?;
+    let window = window::create(app, &shell.store.preferences(), &shell.store.layout(), state.window)?;
     *lock(&shell.bounds) = window::bounds(&window);
     let handle = app.clone();
     window.on_window_event(move |event| match event {
@@ -215,6 +223,12 @@ fn save_preferences(app: AppHandle, shell: State<'_, Shell>, preferences: Prefer
         .store
         .save_preferences(&preferences)
         .map_err(|error| error.to_string())
+}
+
+/// Where the dividers were left, for the next launch's first frame.
+#[tauri::command]
+fn save_layout(shell: State<'_, Shell>, layout: Layout) -> Result<(), String> {
+    shell.store.save_layout(&layout).map_err(|error| error.to_string())
 }
 
 /// What went wrong in the page, in the log: a webview's console is not somewhere anyone looks,
@@ -414,6 +428,38 @@ fn forget_workspace(shell: State<'_, Shell>, root: String) -> Result<(), String>
     shell.store.forget(&root).map_err(|error| error.to_string())
 }
 
+/// `listPostmanWorkspaces`: what the signed-in Postman Desktop can see.
+#[tauri::command]
+async fn list_postman_workspaces() -> protocol::CloudWorkspaceList {
+    migration::list().await
+}
+
+/// `migratePostmanWorkspace`: a destination from the sheet, then the migration, its steps pushed
+/// as `migrate-progress`. The page opens the migrated workspace itself.
+#[tauri::command]
+async fn migrate_postman_workspace(app: AppHandle, workspace_id: String) -> protocol::MigrateResult {
+    let asking = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        dialogs::migrate_destination(&asking, &asking.state::<dialogs::Queued>())
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(target) = picked else {
+        return protocol::MigrateResult::Cancelled;
+    };
+    let pushing = app.clone();
+    let on_progress = Box::new(move |progress| {
+        let _ = pushing.emit(migration::PROGRESS_EVENT, migration::progress_push(progress));
+    });
+    let result = migration::migrate(workspace_id, target, on_progress).await;
+    if let protocol::MigrateResult::Failed { message, .. } = &result {
+        app.state::<Shell>()
+            .note(Level::Warn, &format!("the Postman migration failed: {message}"));
+    }
+    result
+}
+
 #[tauri::command]
 fn reveal_in_file_manager(target: String) -> Result<(), String> {
     lifecycle::reveal_in_file_manager(Path::new(&target)).map_err(|error| error.to_string())
@@ -444,13 +490,62 @@ fn diagnostics(app: AppHandle, shell: State<'_, Shell>) -> DiagnosticsInfo {
         log_file: shell.diagnostics.log_file().to_string_lossy().into_owned(),
         directory: shell.diagnostics.directory().to_string_lossy().into_owned(),
         app_version: app.package_info().version.to_string(),
+        tauri_version: tauri::VERSION.to_owned(),
+        webview_version: tauri::webview_version().unwrap_or_default(),
     }
+}
+
+/// `watchLog`: the Diagnostics tab's stream switch; batches arrive as `log-lines`.
+#[tauri::command]
+fn watch_log(shell: State<'_, Shell>, watching: bool) {
+    shell.diagnostics.watch_log(watching);
 }
 
 /// The log's last lines, for the Settings pane's Diagnostics tab.
 #[tauri::command(async)]
 fn read_log(shell: State<'_, Shell>) -> Vec<LogRecord> {
     shell.diagnostics.read_tail(LOG_TAIL_LINES)
+}
+
+/// The Protos tab's shared proto root: what this machine chose, and the default.
+#[tauri::command]
+fn shared_proto_root(shell: State<'_, Shell>) -> protocol::session::SharedProtoRoot {
+    protocol::session::SharedProtoRoot {
+        configured: shell.store.shared_proto_root(),
+        default_root: core_workspace_rs::port::links::DEFAULT_SHARED_PROTO_ROOT.to_owned(),
+    }
+}
+
+/// `savePreferences` with a moved `sharedProtoRoot`: an engine reads the root from its
+/// environment, fixed at spawn, so the running ones are closed; the page then reopens its
+/// workspace, which spawns the one it needs with the new value.
+#[tauri::command]
+fn save_shared_proto_root(shell: State<'_, Shell>, root: Option<String>) -> Result<(), String> {
+    let root = root.map(|root| root.trim().to_owned()).filter(|root| !root.is_empty());
+    if shell.store.shared_proto_root() == root {
+        return Ok(());
+    }
+    shell
+        .store
+        .save_shared_proto_root(root.as_deref())
+        .map_err(|error| error.to_string())?;
+    shell.hosts.set_env(SHARED_PROTO_ROOT_ENV, root);
+    shell.hosts.close_all();
+    Ok(())
+}
+
+/// `watchResources`: the Resources tab's sampler, on only while the tab is showing (repo ADR 040).
+#[tauri::command]
+fn watch_resources(sampler: State<'_, resources::Sampler>, watching: bool) {
+    sampler.watch(watching);
+}
+
+/// `clipboard.readText()`: the import dialog's paste. Read by the shell, as Electron's main
+/// process would, because WebKit asks the reader before a page may read the clipboard.
+#[tauri::command]
+fn read_clipboard(app: AppHandle) -> String {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard().read_text().unwrap_or_default()
 }
 
 /// `windowControl`: the buttons a frameless window draws itself.
@@ -615,7 +710,46 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
             }
             menu::forward(app, menu::CHECK_FOR_UPDATES);
         }
+        menu::RELOAD
+        | menu::FORCE_RELOAD
+        | menu::TOGGLE_DEVTOOLS
+        | menu::RESET_ZOOM
+        | menu::ZOOM_IN
+        | menu::ZOOM_OUT => {
+            view_menu(app, id);
+        }
         id => menu::forward(app, id),
+    }
+}
+
+/// The View menu: the webview reloads (the page resumes the attached workspace), its inspector
+/// toggles, or its zoom moves. Force Reload is a reload: WebKit has no cache-bypassing one.
+fn view_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let Some(window) = app.get_webview_window(window::MAIN_LABEL) else {
+        return;
+    };
+    let shell = app.state::<Shell>();
+    let zoomed = {
+        let mut zoom = lock(&shell.zoom);
+        menu::zoom_level(id, *zoom).inspect(|level| *zoom = *level)
+    };
+    if let Some(level) = zoomed {
+        let _ = window.set_zoom(menu::zoom_factor(level));
+        return;
+    }
+    match id {
+        menu::RELOAD | menu::FORCE_RELOAD => {
+            let _ = window.reload();
+        }
+        #[cfg(debug_assertions)]
+        menu::TOGGLE_DEVTOOLS => {
+            if window.is_devtools_open() {
+                window.close_devtools();
+            } else {
+                window.open_devtools();
+            }
+        }
+        _ => {}
     }
 }
 
@@ -623,12 +757,15 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
     match event {
         // The last window closed: `window-all-closed`. The engines go; on macOS the app stays.
         RunEvent::ExitRequested { code: None, api, .. } => {
+            // Nobody sent `watch_resources(false)`: the page that would have is gone.
+            app.state::<resources::Sampler>().watch(false);
             app.state::<Shell>().hosts.close_all();
             if cfg!(target_os = "macos") {
                 api.prevent_exit();
             }
         }
         RunEvent::Exit => {
+            app.state::<resources::Sampler>().watch(false);
             let shell = app.state::<Shell>();
             shell.save_bounds();
             shell.hosts.close_all();
@@ -668,6 +805,12 @@ fn main() {
         throwaway,
         dirs::home_dir().as_deref(),
     )));
+    // Electron's `uncaughtExceptionMonitor`: observe and die. The build aborts on a panic, so this
+    // line is the only account of it the log gets.
+    let dying = Arc::clone(&log);
+    std::panic::set_hook(Box::new(move |info| {
+        dying.write(Level::Fatal, &format!("{SHELL_PANIC_LABEL}{info}"));
+    }));
     let refusals = Arc::clone(&log);
     let store = Store::open(&profile, move |file, code| {
         refusals.write(
@@ -700,6 +843,7 @@ fn main() {
         .plugin(tauri_plugin_wdio_webdriver::init())
         .invoke_handler(tauri::generate_handler![
             save_preferences,
+            save_layout,
             page_ready,
             page_error,
             catalog,
@@ -714,10 +858,17 @@ fn main() {
             create_workspace,
             forget_workspace,
             reveal_in_file_manager,
+            list_postman_workspaces,
+            migrate_postman_workspace,
             read_session,
             save_session,
             diagnostics,
             read_log,
+            watch_log,
+            watch_resources,
+            shared_proto_root,
+            save_shared_proto_root,
+            read_clipboard,
             control_window,
             updates::update_view,
             updates::check_for_update,
@@ -740,6 +891,7 @@ fn main() {
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         save_preferences,
+        save_layout,
         page_ready,
         page_error,
         catalog,
@@ -754,10 +906,17 @@ fn main() {
         create_workspace,
         forget_workspace,
         reveal_in_file_manager,
+        list_postman_workspaces,
+        migrate_postman_workspace,
         read_session,
         save_session,
         diagnostics,
         read_log,
+        watch_log,
+        watch_resources,
+        shared_proto_root,
+        save_shared_proto_root,
+        read_clipboard,
         control_window,
         updates::update_view,
         updates::check_for_update,
@@ -769,6 +928,7 @@ fn main() {
     ]);
     let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .menu(menu::build)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(move |app| {
@@ -783,6 +943,11 @@ fn main() {
                     tauri::VERSION
                 ),
             );
+            let streaming = app.handle().clone();
+            log.stream_to(move |batch| {
+                let _ = streaming.emit(LOG_LINES_EVENT, batch);
+            });
+            app.manage(resources::Sampler::new(app.handle().clone()));
             app.manage(Workspace::from_env());
             app.manage(dialogs::Queued::default());
             let bodies = Arc::new(Mutex::new(BodyStore::default()));
@@ -810,6 +975,7 @@ fn main() {
                 bounds: Mutex::new(None),
                 started,
                 shown: AtomicBool::new(false),
+                zoom: Mutex::new(0.0),
             });
             let shell = app.state::<Shell>();
             app.manage(updates::create(app.handle(), &shell.diagnostics));

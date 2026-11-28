@@ -560,7 +560,23 @@ pub enum BannerTone {
 const BANNER_DETAILS: &str = "flex flex-col overflow-y-auto overscroll-contain max-h-32";
 const BANNER_VISIBLE_DETAILS: usize = 8;
 
-/// `ui/Banner.tsx`: the one notice bar, above what it is about. Its copy button is left out.
+const COPY_ERROR_LABEL: &str = "Copy error";
+
+/// What a danger banner's copy button puts on the clipboard: the headline, then every detail line,
+/// not only the eight on screen.
+pub fn banner_text(message: &str, detail: Option<&str>, details: &[String]) -> String {
+    let headline = match detail {
+        Some(detail) => format!("{message} {detail}"),
+        None => message.to_owned(),
+    };
+    std::iter::once(headline)
+        .chain(details.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `ui/Banner.tsx`: the one notice bar, above what it is about. A danger banner carries the one
+/// string worth pasting into a bug report, so it has a copy button; a warning never does.
 #[component]
 pub fn Banner(
     tone: BannerTone,
@@ -573,6 +589,11 @@ pub fn Banner(
         BannerTone::Danger => ("border-danger/40 bg-danger/10", "text-danger"),
         BannerTone::Warn => ("border-warn/40 bg-warn/10", "text-warn"),
     };
+    let copied = (tone == BannerTone::Danger).then(|| banner_text(&message, detail.as_deref(), &details));
+    let copy = use_callback(move |()| {
+        let text = copied.clone();
+        Box::pin(async move { text }) as futures_util::future::LocalBoxFuture<'static, Option<String>>
+    });
     rsx! {
         div { role: "alert", class: "flex shrink-0 items-start gap-2 border-b px-gutter py-1.5 {surface}",
             {glyph(icons::WARNING_FILL, icons::ICON_SIZE, &format!("mt-px shrink-0 {ink}"))}
@@ -594,7 +615,46 @@ pub fn Banner(
                     }
                 }
             }
-            {children}
+            div { class: "flex shrink-0 items-center gap-1",
+                if tone == BannerTone::Danger {
+                    CopyButton { label: COPY_ERROR_LABEL, read: copy }
+                }
+                {children}
+            }
+        }
+    }
+}
+
+const PROGRESS_TRACK: &str = "relative h-1 w-full overflow-hidden rounded-full bg-control";
+const PROGRESS_FILL: &str =
+    "h-full w-full origin-left bg-accent transition-transform duration-(--duration-panel) ease-out";
+
+/// `ui/Progress.tsx`: a determinate bar when the total is known, the in-flight sweep when not
+/// (no `aria-valuenow`, which is how ARIA spells indeterminate).
+#[component]
+pub fn Progress(done: u64, total: Option<u64>, label: String, #[props(default)] class: String) -> Element {
+    match total {
+        None => rsx! {
+            div {
+                role: "progressbar",
+                aria_label: "{label}",
+                class: "{PROGRESS_TRACK} inflight-bar {class}",
+                style: "--inflight-thickness: 4px",
+            }
+        },
+        Some(total) => {
+            let scale = crate::model::migration::bar_scale(done, Some(total));
+            rsx! {
+                div {
+                    role: "progressbar",
+                    aria_label: "{label}",
+                    aria_valuemin: "0",
+                    aria_valuemax: "{total}",
+                    aria_valuenow: "{done}",
+                    class: "{PROGRESS_TRACK} {class}",
+                    div { class: PROGRESS_FILL, style: "transform: scaleX({scale})" }
+                }
+            }
         }
     }
 }
@@ -606,5 +666,20 @@ pub fn skeleton_block(width: Option<u32>, class: &str) -> Element {
             class: "skeleton-block {class}",
             style: width.map(|width| format!("width: {width}%")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::banner_text;
+
+    #[test]
+    fn given_a_danger_banner_when_copied_then_the_headline_leads_every_detail_line() {
+        let details = vec!["one".to_owned(), "two".to_owned()];
+        assert_eq!(
+            banner_text("Failed", Some("x.yaml"), &details),
+            "Failed x.yaml\none\ntwo"
+        );
+        assert_eq!(banner_text("Failed", None, &[]), "Failed");
     }
 }

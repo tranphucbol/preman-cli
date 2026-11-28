@@ -22,7 +22,6 @@ use crate::shell::{AppearanceStore, Handle, clamp_share};
 use crate::workspace::WorkspaceStore;
 
 const OVERSCAN: usize = 12;
-const LIST_DEFAULT: f64 = 0.38;
 const LIST_MIN: f64 = 0.20;
 const DETAIL_MIN: f64 = 0.25;
 /// Iterations are zero-based on the wire, so a row's ordinal is its iteration plus one.
@@ -282,7 +281,7 @@ fn Summary(run: Run) -> Element {
 #[component]
 fn Exchange(run: Run) -> Element {
     let session = use_context::<SessionStore>();
-    let mut share = use_signal(|| LIST_DEFAULT);
+    let mut share = use_context::<crate::layout::LayoutStore>().runner;
     let mut width = use_signal(|| 0.0_f64);
     let focused = session.runs.read().focused_request().cloned();
     rsx! {

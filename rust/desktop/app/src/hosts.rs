@@ -117,8 +117,9 @@ struct Host {
 
 struct Shared {
     exe: PathBuf,
-    /// Variables every engine starts with besides the shell's own environment.
-    env: Vec<(String, String)>,
+    /// Variables every engine starts with besides the shell's own environment; `None` takes one
+    /// the shell has away from them.
+    env: Mutex<Vec<(String, Option<String>)>>,
     hosts: Mutex<HashMap<String, Arc<Host>>>,
     diagnostics: Arc<Diagnostics>,
     sink: Sink,
@@ -132,7 +133,7 @@ impl Hosts {
     pub fn new(exe: PathBuf, diagnostics: Arc<Diagnostics>, sink: Sink, env: Vec<(String, String)>) -> Self {
         Self(Arc::new(Shared {
             exe,
-            env,
+            env: Mutex::new(env.into_iter().map(|(key, value)| (key, Some(value))).collect()),
             hosts: Mutex::new(HashMap::new()),
             diagnostics,
             sink,
@@ -165,12 +166,26 @@ impl Hosts {
         host
     }
 
+    /// What engines started from now on are given for `key`; running ones keep theirs until they
+    /// are closed.
+    pub fn set_env(&self, key: &str, value: Option<String>) {
+        let mut env = lock(&self.0.env);
+        env.retain(|(known, _)| known != key);
+        env.push((key.to_owned(), value));
+    }
+
     fn spawn(&self, host: &Arc<Host>) {
         let respawns = host.respawns.load(Ordering::SeqCst);
-        let spawned = Command::new(&self.0.exe)
+        let mut command = Command::new(&self.0.exe);
+        for (key, value) in lock(&self.0.env).iter() {
+            match value {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
+        }
+        let spawned = command
             .arg(ENGINE_HOST_FLAG)
             .arg(&host.root)
-            .envs(self.0.env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -28,6 +28,7 @@ const CHECKOUT_DIALOG_TITLE_PREFIX: &str = "Locate the ";
 const CHECKOUT_DIALOG_TITLE_SUFFIX: &str = " checkout";
 const REPORT_DIALOG_TITLE: &str = "Export run report";
 const WORKSPACE_DIALOG_TITLE: &str = "Open a Postman workspace";
+const MIGRATE_DIALOG_TITLE: &str = "Choose an empty directory for the migrated workspace";
 
 /// Answers queued by the WebdriverIO suite, taken before any native dialog is shown; and in an
 /// `e2e` build the message boxes, kept for the suite to read instead of shown, since WebDriver
@@ -141,4 +142,14 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, queued: &Queued, ask: &DialogAsk) 
         std::fs::write(PathBuf::from(path), text).map_err(|error| format!("{path}: {error}"))?;
     }
     Ok(picked)
+}
+
+/// `migratePostmanWorkspace`'s destination: a directory, created in the sheet if need be; `None`
+/// when dismissed. Electron's button reads "Migrate here"; this one is the system's "Open".
+pub fn migrate_destination<R: Runtime>(app: &AppHandle<R>, queued: &Queued) -> Option<String> {
+    queued
+        .take()
+        .unwrap_or_else(|| paths(picker(app, MIGRATE_DIALOG_TITLE).blocking_pick_folder()))
+        .into_iter()
+        .next()
 }

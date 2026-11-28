@@ -35,6 +35,7 @@ pub const CATALOG_PUSH: char = 'K';
 pub const PUSH: char = 'P';
 const CLEAN_EXIT: i32 = 0;
 const USAGE_EXIT: i32 = 1;
+const PANIC_LABEL: &str = "the engine panicked: ";
 
 /// What the shell asks an engine. The four engine commands, with the page's own shapes inside.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,6 +153,14 @@ pub fn serve(args: &[String]) -> i32 {
         eprintln!("{}", tag_line(Level::Error, "usage: preman --engine-host <workspace>"));
         return USAGE_EXIT;
     };
+    // Electron's host is a Node process, whose death the shell learns of with a Node diagnostic
+    // report. A Rust host has no report to write; it says what panicked, at `fatal`, one tagged
+    // line per line so the shell's log keeps the level for all of it.
+    std::panic::set_hook(Box::new(|info| {
+        for line in format!("{PANIC_LABEL}{info}").lines() {
+            eprintln!("{}", tag_line(Level::Fatal, line));
+        }
+    }));
     let out = Out(Arc::new(Mutex::new(io::stdout())));
     let pushes = out.clone();
     let live = Live::for_root(root, move |outgoing| match outgoing {

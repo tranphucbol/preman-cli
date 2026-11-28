@@ -1,10 +1,9 @@
 //! The application menu: `main.ts`'s template, item for item.
 //!
 //! Open Workspace… is the shell's own (`main.rs`'s `open_workspace_dialog`); every other item the
-//! page acts on is sent to it as a `menu` event carrying the item's id. Check for Updates… is both:
-//! the shell starts the check (`updates.rs`) and the page opens Settings to show it. Migrate from
-//! Postman… stays disabled until migration is ported, so the menu shows what is coming without
-//! offering what is not there.
+//! page acts on is sent to it as a `menu` event carrying the item's id. The View menu's reload and
+//! zoom items are the shell's too, standing in for Electron's `viewMenu` role. Check for Updates…
+//! is both: the shell starts the check (`updates.rs`) and the page opens Settings to show it.
 
 use tauri::menu::{Menu, MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -17,22 +16,22 @@ const CREATE_WORKSPACE: &str = "create-workspace";
 const MIGRATE_POSTMAN: &str = "migrate-postman";
 const IMPORT_COMMAND: &str = "import-command";
 const COPY_COMMAND: &str = "copy-command";
-
-/// The items that are only placeholders until their feature is ported.
-const NOT_YET: bool = false;
+pub const RELOAD: &str = "reload";
+pub const FORCE_RELOAD: &str = "force-reload";
+pub const TOGGLE_DEVTOOLS: &str = "toggle-devtools";
+pub const RESET_ZOOM: &str = "reset-zoom";
+pub const ZOOM_IN: &str = "zoom-in";
+pub const ZOOM_OUT: &str = "zoom-out";
 
 fn file_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let open = MenuItemBuilder::with_id(OPEN_WORKSPACE, "Open Workspace…")
         .accelerator("CmdOrCtrl+Shift+O")
         .build(app)?;
-    let migrate = MenuItemBuilder::with_id(MIGRATE_POSTMAN, "Migrate from Postman…")
-        .enabled(NOT_YET)
-        .build(app)?;
     let builder = SubmenuBuilder::new(app, "File")
         .item(&open)
         .item(&item(CREATE_WORKSPACE, "Create New Workspace…")?)
-        .item(&migrate)
+        .item(&item(MIGRATE_POSTMAN, "Migrate from Postman…")?)
         .item(&item(IMPORT_COMMAND, "Import from cURL or grpcurl…")?)
         .item(&item(COPY_COMMAND, "Copy as cURL or grpcurl")?);
     let builder = if cfg!(target_os = "macos") {
@@ -80,15 +79,57 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .paste()
         .select_all()
         .build()?;
-    let view = SubmenuBuilder::new(app, "View").fullscreen().build()?;
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
         .separator()
         .close_window()
         .build()?;
-    menu.append_items(&[&edit, &view, &window])?;
+    menu.append_items(&[&edit, &view_menu(app)?, &window])?;
     Ok(menu)
+}
+
+/// Electron's `viewMenu` role: reload, the developer tools where the build has them, zoom, and
+/// full screen. Tauri has no such role, so the items are the shell's own (`main.rs`'s `on_menu`).
+fn view_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    let item = |id: &str, text: &str, keys: &str| MenuItemBuilder::with_id(id, text).accelerator(keys).build(app);
+    let builder = SubmenuBuilder::new(app, "View")
+        .item(&item(RELOAD, "Reload", "CmdOrCtrl+R")?)
+        .item(&item(FORCE_RELOAD, "Force Reload", "CmdOrCtrl+Shift+R")?);
+    // Tauri compiles the inspector into debug builds only; a release has no tools to toggle.
+    let builder = if cfg!(debug_assertions) {
+        builder.item(&item(TOGGLE_DEVTOOLS, "Toggle Developer Tools", "Alt+CmdOrCtrl+I")?)
+    } else {
+        builder
+    };
+    builder
+        .separator()
+        .item(&item(RESET_ZOOM, "Actual Size", "CmdOrCtrl+0")?)
+        .item(&item(ZOOM_IN, "Zoom In", "CmdOrCtrl+=")?)
+        .item(&item(ZOOM_OUT, "Zoom Out", "CmdOrCtrl+-")?)
+        .separator()
+        .fullscreen()
+        .build()
+}
+
+/// Chromium's zoom step: each level is 20% more than the last, as Electron's `zoomIn` moves it.
+const ZOOM_BASE: f64 = 1.2;
+const ZOOM_STEP: f64 = 0.5;
+const ZOOM_LIMIT: f64 = 9.0;
+
+/// The zoom level after `id`, from `level`; `None` for an item that is not a zoom.
+pub fn zoom_level(id: &str, level: f64) -> Option<f64> {
+    match id {
+        RESET_ZOOM => Some(0.0),
+        ZOOM_IN => Some((level + ZOOM_STEP).min(ZOOM_LIMIT)),
+        ZOOM_OUT => Some((level - ZOOM_STEP).max(-ZOOM_LIMIT)),
+        _ => None,
+    }
+}
+
+/// The page scale a zoom level stands for.
+pub fn zoom_factor(level: f64) -> f64 {
+    ZOOM_BASE.powf(level)
 }
 
 /// The menu bar as text, for the e2e suite to compare with Electron's template.
@@ -129,4 +170,19 @@ const SEPARATOR_TEXT: &str = "-";
 /// Every custom item reaches the page; the predefined ones never get here.
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let _ = app.emit(MENU_EVENT, id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_zoom_items_when_chosen_then_the_level_moves_as_chromium_moves_it() {
+        assert_eq!(zoom_level(ZOOM_IN, 0.0), Some(0.5));
+        assert_eq!(zoom_level(ZOOM_OUT, 0.0), Some(-0.5));
+        assert_eq!(zoom_level(RESET_ZOOM, 3.5), Some(0.0));
+        assert_eq!(zoom_level(ZOOM_IN, ZOOM_LIMIT), Some(ZOOM_LIMIT));
+        assert_eq!(zoom_level(RELOAD, 1.0), None);
+        assert!((zoom_factor(1.0) - 1.2).abs() < f64::EPSILON);
+    }
 }

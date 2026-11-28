@@ -67,6 +67,48 @@ pub fn order_between(prev: Option<f64>, next: Option<f64>) -> Option<f64> {
     (gap > MIN_GAP).then(|| prev + (gap / HALF).floor())
 }
 
+/// `planDuplicate`: where a copy of `target_id` lands, directly below the original. Never refuses:
+/// the worst case is no order at all, which core reads as last. `reorder` runs first, and only when
+/// the gap below the original was exhausted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DuplicatePlan {
+    pub order: Option<f64>,
+    pub reorder: Vec<MutateOp>,
+}
+
+pub fn plan_duplicate(nodes: &[CatalogNode], target_id: &str) -> DuplicatePlan {
+    let unplaced = DuplicatePlan {
+        order: None,
+        reorder: Vec::new(),
+    };
+    let Some(target) = nodes.iter().find(|node| node.id == target_id) else {
+        return unplaced;
+    };
+    let siblings: Vec<&CatalogNode> = nodes.iter().filter(|node| node.parent_id == target.parent_id).collect();
+    let Some(target_at) = siblings.iter().position(|node| node.id == target_id) else {
+        return unplaced;
+    };
+    let next = siblings.get(target_at + 1).map(|node| node.order);
+    if let Some(slot) = order_between(Some(target.order), next) {
+        return DuplicatePlan {
+            order: Some(slot),
+            reorder: Vec::new(),
+        };
+    }
+    let order_by_id = siblings
+        .iter()
+        .enumerate()
+        .map(|(position, node)| {
+            let position = if position <= target_at { position } else { position + 1 };
+            (node.id.clone(), slot_at(position))
+        })
+        .collect();
+    DuplicatePlan {
+        order: Some(slot_at(target_at + 1)),
+        reorder: vec![MutateOp::Reorder { order_by_id }],
+    }
+}
+
 /// The writes that put `dragged_id` before, after or inside `over_id`.
 pub fn resolve_drop(nodes: &[CatalogNode], dragged_id: &str, over_id: &str, side: DropSide) -> DropPlan {
     let by_id: HashMap<&str, &CatalogNode> = nodes.iter().map(|node| (node.id.as_str(), node)).collect();
@@ -210,6 +252,30 @@ mod tests {
         assert_eq!(order_between(None, None), Some(ORDER_STEP));
         assert_eq!(order_between(Some(ORDER_ABSENT), None), None);
         assert!(order_between(None, Some(ORDER_ABSENT)).is_some());
+    }
+
+    #[test]
+    fn given_room_below_when_a_duplicate_is_planned_then_the_copy_lands_in_the_gap() {
+        let plan = plan_duplicate(&three_in_a_row(), "alpha/one");
+        assert_eq!(plan.order, Some(1500.0));
+        assert!(plan.reorder.is_empty());
+        assert_eq!(plan_duplicate(&three_in_a_row(), "alpha/three").order, Some(4000.0));
+        assert_eq!(plan_duplicate(&three_in_a_row(), "missing").order, None);
+    }
+
+    #[test]
+    fn given_no_room_below_when_a_duplicate_is_planned_then_the_siblings_open_a_hole() {
+        let nodes = vec![
+            collection("alpha", ORDER_STEP),
+            request("alpha/one", "alpha", 1.0, 1),
+            request("alpha/two", "alpha", 2.0, 1),
+        ];
+        let plan = plan_duplicate(&nodes, "alpha/one");
+        assert_eq!(plan.order, Some(2000.0));
+        assert_eq!(
+            reorder(&plan.reorder[0]),
+            &BTreeMap::from([("alpha/one".to_owned(), 1000.0), ("alpha/two".to_owned(), 3000.0)])
+        );
     }
 
     #[test]

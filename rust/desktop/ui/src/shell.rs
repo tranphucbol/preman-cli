@@ -11,24 +11,30 @@ use futures_util::StreamExt;
 use std::rc::Rc;
 
 use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, WorkspaceHandle};
-use protocol::{Catalog, DocumentKind, EnginePush, Intent, MutateOp, RequestKind};
+use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
 use crate::controls::{Banner, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block};
+use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::import_pane::ImportPane;
+use crate::layout::{LayoutStore, sidebar_share as sidebar_share_within, use_layout_persistence};
 use crate::menu::{ContextMenu, Entry};
+use crate::migrate_pane::{MigratePane, MigrationFeed};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
+use crate::palette::CommandPalette;
 use crate::persist::{self, Persistence};
 use crate::protos_pane::ProtosPane;
 use crate::request_editor::{GroupEditor, RequestEditor};
 use crate::response_pane::ResponsePane;
 use crate::runner_pane::RunnerPane;
-use crate::session::{Ask, CreateTarget, Overlay, SessionStore};
+use crate::search_pane::SearchStore;
+use crate::session::{Ask, CreateTarget, ImportAsk, Overlay, SessionStore};
 use crate::settings::SettingsPane;
 use crate::shortcuts::{self, Shortcut};
 use crate::sidebar::Sidebar;
@@ -42,8 +48,6 @@ const ISLAND_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidd
 const CLASSIC_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col";
 /// The chrome that sits on the frame under Islands: its `bg-panel` reads as the frame.
 const FRAME_SURFACE: &str = "bg-panel [--color-panel:var(--color-frame)] [--color-hover:var(--color-frame-raised)]";
-
-pub const BUTTON_QUIET: &str = "inline-flex h-control shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none focus:border-accent";
 
 /// The menu items the page answers, as the shell names them.
@@ -53,6 +57,7 @@ const MENU_CHECK_FOR_UPDATES: &str = "check-for-updates";
 const MENU_CREATE_WORKSPACE: &str = "create-workspace";
 const MENU_IMPORT: &str = "import-command";
 const MENU_COPY_COMMAND: &str = "copy-command";
+const MENU_MIGRATE: &str = "migrate-postman";
 /// `CREATE_WORKSPACE_ASK`'s title in `App.tsx`.
 const CREATE_WORKSPACE_TITLE: &str = "Create new workspace";
 /// Frames to wait for the first row before giving up on timing a catalog's paint.
@@ -60,12 +65,8 @@ const PAINT_FRAMES: u32 = 120;
 
 /// `App.tsx`'s split defaults, as shares of the group: the console's height when it opens, the
 /// request's share of the exchange, and the floors a drag stops at.
-/// `SIDEBAR_OPEN` in `App.tsx`: the sidebar's share of the row, the editor taking the rest.
-const SIDEBAR_SHARE: &str = "flex: 22 1 0%";
-const EDITOR_SHARE: &str = "flex: 78 1 0%";
-const CONSOLE_OPEN: f64 = 0.30;
+/// The defaults themselves are `layout.rs`'s, which keeps what a drag left.
 const CONSOLE_MIN: f64 = 0.12;
-const REQUEST_DEFAULT: f64 = 0.55;
 const REQUEST_MIN: f64 = 0.20;
 const RESPONSE_MIN: f64 = 0.15;
 const EDITOR_SKELETON_LINES: usize = 6;
@@ -86,10 +87,12 @@ const HANDLE_GUTTER_PAINT: &str = "relative z-handle shrink-0 outline-none after
 const HANDLE_GUTTER_ROW: &str =
     "h-island-gap cursor-row-resize after:absolute after:inset-x-0 after:top-1/2 after:h-0.5 after:-translate-y-1/2";
 const HANDLE_COLUMN: &str = "w-px cursor-col-resize";
+/// `react-resizable-panels`' keyboard step, 5% of the group, and Home/End's "as far as it goes".
+const HANDLE_KEY_STEP: f64 = 0.05;
+const HANDLE_FAR: f64 = 20.0;
 const HANDLE_GUTTER_COLUMN: &str =
     "w-island-gap cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2";
-/// `App.tsx`'s `COMMAND_DEFAULT` and `COMMAND_MIN`: the aside opens on a third of the exchange.
-const COMMAND_DEFAULT: f64 = 1.0 / 3.0;
+/// `App.tsx`'s `COMMAND_MIN`: the aside opens on a third of the exchange (`COMMAND_DEFAULT`).
 const COMMAND_MIN: f64 = 0.20;
 const EXCHANGE_MIN: f64 = 0.30;
 
@@ -140,13 +143,26 @@ pub fn App() -> Element {
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
     crate::update::use_updates();
+    let search = use_context_provider(SearchStore::new);
+    let feed = use_context_provider(|| MigrationFeed(Signal::new(None)));
+    let log = use_context_provider(LogStore::new);
+    let resources = use_context_provider(ResourcesStore::new);
+    use_diagnostics_listeners(log, resources);
     let mut overlay = session.overlay;
-    let mut sidebar_open = use_signal(|| true);
+    let layout = use_context_provider(|| LayoutStore::new(&boot.layout));
+    use_hook(move || {
+        let mut console_open = session.console_open;
+        console_open.set(boot.layout.console_open.unwrap_or(false));
+    });
+    use_layout_persistence(layout, session.console_open);
+    let mut sidebar_open = layout.sidebar_open;
+    let mut sidebar_share = layout.sidebar;
+    let mut row_width = use_signal(|| 0.0_f64);
     let confirm = use_signal(|| None::<String>);
-    let mut console_share = use_signal(|| CONSOLE_OPEN);
+    let mut console_share = layout.console;
     let mut group_height = use_signal(|| 0.0_f64);
 
-    let mut host_failure = use_signal(|| None::<HostFailure>);
+    let mut host_failure = session.host_failure;
 
     // What the window shows, in the order it was told: the workspace at launch, another one
     // opened later, and the catalogs the engine pushes in between. One queue, so a catalog pushed
@@ -182,6 +198,9 @@ pub fn App() -> Element {
             match next {
                 Shown::Workspace { root, launch } => {
                     host_failure.set(None);
+                    if !launch {
+                        search.clear();
+                    }
                     open_session(workspace, session, root, launch).await;
                 }
                 Shown::Catalog(text) => {
@@ -205,6 +224,20 @@ pub fn App() -> Element {
         }
     });
 
+    use_future(move || async move {
+        let mut progress = feed.0;
+        if let Err(error) = bridge::listen(
+            bridge::MIGRATE_PROGRESS_EVENT,
+            move |next: protocol::MigrationProgress| {
+                progress.set(Some(next));
+            },
+        )
+        .await
+        {
+            web_sys::console::info_1(&format!("no migration progress: {error}").into());
+        }
+    });
+
     // The engine's pushes: a run's events as they happen, and its end.
     use_future(move || async move {
         let (sender, mut pushed) = futures_channel::mpsc::unbounded::<EnginePush>();
@@ -223,32 +256,30 @@ pub fn App() -> Element {
 
     use_future(move || async move {
         shortcuts::listen(move |shortcut| {
-            let active = workspace.tabs.peek().active.clone();
             match shortcut {
+                Shortcut::Palette => {
+                    let mut palette = session.palette;
+                    palette.set(true);
+                }
+                Shortcut::Search => {
+                    sidebar_open.set(true);
+                    search.go_to();
+                }
                 Shortcut::Filter => {
                     sidebar_open.set(true);
-                    let mut focus = workspace.filter_focus;
-                    focus += 1;
+                    search.dismiss();
+                    // The box may only mount this frame (sidebar shut, or search showing), and
+                    // it takes the count it mounts with as already answered.
+                    spawn(async move {
+                        dom::next_frame_within().await;
+                        let mut focus = workspace.filter_focus;
+                        focus += 1;
+                    });
                 }
                 Shortcut::Sidebar => sidebar_open.toggle(),
                 Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
-                Shortcut::Save => {
-                    if let Some(node_id) = active {
-                        session.save(workspace, &node_id);
-                    }
-                }
-                Shortcut::Send => {
-                    let request = active.filter(|id| {
-                        workspace
-                            .tabs
-                            .peek()
-                            .get(id)
-                            .is_some_and(|tab| tab.kind == DocumentKind::Request)
-                    });
-                    if let Some(node_id) = request {
-                        session.send(workspace, &node_id);
-                    }
-                }
+                Shortcut::Save => save_active(workspace, session),
+                Shortcut::Send => send_active(workspace, session),
                 Shortcut::NextTab(step) => {
                     let next = workspace.tabs.peek().neighbour(step).map(|tab| tab.node_id.clone());
                     if let Some(next) = next {
@@ -269,10 +300,20 @@ pub fn App() -> Element {
         }
         while let Some(id) = picks.next().await {
             match id.as_str() {
-                MENU_SETTINGS | MENU_CHECK_FOR_UPDATES => overlay.set(Some(Overlay::Settings)),
+                MENU_SETTINGS => overlay.set(Some(Overlay::Settings)),
+                MENU_CHECK_FOR_UPDATES => {
+                    let mut on_updates = session.settings_on_updates;
+                    on_updates.set(true);
+                    overlay.set(Some(Overlay::Settings));
+                }
                 MENU_CREATE_WORKSPACE => ask_create_workspace(session),
                 MENU_IMPORT if workspace.root.peek().is_some() => {
-                    workspace.intent(Intent::Import { parent_id: None });
+                    let mut import = session.import;
+                    import.set(Some(ImportAsk { parent_id: None }));
+                }
+                MENU_MIGRATE => {
+                    let mut migrate = session.migrate;
+                    migrate.set(true);
                 }
                 MENU_COPY_COMMAND => {
                     let mut command_open = session.command_open;
@@ -293,6 +334,7 @@ pub fn App() -> Element {
     let islands = store.islands();
     let console_open = (session.console_open)();
     let mut failure = session.failure;
+    let mut degraded = session.degraded;
     let workspace_style = if console_open {
         format!("flex: {} 1 0%", 1.0 - console_share())
     } else {
@@ -319,6 +361,13 @@ pub fn App() -> Element {
                     }
                 }
             }
+            if let Some(message) = degraded() {
+                div { id: "degraded-banner", class: "contents",
+                    Banner { tone: BannerTone::Warn, message,
+                        Button { variant: Variant::Neutral, onclick: move |_| degraded.set(None), "Dismiss" }
+                    }
+                }
+            }
             if let Some(current) = failure() {
                 div { id: "failure-banner", class: "contents",
                     Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
@@ -334,21 +383,39 @@ pub fn App() -> Element {
                     }
                 },
                 div { class: "flex min-h-0 flex-col", style: workspace_style,
-                    div { class: "flex min-h-0 flex-1",
+                    div {
+                        class: "flex min-h-0 flex-1",
+                        onresize: move |event| {
+                            if let Ok(size) = event.data().get_content_box_size() {
+                                row_width.set(size.width);
+                            }
+                        },
                         if sidebar_open() {
                             aside {
                                 id: "sidebar",
-                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col border-r border-line bg-panel" },
-                                style: SIDEBAR_SHARE,
+                                class: if islands { "flex min-w-0 flex-col" } else { "flex min-w-0 flex-col bg-panel" },
+                                style: "flex: {sidebar_share()} 1 0%",
+                                "data-share": "{sidebar_share()}",
                                 div { class: island_class(islands, if islands { "ml-island-gap" } else { "" }), Sidebar {} }
                             }
                         }
-                        if islands {
-                            div { class: "w-island-gap shrink-0" }
+                        if sidebar_open() || islands {
+                            Handle {
+                                gutter: true,
+                                column: true,
+                                label: "Resize the sidebar",
+                                on_drag: move |delta: f64| {
+                                    let width = *row_width.peek();
+                                    if width > 0.0 && *sidebar_open.peek() {
+                                        let next = sidebar_share_within(*sidebar_share.peek() + delta / width);
+                                        sidebar_share.set(next);
+                                    }
+                                },
+                            }
                         }
                         main {
                             class: "flex min-w-0 flex-col",
-                            style: if sidebar_open() { EDITOR_SHARE } else { "flex: 1 1 0%" },
+                            style: if sidebar_open() { format!("flex: {} 1 0%", 1.0 - sidebar_share()) } else { "flex: 1 1 0%".to_owned() },
                             div { class: island_class(islands, ""),
                                 EditorPane { confirm }
                             }
@@ -379,6 +446,9 @@ pub fn App() -> Element {
             StatusBar { sidebar_open }
             CloseConfirm { confirm }
             AskDialog {}
+            ImportPane {}
+            MigratePane {}
+            CommandPalette { sidebar_open }
             Persistence {}
         }
     }
@@ -425,10 +495,11 @@ async fn open_session(workspace: WorkspaceStore, session: SessionStore, root: Op
 }
 
 /// The one naming dialog a workspace is created from: the File menu and the title bar's picker.
-fn ask_create_workspace(session: SessionStore) {
+pub(crate) fn ask_create_workspace(session: SessionStore) {
     session.ask_checked_name(
         CREATE_WORKSPACE_TITLE.to_owned(),
         "Create",
+        String::new(),
         Rc::new(|name: String| {
             Box::pin(async move {
                 match bridge::create_workspace(&name).await {
@@ -444,6 +515,51 @@ fn ask_create_workspace(session: SessionStore) {
             })
         }),
     );
+}
+
+/// `CREATE_ENVIRONMENT_ASK` and its personal twin: the picker's last two entries and the
+/// palette's two commands. A refused name keeps the dialog open; a created one is selected.
+pub(crate) fn ask_create_environment(workspace: WorkspaceStore, session: SessionStore, personal: bool) {
+    let title = if personal {
+        "New personal environment"
+    } else {
+        "New environment"
+    };
+    session.ask_checked_name(
+        title.to_owned(),
+        "Create",
+        String::new(),
+        Rc::new(move |name: String| {
+            let op = MutateOp::CreateEnvironment {
+                name,
+                personal: personal.then_some(true),
+            };
+            Box::pin(session.make_environment(workspace, op))
+        }),
+    );
+}
+
+/// `saveActiveTab`: Cmd+S and the palette's Save.
+pub(crate) fn save_active(workspace: WorkspaceStore, session: SessionStore) {
+    let active = workspace.tabs.peek().active.clone();
+    if let Some(node_id) = active {
+        session.save(workspace, &node_id);
+    }
+}
+
+/// `sendActiveTab`: Cmd+Enter and the palette's Send, on a request tab only.
+pub(crate) fn send_active(workspace: WorkspaceStore, session: SessionStore) {
+    let active = workspace.tabs.peek().active.clone();
+    let request = active.filter(|id| {
+        workspace
+            .tabs
+            .peek()
+            .get(id)
+            .is_some_and(|tab| tab.kind == DocumentKind::Request)
+    });
+    if let Some(node_id) = request {
+        session.send(workspace, &node_id);
+    }
 }
 
 /// Hands a catalog to the store and, once its first row is on screen, writes how long that took
@@ -493,7 +609,8 @@ async fn show_catalog(
 
 /// A boundary you drag up and down, or with `column` left and right. `react-resizable-panels`
 /// sets `data-separator`; here the pointer handlers do, and report each move's distance for the
-/// owner to turn into a share.
+/// owner to turn into a share. The library's keys too: an arrow along the axis moves it by a
+/// twentieth of the group, Home and End as far as it goes.
 #[component]
 pub(crate) fn Handle(
     #[props(default)] gutter: bool,
@@ -522,6 +639,19 @@ pub(crate) fn Handle(
             tabindex: "0",
             class,
             "data-separator": state(),
+            onkeydown: move |event: KeyboardEvent| {
+                let sign = match (event.key(), column) {
+                    (Key::ArrowRight, true) | (Key::ArrowDown, false) => 1.0,
+                    (Key::ArrowLeft, true) | (Key::ArrowUp, false) => -1.0,
+                    (Key::End, _) => HANDLE_FAR,
+                    (Key::Home, _) => -HANDLE_FAR,
+                    _ => return,
+                };
+                event.prevent_default();
+                if let Some(extent) = dom::focused_parent_extent(column) {
+                    on_drag.call(sign * extent * HANDLE_KEY_STEP);
+                }
+            },
             onpointerenter: move |_| {
                 if last.peek().is_none() {
                     state.set("hover");
@@ -558,6 +688,8 @@ pub(crate) fn Handle(
     }
 }
 
+const RECENT_LABEL: &str = "Recent";
+
 /// What the workspace picker offers.
 #[derive(Clone, PartialEq)]
 enum Pick {
@@ -573,6 +705,7 @@ fn picker_entries(workspaces: &[WorkspaceHandle]) -> Vec<Entry<Pick>> {
         .map(|workspace| Entry::item(workspace.name.clone(), rsx! {}, Pick::Switch(workspace.root.clone())))
         .collect();
     if !entries.is_empty() {
+        entries.insert(0, Entry::Label(RECENT_LABEL));
         entries.push(Entry::Separator);
     }
     entries.push(Entry::item("Open workspace…", rsx! {}, Pick::Open).shortcut("⌘⇧O"));
@@ -741,7 +874,7 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
 fn Exchange(node_id: String) -> Element {
     let session = use_context::<SessionStore>();
     let mut command_open = session.command_open;
-    let mut aside = use_signal(|| COMMAND_DEFAULT);
+    let mut aside = use_context::<LayoutStore>().command;
     let mut width = use_signal(|| 0.0_f64);
     let open = command_open();
     // The exchange is the same element either way, so opening the aside keeps the editor's state.
@@ -779,7 +912,7 @@ fn Exchange(node_id: String) -> Element {
 
 #[component]
 fn Stacked(node_id: String) -> Element {
-    let mut share = use_signal(|| REQUEST_DEFAULT);
+    let mut share = use_context::<LayoutStore>().request;
     let mut height = use_signal(|| 0.0_f64);
     rsx! {
         div {
@@ -848,7 +981,7 @@ fn CreateButton() -> Element {
                             CreateTarget::Folder if destination == ROOT_DESTINATION_ID => MutateOp::CreateCollection { name, order: None },
                             CreateTarget::Folder => MutateOp::CreateFolder { parent_id: destination, name, order: None },
                         };
-                        session.mutate(op);
+                        session.mutate_and_open(workspace, op);
                     }),
                 });
             },
@@ -901,11 +1034,7 @@ fn EnvironmentPicker() -> Element {
             separator_before: Some(separator),
             on_change: move |picked: String| match picked.as_str() {
                 CREATE_ENVIRONMENT | CREATE_PERSONAL_ENVIRONMENT => {
-                    let personal = picked == CREATE_PERSONAL_ENVIRONMENT;
-                    let title = if personal { "New personal environment" } else { "New environment" };
-                    session.ask_name(title.to_owned(), "Create", String::new(), move |name| {
-                        session.mutate(MutateOp::CreateEnvironment { name, personal: personal.then_some(true) });
-                    });
+                    ask_create_environment(workspace, session, picked == CREATE_PERSONAL_ENVIRONMENT);
                 }
                 NO_ENVIRONMENT => session.choose_environment(None),
                 UNCHOSEN_ENVIRONMENT => {}

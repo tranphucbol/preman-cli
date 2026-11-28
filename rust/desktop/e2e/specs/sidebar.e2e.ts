@@ -121,7 +121,13 @@ describe("the sidebar", () => {
     ]);
     await pickItem("Duplicate");
     await expect(menu()).not.toBeDisplayed();
-    expect(await lastIntent()).toEqual({ intent: "duplicate", nodeId: ECHO_ID });
+    // Electron's duplicateNode: an order planned beside the original, then the copy opens.
+    const duplicated = await lastIntent();
+    expect(duplicated?.intent).toBe("apply");
+    expect((duplicated?.ops as Record<string, unknown>[] | undefined)?.at(-1)).toMatchObject({
+      op: "duplicate",
+      targetId: ECHO_ID,
+    });
 
     // The keyboard reaches it too: the context-menu key, the arrows, Enter.
     await rightClick("nested");

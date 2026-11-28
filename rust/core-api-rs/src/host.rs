@@ -35,6 +35,7 @@ use crate::catalog::{Catalog, NodeKind, build_catalog, refresh_catalog};
 use crate::fs::{is_dir, usage};
 use crate::git::{GitStatus, read_git_status};
 use crate::grep::{GrepResult, grep_workspace};
+use crate::import::{CommandFormat, ImportPlan, PlanImportArgs, apply_import_plan, plan_import};
 use crate::mutate::{self, FieldEdit, RequestKind};
 use crate::variables::{
     TextPreview, VariableView, preview_text, read_variables, write_collection_variable,
@@ -149,6 +150,13 @@ pub enum MutateOp {
     },
     Delete {
         target_id: String,
+    },
+    /// A planned paste, written into `parent_id`; `name` overrides the plan's.
+    ImportRequest {
+        parent_id: String,
+        plan: Box<ImportPlan>,
+        #[serde(default)]
+        name: Option<String>,
     },
     Reorder {
         order_by_id: IndexMap<String, f64>,
@@ -610,6 +618,16 @@ impl EngineHost {
                 mutate::delete_node(&within(target_id)?)?;
                 None
             }
+            MutateOp::ImportRequest {
+                parent_id,
+                plan,
+                name,
+            } => Some(apply_import_plan(
+                root,
+                &self.require_directory(parent_id)?,
+                plan,
+                name.as_deref(),
+            )?),
             MutateOp::Reorder { order_by_id } => {
                 // `reorderSiblings` takes a group by its directory and finds the definition
                 // itself. The TypeScript host hands it the definition's path instead, which
@@ -621,6 +639,22 @@ impl EngineHost {
                 mutate::reorder_siblings(&order_by_file)?;
                 None
             }
+        })
+    }
+
+    /// `planImport`: what importing `text` into `parent_id` would write, without writing it.
+    pub fn plan_import(
+        &self,
+        text: &str,
+        format: Option<CommandFormat>,
+        parent_id: Option<&str>,
+    ) -> Result<ImportPlan, PremanError> {
+        let parent_dir = parent_id.map(|id| self.require_directory(id)).transpose()?;
+        plan_import(&PlanImportArgs {
+            root: self.inner.root.clone(),
+            text: text.to_owned(),
+            format,
+            parent_dir,
         })
     }
 

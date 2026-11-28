@@ -18,7 +18,7 @@ use core_workspace_rs::port::text::{exists, trim};
 use core_yaml_rs::Value;
 use core_yaml_rs::check::{Schema, safe_parse};
 use core_yaml_rs::emit::stringify;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use crate::command::format::CommandFormat;
 use crate::fs::usage;
@@ -41,11 +41,20 @@ pub(crate) fn kind_tag<S: Serializer>(kind: &RequestKind, s: S) -> Result<S::Ok,
     s.serialize_str(kind.tag())
 }
 
+/// The window sends a plan back to be applied, so the tag reads back as the kind it was written from.
+fn kind_from_tag<'de, D: Deserializer<'de>>(d: D) -> Result<RequestKind, D::Error> {
+    let tag = String::deserialize(d)?;
+    [RequestKind::Http, RequestKind::Grpc]
+        .into_iter()
+        .find(|kind| kind.tag() == tag)
+        .ok_or_else(|| serde::de::Error::custom(format!("unknown request kind \"{tag}\"")))
+}
+
 /// `ImportPlan`: everything importing a paste would do, without doing any of it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImportPlan {
     pub format: CommandFormat,
-    #[serde(serialize_with = "kind_tag")]
+    #[serde(serialize_with = "kind_tag", deserialize_with = "kind_from_tag")]
     pub kind: RequestKind,
     /// The proposed request name; the front ends let it be overridden.
     pub name: String,

@@ -82,6 +82,89 @@ pub struct DiagnosticsInfo {
     pub log_file: String,
     pub directory: String,
     pub app_version: String,
+    /// Electron's `electronVersion`, `chromeVersion` and `nodeVersion` have no counterpart here;
+    /// the shell's framework and its webview are what a bug report needs instead.
+    #[serde(default)]
+    pub tauri_version: String,
+    #[serde(default)]
+    pub webview_version: String,
+}
+
+/// The Protos tab's one setting: the root this machine chose, if any, and the default it
+/// otherwise uses (and that workspaces always record).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedProtoRoot {
+    pub configured: Option<String>,
+    pub default_root: String,
+}
+
+/// A log line's level, as `diagnostics.ts` writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Info,
+    Warn,
+    Error,
+    Fatal,
+}
+
+/// `LogLine`: one record of the log, numbered by the stream; `at` in epoch milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogLine {
+    pub seq: u64,
+    pub at: f64,
+    pub level: LogLevel,
+    pub text: String,
+}
+
+/// `LogBatch`: `replace` is the tail read when streaming started; otherwise lines to append.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogBatch {
+    pub replace: bool,
+    pub lines: Vec<LogLine>,
+}
+
+/// `ProcessReading`: one process of the app, CPU in percent of one core, memory in kilobytes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessReading {
+    pub pid: u32,
+    pub label: String,
+    pub cpu_percent: f64,
+    pub memory_kb: f64,
+    pub peak_memory_kb: f64,
+}
+
+/// `ResourceSample`: every process of the app at one instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceSample {
+    pub taken_at: f64,
+    pub processes: Vec<ProcessReading>,
+}
+
+/// Where the window's dividers were left: `react-resizable-panels`' `useDefaultLayout`, which
+/// Electron keeps in `localStorage` under `preman:panes`, `preman:shell`, `preman:exchange` and
+/// `preman:runner`. Here app data keeps it, under the profile, so a throwaway profile starts from
+/// the defaults. Shares are of the group the divider splits; a missing one is the default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<f64>,
 }
 
 #[cfg(test)]

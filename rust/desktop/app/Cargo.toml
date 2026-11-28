@@ -22,6 +22,10 @@ tauri-build = { version = "2.7", features = [] }
 [dependencies]
 # The real engine (ADR-016): `core-api-rs` is a plain rlib, so no napi reaches the app.
 core-api-rs = { path = "../../core-api-rs" }
+# The e2e seam of the Postman migration builds a proxy without harvesting a token (`src/migration.rs`).
+core-postman-rs = { path = "../../core-postman-rs", default-features = false }
+# A migration's own current-thread runtime, as the CLI builds it; already linked through core.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 # Runs (ADR-039): `run_selection` on a warm run thread, and the one `BodyStore` every run publishes into.
 core-runner-rs = { path = "../../core-runner-rs" }
 # The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
@@ -52,6 +56,10 @@ tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 # folder, a checkout, a data file, and where to save a report. Used from Rust only, so the page is
 # granted none of its JavaScript commands.
 tauri-plugin-dialog = "2.8"
+# The import dialog's paste, read by the shell (`read_clipboard`): WebKit gates a page's own read.
+tauri-plugin-clipboard-manager = "2"
+# The Resources tab's readings (`src/resources.rs`): every process of the app, by pid.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tempfile = "3"

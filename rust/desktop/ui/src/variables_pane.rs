@@ -97,7 +97,7 @@ fn value_text(layer: &VariableLayer, key: &str) -> Option<String> {
 
 /// `useEscapeToDismiss`: every cell commits on blur, so Escape saves a half-typed value the way
 /// the close button does.
-fn use_escape(on_dismiss: EventHandler<()>) {
+pub(crate) fn use_escape(on_dismiss: EventHandler<()>) {
     let listener = use_hook(|| {
         let key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
             if event.key() == ESCAPE && !event.default_prevented() {
@@ -258,11 +258,14 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
                             Copy::Other => !source.personal,
                         };
                         let target_id = source.id.clone();
-                        session.ask_name(
+                        session.ask_checked_name(
                             duplicate_title(&source, personal),
                             "Duplicate",
                             format!("{}{COPY_SUFFIX}", source.name),
-                            move |name| session.mutate(MutateOp::DuplicateEnvironment { target_id: target_id.clone(), name, personal }),
+                            std::rc::Rc::new(move |name: String| {
+                                let op = MutateOp::DuplicateEnvironment { target_id: target_id.clone(), name, personal };
+                                Box::pin(session.make_environment(workspace, op))
+                            }),
                         );
                     },
                     on_dismiss: move |_| menu.set(None),
