@@ -9,7 +9,7 @@ The CLI's own design predates the practice.
 
 | #                                                                   | Decision                                                               |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [001](001-electron-not-tauri.md)                                    | Electron, not Tauri                                                    |
+| [001](001-electron-not-tauri.md)                                    | Electron, not Tauri (superseded by 063)                                |
 | [002](002-three-processes-and-a-direct-port.md)                     | Three processes, and a direct port between renderer and engine         |
 | [003](003-core-stays-synchronous.md)                                | Core stays synchronous                                                 |
 | [004](004-the-app-authors-the-workspace.md)                         | The app authors the workspace, so core gains write responsibility      |
@@ -70,6 +70,8 @@ The CLI's own design predates the practice.
 | [059](059-one-glyph-per-verb-across-both-apps.md)                   | One glyph per verb across both apps                                    |
 | [060](060-the-cli-hands-the-app-a-folder.md)                        | The CLI hands the app a folder                                         |
 | [061](061-personal-environments-live-outside-the-checkout.md)       | Personal environments live outside the checkout                        |
+| [062](062-rust-ports-are-optional-native-builds.md)                 | Rust ports are optional native builds                                  |
+| [063](063-rust-and-tauri-replace-node-and-electron.md)              | Rust and Tauri replace Node and Electron                               |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -468,5 +470,12 @@ stays as the reference and the fallback when no build loads. Per-platform npm pa
 refused in favour of five builds in one package. The cost is about 1MB per platform in every
 bundle, a Rust toolchain in CI and the release, and YAML error wording that differs from the
 TypeScript's.
+
+063 replaces Node and Electron with Rust and Tauri, and supersedes 001. Scripts run in an embedded
+QuickJS on the same library builds, so 001's argument is answered rather than overruled; gRPC is a
+hand-written HTTP/2 client kept to grpc-js's wire. Every unit was recorded from the TypeScript and
+diffed against it, and the CLI replays 741 recorded invocations. The TypeScript stays as the
+reference until `rust/cutover.sh` switches the release. The cost is library error text that reads
+differently, an en-US-only `Intl` in scripts, and a desktop app that rides each platform's webview.
 
 `TEMPLATE.md` is the shape of a new one.
