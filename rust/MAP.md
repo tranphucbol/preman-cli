@@ -103,14 +103,14 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 claimed by desktop-engine-2 2026-11-28 (engine lock, real-workspace e2e, renderer leftovers now; runs/protos once 5a/5b merge) |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | partly: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Runs claimed by desktop-runs 2026-11-28 (core-runner-rs behind the seam); protos after 5b |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | open |
 | 9 | `packages/desktop/src/main/update/` | 493 | open |
 | 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | open |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
 | 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
-| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); open: `{{token}}` pills, body Preview tab, collection/folder editor, command aside, variables overlay, Manage protos, stream viewer virtualization, React find bar (stays with the CodeMirror island) |
+| 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | partly: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); open: command aside, runner and Manage protos overlays (wave 5), React find bar (stays with the CodeMirror island) |
 | - | `test/app/` harness and perf budgets replacement | - | open |
 
 ### Phase D: lift and cutover
@@ -137,8 +137,6 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
 
 ## Open questions
 
-- Live engine: move `git status` (and other slow calls) off the single engine lock before cutover;
-  add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
@@ -148,15 +146,23 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   disk). Still open for Phase D: what `copy`/`protos` print and write as the bundled location, and
   whether protox's copies match the ones protobufjs ships.
 - `read-request-header-rs` keeps its own yaml-rust2 parser; move it onto `core-yaml-rs` at the lift.
-- Desktop frame timings (launch to first row, sidebar scroll/filter) were measured on a locked
-  screen in round 3, where WebKit runs no animation frames; rerun on an unlocked screen before the
-  ADR-020 re-measure. wasm is 1.92 MB (665 KB gzip), up 0.68 MB: set a size budget with ADR-020.
+- Desktop wasm is 2.10 MB (724 KB gzip) and grows each round: set a size budget with the ADR-020
+  re-measure (frame timings now measured unlocked, engine round 2 merge note).
 
 - No CLI command is answered by Rust yet: every ported unit so far is a library, and `app wire`
   hands a whole command to a unit. The first commands to wire are `list`, `lint` and `env`, once
   their slices of `api/` and `render/` are ported.
 
 ## Merge notes
+
+- `rust/desktop-engine-2` merged 2026-11-28. Checks here: core-api-rs 89 tests, rust/desktop
+  workspace 345 tests, `bun run tauri:test` sample 9/9 spec files + live 2/2 (16 passing), repo
+  checks clean. Frame timings on an unlocked screen: launch to first row 412 ms warm, catalog to
+  first row 18 ms (5000 requests: 24 ms), sidebar scroll median 17 ms / worst 26 ms, filter
+  keystroke 24-33 ms; wasm 2.10 MB (724 KB gzip), editor.js 779 KB. Orchestrator settled: the
+  runner adapter hands core-runner-rs an abort handle (not polling); intent queue recorded in
+  ADR-030. Only difference to Electron screenshots: no git branch in the status bar (copy was not
+  a repo). Details in `handoff/desktop-engine-2.md`.
 
 - `rust/wave-5a-runner` merged 2026-11-28 (new plain `core-runner-rs`; select/selection in
   `core-api-rs`; keep-alive `ConnectionPool` in `core-http-rs`; `core-data-rs` napi bindings and

@@ -303,6 +303,11 @@ result or the `EngineError` (a save answers the re-read document; a list of muta
 last result and stops at the first failure). Intents are still actions the page sends, not queries,
 and the e2e intent log is unchanged.
 
+Amendment (2026-11-28, desktop engine round 2): queries (`catalog`, `git_status`, `engine`) run
+concurrently on Tauri's thread pool; intents are serialized in the page (`ui/src/bridge.rs` queue),
+since an async Tauri command loses arrival order. The host reads files and git outside its lock and
+pushes under it, dropping a git status that is no longer current.
+
 ## ADR-031: The Tauri app keeps two extras and its own selected-row shade
 
 Status: accepted (2026-11-28)

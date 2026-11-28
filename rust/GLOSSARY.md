@@ -63,3 +63,4 @@ land; a unit names a thing the way this file does.
 | Run event sink | Receives a run's events (`run_id` + `emit`) as `preman_protocol::run::RunEvent` | `api/events.ts` | `core_runner_rs::RunEventSink` (trait) |
 | Environment choice | Unchosen / no environment / a named one (undefined / null / name in TS) | `RunSelectionOptions.environment` | `core_runner_rs::EnvironmentChoice` |
 | Connection pool | HTTP keep-alive sockets owned by a run thread's tokio runtime | Node's agent | `core_http_rs` `ConnectionPool` via `HttpInvokeOptions.pool` |
+| Run seam | Where the desktop engine hands a run to a runner: events batched to the page, bodies stored, cancel | `engine/host.ts` runs | `preman-desktop` `runs.rs` `Runner` trait + `Runs` |

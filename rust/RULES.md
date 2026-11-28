@@ -15,3 +15,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - When a gate fails on size because of code that is not bridged, move that code into a plain crate instead of growing the port.
 - Re-record core-grpc-client-rs/record/wire.mjs whenever @grpc/grpc-js changes, and add a case to core-protobuf-rs/record/converter.mjs with every change to core-protobuf-rs.
 - A crate other crates depend on must not force features on shared dependencies (e.g. serde_json/arbitrary_precision); put such features behind its default napi feature.
+- A wdio click that moves the desktop body viewer must retry while a body window is still loading: the viewer drops moves during a load, as Electron's does.
