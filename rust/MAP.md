@@ -83,8 +83,8 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | 1 | `packages/core/src/vars/dynamic/` | 302 | partly (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
 | 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
 | 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
-| 4 | `packages/core/src/grpc/` | 476 | open |
-| 4 | `packages/core/src/postman/` | 892 | open |
+| 4 | `packages/core/src/grpc/` | 476 | claimed (round 4, branch `rust/wave-4-grpc`) |
+| 4 | `packages/core/src/postman/` | 892 | claimed (round 4, branch `rust/wave-4-postman`) |
 | 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); `inspect`, `select`, `selection` and the run side (run, command, import, lint, protos, specs, migrate, events) open |
 | 6 | `packages/core/src/report/` | 241 | open |
 | 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | open |
@@ -139,8 +139,8 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   add a wdio spec on a temp copy of `test/fixtures/ws` (save, outside edit, conflict banner).
 - Folder reorder in Electron likely broken (`host.ts` -> `reorderSiblings` doubles
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
-- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): not built yet;
-  next task on `core-scripts-rs` (wave 3c has merged).
+- Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): claimed (round 4,
+  branch `rust/sandbox-adr-036`).
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
