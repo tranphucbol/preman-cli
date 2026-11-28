@@ -361,3 +361,14 @@ a deliberate change to both implementations.
 Note (2026-11-28, wave 3c): `parseDocument` keeps whatever the yaml library recovered before the
 break; the Rust port drops the whole document. On the usual break (`values: [` left open) both give
 no values; a file broken after some complete entries keeps them in the TS only.
+
+## ADR-038: A refused Postman Desktop upgrade stays a crash in the TypeScript
+
+Status: accepted (2026-11-28, the user)
+Decision: when Postman Desktop answers the WebSocket upgrade with anything but 101,
+`postman/session.ts` keeps recursing until Node throws `RangeError: Maximum call stack size
+exceeded`; the TypeScript is not fixed. `core-postman-rs` returns a transport error ("could not
+attach to Postman Desktop at …") instead. The case cannot be recorded (it needs a live Desktop),
+so it lives in `tests/session.rs`; any recorded case of it is a known diff citing this ADR.
+Cost: until cutover the TS CLI and app still crash on that answer, and the two implementations
+differ there.

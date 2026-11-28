@@ -48,6 +48,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 035 | Dynamic variables come from faker-js inside rquickjs |
 | 036 | Script sandbox: en-US Intl shim, fresh built-ins per script |
 | 037 | Broken environment YAML loads with no values, as today |
+| 038 | Refused Postman Desktop upgrade: TS left crashing, Rust returns a transport error |
 
 ## Research
 
@@ -141,8 +142,6 @@ conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`).
   `.resources/definition.yaml`): report to the user as an upstream bug; the Rust port fixes it.
 - Script sandbox work from ADR-036 (en-US Intl shim, fresh built-ins per script): claimed (round 4,
   branch `rust/sandbox-adr-036`).
-- `session.ts` recurses forever when Postman Desktop refuses the WebSocket upgrade (non-101):
-  asked the user whether to fix it in the TypeScript too; the Rust port returns a transport error.
 - Who owns a `Sandbox` (per run, per worker, per collection run): decide in wave 5 (runner);
   per collection run keeps today's sharing of loaded modules.
 - HTTP connection reuse: the Rust transport dials every request (a TLS handshake per HTTPS
@@ -261,7 +260,7 @@ as questions during Phase A.
   `EISDIR`) become `PremanError` exit 1 with the same message; rarer `JSON.parse` messages carry
   serde_json text; truncated bodies read "fetch failed"; `wss:` debugger URLs refused. A refused
   WebSocket upgrade crashes Node with a stack overflow (`session.ts` recursion); Rust returns a
-  transport error (asked the user). `tests/session.rs` waits out a real 10 s timeout.
+  transport error (ADR-038: TS left as is). `tests/session.rs` waits out a real 10 s timeout.
 
 ## Out of scope
 
