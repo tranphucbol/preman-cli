@@ -1,4 +1,6 @@
 import { $, browser, expect } from "@wdio/globals";
+import { requireVisible } from "../front.js";
+import { type Box, type Captured, centre, held, only } from "../held.js";
 import { closeAll, closeSettings, loadSample, open, pick, waitForTree } from "../support.js";
 
 // The three script animations `ui/src/motion.rs` ports from Electron's Motion: the sidebar slide
@@ -9,6 +11,9 @@ const FIXTURE_ROW_COUNT = 7;
 const DRAWER_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const OUT_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
 const SIDEBAR_SLIDE_MS = 180;
+// At `currentTime == duration` an animation without a fill no longer applies and the pane reads
+// its own style, so the last frame the slide draws is sampled a millisecond before.
+const SIDEBAR_LAST_FRAME_MS = SIDEBAR_SLIDE_MS - 1;
 const UNDERLINE_MS = 150;
 const BANNER_MS = 180;
 const UNDERLINE_AT_REST = "translateX(0px) scaleX(1)";
@@ -16,59 +21,9 @@ const UNDERLINE_FROM_ELSEWHERE = /^translateX\(-?[\d.e-]+px\) scaleX\([\d.e-]+\)
 const BANNER = "#auth-override-banner [role=alert]";
 const LOGIN_TAB = '#tab-strip [role=tab][title="Login"]';
 const INCLUDE_AUTHORIZATION = "input[type=checkbox][aria-label='Include authorization']";
-
-/** One running keyframe effect, read as the page sees it. */
-interface Seen {
-  from: Record<string, string>;
-  to: Record<string, string>;
-  duration: number;
-  easing: string;
-}
-
-/**
- * Clicks `trigger` in the page and watches `target` for a keyframe effect on `property` for up to
- * `watchMs`; returns the first one, or null. Clicking from inside the page keeps the WebDriver
- * round trip out of a 150ms animation.
- */
-async function animationAfterClick(
-  trigger: string,
-  target: string,
-  property: string,
-  watchMs = 300,
-): Promise<Seen | null> {
-  return browser.execute(
-    async (click: string, watched: string, name: string, budget: number) => {
-      const pick = (frame: ComputedKeyframe): Record<string, string> =>
-        Object.fromEntries(
-          Object.entries(frame).filter(
-            ([key]) => !["offset", "easing", "composite", "computedOffset"].includes(key),
-          ) as [string, string][],
-        );
-      document.querySelector<HTMLElement>(click)?.click();
-      const started = performance.now();
-      while (performance.now() - started < budget) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        for (const animation of document.querySelector(watched)?.getAnimations() ?? []) {
-          const effect = animation.effect as KeyframeEffect | null;
-          const frames = effect?.getKeyframes() ?? [];
-          if (!effect || !frames.some((frame) => name in frame)) continue;
-          const timing = effect.getTiming();
-          return {
-            from: pick(frames[0]),
-            to: pick(frames[frames.length - 1]),
-            duration: Number(timing.duration),
-            easing: String(timing.easing),
-          };
-        }
-      }
-      return null;
-    },
-    trigger,
-    target,
-    property,
-    watchMs,
-  );
-}
+/** `BANNER_AWAY_TRANSFORM`: a leaving banner rises this far as it fades. */
+const BANNER_RISE_PX = 4;
+const TOLERANCE_PX = 1;
 
 /** Answers `(prefers-reduced-motion: reduce)` as matching, the way the OS setting would. */
 async function reduceMotion(): Promise<void> {
@@ -105,15 +60,53 @@ async function openOnSection(name: string, section: string): Promise<void> {
   await open(name);
   await $(section).click();
   await expect($(`${section} [data-underline]`)).toBeExisting();
+  // Whatever it is still running ends now rather than on the clock, which a loaded machine slows.
+  await browser.execute((target: string) => {
+    for (const animation of document.querySelector(target)?.getAnimations() ?? []) animation.finish();
+  }, `${section} [data-underline]`);
   await browser.waitUntil(async () => (await running(`${section} [data-underline]`)) === 0);
+}
+
+async function boxOf(selector: string): Promise<Box> {
+  const found = await browser.execute((target: string) => {
+    const rect = document.querySelector(target)?.getBoundingClientRect();
+    return rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null;
+  }, selector);
+  if (!found) throw new Error(`${selector} is not on the page`);
+  return found;
+}
+
+/**
+ * An underline that slid from the trigger `from` was boxed in to the trigger `to`: at its first
+ * frame it is centred on the old trigger, at its last on its own, as a shared `layoutId` draws it.
+ */
+function expectSlide(slid: Captured, from: Box, to: string): void {
+  const [first, last] = slid.samples;
+  const target = last.measured[to];
+  expect(target).not.toBeNull();
+  expect(Math.abs(centre(first.box) - centre(from))).toBeLessThanOrEqual(TOLERANCE_PX);
+  expect(Math.abs(centre(last.box) - centre(target!))).toBeLessThanOrEqual(TOLERANCE_PX);
+  expect(first.box.width / last.box.width).toBeCloseTo(from.width / target!.width, 2);
+}
+
+/** The banner's sample `index` is drawn at `opacity`, `rise` pixels from where its first was. */
+function expectBannerAt(captured: Captured, index: number, opacity: string, rise: number): void {
+  const sample = captured.samples[index];
+  expect(Number(sample.opacity)).toBeCloseTo(Number(opacity), 3);
+  expect(Math.abs(sample.box.top - captured.samples[0].box.top - rise)).toBeLessThanOrEqual(0.5);
 }
 
 describe("the ported motion", () => {
   before(async () => {
+    await requireVisible(browser);
     await closeSettings();
     await waitForTree(FIXTURE_ROW_COUNT);
     await loadSample("http-ws", HTTP_NODES);
     await closeAll();
+  });
+
+  beforeEach(async () => {
+    await requireVisible(browser);
   });
 
   afterEach(async () => {
@@ -129,63 +122,62 @@ describe("the ported motion", () => {
   });
 
   it("givenTheSidebar_whenToggled_thenItSlidesShutAndOpenOnTheDrawerCurve", async () => {
-    const shut = await animationAfterClick("#toggle-sidebar", "#sidebar", "flexGrow");
-    expect(shut).not.toBeNull();
-    expect(shut?.to.flexGrow).toBe("0");
-    expect(Number(shut?.from.flexGrow)).toBeGreaterThan(0);
-    expect(shut?.duration).toBe(SIDEBAR_SLIDE_MS);
-    expect(shut?.easing).toBe(DRAWER_EASING);
+    const before = await boxOf("#sidebar");
+    const [shut] = await held([
+      { click: "#toggle-sidebar" },
+      { capture: "#sidebar", property: "flexGrow", at: [0, SIDEBAR_SLIDE_MS / 2, SIDEBAR_SLIDE_MS] },
+    ]);
+    const closing = only([shut], "the sidebar shutting");
+    expect(closing.to.flexGrow).toBe("0");
+    expect(Number(closing.from.flexGrow)).toBeGreaterThan(0);
+    expect(closing.duration).toBe(SIDEBAR_SLIDE_MS);
+    expect(closing.easing).toBe(DRAWER_EASING);
+    const widths = closing.samples.map((sample) => sample.box.width);
+    expect(Math.abs(widths[0] - before.width)).toBeLessThanOrEqual(TOLERANCE_PX);
+    expect(widths[1]).toBeLessThan(widths[0]);
+    expect(widths[2]).toBeLessThan(widths[1]);
     await expect($("#sidebar")).not.toBeExisting();
     await expect($("main")).toHaveAttribute("style", expect.stringContaining("flex: 1 1 0%"));
     await browser.waitUntil(async () => (await running("main")) === 0, { timeoutMsg: "the editor kept sliding" });
 
-    const opened = await animationAfterClick("#toggle-sidebar", "#sidebar", "flexGrow");
-    expect(opened).not.toBeNull();
-    expect(opened?.from.flexGrow).toBe("0");
+    const [reopened] = await held([
+      { click: "#toggle-sidebar" },
+      { capture: "#sidebar", property: "flexGrow", at: [0, SIDEBAR_SLIDE_MS / 2, SIDEBAR_LAST_FRAME_MS] },
+    ]);
+    const opening = only([reopened], "the sidebar opening");
+    expect(opening.from.flexGrow).toBe("0");
     const share = Number(await $("#sidebar").getAttribute("data-share"));
-    expect(Number(opened?.to.flexGrow)).toBeCloseTo(share, 3);
-    expect(opened?.easing).toBe(DRAWER_EASING);
+    expect(Number(opening.to.flexGrow)).toBeCloseTo(share, 3);
+    expect(opening.easing).toBe(DRAWER_EASING);
+    const growing = opening.samples.map((sample) => sample.box.width);
+    expect(growing[1]).toBeGreaterThan(growing[0]);
+    expect(growing[2]).toBeGreaterThan(growing[1]);
     await browser.waitUntil(async () => (await $("#sidebar").getAttribute("data-sliding")) === null, {
       timeoutMsg: "the sidebar never settled",
     });
     expect(await running("#sidebar")).toBe(0);
     const grow = await browser.execute(() => Number(getComputedStyle(document.querySelector("#sidebar")!).flexGrow));
     expect(grow).toBeCloseTo(share, 3);
+    expect(Math.abs((await boxOf("#sidebar")).width - growing[2])).toBeLessThanOrEqual(TOLERANCE_PX);
   });
 
   it("givenASidebarSlidingShut_whenToggledAgain_thenItSlidesBackFromWhereItGot", async () => {
     const share = Number(await $("#sidebar").getAttribute("data-share"));
-    const back = await browser.execute(async (full: number) => {
-      const toggle = document.querySelector<HTMLElement>("#toggle-sidebar");
-      const shutting = () =>
-        document
-          .querySelector("#sidebar")
-          ?.getAnimations()
-          .find((animation) => Number((animation.effect as KeyframeEffect).getKeyframes().at(-1)?.flexGrow) < full);
-      toggle?.click();
-      // Under load a timer can outlast the whole slide, so hold the shut a third of the way instead.
-      let shut = shutting();
-      for (let tick = 0; tick < 400 && !shut; tick += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        shut = shutting();
-      }
-      shut?.pause();
-      if (shut) shut.currentTime = 60;
-      toggle?.click();
-      for (let tick = 0; tick < 40; tick += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        const frames = document
-          .querySelector("#sidebar")
-          ?.getAnimations()
-          .map((animation) => (animation.effect as KeyframeEffect).getKeyframes())
-          .find((keyframes) => Number(keyframes.at(-1)?.flexGrow) > 0);
-        if (frames) return { from: Number(frames[0].flexGrow), to: Number(frames.at(-1)?.flexGrow) };
-      }
-      return null;
-    }, share);
-    expect(back).not.toBeNull();
-    expect(back?.from).toBeLessThan(share);
-    expect(back?.to).toBeCloseTo(share, 3);
+    // The shut is held a third of the way, then the toggle turns it round from there.
+    const [shut, back] = await held([
+      { click: "#toggle-sidebar" },
+      { capture: "#sidebar", property: "flexGrow", at: [SIDEBAR_SLIDE_MS / 3] },
+      { click: "#toggle-sidebar" },
+      { capture: "#sidebar", property: "flexGrow", at: [0] },
+    ]);
+    const turning = only([shut], "the sidebar shutting");
+    const reopening = only([back], "the sidebar sliding back");
+    expect(Number(turning.to.flexGrow)).toBe(0);
+    const reached = Number(turning.samples[0].flexGrow);
+    expect(reached).toBeGreaterThan(0);
+    expect(reached).toBeLessThan(share);
+    expect(Number(reopening.from.flexGrow)).toBeCloseTo(reached, 3);
+    expect(Number(reopening.to.flexGrow)).toBeCloseTo(share, 3);
     await browser.waitUntil(async () => (await $("#sidebar").getAttribute("data-sliding")) === null, {
       timeoutMsg: "the sidebar never settled",
     });
@@ -195,58 +187,92 @@ describe("the ported motion", () => {
 
   it("givenReducedMotion_whenTheSidebarIsToggled_thenItSnaps", async () => {
     await reduceMotion();
-    expect(await animationAfterClick("#toggle-sidebar", "#sidebar", "flexGrow", 100)).toBeNull();
-    await expect($("#sidebar")).not.toBeExisting();
-    expect(await animationAfterClick("#toggle-sidebar", "#sidebar", "flexGrow", 100)).toBeNull();
-    await expect($("#sidebar")).toBeExisting();
+    const [shutting] = await held([
+      { click: "#toggle-sidebar" },
+      { settle: "#sidebar", absent: true },
+      { count: "#sidebar, main", property: "flexGrow" },
+    ]);
+    expect(shutting).toBe(0);
+    const [opening] = await held([
+      { click: "#toggle-sidebar" },
+      { settle: "#sidebar" },
+      { count: "#sidebar, main", property: "flexGrow" },
+    ]);
+    expect(opening).toBe(0);
     expect(await $("#sidebar").getAttribute("data-sliding")).toBeNull();
   });
 
   it("givenRequestSubTabs_whenAnotherIsPicked_thenTheUnderlineSlidesToIt", async () => {
-    await open("Login");
-    await $("#request-tab-params").click();
-    await expect($("#request-tab-params [data-underline]")).toBeExisting();
-    await browser.waitUntil(async () => (await running("#request-tab-params [data-underline]")) === 0);
-    const slid = await animationAfterClick("#request-tab-headers", "#request-tab-headers [data-underline]", "transform");
-    expect(slid).not.toBeNull();
-    expect(slid?.from.transform).toMatch(UNDERLINE_FROM_ELSEWHERE);
-    expect(slid?.to.transform).toBe(UNDERLINE_AT_REST);
-    expect(slid?.duration).toBe(UNDERLINE_MS);
-    expect(slid?.easing).toBe(OUT_EASING);
-    await expect($("#request-tab-params [data-underline]")).not.toBeExisting();
+    await openOnSection("Login", "#request-tab-params");
+    const from = await boxOf("#request-tab-params");
+    const slid = only(
+      await held([
+        { click: "#request-tab-headers" },
+        {
+          capture: "#request-tab-headers [data-underline]",
+          property: "transform",
+          at: [0, UNDERLINE_MS],
+          measure: ["#request-tab-headers"],
+          exists: ["#request-tab-params [data-underline]"],
+        },
+      ]),
+      "the underline sliding",
+    );
+    expect(slid.from.transform).toMatch(UNDERLINE_FROM_ELSEWHERE);
+    expect(slid.to.transform).toBe(UNDERLINE_AT_REST);
+    expect(slid.duration).toBe(UNDERLINE_MS);
+    expect(slid.easing).toBe(OUT_EASING);
+    expectSlide(slid, from, "#request-tab-headers");
+    // The underline moves; the tab it left does not keep one of its own.
+    expect(slid.exists["#request-tab-params [data-underline]"]).toBe(false);
     await browser.waitUntil(async () => (await running("#request-tab-headers [data-underline]")) === 0, {
       timeoutMsg: "the underline never came to rest",
     });
   });
 
   it("givenReducedMotion_whenAnotherSubTabIsPicked_thenTheUnderlineSnaps", async () => {
-    await open("Login");
-    await $("#request-tab-params").click();
-    await expect($("#request-tab-params [data-underline]")).toBeExisting();
-    await browser.waitUntil(async () => (await running("#request-tab-params [data-underline]")) === 0);
+    await openOnSection("Login", "#request-tab-params");
     await reduceMotion();
-    expect(
-      await animationAfterClick("#request-tab-body", "#request-tab-body [data-underline]", "transform", 100),
-    ).toBeNull();
-    await expect($("#request-tab-body [data-underline]")).toBeExisting();
+    const [slides] = await held([
+      { click: "#request-tab-body" },
+      { settle: "#request-tab-body [data-underline]" },
+      { count: "[data-underline]", property: "transform" },
+    ]);
+    expect(slides).toBe(0);
   });
 
   it("givenAnAuthOverrideBanner_whenItsCauseGoesAndComesBack_thenItLeavesAndArrives", async () => {
     await overriddenHeaders();
-    const left = await animationAfterClick(INCLUDE_AUTHORIZATION, BANNER, "opacity");
-    expect(left).not.toBeNull();
-    expect(left?.from).toEqual({ opacity: "1", transform: "translateY(0px)" });
-    expect(left?.to).toEqual({ opacity: "0", transform: "translateY(-4px)" });
-    expect(left?.duration).toBe(BANNER_MS);
-    expect(left?.easing).toBe(OUT_EASING);
-    // Still drawn while it leaves, then gone.
-    await expect($("[data-banner-presence=leaving]")).toBeExisting();
+    const left = only(
+      await held([
+        { click: INCLUDE_AUTHORIZATION },
+        {
+          capture: BANNER,
+          property: "opacity",
+          at: [0, BANNER_MS],
+          exists: ["[data-banner-presence=leaving]"],
+        },
+      ]),
+      "the banner leaving",
+    );
+    expect(left.from).toEqual({ opacity: "1", transform: "translateY(0px)" });
+    expect(left.to).toEqual({ opacity: "0", transform: "translateY(-4px)" });
+    expect(left.duration).toBe(BANNER_MS);
+    expect(left.easing).toBe(OUT_EASING);
+    // Still drawn while it leaves, rising as it fades, then gone.
+    expect(left.exists["[data-banner-presence=leaving]"]).toBe(true);
+    expectBannerAt(left, 0, "1", 0);
+    expectBannerAt(left, 1, "0", -BANNER_RISE_PX);
     await expect($(BANNER)).not.toBeExisting();
 
-    const arrived = await animationAfterClick(INCLUDE_AUTHORIZATION, BANNER, "opacity");
-    expect(arrived).not.toBeNull();
-    expect(arrived?.from).toEqual({ opacity: "0", transform: "translateY(-4px)" });
-    expect(arrived?.to).toEqual({ opacity: "1", transform: "translateY(0px)" });
+    const arrived = only(
+      await held([{ click: INCLUDE_AUTHORIZATION }, { capture: BANNER, property: "opacity", at: [0, BANNER_MS] }]),
+      "the banner arriving",
+    );
+    expect(arrived.from).toEqual({ opacity: "0", transform: "translateY(-4px)" });
+    expect(arrived.to).toEqual({ opacity: "1", transform: "translateY(0px)" });
+    expectBannerAt(arrived, 0, "0", 0);
+    expectBannerAt(arrived, 1, "1", BANNER_RISE_PX);
     await browser.waitUntil(async () => (await running(BANNER)) === 0, { timeoutMsg: "the banner never settled" });
     await expect($(BANNER)).toBeDisplayed();
   });
@@ -254,24 +280,43 @@ describe("the ported motion", () => {
   it("givenReducedMotion_whenABannerLeaves_thenItOnlyFades", async () => {
     await overriddenHeaders();
     await reduceMotion();
-    const left = await animationAfterClick(INCLUDE_AUTHORIZATION, BANNER, "opacity");
-    expect(left?.from).toEqual({ opacity: "1" });
-    expect(left?.to).toEqual({ opacity: "0" });
+    const left = only(
+      await held([{ click: INCLUDE_AUTHORIZATION }, { capture: BANNER, property: "opacity", at: [0, BANNER_MS] }]),
+      "the banner leaving",
+    );
+    expect(left.from).toEqual({ opacity: "1" });
+    expect(left.to).toEqual({ opacity: "0" });
+    expectBannerAt(left, 1, "0", 0);
     await expect($(BANNER)).not.toBeExisting();
-    const arrived = await animationAfterClick(INCLUDE_AUTHORIZATION, BANNER, "opacity");
-    expect(arrived?.from).toEqual({ opacity: "0" });
-    expect(arrived?.to).toEqual({ opacity: "1" });
+    const arrived = only(
+      await held([{ click: INCLUDE_AUTHORIZATION }, { capture: BANNER, property: "opacity", at: [0] }]),
+      "the banner arriving",
+    );
+    expect(arrived.from).toEqual({ opacity: "0" });
+    expect(arrived.to).toEqual({ opacity: "1" });
   });
 
   it("givenTwoRequestTabsOnDifferentSections_whenSwitched_thenTheSectionUnderlineSlidesAcross", async () => {
     await openOnSection("Login", "#request-tab-params");
     await openOnSection("Side Login", "#request-tab-headers");
-    const slid = await animationAfterClick(LOGIN_TAB, "#request-tab-params [data-underline]", "transform");
-    expect(slid).not.toBeNull();
-    expect(slid?.from.transform).toMatch(UNDERLINE_FROM_ELSEWHERE);
-    expect(slid?.to.transform).toBe(UNDERLINE_AT_REST);
-    expect(slid?.duration).toBe(UNDERLINE_MS);
-    expect(slid?.easing).toBe(OUT_EASING);
+    const from = await boxOf("#request-tab-headers");
+    const slid = only(
+      await held([
+        { click: LOGIN_TAB },
+        {
+          capture: "#request-tab-params [data-underline]",
+          property: "transform",
+          at: [0, UNDERLINE_MS],
+          measure: ["#request-tab-params"],
+        },
+      ]),
+      "the section underline sliding",
+    );
+    expect(slid.from.transform).toMatch(UNDERLINE_FROM_ELSEWHERE);
+    expect(slid.to.transform).toBe(UNDERLINE_AT_REST);
+    expect(slid.duration).toBe(UNDERLINE_MS);
+    expect(slid.easing).toBe(OUT_EASING);
+    expectSlide(slid, from, "#request-tab-params");
     await browser.waitUntil(async () => (await running("#request-tab-params [data-underline]")) === 0, {
       timeoutMsg: "the underline never came to rest",
     });
@@ -280,15 +325,25 @@ describe("the ported motion", () => {
   it("givenTwoRequestTabsOnTheSameSection_whenSwitched_thenTheUnderlineStaysStill", async () => {
     await openOnSection("Login", "#request-tab-headers");
     await openOnSection("Side Login", "#request-tab-headers");
-    expect(await animationAfterClick(LOGIN_TAB, "#request-tab-headers [data-underline]", "transform", 150)).toBeNull();
+    const [slides] = await held([
+      { click: LOGIN_TAB },
+      { settle: `${LOGIN_TAB}[aria-selected=true]` },
+      { settle: "#request-tab-headers [data-underline]" },
+      { count: "[data-underline]", property: "transform" },
+    ]);
+    expect(slides).toBe(0);
   });
 
   it("givenReducedMotion_whenARequestTabIsSwitched_thenTheUnderlineSnaps", async () => {
     await openOnSection("Login", "#request-tab-params");
     await openOnSection("Side Login", "#request-tab-headers");
     await reduceMotion();
-    expect(await animationAfterClick(LOGIN_TAB, "#request-tab-params [data-underline]", "transform", 150)).toBeNull();
-    await expect($("#request-tab-params [data-underline]")).toBeExisting();
+    const [slides] = await held([
+      { click: LOGIN_TAB },
+      { settle: "#request-tab-params [data-underline]" },
+      { count: "[data-underline]", property: "transform" },
+    ]);
+    expect(slides).toBe(0);
   });
 });
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
+import { held, only } from "../held.js";
 import { row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
@@ -113,26 +114,18 @@ describe("the Tauri shell", () => {
 
   it("givenSettings_whenVariablesReplaceIt_thenOneFadesOutBeforeTheOtherFadesIn", async () => {
     if (!(await $("#settings").isExisting())) await $("#open-settings").click();
-    // Read in the page: the swap is over in under a third of a second, a round trip each.
-    const swap = await browser.execute(async () => {
-      const settings = document.querySelector("#settings");
-      document.querySelector<HTMLButtonElement>("#environment-variables")?.click();
-      const fading = (element: Element | null | undefined): boolean =>
-        element?.getAnimations().some((animation) =>
-          (animation.effect as KeyframeEffect | null)?.getKeyframes().some((frame) => "opacity" in frame),
-        ) ?? false;
-      let out = false;
-      let overlapped = false;
-      for (let tick = 0; tick < 60; tick += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        out ||= settings?.isConnected === true && fading(settings.parentElement);
-        const variables = document.querySelector("#variables-pane");
-        overlapped ||= variables !== null && settings?.isConnected === true;
-        if (variables) return { out, overlapped, in: fading(variables.parentElement) };
-      }
-      return { out, overlapped, in: false };
-    });
-    expect(swap).toEqual({ out: true, overlapped: false, in: true });
+    // Each fade is held where it starts: the swap waits for the fade-out's timer, not its frames.
+    const [out, into] = await held([
+      { click: "#environment-variables" },
+      { capture: ":has(> #settings)", property: "opacity", at: [0], exists: ["#variables-pane"] },
+      { capture: ":has(> #variables-pane)", property: "opacity", at: [0], exists: ["#settings"] },
+    ]);
+    const leaving = only([out], "settings fading out");
+    const arriving = only([into], "variables fading in");
+    expect([leaving.from.opacity, leaving.to.opacity]).toEqual(["1", "0"]);
+    expect(leaving.exists["#variables-pane"]).toBe(false);
+    expect([arriving.from.opacity, arriving.to.opacity]).toEqual(["0", "1"]);
+    expect(arriving.exists["#settings"]).toBe(false);
     await $("#variables-close").click();
     await expect($("#variables-pane")).not.toBeExisting();
   });
