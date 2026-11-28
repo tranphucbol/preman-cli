@@ -3,17 +3,18 @@
 //! Electron's `host.ts` `startRun`/`cancelRun` and `frames.ts`. The shell names the run, keeps its
 //! bodies, batches its stream frames, silences it once cancelled, reports a run that failed before
 //! it started, and posts its one `run-done`. What actually runs a selection is a [`Runner`]: the
-//! stub engine today, `core-runner-rs` once MAP wave 5a lands, swapped in one line of `main.rs`.
+//! stub engine for the sample workspaces, `core-runner-rs` for a real one (`run_live.rs`), picked
+//! in one line of `main.rs`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use core_runner_rs::{AbortSignal, BodyStore, RunEventSink};
 use protocol::run::{FailureStage, ResponseFailure};
-use protocol::{CatalogNode, CatalogNodeKind, EngineError, EnginePush, ResponseBody, RunArgs, RunEvent, SseFrame};
+use protocol::{CatalogNode, CatalogNodeKind, EngineError, EnginePush, RunArgs, RunEvent, SseFrame};
 
-use crate::bodies::BodyStore;
 use crate::workspace::lock;
 
 const RUN_ID_PREFIX: &str = "run-";
@@ -56,7 +57,8 @@ struct Gate {
 struct State {
     run_id: String,
     gate: Mutex<Gate>,
-    cancelled: AtomicBool,
+    /// What a cancel aborts: a real run's in-flight request, its waits and its scripts.
+    signal: AbortSignal,
     wake: Condvar,
     post: Post,
 }
@@ -200,15 +202,24 @@ impl State {
     }
 }
 
+/// The run seam as `core-runner-rs` reports to it: the same gate [`Run::emit`] goes through.
+struct Sink(Arc<State>);
+
+impl RunEventSink for Sink {
+    fn run_id(&self) -> &str {
+        &self.0.run_id
+    }
+
+    fn emit(&self, event: RunEvent) {
+        self.0.emit(event);
+    }
+}
+
 /// What a [`Runner`] gets for one run: its arguments, and the one way to say anything.
 pub struct Run {
     args: RunArgs,
     node: Option<CatalogNode>,
     state: Arc<State>,
-    #[allow(
-        dead_code,
-        reason = "read by `publish`, which the stub does not call and core-runner-rs will"
-    )]
     bodies: Arc<Mutex<BodyStore>>,
 }
 
@@ -231,18 +242,24 @@ impl Run {
         self.state.emit(event);
     }
 
-    /// Keeps a response body for the page to read in windows, and says how to name it.
-    #[allow(
-        dead_code,
-        reason = "the stub publishes as it builds its steps; core-runner-rs calls this"
-    )]
-    pub fn publish(&self, bytes: Vec<u8>, content_type: Option<String>) -> ResponseBody {
-        lock(&self.bodies).publish(bytes, content_type)
+    /// [`Run::emit`] as `core-runner-rs` takes it.
+    pub fn sink(&self) -> Arc<dyn RunEventSink> {
+        Arc::new(Sink(Arc::clone(&self.state)))
     }
 
-    #[allow(dead_code, reason = "the stub waits with `wait`; core-runner-rs polls this")]
+    /// The store a response body is published into for the page to read in windows.
+    pub fn bodies(&self) -> Arc<Mutex<BodyStore>> {
+        Arc::clone(&self.bodies)
+    }
+
+    /// Aborted by [`Runs::cancel`].
+    pub fn signal(&self) -> AbortSignal {
+        self.state.signal.clone()
+    }
+
+    #[cfg(test)]
     pub fn is_cancelled(&self) -> bool {
-        self.state.cancelled.load(Ordering::SeqCst)
+        self.state.signal.aborted()
     }
 
     /// Waits up to `delay`; `false` when the run was cancelled meanwhile, which ends the wait early.
@@ -283,7 +300,7 @@ impl Runs {
         let state = Arc::new(State {
             run_id: run_id.clone(),
             gate: Mutex::new(Gate::default()),
-            cancelled: AtomicBool::new(false),
+            signal: AbortSignal::new(),
             wake: Condvar::new(),
             post: Arc::clone(&self.post),
         });
@@ -316,7 +333,7 @@ impl Runs {
         gate.cancelled = true;
         gate.pending = None;
         gate.generation += 1;
-        state.cancelled.store(true, Ordering::SeqCst);
+        state.signal.abort();
         (state.post)(EnginePush::RunDone {
             run_id: run_id.to_owned(),
             warnings: Vec::new(),
@@ -324,16 +341,6 @@ impl Runs {
             error: None,
         });
         state.wake.notify_all();
-    }
-}
-
-/// The live engine's runner until `core-runner-rs` lands: every run fails as not ported, which the
-/// seam reports as the request's build failure, as Electron reports any run that never started.
-pub struct NotPorted;
-
-impl Runner for NotPorted {
-    fn run(&self, _run: &Run) -> Result<Vec<String>, EngineError> {
-        Err(crate::live::not_ported("run"))
     }
 }
 

@@ -16,7 +16,9 @@ use protocol::{
     MethodChoice, MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
 };
 
-use crate::bodies::BodyStore;
+use core_runner_rs::BodyStore;
+
+use crate::live::engine_error;
 use crate::runs::{Run, Runner};
 use crate::workspace::lock;
 
@@ -142,13 +144,17 @@ impl Engine {
             ),
             EngineCall::ListMethods { .. } => EngineResponse::ok(id, &methods(catalog)),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
-            EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle)),
+            EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle).map_err(engine_error)),
             EngineCall::BodyWindow { handle, offset, length } => answer(
                 id,
-                bodies.window(&handle, offset, length.unwrap_or(protocol::BODY_WINDOW_BYTES)),
+                bodies
+                    .window(&handle, offset, length.unwrap_or(protocol::BODY_WINDOW_BYTES))
+                    .map_err(engine_error),
             ),
-            EngineCall::BodySearch { handle, query, limit } => answer(id, bodies.search(&handle, &query, limit)),
-            EngineCall::BodyFormat { handle } => answer(id, bodies.format(&handle)),
+            EngineCall::BodySearch { handle, query, limit } => {
+                answer(id, bodies.search(&handle, &query, limit).map_err(engine_error))
+            }
+            EngineCall::BodyFormat { handle } => answer(id, bodies.format(&handle).map_err(engine_error)),
             EngineCall::BodyRelease { handle } => {
                 bodies.release(&handle);
                 EngineResponse::ok(id, &())
