@@ -178,7 +178,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
           echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
-      - run: cargo build --release --locked --target ${{ matrix.target }} -p preman
+      # One directory per target: `npm/pack.mjs` reads this layout, and the release attaches an
+      # archive of each: the binary, README, LICENSE and the google protos it looks for beside
+      # itself (`bundled_proto_root`). `PREMAN_VERSION` names the archive.
+      - name: Build, stage and archive the binary
+        shell: bash
+        run: cargo xtask dist --target ${{ matrix.target }} --out .
       - name: Check the binary
         shell: bash
         env:
@@ -201,27 +206,6 @@ jobs:
           if [ "$built" != "$PREMAN_VERSION" ]; then
             echo "::error::$TARGET binary reports '$built', tag says '$PREMAN_VERSION'"
             exit 1
-          fi
-      # One directory per target: `npm/pack.mjs` reads this layout, and the release attaches
-      # an archive of each.
-      - name: Stage the binary and its archive
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          mkdir -p "cli/$TARGET" archive
-          cp "target/$TARGET/release/${{ matrix.exe }}" "cli/$TARGET/"
-          # The archive is the binary plus the `google/**` import root it looks for beside itself
-          # (`bundled_proto_root`); `pack.mjs` adds the same tree to the npm packages.
-          stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage"
-          cp "cli/$TARGET/${{ matrix.exe }}" README.md LICENSE "$stage/"
-          cp -R crates/preman-workspace/vendor "$stage/vendor"
-          name="preman-$PREMAN_VERSION-$TARGET"
-          if [ "${{ matrix.exe }}" = preman.exe ]; then
-            (cd "$stage" && 7z a "$GITHUB_WORKSPACE/archive/$name.zip" . >/dev/null)
-          else
-            tar -czf "archive/$name.tar.gz" -C "$stage" .
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -284,9 +268,9 @@ jobs:
             packages/desktop/release/*-mac.zip
           if-no-files-found: error
 
-  # The Rust desktop, one bundle set per ADR-023 target. `build.sh bundle` picks the formats for
-  # the runner's OS; the tag's version goes in through `--config`, which `generate_context!` reads
-  # at compile time, so the About box and the updater see the tag and not `Cargo.toml`.
+  # The Rust desktop, one bundle set per ADR-023 target. `xtask desktop package` picks the formats
+  # for the runner's OS; the tag's version goes in through `--config`, which `generate_context!`
+  # reads at compile time, so the About box and the updater see the tag and not `Cargo.toml`.
   desktop-tauri:
     needs: version
     strategy:
@@ -326,7 +310,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev patchelf file
-      - run: apps/desktop/scripts/build.sh bundle --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
+      - run: cargo xtask desktop package --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
 
       # The google protos are the one resource the bundle carries, and nothing fails without them
       # until a user's proto imports `google/api/annotations.proto`.
@@ -629,9 +613,10 @@ jobs:
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Lay out the packages
-        run: node npm/pack.mjs "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
+        run: cargo xtask npm "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
 
       # A version npm already has is skipped rather than failed, so a run that died between two
       # publishes can be re-run: npm never accepts the same version twice.
