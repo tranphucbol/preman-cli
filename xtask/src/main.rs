@@ -1,6 +1,6 @@
 //! `cargo xtask <command>`: the one build tool of the repository (ADR-066). It only orders other
 //! tools — cargo, dx, vite, bun, node, npm and WebdriverIO — in the sequence their outputs depend
-//! on, so CI, `rust/cutover.sh` and a person at a terminal run the same steps.
+//! on, so CI, the release workflow and a person at a terminal run the same steps.
 //!
 //! Every step runs from the repository root, prints itself to stderr before it starts and stops
 //! the command at the first failure. Stdout belongs to the tools: `npm` prints the publish order a

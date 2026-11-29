@@ -64,7 +64,7 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
     specs,
     maxInstances: 1,
     // The embedded server takes no browser name; the port is filled in per worker.
-    capabilities: [{} as WebdriverIO.Capabilities],
+    capabilities: [{}],
     framework: "mocha",
     mochaOpts: { ui: "bdd", timeout: SPEC_TIMEOUT_MS },
     reporters: ["spec"],

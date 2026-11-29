@@ -20,6 +20,7 @@
     "specs/**/*.ts",
     "live/**/*.ts",
     "perf/**/*.ts",
-    "media/**/*.ts"
+    "media/**/*.ts",
+    "../support/**/*.ts"
   ]
 }

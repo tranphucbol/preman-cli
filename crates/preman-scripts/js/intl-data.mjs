@@ -85,9 +85,7 @@ function ruleCandidates(transition) {
 }
 
 function inferRule(zone, offsets) {
-  const perYear = RULE_YEARS.map((year) =>
-    transitionsIn(zone, Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1)),
-  );
+  const perYear = RULE_YEARS.map((year) => transitionsIn(zone, Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1)));
   if (perYear.some((list) => list.length !== 2)) return undefined;
   const rule = [];
   for (const index of [0, 1]) {
@@ -184,11 +182,7 @@ function zoneData() {
         })
         .join(",");
     const fields = [zone, offsets[0], encodeNames(names[0], offsets[0])];
-    const transitions = transitionsIn(
-      zone,
-      Date.UTC(TRANSITION_YEARS[0], 0, 1),
-      Date.UTC(TRANSITION_YEARS[1], 0, 1),
-    );
+    const transitions = transitionsIn(zone, Date.UTC(TRANSITION_YEARS[0], 0, 1), Date.UTC(TRANSITION_YEARS[1], 0, 1));
     const recent = transitionsIn(zone, Date.UTC(RULE_YEARS[0], 0, 1), Date.UTC(RULE_YEARS.at(-1) + 1, 0, 1));
     if (recent.length === 0 && offsets[0] === offsets[1]) {
       fields.push("", "", transitions.length ? transitionField(transitions) : "");

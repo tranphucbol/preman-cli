@@ -2,17 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
-import {
-  ROW_SELECTOR,
-  open,
-  pick,
-  pickItem,
-  rightClick,
-  row,
-  rowNames,
-  settled,
-  waitForTree,
-} from "../support.js";
+import { ROW_SELECTOR, open, pick, pickItem, rightClick, row, rowNames, settled, waitForTree } from "../support.js";
 
 // A throwaway copy of tests/fixtures/ws that wdio.live.conf.ts made and the app opened.
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
@@ -150,10 +140,10 @@ describe("a real workspace", () => {
       .perform();
     await waitForFile(join(COLLECTION, "nested", "Legacy Http.request.yaml"), true);
     await waitForFile(join(COLLECTION, "Legacy Http.request.yaml"), false);
-    await browser.waitUntil(
-      async () => (await row("Legacy Http").getAttribute("aria-level")) === "3",
-      { timeout: DISK_TIMEOUT_MS, timeoutMsg: "the moved row never appeared under nested" },
-    );
+    await browser.waitUntil(async () => (await row("Legacy Http").getAttribute("aria-level")) === "3", {
+      timeout: DISK_TIMEOUT_MS,
+      timeoutMsg: "the moved row never appeared under nested",
+    });
   });
 
   it("givenATokenInAField_whenItsPillIsClicked_thenTheTokenBoxSaysWhereItResolves", async () => {

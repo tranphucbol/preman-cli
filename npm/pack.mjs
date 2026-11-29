@@ -27,7 +27,7 @@ const TARGETS = [
 
 // What the published `preman` 0.x manifest says about itself, kept so the package page does not
 // change owner, licence or links at the cutover. Copied from `packages/cli/package.json`, which E4
-// retires; the version is not here because the tag is the only version (ADR 030).
+// retired; the version is not here because the tag is the only version (ADR 030).
 const CLI_MANIFEST = join(ROOT, "npm", "manifest.json");
 const INHERITED = ["description", "license", "repository", "homepage"];
 

@@ -52,7 +52,9 @@ describe("settings", () => {
 
   it("givenTheDiagnosticsTab_whenRead_thenItNamesTheVersionsTheEngineAndTheLog", async () => {
     await openSettings("diagnostics");
-    await expect($("#diagnostics-versions")).toHaveText(expect.stringMatching(/^preman \S+ · Tauri 2\.\S+ · WebView \S+$/));
+    await expect($("#diagnostics-versions")).toHaveText(
+      expect.stringMatching(/^preman \S+ · Tauri 2\.\S+ · WebView \S+$/),
+    );
     await expect($("#diagnostics-engine-root")).toHaveText(WORKSPACE);
     await expect($("#diagnostics-engine-state")).toHaveText("Running");
     await expect($("#diagnostics-log-file")).toHaveText(expect.stringMatching(/preman\.log$/));
@@ -114,13 +116,18 @@ describe("settings", () => {
 
     await $("#log-find").click();
     await $("#log-search").setValue("info");
-    await browser.waitUntil(async () => (await $$("#diagnostics-log .bg-match, #diagnostics-log .bg-match-active").length) > 0, {
-      timeoutMsg: "nothing was banded",
-    });
+    await browser.waitUntil(
+      async () => (await $$("#diagnostics-log .bg-match, #diagnostics-log .bg-match-active").length) > 0,
+      {
+        timeoutMsg: "nothing was banded",
+      },
+    );
     // Banded in spans, never `mark`, whose own style recolours the text; and the field leads with
     // its glyph, as Electron's `Field` does.
     expect(await $$("#diagnostics-log mark").length).toBe(0);
-    expect(await browser.execute(() => document.querySelector("#log-search")?.parentElement?.querySelector("svg") !== null)).toBe(true);
+    expect(
+      await browser.execute(() => document.querySelector("#log-search")?.parentElement?.querySelector("svg") !== null),
+    ).toBe(true);
     await browser.keys(Key.Escape);
     await $("#diagnostics-stream").click();
     await $("#log-clear").click();

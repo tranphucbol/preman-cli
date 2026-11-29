@@ -37,7 +37,7 @@ if (state !== "ok") {
   const child = spawn(process.execPath, [join(here, "serve.mjs")], { detached: true, stdio: ["ignore", out, out] });
   child.unref();
   const deadline = Date.now() + START_TIMEOUT_MS;
-  while ((state = await reset()) !== "ok") {
+  while ((await reset()) !== "ok") {
     if (Date.now() > deadline) {
       process.stderr.write(`fixture servers did not start; see ${join(tmpdir(), "preman-fixture-servers.log")}\n`);
       process.exit(1);

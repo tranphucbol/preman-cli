@@ -91,7 +91,7 @@ async function bundle(
     plugins,
     tsconfig: join(HERE, "tsconfig.json"),
   });
-  if (!out.success) throw new Error(`bundling ${entry} failed:\n${out.logs.join("\n")}`);
+  if (!out.success) throw new Error(`bundling ${entry} failed:\n${out.logs.map((log) => log.message).join("\n")}`);
   const output = out.outputs[0];
   if (output === undefined) throw new Error(`bundling ${entry} produced nothing`);
   return output.text();

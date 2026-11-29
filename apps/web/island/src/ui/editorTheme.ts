@@ -2,11 +2,10 @@
  * What the editor is painted with: the chrome spec, the two themes over it, and the one extension
  * a rule in that spec needs to exist.
  *
- * Split out of `CodeEditor.tsx` because two of these rules are correct only in relation to
+ * Kept apart from the editor's mount because two of these rules are correct only in relation to
  * CodeMirror's own base theme — a selector depth and a paint order — and a fact like that wants an
- * assertion rather than a comment. `CodeEditor.tsx` reaches the appearance store and therefore
- * `window`, which a Node test has none of; this module reaches nothing, so
- * `test/renderer/editor.test.ts` can read the spec directly.
+ * assertion rather than a comment. This module reaches nothing, so `test/editor.test.ts` can read
+ * the spec directly.
  *
  * The syntax colours are next door in `highlight.ts` for the same reason they always were: this
  * file is the editor's chrome, that one is its text.
@@ -14,7 +13,7 @@
 
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import type { Variant } from "@preman/desktop/renderer/appearance/theme.js";
+import type { Variant } from "../types.js";
 
 /**
  * The document's size is a reading preference the settings pane writes; the find bar's is not.
@@ -111,7 +110,7 @@ const SELECTION_SELECTOR =
  * Kept as one object so the whole editor's chrome is legible in one place. Colours are
  * `var(--color-*)` because the palette was contrast-audited once and must not be forked.
  *
- * Exported for `test/renderer/editor.test.ts`, which asserts the two rules whose correctness is a
+ * Exported for `test/editor.test.ts`, which asserts the two rules whose correctness is a
  * fact about CodeMirror's cascade rather than about anything visible in this file.
  */
 export const THEME_SPEC = {

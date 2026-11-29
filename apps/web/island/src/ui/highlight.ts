@@ -20,7 +20,7 @@
 import { HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
-import type { SyntaxToken } from "@preman/desktop/renderer/appearance/theme.js";
+import type { SyntaxToken } from "../types.js";
 
 /**
  * The only way a colour is named here. Typed against `SyntaxToken`, so a property this app does

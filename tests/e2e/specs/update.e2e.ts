@@ -292,7 +292,7 @@ describe("the updater", function () {
 
     const reads = manifestReads;
     await check(browser);
-    await browser.waitUntil(async () => manifestReads > reads, { timeoutMsg: "the second check never asked" });
+    await browser.waitUntil(() => manifestReads > reads, { timeoutMsg: "the second check never asked" });
     await phase(browser, "#update-status", "current");
     await expect(browser.$("#update-chip")).not.toExist();
   });

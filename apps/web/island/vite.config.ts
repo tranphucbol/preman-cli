@@ -4,8 +4,7 @@
  * Tailwind over the Rust sources.
  *
  * Run by `cargo xtask web` with the repository's own Vite. CodeMirror, Lezer, React and Tailwind
- * are this package's own dependencies; the Electron renderer imports the same modules from here
- * until E4 retires it, and the lockfile gives both the very same copies.
+ * are this package's own dependencies.
  */
 import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";

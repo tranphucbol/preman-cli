@@ -183,7 +183,7 @@ describe("the app's lifecycle and the data it keeps", () => {
     await invoke(browser, "e2e_set_bounds", MOVED);
     // Two steps of the sidebar's divider, from the keyboard as `react-resizable-panels` takes it.
     await browser.execute((selector: string) => {
-      (document.querySelector(selector) as HTMLElement | null)?.focus();
+      document.querySelector<HTMLElement>(selector)?.focus();
     }, SIDEBAR_HANDLE);
     await browser.keys(["ArrowRight", "ArrowRight"]);
 
@@ -420,7 +420,7 @@ describe("the app's lifecycle and the data it keeps", () => {
     expect(texts[0]).toMatch(/^preman starting: /);
     expect(texts).toContain(`${engineService(workspace)}: engine host started for ${workspace}`);
     expect(readFileSync(info?.logFile ?? "", "utf8")).toMatch(
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z INFO  preman starting: /,
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z INFO {2}preman starting: /,
     );
   });
 });

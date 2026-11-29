@@ -17,16 +17,15 @@ permissions:
   contents: read
 
 env:
-  # A 100MB download that nothing here needs: every desktop Vite config externalises `electron`
-  # (`SHELL_EXTERNALS` in `vite.shared.ts`), the typings ship with the package rather than the
-  # binary, and the only test that spawns a window is skipped without `PREMAN_PERF=1`.
-  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-  # The clock budgets in `test/perf.test.ts`. See ADR 030.
+  # The clock budgets in `crates/preman-api/tests/perf.rs` and `apps/web/src/model/perf.rs`. A
+  # shared runner cannot hold them. See ADR 030.
   PREMAN_SKIP_PERF: "1"
 
 jobs:
-  # Prettier, ESLint and tsc read the same bytes on every operating system, so paying macOS
-  # minutes to hear the same answer twice buys nothing. They run once, here.
+  # The JavaScript the Rust build bundles: the editor island, the script sandbox and the
+  # WebdriverIO suites. Prettier, ESLint and tsc read the same bytes on every operating system, so
+  # they run once, here. `codegen --check` proves the committed sandbox bundles and generated
+  # themes are what their sources produce now.
   static:
     runs-on: ubuntu-latest
     steps:
@@ -46,47 +45,44 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - run: bun run format:check
-      - run: bun run lint
-      # Three tsc programs: the root, the renderer's DOM program, and the renderer tests'.
+      # Four tsc programs: the island, its tests, the sandbox, and the WebdriverIO suites. The last
+      # has its own install (`tests/e2e/package-lock.json`), which typed lint reads too.
       - run: bun run typecheck
-      # The engine alone, proving it still compiles with no CLI and no window in front of it.
-      - run: bun run typecheck:core
+      - run: bun run lint
+      # The island's `bun test` suites: the template language, find, the editor and its keymap.
+      - run: bun run test
 
-  # The suite touches the filesystem, binds local ports and reads certificates, all of which
-  # behave differently on macOS. `bun run build` runs first because `test/perf.test.ts` is not
-  # the only thing that would notice a broken bundle, and it costs about a second.
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask codegen --check
+
+  # Every crate's tests on macOS, where the suite touches a filesystem, binds local ports and reads
+  # certificates differently from Linux. `rust-desktop` runs the same tests on Linux after clippy.
+  # The shell embeds the built page, so `xtask test` builds it first.
+  rust-macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-
-      - name: Cache bun's global module cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-
       - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # RULES.md: the dx that builds the page is the Dioxus the page depends on.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+      - run: cargo xtask test
 
-      - run: bun run build
-      - run: bun run test
-
-  # The Rust CLI's gate (ADR-043): the pure binary against the 741 cases recorded from the
-  # TypeScript. `app replay` starts the fixture servers (Node, with the repo's grpc-js) and copies
-  # the fixture folders into each case; `cargo test` runs only the cases that need neither, so it
-  # fails fast and runs without Node. The cases change only per ADR-040; a red case is a bug in the
-  # port. macOS because that is where the cases were recorded: on Linux 7 of them differ by
-  # platform alone (a case-sensitive filesystem, Postman's config path, `open` being macOS-only),
-  # and the TypeScript would differ the same way.
+  # The CLI's gate (ADR-043): the binary against the 741 cases recorded from the TypeScript.
+  # `app replay` starts the fixture servers (Node, with the repo's grpc-js) and copies the fixture
+  # folders into each case; `cargo test` runs only the cases that need neither, so it fails fast
+  # and runs without Node. The cases change only per ADR-040; a red case is a bug in the port.
+  # macOS because that is where the cases were recorded: on Linux 7 of them differ by platform
+  # alone (a case-sensitive filesystem, Postman's config path, `open` being macOS-only).
   cli-replay:
     runs-on: macos-latest
     steps:
@@ -126,12 +122,12 @@ jobs:
           path: tests/cases/replay-report.md
           if-no-files-found: ignore
 
-  # The Tauri app (ADR-063): without this the release's `desktop-tauri` would be the first build
-  # on Linux. Ubuntu 24.04 because that is the WebKitGTK the app requires (ADR-018). The shell
-  # embeds the built page, so `xtask check` builds it before anything compiles `apps/desktop`. The
+  # The desktop app (ADR-063) on Linux, so the release's `desktop` job is never the first build
+  # there. Ubuntu 24.04 because that is the WebKitGTK the app requires (ADR-018). The shell embeds
+  # the built page, so `xtask check` builds it before anything compiles `apps/desktop`. The
   # WebdriverIO suite is not here: it drives a window, and runs on a desktop with
-  # `cargo xtask e2e`. Since the move to one workspace (ADR-066) its fmt, clippy and tests
-  # cover every crate under `crates/`.
+  # `cargo xtask e2e`. Since the move to one workspace (ADR-066) its fmt, clippy and tests cover
+  # every crate under `crates/`.
   rust-desktop:
     runs-on: ubuntu-24.04
     steps:

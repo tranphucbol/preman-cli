@@ -2285,8 +2285,8 @@ function pluralOne(number) {
 function formatToPartsNumber(slots, x) {
   const value = toIntlMathematicalValue(x);
   const parts = [];
-  let numberParts = [];
-  let plainNumber = "";
+  const numberParts = [];
+  let plainNumber;
   let zero = false;
   let shifted = 0;
   if (value.nan) {
@@ -2913,7 +2913,19 @@ var STYLE_WIDTHS = { full: "long", long: "long", medium: "short" };
 var STYLE_ZONES = { full: "long", long: "short" };
 var TEXT_WIDTHS = ["narrow", "short", "long"];
 var ZONE_KINDS = ["short", "long", "shortOffset", "longOffset", "shortGeneric", "longGeneric"];
-var COMPONENTS = ["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName"];
+var COMPONENTS = [
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits",
+  "timeZoneName"
+];
 var COMPONENT_VALUES = {
   weekday: TEXT_WIDTHS,
   era: TEXT_WIDTHS,
@@ -2926,7 +2938,20 @@ var COMPONENT_VALUES = {
   second: ["2-digit", "numeric"],
   timeZoneName: ZONE_KINDS
 };
-var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+var MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December"
+];
 var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 var ERAS = { narrow: ["B", "A"], short: ["BC", "AD"], long: ["Before Christ", "Anno Domini"] };
 function nameAt(name, width) {
@@ -3610,7 +3635,18 @@ ${frames}` : value.message;
       return this.#list.map(([k, v]) => `${formEncode(k)}=${formEncode(v)}`).join("&");
     }
   }
-  const URL_FIELDS = ["href", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"];
+  const URL_FIELDS = [
+    "href",
+    "protocol",
+    "username",
+    "password",
+    "host",
+    "hostname",
+    "port",
+    "pathname",
+    "search",
+    "hash"
+  ];
   const urlParts = new WeakMap;
   const parseUrl = (input, base) => host.urlParse(String(input), base === undefined ? undefined : String(base));
 
@@ -4171,7 +4207,13 @@ ${frames}` : value.message;
     const state = run;
     return Promise.resolve(completion).then(() => drainSideRequests(state));
   };
-  const describe = (cause) => cause instanceof PremanError ? { preman: true, message: cause.message, details: cause.details.map(String), exitCode: cause.exitCode, abortsGroup: cause.abortsGroup } : { preman: false, message: messageOf(cause) };
+  const describe = (cause) => cause instanceof PremanError ? {
+    preman: true,
+    message: cause.message,
+    details: cause.details.map(String),
+    exitCode: cause.exitCode,
+    abortsGroup: cause.abortsGroup
+  } : { preman: false, message: messageOf(cause) };
   const makeError = (message, details, exitCode, abortsGroup) => new PremanError(message, { details, exitCode, abortsGroup });
   const makeTypeError = (message) => new TypeError(message);
   let scriptHost;

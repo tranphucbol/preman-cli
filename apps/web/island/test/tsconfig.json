@@ -1,0 +1,9 @@
+{
+  // The tests run under `bun test`, so they see Bun's globals; the sources they test do not, which
+  // is why this is a program of its own rather than an `include` in the island's.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  "include": ["**/*.ts", "../src/**/*.ts", "../src/**/*.tsx"]
+}

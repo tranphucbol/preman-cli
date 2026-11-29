@@ -7,16 +7,11 @@
  *
  * The overlay is a string evaluated in the page, because the root program has no `lib.dom`.
  */
-import type { Locator, Page } from "playwright-core";
-
 export const KEY_DELAY_MS = 55;
 export const STEP_PAUSE_MS = 700;
 export const END_PAUSE_MS = 1_500;
 export const BADGE_MS = 900;
 export const POINTER_MOVE_MS = 400;
-const CENTRE = 2;
-/** Playwright's spelling of the renderer's `metaKey || ctrlKey`. */
-const MOD = "ControlOrMeta";
 /** The badge spells shortcuts the way the app's menus do, on every OS. */
 export const KEY_GLYPHS: Record<string, string> = {
   Mod: "⌘",
@@ -50,50 +45,3 @@ export const OVERLAY_SCRIPT = `(() => {
   ].join(";");
   document.body.append(pointer, badge);
 })()`;
-
-export async function installOverlay(page: Page): Promise<void> {
-  await page.evaluate(OVERLAY_SCRIPT);
-}
-
-export async function pause(page: Page, ms = STEP_PAUSE_MS): Promise<void> {
-  await page.waitForTimeout(ms);
-}
-
-export async function typeSlowly(page: Page, text: string): Promise<void> {
-  await page.keyboard.type(text, { delay: KEY_DELAY_MS });
-}
-
-async function movePointer(page: Page, x: number, y: number): Promise<void> {
-  await page.evaluate(
-    `document.getElementById("readme-pointer").style.transform = "translate(${Math.round(x)}px, ${Math.round(y)}px)"`,
-  );
-  await page.mouse.move(x, y);
-  await page.waitForTimeout(POINTER_MOVE_MS);
-}
-
-/** Moves the drawn pointer onto `locator`, then clicks it there. */
-export async function clickVisibly(page: Page, locator: Locator): Promise<void> {
-  await locator.waitFor();
-  const box = await locator.boundingBox();
-  if (box === null) throw new Error(`${String(locator)} has no box to click.`);
-  const x = box.x + box.width / CENTRE;
-  const y = box.y + box.height / CENTRE;
-  await movePointer(page, x, y);
-  await page.mouse.click(x, y);
-}
-
-/** `Mod+Enter` shows `⌘ ↵` for a moment, then presses `ControlOrMeta+Enter`. */
-export async function pressVisibly(page: Page, chord: string): Promise<void> {
-  const label = chord
-    .split("+")
-    .map((key) => KEY_GLYPHS[key] ?? key.toUpperCase())
-    .join(" ");
-  await page.evaluate(`(() => {
-    const badge = document.getElementById("readme-badge");
-    badge.textContent = ${JSON.stringify(label)};
-    badge.style.opacity = "1";
-    clearTimeout(window.__readmeBadge);
-    window.__readmeBadge = setTimeout(() => { badge.style.opacity = "0"; }, ${BADGE_MS});
-  })()`);
-  await page.keyboard.press(chord.replaceAll("Mod", MOD));
-}
