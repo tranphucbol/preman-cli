@@ -239,7 +239,9 @@ jobs:
           proto=vendor/google-protos/google/api/annotations.proto
           case "$TARGET" in
             *-apple-darwin) test -f "$out/bundle/macos/preman.app/Contents/Resources/$proto" ;;
-            *-linux-gnu) dpkg-deb -c "$out"/bundle/deb/*.deb | grep -q "usr/lib/preman/$proto" ;;
+            # Not `| grep -q`: grep stops reading at the first match, and under pipefail the
+            # listing's broken pipe fails the step although the proto is there.
+            *-linux-gnu) dpkg-deb -c "$out"/bundle/deb/*.deb | grep "usr/lib/preman/$proto" ;;
             *-windows-msvc) test -f "$out/$proto" ;;
           esac
 
