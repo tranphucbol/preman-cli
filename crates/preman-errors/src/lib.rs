@@ -1,9 +1,8 @@
 //! The Rust port of `packages/core/src/errors.ts` (`core::errors` in the glossary).
 //!
-//! Not bridged: `PremanError` extends `Error` in TypeScript, so the class stays there for the
-//! TypeScript callers, and the Rust ports build their failures with this type instead. Across a
-//! napi bridge only the message survives (`From<PremanError> for String`); the details, exit code
-//! and `abortsGroup` reach a Rust caller.
+//! Every Rust crate builds its failures with this type. `From<PremanError> for String` keeps only
+//! the message, as the TypeScript `error.message` did; the details, exit code and `abortsGroup`
+//! reach a Rust caller.
 
 #![forbid(unsafe_code)]
 

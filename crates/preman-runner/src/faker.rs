@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use preman_errors::PremanError;
 use preman_scripts::faker::FakerSource;
-use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::interpolate::DynamicSource;
 
 /// QuickJS wants a deep stack; see RULES (Sandbox threads).
 const FAKER_STACK_BYTES: usize = 8 * 1024 * 1024;

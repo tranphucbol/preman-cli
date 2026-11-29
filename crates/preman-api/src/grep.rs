@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
-use preman_workspace::port::paths::{definition_path_for, node_id_for};
-use preman_workspace::port::text::{read_utf8, trim};
+use preman_workspace::paths::{definition_path_for, node_id_for};
+use preman_workspace::text::{read_utf8, trim};
 use preman_yaml::parse::{Kind, Mode, Node, parse_document};
 use serde::Serialize;
 

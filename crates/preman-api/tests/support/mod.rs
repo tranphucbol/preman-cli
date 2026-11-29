@@ -9,8 +9,8 @@ use std::path::Path;
 
 use preman_api::PremanError;
 use preman_errors::Exit;
-use preman_workspace::port::path;
-use preman_workspace::port::paths::personal_dir_for;
+use preman_workspace::path;
+use preman_workspace::paths::personal_dir_for;
 
 pub const FIXTURE_WS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/ws");
 pub const FIXTURE_HTTP_WS: &str =

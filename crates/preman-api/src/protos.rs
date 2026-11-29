@@ -12,12 +12,12 @@ use std::time::SystemTime;
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_grpc::port::schema::split_method_path;
+use preman_grpc::schema::split_method_path;
 use preman_protobuf::json::stringify;
 use preman_protobuf::schema::{Schema, field_key, load_proto_file};
-use preman_workspace::port::discover::require_workspace;
-use preman_workspace::port::resources::load_resources;
-use preman_workspace::port::text::{io_message, locale_compare};
+use preman_workspace::discover::require_workspace;
+use preman_workspace::resources::load_resources;
+use preman_workspace::text::{io_message, locale_compare};
 use prost_reflect::{EnumDescriptor, FieldDescriptor, FileDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value};

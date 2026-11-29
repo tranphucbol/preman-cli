@@ -1,11 +1,11 @@
 //! Port of `api/inspect.ts`: a workspace read once and returned as data, behind the CLI `list`.
 
 use preman_errors::PremanError;
-use preman_workspace::port::collections::list_requests;
-use preman_workspace::port::discover::require_workspace;
-use preman_workspace::port::environments::list_environments;
-use preman_workspace::port::paths::node_id_for;
-use preman_workspace::port::resources::load_resources;
+use preman_workspace::collections::list_requests;
+use preman_workspace::discover::require_workspace;
+use preman_workspace::environments::list_environments;
+use preman_workspace::paths::node_id_for;
+use preman_workspace::resources::load_resources;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -2,16 +2,16 @@
 //! time, so a 50MB response is paid for once and the viewer in front of it stays constant in
 //! memory however large the body is.
 //!
-//! Supersedes the stub's copy in `apps/desktop/src/bodies.rs`; the shapes are
-//! `preman-protocol`'s, and the errors are `PremanError`s as `bodies.ts` throws them.
+//! Supersedes the stub's copy in `apps/desktop/src/bodies.rs`; the shapes are `wire`'s
+//! (re-exported by `preman-protocol`), and the errors are `PremanError`s as `bodies.ts` throws them.
 
 use std::collections::VecDeque;
 
-use preman_errors::{Exit, PremanError};
-use protocol::run::ResponseBody;
-pub use protocol::{
+use crate::wire::ResponseBody;
+pub use crate::wire::{
     BODY_FORMAT_LIMIT_BYTES as FORMAT_LIMIT_BYTES, BodyHead, BodyMatch, BodyWindow,
 };
+use preman_errors::{Exit, PremanError};
 
 /// How much of a body travels with the `response-body` event, unasked.
 const PREVIEW_BYTES: u64 = 256 * 1024;

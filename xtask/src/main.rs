@@ -15,7 +15,7 @@ const USAGE: &str = "\
 usage: cargo xtask <command> [arguments]   (steps run from the repository root; so do paths)
 
   check                 fmt, the page, clippy in its three configurations, then `test`
-  test [cargo args]     cargo tests of the crates CI tests (ADR-067); `-p <crate>` picks others
+  test [cargo args]     cargo test --workspace, the recorded goldens included; `-p <crate>` picks
   cases [replay args]   release CLI, its trycmd cases, then the 741 recorded cases (`replay.sh`)
   web                   the CodeMirror island (vite), then the Dioxus page (dx) -> target/dx
   desktop [run|build|package] [cargo or tauri args]
@@ -34,16 +34,6 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
   codegen [--check]     the generated themes and the sandbox's script bundles; --check fails
                         when either is stale instead of rewriting it
 ";
-
-/// What `cargo xtask test` runs while the napi features remain: `--workspace` would unify
-/// `preman-data`'s `napi` feature into every crate (ADR-067). E2 makes it `--workspace`.
-const TEST_PACKAGES: &[&str] = &[
-    "preman-protocol",
-    "preman-appearance",
-    "preman-update",
-    "preman-web",
-    "preman-desktop",
-];
 
 const TAURI_CLI: &str = "@tauri-apps/cli@2.12.6";
 const VITE: &str = "node_modules/vite/bin/vite.js";
@@ -150,13 +140,12 @@ fn test(args: &[String]) -> Result {
     }
     let mut command = cargo();
     command.args(["test", "--locked"]);
+    // Every crate's tests, the recorded goldens included, unless the arguments name the packages.
     if !args
         .iter()
         .any(|arg| arg == "-p" || arg.starts_with("--package"))
     {
-        for package in TEST_PACKAGES {
-            command.args(["-p", package]);
-        }
+        command.arg("--workspace");
     }
     run(command.args(args))
 }

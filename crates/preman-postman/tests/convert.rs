@@ -1,14 +1,15 @@
 //! `test/postman.convert.test.ts`: conversion is a pure function, so every case composes a source
 //! out of the captured fixtures rather than booting anything.
 
+mod bridge;
 mod support;
 
+use bridge::source_from_js;
 use preman_errors::Exit;
-use preman_postman::port::convert::{FilePlan, SkippedItem, plan_workspace};
-use preman_postman::port::progress::NoProgress;
-use preman_postman::port::source_from_js;
-use preman_postman::port::write::apply_plan;
-use preman_workspace::port::paths::ORDER_STEP;
+use preman_postman::convert::{FilePlan, SkippedItem, plan_workspace};
+use preman_postman::progress::NoProgress;
+use preman_postman::write::apply_plan;
+use preman_workspace::paths::ORDER_STEP;
 use serde_json::{Value, json};
 use support::{TempDir, WORKSPACE_ID, detail_of, yaml};
 

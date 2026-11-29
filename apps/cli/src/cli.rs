@@ -15,9 +15,9 @@ use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::{js_trim, number_to_string};
 use preman_report::RunReport;
 use preman_runner::{RunPorts, RunSelectionArgs, SharedFaker, run_selection};
-use preman_tls_rustls::certs::TlsCertInput;
-use preman_workspace::port::discover::find_workspace;
-use preman_workspace::port::paths::node_id_for;
+use preman_tls::certs::TlsCertInput;
+use preman_workspace::discover::find_workspace;
+use preman_workspace::paths::node_id_for;
 use regex::Regex;
 
 use crate::args::{Parsed, parse_args};
@@ -434,7 +434,7 @@ fn import_command(
 
 fn migrate_command(values: &Parsed, json: bool) -> Result<Exit, PremanError> {
     let postman_app_data =
-        preman_cli_postman::port::default_postman_app_data().map_err(PremanError::new)?;
+        preman_postman::app_data::default_postman_app_data().map_err(PremanError::new)?;
     if values.flag("list") {
         let workspaces = runtime()?.block_on(list_cloud_workspaces(&postman_app_data))?;
         out(&format!("{}\n", render_workspace_list(&workspaces, json)));

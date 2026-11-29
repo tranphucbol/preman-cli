@@ -12,17 +12,17 @@
 
 use indexmap::{IndexMap, IndexSet};
 use preman_errors::PremanError;
-use preman_workspace::port::atomic::{with_bundled_proto_root, write_file_atomic};
-use preman_workspace::port::discover::{Workspace, require_workspace};
-use preman_workspace::port::links::{
+use preman_workspace::atomic::{with_bundled_proto_root, write_file_atomic};
+use preman_workspace::discover::{Workspace, require_workspace};
+use preman_workspace::links::{
     SharedLink, declared_shared_path, link_name_for, link_name_for_repo, list_shared_links,
     read_shared_link, repo_root_for, resolve_shared_path, shared_proto_root, write_shared_link,
 };
-use preman_workspace::port::path;
-use preman_workspace::port::resources::{
+use preman_workspace::path;
+use preman_workspace::resources::{
     SpecVia, derive_include_dirs, load_resources, resolve_declared_spec,
 };
-use preman_workspace::port::text::{code_unit_compare, exists, read_utf8};
+use preman_workspace::text::{code_unit_compare, exists, read_utf8};
 use preman_yaml::Value;
 use preman_yaml::edit_in::{Step, set_in};
 use preman_yaml::parse::{Mode, parse};

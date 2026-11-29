@@ -10,7 +10,7 @@ use preman_scripts::live::LiveRequest;
 use preman_scripts::sandbox::{
     ConsoleLine, ScriptObserver, ScriptResponse, ScriptRun, SideRequestRecord,
 };
-use preman_vars::port::store::VariableStore;
+use preman_vars::store::VariableStore;
 
 use crate::emit::{Collector, RequestEvents};
 use crate::runner::{Machine, RunOptions};

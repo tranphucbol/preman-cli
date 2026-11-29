@@ -10,8 +10,7 @@ use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
 
 /// How large one `body-window` is: the stride the windowed viewer walks.
 pub const BODY_WINDOW_BYTES: u64 = 64 * 1024;
-/// Above this the engine refuses to pretty-print, so the toggle is not offered.
-pub const BODY_FORMAT_LIMIT_BYTES: u64 = 2 * 1024 * 1024;
+pub use preman_runner::wire::{BODY_FORMAT_LIMIT_BYTES, BodyHead, BodyMatch, BodyWindow};
 
 /// One file of the workspace as the editors read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,35 +70,6 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<serde_js
 pub enum RequestDraft {
     Data { data: serde_json::Value },
     Text { text: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BodyHead {
-    pub byte_length: u64,
-    pub content_type: Option<String>,
-}
-
-/// A slice of a held body, both ends on a codepoint boundary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BodyWindow {
-    pub text: String,
-    /// Where the window starts after alignment.
-    pub offset: u64,
-    /// Where to ask next; `byteLength` at the end.
-    pub next_offset: u64,
-    /// The whole body's size.
-    pub byte_length: u64,
-    pub eof: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BodyMatch {
-    /// Byte offset, in the same space as `BodyWindow::offset`.
-    pub offset: u64,
-    pub line: u64,
-    pub preview: String,
 }
 
 /// Which layer a variable write lands in. Globals are read-only.

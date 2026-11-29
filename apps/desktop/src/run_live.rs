@@ -12,8 +12,8 @@ use preman_api::catalog::{Catalog, NodeKind};
 use preman_api::host::EngineHost;
 use preman_api::selection::EnvironmentChoice;
 use preman_runner::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunThread, SelectionPort};
-use preman_workspace::port::collections::RunTarget;
-use preman_workspace::port::environments::EnvironmentEntry;
+use preman_workspace::collections::RunTarget;
+use preman_workspace::environments::EnvironmentEntry;
 use protocol::{EngineError, RunArgs};
 
 use crate::live::engine_error;

@@ -12,31 +12,27 @@ publish = false
 license = "MIT"
 
 [workspace.dependencies]
-# The workspace's own crates (ADR-066). A crate that has napi bindings still has them as a default
-# feature (E2 deletes them), so every user turns its defaults off where it did before.
+# The workspace's own crates (ADR-066). `preman-appearance`'s default feature is its palette
+# generator, which the page does without.
 preman-api = { path = "crates/preman-api" }
 preman-appearance = { path = "crates/preman-appearance", default-features = false }
-preman-auth = { path = "crates/preman-auth", default-features = false }
-preman-cli-postman = { path = "crates/preman-cli-postman", default-features = false }
-preman-data = { path = "crates/preman-data", default-features = false }
+preman-auth = { path = "crates/preman-auth" }
+preman-data = { path = "crates/preman-data" }
 preman-errors = { path = "crates/preman-errors" }
-preman-grpc = { path = "crates/preman-grpc", default-features = false }
-preman-grpc-client = { path = "crates/preman-grpc-client" }
-preman-http = { path = "crates/preman-http", default-features = false }
-preman-import = { path = "crates/preman-import", default-features = false }
-preman-json = { path = "crates/preman-json", default-features = false }
-preman-postman = { path = "crates/preman-postman", default-features = false }
+preman-golden = { path = "crates/preman-golden" }
+preman-grpc = { path = "crates/preman-grpc" }
+preman-http = { path = "crates/preman-http" }
+preman-import = { path = "crates/preman-import" }
+preman-json = { path = "crates/preman-json" }
+preman-postman = { path = "crates/preman-postman" }
 preman-protobuf = { path = "crates/preman-protobuf" }
 preman-protocol = { path = "crates/preman-protocol" }
 preman-report = { path = "crates/preman-report" }
 preman-runner = { path = "crates/preman-runner" }
 preman-scripts = { path = "crates/preman-scripts" }
-preman-tls = { path = "crates/preman-tls", default-features = false }
-preman-tls-rustls = { path = "crates/preman-tls-rustls" }
-preman-update = { path = "crates/preman-update" }
-preman-vars = { path = "crates/preman-vars", default-features = false }
-preman-vars-dynamic = { path = "crates/preman-vars-dynamic", default-features = false }
-preman-workspace = { path = "crates/preman-workspace", default-features = false }
+preman-tls = { path = "crates/preman-tls" }
+preman-vars = { path = "crates/preman-vars" }
+preman-workspace = { path = "crates/preman-workspace" }
 preman-yaml = { path = "crates/preman-yaml" }
 
 # Third-party crates two or more members use, at the one version each. Features stay with the
@@ -50,9 +46,6 @@ getrandom = "0.3"
 httparse = "1"
 icu_collator = "2"
 indexmap = "2"
-napi = "3"
-napi-build = "2"
-napi-derive = "3"
 prost-reflect = "0.16"
 regex = "1"
 rustls = { version = "0.23", default-features = false }
@@ -68,9 +61,8 @@ url = "2"
 webpki-roots = "1"
 x509-cert = "0.3"
 
-# The union of every crate's lints. A crate whose levels differ keeps its own `[lints]` table, as
-# before the move: the napi crates do not forbid `unsafe_code` (E2 deletes their bindings), and the
-# desktop denies it so ADR-029 can lift it on one module.
+# Every crate's lints. The desktop keeps its own table: it denies `unsafe_code` rather than
+# forbidding it, so ADR-029 can lift it on one module.
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 

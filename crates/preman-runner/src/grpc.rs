@@ -1,13 +1,14 @@
 //! `runGrpcRequest`: resolve, run the pre-request scripts, resolve again, call, report.
 
+use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_grpc::port::auth::apply_grpc_auth;
-use preman_grpc::port::client::InvokeOptions;
-use preman_grpc::port::message::parse_message_body;
-use preman_grpc::port::schema::{ResolveMethodOptions, resolve_method};
-use preman_grpc::port::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
-use preman_http::port::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
+use preman_grpc::auth::apply_grpc_auth;
+use preman_grpc::client::InvokeOptions;
+use preman_grpc::message::parse_message_body;
+use preman_grpc::schema::{ResolveMethodOptions, resolve_method};
+use preman_grpc::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
+use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
     MESSAGE_SCRIPT_TYPES, POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of,
     resolve_script_chain,
@@ -15,13 +16,12 @@ use preman_scripts::chain::{
 use preman_scripts::live::{LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::template::{
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
-use preman_workspace::port::files::{ScriptLevel, resolve_auth};
+use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
-use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{RequestEvents, timings};
 use crate::events::flatten_metadata;

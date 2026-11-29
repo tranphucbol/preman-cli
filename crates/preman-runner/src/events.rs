@@ -1,14 +1,15 @@
-//! `api/events.ts`: the run event stream. The types are `preman-protocol`'s own: the desktop
-//! engine forwards these events to the window unchanged, so there is one definition of their
-//! shape and the fixture `crates/preman-protocol/fixtures/run-events.jsonl` checks it.
+//! `api/events.ts`: the run event stream. The types are this crate's `wire` module, which
+//! `preman-protocol` re-exports: the desktop engine forwards these events to the window unchanged,
+//! so there is one definition of their shape and the fixture
+//! `crates/preman-protocol/fixtures/run-events.jsonl` checks it.
 
+use crate::wire;
 use indexmap::IndexMap;
 use preman_scripts::sandbox::{ConsoleLine, SideRequestRecord};
 use preman_scripts::send::HeaderValue;
 use preman_scripts::{ScriptLevel, ScriptOrigin, TestResult, TestStatus};
-use protocol::run as wire;
 
-pub use protocol::run::{
+pub use crate::wire::{
     FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead, RunEvent, SentRequest,
     SseFrame, Status, Timings,
 };
@@ -92,7 +93,7 @@ pub(crate) fn side_request(record: &SideRequestRecord) -> wire::SideRequestRecor
     }
 }
 
-pub(crate) fn sse_frame(frame: &preman_http::port::sse::SseFrame) -> wire::SseFrame {
+pub(crate) fn sse_frame(frame: &preman_http::sse::SseFrame) -> wire::SseFrame {
     wire::SseFrame {
         seq: frame.seq,
         at: frame.at,

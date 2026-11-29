@@ -3,12 +3,15 @@
 //! (`record/errors.mjs`); the arguments are read the way the bridge reads them, and `$CRATE` and
 //! `$REPO` stand for this checkout's crate and repository.
 
+mod bridge;
+
 use std::path::Path;
 
 use preman_errors::PremanError;
 use serde_json::Value;
 
-use preman_postman::port::{convert, session, source_from_js};
+use bridge::source_from_js;
+use preman_postman::{convert, session};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 

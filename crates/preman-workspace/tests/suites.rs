@@ -8,24 +8,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use preman_workspace::port::atomic::{
+use preman_workspace::atomic::{
     bundled_proto_root, installed_proto_roots, with_bundled_proto_root,
 };
-use preman_workspace::port::collections::{
+use preman_workspace::collections::{
     RequestEntry, RunTarget, list_groups, list_requests, resolve_request, resolve_selector,
     target_label, target_labels, target_path,
 };
-use preman_workspace::port::definitions::{GroupDefinition, GroupKind};
-use preman_workspace::port::discover::{Workspace, find_workspace, require_workspace};
-use preman_workspace::port::environments::{
+use preman_workspace::definitions::{GroupDefinition, GroupKind};
+use preman_workspace::discover::{Workspace, find_workspace, require_workspace};
+use preman_workspace::environments::{
     find_environment, list_environments, load_environment, load_globals, save_environment_values,
 };
-use preman_workspace::port::files::{FileReader, ScriptLevel, ScriptOrigin, resolve_auth};
-use preman_workspace::port::links::{
+use preman_workspace::files::{FileReader, ScriptLevel, ScriptOrigin, resolve_auth};
+use preman_workspace::links::{
     DEFAULT_SHARED_PROTO_ROOT, canonical_shared_path, own_checkout_path, resolve_shared_path,
 };
-use preman_workspace::port::path;
-use preman_workspace::port::resources::{derive_include_dirs, load_resources};
+use preman_workspace::path;
+use preman_workspace::resources::{derive_include_dirs, load_resources};
 use preman_yaml::Value;
 use preman_yaml::value::Map;
 

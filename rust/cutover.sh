@@ -25,7 +25,7 @@ need_clean_branch() {
   cd "$root"
   [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || fail "check out $branch first"
   [ -z "$(git status --porcelain)" ] || fail "the working tree has uncommitted changes"
-  for tool in cargo bun node rust-anything dx; do
+  for tool in cargo bun node dx; do
     command -v "$tool" >/dev/null || fail "$tool is not on PATH"
   done
 }
@@ -41,7 +41,7 @@ verify() {
   step "The Rust CLI against the 741 recorded cases (ADR-043, ADR-047)"
   cargo xtask cases
 
-  step "The Tauri desktop: crates, then the WebdriverIO suites"
+  step "Every crate and app (cargo test --workspace, the goldens included), then the WebdriverIO suites"
   cargo xtask test
   cargo xtask e2e
   git checkout -- tests/cases/replay-report.md 2>/dev/null || true

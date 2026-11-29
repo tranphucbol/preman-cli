@@ -10,8 +10,8 @@ use std::io::IsTerminal;
 use inquire::{InquireError, Select};
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_errors::PremanError;
-use preman_workspace::port::collections::{RunTarget, target_labels};
-use preman_workspace::port::environments::EnvironmentEntry;
+use preman_workspace::collections::{RunTarget, target_labels};
+use preman_workspace::environments::EnvironmentEntry;
 
 /// What `@inquirer/prompts` throws on Ctrl-C.
 const FORCE_CLOSED: &str = "User force closed the prompt with SIGINT";

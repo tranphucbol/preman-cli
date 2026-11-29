@@ -17,25 +17,25 @@ pub mod plan;
 pub mod shell;
 
 use indexmap::{IndexMap, IndexSet};
-use preman_auth::port::credentials::{RenderedAuth, render_auth};
+use preman_auth::credentials::{RenderedAuth, render_auth};
 use preman_errors::{Exit, PremanError};
-use preman_grpc::port::call::{ResolveGrpcCallOptions, resolve_grpc_call};
-use preman_http::port::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
-use preman_http::port::headers::{normalize_properties, yaml_to_json};
-use preman_http::port::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
+use preman_grpc::call::{ResolveGrpcCallOptions, resolve_grpc_call};
+use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
+use preman_http::headers::{normalize_properties, yaml_to_json};
+use preman_http::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
 use preman_scripts::chain::{Protocol, RequestScript, ScriptGroup, resolve_script_chain};
-use preman_tls_rustls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use preman_vars::port::interpolate::{DynamicSource, interpolate_strict, next_token};
-use preman_vars::port::store::{Scope, VariableStore};
-use preman_workspace::port::collections::{RequestEntry, RunTarget, list_requests};
-use preman_workspace::port::discover::{load_preman_config, require_workspace};
-use preman_workspace::port::environments::load_globals;
-use preman_workspace::port::files::{FileReader, ResolvedAuth, ScriptLevel, resolve_auth};
-use preman_workspace::port::request_file::{
+use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use preman_vars::interpolate::{DynamicSource, interpolate_strict, next_token};
+use preman_vars::store::{Scope, VariableStore};
+use preman_workspace::collections::{RequestEntry, RunTarget, list_requests};
+use preman_workspace::discover::{load_preman_config, require_workspace};
+use preman_workspace::environments::load_globals;
+use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel, resolve_auth};
+use preman_workspace::request_file::{
     Protocol as RequestProtocol, parse_request_document, parse_request_file,
 };
-use preman_workspace::port::resources::load_resources;
-use preman_workspace::port::text::is_js_space;
+use preman_workspace::resources::load_resources;
+use preman_workspace::text::is_js_space;
 use preman_yaml::Value as Yaml;
 
 use self::curl::{CurlBody, CurlFormEntry, render_curl};
@@ -374,7 +374,7 @@ fn curl_body(
 fn properties(
     value: Option<&Yaml>,
     label: &str,
-) -> Result<Vec<preman_http::port::headers::KeyValue>, PremanError> {
+) -> Result<Vec<preman_http::headers::KeyValue>, PremanError> {
     normalize_properties(value.map(yaml_to_json).as_ref(), label)
 }
 

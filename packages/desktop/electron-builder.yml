@@ -15,16 +15,9 @@ directories:
 files:
   - dist/**
 
-# Nothing in node_modules is a native module, so there is no addon to rebuild against Electron's
-# ABI - and rebuilding would only walk a workspace it cannot own. The engine's Rust ports are
-# native, but they are Node-API, which Electron loads without a rebuild (ADR 062).
+# Nothing the engine requires is a native module, so there is no addon to rebuild against
+# Electron's ABI - and rebuilding would only walk a workspace it cannot own.
 npmRebuild: false
-
-# Those ports, beside the engine bundle. A shared library cannot be mapped out of an archive, and
-# Electron would otherwise copy it to a temp file on every launch; unpacked, it is signed in place
-# with the rest of the bundle and the engine's `require` is redirected to it.
-asarUnpack:
-  - dist/engine/native/**
 
 mac:
   category: public.app-category.developer-tools

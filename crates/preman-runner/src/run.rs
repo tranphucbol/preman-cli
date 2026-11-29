@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
+use crate::wire::RunEvent;
 use indexmap::IndexMap;
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_api::selection::{
@@ -10,14 +11,13 @@ use preman_api::selection::{
     select_environment, select_target,
 };
 use preman_errors::{Exit, PremanError};
-use preman_http::port::transport::AbortSignal;
-use preman_tls_rustls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use preman_workspace::port::collections::{RunTarget, list_requests};
-use preman_workspace::port::discover::{Workspace, load_preman_config, require_workspace};
-use preman_workspace::port::environments::{EnvironmentEntry, load_globals};
-use preman_workspace::port::files::FileReader;
-use preman_workspace::port::resources::{Resources, load_resources};
-use protocol::run::RunEvent;
+use preman_http::transport::AbortSignal;
+use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use preman_workspace::collections::{RunTarget, list_requests};
+use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
+use preman_workspace::environments::{EnvironmentEntry, load_globals};
+use preman_workspace::files::FileReader;
+use preman_workspace::resources::{Resources, load_resources};
 use serde_json::Value;
 
 use crate::bodies::BodyStore;
@@ -216,7 +216,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
     let resources = load_resources(&ws)?;
     let requests = list_requests(&ws)?;
     let rows = match &args.iteration_data {
-        Some(path) => Some(rows_of(&preman_data::port::load(path)?)),
+        Some(path) => Some(rows_of(&preman_data::load(path)?)),
         None => None,
     };
 

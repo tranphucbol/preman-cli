@@ -19,9 +19,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-use preman_http::port::invoke::{HttpInvokeOptions, HttpInvokeResult, invoke_http};
-use preman_tls_rustls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use preman_tls_rustls::config::root_store;
+use preman_http::invoke::{HttpInvokeOptions, HttpInvokeResult, invoke_http};
+use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use preman_tls::config::root_store;
 
 const CLIENT_KEY_PASSPHRASE: &str = "preman-test";
 const UNTRUSTED: &str = "unable to verify the first certificate";

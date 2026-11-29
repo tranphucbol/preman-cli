@@ -1,11 +1,11 @@
 //! Sequential round trips against a local server, for the timing in rust/handoff/wave-3c-http.md:
-//! `cargo run --release --example roundtrip -- <port> <count>`; `record/roundtrip.mjs` is the
-//! TypeScript side and starts the server.
+//! `cargo run --release --example roundtrip -- <port> <count>` against a server already listening
+//! on `127.0.0.1:<port>` that answers every request.
 
 use std::time::Instant;
 
-use preman_http::port::invoke::{HttpInvokeOptions, invoke_http};
-use preman_tls_rustls::certs::empty_tls_certs;
+use preman_http::invoke::{HttpInvokeOptions, invoke_http};
+use preman_tls::certs::empty_tls_certs;
 use url::Url;
 
 const DEFAULT_COUNT: usize = 2000;

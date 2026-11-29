@@ -5,12 +5,14 @@
 //!
 //! Mirrored: the catalog (`Catalog`, `CatalogNode`, `SnapshotEnvironment` and their enums), git
 //! status, the mutations a sidebar plans (`MutateOp`, `MutateResult`), `EngineError`, a session's
-//! tab (`SessionTab`) and the ordering constants; a run's events (`run`), and the requests,
+//! tab (`SessionTab`) and the ordering constants; a run's events (`run`, re-exported from
+//! `preman-runner`, which owns them so the engine depends on no front end), and the requests,
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
 //! plans and report text (`specs`); an import plan and the Postman migration's answers (`import`);
 //! the updater's phases (`update`). Not mirrored: phases, which only the performance budgets read.
 
-use serde::{Deserialize, Serialize, Serializer};
+use preman_runner::wire::{number, optional};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod dialog;
@@ -271,32 +273,6 @@ pub struct EngineError {
 pub struct SessionTab {
     pub node_id: String,
     pub sub_tab: Option<String>,
-}
-
-/// JavaScript has one number type and prints `1000`, where serde_json prints an `f64` as
-/// `1000.0`; an integral value goes out as an integer so the JSON matches.
-pub(crate) fn number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
-    if value.fract() == 0.0 && value.abs() <= ORDER_ABSENT {
-        #[expect(clippy::cast_possible_truncation, reason = "integral and within ±2^53, so exact")]
-        serializer.serialize_i64(*value as i64)
-    } else {
-        serializer.serialize_f64(*value)
-    }
-}
-
-pub(crate) mod optional {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
-        match value {
-            Some(value) => super::number(value, serializer),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
-        Option::<f64>::deserialize(deserializer)
-    }
 }
 
 mod orders {

@@ -11,8 +11,8 @@ use preman_runner::{
     AbortSignal, BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult,
     RunThread, SelectionPort, run_selection,
 };
-use preman_workspace::port::collections::{RunTarget, target_label};
-use preman_workspace::port::environments::EnvironmentEntry;
+use preman_workspace::collections::{RunTarget, target_label};
+use preman_workspace::environments::EnvironmentEntry;
 use serde_json::Value;
 use support::{Clone, Collect, Failure, servers, text};
 

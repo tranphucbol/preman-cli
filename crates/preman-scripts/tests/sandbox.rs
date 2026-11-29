@@ -7,7 +7,7 @@ use preman_errors::PremanError;
 use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
 use preman_scripts::send::HeaderValue;
 use preman_scripts::{Sandbox, ScriptOrigin, ScriptOutcome, ScriptResponse, ScriptRun, TestStatus};
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::store::{Scope, VariableStore};
 
 const REAL_TRANS_ID_SCRIPT: &str = "const date = new Date();
 const prefix =

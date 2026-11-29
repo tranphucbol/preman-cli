@@ -3,7 +3,7 @@
 use std::fs::FileType;
 
 use preman_errors::{Exit, PremanError};
-use preman_workspace::port::text::io_message;
+use preman_workspace::text::io_message;
 
 /// `readdirSync(dir, { withFileTypes: true })`. libuv's scandir sorts the names with `strcmp`,
 /// so the order is the bytes', not the file system's.

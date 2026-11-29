@@ -1,25 +1,23 @@
 //! `runHttpRequest`: build, run the pre-request scripts, resolve again, send, report.
 
+use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_http::port::body::BodyBytes;
-use preman_http::port::invoke::{
-    HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http,
-};
-use preman_http::port::request::{
+use preman_http::body::BodyBytes;
+use preman_http::invoke::{HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http};
+use preman_http::request::{
     BuildHttpRequestOptions, build_live_http_request, finalise_http_request,
 };
-use preman_http::port::sse::SseFrame;
-use preman_http::port::transport::{HttpStreamOpen, HttpStreamSink};
+use preman_http::sse::SseFrame;
+use preman_http::transport::{HttpStreamOpen, HttpStreamSink};
 use preman_scripts::chain::{
     POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of, resolve_script_chain,
 };
 use preman_scripts::live::{LiveBody, LiveRequest, Property};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_workspace::port::files::resolve_auth;
+use preman_workspace::files::resolve_auth;
 use preman_yaml::Value as Yaml;
-use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{Emitter, RequestEvents, timings};
 use crate::events::{flatten_headers, sse_frame};

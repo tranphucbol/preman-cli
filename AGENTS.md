@@ -14,8 +14,6 @@ and `@preman/desktop` is the window in front of it. Both front ends read and wri
 - `bun run test` - Vitest, all must pass
 - `bun run test -- test/e2e.test.ts` - single file
 - `bun run build` - every package; `packages/cli/dist/preman.js` is the shipped CLI artifact
-- `bun run native` - build the napi Rust ports under `crates/` for this machine (needs `cargo`);
-  `build` copies whatever is built and never compiles Rust. `PREMAN_NATIVE=off|require` (ADR 062)
 - `bun run desktop` - build the Electron app and launch it
 - `bun run desktop:package` - build it, then wrap it with electron-builder into `packages/desktop/release`
 - `bun run test:app` - build the app, then drive it (`test/app/`); `test:app:linux` does it in Docker
@@ -29,6 +27,8 @@ and `@preman/desktop` is the window in front of it. Both front ends read and wri
   `check` (fmt, clippy in three configurations, tests), `test`, `cases` (the 741 recorded CLI
   cases), `web`, `desktop [run|build|package]`, `e2e`, `perf`, `media`, `dist`, `npm`,
   `codegen [--check]`. Put `~/.cargo/bin` on `PATH`; `dx` is dioxus-cli 0.7.10
+- `cargo test --workspace` - every Rust crate and app, the recorded goldens included; the desktop
+  embeds the built page, so run `cargo xtask web` once first (`cargo xtask test` does both)
 
 Never mark work done without clean `typecheck`, `lint`, `format:check`, and a full green `test` run.
 
@@ -62,10 +62,6 @@ packages/core/                   @preman/core - the engine, private, bundled fro
   src/tls/certs.ts               --ssl-* layering, secure context, gRPC credentials, handshake hints
   src/report/json.ts             machine-readable reports
   src/errors.ts                  PremanError, EXIT codes; re-exports crates/preman-scripts/js until E4
-  src/native/load.ts             loads a Rust port's build for this platform, or says why not; the
-                                 caller falls back to the TypeScript (ADR 062)
-  scripts/native.ts              `bun run native`: cargo build -> crates/<crate>/prebuilt/<platform>/
-  vite.native.ts                 copies those builds beside each bundle as native/<crate>/<platform>/
 packages/cli/                    preman - the published CLI
   src/bin.ts                     shebang and process wiring; the build entry
   src/main.ts                    main(argv): arg parsing, help, exit codes
@@ -110,10 +106,11 @@ packages/desktop/                @preman/desktop - the Electron app, private, th
     generate.swift               icon.source.png -> icon.png on Apple's grid; regenerate by hand
   electron-builder.yml           packs the built dist/ into release/; compiles nothing
 Cargo.toml                       the one virtual Cargo workspace; one target/ and Cargo.lock (ADR 066)
-crates/preman-*/                 the Rust port's libraries, made with rust-anything. In a bridged
-                                 crate write only `src/port.rs`; the rest is generated.
-                                 `rust-anything gate <crate>` must pass, and `test/native.test.ts`
-                                 compares port and TypeScript
+crates/preman-*/                 the Rust port's libraries. A crate's `cases*.jsonl` were recorded
+                                 from the TypeScript; `tests/golden.rs` replays them through
+                                 `crates/preman-golden` and must stay green. Never re-record from Rust
+crates/preman-protocol/          the front ends' contract; no other crate under `crates/` may depend
+                                 on it or on `apps/` (`tests/layering.rs` in preman-golden checks)
 apps/cli/                        `preman`, the Rust CLI binary
 apps/desktop/                    `preman-desktop`, the Tauri shell; apps/web is its Dioxus page
 apps/web/island/                 @preman/island: the CodeMirror island and app.css, the tokens

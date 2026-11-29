@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use preman_api::PremanError;
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_api::selection::{EnvironmentChoice, select_environment, select_target};
-use preman_workspace::port::collections::{RunTarget, list_requests, target_label, target_path};
-use preman_workspace::port::discover::require_workspace;
-use preman_workspace::port::environments::EnvironmentEntry;
+use preman_workspace::collections::{RunTarget, list_requests, target_label, target_path};
+use preman_workspace::discover::require_workspace;
+use preman_workspace::environments::EnvironmentEntry;
 use support::{FIXTURE_WS, clone_ws, collection_path};
 
 /// Answers with the first candidate and records that it was asked at all.

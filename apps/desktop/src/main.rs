@@ -28,6 +28,7 @@ mod store;
     reason = "ADR-029: AppKit's window buttons have no safe binding to move them"
 )]
 mod traffic_lights;
+mod update;
 mod updates;
 mod window;
 mod workspace;
@@ -512,7 +513,7 @@ fn read_log(shell: State<'_, Shell>) -> Vec<LogRecord> {
 fn shared_proto_root(shell: State<'_, Shell>) -> protocol::session::SharedProtoRoot {
     protocol::session::SharedProtoRoot {
         configured: shell.store.shared_proto_root(),
-        default_root: preman_workspace::port::links::DEFAULT_SHARED_PROTO_ROOT.to_owned(),
+        default_root: preman_workspace::links::DEFAULT_SHARED_PROTO_ROOT.to_owned(),
     }
 }
 

@@ -108,47 +108,11 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run typecheck:core
-      - uses: dtolnay/rust-toolchain@stable
-      - run: bun run native
       - run: bun run build
       - run: bun run test
-        env:
-          PREMAN_NATIVE: require
-
-  # One build of each Rust port per platform (ADR 062). The desktop job takes the macOS arm64 one;
-  # the npm job takes all of them, so one package answers every machine and a platform missing here
-  # runs the TypeScript instead. Linux builds on the oldest supported runner because a `.node`
-  # linked against a newer glibc than the user's does not load.
-  native:
-    needs: version
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      # The script needs nothing but Node's built-ins, so there is no install before it.
-      - run: bun run native --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-${{ matrix.target }}
-          path: crates/preman-read-request-header/prebuilt/
-          if-no-files-found: error
 
   # The Rust CLI, one binary per target (ADR-027). Linux is static musl, so one binary runs on any
-  # glibc or musl distribution and the runner's age does not matter as it does for a `.node`.
+  # glibc or musl distribution, whatever the runner's age.
   # Windows is MSVC; ADR-009 keeps a GNU build as the fallback if QuickJS stops compiling there.
   # Runs on every tag, but blocks the release only when `PREMAN_CLI` is `rust` (ADR-044; the
   # condition is on `release`).
@@ -219,7 +183,7 @@ jobs:
   # so this is an arm64 DMG; an Intel or universal build is a `--x64` / `--universal` away and a
   # second artifact, not a change to this file's shape.
   desktop:
-    needs: [version, verify, native]
+    needs: [version, verify]
     if: needs.version.outputs.desktop == 'electron'
     runs-on: macos-latest
     env:
@@ -240,18 +204,10 @@ jobs:
         working-directory: packages/desktop
         run: npm pkg set version="${{ needs.version.outputs.version }}"
 
-      # The arm64 DMG carries the arm64 port and no other: `vite.native.ts` copies whatever is here.
-      - uses: actions/download-artifact@v4
-        with:
-          name: native-aarch64-apple-darwin
-          path: crates/preman-read-request-header/prebuilt
-
       # `desktop:package` is these two commands. They are spelled out so `--publish never` can
       # be: electron-builder publishes on its own when it sees a tag and a token, and the release
       # job below owns that.
       - run: bun run --filter '@preman/desktop' build
-      # A missing port is not an error at runtime — the engine falls back — so it has to be one here.
-      - run: test -f packages/desktop/dist/engine/native/preman-read-request-header/darwin-arm64/read_request_header_rs.node
       - run: bunx electron-builder --publish never
         working-directory: packages/desktop
 
@@ -510,11 +466,10 @@ jobs:
   # `success()` counts every job upstream, so a failed `cli` would skip this one through `release`
   # even though `release` ran; the needs it has are checked one by one instead.
   npm:
-    needs: [version, native, release]
+    needs: [version, release]
     if: >-
       !cancelled()
       && needs.version.outputs.cli == 'typescript'
-      && needs.native.result == 'success'
       && needs.release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -543,30 +498,11 @@ jobs:
       # includes a README and a LICENSE next to the manifest — but they do have to be there.
       - run: cp README.md LICENSE packages/cli/
 
-      # Every platform's port, side by side under `prebuilt/`, so the bundle carries them all.
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: native-*
-          merge-multiple: true
-          path: crates/preman-read-request-header/prebuilt
-
       - run: bun run --filter preman build
 
-      - name: Check every platform's port is in the package
-        run: |
-          for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64; do
-            if [ ! -f "packages/cli/dist/native/preman-read-request-header/$platform/read_request_header_rs.node" ]; then
-              echo "::error::no $platform build of preman-read-request-header in the package"
-              exit 1
-            fi
-          done
-
       # `dist/preman.js` externalises grpc-js, the prompts and the sandbox packages, so this also
-      # proves the artifact resolves them rather than only that it parses. `PREMAN_NATIVE=require`
-      # makes the Linux x64 port failing to load a failed release rather than a quiet fallback.
+      # proves the artifact resolves them rather than only that it parses.
       - name: Smoke-test the built artifact
-        env:
-          PREMAN_NATIVE: require
         run: |
           built=$(node packages/cli/dist/preman.js --version)
           if [ "$built" != "$VERSION" ]; then

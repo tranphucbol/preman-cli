@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use preman_errors::Exit;
-use preman_http::port::invoke::NO_RESPONSE_STATUS;
+use preman_http::invoke::NO_RESPONSE_STATUS;
 use preman_protobuf::json::{parse, stringify};
 use preman_protobuf::jsval::js_trim;
 use preman_report::{origin_tag, to_fixed};

@@ -7,8 +7,8 @@ use preman_errors::PremanError;
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
 use preman_scripts::modules::SANDBOX_PACKAGES;
 use preman_scripts::{Sandbox, ScriptOutcome, ScriptRun};
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
 
 const ROUNDS: u32 = 1000;
 const COLD_ROUNDS: u32 = 20;
@@ -26,7 +26,7 @@ fn request() -> Result<LiveRequest, PremanError> {
 
 fn run(sandbox: &mut Sandbox, code: &str) -> Result<ScriptOutcome, PremanError> {
     let mut store = VariableStore::default();
-    store.set(preman_vars::port::store::Scope::Environment, "id", "42");
+    store.set(preman_vars::store::Scope::Environment, "id", "42");
     let mut request = request()?;
     sandbox.run(ScriptRun::new(
         code,

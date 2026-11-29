@@ -365,10 +365,10 @@ struct TableProxy {
     calls: std::sync::Mutex<Vec<String>>,
 }
 
-impl preman_postman::port::proxy::ProxyClient for TableProxy {
+impl preman_postman::proxy::ProxyClient for TableProxy {
     fn call(
         &self,
-        call: preman_postman::port::proxy::ProxyCall,
+        call: preman_postman::proxy::ProxyCall,
     ) -> futures::future::BoxFuture<'_, Result<preman_api::Value, PremanError>> {
         let key = format!("{} {}", call.service, call.path);
         let logged = match &call.entity_type {
@@ -477,7 +477,7 @@ fn copy_args(args: &[Value]) -> preman_api::command::CopySelectionArgs {
         },
         url: text_of(&options, "url"),
         tls: options.get("tls").and_then(Value::as_bool),
-        tls_certs: preman_tls_rustls::certs::TlsCertInput {
+        tls_certs: preman_tls::certs::TlsCertInput {
             extra_ca_certs: text_of(&certs, "extraCaCerts"),
             client_cert: text_of(&certs, "clientCert"),
             client_key: text_of(&certs, "clientKey"),
@@ -505,7 +505,7 @@ fn copy_args(args: &[Value]) -> preman_api::command::CopySelectionArgs {
 }
 
 fn call_command(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use preman_vars::port::interpolate::NoGenerators;
+    use preman_vars::interpolate::NoGenerators;
     match name {
         "copySelection" => to_json(preman_api::command::copy_selection(
             &copy_args(args),

@@ -1,15 +1,19 @@
 //! `test/postman.auth.test.ts`: collection and folder auth arrive as arrays and are written as
 //! their first entry; request auth stays an object; no diagnostic quotes a secret.
 
+mod bridge;
 mod support;
 
+use bridge::source_from_js;
 use preman_errors::PremanError;
-use preman_postman::port::convert::{FilePlan, plan_workspace};
-use preman_postman::port::model::{CLOUD_COLLECTION, parse_response};
-use preman_postman::port::progress::NoProgress;
-use preman_postman::port::source_from_js;
-use preman_postman::port::write::apply_plan;
-use preman_workspace::port::{list_requests, parse_request_file, require_workspace};
+use preman_postman::convert::{FilePlan, plan_workspace};
+use preman_postman::model::{CLOUD_COLLECTION, parse_response};
+use preman_postman::progress::NoProgress;
+use preman_postman::write::apply_plan;
+use preman_workspace::collections::list_requests;
+use preman_workspace::discover::require_workspace;
+use preman_workspace::js;
+use preman_workspace::request_file::parse_request_file;
 use preman_yaml::Value as Yaml;
 use serde_json::{Value, json};
 use support::{TempDir, detail_of, yaml};
@@ -275,16 +279,26 @@ fn given_nested_grpc_with_metadata_when_applied_and_loaded_then_runtime_fields_s
         let target = temporary.join("workspace");
         apply_plan(&target, &plan, &NoProgress).unwrap_or_else(|e| panic!("{e:?}"));
 
-        let workspace = require_workspace(target).unwrap_or_else(|e| panic!("{e}"));
-        let entries = list_requests(workspace).unwrap_or_else(|e| panic!("{e}"));
+        let workspace = require_workspace(&target).unwrap_or_else(|e| panic!("{e}"));
+        let entries = list_requests(&workspace).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(entries.len(), 1);
         let entry = &entries[0];
-        assert_eq!(entry["folders"], json!(["Outer", "Inner"]));
-        assert_eq!(entry["ancestors"][0]["auth"], profile());
-        assert_eq!(entry["ancestors"][1]["auth"], profile());
-        assert_eq!(entry["ancestors"][1]["scripts"], scripts());
-        let loaded = parse_request_file(entry.clone()).unwrap_or_else(|e| panic!("{e}"));
-        let request = &loaded["request"];
+        let auth = |level: usize| {
+            entry.ancestors[level]
+                .auth
+                .as_ref()
+                .map(|a| a.to_json(&js::number))
+        };
+        assert_eq!(entry.folders, ["Outer", "Inner"]);
+        assert_eq!(auth(0), Some(profile()));
+        assert_eq!(auth(1), Some(profile()));
+        let folder_scripts = entry.ancestors[1]
+            .scripts
+            .iter()
+            .map(|s| s.to_json(&js::number));
+        assert_eq!(Value::Array(folder_scripts.collect()), scripts());
+        let loaded = parse_request_file(entry).unwrap_or_else(|e| panic!("{e}"));
+        let request = &loaded.request.to_json(&js::number);
         assert_eq!(request["message"], message);
         assert_eq!(request["metadata"], metadata);
         assert_eq!(request["auth"], profile());

@@ -4,21 +4,21 @@
 use std::collections::HashMap;
 
 use preman_errors::PremanError;
-use preman_workspace::js;
-use preman_workspace::port::collections::{
+use preman_workspace::collections::{
     RequestHeader, auth_type_of, compare_order_then_name, read_request_header,
 };
-use preman_workspace::port::definitions::{GroupDefinition, GroupKind, read_group_definition};
-use preman_workspace::port::discover::{Workspace, require_workspace};
-use preman_workspace::port::environments::list_environments;
-use preman_workspace::port::path;
-use preman_workspace::port::paths::{
+use preman_workspace::definitions::{GroupDefinition, GroupKind, read_group_definition};
+use preman_workspace::discover::{Workspace, require_workspace};
+use preman_workspace::environments::list_environments;
+use preman_workspace::js;
+use preman_workspace::path;
+use preman_workspace::paths::{
     COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, PERSONAL_ID_PREFIX, REQUEST_SUFFIX,
     RESOURCES_DIR, RESOURCES_FILE, node_id_for,
 };
-use preman_workspace::port::request_file::{GRPC_KIND, HTTP_KIND};
-use preman_workspace::port::resources::load_resources;
-use preman_workspace::port::text::exists;
+use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::resources::load_resources;
+use preman_workspace::text::exists;
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::fs::read_dir;

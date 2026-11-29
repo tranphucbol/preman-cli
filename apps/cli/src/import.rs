@@ -3,10 +3,10 @@
 use preman_api::import::CommandFormat;
 use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::js_trim;
-use preman_workspace::port::collections::{RequestGroup, list_groups, list_requests};
-use preman_workspace::port::definitions::GroupKind;
-use preman_workspace::port::discover::require_workspace;
-use preman_workspace::port::path;
+use preman_workspace::collections::{RequestGroup, list_groups, list_requests};
+use preman_workspace::definitions::GroupKind;
+use preman_workspace::discover::require_workspace;
+use preman_workspace::path;
 use std::io::IsTerminal;
 
 use crate::nodefs;

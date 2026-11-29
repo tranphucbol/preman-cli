@@ -3,19 +3,19 @@
 //! atomically; a refused edit leaves the file as it was.
 
 use preman_errors::PremanError;
-use preman_workspace::port::atomic::write_file_atomic;
-use preman_workspace::port::environments::existing_environment_name;
-use preman_workspace::port::path;
-use preman_workspace::port::paths::{
+use preman_workspace::atomic::write_file_atomic;
+use preman_workspace::environments::existing_environment_name;
+use preman_workspace::path;
+use preman_workspace::paths::{
     DEFINITION_FILE, ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, collections_dir_for, definition_path_for,
     environment_path_for, environments_dir_for, group_path_for, next_order,
     personal_environments_dir_for, request_path_for, sanitise_segment,
 };
-use preman_workspace::port::request_file::{GRPC_KIND, HTTP_KIND};
-use preman_workspace::port::schemas::{
+use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::schemas::{
     ENVIRONMENT, GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST, OTHER_REQUEST,
 };
-use preman_workspace::port::text::{exists, read_utf8, trim};
+use preman_workspace::text::{exists, read_utf8, trim};
 use preman_yaml::check::{Schema, safe_parse};
 use preman_yaml::edit::set_keyed_values;
 use preman_yaml::edit_in::{Step, delete_in, set_in};

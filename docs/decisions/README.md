@@ -469,7 +469,8 @@ TypeScript, loaded as an optional Node-API build for the CLI and the desktop eng
 stays as the reference and the fallback when no build loads. Per-platform npm packages were
 refused in favour of five builds in one package. The cost is about 1MB per platform in every
 bundle, a Rust toolchain in CI and the release, and YAML error wording that differs from the
-TypeScript's.
+TypeScript's. 063 supersedes it: the Node-API builds are gone, and the TypeScript reads
+every header itself again.
 
 063 replaces Node and Electron with Rust and Tauri, and supersedes 001. Scripts run in an embedded
 QuickJS on the same library builds, so 001's argument is answered rather than overruled; gRPC is a

@@ -10,11 +10,11 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::update::updater::{Download, Level as UpdateLevel};
+use crate::update::{Facts, Host, Settings, Target, Trigger, Trust, Updater};
 use protocol::update::{UpdateStatus, UpdateView};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
-use update::updater::{Download, Level as UpdateLevel};
-use update::{Facts, Host, Settings, Target, Trigger, Trust, Updater};
 
 use crate::Shell;
 use crate::diagnostics::Level;
@@ -182,7 +182,7 @@ fn installed() -> (String, bool, bool) {
     let release = !cfg!(debug_assertions);
     #[cfg(target_os = "macos")]
     {
-        match update::bundle_path_from(&exe_text) {
+        match crate::update::bundle_path_from(&exe_text) {
             Some(bundle) => (bundle, release, false),
             None => (exe_text, false, false),
         }
@@ -238,7 +238,7 @@ fn trust(diagnostics: &crate::diagnostics::Diagnostics) -> Trust {
     let trust = Trust::release();
     #[cfg(feature = "e2e")]
     if let Some(pem) = env(PUBLIC_KEY_ENV) {
-        return match update::PublicKey::from_pem(&pem) {
+        return match crate::update::manifest::PublicKey::from_pem(&pem) {
             Ok(key) => Trust {
                 key,
                 asset_url_prefixes: trust

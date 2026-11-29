@@ -1,6 +1,6 @@
 # 062: Rust ports are optional native builds, with the TypeScript as fallback and reference
 
-Status: Accepted
+Status: Superseded by 063
 
 ## Decision
 
@@ -64,3 +64,9 @@ diff` compares errors by class, and so does `test/native.test.ts`. A missing fil
   the difference, and rebuild with `bun run native`. Until then the two disagree.
 - `rust-anything enable` and `disable` do not apply: the dispatcher is written by hand because the
   generated block finds the crate relative to the source file, which no bundle has.
+
+> Superseded by ADR 063. The Rust tree became the product instead of a set of optional builds
+> under the TypeScript, and Phase E2 of the port (ADR-066 in `rust/DECISIONS.md`) deleted the
+> Node-API builds, `bun run native`, `PREMAN_NATIVE` and the loader. `readRequestHeader` is the
+> TypeScript again everywhere it runs; its port is `preman_workspace::collections::read_request_header`,
+> still checked against the same recorded cases by `cargo test -p preman-workspace`.
