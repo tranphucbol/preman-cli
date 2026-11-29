@@ -788,3 +788,38 @@ Cost: three small Radix behaviours left out, listed above.
 - `RemoveScroll`, the 10px release close and menu/token-box scroll-following are accepted
   deviations (ADR-065).
 
+
+## ADR-066: The Rust tree becomes the repository
+
+Status: accepted, 2026-11-29 (user, layout page). Supersedes the "TypeScript kept as reference until
+cutover" part of ADR-001 and ADR-007; cutover becomes merge and tag.
+Context: the crates still have the shape rust-anything generated: one crate per TypeScript folder,
+named `core-<dir>-rs`, 24 separate Cargo workspaces with their own lockfiles and `target/` (69 GB),
+napi bridges behind a default feature, recording scripts that run the TypeScript, and a run crate
+depending on a desktop crate. The user wants the TypeScript and Electron gone entirely.
+Decision (all the recommended options; ChatGPT research via Edith agreed, sources matklad "Large
+Rust Workspaces", cargo-xtask, uv, ruff, rust-analyzer, Zed, Helix, Spacedrive manifests):
+- One virtual workspace at the repo root, resolver 3, one `Cargo.lock`, `[workspace.dependencies]`,
+  `[workspace.lints]`, shared profiles; `default-members` exclude the wasm page.
+- `crates/preman-*` for libraries, `apps/cli` (package and binary `preman`), `apps/desktop`
+  (`preman-desktop`, Tauri), `apps/web` (`preman-web`, Dioxus wasm + the CodeMirror `island/`).
+  No `core-` prefix, no `-rs` suffix; directory name = package name for libraries.
+- Merge the pairs: tls + tls-rustls, vars + vars-dynamic, grpc + grpc-client, cli-rs + app,
+  cli-postman into postman, desktop update into desktop. Delete the core-rs facade and
+  read-request-header-rs. Keep errors, data, report, protocol, appearance as crates.
+- The engine never depends on a front end: run event types leave `preman-protocol` for
+  `preman-runner` (protocol re-exports them).
+- Delete the napi era: `build.rs` napi-build, `index.cjs`, `js.rs`, `wire.rs`, `utf16.rs` where
+  only interop, `port.rs` bridge surface (real code from `src/port/` promoted), cdylib, `*.node`,
+  `rust-anything.json`, `.rust-anything/`, `record/` scripts, ADR 062 native loading.
+- The recorded `cases.jsonl` stay as cargo golden tests: a test-only harness per crate calls the Rust
+  functions and compares the recorded TypeScript results. Never re-recorded from Rust. The 741 CLI
+  cases move to `tests/cases/` and stay the CLI gate.
+- `cargo xtask` is the one build tool (check, test, cases, web, desktop, e2e, dist, npm, codegen);
+  root `package.json` keeps only what the JS parts (island, e2e, script bundles) need.
+- Migration paperwork moves to `docs/migration/` as history; live decisions become numbered
+  records in `docs/decisions/`; AGENTS.md and README describe the Rust repository.
+- Done on `rust-migration` before cutover; `PREMAN_CLI` / `PREMAN_DESKTOP` switches go away.
+Cost: one more large phase of moves before shipping; history of moved files is followed with
+`git log --follow` (moves committed apart from edits); the golden harness is new test code to
+maintain.

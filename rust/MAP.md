@@ -1,6 +1,6 @@
 # Rust migration map
 
-**Status 2026-11-29: every phase done.** Final verification from the main checkout on
+**Status 2026-11-29: phases A-D done; Phase E (Rust tree becomes the repository, ADR-066) in progress.** Final verification from the main checkout on
 `rust-migration` (b94fac3): `rust/cutover.sh verify` exit 0 (repo typecheck/lint/format, Rust CLI
 trycmd + `app replay` 741/741, rust/desktop cargo tests, `bun run tauri:test` sample 13/13 and live
 8/8 spec files, screen locked, ADR-064), `PREMAN_SKIP_PERF=1 bun run test` 2415 passed / 33
@@ -83,6 +83,7 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 063 | The method picker is the command palette's dialog |
 | 064 | Motion specs hold the animation and set its time |
 | 065 | Select dismissal follows Radix, focus included |
+| 066 | The Rust tree becomes the repository: root workspace, crates/ + apps/, merges, golden tests, xtask, TS deleted before cutover |
 
 ## Research
 
@@ -154,6 +155,15 @@ Rust from TypeScript and go away with the lift.
 | npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles done (packaging: `desktop-tauri` job, 4 ADR-023 targets, `PREMAN_DESKTOP: electron\|tauri`; orchestrator added the update payload upload and made `tauri` drop the Electron build and sign the Tauri manifests, so the cutover is the two switches); only the macOS arm64 leg proven locally |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | done: `docs/decisions/063-rust-and-tauri-replace-node-and-electron.md`, 001 marked superseded, index rows 062 and 063 |
 | `rust/cutover.sh` | done: `verify` (repo checks, CLI replay 741 + trycmd, desktop crates + `tauri:test`), `switch` (flips `PREMAN_CLI=rust`, `PREMAN_DESKTOP=tauri`, commits), `publish <tag>` (merge into main, push, tag; asks first). Only the user runs it |
+
+### Phase E: the Rust tree becomes the repository (ADR-066)
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | claimed by layout-move 2026-11-29 |
+| E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | open (after E1) |
+| E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | open (after E1, parallel with E2) |
+| E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | open (after E2, E3) |
 
 ## Orchestration
 
