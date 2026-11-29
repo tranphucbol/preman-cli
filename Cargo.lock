@@ -4579,20 +4579,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "preman-core"
-version = "0.1.0"
-dependencies = [
- "preman-api",
- "preman-errors",
- "preman-import",
- "preman-postman",
- "preman-report",
- "preman-runner",
- "preman-vars",
- "preman-workspace",
-]
-
-[[package]]
 name = "preman-data"
 version = "0.1.0"
 dependencies = [
