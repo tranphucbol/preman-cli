@@ -38,8 +38,11 @@ preman-scripts.workspace = true
 preman-yaml.workspace = true
 preman-appearance = { workspace = true, features = ["serde"] }
 preman-protocol = { workspace = true, features = ["sample"] }
-# The app replacing itself (ADR-017); `updates.rs` gives it the network and the app data.
-preman-update.workspace = true
+# The app replacing itself (ADR-017, `src/update/`): Ed25519 and SHA-256 from the `ring` rustls
+# already links, the PEM public key's base64, and a v4 id for each download's file.
+ring = "0.17"
+base64.workspace = true
+uuid = { version = "1", features = ["v4"] }
 # The updater's two GETs. Over the rustls and `ring` the engine already links, with the same
 # bundled roots its HTTP client trusts.
 ureq = { version = "3", default-features = false, features = ["rustls"] }

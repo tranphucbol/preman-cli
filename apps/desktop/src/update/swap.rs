@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use crate::Platform;
+use crate::update::Platform;
 
 /// How long the script waits for preman to exit before it gives up without touching anything.
 pub const SWAP_WAIT_SECONDS: u32 = 30;

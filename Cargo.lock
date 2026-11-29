@@ -4594,6 +4594,7 @@ dependencies = [
 name = "preman-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "dirs",
  "objc2",
  "objc2-app-kit",
@@ -4605,9 +4606,9 @@ dependencies = [
  "preman-report",
  "preman-runner",
  "preman-scripts",
- "preman-update",
  "preman-workspace",
  "preman-yaml",
+ "ring",
  "serde",
  "serde_json",
  "sysinfo",
@@ -4620,6 +4621,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "ureq",
+ "uuid",
 ]
 
 [[package]]
@@ -4839,18 +4841,6 @@ dependencies = [
  "serde_json",
  "webpki-roots",
  "x509-cert",
-]
-
-[[package]]
-name = "preman-update"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "preman-protocol",
- "ring",
- "serde_json",
- "tempfile",
- "uuid",
 ]
 
 [[package]]

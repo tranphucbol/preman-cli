@@ -28,6 +28,7 @@ mod store;
     reason = "ADR-029: AppKit's window buttons have no safe binding to move them"
 )]
 mod traffic_lights;
+mod update;
 mod updates;
 mod window;
 mod workspace;

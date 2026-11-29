@@ -6,7 +6,7 @@
 
 use protocol::update::Ineligibility;
 
-use crate::{Platform, Target};
+use crate::update::{Platform, Target};
 
 const TRANSLOCATION_MARKER: &str = "/AppTranslocation/";
 const READ_ONLY_PREFIX: &str = "/Volumes/";

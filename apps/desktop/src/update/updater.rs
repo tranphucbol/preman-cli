@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 use protocol::update::{Ineligibility, UpdateStatus};
 use ring::digest::{Context, SHA256};
 
-use crate::eligibility::{Facts, update_eligibility};
-use crate::manifest::{Manifest, Rejection, Trust, verify_manifest};
-use crate::swap::{SwapPlan, launcher, script_file, swap_script};
-use crate::{Platform, Target};
+use crate::update::eligibility::{Facts, update_eligibility};
+use crate::update::manifest::{Manifest, Rejection, Trust, verify_manifest};
+use crate::update::swap::{SwapPlan, launcher, script_file, swap_script};
+use crate::update::{Platform, Target};
 
 /// Where the macOS zip is written before it is unpacked; removed whatever happens.
 const ASSET_FILE: &str = "preman-update.zip";
@@ -560,7 +560,7 @@ fn mark_executable(_: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::tests::{MAC, Signer};
+    use crate::update::manifest::tests::{MAC, Signer};
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -775,7 +775,7 @@ mod tests {
     #[test]
     fn given_a_payload_whose_hash_differs_when_downloaded_then_it_is_refused_and_nothing_is_left() {
         let rig = rig(MAC, "preman.app");
-        rig.publish(b"zip", Some(crate::manifest::tests::SHA), MAC);
+        rig.publish(b"zip", Some(crate::update::manifest::tests::SHA), MAC);
         rig.updater.check(Trigger::Manual);
         rig.updater.download();
         assert_eq!(

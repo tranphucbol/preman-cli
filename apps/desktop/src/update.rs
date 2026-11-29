@@ -11,8 +11,8 @@ pub mod manifest;
 pub mod swap;
 pub mod updater;
 
-pub use eligibility::{Facts, bundle_path_from, update_eligibility};
-pub use manifest::{Manifest, PublicKey, Rejection, Trust, verify_manifest};
+pub use eligibility::{Facts, bundle_path_from};
+pub use manifest::Trust;
 pub use updater::{Host, Settings, Trigger, Updater};
 
 /// Electron's release manifest, which the macOS arm64 build keeps reading so one URL updates both

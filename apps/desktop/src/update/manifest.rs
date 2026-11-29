@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde_json::Value;
 
-use crate::Target;
+use crate::update::Target;
 
 /// The key `.github/sign-manifest.mjs` signs with, as `manifest.ts` holds it.
 pub const UPDATE_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvX34Yx+ZWU3OBa32XAusbw9kGup4tRqqCoBDGC+LJu4=\n-----END PUBLIC KEY-----\n";
