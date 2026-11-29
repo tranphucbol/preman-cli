@@ -1,37 +1,20 @@
-//! The Rust port of `packages/core/src/http/`.
+//! The JS-facing surface `cases.jsonl` was recorded through, kept for the replay in
+//! `tests/golden.rs`: it takes values as JSON, in the shape `record/original.mjs` hands the
+//! original (URLs as their `href`, a store as its fields, and a mutated argument returned beside
+//! the result).
 //!
-//! Rust callers use the modules below (`core::http` in the glossary): [`request`] builds a
-//! request, [`invoke`] sends it, [`engine`] lends both to `pm.sendRequest`. This file is only the
-//! JS-facing surface the bindings call, over the pure helpers: it takes values as JSON, in the
-//! shape `record/original.mjs` hands the original (URLs as their `href`, a store as its fields,
-//! and a mutated argument returned beside the result).
-//!
-//! Dynamic values come from an injected `DynamicSource`; the bindings have none
-//! ([`NoGenerators`]), so a value holding `{{$guid}}` fails here where the original draws one.
+//! Dynamic values come from an injected `DynamicSource`; the bridge has none ([`NoGenerators`]),
+//! so a value holding `{{$guid}}` fails here where the original draws one.
 
-#![forbid(unsafe_code)]
-
-pub mod auth;
-pub mod body;
-pub mod cookies;
-pub mod date;
-pub mod engine;
-pub mod headers;
-pub mod invoke;
-pub mod json;
-pub mod pool;
-pub mod query;
-pub mod request;
-pub mod sse;
-pub mod target;
-pub mod transport;
+mod errors;
 pub mod values;
 
 use preman_errors::PremanError;
 use preman_vars::interpolate::NoGenerators;
 use serde_json::{Map, Value, json};
 
-use crate::js;
+use preman_golden as js;
+use preman_http::{auth, body, cookies, headers, query, sse, target};
 use values::{
     header_map_json, js_string, key_value_json, key_values, key_values_json, store_from_js, url_of,
 };
@@ -210,7 +193,7 @@ impl CookieJar {
     }
 
     /// Port of `CookieJar.toObject` (`packages/core/src/http/cookies.ts:154`).
-    pub fn to_object(&mut self) -> Result<Value, String> {
+    pub fn to_object(&self) -> Result<Value, String> {
         let object: Map<String, Value> = self
             .jar
             .to_object()

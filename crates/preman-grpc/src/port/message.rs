@@ -2,7 +2,7 @@
 //! Decision 047 says why a comment here is not data.
 
 use preman_errors::PremanError;
-use preman_http::port::headers::js_trim;
+use preman_http::headers::js_trim;
 use serde_json::{Map, Value};
 
 /// `parseMessageBody`: an empty body, or one that is nothing but comments, is `{}`.

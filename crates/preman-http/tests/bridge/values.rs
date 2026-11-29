@@ -7,8 +7,8 @@ use preman_vars::store::{Scope, VariableStore};
 use serde_json::{Map, Value, json};
 use url::Url;
 
-use super::headers::KeyValue;
-use crate::js;
+use preman_golden as js;
+use preman_http::headers::KeyValue;
 
 /// `String(value)` for the scalars a recording passes where the original interpolates one.
 pub fn js_string(value: &Value) -> String {

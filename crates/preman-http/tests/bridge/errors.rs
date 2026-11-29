@@ -6,10 +6,10 @@ use preman_errors::PremanError;
 use preman_vars::interpolate::NoGenerators;
 use serde_json::Value;
 
-use preman_http::port::values::{js_string, key_values, store_from_js, url_of};
-use preman_http::port::{auth, body, headers, target};
+use super::values::{js_string, key_values, store_from_js, url_of};
+use preman_http::{auth, body, headers, target};
 
-const ERRORS: &str = include_str!("errors.jsonl");
+const ERRORS: &str = include_str!("../errors.jsonl");
 
 fn fail<T>(text: String) -> T {
     panic!("the bridge could not read its arguments: {text}")

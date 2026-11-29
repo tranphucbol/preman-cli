@@ -17,19 +17,19 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_http::port::auth::apply_auth;
-use preman_http::port::body::{BodyBytes, read_request_body, render_body};
-use preman_http::port::cookies::CookieJar;
-use preman_http::port::headers::{
+use preman_http::auth::apply_auth;
+use preman_http::body::{BodyBytes, read_request_body, render_body};
+use preman_http::cookies::CookieJar;
+use preman_http::headers::{
     KeyValue, drop_empty_values, find_header, json_to_yaml, normalize_key_values, replace_header,
     set_header_if_absent, to_outgoing_headers,
 };
-use preman_http::port::query::merge_query;
-use preman_http::port::request::{
+use preman_http::query::merge_query;
+use preman_http::request::{
     BuildHttpRequestOptions, BuiltHttpRequest, BuiltLiveHttpRequest, build_http_request,
     build_live_http_request, finalise_http_request,
 };
-use preman_http::port::target::{
+use preman_http::target::{
     HttpTarget, ResolveHttpUrlOptions, ResolvedHttpUrl, path_portion, resolve_http_url, search,
 };
 use preman_scripts::live::Property;

@@ -7,7 +7,7 @@ use preman_grpc::port::client::InvokeOptions;
 use preman_grpc::port::message::parse_message_body;
 use preman_grpc::port::schema::{ResolveMethodOptions, resolve_method};
 use preman_grpc::port::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
-use preman_http::port::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
+use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
     MESSAGE_SCRIPT_TYPES, POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of,
     resolve_script_chain,

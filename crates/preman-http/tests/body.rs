@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use preman_errors::PremanError;
-use preman_http::port::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
+use preman_http::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
 use preman_vars::interpolate::NoGenerators;
 use preman_vars::store::{Scope, VariableStore};
 use preman_workspace::files::FileReader;

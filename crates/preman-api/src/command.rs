@@ -20,9 +20,9 @@ use indexmap::{IndexMap, IndexSet};
 use preman_auth::port::credentials::{RenderedAuth, render_auth};
 use preman_errors::{Exit, PremanError};
 use preman_grpc::port::call::{ResolveGrpcCallOptions, resolve_grpc_call};
-use preman_http::port::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
-use preman_http::port::headers::{normalize_properties, yaml_to_json};
-use preman_http::port::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
+use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
+use preman_http::headers::{normalize_properties, yaml_to_json};
+use preman_http::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
 use preman_scripts::chain::{Protocol, RequestScript, ScriptGroup, resolve_script_chain};
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_vars::interpolate::{DynamicSource, interpolate_strict, next_token};
@@ -374,7 +374,7 @@ fn curl_body(
 fn properties(
     value: Option<&Yaml>,
     label: &str,
-) -> Result<Vec<preman_http::port::headers::KeyValue>, PremanError> {
+) -> Result<Vec<preman_http::headers::KeyValue>, PremanError> {
     normalize_properties(value.map(yaml_to_json).as_ref(), label)
 }
 

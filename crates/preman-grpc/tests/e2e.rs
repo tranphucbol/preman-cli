@@ -17,7 +17,7 @@ use preman_grpc::port::call::{ResolveGrpcCallOptions, ResolvedGrpcCall, resolve_
 use preman_grpc::port::client::{InvokeResult, SharedChannels};
 use preman_grpc::port::engine::GrpcEngine;
 use preman_grpc::port::entry_of;
-use preman_http::port::transport::AbortSignal;
+use preman_http::transport::AbortSignal;
 use preman_protobuf::{Method, deserialize, serialize};
 use preman_tls::certs::TlsCertOptions;
 use preman_vars::store::{Scope, VariableStore};

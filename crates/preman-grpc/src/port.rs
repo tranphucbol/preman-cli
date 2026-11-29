@@ -23,8 +23,8 @@ pub use preman_grpc_client as client;
 use std::sync::Arc;
 
 use preman_errors::PremanError;
-use preman_http::port::headers::json_to_yaml;
-use preman_http::port::values::{js_string, store_from_js};
+use preman_http::headers::json_to_yaml;
+use preman_http::values::{js_string, store_from_js};
 use preman_protobuf::json::stringify;
 use preman_scripts::live::{Property, PropertyList};
 use preman_vars::interpolate::NoGenerators;
@@ -216,7 +216,7 @@ pub fn resolve_grpc_call(options: Value) -> Result<Value, String> {
     .map_err(message)?;
     let auth = resolved.auth.as_ref().map_or_else(js::undefined, |a| {
         json!({
-            "auth": preman_http::port::headers::yaml_to_json(&a.auth),
+            "auth": preman_http::headers::yaml_to_json(&a.auth),
             "origin": { "level": a.origin.level.name(), "label": a.origin.label },
         })
     });

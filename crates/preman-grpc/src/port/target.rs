@@ -1,7 +1,7 @@
 //! `grpc/target.ts`: where a call goes, and whether it goes over TLS.
 
 use preman_errors::PremanError;
-use preman_http::port::headers::js_trim;
+use preman_http::headers::js_trim;
 use preman_workspace::path;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};

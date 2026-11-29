@@ -10,7 +10,7 @@ use preman_api::selection::{
     select_environment, select_target,
 };
 use preman_errors::{Exit, PremanError};
-use preman_http::port::transport::AbortSignal;
+use preman_http::transport::AbortSignal;
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_workspace::collections::{RunTarget, list_requests};
 use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};

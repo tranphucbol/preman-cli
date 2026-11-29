@@ -3,7 +3,7 @@
 //! preman-protobuf.
 
 use preman_errors::PremanError;
-use preman_http::port::headers::js_trim;
+use preman_http::headers::js_trim;
 use preman_protobuf::{Method, Schema, base64, jsval};
 use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;

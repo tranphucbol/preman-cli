@@ -2,7 +2,7 @@
 //! socket. Most of these assert a chunk boundary rather than a syntax, because a stream arrives
 //! split wherever the network felt like splitting it.
 
-use preman_http::port::sse::{SseFrame, SseParser, is_event_stream};
+use preman_http::sse::{SseFrame, SseParser, is_event_stream};
 
 const AT: f64 = 1_700_000_000_000.0;
 const LATER: f64 = AT + 5.0;

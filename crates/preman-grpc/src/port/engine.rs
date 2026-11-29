@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use preman_grpc_client::{ChannelCache, FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
-use preman_http::port::transport::AbortSignal;
+use preman_http::transport::AbortSignal;
 use preman_tls::certs::TlsCertOptions;
 
 use super::call::ResolvedGrpcCall;

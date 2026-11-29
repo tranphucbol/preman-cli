@@ -92,7 +92,7 @@ pub(crate) fn side_request(record: &SideRequestRecord) -> wire::SideRequestRecor
     }
 }
 
-pub(crate) fn sse_frame(frame: &preman_http::port::sse::SseFrame) -> wire::SseFrame {
+pub(crate) fn sse_frame(frame: &preman_http::sse::SseFrame) -> wire::SseFrame {
     wire::SseFrame {
         seq: frame.seq,
         at: frame.at,

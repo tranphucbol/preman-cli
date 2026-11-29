@@ -1,7 +1,7 @@
 //! `grpc/call.ts`: everything a unary call is, resolved and stopped short of the wire.
 
 use preman_errors::PremanError;
-use preman_http::port::headers::{KeyValue, normalize_properties, yaml_to_json};
+use preman_http::headers::{KeyValue, normalize_properties, yaml_to_json};
 use preman_scripts::live::{Property, PropertyList};
 use preman_vars::interpolate::DynamicSource;
 use preman_vars::store::VariableStore;

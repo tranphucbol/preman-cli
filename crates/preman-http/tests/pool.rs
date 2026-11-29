@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use preman_http::port::invoke::{ConnectionPool, HttpInvokeOptions, invoke_http};
+use preman_http::invoke::{ConnectionPool, HttpInvokeOptions, invoke_http};
 use preman_tls::certs::{TlsCertOptions, empty_tls_certs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

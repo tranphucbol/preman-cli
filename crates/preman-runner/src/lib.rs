@@ -27,5 +27,5 @@ pub use outcome::{
 };
 pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
 pub use preman_api::selection::EnvironmentChoice;
-pub use preman_http::port::transport::AbortSignal;
+pub use preman_http::transport::AbortSignal;
 pub use run::{RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};

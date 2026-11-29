@@ -2,7 +2,7 @@
 
 use preman_auth::port::credentials::{RenderedAuth, render_auth};
 use preman_errors::PremanError;
-use preman_http::port::headers::js_trim;
+use preman_http::headers::js_trim;
 use preman_scripts::live::{NewProperty, PropertyList};
 use preman_vars::interpolate::DynamicSource;
 use preman_vars::store::VariableStore;

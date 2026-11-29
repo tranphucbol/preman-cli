@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use preman_http::port::cookies::CookieJar;
-use preman_http::port::engine::HttpEngine;
+use preman_http::cookies::CookieJar;
+use preman_http::engine::HttpEngine;
 use preman_scripts::faker::FakerSource;
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
 use preman_scripts::{Sandbox, ScriptOutcome, ScriptRun};

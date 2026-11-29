@@ -9,7 +9,7 @@
 
 use preman_auth::port::credentials::SUPPORTED_AUTH_TYPES;
 use preman_errors::PremanError;
-use preman_http::port::body::{
+use preman_http::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
 use preman_workspace::collections::{RequestEntry, list_requests};
