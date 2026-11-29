@@ -5,7 +5,7 @@
 use preman_errors::PremanError;
 use serde_json::Value;
 
-use preman_import::port::{curl, grpcurl, shell};
+use preman_import::{curl, grpcurl, shell};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 

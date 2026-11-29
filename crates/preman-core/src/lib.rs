@@ -50,7 +50,7 @@ pub use preman_api::import::{PlanImportArgs, apply_import_plan, plan_import};
 
 // import/plan.ts
 pub use preman_api::import::ImportPlan;
-pub use preman_import::port::plan::DroppedFlag;
+pub use preman_import::plan::DroppedFlag;
 
 // command/format.ts
 pub use preman_api::command::format::CommandFormat;

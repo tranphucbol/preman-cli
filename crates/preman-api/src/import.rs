@@ -5,10 +5,10 @@
 //! dry run show exactly what [`apply_import_plan`] writes. The parsers are `preman-import`.
 
 use preman_errors::PremanError;
-use preman_import::port::curl::{ParsedCurl, name_for_url, parse_curl};
-use preman_import::port::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
-use preman_import::port::plan::DroppedFlag;
-use preman_import::port::shell::split_words;
+use preman_import::curl::{ParsedCurl, name_for_url, parse_curl};
+use preman_import::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
+use preman_import::plan::DroppedFlag;
+use preman_import::shell::split_words;
 use preman_postman::port::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
 use preman_workspace::links::shared_proto_root;
 use preman_workspace::path;

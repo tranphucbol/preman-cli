@@ -1,16 +1,8 @@
-//! The Rust port of `packages/core/src/import/`.
-//!
-//! This file is the bridge surface only (strings in, JSON out); the Rust API is in `port/`, where
-//! failures are `PremanError`s with their details and exit code. Across napi only the message
-//! survives; `tests/errors.rs` replays the rest against what the TypeScript threw.
+//! The JS-facing surface `cases.jsonl` was recorded through (strings in, JSON out), kept for the
+//! replay in `tests/golden.rs`. Only a failure's message crossed it; `tests/errors.rs` replays the
+//! rest against what the TypeScript threw.
 
-#![forbid(unsafe_code)]
-
-pub mod curl;
-pub mod grpcurl;
-pub mod plan;
-pub mod shell;
-pub mod text;
+use preman_import::{curl, grpcurl, shell};
 
 const CURL_ORDER: &[&str] = &[
     "method",
@@ -45,7 +37,7 @@ fn with_undefined(value: &mut serde_json::Value, order: &[&str]) {
     };
     let mut rebuilt = serde_json::Map::with_capacity(order.len());
     for key in order {
-        let field = object.remove(*key).unwrap_or_else(crate::js::undefined);
+        let field = object.remove(*key).unwrap_or_else(preman_golden::undefined);
         rebuilt.insert((*key).to_string(), field);
     }
     rebuilt.append(object);
