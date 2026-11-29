@@ -52,7 +52,7 @@ import {
 } from "./audit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PALETTE_DIR = join(here, "palettes");
+const PALETTE_DIR = join(here, "../../../crates/preman-appearance/palettes");
 const OUTPUT_DIR = join(here, "../src/renderer/appearance/themes");
 const OVERRIDE_FILE = join(PALETTE_DIR, "overrides.json");
 const JSON_EXTENSION = ".json";
