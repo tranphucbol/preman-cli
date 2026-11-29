@@ -1,6 +1,6 @@
 # 009: shadcn on Radix, fenced — and density retuned before any screen is built
 
-Status: Accepted
+Status: Superseded by 072
 
 ## Decision
 

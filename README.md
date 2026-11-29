@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="packages/desktop/resources/icon.png" alt="preman logo" width="128">
+<img src="apps/desktop/icons/icon.png" alt="preman logo" width="128">
 
 # preman
 
 **Run a Postman Local View workspace, unary gRPC included, from the terminal or a desktop app**
 
-A CLI and a macOS app that read the `.postman/` and `postman/` files checked into your repository
+A CLI and a desktop app that read the `.postman/` and `postman/` files checked into your repository
 and run them locally: HTTP and unary gRPC, Postman scripts and tests, environments, and CI reports,
 without the paid Postman runner.
 
 [![Release](https://img.shields.io/github/v/release/tranphucbol/preman-cli?color=orange)](https://github.com/tranphucbol/preman-cli/releases/latest)
 [![npm](https://img.shields.io/npm/v/preman?color=cb3837&logo=npm)](https://www.npmjs.com/package/preman)
 [![License](https://img.shields.io/github/license/tranphucbol/preman-cli?color=blue)](LICENSE)
-[![Built with TypeScript](https://img.shields.io/badge/Built_with-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Built with Electron](https://img.shields.io/badge/Built_with-Electron-47848F?logo=electron&logoColor=white)](https://www.electronjs.org)
+[![Built with Rust](https://img.shields.io/badge/Built_with-Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Built with Tauri](https://img.shields.io/badge/Built_with-Tauri-24C8D8?logo=tauri&logoColor=white)](https://tauri.app)
 [![CI](https://github.com/tranphucbol/preman-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tranphucbol/preman-cli/actions/workflows/ci.yml)
 
 **[Releases](https://github.com/tranphucbol/preman-cli/releases)** ·
@@ -80,28 +80,37 @@ A pasted `curl` becomes a request file you can send straight away:
 
 ## Install
 
-**CLI**: requires Node.js 20 or later.
+**CLI**: one native binary for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64). npm
+installs the one for your machine:
 
 ```sh
 npm install -g preman
 ```
 
-**Desktop app**: download the arm64 DMG from the
+Without npm, download `preman-<version>-<target>.tar.gz` (`.zip` on Windows) from the
+[latest release](https://github.com/tranphucbol/preman-cli/releases/latest) and put the extracted
+directory on your `PATH`; keep `vendor/`, the Google protos, beside the binary.
+
+**Desktop app**: download it from the
 [latest release](https://github.com/tranphucbol/preman-cli/releases/latest). Once installed, the app
 [updates itself](docs/guide/install.md#updates).
 
-| Platform              | Download                                                                                  |
-| :-------------------- | :---------------------------------------------------------------------------------------- |
-| macOS (Apple silicon) | [`preman-<version>-arm64.dmg`](https://github.com/tranphucbol/preman-cli/releases/latest) |
+| Platform              | Download                                                               |
+| :-------------------- | :--------------------------------------------------------------------- |
+| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                    |
+| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                     |
+| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`            |
+| Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb` |
 
-The app is ad-hoc signed rather than notarized, so macOS calls the download _damaged_ the first time.
-Drag `preman.app` to `/Applications` and clear the quarantine attribute:
+macOS needs 14.5 or later. The app is ad-hoc signed rather than notarized, so macOS calls the
+download _damaged_ the first time. Drag `preman.app` to `/Applications` and clear the quarantine
+attribute:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/preman.app
 ```
 
-See [Install](docs/guide/install.md) for why, and for building from source.
+See [Install](docs/guide/install.md) for why, for Windows and Linux, and for building from source.
 
 ## Quick start
 
@@ -131,20 +140,24 @@ target localhost:9095 [plaintext] (request url) · schema proto-file
 2. `preman run <collection>` runs every request in a collection or folder in Postman order;
    `-e <name>` picks the environment.
 3. If a gRPC request cannot find its schema, `preman protos` names the link that is missing.
-4. In the app, **Open workspace…** on the same repository shows the same requests; `preman open`
-   opens it there from the terminal.
+4. In the app, **Open workspace…** on the same repository shows the same requests; on macOS,
+   `preman open` opens it there from the terminal.
 
 ## How it works
 
-preman is three packages. `@preman/core` is the engine: it discovers the workspace, resolves
-variables, runs scripts in a `node:vm` sandbox, and sends the request. The `preman` CLI and
-`@preman/desktop` are two front ends to it, and both read and write the same files, so the
-workspace on disk is the only state they share. The desktop app runs three kinds of process: the
-main process owns the window and holds no workspace state, each open workspace gets its own engine
-in an Electron utility process, and the renderer is a pure view that talks to that engine over a
-`MessagePort`. Response bodies stay in the engine, and edits are written through the YAML document
-API so comments and formatting survive. [The reference](docs/reference.md) describes the behaviour
-in full, and [docs/decisions](docs/decisions/README.md) records why it is built this way.
+preman is written in Rust, as one Cargo workspace. The engine is a set of libraries under
+`crates/`: it discovers the workspace, resolves variables, runs scripts in a QuickJS sandbox, and
+sends the request over rustls. The `preman` CLI (`apps/cli`) and the desktop app (`apps/desktop`)
+are two front ends to it, and both read and write the same files, so the workspace on disk is the
+only state they share. The desktop app is a Tauri shell that owns the window and holds no workspace
+state; each open workspace gets its own engine process, and the window is a Dioxus page compiled to
+WebAssembly (`apps/web`) that reaches that engine only through the shell. Response bodies stay in
+the engine, and an edit splices only the value it changes into the YAML, so comments and formatting
+survive. [The reference](docs/reference.md) describes the behaviour in full, and
+[docs/decisions](docs/decisions/README.md) records why it is built this way.
+
+preman was first written in TypeScript and Electron; [docs/migration](docs/migration/README.md) is
+the record of the port.
 
 ## Documentation
 
@@ -162,8 +175,7 @@ in full, and [docs/decisions](docs/decisions/README.md) records why it is built 
 
 - [The desktop app](docs/guide/desktop.md): workspaces, requests, environments, auth, bodies and
   responses.
-- [The log and debugging](docs/guide/diagnostics.md): what the log holds, and attaching an
-  inspector to the engine.
+- [The log and debugging](docs/guide/diagnostics.md): what the log holds, and where to find it.
 
 **Reference**
 
@@ -171,12 +183,13 @@ in full, and [docs/decisions](docs/decisions/README.md) records why it is built 
   assertions, exit codes, schema resolution, and the engine protocol.
 - [Decisions](docs/decisions/README.md): the architecture decision records.
 - [Performance](docs/performance.md): the budgets the test suite asserts.
+- [Migration](docs/migration/README.md): the archived record of the port from TypeScript to Rust.
 
 ## Not supported
 
 - Streaming gRPC (client, server or bidirectional), gRPC server reflection, WebSocket and other
   request kinds; a collection run reports them instead of executing them.
-- Intel, universal, Windows and Linux builds of the desktop app.
+- Linux arm64 and Windows arm64 builds of the desktop app.
 
 ## Contributing
 

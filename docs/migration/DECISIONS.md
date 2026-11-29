@@ -1,5 +1,10 @@
 # Decisions for the Rust migration
 
+> Archived. These were the migration's decisions while the TypeScript and the Rust lived side by
+> side. The ones that still govern the code are restated, condensed, as the repository's own records
+> [064 to 082 in `docs/decisions/`](../decisions/README.md); each cites the ADR numbers here it came
+> from. Paths are the names of their day ([README.md](README.md)).
+
 The source of truth for the whole-app port. One ADR per decision, numbered in order, never
 renumbered; a changed decision gets a new ADR that supersedes the old one. The repo-wide ADRs in
 `docs/decisions/` still hold for the TypeScript app; ADR 062 there covers the single-function

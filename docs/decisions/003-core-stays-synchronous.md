@@ -1,6 +1,6 @@
 # 003: Core stays synchronous
 
-Status: Accepted
+Status: Superseded by 068
 
 ## Decision
 

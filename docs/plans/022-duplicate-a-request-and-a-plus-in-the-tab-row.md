@@ -1,5 +1,8 @@
 # Plan: duplicate a request, and put a new-request button in the tab row
 
+> Historical. Written and carried out on the TypeScript tree, before the port to Rust; the paths
+> and commands below are that tree's. See [the migration archive](../migration/README.md).
+
 Status: done. See the deviations section. Written against `d20e1df` with the work of
 `docs/decisions/027-the-app-reports-its-own-phases.md` in the working tree but not committed — that
 change adds 91 lines to `packages/desktop/src/engine/protocol.ts`, 16 to `host.ts` and 10 to

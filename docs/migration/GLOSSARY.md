@@ -1,5 +1,8 @@
 # Glossary
 
+> Archived with the migration. The TypeScript column names code that no longer exists; the Rust
+> column is still how the code names these things.
+
 Each domain term of the original, what it means, and its name in Rust. Units add terms as they
 land; a unit names a thing the way this file does.
 
