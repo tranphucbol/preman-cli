@@ -1,196 +1,173 @@
 # preman - Agent Guidelines
 
-CLI that runs requests from a Postman filesystem-format workspace (`.postman/` + `postman/`).
-Unary gRPC and HTTP. See `README.md` for behaviour; this file is about how to change the code.
+CLI and desktop app that run requests from a Postman filesystem-format workspace (`.postman/` +
+`postman/`). Unary gRPC and HTTP. See `README.md` for behaviour; this file is about how to change
+the code.
 
-Three workspace packages: `@preman/core` is the engine, `preman` is the terminal in front of it,
-and `@preman/desktop` is the window in front of it. Both front ends read and write the same files.
+preman is one Cargo workspace (record 064). The engine is the libraries under `crates/`;
+`apps/cli` is the `preman` binary in front of it, and `apps/desktop` is the Tauri window in front
+of it, painting the Dioxus page in `apps/web`. Both front ends read and write the same files.
+
+preman was TypeScript until it was ported to Rust; `docs/migration/` is the archived paperwork of
+that port. Read it for history, never as current guidance.
 
 ## Commands
 
-- `bun install`
-- `bun run typecheck` - `tsc --noEmit` over the whole tree, must be clean
-- `bun run typecheck:core` - the engine alone; proves it compiles without the CLI
-- `bun run test` - Vitest, all must pass
-- `bun run test -- test/e2e.test.ts` - single file
-- `bun run build` - every package; `packages/cli/dist/preman.js` is the shipped CLI artifact
-- `bun run desktop` - build the Electron app and launch it
-- `bun run desktop:package` - build it, then wrap it with electron-builder into `packages/desktop/release`
-- `bun run test:app` - build the app, then drive it (`test/app/`); `test:app:linux` does it in Docker
-- `bun run readme:media` - re-record the README GIFs in Docker; `readme:media:host` on this machine
-- `bun run lint` - ESLint, must be clean
-- `bun run lint:fix` - apply ESLint fixes
-- `bun run format` - apply Prettier formatting
-- `bun run format:check` - verify Prettier formatting
-- `bun run packages/cli/src/bin.ts <args>` - run the CLI from source
-- `cargo xtask <command>` - the Rust tree's one build tool (ADR 066); `cargo xtask help` lists them:
-  `check` (fmt, clippy in three configurations, tests), `test`, `cases` (the 741 recorded CLI
-  cases), `web`, `desktop [run|build|package]`, `e2e`, `perf`, `media`, `dist`, `npm`,
-  `codegen [--check]`. Put `~/.cargo/bin` on `PATH`; `dx` is dioxus-cli 0.7.10
-- `cargo test --workspace` - every Rust crate and app, the recorded goldens included; the desktop
-  embeds the built page, so run `cargo xtask web` once first (`cargo xtask test` does both)
+Put `~/.cargo/bin` on `PATH`. `cargo xtask` is the one build tool (record 064); `cargo xtask help`
+lists every command.
 
-Never mark work done without clean `typecheck`, `lint`, `format:check`, and a full green `test` run.
+- `cargo xtask check` - fmt, clippy in three configurations, then `test`. Must be clean
+- `cargo xtask test` - `cargo test --workspace`, the recorded goldens included; builds the page
+  first when it is missing, because the desktop embeds it. `cargo xtask test -p <crate>` for one
+- `cargo xtask cases` - the 741 recorded CLI cases against a release build of `preman`
+- `cargo xtask web` - the island (Vite) and the page (`dx build`) into `target/dx/`
+- `cargo xtask desktop [run|build|package]` - run the app, build it, or package it (DMG on macOS,
+  AppImage and `.deb` on Linux, NSIS on Windows)
+- `cargo xtask e2e [build|sample|live]` - the WebdriverIO suites in `tests/e2e`; both by default
+- `cargo xtask perf` - the budgets that need a window (`docs/performance.md`)
+- `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/` (record 080)
+- `cargo xtask dist [--target T] [--out DIR]` - CLI binaries and archives into `target/dist`
+- `cargo xtask npm <version> <binaries-dir> <out-dir>` - the npm packages from built binaries
+- `cargo xtask codegen [--check]` - regenerate the themes and the sandbox bundles; `--check` fails
+  when a generated file is stale
+- `cargo xtask verify` - everything a release needs, the way `ci.yml` and `release.yml` run it
+- `cargo run -p preman -- <args>` - run the CLI from source
+- `bun install` - the TypeScript that remains: the CodeMirror island (`apps/web/island`), the
+  sandbox's library bundles (`crates/preman-scripts/js`), and the e2e suites (`tests/e2e`, which
+  `cargo xtask e2e` installs with `npm ci`)
+- `bun run lint`, `bun run format:check` - ESLint and Prettier over that TypeScript and the docs
+
+Tools: `dx` is dioxus-cli and its version must equal the `dioxus` crate's exactly (0.7.10 now); bump
+both together. Bun builds the island and the sandbox bundles; Node runs WebdriverIO and the npm
+packaging.
+
+Never mark work done without a clean `cargo xtask check`, a green `cargo xtask cases` when the CLI
+changed, the e2e suite a desktop change touches, and clean `lint` and `format:check`.
 
 ## Layout
 
 ```
-packages/core/                   @preman/core - the engine, private, bundled from source
-  src/index.ts                   the declared public surface; widen it deliberately
-  src/api/                       the interface-agnostic seam: what a CLI or a GUI calls
-    run.ts                       runSelection: resolve, run, return outcomes and warnings
-    select.ts                    SelectionPort + failOnAmbiguity, the only ambiguity escape
-    inspect.ts                   describeWorkspace -> WorkspaceSnapshot
-    lint.ts                      the runner's warnings, restated so they cost no request; 057
-                                 says why they are a second copy and not a shared check
-    environments.ts              read/write one environment value
-    specs.ts                     declare a .proto: plan links, load-check, write resources.yaml
-  src/runner.ts                  orchestration: scripts -> interpolate -> invoke -> writeback
-  src/workspace/                 discovery, resources, collections/groups, environments, zod schemas
-    links.ts                     the shared proto root and its symlinks; 038 says why a spec runs
-                                 through one, 042 when it does not - a link naming the workspace's
-                                 own checkout is read out of it - and resources.ts stops its
-                                 include-dir climb at whichever root answered
-  src/vars/                      scoped store, {{token}} interpolation, dynamic vars
-  src/scripts/                   node:vm sandbox (pm shim), chai + gRPC assertions
-  src/json/comments.ts           the comment mask every body preman parses runs through; 047 says
-                                 which bodies those are and 023 why the mask preserves length
-  src/grpc/                      schema resolution, target/TLS, unary invoke
-  src/http/                      target/URL, bodies, cookies, redirects, auth, compression, invoke
-    sse.ts                       the text/event-stream reader; 052 says why a sink turns off the
-                                 exchange timeout and 051 what then closes the socket instead
-  src/tls/certs.ts               --ssl-* layering, secure context, gRPC credentials, handshake hints
-  src/report/json.ts             machine-readable reports
-  src/errors.ts                  PremanError, EXIT codes; re-exports crates/preman-scripts/js until E4
-packages/cli/                    preman - the published CLI
-  src/bin.ts                     shebang and process wiring; the build entry
-  src/main.ts                    main(argv): arg parsing, help, exit codes
-  src/prompt.ts                  the TTY SelectionPort; the only @inquirer/prompts consumer
-  src/render/                    outcome, list and env painting
-  src/reporters/                 reporter registry, cli/json/junit, xml
-packages/desktop/                @preman/desktop - the Electron app, private, three processes
-  src/main/                      lifecycle, one window, menu, dialogs; holds no workspace state
-    hosts.ts                     one utilityProcess per open workspace; MessageChannelMain transfer
-    store.ts                     app data: workspaces, tabs, drafts, window bounds
-    diagnostics.ts               the one log file and the host output tail; 035 fences it, 036 levels it
-    update/                      the app replacing itself: a signed manifest, four eligibility
-                                 guards, and a detached shell script that swaps the bundle. Not
-                                 Squirrel - 054 says why ad-hoc signing makes it impossible, not
-                                 merely unconfigured - and only `updater.ts` touches electron
-  src/preload/                   contextBridge surface; relays the engine port into the page
-  src/engine/                    the utility process: Catalog, BodyStore, watcher, proto cache
-    protocol.ts                  the typed contract; the only module engine and renderer share
-    frames.ts                    the rate limiter between a stream and the window reading it;
-                                 it may change when a frame arrives, never which or in what order
-  src/renderer/                  the pure view: React 19, Zustand, Tailwind v4, CodeMirror 6
-    app.css                      imports apps/web/island/app.css, the tokens and their why;
-                                 docs/design-system.md picks between them
-    appearance/                  what the tokens resolve to: theme.ts, density.ts, fonts.ts,
-                                 themes/ (43, all but one generated), and apply.ts - the one
-                                 module allowed to touch documentElement.style
-    stores/                      catalog, tabs, runs, session, appearance, update - one per
-                                 subscription
-    model/                       pure, no React: request fields, drop plans, body windows, responses
-    ui/                          cn, icons, Menu, Controls, Banner, Dialog, CodeEditor, highlight,
-                                 editorTheme (the editor's chrome, reaching nothing so it is
-                                 testable), editorKeymap (the defaults less the Send key),
-                                 template (the {{token}}-aware JSON language); what the island
-                                 bundles is a one-line re-export of @preman/island until E4
-    panes/                       Sidebar, TabStrip, RequestEditor, KeyValueGrid, ResponsePane,
-                                 BodyViewer, StreamViewer (the Body tab when the response is a
-                                 stream), ResponseFailure, ConsoleDrawer, SettingsPane, ProtosPane
-  scripts/                       run by hand, never at build time
-    audit.ts                     the contrast arithmetic; also asserted by test/renderer/themes
-    generate-themes.ts           crates/preman-appearance/palettes/*.json -> appearance/themes/
-  resources/                     the app icon; macOS masks nothing, so the rounding is in the art
-    generate.swift               icon.source.png -> icon.png on Apple's grid; regenerate by hand
-  electron-builder.yml           packs the built dist/ into release/; compiles nothing
-Cargo.toml                       the one virtual Cargo workspace; one target/ and Cargo.lock (ADR 066)
-crates/preman-*/                 the Rust port's libraries. A crate's `cases*.jsonl` were recorded
-                                 from the TypeScript; `tests/golden.rs` replays them through
-                                 `crates/preman-golden` and must stay green. Never re-record from Rust
-crates/preman-protocol/          the front ends' contract; no other crate under `crates/` may depend
-                                 on it or on `apps/` (`tests/layering.rs` in preman-golden checks)
-apps/cli/                        `preman`, the Rust CLI binary
-apps/desktop/                    `preman-desktop`, the Tauri shell; apps/web is its Dioxus page
-apps/web/island/                 @preman/island: the CodeMirror island and app.css, the tokens
-                                 both front ends paint with
-crates/preman-appearance/palettes/  vendored upstream palettes; see NOTICE, prettier-ignored
-crates/preman-scripts/js/        @preman/scripts-js: the sandbox's JS (errors, expect, dynamic vars)
-                                 and build.ts, which bundles it into src/js/
-crates/preman-workspace/vendor/  the google protos every build ships beside itself
+Cargo.toml                       the one virtual workspace: one target/, one Cargo.lock, shared
+                                 lints (unsafe_code forbidden) and the release profiles
+crates/                          the engine; no crate here depends on preman-protocol or apps/
+  preman-errors/                 PremanError and the exit codes
+  preman-workspace/              discovery, resources, collections and groups, environments, links,
+                                 atomic writes; vendor/ is the google protos every build ships
+  preman-yaml/                   reading YAML, splicing one value into it, writing it back, schemas
+  preman-json/                   the comment mask every body preman parses runs through
+  preman-vars/                   scoped store, {{token}} interpolation, dynamic variables
+  preman-scripts/                the pm sandbox on QuickJS; js/ holds pm.ts and build.ts, which
+                                 bundles the libraries scripts may require into src/js/
+  preman-auth/, preman-data/     auth rendering; --iteration-data rows (JSON, CSV)
+  preman-tls/                    the --ssl-* layers and the rustls config both transports share
+  preman-http/                   target and URL, bodies, cookies, redirects, compression, SSE
+  preman-protobuf/, preman-grpc/ .proto loading as protobufjs did it; schema, target, unary call
+  preman-runner/                 run a selection end to end: scripts, interpolate, invoke, write back
+  preman-report/                 the json, junit and xml reports of a finished run
+  preman-api/                    what a front end calls: catalog, edits, mutations, inspect, lint,
+                                 specs, select (the only ambiguity escape), watch, git, grep
+  preman-postman/, preman-import/  Postman cloud migration; pasted curl and grpcurl commands
+  preman-appearance/             themes, density, fonts; palettes/ are vendored upstream (NOTICE)
+                                 and the generate-themes binary turns them into themes
+  preman-protocol/               the front ends' contract: engine-to-window messages
+  preman-golden/                 test support only: replays recorded cases; tests/layering.rs
+apps/cli/                        `preman`; render/ paints outcomes, lists and envs; tests/app_cases.rs
+apps/desktop/                    `preman-desktop`, the Tauri shell; holds no workspace state
+  src/hosts.rs                   one engine process per open workspace (record 068)
+  src/engine_host.rs             that process: the app's own binary started without a window
+  src/store.rs                   app data: workspaces, tabs, drafts, window bounds (record 074)
+  src/diagnostics.rs             the one log file and the engine output tail (record 077)
+  src/update/                    the app replacing itself: a signed manifest per target, the
+                                 eligibility guards and the swap (record 075)
+  src/traffic_lights.rs          the one module allowed `unsafe` (record 073)
+  media/                         the README GIFs, recorded by `cargo xtask media`
+apps/web/                        the page: Dioxus 0.7 on wasm, served by the shell (record 072)
+  src/model/                     pure, no DOM: request fields, tabs, responses, search, perf
+  src/style.rs                   the one module that writes tokens onto documentElement
+  src/bridge.rs                  the page's side of the shell: window.__TAURI__ and the engine calls
+  island/                        @preman/island: the CodeMirror island, app.css (the tokens and
+                                 their why) and shell.css
 xtask/                           `cargo xtask`; `.cargo/config.toml` holds the alias
 tests/cases/                     the CLI's recorded cases; `replay.sh` replays a build against them
-tests/e2e/                       the Tauri desktop's WebdriverIO suites
+tests/e2e/                       the desktop's WebdriverIO suites: specs/ (sample engine), live/
+                                 (real engine), perf/, media/; launch.ts starts one app per spec
 tests/fixtures/ws/               a real Postman workspace + .proto used by every suite
 tests/fixtures/http-ws/          the HTTP workspace; `Legacy Http` in `ws/` is a skipped websocket
 tests/fixtures/ssl/              committed certificates; regenerate with `generate.sh`
 tests/support/big-workspace.ts   generates an N-request workspace in a temp dir; never committed
-npm/                             the per-platform npm packages the Rust CLI ships in
-rust/                            the port's paperwork only: MAP, DECISIONS, GLOSSARY, RULES,
-                                 handoff/, research/, cutover.sh. `ts-source.mjs` lets plain
-                                 `node` run the TypeScript for recording
-.github/workflows/               ci.yml gates every push; release.yml turns a `v*` tag into an
-                                 npm publish and a DMG. The tag is the only version; see ADR 030
-.bun-version                     the bun the workflows install; the one place it is pinned
-vitest.config.ts                 the one test project, shared by every package
-packages/*/vite.*.config.ts      per-package build; the desktop has one config per process
-eslint.config.js                 lint, import layering, and the two purity fences
-test/perf.test.ts                the catalog and workspace-switch budgets; runs with the suite
-test/renderer/perf.app.test.ts   the budgets that need a window; gated behind PREMAN_PERF=1
-test/app/                        the built app driven by Playwright; gated behind PREMAN_APP=1
-  harness.ts                     the one launcher: throwaway profile, pinned 1200x800 content
-  docker/                        the Linux box: Xvfb, openbox, macOS-metric fonts, ffmpeg
-  media/                         records docs/media/*.gif; also gated behind PREMAN_README_MEDIA
+npm/                             the launcher and per-platform packages the CLI ships in
+docs/decisions/                  the decision records
+docs/migration/                  the port's archived paperwork
+.github/workflows/               ci.yml gates every push; release.yml turns a `v*` tag into the
+                                 CLI binaries, the npm packages, the desktop builds and their
+                                 signed update manifests. The tag is the only version (record 081)
 ```
 
 ## Conventions
 
-- `docs/decisions/` holds the ADRs. Read the record before changing the process model, the
-  synchrony of core, how files are written, or how the perf budget is read. Make a decision of that
+- `docs/decisions/` holds the records. Read the record before changing the process model, how
+  files are written, what is recorded, or how the perf budget is read. Make a decision of that
   weight — one with a real alternative, or one the next reader would otherwise reopen — and add the
   next-numbered file from `TEMPLATE.md`, listed in the index, stating what it cost and not only what
   was chosen. Numbers are never reused; a reversal keeps its file and changes its status.
+  `docs/migration/DECISIONS.md` numbers its ADRs separately; write them as `ADR-NNN`.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a
-  toolbar or a list row. Tokens are configurable: TypeScript owns the value and `appearance/apply.ts`
-  writes it, so a height a virtualizer needs is read from `useDensityTokens()` and never hardcoded,
-  and a colour is a token and never a hex. Regenerate the themes with
-  `bun run packages/desktop/scripts/generate-themes.ts`; never hand-edit a generated file.
-- TypeScript strict, ESM. Import with explicit `.js` specifiers; cross a directory with
-  `@preman/core/…` or `@preman/cli/…` (including inside core), stay relative within one, and use
-  `import type` for types.
-- The engine may not know what is in front of it: nothing under `packages/core/` imports
-  `picocolors`, `@inquirer/prompts` or `electron`, or touches `process` beyond `env`. Terminal and
-  window concerns are arguments.
-- The renderer may not reach the engine in process: nothing under
-  `packages/desktop/src/renderer/` imports `@preman/core`, `node:*` or `electron`, or names
-  `process`, `Buffer` or `require`. It talks over the transferred port and imports types from
-  `@preman/desktop/engine/protocol.js`. That one rule is the whole architecture; if the renderer
-  can `import { runRequest }`, the app becomes Postman.
-- No magic literals in logic: hoist to a named module-scope `const`/`Set`/`Record`.
-- Errors are `PremanError` with an `exitCode` and actionable `details[]`. Never throw a bare
-  string, never swallow a cause.
+  toolbar or a list row. Tokens are configurable: `preman-appearance` owns the value and
+  `apps/web/src/style.rs` writes it, so a height a virtualizer needs is read from the density
+  tokens and never hardcoded, and a colour is a token and never a hex. Regenerate the themes with
+  `cargo xtask codegen`; never hand-edit a generated file.
+- The engine may not know what is in front of it: no crate under `crates/` depends on
+  `preman-protocol` or on anything under `apps/`, and none prints, prompts or opens a window.
+  Terminal and window concerns are arguments. `preman-golden/tests/layering.rs` checks the
+  dependencies.
+- The page may not reach the engine in process: `apps/web` depends on `preman-protocol` and
+  `preman-appearance` only, and talks to the engine through the shell. That one rule is the whole
+  architecture; if the page can call `run_selection`, the app becomes Postman.
+- A crate must not force features on a shared dependency (`serde_json/arbitrary_precision`, say):
+  in one workspace it changes every crate.
+- No magic literals in logic: hoist to a named `const` at module scope.
+- Errors are `PremanError` with an exit code and actionable `details`. Never return a bare string as
+  an error, never swallow a cause.
+- preman's own messages (`PremanError` text, details, hints) are byte for byte what they were;
+  only text that comes from a library may differ (record 065).
+- A YAML edit changes only the edited value and keeps the rest of the file byte for byte
+  (record 069).
 - Ambiguity is an error that lists the candidates - never guess what the user meant.
 - Exit codes: `0` ok, `1` usage/config, `2` transport, `3` business `return_code`, `4` failed
   `pm.test`. Collection runs report the worst outcome in that order.
+- Code that reads in parallel raises its errors in traversal order: keep each result in order and
+  raise while emitting, so the first error is the one a sequential read would hit.
 - Comments explain _why_ (especially deliberate deviations from Postman), not _what_.
 
 ## Tests
 
-- Vitest 4, names read `givenX_whenY_thenZ`.
-- `test/e2e.test.ts` boots a real in-process `@grpc/grpc-js` server and calls the exported
-  `main(argv)` from `@preman/cli/main.js`; assert the bytes that reached the wire, not just the
-  output.
-- Prefer adding scripts/vars to existing fixtures over adding request files: several suites
-  assert the exact 5-request list and its group statuses.
-- Use `cloneFixtureWorkspace()` before anything that writes to the workspace.
-- Performance budgets live in `docs/performance.md`. `test/perf.test.ts` holds the ones that
-  are a function call, and takes the best of three runs rather than the first. Its three clock
-  budgets are skipped when `PREMAN_SKIP_PERF=1`, which `ci.yml` sets — CI cannot hold them, so a
-  regression there is yours to catch locally (ADR 030). The ones that need a real window are
-  `test/renderer/perf.app.test.ts`, gated behind `PREMAN_PERF=1` because it launches Electron
-  twelve times against a built `dist/`; run it with
-  `bun run build && PREMAN_PERF=1 bunx vitest run test/renderer/perf.app.test.ts`.
-- The interaction budgets there are blocking time, attributed to the interaction that caused it,
-  and asserted against the median rather than the worst: the idle app blocks its own main thread
-  for 7-16ms every so often, which is above the tab-switch and keystroke budgets both.
+- Rust tests are named `given_x_when_y_then_z`; WebdriverIO specs read the same in words.
+- Recorded goldens are the proof (record 066). A crate's `cases*.jsonl` and the CLI's
+  `tests/cases` were recorded from the TypeScript and are never re-recorded from Rust. A new path
+  in a recording is a token (`$ROOT`, `$USER_HOME`), never a changed value. The goldens do not
+  compare error text; the `errors.jsonl` recordings and their cargo test do. The gRPC wire
+  recordings and `preman-protobuf`'s converter cases are frozen: a change there adds a Rust test
+  beside them.
+- Progress and counters that depend on task interleaving are compared as phase order plus count,
+  never by exact value.
+- Prefer adding scripts/vars to existing fixtures over adding request files: several suites assert
+  the exact 5-request list and its group statuses.
+- Copy a fixture workspace to a temp dir before anything that writes to it.
+- Nothing under `apps/`, `crates/`, `tests/` or `xtask/` reads a path outside the repository's
+  own tree at build or test time.
+- WebdriverIO (record 078):
+  - each spec file gets its own app and throwaway profile (`tests/e2e/launch.ts`); a spec never
+    relies on what another spec left;
+  - motion is held while a spec runs, so a screenshot or a measurement never catches a transition;
+  - a read of a `data-*` measurement waits until the page has written it;
+  - a command that ends the app is sent without awaiting its reply;
+  - a click that moves the body viewer retries while a body window is still loading.
+- In Dioxus a key only remounts inside a list: to remount one element when a value changes, wrap it
+  in a one-item `for`.
+- A wait on `requestAnimationFrame` in the page needs a timeout (250 ms): a hidden page never runs
+  one.
+- Performance budgets live in `docs/performance.md` (record 079). The ones that are a function
+  call are cargo tests (`cargo test --release -p preman-api --test perf`,
+  `cargo test --release -p preman-web perf`); the ones that need a window run with
+  `cargo xtask perf`. CI cannot hold the clock budgets, so a regression there is yours to catch
+  locally.
