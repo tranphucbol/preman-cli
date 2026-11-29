@@ -2,8 +2,8 @@
  * The CodeMirror island (ADR-015), bundled into `editor.js` as the global `PremanEditor`.
  *
  * The editor is the Electron app's own: the theme, the highlight style, the keymap, the
- * `{{token}}`-aware JSON language and the find bar are imported from
- * `packages/desktop/src/renderer/ui/` and not copied, so both apps type into one editor. What this
+ * `{{token}}`-aware JSON language and the find bar live in `./ui/`, and the Electron renderer
+ * imports them from here until E4 retires it, so both apps type into one editor. What this
  * file adds is the seam - one `create`, one `flush` and two message unions - which is everything
  * the Dioxus page may know about it. The find bar is React, so React comes with it, mounted into
  * the one panel CodeMirror opens for it and nowhere else.
@@ -30,11 +30,11 @@ import {
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import type { RemoteFind } from "@preman/desktop/renderer/model/find.js";
-import { TooltipProvider } from "@preman/desktop/renderer/ui/Controls.js";
-import { EDITOR_KEYMAP } from "@preman/desktop/renderer/ui/editorKeymap.js";
-import { SELECTING_ATTRIBUTE, THEMES } from "@preman/desktop/renderer/ui/editorTheme.js";
-import { FindBar } from "@preman/desktop/renderer/ui/FindBar.js";
+import type { RemoteFind } from "./model/find.js";
+import { TooltipProvider } from "./ui/Controls.js";
+import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
+import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
+import { FindBar } from "./ui/FindBar.js";
 import {
   editability,
   findKeymap,
@@ -42,9 +42,9 @@ import {
   findPanelField,
   openFind,
   type FindHost,
-} from "@preman/desktop/renderer/ui/findPanel.js";
-import { HIGHLIGHT_STYLE } from "@preman/desktop/renderer/ui/highlight.js";
-import { shellCommand } from "@preman/desktop/renderer/ui/shell.js";
+} from "./ui/findPanel.js";
+import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
+import { shellCommand } from "./ui/shell.js";
 import {
   jsonTemplate,
   NOTHING_ASKED,
@@ -52,7 +52,7 @@ import {
   tokenClicks,
   unresolvedField,
   type UnresolvedNames,
-} from "@preman/desktop/renderer/ui/template.js";
+} from "./ui/template.js";
 
 import type {
   EditorCommand,
@@ -63,7 +63,7 @@ import type {
   UnresolvedMessage,
 } from "./protocol.js";
 
-import "./shell.css";
+import "../shell.css";
 
 /** `CodeEditor.tsx`'s: a document idle this long commits itself. */
 const IDLE_COMMIT_MS = 300;

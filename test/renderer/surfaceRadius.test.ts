@@ -25,7 +25,9 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const RENDERER = join(ROOT, "packages/desktop/src/renderer");
-const APP_CSS = join(RENDERER, "app.css");
+/** The design system and the modules the Dioxus page shares moved here (ADR-066). */
+const ISLAND = join(ROOT, "apps/web/island");
+const APP_CSS = join(ISLAND, "app.css");
 const SOURCE = /\.tsx?$/;
 
 /**
@@ -61,10 +63,10 @@ function sources(directory: string): string[] {
 }
 
 function sourceLines(): { where: string; line: string }[] {
-  return sources(RENDERER).flatMap((path) =>
+  return [...sources(RENDERER), ...sources(join(ISLAND, "src"))].flatMap((path) =>
     readFileSync(path, "utf8")
       .split("\n")
-      .map((line, index) => ({ where: `${relative(RENDERER, path)}:${String(index + 1)}`, line })),
+      .map((line, index) => ({ where: `${relative(ROOT, path)}:${String(index + 1)}`, line })),
   );
 }
 

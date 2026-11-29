@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { APP_TESTS_ENABLED, closeApp, launchApp, type LaunchedApp } from "../harness.js";
-import { END_PAUSE_MS, installOverlay, pause } from "./pace.js";
+import { END_PAUSE_MS, installOverlay, pause } from "../../../tests/e2e/media/pace.js";
 import { GIF_MAX_BYTES, requireFfmpeg, startRecording } from "./recorder.js";
 
 const MEDIA_ENV = process.env["PREMAN_README_MEDIA"];

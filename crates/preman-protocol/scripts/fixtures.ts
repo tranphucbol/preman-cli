@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { buildCatalog } from "@preman/core/api/catalog.js";
-import { writeBigWorkspace } from "../../../test/support/big-workspace.ts";
+import { writeBigWorkspace } from "../../../tests/support/big-workspace.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY = join(HERE, "..", "..", "..", "..");
@@ -40,10 +40,10 @@ async function documents(root: string, name: string): Promise<void> {
   writeFileSync(join(OUT, name), `${lines.join("\n")}\n`);
 }
 
-await snapshot(join(REPOSITORY, "test", "fixtures", "ws"), "ws.catalog.json");
-await snapshot(join(REPOSITORY, "test", "fixtures", "http-ws"), "http-ws.catalog.json");
-await documents(join(REPOSITORY, "test", "fixtures", "ws"), "ws.documents.jsonl");
-await documents(join(REPOSITORY, "test", "fixtures", "http-ws"), "http-ws.documents.jsonl");
+await snapshot(join(REPOSITORY, "tests", "fixtures", "ws"), "ws.catalog.json");
+await snapshot(join(REPOSITORY, "tests", "fixtures", "http-ws"), "http-ws.catalog.json");
+await documents(join(REPOSITORY, "tests", "fixtures", "ws"), "ws.documents.jsonl");
+await documents(join(REPOSITORY, "tests", "fixtures", "http-ws"), "http-ws.documents.jsonl");
 const big = writeBigWorkspace(BIG_SAMPLE_REQUESTS);
 try {
   await snapshot(big.root, "big.catalog.json");

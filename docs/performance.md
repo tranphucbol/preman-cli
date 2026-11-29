@@ -398,12 +398,12 @@ the in-page timings stay the budget, and the memory and start-up rows are measur
 a WebKit webview and one shell process are not Chromium's five.
 
 ```sh
-bun run tauri:perf                                   # release build with --features e2e, then the gate
+cargo xtask perf                                     # release build with --features e2e, then the gate
 cargo test --release -p preman-api --test perf
 cargo test --release -p preman-web perf
 ```
 
-`tauri:perf` is `apps/desktop/scripts/build.sh perf`: it builds the e2e binary as a release build
+`cargo xtask perf` builds the e2e binary as a release build
 (a debug build's numbers say nothing about the shipped one) and runs `tests/e2e/wdio.perf.conf.ts`, gated
 behind `PREMAN_TAURI_APP=1` and `PREMAN_PERF=1` like the Electron half. The two cargo suites skip
 themselves in a debug build and under `PREMAN_SKIP_PERF=1`, as `test/perf.test.ts` does, and take
@@ -439,7 +439,7 @@ Networking 9-14MB), told from other apps' by being new since the spawn. Linux's 
 are the shell's children. Windows is not measured: WebView2's processes are not visible to `ps`.
 Electron measures about 370MB the same way.
 
-What it weighs, macOS arm64, `bun run tauri:package` (the shipped build, fat LTO, stripped; not
+What it weighs, macOS arm64, `cargo xtask desktop package` (the shipped build, fat LTO, stripped; not
 gated, since a bundle is not built by the gate):
 
 | Artifact                   | Size                  |
@@ -516,7 +516,7 @@ differently; `test/perf.test.ts` fails if any source names the barrel again.
 
 ## Where the fixtures come from
 
-`test/support/big-workspace.ts` — `writeBigWorkspace(n)` writes an n-request workspace into a temp
+`tests/support/big-workspace.ts` — `writeBigWorkspace(n)` writes an n-request workspace into a temp
 directory and returns `{root, requests, nodes, cleanup}`. Ten requests per folder, five folders per
 collection, alternating gRPC and HTTP, each request carrying a realistic message, metadata and two
 scripts.
@@ -526,5 +526,5 @@ just-written tree costs six seconds where the second costs four hundred millisec
 generator that leaves that bill unpaid hands it to whichever case reads first. The argument is in
 the section on the five-thousand-request open, and in the function's own comment.
 
-Generated rather than committed: a thousand YAML files in `test/fixtures/` would make every
+Generated rather than committed: a thousand YAML files in `tests/fixtures/` would make every
 `git status` in this repository slower for one test.

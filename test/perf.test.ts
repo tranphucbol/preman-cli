@@ -29,7 +29,7 @@ import { FAKER_MODULE } from "@preman/core/scripts/module-names.js";
 import { createEngineHost, type EngineHost } from "@preman/desktop/engine/host.js";
 import { mergeConsole } from "@preman/desktop/renderer/model/response.js";
 import { filterTree } from "@preman/desktop/renderer/model/treeFilter.js";
-import { writeBigWorkspace, type GeneratedWorkspace } from "./support/big-workspace.js";
+import { writeBigWorkspace, type GeneratedWorkspace } from "../tests/support/big-workspace.js";
 
 /** The workspace that drove the plan: 43 requests across nine collections. */
 const REAL_WORKSPACE_REQUESTS = 43;
@@ -206,6 +206,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
 const CORE_SOURCE = resolve(REPO_ROOT, "packages/core/src");
 const DESKTOP_SOURCE = resolve(REPO_ROOT, "packages/desktop/src");
+/** Workspace packages core and desktop import from where the Rust tree keeps them (ADR-066). */
+const MOVED_SOURCES: Readonly<Record<string, string>> = {
+  "@preman/scripts-js/": resolve(REPO_ROOT, "crates/preman-scripts/js/src"),
+  "@preman/island/": resolve(REPO_ROOT, "apps/web/island/src"),
+};
 const ENGINE_ENTRY = resolve(DESKTOP_SOURCE, "engine/entry.ts");
 const CORE_SPECIFIER = "@preman/core/";
 const DESKTOP_SPECIFIER = "@preman/desktop/";
@@ -245,7 +250,11 @@ function sourceFileFor(specifier: string, importer: string): string | null {
   else if (specifier.startsWith(DESKTOP_SPECIFIER)) {
     base = resolve(DESKTOP_SOURCE, specifier.slice(DESKTOP_SPECIFIER.length));
   } else if (specifier.startsWith(".")) base = resolve(dirname(importer), specifier);
-  else return null;
+  else {
+    const moved = Object.entries(MOVED_SOURCES).find(([prefix]) => specifier.startsWith(prefix));
+    if (moved === undefined) return null;
+    base = resolve(moved[1], specifier.slice(moved[0].length));
+  }
   const source = base.replace(JS_SUFFIX, TS_SUFFIX);
   return existsSync(source) && statSync(source).isFile() ? source : null;
 }
@@ -289,7 +298,8 @@ describe("engine boot graph", () => {
     // `import()` hides this one from the walk above: faker is allowed on the send path, so the
     // graph test passes either way. What it may not be is the barrel, which loads all 71 locales.
     const offenders: string[] = [];
-    for (const file of sourcesUnder(CORE_SOURCE).concat(sourcesUnder(DESKTOP_SOURCE))) {
+    const sources = [CORE_SOURCE, DESKTOP_SOURCE, ...Object.values(MOVED_SOURCES)].flatMap(sourcesUnder);
+    for (const file of sources) {
       const text = readFileSync(file, "utf8");
       for (const [, specifier] of text.matchAll(FAKER_SPECIFIER)) {
         if (specifier !== FAKER_MODULE) offenders.push(`${relative(REPO_ROOT, file)}: ${specifier}`);

@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { expect } from "@wdio/globals";
 import { remote } from "webdriverio";
 
-import { writeBigWorkspace } from "../../../test/support/big-workspace.js";
+import { writeBigWorkspace } from "../../support/big-workspace.js";
 import { launch, type Launched } from "../launch.js";
 import { prepare } from "../wdio.conf.js";
 import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV, workspaceCopy } from "../wdio.live.conf.js";

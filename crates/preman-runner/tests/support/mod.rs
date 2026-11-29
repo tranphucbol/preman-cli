@@ -21,7 +21,7 @@ pub fn repo() -> PathBuf {
 }
 
 pub fn fixtures() -> PathBuf {
-    repo().join("test/fixtures")
+    repo().join("tests/fixtures")
 }
 
 pub fn fixture_ws() -> PathBuf {

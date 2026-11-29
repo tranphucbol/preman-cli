@@ -39,14 +39,11 @@ verify() {
   bun run format:check
 
   step "The Rust CLI against the 741 recorded cases (ADR-043, ADR-047)"
-  cargo build --release --locked -p preman
-  env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked -p preman
-  env -u CI -u FORCE_COLOR -u NO_COLOR tests/cases/replay.sh "$root/target/release/preman"
+  cargo xtask cases
 
   step "The Tauri desktop: crates, then the WebdriverIO suites"
-  cargo test --locked -p preman-protocol -p preman-appearance -p preman-update -p preman-web \
-    -p preman-desktop
-  bun run tauri:test
+  cargo xtask test
+  cargo xtask e2e
   git checkout -- tests/cases/replay-report.md 2>/dev/null || true
 }
 

@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "`cargo xtask`: the repository's one build tool (ADR-066). It orders the cargo, dx, vite, bun, node and WebdriverIO steps that build, check, package and release the Rust CLI and the Tauri desktop; it depends on nothing so that it builds before anything else does."
+
+[lints]
+workspace = true

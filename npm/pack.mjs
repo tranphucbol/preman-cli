@@ -26,14 +26,15 @@ const TARGETS = [
 ];
 
 // What the published `preman` 0.x manifest says about itself, kept so the package page does not
-// change owner, licence or links at the cutover.
-const CLI_MANIFEST = join(ROOT, "packages", "cli", "package.json");
+// change owner, licence or links at the cutover. Copied from `packages/cli/package.json`, which E4
+// retires; the version is not here because the tag is the only version (ADR 030).
+const CLI_MANIFEST = join(ROOT, "npm", "manifest.json");
 const INHERITED = ["description", "license", "repository", "homepage"];
 
 // The `google/**` import root (`bundledProtoRoot`). The binary looks for it in `vendor/` beside
 // itself, as the TypeScript bundle does; nothing in the recorded cases imports from it, so a
 // package without it would pass them and fail on the first `google/api` import a user has.
-const VENDOR = join(ROOT, "packages", "core", "vendor");
+const VENDOR = join(ROOT, "crates", "preman-workspace", "vendor");
 
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/;
 

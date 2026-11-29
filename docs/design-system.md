@@ -1,6 +1,6 @@
 # preman design system
 
-`packages/desktop/src/renderer/app.css` is the design system. It names every token and, in its
+`apps/web/island/app.css` is the design system. It names every token and, in its
 comments, the reason each value is what it is. What a token _resolves to_ is another matter: colours
 come from `renderer/appearance/themes/` and heights from `renderer/appearance/density.ts`, and
 `appearance/apply.ts` is the one module that writes either onto the document. This file does not

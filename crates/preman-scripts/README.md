@@ -11,7 +11,10 @@ A plain library crate, not bridged (ADR-028); see `rust/handoff/wave-3b-scripts.
 - `src/faker.rs`: `FakerSource`, a `DynamicSource` backed by the bundled faker.
 - `src/modules.rs`: the twelve modules `require` may load.
 - `js/pm.ts`: the JavaScript half of the pm shim. `js/build.ts` bundles it, the sandbox modules,
-  `scripts/expect.ts` and `vars/dynamic/` into `src/js/`, which is generated and committed.
+  `js/src/expect.ts` and `js/src/dynamic/` into `src/js/`, which is generated and committed.
+- `js/src/`: `errors.ts`, `expect.ts` and `dynamic/`, moved out of `packages/core/src/` (ADR-066).
+  `js/` is the workspace package `@preman/scripts-js`; `@preman/core` re-exports these three
+  modules from it until E4 retires the TypeScript.
 - `js/intl.ts`: the en-US `Intl` shim every realm gets (ADR-036); `js/intl-data.ts` holds its
   tables, generated from Node's ICU by `js/intl-data.mjs`.
 - `js/intl-cases.mjs`: records Node's `Intl` answers into `tests/intl/`, which `tests/intl.rs`
@@ -22,7 +25,7 @@ the repo root:
 
 ```sh
 bun crates/preman-scripts/js/build.ts          # rewrite src/js/
-bun crates/preman-scripts/js/build.ts --check  # fail if src/js/ is stale
+cargo xtask codegen --check                    # fail if src/js/ (or a generated theme) is stale
 ```
 
 After a Node upgrade (new ICU, CLDR or tz data), regenerate the tables and the recordings, then

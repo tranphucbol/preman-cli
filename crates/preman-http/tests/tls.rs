@@ -1,6 +1,6 @@
 //! The HTTP half of `test/tls-e2e.test.ts` and the rustls glue `test/tls.test.ts` asserts for
 //! `secureContextOptions` / `httpsRequestOptions`, against an in-process rustls server holding the
-//! committed certificates in `test/fixtures/ssl`.
+//! committed certificates in `tests/fixtures/ssl`.
 //!
 //! Not here: the gRPC halves (wave 4), the `preman.yaml` layering cases (the layering itself is
 //! `resolve_tls_certs`, covered by preman-tls's recorded cases; the CLI wiring is the runner's),
@@ -34,7 +34,7 @@ fn ssl(name: &str) -> String {
         env!("CARGO_MANIFEST_DIR"),
         "..",
         "..",
-        "test",
+        "tests",
         "fixtures",
         "ssl",
         name,

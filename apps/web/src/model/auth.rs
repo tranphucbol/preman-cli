@@ -447,9 +447,9 @@ mod tests {
     use crate::model::request::project;
     use serde_json::json;
 
-    /// Core's source, so the scheme list is checked against the original rather than a third copy.
-    const CORE_CREDENTIALS: &str = include_str!("../../../../packages/core/src/auth/credentials.ts");
-    const CORE_DECLARATION: &str = "export const SUPPORTED_AUTH_TYPES = [";
+    /// Core's `SUPPORTED_AUTH_TYPES` (`packages/core/src/auth/credentials.ts`), recorded once so
+    /// this crate reads nothing outside the Rust tree (ADR-066). Re-record only from the TypeScript.
+    const CORE_SCHEMES: [&str; 4] = ["noauth", "bearer", "basic", "apikey"];
 
     fn auth_of(data: &Value) -> Option<&Value> {
         data.get("auth")
@@ -484,15 +484,8 @@ mod tests {
 
     #[test]
     fn given_the_renderer_scheme_list_when_compared_to_core_then_they_are_identical() {
-        let start = CORE_CREDENTIALS.find(CORE_DECLARATION).expect("core declares the list") + CORE_DECLARATION.len();
-        let end = start + CORE_CREDENTIALS[start..].find(']').expect("the list closes");
-        let core: Vec<&str> = CORE_CREDENTIALS[start..end]
-            .split(',')
-            .map(|entry| entry.trim().trim_matches('"'))
-            .filter(|entry| !entry.is_empty())
-            .collect();
         let mine: Vec<&str> = AuthScheme::ALL.iter().map(|scheme| scheme.as_str()).collect();
-        assert_eq!(mine, core);
+        assert_eq!(mine, CORE_SCHEMES);
     }
 
     #[test]

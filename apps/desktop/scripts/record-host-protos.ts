@@ -1,5 +1,5 @@
 // Records what Electron's engine host answers for the proto, specs, command and report calls on
-// a copy of test/fixtures/ws, as the golden file `apps/desktop/src/live.rs`'s tests compare the Rust
+// a copy of tests/fixtures/ws, as the golden file `apps/desktop/src/live.rs`'s tests compare the Rust
 // host's answers with. Paths under the copy are written as `<root>`, the shared root as
 // `<shared>`, this checkout as `<repo>`, and a `{{$guid}}`'s value as `<guid>`.
 //   PREMAN_NATIVE=off node --experimental-transform-types --import ./rust/ts-source.mjs \
@@ -20,7 +20,7 @@ const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const dir = mkdtempSync(join(tmpdir(), "preman-host-"));
 const shared = mkdtempSync(join(tmpdir(), "preman-shared-"));
 process.env.PREMAN_SHARED_PROTO_ROOT = shared;
-cpSync(new URL("../../../test/fixtures/ws", import.meta.url), join(dir, "ws"), { recursive: true });
+cpSync(new URL("../../../tests/fixtures/ws", import.meta.url), join(dir, "ws"), { recursive: true });
 const root = realpathSync(join(dir, "ws"));
 
 const requests: Omit<EngineRequest, "id">[] = [

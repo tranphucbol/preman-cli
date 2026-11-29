@@ -2,7 +2,7 @@
 // it (ADR-019). The binary must be built with `--features e2e`; a release build has no such port.
 //
 // Gated like the Electron app tests: nothing launches unless PREMAN_TAURI_APP=1, which the root
-// `tauri:test` script sets after building the app.
+// `cargo xtask e2e` sets after building the app.
 //
 // Every spec file gets its own app and its own throwaway profile (`launch.ts`), started before its
 // worker and stopped after it, so no spec sees what another one chose.
@@ -17,7 +17,7 @@ const HIDDEN_PAGE_CSS = "*, *::before, *::after { transition: none !important; }
 const LOCALHOST = "127.0.0.1";
 
 if (!APP_TESTS_ENABLED) {
-  console.log("Tauri app tests skipped: set PREMAN_TAURI_APP=1 (bun run tauri:test does).");
+  console.log("Tauri app tests skipped: set PREMAN_TAURI_APP=1 (cargo xtask e2e does).");
   process.exit(0);
 }
 

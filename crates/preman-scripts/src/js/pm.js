@@ -1311,7 +1311,7 @@ var resolveObjectURL = notimpl("resolveObjectURL");
 var isUtf8 = notimpl("isUtf8");
 var transcode = notimpl("transcode");
 
-// packages/core/src/errors.ts
+// crates/preman-scripts/js/src/errors.ts
 var EXIT = {
   OK: 0,
   CLI: 1,

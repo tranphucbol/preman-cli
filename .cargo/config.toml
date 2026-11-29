@@ -1,0 +1,4 @@
+# `cargo xtask <command>` is the repository's one build tool (ADR-066); `cargo xtask help` lists
+# its commands.
+[alias]
+xtask = "run --quiet --package xtask --"

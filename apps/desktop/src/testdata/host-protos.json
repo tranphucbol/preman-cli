@@ -194,11 +194,11 @@
           "-import-path",
           "<root>/src/main/proto/echo",
           "-import-path",
-          "<repo>/packages/core/vendor/google-protos",
+          "<repo>/crates/preman-workspace/vendor/google-protos",
           "localhost:19099",
           "test.echo.EchoService/Echo"
         ],
-        "command": "grpcurl -d '{\"text\":\"hello <guid>\",\"amount\":\"9007199254740993\",\"trans_id\":\"\",\"mode\":\"SUCCEED\"}' -H 'x-request-id: <guid>' -plaintext -proto <root>/src/main/proto/echo/echo.proto -import-path <root>/src/main/proto -import-path <root> -import-path <root>/src -import-path <root>/src/main -import-path <root>/src/main/proto/echo -import-path <repo>/packages/core/vendor/google-protos localhost:19099 test.echo.EchoService/Echo",
+        "command": "grpcurl -d '{\"text\":\"hello <guid>\",\"amount\":\"9007199254740993\",\"trans_id\":\"\",\"mode\":\"SUCCEED\"}' -H 'x-request-id: <guid>' -plaintext -proto <root>/src/main/proto/echo/echo.proto -import-path <root>/src/main/proto -import-path <root> -import-path <root>/src -import-path <root>/src/main -import-path <root>/src/main/proto/echo -import-path <repo>/crates/preman-workspace/vendor/google-protos localhost:19099 test.echo.EchoService/Echo",
         "unexpressed": [
           {
             "field": "collection payment grpc:beforeInvoke",

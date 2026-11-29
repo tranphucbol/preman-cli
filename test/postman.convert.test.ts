@@ -9,7 +9,7 @@ import { applyPlan } from "@preman/core/postman/write.js";
 import { ORDER_STEP } from "@preman/core/workspace/paths.js";
 import type { PostmanSourceItem, PostmanWorkspaceSource } from "@preman/core/postman/model.js";
 import type { FilePlan } from "@preman/core/postman/plan.js";
-import { cloudFixture, WORKSPACE_ID } from "./support/postman-cloud.js";
+import { cloudFixture, WORKSPACE_ID } from "../tests/support/postman-cloud.js";
 
 /**
  * Conversion is a pure function, so every case here composes a source out of the captured
