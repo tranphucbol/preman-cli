@@ -216,7 +216,7 @@ jobs:
           stage="$RUNNER_TEMP/stage"
           mkdir -p "$stage"
           cp "cli/$TARGET/${{ matrix.exe }}" README.md LICENSE "$stage/"
-          cp -R packages/core/vendor "$stage/vendor"
+          cp -R crates/preman-workspace/vendor "$stage/vendor"
           name="preman-$PREMAN_VERSION-$TARGET"
           if [ "${{ matrix.exe }}" = preman.exe ]; then
             (cd "$stage" && 7z a "$GITHUB_WORKSPACE/archive/$name.zip" . >/dev/null)
