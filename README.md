@@ -95,11 +95,11 @@ directory on your `PATH`; keep `vendor/`, the Google protos, beside the binary.
 [latest release](https://github.com/tranphucbol/preman-cli/releases/latest). Once installed, the app
 [updates itself](docs/guide/install.md#updates).
 
-| Platform              | Download                                                  |
-| :-------------------- | :-------------------------------------------------------- |
-| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`       |
-| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`        |
-| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe` |
+| Platform              | Download                                                               |
+| :-------------------- | :--------------------------------------------------------------------- |
+| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                    |
+| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                     |
+| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`            |
 | Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb` |
 
 macOS needs 14.5 or later. The app is ad-hoc signed rather than notarized, so macOS calls the

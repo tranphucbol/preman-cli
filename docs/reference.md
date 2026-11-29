@@ -366,7 +366,7 @@ A multipart body warns: `curl` generates its own boundary, so the bytes will dif
 | `url` and `methodPath`     | the two positionals, `authority` and `pkg.Service/Method`    |
 
 `-proto` and `-import-path` are absolute paths on this machine, which is warned: the declaration
-is portable ([ADR 038](decisions/038-one-shared-proto-root.md)), a path handed to another tool is
+is portable ([ADR 038](decisions/038-a-proto-is-declared-through-a-shared-link.md)), a path handed to another tool is
 not. A method resolved from an embedded `methodDescriptor` has no `.proto` to name, so `schema`
 is listed as unexpressed and the command carries a warning that it will not run as written.
 

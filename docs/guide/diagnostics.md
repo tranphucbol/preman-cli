@@ -7,11 +7,11 @@ crash reasons, every failure the engine turned into an error you saw, and everyt
 wrote to its own output. **Settings ▸ Diagnostics** shows it as it is written and reveals the log
 folder for you. The folder is:
 
-| Platform | Log folder                       |
-| :------- | :------------------------------- |
-| macOS    | `~/Library/Logs/preman`          |
-| Linux    | `~/.config/preman/logs`          |
-| Windows  | `%APPDATA%\preman\logs`          |
+| Platform | Log folder              |
+| :------- | :---------------------- |
+| macOS    | `~/Library/Logs/preman` |
+| Linux    | `~/.config/preman/logs` |
+| Windows  | `%APPDATA%\preman\logs` |
 
 Each line is timestamped and carries one of `INFO`, `WARN`, `ERROR` or `FATAL`; a line from an
 engine host names the workspace it serves:

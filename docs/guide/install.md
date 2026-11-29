@@ -32,11 +32,11 @@ and put the directory on your `PATH`.
 ## The desktop app
 
 | Platform              | Download from the [latest release](https://github.com/tranphucbol/preman-cli/releases/latest) |
-| :-------------------- | :--------------------------------------------------------------------------------------------- |
-| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                                            |
-| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                                             |
-| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`                                    |
-| Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb`                         |
+| :-------------------- | :-------------------------------------------------------------------------------------------- |
+| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                                           |
+| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                                            |
+| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`                                   |
+| Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb`                        |
 
 macOS needs 14.5 or later. Linux needs WebKitGTK 2.44 or later, which Ubuntu 24.04 has; the `.deb`
 is built there and declares what it links. There is no Linux or Windows arm64 build yet.
