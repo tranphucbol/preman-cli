@@ -11,7 +11,9 @@ pub mod manifest;
 pub mod swap;
 pub mod updater;
 
-pub use eligibility::{Facts, bundle_path_from};
+pub use eligibility::Facts;
+#[cfg(target_os = "macos")]
+pub use eligibility::bundle_path_from;
 pub use manifest::Trust;
 pub use updater::{Host, Settings, Trigger, Updater};
 

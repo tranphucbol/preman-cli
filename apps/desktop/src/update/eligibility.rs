@@ -10,8 +10,10 @@ use crate::update::{Platform, Target};
 
 const TRANSLOCATION_MARKER: &str = "/AppTranslocation/";
 const READ_ONLY_PREFIX: &str = "/Volumes/";
+#[cfg(any(target_os = "macos", test))]
 const BUNDLE_SUFFIX: &str = ".app";
 /// `<bundle>.app/Contents/MacOS/<executable>`: the bundle is three components above.
+#[cfg(any(target_os = "macos", test))]
 const EXECUTABLE_DEPTH: usize = 3;
 /// What ADR-023 publishes a build for.
 const SUPPORTED: [(&str, &str); 4] = [
@@ -35,6 +37,7 @@ pub struct Facts {
 }
 
 /// `bundlePathFrom`: the `.app` around a macOS executable, if it is in one.
+#[cfg(any(target_os = "macos", test))]
 pub fn bundle_path_from(executable: &str) -> Option<String> {
     let parts: Vec<&str> = executable.split('/').collect();
     if parts.len() <= EXECUTABLE_DEPTH {

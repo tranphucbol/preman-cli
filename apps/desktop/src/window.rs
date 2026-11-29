@@ -25,7 +25,9 @@ const E2E_SIZE: (f64, f64) = (1200.0, 800.0);
 const E2E_PLUGIN_SCRIPT: &str = include_str!("../e2e/generated/wdio-plugin.js");
 /// How far the traffic lights sit from the window's left edge, and how tall they are: the bar is
 /// what centres them vertically.
+#[cfg(any(target_os = "macos", test))]
 pub const TRAFFIC_LIGHT_INSET_PX: f64 = 12.0;
+#[cfg(any(target_os = "macos", test))]
 pub const TRAFFIC_LIGHT_HEIGHT_PX: f64 = 12.0;
 /// The room the traffic lights take at the start of the title bar; constant across densities.
 pub const TITLE_BAR_GUTTER_PX: f64 = 76.0;
@@ -41,6 +43,7 @@ struct Boot<'a> {
 }
 
 /// Where the traffic lights go for a bar of this height: `main.ts`'s `trafficLightPosition`.
+#[cfg(any(target_os = "macos", test))]
 pub fn traffic_light_position(bar_height_px: f64) -> (f64, f64) {
     (
         TRAFFIC_LIGHT_INSET_PX,
@@ -163,6 +166,7 @@ pub fn apply_chrome<R: Runtime>(app: &AppHandle<R>, preferences: &Preferences) -
 
 /// What a double click on the title bar does: System Settings' "Double-click a window's title
 /// bar to", which Electron reads for a `hiddenInset` window's drag region and so does this.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DoubleClick {
     Zoom,
@@ -172,6 +176,7 @@ pub enum DoubleClick {
 
 /// `AppleActionOnDoubleClick` as Electron maps it: `Minimize` and `None` are the two that are not
 /// a zoom; `Maximize`, `Fill`, a missing key and anything newer all zoom.
+#[cfg(any(target_os = "macos", test))]
 pub fn double_click_action(setting: Option<&str>) -> DoubleClick {
     match setting {
         Some("Minimize") => DoubleClick::Minimise,
