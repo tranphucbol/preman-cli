@@ -9,6 +9,7 @@ description = "Test support only: replays the recorded TypeScript results (`case
 
 [dependencies]
 serde.workspace = true
+sha2 = "0.10"
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 
 [lints]

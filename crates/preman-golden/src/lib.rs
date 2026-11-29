@@ -20,8 +20,12 @@
 //! `{"$date": iso}`, `{"$bytes": [..]}`, `{"$buffer": [..]}`, `{"$typed": {kind, values}}`, and
 //! `{"$object": {..}}` around a plain object that would otherwise read as a marker.
 //!
-//! Recordings name files of the checkout they were made in as `$ROOT/...`; [`resolve`] puts this
-//! checkout's root in its place, so the corpus replays from any checkout or worktree.
+//! Recordings name files of the checkout they were made in as `$ROOT/...` and the home directory
+//! as `$USER_HOME`; [`resolve`] puts this checkout's root and this home in their place, so the
+//! corpus replays from any checkout or worktree. What the checkout's place changes beyond its
+//! name is spelled as a computation: `$SHA8{path}` (the first 8 hex digits of the path's SHA-256,
+//! as a personal workspace directory is named), `$RELATIVE{from}{to}` (Node's `path.relative`),
+//! and the array element `"$ROOT_ANCESTORS"` (every directory above the root, `/` first).
 
 #![forbid(unsafe_code)]
 
@@ -42,6 +46,14 @@ pub type Outcome = Result<Value, String>;
 pub const ROOT_TOKEN: &str = "$ROOT";
 /// The token recordings use for the home directory of the machine they were made on.
 pub const HOME_TOKEN: &str = "$USER_HOME";
+/// `$SHA8{path}`: the first 8 hex digits of the SHA-256 of `path`.
+pub const SHA8_TOKEN: &str = "$SHA8{";
+/// `$RELATIVE{from}{to}`: the relative path from `from` to `to`.
+pub const RELATIVE_TOKEN: &str = "$RELATIVE{";
+/// An array element that stands for the root's ancestors, `/` first.
+pub const ANCESTORS_TOKEN: &str = "\"$ROOT_ANCESTORS\"";
+/// Hex digits of a SHA-256 a personal workspace directory name keeps.
+const SHA8_DIGITS: usize = 8;
 /// The recorder's marker for JS `undefined`.
 const UNDEFINED: &str = "$undefined";
 /// Where `Number.MAX_SAFE_INTEGER` ends: floats below it are written as integers.
@@ -79,11 +91,86 @@ fn json_escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_owned()
 }
 
-/// Recorded JSON text with `$ROOT` and `$USER_HOME` replaced by this checkout's root and home.
+/// Recorded JSON text with its tokens replaced: `$ROOT` and `$USER_HOME` by this checkout's root
+/// and home, `"$ROOT_ANCESTORS"`, `$SHA8{..}` and `$RELATIVE{..}{..}` computed from them.
 pub fn resolve(text: &str) -> String {
-    let root = json_escaped(&root().to_string_lossy());
-    text.replace(ROOT_TOKEN, &root)
-        .replace(HOME_TOKEN, &json_escaped(&home()))
+    let root = root().to_string_lossy().into_owned();
+    // Before `$ROOT`, which would read the start of this token as itself.
+    let ancestors: Vec<String> = ancestors(&root)
+        .iter()
+        .map(|dir| Value::from(dir.as_str()).to_string())
+        .collect();
+    let text = text
+        .replace(ANCESTORS_TOKEN, &ancestors.join(","))
+        .replace(ROOT_TOKEN, &json_escaped(&root))
+        .replace(HOME_TOKEN, &json_escaped(&home()));
+    let text = replace_calls(&text, SHA8_TOKEN, |[path]| sha8(path));
+    replace_calls(&text, RELATIVE_TOKEN, |[from, to]| relative(from, to))
+}
+
+/// Replaces each `<token>arg}{arg}..` (`N` brace groups, none nested) with `compute(args)`.
+fn replace_calls<const N: usize>(
+    text: &str,
+    token: &str,
+    compute: impl Fn([&str; N]) -> String,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(token) {
+        out.push_str(&rest[..at]);
+        let mut cursor = &rest[at + token.len() - 1..];
+        let mut args = [""; N];
+        for arg in &mut args {
+            let body = cursor
+                .strip_prefix('{')
+                .unwrap_or_else(|| panic!("{token}: expected `{{`"));
+            let end = body
+                .find('}')
+                .unwrap_or_else(|| panic!("{token}: unclosed `{{`"));
+            *arg = &body[..end];
+            cursor = &body[end + 1..];
+        }
+        out.push_str(&compute(args));
+        rest = cursor;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The first 8 hex digits of the SHA-256 of `text`.
+pub fn sha8(text: &str) -> String {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(text.as_bytes());
+    digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()[..SHA8_DIGITS]
+        .to_owned()
+}
+
+/// Node's `path.relative` between two absolute, normalized POSIX paths.
+pub fn relative(from: &str, to: &str) -> String {
+    fn parts(path: &str) -> Vec<&str> {
+        path.split('/').filter(|part| !part.is_empty()).collect()
+    }
+    let (from, to) = (parts(from), parts(to));
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = std::iter::repeat_n("..", from.len() - common);
+    up.chain(to[common..].iter().copied())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Every directory above `path`, `/` first.
+pub fn ancestors(path: &str) -> Vec<String> {
+    let mut dirs: Vec<String> = Path::new(path)
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .filter(|dir| !dir.is_empty())
+        .collect();
+    dirs.reverse();
+    dirs
 }
 
 /// The lines of a JSONL file, tokens resolved, blank lines skipped.
@@ -983,5 +1070,27 @@ mod tests {
         let v: Value = serde_json::from_str(&text).unwrap();
         assert!(v["p"].as_str().unwrap().ends_with("/crates"));
         assert!(!v["p"].as_str().unwrap().contains(ROOT_TOKEN));
+    }
+
+    #[test]
+    fn given_location_tokens_when_resolved_then_computed_from_the_paths() {
+        assert_eq!(sha8("/"), "8a5edab2");
+        assert_eq!(
+            sha8("/Users/lap16078/Documents/repos/preman/crates/preman-workspace/fixtures/ws-rich"),
+            "d787b659"
+        );
+        assert_eq!(relative("/a/b/c", "/a/d"), "../../d");
+        assert_eq!(relative("/a", "/a"), "");
+        assert_eq!(ancestors("/a/b/c"), ["/", "/a", "/a/b"]);
+        assert_eq!(
+            replace_calls(
+                "x$RELATIVE{/a/b}{/a/c}y",
+                RELATIVE_TOKEN,
+                |[f, t]| relative(f, t)
+            ),
+            "x../cy"
+        );
+        let resolved = resolve(r#"["$ROOT_ANCESTORS","$SHA8{/}"]"#);
+        assert!(resolved.starts_with(r#"["/","#) && resolved.ends_with(r#","8a5edab2"]"#));
     }
 }
