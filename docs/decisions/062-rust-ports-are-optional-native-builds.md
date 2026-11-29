@@ -4,7 +4,7 @@ Status: Superseded by 063
 
 ## Decision
 
-A hot core function may have a Rust port under `crates/<crate>/` (`rust/<crate>/` until the move of ADR-066 in `rust/DECISIONS.md`), made and checked with
+A hot core function may have a Rust port under `crates/<crate>/` (`rust/<crate>/` until the move of ADR-066 in [`docs/migration/DECISIONS.md`](../migration/DECISIONS.md)), made and checked with
 `rust-anything`: its recorded cases (`cases.jsonl`, taken from the TypeScript) must all match and
 `rust-anything gate` must pass before the port is used. The first is `readRequestHeader`
 (`crates/preman-read-request-header`), which reads every request file when a workspace opens and when
@@ -66,7 +66,7 @@ diff` compares errors by class, and so does `test/native.test.ts`. A missing fil
   generated block finds the crate relative to the source file, which no bundle has.
 
 > Superseded by ADR 063. The Rust tree became the product instead of a set of optional builds
-> under the TypeScript, and Phase E2 of the port (ADR-066 in `rust/DECISIONS.md`) deleted the
+> under the TypeScript, and Phase E2 of the port (ADR-066 in [`docs/migration/DECISIONS.md`](../migration/DECISIONS.md)) deleted the
 > Node-API builds, `bun run native`, `PREMAN_NATIVE` and the loader. `readRequestHeader` is the
 > TypeScript again everywhere it runs; its port is `preman_workspace::collections::read_request_header`,
 > still checked against the same recorded cases by `cargo test -p preman-workspace`.
