@@ -4860,11 +4860,7 @@ dependencies = [
 name = "preman-json"
 version = "0.1.0"
 dependencies = [
- "napi",
- "napi-build",
- "napi-derive",
- "serde",
- "serde_json",
+ "preman-golden",
 ]
 
 [[package]]

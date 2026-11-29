@@ -489,9 +489,14 @@ impl<F: Fn(&str, &[Value]) -> Option<Outcome>> Bridge for F {
 
 /// A crate's dispatch tables: its functions and its classes, by their TypeScript names.
 pub struct Dispatch {
-    pub call: fn(&str, &[Value]) -> Option<Outcome>,
-    pub scenario: fn(&str, &[Value], &[MethodCall]) -> Option<Vec<Outcome>>,
+    pub call: CallTable,
+    pub scenario: ScenarioTable,
 }
+
+/// A crate's functions: the outcome of a call, or `None` for a name it lacks.
+pub type CallTable = fn(&str, &[Value]) -> Option<Outcome>;
+/// A crate's classes: the outcomes of a scenario, or `None` for a class it lacks.
+pub type ScenarioTable = fn(&str, &[Value], &[MethodCall]) -> Option<Vec<Outcome>>;
 
 impl Bridge for Dispatch {
     fn call(&self, name: &str, args: &[Value]) -> Option<Outcome> {
