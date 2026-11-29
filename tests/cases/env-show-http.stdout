@@ -1,0 +1,5 @@
+QC
+[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml
+
+  http_url = (empty)
+  token = (empty)

@@ -1,0 +1,18 @@
+[package]
+name = "preman-yaml"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "What preman asks of the `yaml` package (2.9, core schema) and of zod 3: reading a document as JS values, splicing one value into it, writing values back the way `stringify` does, and checking a value against a schema with zod's messages. A plain library, not bridged (ADR-013)."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+saphyr-parser = "0.4.1"
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+
+[lints]
+workspace = true

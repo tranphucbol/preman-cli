@@ -1,0 +1,13 @@
+db
+GRPC plain Echo
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  message: {"text":"deep","trans_id":"","mode":"SUCCEED"}
+GRPC plain Echo
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  message: {"text":"deep","trans_id":"","mode":"SUCCEED"}
+GRPC plain Echo
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  message: {"text":"deep","trans_id":"","mode":"SUCCEED"}

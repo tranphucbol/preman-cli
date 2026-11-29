@@ -1,0 +1,4 @@
+syntax = "proto3";
+package odd;
+import "nowhere/missing.proto";
+message Req { string a = 1; }

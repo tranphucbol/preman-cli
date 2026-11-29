@@ -1,0 +1,23 @@
+admin/Echo Get Body  →  GET /echo
+target https://localhost:47121 [tls] (--url)
+cert extraCaCerts ← --ssl-* ([CWD]/test/fixtures/ssl/ca.crt)
+request headers:
+  content-length: 20
+  content-type: text/plain
+request body:
+{
+  "kept": "verbatim"
+}
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "peer": null,
+  "path": "/echo"
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

@@ -1,0 +1,11 @@
+admin/Route  →  GET /not-json
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{not json
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

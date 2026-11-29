@@ -1,0 +1,4 @@
+error: no collection or folder matches "héllo wörld"
+  payment
+  payment/nested
+run `preman list` to see the workspace

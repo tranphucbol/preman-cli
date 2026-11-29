@@ -1,0 +1,5 @@
+$kind: collection
+name: Nested
+order: 500
+auth:
+  type: ""

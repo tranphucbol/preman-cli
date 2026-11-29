@@ -1,0 +1,19 @@
+admin/Route  →  GET /redirect-echo
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "method": "GET",
+  "query": {
+    "redirected": "true"
+  },
+  "body": "",
+  "cookie": ""
+}
+redirect 303: http://127.0.0.1:47120/redirect-echo → http://127.0.0.1:47120/echo?redirected=true
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

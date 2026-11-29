@@ -1,0 +1,120 @@
+syntax = "proto3";
+
+package conv.rich;
+
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+import "google/protobuf/struct.proto";
+
+enum Color {
+  option allow_alias = true;
+  COLOR_UNSPECIFIED = 0;
+  RED = 1;
+  CRIMSON = 1;
+  GREEN = 2;
+  BLUE = -3;
+}
+
+message Inner {
+  string label = 2;
+  int64 weight = 1;
+  Color color = 3;
+  repeated Inner children = 4;
+}
+
+message Empty {}
+
+message Scalars {
+  double f_double = 1;
+  float f_float = 2;
+  int32 f_int32 = 3;
+  int64 f_int64 = 4;
+  uint32 f_uint32 = 5;
+  uint64 f_uint64 = 6;
+  sint32 f_sint32 = 7;
+  sint64 f_sint64 = 8;
+  fixed32 f_fixed32 = 9;
+  fixed64 f_fixed64 = 10;
+  sfixed32 f_sfixed32 = 11;
+  sfixed64 f_sfixed64 = 12;
+  bool f_bool = 13;
+  string f_string = 14;
+  bytes f_bytes = 15;
+  Color f_enum = 16;
+}
+
+message Repeats {
+  repeated int32 r_int32 = 1;
+  repeated int64 r_int64 = 2;
+  repeated double r_double = 3;
+  repeated bool r_bool = 4;
+  repeated Color r_enum = 5;
+  repeated string r_string = 6;
+  repeated bytes r_bytes = 7;
+  repeated Inner r_inner = 8;
+  repeated sint64 r_sint64 = 9 [packed = false];
+  repeated fixed32 r_fixed32 = 10;
+  repeated float r_float = 11;
+  repeated uint64 r_uint64 = 12;
+}
+
+message Maps {
+  map<string, string> m_str = 1;
+  map<int32, int64> m_int32 = 2;
+  map<int64, string> m_int64 = 3;
+  map<uint32, bool> m_uint32 = 4;
+  map<uint64, double> m_uint64 = 5;
+  map<sint32, Color> m_sint32 = 6;
+  map<sint64, bytes> m_sint64 = 7;
+  map<fixed32, Inner> m_fixed32 = 8;
+  map<fixed64, float> m_fixed64 = 9;
+  map<sfixed32, uint32> m_sfixed32 = 10;
+  map<sfixed64, sint32> m_sfixed64 = 11;
+  map<bool, string> m_bool = 12;
+  map<string, Inner> m_inner = 13;
+}
+
+message Choices {
+  oneof pick {
+    string p_text = 1;
+    int64 p_amount = 2;
+    Inner p_inner = 3;
+    Color p_color = 4;
+  }
+  optional int32 opt_count = 5;
+  optional string opt_note = 6;
+  string plain = 7;
+}
+
+message Wellknown {
+  google.protobuf.Any any = 1;
+  google.protobuf.Timestamp at = 2;
+  google.protobuf.Int64Value boxed = 3;
+  google.protobuf.Struct meta = 4;
+  repeated google.protobuf.Any anys = 5;
+  google.protobuf.StringValue name = 6;
+}
+
+message Rich {
+  Scalars scalars = 1;
+  Repeats repeats = 2;
+  Maps maps = 3;
+  Choices choices = 4;
+  Wellknown wellknown = 5;
+  Empty empty = 6;
+  Inner inner = 7;
+  Rich next = 8;
+}
+
+service Conv {
+  rpc Rich(Rich) returns (Rich);
+  rpc Scalars(Scalars) returns (Scalars);
+  rpc Repeats(Repeats) returns (Repeats);
+  rpc Maps(Maps) returns (Maps);
+  rpc Choices(Choices) returns (Choices);
+  rpc Wellknown(Wellknown) returns (Wellknown);
+  rpc Empty(Empty) returns (Empty);
+  rpc Inner(Inner) returns (Inner);
+  rpc Any(google.protobuf.Any) returns (google.protobuf.Any);
+}

@@ -1,0 +1,23 @@
+admin/Echo Get Body  →  GET /echo
+target http://localhost:47120 [plaintext] (--url)
+request headers:
+  content-length: 20
+  content-type: text/plain
+request body:
+{
+  "kept": "verbatim"
+}
+
+✓ 200 OK [..]
+{
+  "method": "GET",
+  "query": {},
+  "body": "{\"kept\": \"verbatim\"}",
+  "cookie": ""
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

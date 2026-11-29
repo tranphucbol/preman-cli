@@ -1,0 +1,14 @@
+admin/Route  →  GET /status/500
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ 500 Internal Server Error [..]
+{
+  "return_code": "FAILED",
+  "status": 500
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

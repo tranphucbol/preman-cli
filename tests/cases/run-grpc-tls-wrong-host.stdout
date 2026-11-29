@@ -1,0 +1,6 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47112 [tls] (--url) · schema proto-file
+warn: the server certificate does not cover the host you dialled; dial a host it covers, or pass -k to skip verification
+
+✗ UNAVAILABLE [..]
+No connection established. Last error: Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: Host: localhost. is not in the cert's altnames: DNS:wrong.example. Resolution note: 

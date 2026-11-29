@@ -1,0 +1,15 @@
+admin/Squeezed  →  GET /gzip
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "squeezed": true
+}
+response headers:
+  connection: keep-alive
+  content-encoding: gzip
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

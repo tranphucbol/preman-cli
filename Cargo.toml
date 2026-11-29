@@ -1,0 +1,96 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/cli", "apps/desktop", "apps/web", "xtask"]
+# `apps/web` is the Dioxus page and only builds for wasm32 (`dx build`); a host `cargo build` skips it.
+default-members = ["crates/*", "apps/cli", "apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+# The workspace's own crates (ADR-066). `preman-appearance`'s default feature is its palette
+# generator, which the page does without.
+preman-api = { path = "crates/preman-api" }
+preman-appearance = { path = "crates/preman-appearance", default-features = false }
+preman-auth = { path = "crates/preman-auth" }
+preman-data = { path = "crates/preman-data" }
+preman-errors = { path = "crates/preman-errors" }
+preman-golden = { path = "crates/preman-golden" }
+preman-grpc = { path = "crates/preman-grpc" }
+preman-http = { path = "crates/preman-http" }
+preman-import = { path = "crates/preman-import" }
+preman-json = { path = "crates/preman-json" }
+preman-postman = { path = "crates/preman-postman" }
+preman-protobuf = { path = "crates/preman-protobuf" }
+preman-protocol = { path = "crates/preman-protocol" }
+preman-report = { path = "crates/preman-report" }
+preman-runner = { path = "crates/preman-runner" }
+preman-scripts = { path = "crates/preman-scripts" }
+preman-tls = { path = "crates/preman-tls" }
+preman-vars = { path = "crates/preman-vars" }
+preman-workspace = { path = "crates/preman-workspace" }
+preman-yaml = { path = "crates/preman-yaml" }
+
+# Third-party crates two or more members use, at the one version each. Features stay with the
+# member that needs them; `default-features = false` is here only where every member asked for it.
+base64 = "0.22"
+brotli-decompressor = "6"
+bytes = "1"
+flate2 = "1"
+futures = "0.3"
+getrandom = "0.3"
+httparse = "1"
+icu_collator = "2"
+indexmap = "2"
+prost-reflect = "0.16"
+regex = "1"
+rustls = { version = "0.23", default-features = false }
+rustls-pki-types = "1"
+serde = "1"
+serde_json = "1"
+tempfile = "3"
+tokio = "1"
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false }
+url = "2"
+webpki-roots = "1"
+x509-cert = "0.3"
+
+# Every crate's lints. The desktop keeps its own table: it denies `unsafe_code` rather than
+# forbidding it, so ADR-029 can lift it on one module.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "forbid"
+
+# Fat LTO takes the CLI from 17.9 to 12.0 MB for 33 s more of a clean release build; thin LTO stops
+# at 13.0 MB. Startup does not move either way (`list` ~8 ms). The desktop uses the same profile.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The wasm page is downloaded by nothing (Tauri serves it from the binary), but it is parsed on
+# every launch, so it is built for size.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+# wasm-bindgen reads its metadata from custom sections a strip removes; `dx` runs `wasm-opt` on
+# the bindgen output instead, which is where the size comes off.
+strip = false
+
+# QuickJS's C frames are several times larger unoptimised: at opt-level 0, ajv's compile alone
+# overflows the engine's 1 MiB stack limit, and the faker the desktop's variables preview draws
+# from must not overflow its stack in a debug build. Optimising the engine in dev builds keeps
+# tests measuring what ships.
+[profile.dev.package.rquickjs-sys]
+opt-level = 2

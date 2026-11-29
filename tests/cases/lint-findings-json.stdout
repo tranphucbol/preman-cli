@@ -1,0 +1,61 @@
+{
+  "root": "[CWD]/test/fixtures/http-ws",
+  "workspace": [],
+  "requests": [
+    {
+      "path": "admin/Profile",
+      "file": "postman/collections/admin/Profile.request.yaml",
+      "findings": [
+        {
+          "rule": "auth-header-replaced",
+          "severity": "warning",
+          "field": "headers.Authorization",
+          "message": "bearer auth replaces the authored \"Authorization\" header",
+          "remedy": "delete the auth block to send the header instead, or delete the header"
+        }
+      ]
+    },
+    {
+      "path": "admin/Bad Auth",
+      "file": "postman/collections/admin/Bad Auth.request.yaml",
+      "findings": [
+        {
+          "rule": "auth-type-unknown",
+          "severity": "error",
+          "field": "auth.type",
+          "message": "auth type \"oauth2\" is not supported; the request throws before it is sent",
+          "remedy": "use one of: noauth, bearer, basic, apikey"
+        }
+      ]
+    },
+    {
+      "path": "admin/Misplaced Body",
+      "file": "postman/collections/admin/Misplaced Body.request.yaml",
+      "findings": [
+        {
+          "rule": "body-parts-ignored",
+          "severity": "warning",
+          "field": "body.urlencoded",
+          "message": "body.urlencoded is never read because body.type is \"json\"",
+          "remedy": "set body.type: urlencoded, or delete body.urlencoded"
+        }
+      ]
+    },
+    {
+      "path": "admin/Missing Upload",
+      "file": "postman/collections/admin/Missing Upload.request.yaml",
+      "findings": [
+        {
+          "rule": "body-file-absent",
+          "severity": "error",
+          "field": "body.file.src",
+          "message": "body.file.src names \"upload/missing.bin\", which is not on disk",
+          "remedy": "correct the path"
+        }
+      ]
+    }
+  ],
+  "checked": 13,
+  "errors": 2,
+  "warnings": 2
+}

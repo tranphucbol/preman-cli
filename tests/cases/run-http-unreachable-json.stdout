@@ -1,0 +1,45 @@
+{
+  "request": {
+    "name": "Echo Get Body",
+    "path": "admin/Echo Get Body",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47199",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 2,
+  "method": "GET",
+  "url": "http://127.0.0.1:47199/echo",
+  "finalUrl": "http://127.0.0.1:47199/echo",
+  "request_headers": {
+    "content-type": "text/plain",
+    "content-length": "20"
+  },
+  "request_body": "{\"kept\": \"verbatim\"}",
+  "ok": false,
+  "status": {
+    "code": 0,
+    "name": "",
+    "message": "connect ECONNREFUSED 127.0.0.1:47199"
+  },
+  [..],
+  "response": null,
+  "responseHeaders": {},
+  "setCookies": [],
+  "redirects": []
+}

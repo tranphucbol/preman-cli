@@ -1,0 +1,12 @@
+payment  5 requests
+
+✓ payment/Ping              OK / OK [..] 1/1 tests
+✗ payment/Echo              OK / INVALID_ARGUMENT [..] 1/2 tests
+  ✗ return_code is as expected
+    expected 'INVALID_ARGUMENT' to equal 'OK'
+- payment/Legacy Http       skipped: websocket-request is not supported yet
+✗ payment/Descriptor Only   UNIMPLEMENTED [..]
+✗ payment/nested/Deep Echo  OK / INVALID_ARGUMENT [..]
+
+5 requests · 1 ok · 2 business · 1 failed · 1 skipped · 3 assertions · 2 passed · 1 failed · [..]
+saved trans_id=[..] last_return_code=INVALID_ARGUMENT → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

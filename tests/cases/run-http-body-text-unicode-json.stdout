@@ -1,0 +1,56 @@
+{
+  "request": {
+    "name": "Body",
+    "path": "admin/Body",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Body.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "POST",
+  "url": "http://127.0.0.1:47120/echo",
+  "finalUrl": "http://127.0.0.1:47120/echo",
+  "request_headers": {
+    "content-type": "text/plain",
+    "content-length": "20"
+  },
+  "request_body": "Grüße ✓ 🚀 \"q\"",
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "method": "POST",
+    "query": {},
+    "body": "Grüße ✓ 🚀 \"q\"",
+    "cookie": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "[..]",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

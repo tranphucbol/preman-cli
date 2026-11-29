@@ -1,0 +1,912 @@
+{"fn":"loadIterationData","args":["HELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello Worldns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello Worldns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsa"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsa\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ctab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ctab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json\""}
+{"fn":"loadIterationData","args":["key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparatedHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparatedHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bomé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bomé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[""],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tshello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tshello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tstab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tstab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト./x/**/*.json\""}
+{"fn":"loadIterationData","args":["straße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["akey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/akey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödésrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödésrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing../x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing../x/**/*.json\""}
+{"fn":"loadIterationData","args":["hello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadinghello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadinghello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLO日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストsrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストsrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣ{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣ{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hellotab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hellotab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödéa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:./x/**/*.json\""}
+{"fn":"loadIterationData","args":["ünïcödéa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello WorldHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello WorldHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  straße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  straße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparatedkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparatedkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..b.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..b.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bomemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bomemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..bemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..bemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello Worldhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello Worldhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mixa..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mixa..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀hello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀hello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abhello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abhello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hellosrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hellosrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom./x/**/*.json\""}
+{"fn":"loadIterationData","args":["İstanbul:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparated./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparated./x/**/*.json\""}
+{"fn":"loadIterationData","args":["ünïcödéstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.path﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.path﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tsemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tsemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..bhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..bhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödéabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulhello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulhello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ca😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ca😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿boma.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿boma.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ababc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ababc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀c日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀c日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀ca:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀ca:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.pathtab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.pathtab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.ns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.ns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.cabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.cabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello world.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello world.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbula..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbula..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßea.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßea.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mixtab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mixtab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello World😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello World😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀hello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀hello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:cab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:cab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.patha"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.patha\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mix  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mix  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.json.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLO  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadinga"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadinga\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abctab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abctab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ckey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ckey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀é"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀é\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödé./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödé./x/**/*.json\""}
+{"fn":"loadIterationData","args":["étrailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/étrailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ca:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ca:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c./x/**/*.json\""}
+{"fn":"loadIterationData","args":["./x/**/*.json日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOtrailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOtrailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsa.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsa.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßetab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßetab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemshello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemshello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul./x/**/*.json\""}
+{"fn":"loadIterationData","args":["trailing.trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["héllo wörld"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/héllo wörld\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["👍🏽 thumbs"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/👍🏽 thumbs\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ılık ırmak"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ılık ırmak\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["👨‍👩‍👧 family"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/👨‍👩‍👧 family\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a²b x½ y①"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a²b x½ y①\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aⅠb Ⅻ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aⅠb Ⅻ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a𐐀b 𝐀bc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a𐐀b 𝐀bc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["कि ٣٤"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/कि ٣٤\" expects .json or .csv"}
+{"fn":"rowFor","args":[true,0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"nav":"a..ba.b.c","title":"a..ba.b.c"}],10],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"hello world","ünï":"  padded  tab\tseparated"},{"title":"a.b.c","a":"{name} has {count} items","b":"日本語のテキスト"},{"2":"straße"}],0],"ok":{"10":"hello world","ünï":"  padded  tab\tseparated"}}
+{"fn":"rowFor","args":[[],1000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"line1\nline2","title":"{name} has {count} items﻿bom"},{"10":"","nav":"日本語のテキスト","a":"  padded  "},{"10":"","ünï":"Hello World","😀":"./x/**/*.json"}],42],"ok":{"10":"line1\nline2","title":"{name} has {count} items﻿bom"}}
+{"fn":"rowFor","args":[[{"a":"./x/**/*.json"},{"10":"hello world","nav":"a.b.c"}],{"$num":"-0"}],"ok":{"a":"./x/**/*.json"}}
+{"fn":"rowFor","args":[[{},{"nav":"{name} has {count} items","a":"  padded  ","b":"straße"},{"10":"","title":"straße","a":"hello"}],2],"ok":{"10":"","title":"straße","a":"hello"}}
+{"fn":"rowFor","args":[[{}],0],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a"},{"a.b":"﻿bom","title":"Hello Worldtab\tseparated"},{"b":"a"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"ünïcödé"}],1000000],"ok":{"a.b":"ünïcödé"}}
+{"fn":"rowFor","args":[[],1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],42],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"HELLO","title":"tab\tseparated"}],42],"ok":{"a":"HELLO","title":"tab\tseparated"}}
+{"fn":"rowFor","args":[{},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ünïcödé"},{"b":"é:","a":"trailing.","title":"日本語のテキスト"},{"b":"straße","home":"abc"}],100],"ok":{"b":"é:","a":"trailing.","title":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{},{},{"nav":".leadinghello world","title":"a","home":"{name} has {count} itemsé"}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"a","😀":"a.b.cns:key.path"}],1000000],"ok":{"10":"a","😀":"a.b.cns:key.path"}}
+{"fn":"rowFor","args":[[{"home":"hello world"},{"a.b":":","ünï":":"},{"a":"a😀b😀c"}],1000000],"ok":{"a.b":":","ünï":":"}}
+{"fn":"rowFor","args":[[],10],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":":tab\tseparated","home":"﻿bom"}],42],"ok":{"title":":tab\tseparated","home":"﻿bom"}}
+{"fn":"rowFor","args":[[],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],9007199254740992],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"ünïcödétrailing.","title":"Hello World","ünï":"a"},{}],2],"ok":{"2":"ünïcödétrailing.","title":"Hello World","ünï":"a"}}
+{"fn":"rowFor","args":[[{},{"10":"line1\nline2","title":"./x/**/*.json{name} has {count} items"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"é","😀":"ns:key.path","title":""},{"10":"a:b:cİstanbul","nav":"﻿bom"}],3],"ok":{"10":"a:b:cİstanbul","nav":"﻿bom"}}
+{"fn":"rowFor","args":[[],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"line1\nline2","ünï":"é"},{"2":"ünïcödé","nav":"a😀b😀c","😀":"a"}],3],"ok":{"2":"ünïcödé","nav":"a😀b😀c","😀":"a"}}
+{"fn":"rowFor","args":[[{"2":"line1\nline2","10":"ΣΊΣΥΦΟΣ","nav":"abhello world"},{}],42],"ok":{"2":"line1\nline2","10":"ΣΊΣΥΦΟΣ","nav":"abhello world"}}
+{"fn":"rowFor","args":[[{"b":".leading","a":"tab\tseparated"}],100],"ok":{"b":".leading","a":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{"2":"日本語のテキストa:b:c"},{},{"2":"😀","title":"a.b.c"}],1],"ok":{}}
+{"fn":"rowFor","args":[[{"b":"tab\tseparated﻿bom"},{"home":"key_name-1"},{"ünï":"😀","b":"./x/**/*.json"}],0],"ok":{"b":"tab\tseparated﻿bom"}}
+{"fn":"rowFor","args":[[{}],2],"ok":{}}
+{"fn":"rowFor","args":[[{"title":"a😀b😀cns:key.path","home":"./x/**/*.json"},{"nav":"helloa.b.c","ünï":"a","😀":"  padded  "}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"trailing.","nav":"tab\tseparated","ünï":"İstanbul"}],1000000],"ok":{"2":"trailing.","nav":"tab\tseparated","ünï":"İstanbul"}}
+{"fn":"rowFor","args":[[{"nav":"İstanbul","😀":"line1\nline2"},{"10":"﻿bom"},{"2":"  padded  ","title":"tab\tseparated","😀":"a..b"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"hello"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","home":"ns:key.path😀","ünï":"hello"},{}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"{name} has {count} items","😀":"emoji 👍🏽 mix"},{},{}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"é日本語のテキスト"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"{name} has {count} items","title":"HELLO"}],1],"ok":{"10":"{name} has {count} items","title":"HELLO"}}
+{"fn":"rowFor","args":[[{}],{"$num":"-0"}],"ok":{}}
+{"fn":"rowFor","args":[[{"ünï":"abca..b"},{"home":"HELLO"}],0],"ok":{"ünï":"abca..b"}}
+{"fn":"rowFor","args":[[],2147483648],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,100],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"{name} has {count} items","a":"HELLO","b":"  padded  "},{"nav":"ünïcödé"}],10],"ok":{"home":"{name} has {count} items","a":"HELLO","b":"  padded  "}}
+{"fn":"rowFor","args":[[],{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"  padded  ","nav":"a:b:c","title":"ab"},{"a":"./x/**/*.json"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"line1\nline2"},{"b":"  padded  ","a":"hello world"}],42],"ok":{"a":"line1\nline2"}}
+{"fn":"rowFor","args":[[],2],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"a:b:c"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"key_name-1","a.b":"﻿bom"},{},{}],1000000],"ok":{}}
+{"fn":"rowFor","args":[[{},{"a":"a.b.c😀"}],{"$num":"-0"}],"ok":{}}
+{"fn":"rowFor","args":[{"a":"b"},0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[null,1000000],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"2":"ns:key.path"},{"nav":"ab","😀":"trailing.{name} has {count} items"},{}],2],"ok":{}}
+{"fn":"rowFor","args":[[{},{"title":"ünïcödé","home":"hello"}],3],"ok":{"title":"ünïcödé","home":"hello"}}
+{"fn":"rowFor","args":[[],3],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"abc😀","😀":"İstanbul"},{"a":"ΣΊΣΥΦΟΣ:","title":"key_name-1"}],9007199254740992],"ok":{"a.b":"abc😀","😀":"İstanbul"}}
+{"fn":"rowFor","args":[[{"home":"a..b","nav":"{name} has {count} items"}],2147483648],"ok":{"home":"a..b","nav":"{name} has {count} items"}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"2":"hello worlda.b.c","a.b":"key_name-1"},{"2":"é","10":"ünïcödé","title":"Hello World"}],10],"ok":{"2":"hello worlda.b.c","a.b":"key_name-1"}}
+{"fn":"rowFor","args":[[{"2":"a😀b😀c"},{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ab"},{"2":"éİstanbul","ünï":"İstanbul","b":"hello world"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":":a"},{"2":"a:b:c","title":"ab","a":"emoji 👍🏽 mix"},{"2":"ΣΊΣΥΦΟΣ","a":"hello world","😀":"﻿bomstraße"}],2147483648],"ok":{"2":"ΣΊΣΥΦΟΣ","a":"hello world","😀":"﻿bomstraße"}}
+{"fn":"rowFor","args":[[{},{}],100],"ok":{}}
+{"fn":"rowFor","args":[[{"nav":"src/a/b.ts","home":"﻿boma😀b😀c"},{"nav":"ünïcödéa😀b😀c"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{},{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"日本語のテキスト.leading","nav":".leading","a.b":"﻿bom"},{}],{"$num":"-0"}],"ok":{"😀":"日本語のテキスト.leading","nav":".leading","a.b":"﻿bom"}}
+{"fn":"rowFor","args":[[{"b":"é"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"ünï":"😀","a.b":"a😀b😀ctrailing."}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{}],0],"ok":{}}
+{"fn":"rowFor","args":[[{"title":"tab\tseparatedline1\nline2","😀":"./x/**/*.json","b":"é"},{"ünï":"  padded  ","a":"a:b:c","a.b":"a..b"}],42],"ok":{"title":"tab\tseparatedline1\nline2","😀":"./x/**/*.json","b":"é"}}
+{"fn":"rowFor","args":[[{"10":"src/a/b.ts","b":"./x/**/*.json"},{"10":"hello","a":"a.b.c"},{"😀":"😀","title":"hellons:key.path","ünï":"line1\nline2"}],2],"ok":{"😀":"😀","title":"hellons:key.path","ünï":"line1\nline2"}}
+{"fn":"rowFor","args":[[{"10":"é","ünï":"","😀":"a..b"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"a:b:c﻿bom"}],1],"ok":{"10":"a:b:c﻿bom"}}
+{"fn":"rowFor","args":[[{"10":"Hello World","b":"emoji 👍🏽 mix"},{"nav":"ünïcödékey_name-1"}],1000000],"ok":{"10":"Hello World","b":"emoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[{},10],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"ns:key.path"},{"ünï":"ab"}],{"$num":"-0"}],"ok":{"b":"ns:key.path"}}
+{"fn":"rowFor","args":[[{},{"nav":"a😀b😀c"},{"2":"ab"}],42],"ok":{}}
+{"fn":"rowFor","args":[[{"😀":"a..b"}],42],"ok":{"😀":"a..b"}}
+{"fn":"rowFor","args":[[{"a":"emoji 👍🏽 mixline1\nline2","home":"./x/**/*.json"},{"title":"﻿bomé"},{"a.b":"straße"}],1000000],"ok":{"title":"﻿bomé"}}
+{"fn":"rowFor","args":[[{},{"nav":"日本語のテキスト"},{"2":"日本語のテキスト"}],1000],"ok":{"nav":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{"b":"./x/**/*.json﻿bom"},{},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[["a",1],42],"ok":"a"}
+{"fn":"rowFor","args":[[{},{"ünï":"HELLOé","nav":"a😀b😀c"},{"a.b":":","title":"{name} has {count} items"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"﻿bom"}],3],"ok":{"😀":"﻿bom"}}
+{"fn":"rowFor","args":[[{},{"😀":"日本語のテキスト  padded  "},{"nav":""}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"nav":"emoji 👍🏽 mix","a.b":"{name} has {count} items","😀":"emoji 👍🏽 mix"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"b":"ab"},{"ünï":"tab\tseparated"}],1000000],"ok":{"b":"ab"}}
+{"fn":"rowFor","args":[[{"ünï":"abca"},{},{"a.b":"HELLO"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"key_name-1","b":"é","ünï":"hello"},{"2":"trailing.","title":"a..b","b":":"},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"é","nav":"ns:key.path","a":"emoji 👍🏽 mix"}],3],"ok":{"2":"é","nav":"ns:key.path","a":"emoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[[{}],100],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"line1\nline2","nav":"Hello World","ünï":"日本語のテキストstraße"},{"😀":"line1\nline2","b":"./x/**/*.json","a":"trailing."},{"2":"a..b","title":"é"}],0],"ok":{"10":"line1\nline2","nav":"Hello World","ünï":"日本語のテキストstraße"}}
+{"fn":"rowFor","args":[{},1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"HELLO"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"src/a/b.ts"},{"nav":"ünïcödé"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":"b"},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"hello","ünï":"ΣΊΣΥΦΟΣ"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":"İstanbul","b":"İstanbul","ünï":"abc"},{"10":"日本語のテキストa:b:c"},{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{"title":"{name} has {count} items","b":"hello"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"straße"},{"10":"a😀b😀c","😀":".leading"},{"😀":"ünïcödé","nav":"","title":"😀"}],1000000],"ok":{"10":"a😀b😀c","😀":".leading"}}
+{"fn":"rowFor","args":[[{"😀":"a..bline1\nline2"},{"10":"tab\tseparated","nav":"a.b.c"},{"b":"hello world"}],1000000],"ok":{"10":"tab\tseparated","nav":"a.b.c"}}
+{"fn":"rowFor","args":[[{},{"2":".leading","nav":"emoji 👍🏽 mix","home":"HELLOemoji 👍🏽 mix"},{"b":"ünïcödé"}],100],"ok":{"2":".leading","nav":"emoji 👍🏽 mix","home":"HELLOemoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[[{},{"2":"a","ünï":"src/a/b.ts"}],1],"ok":{"2":"a","ünï":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{"2":"ΣΊΣΥΦΟΣ","ünï":"a:b:c"},{"2":"  padded  ","title":"emoji 👍🏽 mix"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"trailing.{name} has {count} items","a.b":".leading"},{"b":"日本語のテキスト","nav":"a😀b😀c","a":"src/a/b.ts"}],1000],"ok":{"a":"trailing.{name} has {count} items","a.b":".leading"}}
+{"fn":"rowFor","args":[[{"title":"日本語のテキスト","home":"tab\tseparated","nav":"line1\nline2"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"éünïcödé","a.b":"hello world"},{"10":"{name} has {count} items","b":"line1\nline2","title":"trailing."},{"10":"","ünï":"a😀b😀c"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"a:b:chello"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"ΣΊΣΥΦΟΣ"},{"title":"line1\nline2","a":"ΣΊΣΥΦΟΣ"},{"2":"éa.b.c","😀":"﻿bomé"}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","title":"line1\nline2","😀":"  padded  "}],42],"ok":{"2":".leading","title":"line1\nline2","😀":"  padded  "}}
+{"fn":"rowFor","args":[[{"2":"  padded  ","10":"日本語のテキスト"},{"a":"a.b.c"}],{"$num":"-0"}],"ok":{"2":"  padded  ","10":"日本語のテキスト"}}
+{"fn":"rowFor","args":[{},-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{}],3],"ok":{}}
+{"fn":"rowFor","args":[[{"a":"./x/**/*.jsonİstanbul","a.b":"Hello World"},{"home":"  padded  ﻿bom"}],1000],"ok":{"a":"./x/**/*.jsonİstanbul","a.b":"Hello World"}}
+{"fn":"rowFor","args":[[{"a.b":"日本語のテキスト","😀":"a.b.ctrailing."},{"ünï":"hello world","home":"hello","title":"a..b"}],2],"ok":{"a.b":"日本語のテキスト","😀":"a.b.ctrailing."}}
+{"fn":"rowFor","args":[[{"a.b":"Hello World😀","😀":"😀"},{"b":"é","a.b":"./x/**/*.json","nav":"tab\tseparated"},{"10":"./x/**/*.json","title":"HELLO"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"./x/**/*.json","a":"ab","nav":"ns:key.path"},{"nav":"a..bünïcödé"},{"ünï":"hello"}],{"$num":"-0"}],"ok":{"2":"./x/**/*.json","a":"ab","nav":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"10":"key_name-1","b":"ab"},{"ünï":"hello"},{"b":"tab\tseparateda😀b😀c","a.b":"line1\nline2","home":"line1\nline2"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"hello worldHELLO","home":"Hello World","a.b":"abc"},{"title":"a","😀":"abc","a.b":"hello world"}],3],"ok":{}}
+{"fn":"rowFor","args":[[{"😀":"a😀b😀c","nav":"ünïcödé"},{"nav":"src/a/b.ts"},{}],1],"ok":{"nav":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{},{"home":"日本語のテキストünïcödé","b":"Hello World","nav":"HELLO"},{"a":"İstanbul","nav":"a:b:c","a.b":"  padded  İstanbul"}],2147483648],"ok":{"a":"İstanbul","nav":"a:b:c","a.b":"  padded  İstanbul"}}
+{"fn":"rowFor","args":[[],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"key_name-1"},{"home":"ünïcödé"},{"2":"a😀b😀c"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"日本語のテキスト"}],42],"ok":{"😀":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{},{"10":"ΣΊΣΥΦΟΣ","b":"ns:key.pathHello World"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"Hello World","title":"日本語のテキスト"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":".leading","a":"İstanbul","😀":"hello world"},{"title":"line1\nline2","a.b":"tab\tseparated"},{"nav":".leadinga..b","home":"İstanbul","a":"  padded  "}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","title":"line1\nline2","ünï":"a"},{},{"b":"a..b","a":":"}],{"$num":"-0"}],"ok":{"2":".leading","title":"line1\nline2","ünï":"a"}}
+{"fn":"rowFor","args":[[{"2":"a.b.c:","nav":"abca..b"},{"😀":"ünïcödé","title":"./x/**/*.json"}],1000],"ok":{"2":"a.b.c:","nav":"abca..b"}}
+{"fn":"rowFor","args":[[{}],-1],"ok":{}}
+{"fn":"rowFor","args":[null,1000],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"title":"straße","a":"﻿bom"},{}],2147483648],"ok":{"title":"straße","a":"﻿bom"}}
+{"fn":"rowFor","args":[[{"😀":"😀","a":"straßekey_name-1","ünï":"a..btrailing."},{"home":"a😀b😀c"},{"😀":"line1\nline2hello world","home":"hello world"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":":"},{"2":""},{"2":"a😀b😀c","b":"abc"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"ab"},{"home":"hello worldns:key.path","😀":"line1\nline2","title":"﻿bom"}],100],"ok":{"b":"ab"}}
+{"fn":"rowFor","args":[[{"a":"trailing."}],3],"ok":{"a":"trailing."}}
+{"fn":"rowFor","args":[[{"a":"HELLO","home":"é"},{"b":"key_name-1hello","home":"é","nav":"{name} has {count} items"},{"10":"😀","b":"a.b.c"}],9007199254740992],"ok":{"10":"😀","b":"a.b.c"}}
+{"fn":"rowFor","args":[[{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"home":"{name} has {count} items","ünï":"ünïcödé"}],1000],"ok":{}}
+{"fn":"rowFor","args":[[{}],42],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"é","nav":"éa:b:c","ünï":"Hello World"}],{"$num":"-0"}],"ok":{"2":"é","nav":"éa:b:c","ünï":"Hello World"}}
+{"fn":"rowFor","args":[[{},{"2":"a..b","😀":"a.b.c","a":"a.b.c"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"tab\tseparated","title":"ab"},{"home":"ns:key.path"}],100],"ok":{"ünï":"tab\tseparated","title":"ab"}}
+{"fn":"rowFor","args":[[{"😀":"helloline1\nline2"}],{"$num":"-0"}],"ok":{"😀":"helloline1\nline2"}}
+{"fn":"rowFor","args":[[{"nav":"straße"},{"b":"日本語のテキスト"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"key_name-1","home":"ünïcödéns:key.path"},{"😀":"﻿bom","a":"tab\tseparated"},{"a":""}],1000000],"ok":{"😀":"﻿bom","a":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{},{"10":"HELLO","a.b":"helloa:b:c"}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"  padded  ","😀":"hellokey_name-1"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":["x",1],"ok":"x"}
+{"fn":"rowFor","args":[["a",1],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"İstanbul","home":"  padded  "}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"HELLO./x/**/*.json","a":"abc"}],100],"ok":{"nav":"HELLO./x/**/*.json","a":"abc"}}
+{"fn":"rowFor","args":[[{"title":"  padded  "},{"a":"HELLO"},{"2":"emoji 👍🏽 mix","10":"😀"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"emoji 👍🏽 mixns:key.path"},{"home":"  padded  ","😀":":","b":"tab\tseparated"},{"a":"a","ünï":"a😀b😀c"}],1000],"ok":{"home":"  padded  ","😀":":","b":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{"a.b":"ns:key.path","😀":"ns:key.path"},{"ünï":"ns:key.pathtab\tseparated"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"İstanbulΣΊΣΥΦΟΣ","a.b":"aba😀b😀c"},{"nav":".leading","title":"é"}],{"$num":"-0"}],"ok":{"nav":"İstanbulΣΊΣΥΦΟΣ","a.b":"aba😀b😀c"}}
+{"fn":"rowFor","args":[[{"home":"日本語のテキスト","title":"abc","😀":"hello world"},{"10":"ns:key.path","nav":"abc"},{}],3],"ok":{"home":"日本語のテキスト","title":"abc","😀":"hello world"}}
+{"fn":"rowFor","args":[{"a":"b"},{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"😀","😀":"a.b.c"},{},{"10":"straße","a.b":"ns:key.path","b":"aline1\nline2"}],1000000],"ok":{}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"a..b","a.b":""}],2],"ok":{}}
+{"fn":"rowFor","args":[[{},{"a.b":"tab\tseparated","nav":"ΣΊΣΥΦΟΣ"}],10],"ok":{}}
+{"fn":"rowFor","args":[[{"b":"key_name-1"}],2],"ok":{"b":"key_name-1"}}
+{"fn":"rowFor","args":[null,0],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"😀":"ns:key.path"}],100],"ok":{"😀":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"2":"é","home":"straße","ünï":"HELLO"}],1],"ok":{"2":"é","home":"straße","ünï":"HELLO"}}
+{"fn":"rowFor","args":[[{"2":"  padded  ","a.b":"😀"},{"a.b":"{name} has {count} itemsa..b","b":"﻿bom"},{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"İstanbul"},{},{"title":"src/a/b.ts"}],1],"ok":{}}
+{"fn":"rowFor","args":[null,-2.5],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"nav":"  padded  "},{"2":":"}],1000000],"ok":{"nav":"  padded  "}}
+{"fn":"rowFor","args":[[{},{}],1000000],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a..b","10":"a:b:c"},{},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a..b"},{}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"HELLO"},{"a.b":"ns:key.path"}],3],"ok":{"a.b":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"2":"a..b"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":"line1\nline2:"},{"a":"tab\tseparated","😀":"src/a/b.ts"},{}],100],"ok":{"a":"tab\tseparated","😀":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{"b":"ns:key.path","😀":"trailing.ünïcödé","ünï":":hello world"},{"10":"./x/**/*.json"},{"2":"a..b"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"./x/**/*.json"}],2147483648],"ok":{"😀":"./x/**/*.json"}}
+{"fn":"rowFor","args":[[{},{"b":"abc"},{"home":"HELLO","ünï":"emoji 👍🏽 mix"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"a.b":".leading"},{}],3],"ok":{}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},1000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"İstanbul","ünï":"a"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"HELLO"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"line1\nline2"},{"title":"é"},{"2":"a.b.c"}],0],"ok":{"home":"line1\nline2"}}
+{"fn":"rowFor","args":[[{"a":"a.b.cé","a.b":"  padded  "},{"😀":"Hello Worlda:b:c","nav":"ns:key.path"},{"a":"hello","home":"ab"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"😀"},{"a.b":"a.b.c","title":"a:b:c:"},{"10":"hello"}],42],"ok":{"a.b":"😀"}}
+{"fn":"rowFor","args":[[{"b":"line1\nline2{name} has {count} items","ünï":"key_name-1"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ünïcödéΣΊΣΥΦΟΣ","😀":"ab"}],2],"ok":{"ünï":"ünïcödéΣΊΣΥΦΟΣ","😀":"ab"}}
+{"fn":"rowFor","args":[true,-7.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,0.1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,0.30000000000000004],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1e+21],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1e-7],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,5e-324],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1.7976931348623157e+308],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,9007199254740992],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"loadIterationData","args":["HELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello Worldns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello Worldns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsa"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsa\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ctab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ctab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json\""}
+{"fn":"loadIterationData","args":["key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparatedHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparatedHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bomé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bomé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[""],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tshello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tshello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tstab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tstab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト./x/**/*.json\""}
+{"fn":"loadIterationData","args":["straße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["akey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/akey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödésrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödésrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing../x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing../x/**/*.json\""}
+{"fn":"loadIterationData","args":["hello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadinghello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadinghello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLO日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストsrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストsrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣ{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣ{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hellotab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hellotab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödéa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:./x/**/*.json\""}
+{"fn":"loadIterationData","args":["ünïcödéa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c{name} has {count} items"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c{name} has {count} items\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ΣΊΣΥΦΟΣemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ΣΊΣΥΦΟΣemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello WorldHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello WorldHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  straße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  straße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparatedkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparatedkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..b.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..b.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキスト:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキスト:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bomemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bomemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..bemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..bemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello Worldhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello Worldhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mixa..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mixa..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀hello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀hello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leading:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leading:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abhello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abhello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hellosrc/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hellosrc/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom./x/**/*.json\""}
+{"fn":"loadIterationData","args":["İstanbul:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["tab\tseparated./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/tab\tseparated./x/**/*.json\""}
+{"fn":"loadIterationData","args":["ünïcödéstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.path﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.path﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["src/a/b.tsemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/src/a/b.tsemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a..bhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a..bhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödéabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödéabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulhello world"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulhello world\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ca😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ca😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcHello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcHello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOHELLO"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOHELLO\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿bom😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿bom😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["﻿boma.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/﻿boma.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello﻿bom"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello﻿bom\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ababc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ababc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀c日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀c日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b😀ca:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b😀ca:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.pathtab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.pathtab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.ns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.ns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.cabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.cabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbulline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbulline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストns:key.path"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストns:key.path\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello world.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello world.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbula..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbula..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßea.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßea.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mixtab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mixtab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["Hello World😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/Hello World😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀hello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀hello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:cab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:cab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa😀b😀c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa😀b😀c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ns:key.patha"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ns:key.patha\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["emoji 👍🏽 mix  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/emoji 👍🏽 mix  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":[":key_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/:key_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonstraße"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonstraße\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.json.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ab"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ab\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßeünïcödé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßeünïcödé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLO  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLO  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadinga"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadinga\" expects .json or .csv"}
+{"fn":"loadIterationData","args":[".leadingkey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/.leadingkey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcé"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcé\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abctab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abctab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abline1\nline2"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abline1\nline2\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["./x/**/*.jsonhello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.jsonhello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ckey_name-1"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ckey_name-1\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["helloa.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/helloa.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["😀é"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/😀é\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldİstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldİstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  src/a/b.ts"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  src/a/b.ts\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul😀"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul😀\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello worldabc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello worldabc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["é.leading"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/é.leading\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["  padded  İstanbul"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/  padded  İstanbul\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["abcemoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/abcemoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ünïcödé./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ünïcödé./x/**/*.json\""}
+{"fn":"loadIterationData","args":["étrailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/étrailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:c  padded  "],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:c  padded  \" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.ca:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.ca:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a.b.c./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a.b.c./x/**/*.json\""}
+{"fn":"loadIterationData","args":["./x/**/*.json日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/x/**/*.json日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.a:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.a:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["line1\nline2ΣΊΣΥΦΟΣ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/line1\nline2ΣΊΣΥΦΟΣ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語のテキストa:b:c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語のテキストa:b:c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["HELLOtrailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/HELLOtrailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a:b:ca..b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a:b:ca..b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a日本語のテキスト"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a日本語のテキスト\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemsa.b.c"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemsa.b.c\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["straßetab\tseparated"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/straßetab\tseparated\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["{name} has {count} itemshello"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/{name} has {count} itemshello\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["İstanbul./x/**/*.json"],"error":"could not read iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/İstanbul./x/**/*.json\""}
+{"fn":"loadIterationData","args":["trailing.trailing."],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.trailing.\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["trailing.emoji 👍🏽 mix"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/trailing.emoji 👍🏽 mix\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["key_name-1Hello World"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/key_name-1Hello World\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["hello:"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/hello:\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["héllo wörld"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/héllo wörld\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["👍🏽 thumbs"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/👍🏽 thumbs\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["日本語"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/日本語\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["ılık ırmak"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/ılık ırmak\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["👨‍👩‍👧 family"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/👨‍👩‍👧 family\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a😀b"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a😀b\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a²b x½ y①"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a²b x½ y①\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["aⅠb Ⅻ"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/aⅠb Ⅻ\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["a𐐀b 𝐀bc"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/a𐐀b 𝐀bc\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["कि ٣٤"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/कि ٣٤\" expects .json or .csv"}
+{"fn":"rowFor","args":[true,0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"nav":"a..ba.b.c","title":"a..ba.b.c"}],10],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"hello world","ünï":"  padded  tab\tseparated"},{"title":"a.b.c","a":"{name} has {count} items","b":"日本語のテキスト"},{"2":"straße"}],0],"ok":{"10":"hello world","ünï":"  padded  tab\tseparated"}}
+{"fn":"rowFor","args":[[],1000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"line1\nline2","title":"{name} has {count} items﻿bom"},{"10":"","nav":"日本語のテキスト","a":"  padded  "},{"10":"","ünï":"Hello World","😀":"./x/**/*.json"}],42],"ok":{"10":"line1\nline2","title":"{name} has {count} items﻿bom"}}
+{"fn":"rowFor","args":[[{"a":"./x/**/*.json"},{"10":"hello world","nav":"a.b.c"}],{"$num":"-0"}],"ok":{"a":"./x/**/*.json"}}
+{"fn":"rowFor","args":[[{},{"nav":"{name} has {count} items","a":"  padded  ","b":"straße"},{"10":"","title":"straße","a":"hello"}],2],"ok":{"10":"","title":"straße","a":"hello"}}
+{"fn":"rowFor","args":[[{}],0],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a"},{"a.b":"﻿bom","title":"Hello Worldtab\tseparated"},{"b":"a"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"ünïcödé"}],1000000],"ok":{"a.b":"ünïcödé"}}
+{"fn":"rowFor","args":[[],1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],42],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"HELLO","title":"tab\tseparated"}],42],"ok":{"a":"HELLO","title":"tab\tseparated"}}
+{"fn":"rowFor","args":[{},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ünïcödé"},{"b":"é:","a":"trailing.","title":"日本語のテキスト"},{"b":"straße","home":"abc"}],100],"ok":{"b":"é:","a":"trailing.","title":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{},{},{"nav":".leadinghello world","title":"a","home":"{name} has {count} itemsé"}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"a","😀":"a.b.cns:key.path"}],1000000],"ok":{"10":"a","😀":"a.b.cns:key.path"}}
+{"fn":"rowFor","args":[[{"home":"hello world"},{"a.b":":","ünï":":"},{"a":"a😀b😀c"}],1000000],"ok":{"a.b":":","ünï":":"}}
+{"fn":"rowFor","args":[[],10],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":":tab\tseparated","home":"﻿bom"}],42],"ok":{"title":":tab\tseparated","home":"﻿bom"}}
+{"fn":"rowFor","args":[[],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],9007199254740992],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"ünïcödétrailing.","title":"Hello World","ünï":"a"},{}],2],"ok":{"2":"ünïcödétrailing.","title":"Hello World","ünï":"a"}}
+{"fn":"rowFor","args":[[{},{"10":"line1\nline2","title":"./x/**/*.json{name} has {count} items"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"é","😀":"ns:key.path","title":""},{"10":"a:b:cİstanbul","nav":"﻿bom"}],3],"ok":{"10":"a:b:cİstanbul","nav":"﻿bom"}}
+{"fn":"rowFor","args":[[],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"line1\nline2","ünï":"é"},{"2":"ünïcödé","nav":"a😀b😀c","😀":"a"}],3],"ok":{"2":"ünïcödé","nav":"a😀b😀c","😀":"a"}}
+{"fn":"rowFor","args":[[{"2":"line1\nline2","10":"ΣΊΣΥΦΟΣ","nav":"abhello world"},{}],42],"ok":{"2":"line1\nline2","10":"ΣΊΣΥΦΟΣ","nav":"abhello world"}}
+{"fn":"rowFor","args":[[{"b":".leading","a":"tab\tseparated"}],100],"ok":{"b":".leading","a":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{"2":"日本語のテキストa:b:c"},{},{"2":"😀","title":"a.b.c"}],1],"ok":{}}
+{"fn":"rowFor","args":[[{"b":"tab\tseparated﻿bom"},{"home":"key_name-1"},{"ünï":"😀","b":"./x/**/*.json"}],0],"ok":{"b":"tab\tseparated﻿bom"}}
+{"fn":"rowFor","args":[[{}],2],"ok":{}}
+{"fn":"rowFor","args":[[{"title":"a😀b😀cns:key.path","home":"./x/**/*.json"},{"nav":"helloa.b.c","ünï":"a","😀":"  padded  "}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"trailing.","nav":"tab\tseparated","ünï":"İstanbul"}],1000000],"ok":{"2":"trailing.","nav":"tab\tseparated","ünï":"İstanbul"}}
+{"fn":"rowFor","args":[[{"nav":"İstanbul","😀":"line1\nline2"},{"10":"﻿bom"},{"2":"  padded  ","title":"tab\tseparated","😀":"a..b"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"hello"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","home":"ns:key.path😀","ünï":"hello"},{}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"{name} has {count} items","😀":"emoji 👍🏽 mix"},{},{}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"é日本語のテキスト"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"{name} has {count} items","title":"HELLO"}],1],"ok":{"10":"{name} has {count} items","title":"HELLO"}}
+{"fn":"rowFor","args":[[{}],{"$num":"-0"}],"ok":{}}
+{"fn":"rowFor","args":[[{"ünï":"abca..b"},{"home":"HELLO"}],0],"ok":{"ünï":"abca..b"}}
+{"fn":"rowFor","args":[[],2147483648],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,100],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"{name} has {count} items","a":"HELLO","b":"  padded  "},{"nav":"ünïcödé"}],10],"ok":{"home":"{name} has {count} items","a":"HELLO","b":"  padded  "}}
+{"fn":"rowFor","args":[[],{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"  padded  ","nav":"a:b:c","title":"ab"},{"a":"./x/**/*.json"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"line1\nline2"},{"b":"  padded  ","a":"hello world"}],42],"ok":{"a":"line1\nline2"}}
+{"fn":"rowFor","args":[[],2],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"a:b:c"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"key_name-1","a.b":"﻿bom"},{},{}],1000000],"ok":{}}
+{"fn":"rowFor","args":[[{},{"a":"a.b.c😀"}],{"$num":"-0"}],"ok":{}}
+{"fn":"rowFor","args":[{"a":"b"},0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[null,1000000],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"2":"ns:key.path"},{"nav":"ab","😀":"trailing.{name} has {count} items"},{}],2],"ok":{}}
+{"fn":"rowFor","args":[[{},{"title":"ünïcödé","home":"hello"}],3],"ok":{"title":"ünïcödé","home":"hello"}}
+{"fn":"rowFor","args":[[],3],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"abc😀","😀":"İstanbul"},{"a":"ΣΊΣΥΦΟΣ:","title":"key_name-1"}],9007199254740992],"ok":{"a.b":"abc😀","😀":"İstanbul"}}
+{"fn":"rowFor","args":[[{"home":"a..b","nav":"{name} has {count} items"}],2147483648],"ok":{"home":"a..b","nav":"{name} has {count} items"}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"2":"hello worlda.b.c","a.b":"key_name-1"},{"2":"é","10":"ünïcödé","title":"Hello World"}],10],"ok":{"2":"hello worlda.b.c","a.b":"key_name-1"}}
+{"fn":"rowFor","args":[[{"2":"a😀b😀c"},{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ab"},{"2":"éİstanbul","ünï":"İstanbul","b":"hello world"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":":a"},{"2":"a:b:c","title":"ab","a":"emoji 👍🏽 mix"},{"2":"ΣΊΣΥΦΟΣ","a":"hello world","😀":"﻿bomstraße"}],2147483648],"ok":{"2":"ΣΊΣΥΦΟΣ","a":"hello world","😀":"﻿bomstraße"}}
+{"fn":"rowFor","args":[[{},{}],100],"ok":{}}
+{"fn":"rowFor","args":[[{"nav":"src/a/b.ts","home":"﻿boma😀b😀c"},{"nav":"ünïcödéa😀b😀c"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{},{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"日本語のテキスト.leading","nav":".leading","a.b":"﻿bom"},{}],{"$num":"-0"}],"ok":{"😀":"日本語のテキスト.leading","nav":".leading","a.b":"﻿bom"}}
+{"fn":"rowFor","args":[[{"b":"é"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"ünï":"😀","a.b":"a😀b😀ctrailing."}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{}],0],"ok":{}}
+{"fn":"rowFor","args":[[{"title":"tab\tseparatedline1\nline2","😀":"./x/**/*.json","b":"é"},{"ünï":"  padded  ","a":"a:b:c","a.b":"a..b"}],42],"ok":{"title":"tab\tseparatedline1\nline2","😀":"./x/**/*.json","b":"é"}}
+{"fn":"rowFor","args":[[{"10":"src/a/b.ts","b":"./x/**/*.json"},{"10":"hello","a":"a.b.c"},{"😀":"😀","title":"hellons:key.path","ünï":"line1\nline2"}],2],"ok":{"😀":"😀","title":"hellons:key.path","ünï":"line1\nline2"}}
+{"fn":"rowFor","args":[[{"10":"é","ünï":"","😀":"a..b"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"a:b:c﻿bom"}],1],"ok":{"10":"a:b:c﻿bom"}}
+{"fn":"rowFor","args":[[{"10":"Hello World","b":"emoji 👍🏽 mix"},{"nav":"ünïcödékey_name-1"}],1000000],"ok":{"10":"Hello World","b":"emoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[{},10],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"ns:key.path"},{"ünï":"ab"}],{"$num":"-0"}],"ok":{"b":"ns:key.path"}}
+{"fn":"rowFor","args":[[{},{"nav":"a😀b😀c"},{"2":"ab"}],42],"ok":{}}
+{"fn":"rowFor","args":[[{"😀":"a..b"}],42],"ok":{"😀":"a..b"}}
+{"fn":"rowFor","args":[[{"a":"emoji 👍🏽 mixline1\nline2","home":"./x/**/*.json"},{"title":"﻿bomé"},{"a.b":"straße"}],1000000],"ok":{"title":"﻿bomé"}}
+{"fn":"rowFor","args":[[{},{"nav":"日本語のテキスト"},{"2":"日本語のテキスト"}],1000],"ok":{"nav":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{"b":"./x/**/*.json﻿bom"},{},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[["a",1],42],"ok":"a"}
+{"fn":"rowFor","args":[[{},{"ünï":"HELLOé","nav":"a😀b😀c"},{"a.b":":","title":"{name} has {count} items"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"﻿bom"}],3],"ok":{"😀":"﻿bom"}}
+{"fn":"rowFor","args":[[{},{"😀":"日本語のテキスト  padded  "},{"nav":""}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"nav":"emoji 👍🏽 mix","a.b":"{name} has {count} items","😀":"emoji 👍🏽 mix"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"b":"ab"},{"ünï":"tab\tseparated"}],1000000],"ok":{"b":"ab"}}
+{"fn":"rowFor","args":[[{"ünï":"abca"},{},{"a.b":"HELLO"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"key_name-1","b":"é","ünï":"hello"},{"2":"trailing.","title":"a..b","b":":"},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"é","nav":"ns:key.path","a":"emoji 👍🏽 mix"}],3],"ok":{"2":"é","nav":"ns:key.path","a":"emoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[[{}],100],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"line1\nline2","nav":"Hello World","ünï":"日本語のテキストstraße"},{"😀":"line1\nline2","b":"./x/**/*.json","a":"trailing."},{"2":"a..b","title":"é"}],0],"ok":{"10":"line1\nline2","nav":"Hello World","ünï":"日本語のテキストstraße"}}
+{"fn":"rowFor","args":[{},1000000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"HELLO"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"src/a/b.ts"},{"nav":"ünïcödé"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":"b"},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"hello","ünï":"ΣΊΣΥΦΟΣ"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":"İstanbul","b":"İstanbul","ünï":"abc"},{"10":"日本語のテキストa:b:c"},{}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{"title":"{name} has {count} items","b":"hello"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"straße"},{"10":"a😀b😀c","😀":".leading"},{"😀":"ünïcödé","nav":"","title":"😀"}],1000000],"ok":{"10":"a😀b😀c","😀":".leading"}}
+{"fn":"rowFor","args":[[{"😀":"a..bline1\nline2"},{"10":"tab\tseparated","nav":"a.b.c"},{"b":"hello world"}],1000000],"ok":{"10":"tab\tseparated","nav":"a.b.c"}}
+{"fn":"rowFor","args":[[{},{"2":".leading","nav":"emoji 👍🏽 mix","home":"HELLOemoji 👍🏽 mix"},{"b":"ünïcödé"}],100],"ok":{"2":".leading","nav":"emoji 👍🏽 mix","home":"HELLOemoji 👍🏽 mix"}}
+{"fn":"rowFor","args":[[{},{"2":"a","ünï":"src/a/b.ts"}],1],"ok":{"2":"a","ünï":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{"2":"ΣΊΣΥΦΟΣ","ünï":"a:b:c"},{"2":"  padded  ","title":"emoji 👍🏽 mix"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a":"trailing.{name} has {count} items","a.b":".leading"},{"b":"日本語のテキスト","nav":"a😀b😀c","a":"src/a/b.ts"}],1000],"ok":{"a":"trailing.{name} has {count} items","a.b":".leading"}}
+{"fn":"rowFor","args":[[{"title":"日本語のテキスト","home":"tab\tseparated","nav":"line1\nline2"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"éünïcödé","a.b":"hello world"},{"10":"{name} has {count} items","b":"line1\nline2","title":"trailing."},{"10":"","ünï":"a😀b😀c"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"a:b:chello"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"ΣΊΣΥΦΟΣ"},{"title":"line1\nline2","a":"ΣΊΣΥΦΟΣ"},{"2":"éa.b.c","😀":"﻿bomé"}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","title":"line1\nline2","😀":"  padded  "}],42],"ok":{"2":".leading","title":"line1\nline2","😀":"  padded  "}}
+{"fn":"rowFor","args":[[{"2":"  padded  ","10":"日本語のテキスト"},{"a":"a.b.c"}],{"$num":"-0"}],"ok":{"2":"  padded  ","10":"日本語のテキスト"}}
+{"fn":"rowFor","args":[{},-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{},{}],3],"ok":{}}
+{"fn":"rowFor","args":[[{"a":"./x/**/*.jsonİstanbul","a.b":"Hello World"},{"home":"  padded  ﻿bom"}],1000],"ok":{"a":"./x/**/*.jsonİstanbul","a.b":"Hello World"}}
+{"fn":"rowFor","args":[[{"a.b":"日本語のテキスト","😀":"a.b.ctrailing."},{"ünï":"hello world","home":"hello","title":"a..b"}],2],"ok":{"a.b":"日本語のテキスト","😀":"a.b.ctrailing."}}
+{"fn":"rowFor","args":[[{"a.b":"Hello World😀","😀":"😀"},{"b":"é","a.b":"./x/**/*.json","nav":"tab\tseparated"},{"10":"./x/**/*.json","title":"HELLO"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"./x/**/*.json","a":"ab","nav":"ns:key.path"},{"nav":"a..bünïcödé"},{"ünï":"hello"}],{"$num":"-0"}],"ok":{"2":"./x/**/*.json","a":"ab","nav":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"10":"key_name-1","b":"ab"},{"ünï":"hello"},{"b":"tab\tseparateda😀b😀c","a.b":"line1\nline2","home":"line1\nline2"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"hello worldHELLO","home":"Hello World","a.b":"abc"},{"title":"a","😀":"abc","a.b":"hello world"}],3],"ok":{}}
+{"fn":"rowFor","args":[[{"😀":"a😀b😀c","nav":"ünïcödé"},{"nav":"src/a/b.ts"},{}],1],"ok":{"nav":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{},{"home":"日本語のテキストünïcödé","b":"Hello World","nav":"HELLO"},{"a":"İstanbul","nav":"a:b:c","a.b":"  padded  İstanbul"}],2147483648],"ok":{"a":"İstanbul","nav":"a:b:c","a.b":"  padded  İstanbul"}}
+{"fn":"rowFor","args":[[],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"key_name-1"},{"home":"ünïcödé"},{"2":"a😀b😀c"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},0],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"日本語のテキスト"}],42],"ok":{"😀":"日本語のテキスト"}}
+{"fn":"rowFor","args":[[{},{"10":"ΣΊΣΥΦΟΣ","b":"ns:key.pathHello World"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"Hello World","title":"日本語のテキスト"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":".leading","a":"İstanbul","😀":"hello world"},{"title":"line1\nline2","a.b":"tab\tseparated"},{"nav":".leadinga..b","home":"İstanbul","a":"  padded  "}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":".leading","title":"line1\nline2","ünï":"a"},{},{"b":"a..b","a":":"}],{"$num":"-0"}],"ok":{"2":".leading","title":"line1\nline2","ünï":"a"}}
+{"fn":"rowFor","args":[[{"2":"a.b.c:","nav":"abca..b"},{"😀":"ünïcödé","title":"./x/**/*.json"}],1000],"ok":{"2":"a.b.c:","nav":"abca..b"}}
+{"fn":"rowFor","args":[[{}],-1],"ok":{}}
+{"fn":"rowFor","args":[null,1000],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"title":"straße","a":"﻿bom"},{}],2147483648],"ok":{"title":"straße","a":"﻿bom"}}
+{"fn":"rowFor","args":[[{"😀":"😀","a":"straßekey_name-1","ünï":"a..btrailing."},{"home":"a😀b😀c"},{"😀":"line1\nline2hello world","home":"hello world"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":":"},{"2":""},{"2":"a😀b😀c","b":"abc"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"ab"},{"home":"hello worldns:key.path","😀":"line1\nline2","title":"﻿bom"}],100],"ok":{"b":"ab"}}
+{"fn":"rowFor","args":[[{"a":"trailing."}],3],"ok":{"a":"trailing."}}
+{"fn":"rowFor","args":[[{"a":"HELLO","home":"é"},{"b":"key_name-1hello","home":"é","nav":"{name} has {count} items"},{"10":"😀","b":"a.b.c"}],9007199254740992],"ok":{"10":"😀","b":"a.b.c"}}
+{"fn":"rowFor","args":[[{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"home":"{name} has {count} items","ünï":"ünïcödé"}],1000],"ok":{}}
+{"fn":"rowFor","args":[[{}],42],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"é","nav":"éa:b:c","ünï":"Hello World"}],{"$num":"-0"}],"ok":{"2":"é","nav":"éa:b:c","ünï":"Hello World"}}
+{"fn":"rowFor","args":[[{},{"2":"a..b","😀":"a.b.c","a":"a.b.c"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[],1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"tab\tseparated","title":"ab"},{"home":"ns:key.path"}],100],"ok":{"ünï":"tab\tseparated","title":"ab"}}
+{"fn":"rowFor","args":[[{"😀":"helloline1\nline2"}],{"$num":"-0"}],"ok":{"😀":"helloline1\nline2"}}
+{"fn":"rowFor","args":[[{"nav":"straße"},{"b":"日本語のテキスト"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"key_name-1","home":"ünïcödéns:key.path"},{"😀":"﻿bom","a":"tab\tseparated"},{"a":""}],1000000],"ok":{"😀":"﻿bom","a":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{},{"10":"HELLO","a.b":"helloa:b:c"}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"10":"  padded  ","😀":"hellokey_name-1"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":["x",1],"ok":"x"}
+{"fn":"rowFor","args":[["a",1],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"10":"İstanbul","home":"  padded  "}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"HELLO./x/**/*.json","a":"abc"}],100],"ok":{"nav":"HELLO./x/**/*.json","a":"abc"}}
+{"fn":"rowFor","args":[[{"title":"  padded  "},{"a":"HELLO"},{"2":"emoji 👍🏽 mix","10":"😀"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"emoji 👍🏽 mixns:key.path"},{"home":"  padded  ","😀":":","b":"tab\tseparated"},{"a":"a","ünï":"a😀b😀c"}],1000],"ok":{"home":"  padded  ","😀":":","b":"tab\tseparated"}}
+{"fn":"rowFor","args":[[{"a.b":"ns:key.path","😀":"ns:key.path"},{"ünï":"ns:key.pathtab\tseparated"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"nav":"İstanbulΣΊΣΥΦΟΣ","a.b":"aba😀b😀c"},{"nav":".leading","title":"é"}],{"$num":"-0"}],"ok":{"nav":"İstanbulΣΊΣΥΦΟΣ","a.b":"aba😀b😀c"}}
+{"fn":"rowFor","args":[[{"home":"日本語のテキスト","title":"abc","😀":"hello world"},{"10":"ns:key.path","nav":"abc"},{}],3],"ok":{"home":"日本語のテキスト","title":"abc","😀":"hello world"}}
+{"fn":"rowFor","args":[{"a":"b"},{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"😀","😀":"a.b.c"},{},{"10":"straße","a.b":"ns:key.path","b":"aline1\nline2"}],1000000],"ok":{}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"a..b","a.b":""}],2],"ok":{}}
+{"fn":"rowFor","args":[[{},{"a.b":"tab\tseparated","nav":"ΣΊΣΥΦΟΣ"}],10],"ok":{}}
+{"fn":"rowFor","args":[[{"b":"key_name-1"}],2],"ok":{"b":"key_name-1"}}
+{"fn":"rowFor","args":[null,0],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"😀":"ns:key.path"}],100],"ok":{"😀":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"2":"é","home":"straße","ünï":"HELLO"}],1],"ok":{"2":"é","home":"straße","ünï":"HELLO"}}
+{"fn":"rowFor","args":[[{"2":"  padded  ","a.b":"😀"},{"a.b":"{name} has {count} itemsa..b","b":"﻿bom"},{}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"b":"İstanbul"},{},{"title":"src/a/b.ts"}],1],"ok":{}}
+{"fn":"rowFor","args":[null,-2.5],"error":"Cannot read properties of null (reading 'length')"}
+{"fn":"rowFor","args":[[{"nav":"  padded  "},{"2":":"}],1000000],"ok":{"nav":"  padded  "}}
+{"fn":"rowFor","args":[[{},{}],1000000],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a..b","10":"a:b:c"},{},{}],9007199254740992],"ok":{}}
+{"fn":"rowFor","args":[[{"2":"a..b"},{}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"HELLO"},{"a.b":"ns:key.path"}],3],"ok":{"a.b":"ns:key.path"}}
+{"fn":"rowFor","args":[[{"2":"a..b"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"title":"line1\nline2:"},{"a":"tab\tseparated","😀":"src/a/b.ts"},{}],100],"ok":{"a":"tab\tseparated","😀":"src/a/b.ts"}}
+{"fn":"rowFor","args":[[{"b":"ns:key.path","😀":"trailing.ünïcödé","ünï":":hello world"},{"10":"./x/**/*.json"},{"2":"a..b"}],{"$num":"Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"😀":"./x/**/*.json"}],2147483648],"ok":{"😀":"./x/**/*.json"}}
+{"fn":"rowFor","args":[[{},{"b":"abc"},{"home":"HELLO","ünï":"emoji 👍🏽 mix"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"a.b":".leading"},{}],3],"ok":{}}
+{"fn":"rowFor","args":[{"a":{"b":"c"}},1000],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{},{"10":"İstanbul","ünï":"a"}],-2.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"2":"HELLO"}],{"$num":"NaN"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"home":"line1\nline2"},{"title":"é"},{"2":"a.b.c"}],0],"ok":{"home":"line1\nline2"}}
+{"fn":"rowFor","args":[[{"a":"a.b.cé","a.b":"  padded  "},{"😀":"Hello Worlda:b:c","nav":"ns:key.path"},{"a":"hello","home":"ab"}],{"$num":"-Infinity"}],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"a.b":"😀"},{"a.b":"a.b.c","title":"a:b:c:"},{"10":"hello"}],42],"ok":{"a.b":"😀"}}
+{"fn":"rowFor","args":[[{"b":"line1\nline2{name} has {count} items","ünï":"key_name-1"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"ünï":"ünïcödéΣΊΣΥΦΟΣ","😀":"ab"}],2],"ok":{"ünï":"ünïcödéΣΊΣΥΦΟΣ","😀":"ab"}}
+{"fn":"rowFor","args":[true,-7.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,0.1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,0.30000000000000004],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1e+21],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1e-7],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,5e-324],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,1.7976931348623157e+308],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,9007199254740992],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[true,{"$num":"-0"}],"ok":{"$undefined":true}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/.json"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/.json\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/UPPER.CSV"],"ok":{"path":"$ROOT/crates/preman-data/testdata/UPPER.CSV","rows":[{"a":"1"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/UPPER.JSON"],"ok":{"path":"$ROOT/crates/preman-data/testdata/UPPER.JSON","rows":[{"a":"upper"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/basic.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/basic.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/bom.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/bom.csv","rows":[{"﻿a":"1","b":"2"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/bom.json"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/bom.json\" as JSON"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/closing-quote.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/closing-quote.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/cr.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/cr.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/crlf.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/crlf.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/deep.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/deep.json","rows":[{"a":"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/dir.json"],"error":"could not read iteration data \"$ROOT/crates/preman-data/testdata/dir.json\""}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/dup.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/dup.csv","rows":[{"a":"2","b":"3"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/empty-array.json"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/empty-array.json\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/empty-lines.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/empty-lines.csv","rows":[{"a":"1","b":"2"},{"a":"3","b":"4"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/empty.csv"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/empty.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/empty.json"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/empty.json\" as JSON"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/escaped-end.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/escaped-end.csv","rows":[{"a":"x\""}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/fewer.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/fewer.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/formfeed.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/formfeed.csv","rows":[{"a":"1","b":"2"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/header-only.csv"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/header-only.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/inconsistent.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/inconsistent.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/invalid.json"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/invalid.json\" as JSON"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/keys.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/keys.json","rows":[{"0":"o","1":"n","4294967294":"y","b":"1","4294967295":"x","01":"z","-1":"m","a":"p","1.5":"q"},{"x":"2","y":"3"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/latin1.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/latin1.csv","rows":[{"a":"�t�","b":"��"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/latin1.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/latin1.json","rows":[{"a":"��"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/mixed-eol.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/mixed-eol.csv","rows":[{"a":"1","b":"x\ny"},{"a":"2","b":"3"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/nbsp.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/nbsp.csv","rows":[{"a":" x","b":"y"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/nested-array.json"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/nested-array.json\" expects an array of objects"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/nested.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/nested.json","rows":[{"2":"0","10":"1e+21","b":"","a":"[1.5,{\"1\":\"x\\n\\u0001 \",\"z\":1}]","t":"true","f":"false","s":"plain","o":"{}"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/nulls.json"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/nulls.json\" expects an array of objects"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/numbers.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/numbers.json","rows":[{"a":"Infinity","b":"-Infinity","c":"123456789012345680000","d":"0.1","e":"5e-7","f":"1e-7","g":"100000","h":"0","i":"[null,0,25]","j":"9007199254740992","k":"0"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/numeric-header.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/numeric-header.csv","rows":[{"1":"y","2":"x","b":"w","a":"z"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/only-header-crlf.csv"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/only-header-crlf.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/opening-quote.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/opening-quote.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/proto.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/proto.csv","rows":[{"a":"1","b":"3"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/proto.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/proto.json","rows":[{"__proto__":"p","a":"{\"__proto__\":{\"b\":1}}"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/quote-cr.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/quote-cr.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/quote-junk.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/quote-junk.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/quote-space.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/quote-space.csv","rows":[{"a":"x","b":"y"},{"a":"p","b":"q"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/quoted.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/quoted.csv","rows":[{"a":"x,y","b":"he said \"hi\"","c":"multi\nline"},{"a":"","b":" padded ","c":""}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/scalars.json"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/scalars.json\" expects an array of objects"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/single.csv"],"error":"iteration data \"$ROOT/crates/preman-data/testdata/single.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/trailing-comma.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/trailing-comma.csv","rows":[{"a":"1","b":"2","":""}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/trailing.json"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/trailing.json\" as JSON"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/trim.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/trim.csv","rows":[{"a":"1","b":"2"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/unclosed.csv"],"error":"could not parse iteration data \"$ROOT/crates/preman-data/testdata/unclosed.csv\" as CSV"}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/unicode.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/unicode.csv","rows":[{"ключ":"значение","🙂":"ok"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/unicode.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/unicode.json","rows":[{"ключ":"значение 🙂","e":"😀","esc":"\"\\/\b\f\n\r\t"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/whitespace.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/whitespace.json","rows":[{"a":"1"}]}}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/users.json"],"ok":{"path":"$ROOT/tests/fixtures/data/users.json","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/users.csv"],"ok":{"path":"$ROOT/tests/fixtures/data/users.csv","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/empty.csv"],"error":"iteration data \"$ROOT/tests/fixtures/data/empty.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/not-an-array.json"],"error":"iteration data \"$ROOT/tests/fixtures/data/not-an-array.json\" expects an array of objects"}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/missing.json"],"error":"could not read iteration data \"$ROOT/tests/fixtures/data/missing.json\""}
+{"fn":"loadIterationData","args":["users.txt"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/users.txt\" expects .json or .csv"}
+{"fn":"loadIterationData","args":["$ROOT/./apps/../crates/preman-data/testdata/basic.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/basic.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/missing.csv"],"error":"could not read iteration data \"$ROOT/crates/preman-data/testdata/missing.csv\""}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/basic.csv/"],"ok":{"path":"$ROOT/crates/preman-data/testdata/basic.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
+{"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/a.Json"],"error":"could not read iteration data \"$ROOT/crates/preman-data/testdata/a.Json\""}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],0],"ok":{"value":"a"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],1],"ok":{"value":"b"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],2],"ok":{"value":"c"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],3],"ok":{"value":"a"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],4],"ok":{"value":"b"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],7],"ok":{"value":"b"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],-1],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],-3],"ok":{"value":"a"}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],0.5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[[{"value":"a"},{"value":"b"},{"value":"c"}],1e+21],"ok":{"value":"b"}}
+{"fn":"rowFor","args":[[],5],"ok":{"$undefined":true}}
+{"fn":"rowFor","args":[["ab","cd"],1],"ok":"cd"}
+{"fn":"rowFor","args":["héllo🙂",5],"ok":{"$utf16":[55357]}}

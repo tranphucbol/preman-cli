@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "payment/Ping", "--dir", "test/fixtures/ws", "-r", "cli", "-r", "json", "-r", "junit", "--reporter-json-export", "out/r.json", "--reporter-junit-export", "out/j.xml"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "run-grpc-ping-both-exports.in"

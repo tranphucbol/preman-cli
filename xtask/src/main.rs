@@ -1,0 +1,539 @@
+//! `cargo xtask <command>`: the one build tool of the repository (ADR-066). It only orders other
+//! tools — cargo, dx, vite, bun, node, npm and WebdriverIO — in the sequence their outputs depend
+//! on, so CI, the release workflow and a person at a terminal run the same steps.
+//!
+//! Every step runs from the repository root, prints itself to stderr before it starts and stops
+//! the command at the first failure. Stdout belongs to the tools: `npm` prints the publish order a
+//! workflow reads.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const USAGE: &str = "\
+usage: cargo xtask <command> [arguments]   (steps run from the repository root; so do paths)
+
+  check                 fmt, the page, clippy in its three configurations, then `test`
+  test [cargo args]     cargo test --workspace, the recorded goldens included; `-p <crate>` picks
+  cases [replay args]   release CLI, its trycmd cases, then the 741 recorded cases (`replay.sh`)
+  web                   the CodeMirror island (vite), then the Dioxus page (dx) -> target/dx
+  desktop [run|build|package] [cargo or tauri args]
+                        the page, then the shell: run it (default), build it, or bundle it
+                        (.app/.dmg on macOS, .deb/AppImage on Linux, NSIS on Windows)
+  e2e [build|sample|live] [wdio args]
+                        the e2e binary, then the WebdriverIO suites: both (default) or one
+  perf [wdio args]      the e2e binary as a release build, then the performance gate
+  media [wdio args]     the e2e binary, then the README scenes -> apps/desktop/media/*.gif
+  dist [--target <triple>] [--out <dir>]
+                        release CLI, staged as <out>/cli/<triple>/ and archived with the google
+                        protos as <out>/archive/preman-<version>-<triple>.{tar.gz,zip};
+                        <out> defaults to target/dist, the version to $PREMAN_VERSION
+  npm <version> <binaries-dir> <out-dir>
+                        the CLI's npm packages (npm/pack.mjs)
+  codegen [--check]     the generated themes and the sandbox's script bundles; --check fails
+                        when either is stale instead of rewriting it
+  verify                everything a release needs: the bun checks, `codegen --check`, `check`,
+                        `cases`, then both e2e suites
+";
+
+const TAURI_CLI: &str = "@tauri-apps/cli@2.12.6";
+const VITE: &str = "node_modules/vite/bin/vite.js";
+const ISLAND_CONFIG: &str = "apps/web/island/vite.config.ts";
+const WEB_OUT: &str = "target/dx/preman-web/release/web";
+/// What `tauri::generate_context!` embeds (`frontendDist`): no desktop build compiles without it.
+const WEB_PUBLIC: &str = "target/dx/preman-web/release/web/public";
+const E2E_DIR: &str = "tests/e2e";
+const E2E_PLUGIN_CONFIG: &str = "tests/e2e/vite.plugin.config.ts";
+const DESKTOP_DIR: &str = "apps/desktop";
+const DESKTOP_BIN: &str = "preman-desktop";
+const CLI_BIN: &str = "preman";
+const REPLAY: &str = "tests/cases/replay.sh";
+const PROTOS: &str = "crates/preman-workspace/vendor";
+const ARCHIVE_FILES: &[&str] = &["README.md", "LICENSE"];
+const DIST_OUT: &str = "target/dist";
+const NPM_PACK: &str = "npm/pack.mjs";
+const SCRIPT_BUNDLES: &str = "crates/preman-scripts/js/build.ts";
+/// The cases were recorded with these unset: picocolors, and the port after it, colours output
+/// for any `CI`, which every runner sets.
+const COLOUR_ENV: &[&str] = &["CI", "FORCE_COLOR", "NO_COLOR"];
+const CHECK_FLAG: &str = "--check";
+/// The root `package.json` scripts over the TypeScript that remains and the docs.
+const BUN_CHECKS: &[&str] = &["typecheck", "lint", "format:check", "test"];
+const RELEASE_FLAG: &str = "--release";
+
+type Result<T = ()> = std::result::Result<T, String>;
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() {
+        eprint!("{USAGE}");
+        return ExitCode::FAILURE;
+    }
+    let command = args.remove(0);
+    let result = match command.as_str() {
+        "check" => check(),
+        "test" => test(&args),
+        "cases" => cases(&args),
+        "web" => web(),
+        "desktop" => desktop(&args),
+        "e2e" => e2e(&args),
+        "perf" => perf(&args),
+        "media" => media(&args),
+        "dist" => dist(&args),
+        "npm" => pack(&args),
+        "codegen" => codegen(&args),
+        "verify" => verify(),
+        "help" | "--help" | "-h" => {
+            print!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        other => Err(format!("unknown command `{other}`\n\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xtask: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check() -> Result {
+    run(cargo().args(["fmt", "--all", "--check"]))?;
+    // Clippy compiles the desktop, which embeds the page.
+    web()?;
+    run(cargo().args([
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    e2e_page()?;
+    run(cargo().args([
+        "clippy",
+        "--locked",
+        "-p",
+        DESKTOP_BIN,
+        "--all-targets",
+        "--features",
+        "e2e",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run(cargo().args([
+        "clippy",
+        "--locked",
+        "-p",
+        "preman-web",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    test(&[])
+}
+
+fn test(args: &[String]) -> Result {
+    if !root().join(WEB_PUBLIC).is_dir() {
+        web()?;
+    }
+    let mut command = cargo();
+    command.args(["test", "--locked"]);
+    // Every crate's tests, the recorded goldens included, unless the arguments name the packages.
+    if !args
+        .iter()
+        .any(|arg| arg == "-p" || arg.starts_with("--package"))
+    {
+        command.arg("--workspace");
+    }
+    // The workspace includes `apps/cli/tests/app_cases.rs`, which refuses to run with them set.
+    run(without_colour(command.args(args)))
+}
+
+fn cases(args: &[String]) -> Result {
+    run(cargo().args(["build", "--release", "--locked", "-p", CLI_BIN]))?;
+    // The cases that need no fixture server or folder (`apps/cli/tests/app_cases.rs`).
+    run(without_colour(cargo().args([
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        CLI_BIN,
+    ])))?;
+    let binary = root()
+        .join("target/release")
+        .join(exe(CLI_BIN, cfg!(windows)));
+    run(without_colour(
+        tool("bash").arg(REPLAY).arg(binary).args(args),
+    ))
+}
+
+fn web() -> Result {
+    run(tool("node").args([VITE, "build", "-c", ISLAND_CONFIG]))?;
+    // dx keeps every hashed asset it ever wrote, and Tauri embeds the whole directory.
+    remove_dir(&root().join(WEB_OUT))?;
+    run(tool("dx").args([
+        "build",
+        "--release",
+        "--platform",
+        "web",
+        "-p",
+        "preman-web",
+    ]))
+}
+
+fn desktop(args: &[String]) -> Result {
+    let (sub, rest) = subcommand(args, &["run", "build", "package"], "run");
+    web()?;
+    match sub {
+        "package" => run(npx()
+            .current_dir(root().join(DESKTOP_DIR))
+            .args(["-y", TAURI_CLI, "build", "--bundles", bundles()?])
+            .args(rest)),
+        _ => {
+            run(cargo().args(["build", "-p", DESKTOP_BIN]).args(rest))?;
+            if sub == "build" {
+                return Ok(());
+            }
+            let profile = if rest.iter().any(|arg| arg == RELEASE_FLAG) {
+                "release"
+            } else {
+                "debug"
+            };
+            let binary = root()
+                .join("target")
+                .join(profile)
+                .join(exe(DESKTOP_BIN, cfg!(windows)));
+            run(&mut Command::new(binary))
+        }
+    }
+}
+
+fn e2e(args: &[String]) -> Result {
+    let (sub, rest) = subcommand(args, &["build", "sample", "live", "all"], "all");
+    e2e_build(&[])?;
+    if matches!(sub, "sample" | "all") {
+        run(&mut wdio("wdio.conf.ts", &[], rest))?;
+    }
+    if matches!(sub, "live" | "all") {
+        run(&mut wdio("wdio.live.conf.ts", &[], rest))?;
+    }
+    Ok(())
+}
+
+fn perf(args: &[String]) -> Result {
+    e2e_build(&[RELEASE_FLAG])?;
+    let binary = env::var("PREMAN_TAURI_BINARY").unwrap_or_else(|_| {
+        let path = root()
+            .join("target/release")
+            .join(exe(DESKTOP_BIN, cfg!(windows)));
+        path.display().to_string()
+    });
+    run(&mut wdio(
+        "wdio.perf.conf.ts",
+        &[("PREMAN_PERF", "1"), ("PREMAN_TAURI_BINARY", &binary)],
+        args,
+    ))
+}
+
+fn media(args: &[String]) -> Result {
+    e2e_build(&[])?;
+    run(&mut wdio(
+        "wdio.media.conf.ts",
+        &[("PREMAN_README_MEDIA", "1")],
+        args,
+    ))
+}
+
+/// The page, the suite's own packages, the WebDriver plugin's page half, then the shell with
+/// `--features e2e` for `tests/e2e/` to drive (ADR-019).
+fn e2e_build(cargo_args: &[&str]) -> Result {
+    web()?;
+    e2e_page()?;
+    run(cargo()
+        .args(["build", "-p", DESKTOP_BIN, "--features", "e2e"])
+        .args(cargo_args))
+}
+
+fn e2e_page() -> Result {
+    // The suite keeps its own lockfile so the root workspace never resolves WebdriverIO.
+    if !root().join(E2E_DIR).join("node_modules").is_dir() {
+        run(npm_cli()
+            .current_dir(root().join(E2E_DIR))
+            .args(["ci", "--no-audit", "--no-fund"]))?;
+    }
+    run(tool("node").args([VITE, "build", "-c", E2E_PLUGIN_CONFIG]))
+}
+
+fn wdio(config: &str, vars: &[(&str, &str)], args: &[String]) -> Command {
+    let mut command = npx();
+    command
+        .current_dir(root().join(E2E_DIR))
+        .env("PREMAN_TAURI_APP", "1")
+        .args(["wdio", "run", config])
+        .args(args);
+    for (name, value) in vars {
+        command.env(name, value);
+    }
+    command
+}
+
+fn dist(args: &[String]) -> Result {
+    let target = flag(args, "--target")?;
+    let out = root().join(flag(args, "--out")?.unwrap_or(DIST_OUT));
+    // `apps/cli/build.rs` reads the same variable, so the binary and its archive agree.
+    let version =
+        env::var("PREMAN_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
+
+    let mut build = cargo();
+    build.args(["build", "--release", "--locked", "-p", CLI_BIN]);
+    if let Some(target) = target {
+        build.args(["--target", target]);
+    }
+    run(&mut build)?;
+
+    let triple = match target {
+        Some(target) => target.to_owned(),
+        None => host_triple()?,
+    };
+    let release = match target {
+        Some(target) => root().join("target").join(target).join("release"),
+        None => root().join("target/release"),
+    };
+    let name = exe(CLI_BIN, triple.contains("windows"));
+    let cli = out.join("cli").join(&triple);
+    fs::create_dir_all(&cli).map_err(|e| format!("{}: {e}", cli.display()))?;
+    copy(&release.join(&name), &cli.join(&name))?;
+
+    // The archive is the binary plus the `google/**` import root it looks for beside itself
+    // (`bundled_proto_root`); `npm/pack.mjs` adds the same tree to the npm packages.
+    let stage = out.join("stage").join(&triple);
+    remove_dir(&stage)?;
+    fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
+    copy(&cli.join(&name), &stage.join(&name))?;
+    for file in ARCHIVE_FILES {
+        copy(&root().join(file), &stage.join(file))?;
+    }
+    copy_dir(&root().join(PROTOS), &stage.join("vendor"))?;
+
+    let archives = out.join("archive");
+    fs::create_dir_all(&archives).map_err(|e| format!("{}: {e}", archives.display()))?;
+    let base = format!("{CLI_BIN}-{version}-{triple}");
+    let archive = if triple.contains("windows") {
+        let archive = archives.join(format!("{base}.zip"));
+        remove_file(&archive)?;
+        run(tool("7z")
+            .current_dir(&stage)
+            .arg("a")
+            .arg(&archive)
+            .arg("."))?;
+        archive
+    } else {
+        let archive = archives.join(format!("{base}.tar.gz"));
+        run(tool("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&stage)
+            .arg("."))?;
+        archive
+    };
+    remove_dir(&out.join("stage"))?;
+    eprintln!("xtask: {}", archive.display());
+    Ok(())
+}
+
+/// What the cutover used to prove by hand (ADR-066): the release is a merge and a tag once this
+/// passes, so it runs every gate `ci.yml` runs, in the order a failure is cheapest to find.
+fn verify() -> Result {
+    run(tool("bun").args(["install", "--frozen-lockfile"]))?;
+    for script in BUN_CHECKS {
+        run(tool("bun").args(["run", script]))?;
+    }
+    codegen(&[CHECK_FLAG.to_owned()])?;
+    check()?;
+    cases(&[])?;
+    e2e(&[])
+}
+
+fn pack(args: &[String]) -> Result {
+    run(tool("node").arg(NPM_PACK).args(args))
+}
+
+fn codegen(args: &[String]) -> Result {
+    let check: &[&str] = if args.iter().any(|arg| arg == CHECK_FLAG) {
+        &[CHECK_FLAG]
+    } else {
+        &[]
+    };
+    run(cargo()
+        .args([
+            "run",
+            "--locked",
+            "-q",
+            "-p",
+            "preman-appearance",
+            "--bin",
+            "generate-themes",
+            "--",
+        ])
+        .args(check))?;
+    run(tool("bun").args(["run", SCRIPT_BUNDLES]).args(check))
+}
+
+/// The repository root: this crate's parent.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives one level below the root")
+        .to_path_buf()
+}
+
+fn tool(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command.current_dir(root());
+    command
+}
+
+/// The cargo that runs xtask, so every step builds with the same toolchain.
+fn cargo() -> Command {
+    tool(&env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
+}
+
+/// npm's launchers are batch files on Windows, which `Command` does not find by bare name.
+fn npm_cli() -> Command {
+    tool(if cfg!(windows) { "npm.cmd" } else { "npm" })
+}
+
+fn npx() -> Command {
+    tool(if cfg!(windows) { "npx.cmd" } else { "npx" })
+}
+
+fn without_colour(command: &mut Command) -> &mut Command {
+    for name in COLOUR_ENV {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn run(command: &mut Command) -> Result {
+    let shown = describe(command);
+    eprintln!("==> {shown}");
+    let status = command
+        .status()
+        .map_err(|e| format!("could not start `{shown}`: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{shown}` failed ({status})"))
+    }
+}
+
+fn describe(command: &Command) -> String {
+    let mut words = vec![command.get_program().to_string_lossy().into_owned()];
+    words.extend(
+        command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned()),
+    );
+    words.join(" ")
+}
+
+/// Splits an optional leading subcommand from the arguments passed through.
+fn subcommand<'a>(
+    args: &'a [String],
+    known: &[&'a str],
+    default: &'a str,
+) -> (&'a str, &'a [String]) {
+    match args.first() {
+        Some(first) if known.contains(&first.as_str()) => (first.as_str(), &args[1..]),
+        _ => (default, args),
+    }
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>> {
+    match args.iter().position(|arg| arg == name) {
+        None => Ok(None),
+        Some(at) => args
+            .get(at + 1)
+            .map(|value| Some(value.as_str()))
+            .ok_or_else(|| format!("{name} needs a value")),
+    }
+}
+
+/// What `desktop package` asks Tauri for; a bundle format builds only on its own OS (ADR-023, ADR-024).
+fn bundles() -> Result<&'static str> {
+    match env::consts::OS {
+        "macos" => Ok("app,dmg"),
+        "linux" => Ok("deb,appimage"),
+        "windows" => Ok("nsis"),
+        other => Err(format!("no Tauri bundle for {other}")),
+    }
+}
+
+fn host_triple() -> Result<String> {
+    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
+    let output = Command::new(&rustc)
+        .arg("-vV")
+        .output()
+        .map_err(|e| format!("could not start `{rustc} -vV`: {e}"))?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("`{rustc} -vV` printed no host"))
+}
+
+fn exe(name: &str, windows: bool) -> String {
+    if windows {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn copy(from: &Path, to: &Path) -> Result {
+    fs::copy(from, to)
+        .map(drop)
+        .map_err(|e| format!("copy {} -> {}: {e}", from.display(), to.display()))
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result {
+    fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    let entries = fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir(&path, &target)?;
+        } else {
+            copy(&path, &target)?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_dir(path: &Path) -> Result {
+    match fs::remove_dir_all(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn remove_file(path: &Path) -> Result {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}

@@ -1,7 +1,7 @@
 ### Installing the macOS app
 
-The DMG below is **arm64 only** and ad-hoc signed rather than notarized. macOS quarantines anything a
-browser downloaded, and Gatekeeper reports a quarantined ad-hoc-signed app as
+The DMGs below, one for Apple silicon (`aarch64`) and one for Intel (`x86_64`), are ad-hoc signed
+rather than notarized. macOS quarantines anything a browser downloaded, and Gatekeeper reports a quarantined ad-hoc-signed app as
 `"preman" is damaged and can't be opened` rather than as merely unsigned. The app is not damaged.
 Drag `preman.app` to `/Applications`, then clear the attribute the download added:
 

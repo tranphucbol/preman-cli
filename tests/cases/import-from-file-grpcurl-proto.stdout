@@ -1,0 +1,24 @@
+Would import gRPC Echo (2) into payment
+
+  Not imported
+    -plaintext  preman infers TLS from the target and layers certificates through --ssl-*
+    -max-time   a preman run option, not a request field
+
+  Warnings
+    {{PROTO}} is not on this machine, so it is named but not declared
+    point a link at its checkout with `preman protos link <name> <checkout>`
+
+$kind: grpc-request
+name: Echo (2)
+url: localhost:9090
+methodPath: test.echo.EchoService.Echo
+schema:
+  source: file
+  location: "{{PROTO}}"
+message:
+  content: '{"text":"hello","amount":100,"trans_id":"t-1","mode":"SUCCEED"}'
+metadata:
+  - key: x-request-id
+    value: 8f2c1a
+  - key: authorization
+    value: Bearer sk-not-a-real-token

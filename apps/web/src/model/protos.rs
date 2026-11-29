@@ -1,0 +1,404 @@
+//! `model/protos.ts`: what the protos pane works out before it draws. The links a workspace needs
+//! are nowhere in the engine's answer, and the shared root is machine-wide, so getting this wrong
+//! shows a reader either none of their problems or somebody else's repositories.
+
+use std::collections::{BTreeSet, HashSet};
+
+use protocol::{DeclaredSpec, LinkView, PlannedSpec, SpecPlan, SpecsView};
+
+const FIRST_SUFFIX: u32 = 2;
+const OWN_CHECKOUT_VIA: &str = "own-checkout";
+
+pub const MISSING_LABEL: &str = "missing";
+pub const UNLINKED_LABEL: &str = "not linked";
+pub const DANGLING_HINT: &str = "points at a directory that is not there";
+pub const NOT_A_LINK_HINT: &str = "a real directory, not a link";
+pub const OWN_CHECKOUT_LABEL: &str = "this workspace's own checkout";
+
+/// One shared link this workspace names, with what is wrong with it if anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkState {
+    pub name: String,
+    pub link: LinkView,
+    pub detail: String,
+    pub missing: bool,
+}
+
+/// One row per link the declared specs go through, sorted by name; links in the shared root that
+/// this workspace does not name are somebody else's and are left out.
+pub fn link_states(view: &SpecsView) -> Vec<LinkState> {
+    let unresolved: HashSet<&str> = view.unresolved_links.iter().map(String::as_str).collect();
+    let needed: BTreeSet<&str> = view.specs.iter().filter_map(|spec| spec.link.as_deref()).collect();
+    needed
+        .into_iter()
+        .map(|name| {
+            let link = view.links.iter().find(|candidate| candidate.name == name);
+            // Every spec under this name was read out of the workspace's own checkout, so there
+            // is nothing here to repair, and still a name to show (ADR 042).
+            let checkout = served_by_checkout(view, name)
+                .then_some(view.own_checkout.as_deref())
+                .flatten();
+            LinkState {
+                name: name.to_owned(),
+                link: link.cloned().unwrap_or_else(|| LinkView {
+                    name: name.to_owned(),
+                    target: None,
+                    resolves: false,
+                }),
+                detail: match checkout {
+                    Some(checkout) => format!("{checkout} — {OWN_CHECKOUT_LABEL}"),
+                    None => link_detail(link),
+                },
+                missing: checkout.is_none() && unresolved.contains(name),
+            }
+        })
+        .collect()
+}
+
+fn served_by_checkout(view: &SpecsView, name: &str) -> bool {
+    let mut specs = view
+        .specs
+        .iter()
+        .filter(|spec| spec.link.as_deref() == Some(name))
+        .peekable();
+    specs.peek().is_some() && specs.all(|spec| spec.via == OWN_CHECKOUT_VIA)
+}
+
+fn link_detail(link: Option<&LinkView>) -> String {
+    match link {
+        None => MISSING_LABEL.to_owned(),
+        Some(LinkView { target: None, .. }) => NOT_A_LINK_HINT.to_owned(),
+        Some(LinkView {
+            target: Some(target),
+            resolves: true,
+            ..
+        }) => target.clone(),
+        Some(LinkView {
+            target: Some(target), ..
+        }) => format!("{target} — {DANGLING_HINT}"),
+    }
+}
+
+/// The specs a conversion could move onto links.
+pub fn unlinked_count(view: &SpecsView) -> usize {
+    view.specs.iter().filter(|spec| spec.link.is_none()).count()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpecFlags {
+    pub missing: bool,
+    pub unlinked: bool,
+}
+
+pub fn spec_flags(spec: &DeclaredSpec) -> SpecFlags {
+    SpecFlags {
+        missing: !spec.exists,
+        unlinked: spec.link.is_none(),
+    }
+}
+
+/// What applying the plan changes in `resources.yaml`.
+pub fn planned_writes(plan: &SpecPlan) -> usize {
+    plan.entries.iter().filter(|entry| writes(entry)).count()
+}
+
+/// A duplicate changes nothing, and a spec with no link is not on this machine to declare.
+pub fn writes(entry: &PlannedSpec) -> bool {
+    !entry.duplicate && entry.link.is_some()
+}
+
+pub fn plan_blocked(plan: &SpecPlan) -> bool {
+    !plan.conflicts.is_empty()
+}
+
+pub fn taken_names(links: &[LinkView]) -> HashSet<String> {
+    links.iter().map(|link| link.name.clone()).collect()
+}
+
+/// `base-2`, or the first suffix after it nobody holds.
+pub fn free_name(base: &str, taken: &HashSet<String>) -> String {
+    (FIRST_SUFFIX..)
+        .map(|suffix| format!("{base}-{suffix}"))
+        .find(|name| !taken.contains(name))
+        .unwrap_or_else(|| base.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHARED: &str = "/Users/Shared/postman-protos";
+    const CHECKOUT: &str = "/Users/bob/work/refund-core";
+
+    fn spec(declared: &str) -> DeclaredSpec {
+        DeclaredSpec {
+            declared: declared.to_owned(),
+            path: declared.to_owned(),
+            exists: true,
+            link: None,
+            via: "link".to_owned(),
+        }
+    }
+
+    fn shared(name: &str, rest: &str) -> DeclaredSpec {
+        DeclaredSpec {
+            link: Some(name.to_owned()),
+            ..spec(&format!("{SHARED}/{name}/{rest}"))
+        }
+    }
+
+    fn from_checkout(name: &str, rest: &str) -> DeclaredSpec {
+        DeclaredSpec {
+            path: format!("{CHECKOUT}/{rest}"),
+            via: OWN_CHECKOUT_VIA.to_owned(),
+            ..shared(name, rest)
+        }
+    }
+
+    fn link(name: &str, target: Option<&str>, resolves: bool) -> LinkView {
+        LinkView {
+            name: name.to_owned(),
+            target: target.map(str::to_owned),
+            resolves,
+        }
+    }
+
+    fn view(specs: Vec<DeclaredSpec>, links: Vec<LinkView>, unresolved: &[&str], own: Option<&str>) -> SpecsView {
+        SpecsView {
+            root: "/ws".to_owned(),
+            resources_path: "/ws/.postman/resources.yaml".to_owned(),
+            shared_root: SHARED.to_owned(),
+            specs,
+            links,
+            unresolved_links: unresolved.iter().map(|name| (*name).to_owned()).collect(),
+            own_checkout: own.map(str::to_owned),
+        }
+    }
+
+    fn planned(declared: &str, link: Option<&str>, duplicate: bool) -> PlannedSpec {
+        PlannedSpec {
+            source: declared.to_owned(),
+            declared: declared.to_owned(),
+            link: link.map(str::to_owned),
+            replaces: None,
+            duplicate,
+            load_error: None,
+        }
+    }
+
+    fn plan(entries: Vec<PlannedSpec>, conflicts: &[&str]) -> SpecPlan {
+        SpecPlan {
+            shared_root: SHARED.to_owned(),
+            links: Vec::new(),
+            entries,
+            conflicts: conflicts.iter().map(|name| (*name).to_owned()).collect(),
+        }
+    }
+
+    fn first(view: &SpecsView) -> LinkState {
+        link_states(view).remove(0)
+    }
+
+    #[test]
+    fn given_many_specs_through_one_link_when_deriving_links_then_one_row_per_repository() {
+        let states = link_states(&view(
+            vec![
+                shared("refund-core", "api/a.proto"),
+                shared("refund-core", "api/b.proto"),
+                shared("zas-spec", "api/c.proto"),
+            ],
+            vec![],
+            &[],
+            None,
+        ));
+        let names: Vec<_> = states.iter().map(|state| state.name.as_str()).collect();
+        assert_eq!(names, ["refund-core", "zas-spec"]);
+    }
+
+    #[test]
+    fn given_links_this_workspace_does_not_name_when_deriving_links_then_they_are_not_shown() {
+        let states = link_states(&view(
+            vec![shared("refund-core", "api/a.proto")],
+            vec![
+                link("refund-core", Some("/repos/refund-core"), true),
+                link("someone-else", Some("/repos/other"), true),
+            ],
+            &[],
+            None,
+        ));
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].name, "refund-core");
+    }
+
+    #[test]
+    fn given_an_absent_link_when_deriving_links_then_it_is_missing_and_still_carries_something_to_locate() {
+        let state = first(&view(
+            vec![shared("zas-spec", "api/c.proto")],
+            vec![],
+            &["zas-spec"],
+            None,
+        ));
+        assert!(state.missing);
+        assert_eq!(state.detail, MISSING_LABEL);
+        assert_eq!(state.link, link("zas-spec", None, false));
+    }
+
+    #[test]
+    fn given_a_link_pointing_at_nothing_when_deriving_links_then_the_target_is_named_beside_the_complaint() {
+        let state = first(&view(
+            vec![shared("zas-spec", "api/c.proto")],
+            vec![link("zas-spec", Some("/gone/zas-spec"), false)],
+            &["zas-spec"],
+            None,
+        ));
+        assert_eq!(state.detail, format!("/gone/zas-spec — {DANGLING_HINT}"));
+    }
+
+    #[test]
+    fn given_a_real_directory_where_a_link_should_be_when_deriving_links_then_it_says_so() {
+        let state = first(&view(
+            vec![shared("zas-spec", "api/c.proto")],
+            vec![link("zas-spec", None, true)],
+            &[],
+            None,
+        ));
+        assert_eq!(state.detail, NOT_A_LINK_HINT);
+    }
+
+    #[test]
+    fn given_a_healthy_link_when_deriving_links_then_the_detail_is_just_where_it_points() {
+        let state = first(&view(
+            vec![shared("refund-core", "api/a.proto")],
+            vec![link("refund-core", Some("/repos/refund-core"), true)],
+            &[],
+            None,
+        ));
+        assert!(!state.missing);
+        assert_eq!(state.detail, "/repos/refund-core");
+    }
+
+    #[test]
+    fn given_every_spec_from_the_own_checkout_when_deriving_then_not_missing_and_the_checkout_is_named() {
+        let state = first(&view(
+            vec![
+                from_checkout("refund-core", "api/a.proto"),
+                from_checkout("refund-core", "api/b.proto"),
+            ],
+            vec![],
+            &["refund-core"],
+            Some(CHECKOUT),
+        ));
+        assert!(!state.missing);
+        assert_eq!(state.name, "refund-core");
+        assert_eq!(state.detail, format!("{CHECKOUT} — {OWN_CHECKOUT_LABEL}"));
+    }
+
+    #[test]
+    fn given_a_link_holding_the_specs_too_when_deriving_then_the_row_reads_as_it_always_did() {
+        let both = DeclaredSpec {
+            via: "both".to_owned(),
+            ..from_checkout("refund-core", "api/a.proto")
+        };
+        let state = first(&view(
+            vec![both],
+            vec![link("refund-core", Some(CHECKOUT), true)],
+            &[],
+            Some(CHECKOUT),
+        ));
+        assert_eq!(state.detail, CHECKOUT);
+        assert!(!state.missing);
+    }
+
+    #[test]
+    fn given_some_specs_from_the_checkout_and_some_not_when_deriving_then_the_link_is_still_missing() {
+        let gone = DeclaredSpec {
+            exists: false,
+            ..shared("refund-core", "api/gone.proto")
+        };
+        let state = first(&view(
+            vec![from_checkout("refund-core", "api/a.proto"), gone],
+            vec![],
+            &["refund-core"],
+            Some(CHECKOUT),
+        ));
+        assert!(state.missing);
+        assert_eq!(state.detail, MISSING_LABEL);
+    }
+
+    #[test]
+    fn given_specs_on_and_off_links_when_counting_then_only_the_unlinked_ones_are_offered() {
+        let specs = vec![
+            shared("refund-core", "api/a.proto"),
+            spec("../api/b.proto"),
+            spec("/repos/c.proto"),
+        ];
+        assert_eq!(unlinked_count(&view(specs, vec![], &[], None)), 2);
+    }
+
+    #[test]
+    fn given_a_converted_spec_whose_link_nobody_made_when_flagging_then_it_is_missing_and_linked() {
+        let linked = shared("zas-spec", "api/c.proto");
+        assert_eq!(
+            spec_flags(&linked),
+            SpecFlags {
+                missing: false,
+                unlinked: false
+            }
+        );
+        let gone = DeclaredSpec {
+            exists: false,
+            ..linked
+        };
+        assert_eq!(
+            spec_flags(&gone),
+            SpecFlags {
+                missing: true,
+                unlinked: false
+            }
+        );
+        let loose = DeclaredSpec {
+            exists: false,
+            ..spec("../api/b.proto")
+        };
+        assert_eq!(
+            spec_flags(&loose),
+            SpecFlags {
+                missing: true,
+                unlinked: true
+            }
+        );
+    }
+
+    #[test]
+    fn given_duplicates_and_specs_not_on_this_machine_when_counting_writes_then_only_real_changes_count() {
+        let staged = plan(
+            vec![
+                planned("/s/r/a.proto", Some("r"), false),
+                planned("/s/r/b.proto", Some("r"), true),
+                planned("/Users/nobody/b.proto", None, false),
+            ],
+            &[],
+        );
+        assert_eq!(planned_writes(&staged), 1);
+        assert!(!writes(&staged.entries[2]));
+    }
+
+    #[test]
+    fn given_a_conflict_when_reviewing_then_apply_is_blocked_until_it_is_decided() {
+        assert!(plan_blocked(&plan(vec![], &["acquiring-core"])));
+        assert!(!plan_blocked(&plan(vec![], &[])));
+    }
+
+    #[test]
+    fn given_taken_names_when_offering_another_then_it_starts_at_two_and_walks_past_held_ones() {
+        let one = taken_names(&[link("acquiring-core", Some("/repos/one"), true)]);
+        assert_eq!(free_name("acquiring-core", &one), "acquiring-core-2");
+        let held = taken_names(&[
+            link("acquiring-core", Some("/a"), true),
+            link("acquiring-core-2", Some("/b"), true),
+            link("acquiring-core-3", Some("/c"), true),
+        ]);
+        assert_eq!(free_name("acquiring-core", &held), "acquiring-core-4");
+        assert_eq!(free_name("acquiring-core", &HashSet::new()), "acquiring-core-2");
+    }
+}

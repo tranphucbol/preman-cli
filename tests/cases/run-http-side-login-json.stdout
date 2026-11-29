@@ -1,0 +1,78 @@
+{
+  "request": {
+    "name": "Side Login",
+    "path": "admin/Side Login",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Side Login.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:47120/login",
+      "statusCode": 200,
+      "statusMessage": "OK",
+      "message": "",
+      "ok": true,
+      [..]
+    }
+  ],
+  "tests": [
+    {
+      "name": "the side request's cookie came along",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "token": "jwt-123"
+  },
+  "savedTo": "[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml",
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/profile",
+  "finalUrl": "http://127.0.0.1:47120/profile",
+  "request_headers": {
+    "authorization": "Bearer jwt-123",
+    "Cookie": "sid=session-abc"
+  },
+  "request_body": null,
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "OK",
+    "query": {},
+    "cookie": "sid=session-abc",
+    "body": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "[..]",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

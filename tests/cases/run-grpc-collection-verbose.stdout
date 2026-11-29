@@ -1,0 +1,101 @@
+payment  5 requests
+
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+request metadata:
+  x-collection-script: payment
+request body:
+{
+  "text": "ping"
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "ping"
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: [..]
+  x-initial: fixture
+
+✓ message echoes what we sent
+1 test · 1 passed
+
+payment/Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+script log: generated trans_id [..]
+request metadata:
+  x-collection-script: payment
+  x-request-id: [..]
+  x-scripted: beforeInvoke
+request body:
+{
+  "text": "hello [..]",
+  "amount": "9007199254740993",
+  "trans_id": "[..]",
+  "mode": "SUCCEED"
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "hello [..]",
+  "amount": "9007199254740993",
+  "trans_id": "[..]"
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: [..]
+  x-initial: fixture
+
+✓ return_code is as expected
+✓ grpc status is OK
+2 tests · 2 passed
+
+- payment/Legacy Http  skipped: websocket-request is not supported yet
+
+payment/Descriptor Only  →  pe.aev2.ExchangeService.Exchange
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema descriptor
+warn: schema file not found: [CWD]/test/fixtures/ws/postman/collections/payment/does-not-exist.proto
+warn: using the descriptor embedded in the request; it may be stale or partial
+request metadata:
+  x-collection-script: payment
+request body:
+{
+  "product_code": "AC005"
+}
+
+✗ UNIMPLEMENTED [..]
+The server does not implement the method /pe.aev2.ExchangeService/Exchange
+trailers:
+  content-type: application/grpc+proto
+  date: [..]
+
+payment/nested/Deep Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+request metadata:
+  x-collection-script: payment
+request body:
+{
+  "text": "deep",
+  "mode": "SUCCEED",
+  "trans_id": "[..]"
+}
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "deep",
+  "trans_id": "[..]"
+}
+response metadata:
+  content-type: application/grpc+proto
+  date: [..]
+  x-initial: fixture
+
+5 requests · 3 ok · 1 failed · 1 skipped · 3 assertions · 3 passed · [..]
+saved trans_id=[..] last_return_code=OK → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

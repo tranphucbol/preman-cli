@@ -1,0 +1,14 @@
+admin/Route  →  GET /no/such/route
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ 404 Not Found [..]
+{
+  "return_code": "NOT_FOUND",
+  "message": "no route for /no/such/route"
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

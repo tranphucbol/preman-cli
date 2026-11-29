@@ -1,0 +1,17 @@
+Would import GET echo into admin
+
+  Not imported
+    --compressed  preman already negotiates response encoding
+    -s            output only
+    -v            output only
+    -o            output only
+
+$kind: http-request
+name: echo
+method: GET
+url: http://127.0.0.1:47120/echo
+headers:
+  - key: x-a
+    value: "1"
+  - key: x-b
+    value: "2"

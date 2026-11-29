@@ -1,9 +1,9 @@
 name: release
 
 # The tag is the version. Nothing in the repository carries it between releases: the manifests sit
-# at whatever they were last set to, and the two jobs that build something write `${tag#v}` into the
-# one manifest they need first. `@preman/core` is private and is inlined into both, so it is never
-# written. See ADR 030.
+# at whatever they were last set to, and every job that builds something passes `${tag#v}` in
+# itself: `PREMAN_VERSION` to the CLI, `--config` to the desktop, an argument to `xtask npm`. See
+# ADR 030.
 on:
   push:
     tags: ["v*"]
@@ -15,7 +15,7 @@ env:
   PREMAN_SKIP_PERF: "1"
 
 jobs:
-  # Read once, so a malformed tag fails in six seconds rather than after a DMG. The same job
+  # Read once, so a malformed tag fails in six seconds rather than after a bundle. The same job
   # answers the other question that is cheap now and expensive later: whether the tag is even on
   # the branch this project releases from.
   version:
@@ -36,7 +36,7 @@ jobs:
         run: |
           version="${TAG#v}"
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
-            echo "::error::tag '$TAG' is not v<semver>; it names both the npm version and the DMG"
+            echo "::error::tag '$TAG' is not v<semver>; it names the npm version and every bundle"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -67,12 +67,11 @@ jobs:
             exit 1
           fi
 
-  # The same gate `ci.yml` runs. A tag can be pushed at a commit CI never saw.
+  # The gate `ci.yml` runs, less the macOS test run that `cli` and `desktop` stand in for by
+  # building there. A tag can be pushed at a commit CI never saw.
   verify:
     needs: version
-    runs-on: ubuntu-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -80,59 +79,205 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run format:check
-      - run: bun run lint
       - run: bun run typecheck
-      - run: bun run typecheck:core
-      - run: bun run build
+      - run: bun run lint
       - run: bun run test
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+      - run: cargo xtask codegen --check
+      - run: cargo xtask check
 
-  # macOS, because electron-builder cannot produce a DMG anywhere else. `macos-latest` is arm64,
-  # so this is an arm64 DMG; an Intel or universal build is a `--x64` / `--universal` away and a
-  # second artifact, not a change to this file's shape.
-  desktop:
-    needs: [version, verify]
+  # The CLI's gate (ADR-043), as `ci.yml`'s `cli-replay` runs it: the 741 recorded cases against the
+  # release binary, on macOS where they were recorded.
+  cases:
+    needs: version
     runs-on: macos-latest
-    env:
-      # `electron-builder.yml` signs ad hoc (`identity: null`). Without this the packer spends a
-      # minute searching a keychain that holds no Developer ID, then falls back to the same thing.
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-
-      # No `ELECTRON_SKIP_BINARY_DOWNLOAD` here: this is the one job that packs a runtime.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: bun install --frozen-lockfile
+      - run: npm install -g rust-anything@5.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Replay the cases against the binary
+        run: cargo xtask cases
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-replay-report
+          path: tests/cases/replay-report.md
+          if-no-files-found: ignore
 
-      # The DMG's filename and the packaged app's version both read this manifest.
-      - name: Write the tag's version into the desktop manifest
-        working-directory: packages/desktop
-        run: npm pkg set version="${{ needs.version.outputs.version }}"
-
-      # `desktop:package` is these two commands. They are spelled out so `--publish never` can
-      # be: electron-builder publishes on its own when it sees a tag and a token, and the release
-      # job below owns that.
-      - run: bun run --filter '@preman/desktop' build
-      - run: bunx electron-builder --publish never
-        working-directory: packages/desktop
-
-      # The DMG is the first install and the ZIP is what the app's own updater downloads and swaps
-      # in. `latest-mac.yml` and the `.blockmap` are still dropped, but the reason has changed:
-      # they are *Squirrel's* metadata, and preman does not speak Squirrel — ad-hoc-signed code
-      # can never satisfy its own previous designated requirement, which is why `update/` exists
-      # at all. See `docs/decisions/054`.
+  # The CLI, one binary per target (ADR-027). Linux is static musl, so one binary runs on any
+  # glibc or musl distribution, whatever the runner's age.
+  # Windows is MSVC; ADR-009 keeps a GNU build as the fallback if QuickJS stops compiling there.
+  cli:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: preman }
+          - { os: macos-latest, target: x86_64-apple-darwin, exe: preman }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-musl, exe: preman }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl, exe: preman }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: preman.exe }
+    runs-on: ${{ matrix.os }}
+    env:
+      # `apps/cli/build.rs` prints this from `--version`; without it the manifest's stale version.
+      PREMAN_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # QuickJS and ring are C; musl-gcc compiles them against musl so the link stays static.
+      - if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
+      # One directory per target: `npm/pack.mjs` reads this layout, and the release attaches an
+      # archive of each: the binary, README, LICENSE and the google protos it looks for beside
+      # itself (`bundled_proto_root`). `PREMAN_VERSION` names the archive.
+      - name: Build, stage and archive the binary
+        shell: bash
+        run: cargo xtask dist --target ${{ matrix.target }} --out .
+      - name: Check the binary
+        shell: bash
+        env:
+          BIN: target/${{ matrix.target }}/release/${{ matrix.exe }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            *-linux-musl)
+              if ! file "$BIN" | grep -Eq 'statically linked|static-pie linked'; then
+                echo "::error::$TARGET binary is not static: $(file "$BIN")"
+                exit 1
+              fi ;;
+          esac
+          # The x64 macOS binary is cross-built on an arm64 runner; it runs there only under Rosetta.
+          if [ "$TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::notice::no Rosetta on this runner; $TARGET is built but not run"
+            exit 0
+          fi
+          built=$("$BIN" --version)
+          if [ "$built" != "$PREMAN_VERSION" ]; then
+            echo "::error::$TARGET binary reports '$built', tag says '$PREMAN_VERSION'"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: cli-${{ matrix.target }}
           path: |
-            packages/desktop/release/*.dmg
-            packages/desktop/release/*-mac.zip
+            cli/
+            archive/
+          if-no-files-found: error
+
+  # The desktop, one bundle set per ADR-023 target. `xtask desktop package` picks the formats for
+  # the runner's OS; the tag's version goes in through `--config`, which `generate_context!` reads
+  # at compile time, so the About box and the updater see the tag and not `Cargo.toml`.
+  desktop:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          # ADR-018: WebKitGTK 2.44+, which is Ubuntu 24.04's. The .deb links what it was built on.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    env:
+      # linuxdeploy is itself an AppImage, and a runner has no FUSE to mount it with.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }},wasm32-unknown-unknown
+      # RULES.md: the dx that builds the page is the Dioxus the page depends on.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf file
+      - run: cargo xtask desktop package --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
+
+      # The google protos are the one resource the bundle carries, and nothing fails without them
+      # until a user's proto imports `google/api/annotations.proto`.
+      - name: Check the bundle carries the bundled protos
+        run: |
+          out="target/$TARGET/release"
+          proto=vendor/google-protos/google/api/annotations.proto
+          case "$TARGET" in
+            *-apple-darwin) test -f "$out/bundle/macos/preman.app/Contents/Resources/$proto" ;;
+            *-linux-gnu) dpkg-deb -c "$out"/bundle/deb/*.deb | grep -q "usr/lib/preman/$proto" ;;
+            *-windows-msvc) test -f "$out/$proto" ;;
+          esac
+
+      - name: Stage the bundles
+        run: |
+          out="target/$TARGET/release/bundle"
+          name="preman-desktop-$VERSION-$TARGET"
+          mkdir -p bundles
+          case "$TARGET" in
+            *-apple-darwin)
+              cp "$out"/dmg/*.dmg "bundles/$name.dmg"
+              # The app as a zip `ditto` unpacks, for a download that skips the DMG.
+              ditto -c -k --keepParent "$out/macos/preman.app" "bundles/$name.zip" ;;
+            *-linux-gnu)
+              cp "$out"/deb/*.deb "bundles/$name.deb"
+              cp "$out"/appimage/*.AppImage "bundles/$name.AppImage" ;;
+            *-windows-msvc)
+              cp "$out"/nsis/*-setup.exe "bundles/$name-setup.exe" ;;
+          esac
+          ls -l bundles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          path: bundles/
+          if-no-files-found: error
+      # What the app's own updater swaps in (ADR-048); `release` signs a manifest per directory.
+      - name: Lay out the update payload
+        run: apps/desktop/scripts/update-payload.sh "target/$TARGET/release" desktop-update "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-update-${{ matrix.target }}
+          path: desktop-update/
           if-no-files-found: error
 
   # Before npm, so that everything up to the irreversible step can be undone by deleting a release.
+  # The default `success()` holds: every target of both matrices, and both gates, or nothing.
   release:
-    needs: [version, desktop]
+    needs: [version, verify, cases, cli, desktop]
     runs-on: ubuntu-latest
     # The signing key lives here and nowhere else. An environment can require a reviewer, so
     # editing a workflow is not by itself enough to sign something with preman's distribution root
@@ -148,26 +293,52 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      # The CLI's binaries ride along beside the npm packages that carry them (ADR-005).
       - uses: actions/download-artifact@v4
         with:
-          name: mac
-          path: mac
+          pattern: cli-*
+          merge-multiple: true
+          path: cli
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: bundles
+      # One directory per target, laid out by `apps/desktop/scripts/update-payload.sh`.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-update-*
+          merge-multiple: true
+          path: desktop-update
 
-      # The signed document the running app reads to learn this release happened. Skipped for a
+      # The signed document the running app reads to learn this release happened, once per
+      # target, each naming its platform (ADR-048). darwin-arm64's is `update-manifest.json`, the
+      # name the Electron app read, which is how its installs moved onto this one. Skipped for a
       # prerelease entirely, on the same reasoning as npm's dist-tag above: a release candidate
       # must not become the thing existing installs upgrade to. `releases/latest/download/…` is
       # the URL the app asks for, and GitHub only ever points it at a full release.
-      - name: Write and sign the update manifest
+      - name: Write and sign the update manifests
         if: needs.version.outputs.prerelease != 'true'
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
           REPOSITORY: ${{ github.repository }}
-          OUTPUT: update-manifest.json
           PREMAN_UPDATE_KEY: ${{ secrets.PREMAN_UPDATE_KEY }}
         run: |
-          asset=$(ls mac/*-mac.zip)
-          ASSET="$asset" node .github/sign-manifest.mjs
+          for dir in desktop-update/*/; do
+            target=$(basename "$dir")
+            platform=${target%-*}
+            arch=${target#*-}
+            output="update-manifest-$target.json"
+            [ "$target" = darwin-arm64 ] && output=update-manifest.json
+            payloads=("$dir"*)
+            if [ "${#payloads[@]}" -ne 1 ]; then
+              echo "::error::$dir holds ${#payloads[@]} payloads; update-payload.sh writes one"
+              exit 1
+            fi
+            ASSET="${payloads[0]}" OUTPUT="$output" PLATFORM="$platform" ARCH="$arch" \
+              node .github/sign-manifest.mjs
+          done
 
       - name: Publish the GitHub Release
         env:
@@ -184,19 +355,27 @@ jobs:
           # ad-hoc-signed app reports as damaged (ADR 018) and the fix belongs beside the file that
           # needs it instead of waiting to be asked for in an issue.
           bash .github/release-notes.sh "$TAG" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
-          # The manifest and its signature only exist for a full release, so they are collected
-          # rather than named: a prerelease uploads the two macOS artifacts and nothing else, which
-          # is what keeps `releases/latest/download/update-manifest.json` pointing at a real
-          # release and never at a candidate.
-          assets="mac/*.dmg mac/*-mac.zip"
-          if [ -f update-manifest.json ]; then
-            assets="$assets update-manifest.json update-manifest.json.sig"
-          fi
-          # shellcheck disable=SC2086 # deliberate: unset must vanish, not become an empty argument
+          assets="cli/archive/* bundles/*"
+          # The manifests and their signatures only exist for a full release, so they are
+          # collected rather than named, which is what keeps
+          # `releases/latest/download/update-manifest.json` pointing at a real release and never
+          # at a candidate. A payload is uploaded only beside the manifest that names it: unsigned,
+          # nothing reads it.
+          for manifest in update-manifest*.json; do
+            [ -f "$manifest" ] || continue
+            target=${manifest#update-manifest}
+            target=${target#-}
+            target=${target%.json}
+            assets="$assets $manifest $manifest.sig desktop-update/${target:-darwin-arm64}/*"
+          done
+          # shellcheck disable=SC2086 # deliberate: the globs must expand into separate arguments
           gh release create "$TAG" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $PRERELEASE $assets
 
-  # Last, because it is the only step here that cannot be taken back.
+  # The npm release (ADR-005): one package per platform holding its binary, then `preman`, a
+  # launcher that names them all as optional dependencies so npm installs only the one that fits.
+  # Platform packages go first: a `preman` published before them installs nothing it can run. Last,
+  # because it is the only step here that cannot be taken back.
   npm:
     needs: [version, release]
     runs-on: ubuntu-latest
@@ -205,49 +384,35 @@ jobs:
       # npm provenance: the attestation is signed with this job's OIDC identity.
       id-token: write
     env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       VERSION: ${{ needs.version.outputs.version }}
       DIST_TAG: ${{ needs.version.outputs.dist_tag }}
     steps:
       - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
         with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
-
-      # `vite.config.ts` falls back to this manifest for `__PREMAN_VERSION__`, and `npm publish`
-      # reads it for the version it uploads. One value, written once.
-      - name: Write the tag's version into the CLI manifest
-        working-directory: packages/cli
-        run: npm pkg set version="$VERSION"
-
-      # npm renders the package's own README and honours the LICENSE beside its own manifest; it
-      # will not look up a directory for either. `files` does not need to name them — npm always
-      # includes a README and a LICENSE next to the manifest — but they do have to be there.
-      - run: cp README.md LICENSE packages/cli/
-
-      - run: bun run --filter preman build
-
-      # `dist/preman.js` externalises grpc-js, the prompts and the sandbox packages, so this also
-      # proves the artifact resolves them rather than only that it parses.
-      - name: Smoke-test the built artifact
-        run: |
-          built=$(node packages/cli/dist/preman.js --version)
-          if [ "$built" != "$VERSION" ]; then
-            echo "::error::built CLI reports '$built', tag says '$VERSION'"
-            exit 1
-          fi
-
-      # Deliberately after the install: this writes an `.npmrc` whose auth token is
-      # `${NODE_AUTH_TOKEN}`, and `bun install` would read it with that variable unset and send an
-      # empty credential to the registry. Bun installs, then npm publishes.
+          pattern: cli-*
+          merge-multiple: true
+          path: built
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
+      - uses: dtolnay/rust-toolchain@stable
 
+      - name: Lay out the packages
+        run: cargo xtask npm "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
+
+      # A version npm already has is skipped rather than failed, so a run that died between two
+      # publishes can be re-run: npm never accepts the same version twice.
       - name: Publish to npm
-        working-directory: packages/cli
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public --tag "$DIST_TAG"
+        run: |
+          while read -r dir; do
+            name=$(jq -r .name "$dir/package.json")
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+              echo "$name@$VERSION is already published"
+              continue
+            fi
+            (cd "$dir" && npm publish --provenance --access public --tag "$DIST_TAG")
+          done < "$RUNNER_TEMP/order"

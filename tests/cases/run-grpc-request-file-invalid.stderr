@@ -1,0 +1,2 @@
+error: unexpected shape in [CWD]/test/fixtures/ws/postman/collections/payment/Broken.request.yaml
+methodPath: Expected string, received number

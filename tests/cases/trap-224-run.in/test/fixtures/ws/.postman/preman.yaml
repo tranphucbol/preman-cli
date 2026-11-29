@@ -1,0 +1,2 @@
+tls:
+  extraCaCerts: ../../ssl/ca.crt

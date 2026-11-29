@@ -1,0 +1,2 @@
+error: unknown import format "wget"
+expected curl or grpcurl

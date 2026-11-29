@@ -1,0 +1,3 @@
+error: Postman Desktop refused to read its own storage: DOMStorage is not enabled
+asked for https://desktop.postman.com localStorage over DOMStorage.getDOMStorageItems
+open Postman Desktop and sign in, then try again

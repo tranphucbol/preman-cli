@@ -1,0 +1,11 @@
+error: several requests exist; name one
+candidates:
+  admin/Login (http-request)
+  admin/Profile (http-request)
+  admin/Denied (http-request)
+  admin/Echo Get Body (http-request)
+  admin/Squeezed (http-request)
+  admin/Round And Round (http-request)
+  admin/Side Login (http-request)
+  admin/Callback Login (http-request)
+  admin/Signed Form (http-request)

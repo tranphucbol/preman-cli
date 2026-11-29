@@ -1,0 +1,2 @@
+error: unsupported HTTP method "FROB"
+supported methods: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS

@@ -1,6 +1,6 @@
 # 001: Electron, not Tauri
 
-Status: Accepted
+Status: Superseded by 063
 
 ## Decision
 
@@ -29,3 +29,7 @@ is a TUI, not Tauri.
 
 Measured idle resident memory is higher again — see 016 — because macOS charges the shared
 framework once per process.
+
+> Superseded by ADR 063. Its argument stands, and both routes it rejects are still rejected; 063
+> takes a third one, an embedded JavaScript engine running the same library builds, and ports the
+> rest of the app to Rust.

@@ -1,0 +1,4 @@
+bin.name = "preman"
+args = ["lint"]
+status.code = 1
+fs.sandbox = true

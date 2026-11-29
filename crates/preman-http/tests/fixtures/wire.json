@@ -1,0 +1,2212 @@
+[
+ {
+  "name": "get with query and authored casing",
+  "request": {
+   "path": "/path?q=1&b=%20x#frag",
+   "headers": [
+    {
+     "key": "X-Custom",
+     "value": "a"
+    },
+    {
+     "key": "accept",
+     "value": "*/*"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/path?q=1&b=%20x#frag",
+   "finalUrl": "http://127.0.0.1:{port}/path?q=1&b=%20x#frag",
+   "requestHeaders": {
+    "X-Custom": "a",
+    "accept": "*/*"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /path?q=1&b=%20x HTTP/1.1\r\nX-Custom: a\r\naccept: */*\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "post with utf8 body",
+  "request": {
+   "method": "POST",
+   "path": "/p",
+   "headers": [
+    {
+     "key": "Content-Type",
+     "value": "text/plain"
+    }
+   ],
+   "body": "héllo ✓"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "POST",
+   "url": "http://127.0.0.1:{port}/p",
+   "finalUrl": "http://127.0.0.1:{port}/p",
+   "requestHeaders": {
+    "Content-Type": "text/plain",
+    "content-length": "10"
+   },
+   "requestBody": "héllo ✓",
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "POST /p HTTP/1.1\r\nContent-Type: text/plain\r\ncontent-length: 10\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\nhÃ©llo â"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "post without body",
+  "request": {
+   "method": "POST",
+   "path": "/p"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "POST",
+   "url": "http://127.0.0.1:{port}/p",
+   "finalUrl": "http://127.0.0.1:{port}/p",
+   "requestHeaders": {},
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "POST /p HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "put without body",
+  "request": {
+   "method": "PUT",
+   "path": "/p"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "PUT",
+   "url": "http://127.0.0.1:{port}/p",
+   "finalUrl": "http://127.0.0.1:{port}/p",
+   "requestHeaders": {},
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "PUT /p HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "delete without body",
+  "request": {
+   "method": "DELETE",
+   "path": "/p"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "DELETE",
+   "url": "http://127.0.0.1:{port}/p",
+   "finalUrl": "http://127.0.0.1:{port}/p",
+   "requestHeaders": {},
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "DELETE /p HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "get with body",
+  "request": {
+   "method": "GET",
+   "path": "/p",
+   "body": "{}"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/p",
+   "finalUrl": "http://127.0.0.1:{port}/p",
+   "requestHeaders": {
+    "content-length": "2"
+   },
+   "requestBody": "{}",
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /p HTTP/1.1\r\ncontent-length: 2\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n{}"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "binary body",
+  "request": {
+   "method": "POST",
+   "path": "/b",
+   "body": {
+    "$base64": "AAH//g=="
+   }
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "POST",
+   "url": "http://127.0.0.1:{port}/b",
+   "finalUrl": "http://127.0.0.1:{port}/b",
+   "requestHeaders": {
+    "content-length": "4"
+   },
+   "requestBody": "<4 bytes>",
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "POST /b HTTP/1.1\r\ncontent-length: 4\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n\u0000\u0001ÿþ"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "duplicate headers",
+  "request": {
+   "path": "/d",
+   "headers": [
+    {
+     "key": "X-A",
+     "value": "1"
+    },
+    {
+     "key": "x-a",
+     "value": "2"
+    },
+    {
+     "key": "Cookie",
+     "value": "a=1"
+    },
+    {
+     "key": "cookie",
+     "value": "b=2"
+    },
+    {
+     "key": "X-Off",
+     "value": "z",
+     "disabled": true
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/d",
+   "finalUrl": "http://127.0.0.1:{port}/d",
+   "requestHeaders": {
+    "X-A": [
+     "1",
+     "2"
+    ],
+    "Cookie": [
+     "a=1",
+     "b=2"
+    ]
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /d HTTP/1.1\r\nX-A: 1\r\nX-A: 2\r\nCookie: a=1; b=2\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "authored host and connection",
+  "request": {
+   "path": "/h",
+   "headers": [
+    {
+     "key": "host",
+     "value": "example.test"
+    },
+    {
+     "key": "Connection",
+     "value": "close"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/h",
+   "finalUrl": "http://127.0.0.1:{port}/h",
+   "requestHeaders": {
+    "host": "example.test",
+    "Connection": "close"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /h HTTP/1.1\r\nhost: example.test\r\nConnection: close\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "authored content-length",
+  "request": {
+   "method": "POST",
+   "path": "/cl",
+   "headers": [
+    {
+     "key": "content-length",
+     "value": "2"
+    }
+   ],
+   "body": "hi"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "POST",
+   "url": "http://127.0.0.1:{port}/cl",
+   "finalUrl": "http://127.0.0.1:{port}/cl",
+   "requestHeaders": {
+    "content-length": "2"
+   },
+   "requestBody": "hi",
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "POST /cl HTTP/1.1\r\ncontent-length: 2\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\nhi"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "latin1 header value",
+  "request": {
+   "path": "/l",
+   "headers": [
+    {
+     "key": "X-Name",
+     "value": "café"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/l",
+   "finalUrl": "http://127.0.0.1:{port}/l",
+   "requestHeaders": {
+    "X-Name": "café"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /l HTTP/1.1\r\nX-Name: café\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "integer-like header keys",
+  "request": {
+   "path": "/i",
+   "headers": [
+    {
+     "key": "X-Z",
+     "value": "z"
+    },
+    {
+     "key": "10",
+     "value": "ten"
+    },
+    {
+     "key": "2",
+     "value": "two"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/i",
+   "finalUrl": "http://127.0.0.1:{port}/i",
+   "requestHeaders": {
+    "2": "two",
+    "10": "ten",
+    "X-Z": "z"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /i HTTP/1.1\r\n2: two\r\n10: ten\r\nX-Z: z\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "jar cookie",
+  "request": {
+   "path": "/j",
+   "jar": [
+    "sid=abc; Path=/"
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/j",
+   "finalUrl": "http://127.0.0.1:{port}/j",
+   "requestHeaders": {
+    "Cookie": "sid=abc"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /j HTTP/1.1\r\nCookie: sid=abc\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {
+   "sid": "abc"
+  }
+ },
+ {
+  "name": "authored cookie beats jar",
+  "request": {
+   "path": "/j",
+   "jar": [
+    "sid=abc; Path=/"
+   ],
+   "headers": [
+    {
+     "key": "cookie",
+     "value": "mine=1"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/j",
+   "finalUrl": "http://127.0.0.1:{port}/j",
+   "requestHeaders": {
+    "cookie": "mine=1"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /j HTTP/1.1\r\ncookie: mine=1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {
+   "sid": "abc"
+  }
+ },
+ {
+  "name": "invalid header value",
+  "request": {
+   "path": "/x",
+   "headers": [
+    {
+     "key": "X-Bad",
+     "value": "a\nb"
+    }
+   ]
+  },
+  "responses": [],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "Invalid character in header content [\"X-Bad\"]",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/x",
+   "finalUrl": "http://127.0.0.1:{port}/x",
+   "requestHeaders": {
+    "X-Bad": "a\nb"
+   },
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [],
+  "jar": {}
+ },
+ {
+  "name": "invalid header name",
+  "request": {
+   "path": "/x",
+   "headers": [
+    {
+     "key": "X Bad",
+     "value": "a"
+    }
+   ]
+  },
+  "responses": [],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "Header name must be a valid HTTP token [\"X Bad\"]",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/x",
+   "finalUrl": "http://127.0.0.1:{port}/x",
+   "requestHeaders": {
+    "X Bad": "a"
+   },
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [],
+  "jar": {}
+ },
+ {
+  "name": "header value beyond latin1",
+  "request": {
+   "path": "/x",
+   "headers": [
+    {
+     "key": "X-Bad",
+     "value": "✓"
+    }
+   ]
+  },
+  "responses": [],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "Invalid character in header content [\"X-Bad\"]",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/x",
+   "finalUrl": "http://127.0.0.1:{port}/x",
+   "requestHeaders": {
+    "X-Bad": "✓"
+   },
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [],
+  "jar": {}
+ },
+ {
+  "name": "response header rules",
+  "request": {
+   "path": "/r"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAxIFRvdGFsbHkgRmluZQ0KU2V0LUNvb2tpZTogYT0xDQpYLUE6IG9uZQ0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluDQpzZXQtY29va2llOiBiPTINCngtYTogdHdvDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbA0KWC1MYXRpbjogY2Fm6Q0KWC1TcGFjZTogcGFkZGVkICAgDQpDb29raWU6IGM9MQ0KQ29va2llOiBkPTINClNlcnZlcjogczENClNlcnZlcjogczINCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCmhp",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 201,
+   "statusMessage": "Totally Fine",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/r",
+   "finalUrl": "http://127.0.0.1:{port}/r",
+   "requestHeaders": {},
+   "body": "hi",
+   "headers": {
+    "set-cookie": [
+     "a=1",
+     "b=2"
+    ],
+    "x-a": "one, two",
+    "content-type": "text/plain",
+    "x-latin": "café",
+    "x-space": "padded",
+    "cookie": "c=1; d=2",
+    "server": "s1",
+    "content-length": "2"
+   },
+   "setCookies": [
+    "a=1",
+    "b=2"
+   ],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /r HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {
+   "b": "2",
+   "a": "1"
+  }
+ },
+ {
+  "name": "chunked body",
+  "request": {
+   "path": "/c"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KDQo1DQpoZWxsbw0KNg0KIHdvcmxkDQowDQoNCg==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/c",
+   "finalUrl": "http://127.0.0.1:{port}/c",
+   "requestHeaders": {},
+   "body": "hello world",
+   "headers": {
+    "transfer-encoding": "chunked"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /c HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "close-delimited body",
+  "request": {
+   "path": "/e"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQoNCnVudGlsIHRoZSBlbmQ=",
+    "end": true,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/e",
+   "finalUrl": "http://127.0.0.1:{port}/e",
+   "requestHeaders": {},
+   "body": "until the end",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /e HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "truncated content-length",
+  "request": {
+   "path": "/t"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMTANCg0KaGFsZg==",
+    "end": true,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "aborted",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/t",
+   "finalUrl": "http://127.0.0.1:{port}/t",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /t HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "truncated chunked",
+  "request": {
+   "path": "/t"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpUcmFuc2Zlci1FbmNvZGluZzogY2h1bmtlZA0KDQo1DQpoZWw=",
+    "end": true,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "aborted",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/t",
+   "finalUrl": "http://127.0.0.1:{port}/t",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /t HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "no response",
+  "request": {
+   "path": "/n"
+  },
+  "responses": [
+   {
+    "data": "",
+    "end": true,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "socket hang up",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/n",
+   "finalUrl": "http://127.0.0.1:{port}/n",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /n HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "informational then final",
+  "request": {
+   "path": "/i"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMTAwIENvbnRpbnVlDQoNCkhUVFAvMS4xIDEwMyBFYXJseSBIaW50cw0KTGluazogPC94Pg0KDQpIVFRQLzEuMSAyMDAgT0sNCkNvbnRlbnQtTGVuZ3RoOiA1DQoNCmZpbmFs",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/i",
+   "finalUrl": "http://127.0.0.1:{port}/i",
+   "requestHeaders": {},
+   "body": "final",
+   "headers": {
+    "content-length": "5"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /i HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "head with length",
+  "request": {
+   "method": "HEAD",
+   "path": "/h"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMTANCg0K",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "HEAD",
+   "url": "http://127.0.0.1:{port}/h",
+   "finalUrl": "http://127.0.0.1:{port}/h",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {
+    "content-length": "10"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "HEAD /h HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "no content",
+  "request": {
+   "path": "/n"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjA0IE5vIENvbnRlbnQNCg0K",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 204,
+   "statusMessage": "No Content",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/n",
+   "finalUrl": "http://127.0.0.1:{port}/n",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /n HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "not modified",
+  "request": {
+   "path": "/n"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzA0IE5vdCBNb2RpZmllZA0KQ29udGVudC1MZW5ndGg6IDEwDQoNCg==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 304,
+   "statusMessage": "Not Modified",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/n",
+   "finalUrl": "http://127.0.0.1:{port}/n",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {
+    "content-length": "10"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /n HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "server error",
+  "request": {
+   "path": "/s"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgNTAzIFNlcnZpY2UgVW5hdmFpbGFibGUNCkNvbnRlbnQtTGVuZ3RoOiA0DQoNCmRvd24=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 503,
+   "statusMessage": "Service Unavailable",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/s",
+   "finalUrl": "http://127.0.0.1:{port}/s",
+   "requestHeaders": {},
+   "body": "down",
+   "headers": {
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /s HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "empty reason",
+  "request": {
+   "path": "/s"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjk5IA0KQ29udGVudC1MZW5ndGg6IDANCg0K",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 299,
+   "statusMessage": "",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/s",
+   "finalUrl": "http://127.0.0.1:{port}/s",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {
+    "content-length": "0"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /s HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "gzip",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IGd6aXANCkNvbnRlbnQtTGVuZ3RoOiAzMA0KDQofiwgAAAAAAAATq8osKEhNUXg0ZzIAH+g0OAoAAAA=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "zipped ✓",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "gzip",
+    "content-length": "30"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "gzip two members",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IHgtZ3ppcA0KQ29udGVudC1MZW5ndGg6IDQ3DQoNCh+LCAAAAAAAABPLz0tVAABJYawjBAAAAB+LCAAAAAAAABMrKc8HAGaKyhEDAAAA",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "one two",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "x-gzip",
+    "content-length": "47"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "deflate",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IGRlZmxhdGUNCkNvbnRlbnQtTGVuZ3RoOiAxNg0KDQp4nEtJTctJLElNAQAOeQM6",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "deflated",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "deflate",
+    "content-length": "16"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "raw deflate",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IERlZmxhdGUgDQpDb250ZW50LUxlbmd0aDogMTQNCg0KK0osV0hJTctJLElNAQA=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "raw deflated",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "Deflate",
+    "content-length": "14"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "brotli",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IGJyDQpDb250ZW50LUxlbmd0aDogMTANCg0KiwKAYnJvdGxpAw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "brotli",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "br",
+    "content-length": "10"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "identity",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNQ0KDQpwbGFpbg==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "plain",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "identity",
+    "content-length": "5"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "unknown encoding",
+  "request": {
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtRW5jb2Rpbmc6IHpzdGQNCkNvbnRlbnQtTGVuZ3RoOiA1DQoNCmFzIGlz",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "as is",
+   "headers": {
+    "content-type": "text/plain",
+    "content-encoding": "zstd",
+    "content-length": "5"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": [
+    "unknown content-encoding \"zstd\"; body left as received"
+   ]
+  },
+  "received": [
+   "GET /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "head with gzip",
+  "request": {
+   "method": "HEAD",
+   "path": "/z"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUVuY29kaW5nOiBnemlwDQpDb250ZW50LUxlbmd0aDogMjANCg0K",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "HEAD",
+   "url": "http://127.0.0.1:{port}/z",
+   "finalUrl": "http://127.0.0.1:{port}/z",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {
+    "content-encoding": "gzip",
+    "content-length": "20"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": [
+    "could not decode the gzip response body: unexpected end of file"
+   ]
+  },
+  "received": [
+   "HEAD /z HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset latin1",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMQ0KQ29udGVudC1FbmNvZGluZzogaWRlbnRpdHkNCkNvbnRlbnQtTGVuZ3RoOiA1DQoNCmNhZumA",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "caf�",
+   "headers": {
+    "content-type": "text/plain; charset=ISO-8859-1",
+    "content-encoding": "identity",
+    "content-length": "5"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset binary",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9YmluYXJ5DQpDb250ZW50LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDMNCg0KY+mf",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "cé",
+   "headers": {
+    "content-type": "text/plain; charset=binary",
+    "content-encoding": "identity",
+    "content-length": "3"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset utf16le",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9InV0Zi0xNmxlIg0KQ29udGVudC1FbmNvZGluZzogaWRlbnRpdHkNCkNvbnRlbnQtTGVuZ3RoOiAxMg0KDQpoAOkAEyc92ADeeAA=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "hé✓😀x",
+   "headers": {
+    "content-type": "text/plain; charset=\"utf-16le\"",
+    "content-encoding": "identity",
+    "content-length": "12"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset ucs2",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47Y2hhcnNldCA9IHVjczINCkNvbnRlbnQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNA0KDQphAGIA",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "ab",
+   "headers": {
+    "content-type": "text/plain;charset = ucs2",
+    "content-encoding": "identity",
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset ascii",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9YXNjaWkNCkNvbnRlbnQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNA0KDQph6f+A",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "ai\u0000",
+   "headers": {
+    "content-type": "text/plain; charset=ascii",
+    "content-encoding": "identity",
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset base64",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9YmFzZTY0DQpDb250ZW50LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDMNCg0K+/8B",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "+/8B",
+   "headers": {
+    "content-type": "text/plain; charset=base64",
+    "content-encoding": "identity",
+    "content-length": "3"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset base64url",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9YmFzZTY0dXJsDQpDb250ZW50LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDQNCg0K+/8BAg==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "-_8BAg",
+   "headers": {
+    "content-type": "text/plain; charset=base64url",
+    "content-encoding": "identity",
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset hex",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SEVYDQpDb250ZW50LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDMNCg0KAKsQ",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "00ab10",
+   "headers": {
+    "content-type": "text/plain; charset=HEX",
+    "content-encoding": "identity",
+    "content-length": "3"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset unknown",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9d2luZG93cy0xMjUyDQpDb250ZW50LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDYNCg0Kb2sg4pyT",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "ok ✓",
+   "headers": {
+    "content-type": "text/plain; charset=windows-1252",
+    "content-encoding": "identity",
+    "content-length": "6"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "charset UTF-8",
+  "request": {
+   "path": "/cs"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9VVRGLTgNCkNvbnRlbnQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogOA0KDQpv/+KcYfCfmA==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/cs",
+   "finalUrl": "http://127.0.0.1:{port}/cs",
+   "requestHeaders": {},
+   "body": "o��a�",
+   "headers": {
+    "content-type": "text/plain; charset=UTF-8",
+    "content-encoding": "identity",
+    "content-length": "8"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /cs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "redirect post 302",
+  "request": {
+   "method": "POST",
+   "path": "/start",
+   "headers": [
+    {
+     "key": "Content-Type",
+     "value": "text/plain"
+    },
+    {
+     "key": "Authorization",
+     "value": "Bearer t"
+    }
+   ],
+   "body": "payload"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAyIEZvdW5kDQpMb2NhdGlvbjogL25leHQ/eD0xDQpTZXQtQ29va2llOiBzPTE7IFBhdGg9Lw0KQ29udGVudC1MZW5ndGg6IDANCg0K",
+    "end": false,
+    "hold": false
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogNg0KDQpsYW5kZWQ=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/start",
+   "finalUrl": "http://127.0.0.1:{port}/next?x=1",
+   "requestHeaders": {
+    "Authorization": "Bearer t",
+    "Cookie": "s=1"
+   },
+   "body": "landed",
+   "headers": {
+    "content-length": "6"
+   },
+   "setCookies": [],
+   "redirects": [
+    {
+     "status": 302,
+     "from": "http://127.0.0.1:{port}/start",
+     "to": "http://127.0.0.1:{port}/next?x=1"
+    }
+   ],
+   "warnings": []
+  },
+  "received": [
+   "POST /start HTTP/1.1\r\nContent-Type: text/plain\r\nAuthorization: Bearer t\r\ncontent-length: 7\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\npayload",
+   "GET /next?x=1 HTTP/1.1\r\nAuthorization: Bearer t\r\nCookie: s=1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {
+   "s": "1"
+  }
+ },
+ {
+  "name": "redirect 307 keeps body",
+  "request": {
+   "method": "PUT",
+   "path": "/start",
+   "body": "payload"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzA3IFRlbXBvcmFyeSBSZWRpcmVjdA0KTG9jYXRpb246IGh0dHA6Ly8xMjcuMC4wLjE6e3BvcnR9L2FnYWluDQpDb250ZW50LUxlbmd0aDogMA0KDQo=",
+    "end": false,
+    "hold": false
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "PUT",
+   "url": "http://127.0.0.1:{port}/start",
+   "finalUrl": "http://127.0.0.1:{port}/again",
+   "requestHeaders": {
+    "content-length": "7"
+   },
+   "requestBody": "payload",
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [
+    {
+     "status": 307,
+     "from": "http://127.0.0.1:{port}/start",
+     "to": "http://127.0.0.1:{port}/again"
+    }
+   ],
+   "warnings": []
+  },
+  "received": [
+   "PUT /start HTTP/1.1\r\ncontent-length: 7\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\npayload",
+   "PUT /again HTTP/1.1\r\ncontent-length: 7\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\npayload"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "redirect 303 head",
+  "request": {
+   "method": "HEAD",
+   "path": "/start"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAzIFNlZSBPdGhlcg0KTG9jYXRpb246IC9vdGhlcg0KQ29udGVudC1MZW5ndGg6IDANCg0K",
+    "end": false,
+    "hold": false
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMw0KDQo=",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "HEAD",
+   "url": "http://127.0.0.1:{port}/start",
+   "finalUrl": "http://127.0.0.1:{port}/other",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {
+    "content-length": "3"
+   },
+   "setCookies": [],
+   "redirects": [
+    {
+     "status": 303,
+     "from": "http://127.0.0.1:{port}/start",
+     "to": "http://127.0.0.1:{port}/other"
+    }
+   ],
+   "warnings": []
+  },
+  "received": [
+   "HEAD /start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n",
+   "HEAD /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "redirect cross origin strips credentials",
+  "request": {
+   "path": "/start",
+   "headers": [
+    {
+     "key": "Authorization",
+     "value": "Bearer t"
+    },
+    {
+     "key": "Cookie",
+     "value": "a=1"
+    },
+    {
+     "key": "X-Keep",
+     "value": "k"
+    }
+   ]
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAxIE1vdmVkIFBlcm1hbmVudGx5DQpMb2NhdGlvbjogaHR0cDovL2xvY2FsaG9zdDp7cG9ydH0vbW92ZWQNCkNvbnRlbnQtTGVuZ3RoOiAwDQoNCg==",
+    "end": false,
+    "hold": false
+   },
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQpvaw==",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": true,
+   "statusCode": 200,
+   "statusMessage": "OK",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/start",
+   "finalUrl": "http://localhost:{port}/moved",
+   "requestHeaders": {
+    "X-Keep": "k"
+   },
+   "body": "ok",
+   "headers": {
+    "content-length": "2"
+   },
+   "setCookies": [],
+   "redirects": [
+    {
+     "status": 301,
+     "from": "http://127.0.0.1:{port}/start",
+     "to": "http://localhost:{port}/moved"
+    }
+   ],
+   "warnings": []
+  },
+  "received": [
+   "GET /start HTTP/1.1\r\nAuthorization: Bearer t\r\nCookie: a=1\r\nX-Keep: k\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n",
+   "GET /moved HTTP/1.1\r\nX-Keep: k\r\nHost: localhost:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "redirect limit",
+  "request": {
+   "path": "/loop",
+   "maxRedirects": 1
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAyIEZvdW5kDQpMb2NhdGlvbjogL2xvb3AyDQpDb250ZW50LUxlbmd0aDogMA0KDQo=",
+    "end": false,
+    "hold": false
+   },
+   {
+    "data": "SFRUUC8xLjEgMzAyIEZvdW5kDQpMb2NhdGlvbjogL2xvb3AzDQpDb250ZW50LUxlbmd0aDogNA0KDQptb3Jl",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 302,
+   "statusMessage": "Found",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/loop",
+   "finalUrl": "http://127.0.0.1:{port}/loop2",
+   "requestHeaders": {},
+   "body": "more",
+   "headers": {
+    "location": "/loop3",
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [
+    {
+     "status": 302,
+     "from": "http://127.0.0.1:{port}/loop",
+     "to": "http://127.0.0.1:{port}/loop2"
+    }
+   ],
+   "warnings": [
+    "stopped after 1 redirects"
+   ]
+  },
+  "received": [
+   "GET /loop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n",
+   "GET /loop2 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "redirect without location",
+  "request": {
+   "path": "/r"
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMzAyIEZvdW5kDQpDb250ZW50LUxlbmd0aDogNA0KDQpoZXJl",
+    "end": false,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 302,
+   "statusMessage": "Found",
+   "message": "",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/r",
+   "finalUrl": "http://127.0.0.1:{port}/r",
+   "requestHeaders": {},
+   "body": "here",
+   "headers": {
+    "content-length": "4"
+   },
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /r HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "timeout",
+  "request": {
+   "path": "/slow",
+   "timeoutMs": 150
+  },
+  "responses": [
+   {
+    "data": "",
+    "end": false,
+    "hold": true
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "timed out after 150ms",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/slow",
+   "finalUrl": "http://127.0.0.1:{port}/slow",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /slow HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "timeout mid body",
+  "request": {
+   "path": "/slow",
+   "timeoutMs": 150
+  },
+  "responses": [
+   {
+    "data": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMTANCg0KaGFs",
+    "end": false,
+    "hold": true
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "timed out after 150ms",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/slow",
+   "finalUrl": "http://127.0.0.1:{port}/slow",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /slow HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "garbage response",
+  "request": {
+   "path": "/g"
+  },
+  "responses": [
+   {
+    "data": "SEVMTE8NCg0K",
+    "end": true,
+    "hold": false
+   }
+  ],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "Parse Error: Expected HTTP/, RTSP/ or ICE/",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/g",
+   "finalUrl": "http://127.0.0.1:{port}/g",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": [
+   "GET /g HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+  ],
+  "jar": {}
+ },
+ {
+  "name": "connection refused",
+  "refused": true,
+  "request": {
+   "path": "/"
+  },
+  "responses": [],
+  "result": {
+   "ok": false,
+   "statusCode": 0,
+   "statusMessage": "",
+   "message": "connect ECONNREFUSED 127.0.0.1:{port}",
+   "method": "GET",
+   "url": "http://127.0.0.1:{port}/",
+   "finalUrl": "http://127.0.0.1:{port}/",
+   "requestHeaders": {},
+   "body": "",
+   "headers": {},
+   "setCookies": [],
+   "redirects": [],
+   "warnings": []
+  },
+  "received": []
+ }
+]

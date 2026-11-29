@@ -1,0 +1,6 @@
+admin/Route  →  GET /latin1
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+caf�
+

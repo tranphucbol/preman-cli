@@ -1,0 +1,20 @@
+<testsuites name="preman" tests="5" failures="0" errors="1" [..]>
+  <testsuite name="payment/Ping" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="payment/Ping" name="message echoes what we sent" [..]/>
+  </testsuite>
+  <testsuite name="payment/Echo" tests="2" failures="0" errors="0" [..]>
+    <testcase classname="payment/Echo" name="return_code is as expected" [..]/>
+    <testcase classname="payment/Echo" name="grpc status is OK" [..]/>
+  </testsuite>
+  <testsuite name="payment/Legacy Http" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="payment/Legacy Http" name="request" [..]>
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="payment/Descriptor Only" tests="1" failures="0" errors="1" [..]>
+    <testcase classname="payment/Descriptor Only" name="request" [..]>
+      <error>The server does not implement the method /pe.aev2.ExchangeService/Exchange</error>
+    </testcase>
+  </testsuite>
+  <testsuite name="payment/nested/Deep Echo" tests="0" failures="0" errors="0" [..]/>
+</testsuites>

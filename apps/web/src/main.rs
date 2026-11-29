@@ -1,0 +1,53 @@
+//! The page of the preman desktop app: Dioxus 0.7 on its web renderer, inside the Tauri webview.
+//!
+//! Reaches no engine in process. It shows the catalog the shell hands it — a sample until the
+//! engine is ported — in a virtualized sidebar with its tabs, the request editor and the response
+//! pane, in the design tokens of `app.css` with the appearance preferences live. Reads go through
+//! the shell's `engine` command and runs come back as pushes; what changes something leaves as a
+//! typed `Intent` the shell logs (ADR-030).
+
+mod body_preview;
+mod body_viewer;
+mod bridge;
+mod command_pane;
+mod console_drawer;
+mod controls;
+mod diagnostics_pane;
+mod dialog;
+mod dom;
+mod editor;
+mod icons;
+mod import_pane;
+mod key_value_grid;
+mod layout;
+mod menu;
+mod method;
+mod migrate_pane;
+mod model;
+mod motion;
+mod palette;
+mod persist;
+mod popover;
+mod protos_pane;
+mod request_editor;
+mod response_pane;
+mod runner_pane;
+mod search_pane;
+mod select;
+mod session;
+mod settings;
+mod shell;
+mod shortcuts;
+mod sidebar;
+mod stream_viewer;
+mod style;
+mod tab_strip;
+mod token_box;
+mod update;
+mod variables_pane;
+mod workspace;
+
+fn main() {
+    std::panic::set_hook(Box::new(|info| bridge::report_panic(&format!("panicked: {info}"))));
+    dioxus::launch(shell::App);
+}

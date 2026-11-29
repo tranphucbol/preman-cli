@@ -1,0 +1,39 @@
+[package]
+name = "preman-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of the read side of `packages/core/src/api/`: the catalog, field and file edits, tree mutations, variables, preview, grep, git status and the watcher. A plain library for the desktop engine, not bridged; its tests are cargo tests (ADR-028)."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+preman-auth.workspace = true
+preman-errors.workspace = true
+preman-grpc.workspace = true
+preman-http.workspace = true
+preman-import.workspace = true
+preman-postman.workspace = true
+preman-protobuf.workspace = true
+preman-scripts.workspace = true
+preman-tls.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+preman-yaml.workspace = true
+indexmap.workspace = true
+prost-reflect.workspace = true
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+
+[dev-dependencies]
+preman-errors.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

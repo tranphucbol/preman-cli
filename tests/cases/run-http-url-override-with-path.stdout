@@ -1,0 +1,11 @@
+admin/Echo Get Body  →  GET /echo
+target http://localhost:47120 [plaintext] (--url)
+warn: --url path "/ignored?x=1" ignored; the request's own path is used
+
+✓ 200 OK [..]
+{
+  "method": "GET",
+  "query": {},
+  "body": "{\"kept\": \"verbatim\"}",
+  "cookie": ""
+}

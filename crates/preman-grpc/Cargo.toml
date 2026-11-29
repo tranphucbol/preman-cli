@@ -1,0 +1,44 @@
+[package]
+name = "preman-grpc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/grpc/`"
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+preman-auth.workspace = true
+preman-errors.workspace = true
+preman-http.workspace = true
+preman-json.workspace = true
+preman-protobuf.workspace = true
+preman-scripts.workspace = true
+preman-tls.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+preman-yaml.workspace = true
+flate2.workspace = true
+h2 = "0.4"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+indexmap.workspace = true
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls-pki-types.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+url.workspace = true
+
+[dev-dependencies]
+preman-golden.workspace = true
+tonic = { workspace = true, features = ["server", "router", "codegen"] }
+tokio-stream = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

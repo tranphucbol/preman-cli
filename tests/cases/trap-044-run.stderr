@@ -1,0 +1,11 @@
+[31merror:[39m no request or collection matches "héllo wörld"
+available:
+  admin/Login
+  admin/Profile
+  admin/Denied
+  admin/Echo Get Body
+  admin/Squeezed
+  admin/Round And Round
+  admin/Side Login
+  admin/Callback Login
+  admin/Signed Form

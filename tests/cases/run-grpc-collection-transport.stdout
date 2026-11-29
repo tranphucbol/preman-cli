@@ -1,0 +1,9 @@
+payment  5 requests
+
+✓ payment/Ping              OK / OK [..] 1/1 tests
+✗ payment/Echo              INTERNAL [..]
+- payment/Legacy Http       skipped: websocket-request is not supported yet
+✗ payment/Descriptor Only   UNIMPLEMENTED [..]
+✗ payment/nested/Deep Echo  INTERNAL [..]
+
+5 requests · 1 ok · 3 failed · 1 skipped · 1 assertion · 1 passed · [..]

@@ -1,6 +1,6 @@
 # 022: Preferences are global, and read synchronously at first paint
 
-Status: Accepted
+Status: Accepted, amended by 072
 
 ## Decision
 

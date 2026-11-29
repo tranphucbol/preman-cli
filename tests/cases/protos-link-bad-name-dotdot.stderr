@@ -1,0 +1,2 @@
+error: ".." is not a usable link name
+a link name is one path segment, normally the repository directory name

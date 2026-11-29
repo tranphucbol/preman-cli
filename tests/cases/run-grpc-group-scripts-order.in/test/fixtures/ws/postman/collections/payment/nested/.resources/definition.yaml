@@ -1,0 +1,11 @@
+$kind: collection
+name: nested
+scripts:
+  - type: grpc:beforeInvoke
+    code: console.log("folder before");
+  - type: grpc:afterResponse
+    code: console.log("folder after");
+  - type: beforeInvoke
+    code: console.log("unprefixed");
+  - type: grpc:onLunarEclipse
+    code: console.log("never");

@@ -1,0 +1,6 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47110 [tls] (--url) · schema proto-file
+warn: the server certificate is not trusted; pass --ssl-extra-ca-certs <path> to trust its CA, or -k to skip verification
+
+✗ UNAVAILABLE [..]
+No connection established. Last error: Error: unable to verify the first certificate. Resolution note: 

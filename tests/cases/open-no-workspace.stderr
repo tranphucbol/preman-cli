@@ -1,0 +1,3 @@
+error: no Postman workspace found in [CWD]/nowhere or any parent directory
+looked for .postman/resources.yaml or postman/collections
+pass --dir <path> to point at the repo explicitly

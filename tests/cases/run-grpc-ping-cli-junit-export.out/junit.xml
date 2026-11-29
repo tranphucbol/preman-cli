@@ -1,0 +1,5 @@
+<testsuites name="preman" tests="1" failures="0" errors="0" [..]>
+  <testsuite name="payment/Ping" tests="1" failures="0" errors="0" [..]>
+    <testcase classname="payment/Ping" name="message echoes what we sent" [..]/>
+  </testsuite>
+</testsuites>

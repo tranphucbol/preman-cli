@@ -1,0 +1,349 @@
+//! The strip of open requests: `TabStrip.tsx`, and the confirmation `App.tsx` asks before closing
+//! a tab with unsaved edits.
+//!
+//! Two things Electron's strip does not do yet: it reorders (drag a tab, or Alt+Left/Right on a
+//! focused one), and the arrow keys move between tabs as the WAI-ARIA tabs pattern has them.
+
+use dioxus::html::input_data::MouseButton;
+use dioxus::prelude::*;
+use protocol::DocumentKind;
+
+use crate::dom;
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
+use crate::model::tabs::Tab;
+use crate::workspace::WorkspaceStore;
+
+const TAB_ACTIVE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink";
+const TAB_IDLE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-canvas text-ink-dim hover:bg-hover hover:text-ink";
+const TAB_DRAGGED: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink opacity-40";
+const CLOSE_BUTTON: &str =
+    "ml-auto grid size-4 shrink-0 place-items-center rounded-xs text-glyph hover:bg-line-strong hover:text-ink";
+const DRAG_THRESHOLD_PX: f64 = 4.0;
+/// A click arriving this soon after a drop is the drop's own click, not an activation.
+const DROP_CLICK_MS: f64 = 50.0;
+
+const OVERLAY: &str = "scrim-enter fixed inset-0 z-menu bg-black/50";
+const DIALOG: &str = "modal-enter fixed left-1/2 top-1/3 z-menu w-96 -translate-x-1/2 -translate-y-1/2 rounded-dialog border border-line-strong bg-panel p-4 shadow-dialog outline-none";
+const NEUTRAL_BUTTON: &str = "inline-flex h-control-lg select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100 border border-line-strong bg-control px-3 text-ink hover:bg-hover";
+const DANGER_BUTTON: &str = "inline-flex h-control-lg select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100 border border-danger/40 px-3 text-danger hover:bg-danger/15";
+
+pub const ACTIVE_TAB_SELECTOR: &str = "#tab-strip [role=tab][aria-selected=true]";
+
+/// A press on a tab that may become a drag.
+#[derive(Debug, Clone)]
+struct Drag {
+    id: String,
+    start_x: f64,
+    active: bool,
+}
+
+/// Closes a clean tab, and asks first for a dirty one: `closeTabOrAsk`.
+pub fn close_or_ask(store: WorkspaceStore, mut confirm: Signal<Option<String>>, id: &str) {
+    let dirty = store
+        .tabs
+        .peek()
+        .tabs
+        .iter()
+        .any(|tab| tab.node_id == id && tab.dirty());
+    if dirty {
+        confirm.set(Some(id.to_owned()));
+    } else {
+        store.close(id);
+    }
+}
+
+/// Moves focus to the active tab once the strip has repainted it.
+fn focus_active() {
+    spawn(async {
+        dom::next_frame_within().await;
+        dom::focus(ACTIVE_TAB_SELECTOR);
+    });
+}
+
+/// Focuses a tab already on screen at once: walking the tabs moves no element, so there is no
+/// repaint to wait for, and a frame (or, on a hidden page, a clamped timer) would let the next
+/// key land on the tab it just left.
+fn focus_tab(strip: Option<&web_sys::Element>, id: &str) {
+    let Some(tabs) = strip.and_then(|strip| strip.query_selector_all("[role=tab]").ok()) else {
+        return;
+    };
+    for at in 0..tabs.length() {
+        let element = tabs
+            .item(at)
+            .and_then(|node| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(node).ok());
+        if let Some(element) = element
+            && element.get_attribute("data-node-id").as_deref() == Some(id)
+        {
+            let _ = element.focus();
+            return;
+        }
+    }
+}
+
+/// The index among the other tabs where a dragged tab lands, from where their middles are now.
+fn drop_index(strip: &web_sys::Element, dragged: &str, x: f64) -> usize {
+    let Ok(tabs) = strip.query_selector_all("[role=tab]") else {
+        return 0;
+    };
+    let mut index = 0;
+    for at in 0..tabs.length() {
+        let Some(element) = tabs
+            .item(at)
+            .and_then(|node| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(node).ok())
+        else {
+            continue;
+        };
+        if element.get_attribute("data-node-id").as_deref() == Some(dragged) {
+            continue;
+        }
+        let rect = element.get_bounding_client_rect();
+        if rect.left() + rect.width() / 2.0 < x {
+            index += 1;
+        }
+    }
+    index
+}
+
+#[component]
+pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
+    let mut store = use_context::<WorkspaceStore>();
+    let mut strip = use_signal(|| None::<web_sys::Element>);
+    let mut drag = use_signal(|| None::<Drag>);
+    let mut dropped_at = use_signal(|| f64::NEG_INFINITY);
+    let tabs = store.tabs.read();
+    if tabs.tabs.is_empty() {
+        return rsx! {};
+    }
+    let tree = store.tree.read().clone();
+    let active = tabs.active.clone();
+    let dragging = drag
+        .read()
+        .as_ref()
+        .filter(|state| state.active)
+        .map(|state| state.id.clone());
+    rsx! {
+        div {
+            id: "tab-strip",
+            class: "flex min-w-0 flex-1 items-stretch overflow-x-auto no-scrollbar",
+            role: "tablist",
+            aria_label: "Open requests",
+            onmounted: move |event| strip.set(dom::element_of(&event.data())),
+            onpointermove: move |event| {
+                if drag.peek().is_none() {
+                    return;
+                }
+                let x = event.client_coordinates().x;
+                let Some(element) = strip.peek().clone() else {
+                    return;
+                };
+                let id = {
+                    let mut state = drag.write();
+                    let Some(state) = state.as_mut() else {
+                        return;
+                    };
+                    if !state.active && (x - state.start_x).abs() < DRAG_THRESHOLD_PX {
+                        return;
+                    }
+                    state.active = true;
+                    state.id.clone()
+                };
+                let to = drop_index(&element, &id, x);
+                if store.tabs.peek().find(&id) != Some(to) {
+                    store.tabs.write().reorder(&id, to);
+                }
+            },
+            onpointerup: move |_| {
+                if drag.take().is_some_and(|state| state.active) {
+                    dropped_at.set(dom::now());
+                }
+            },
+            onpointerleave: move |_| drag.set(None),
+            for (index , tab) in tabs.tabs.iter().enumerate() {
+                {
+                    let id = tab.node_id.clone();
+                    let selected = active.as_deref() == Some(id.as_str());
+                    let class = if dragging.as_deref() == Some(id.as_str()) {
+                        TAB_DRAGGED
+                    } else if selected {
+                        TAB_ACTIVE
+                    } else {
+                        TAB_IDLE
+                    };
+                    let node = tree.get(&id).cloned();
+                    let close_label = if tab.dirty() { format!("Close {}, unsaved", tab.title) } else { format!("Close {}", tab.title) };
+                    let count = tabs.tabs.len();
+                    let (click_id, key_id, down_id, close_id, middle_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+                    rsx! {
+                        div {
+                            key: "{id}",
+                            "data-node-id": "{id}",
+                            role: "tab",
+                            aria_selected: if selected { "true" } else { "false" },
+                            tabindex: if selected { "0" } else { "-1" },
+                            title: "{tab.title}",
+                            class,
+                            onmousedown: move |event| {
+                                if event.trigger_button() == Some(MouseButton::Auxiliary) {
+                                    event.prevent_default();
+                                    close_or_ask(store, confirm, &middle_id);
+                                }
+                            },
+                            onpointerdown: move |event| {
+                                if event.trigger_button() == Some(MouseButton::Primary) {
+                                    drag.set(Some(Drag { id: down_id.clone(), start_x: event.client_coordinates().x, active: false }));
+                                }
+                            },
+                            onclick: move |_| {
+                                if dom::now() - *dropped_at.peek() < DROP_CLICK_MS {
+                                    return;
+                                }
+                                store.tabs.write().activate(&click_id);
+                            },
+                            onkeydown: move |event| {
+                                let alt = event.modifiers().alt();
+                                let target = match event.key() {
+                                    Key::Enter => {
+                                        store.tabs.write().activate(&key_id);
+                                        return;
+                                    }
+                                    Key::Character(text) if text == " " => {
+                                        event.prevent_default();
+                                        store.tabs.write().activate(&key_id);
+                                        return;
+                                    }
+                                    Key::ArrowLeft if alt => {
+                                        event.prevent_default();
+                                        store.tabs.write().reorder(&key_id, index.saturating_sub(1));
+                                        focus_active();
+                                        return;
+                                    }
+                                    Key::ArrowRight if alt => {
+                                        event.prevent_default();
+                                        store.tabs.write().reorder(&key_id, (index + 1).min(count - 1));
+                                        focus_active();
+                                        return;
+                                    }
+                                    Key::ArrowLeft => (index + count - 1) % count,
+                                    Key::ArrowRight => (index + 1) % count,
+                                    Key::Home => 0,
+                                    Key::End => count - 1,
+                                    _ => return,
+                                };
+                                event.prevent_default();
+                                let next = store.tabs.peek().tabs.get(target).map(|tab| tab.node_id.clone());
+                                if let Some(next) = next {
+                                    store.tabs.write().activate(&next);
+                                    focus_tab(strip.peek().as_ref(), &next);
+                                }
+                            },
+                            {label(tab, node.as_ref())}
+                            button {
+                                r#type: "button",
+                                class: CLOSE_BUTTON,
+                                aria_label: "{close_label}",
+                                tabindex: "-1",
+                                onpointerdown: move |event| event.stop_propagation(),
+                                onclick: move |event| {
+                                    event.stop_propagation();
+                                    close_or_ask(store, confirm, &close_id);
+                                },
+                                if tab.dirty() {
+                                    span { class: "size-1.5 rounded-full bg-accent group-hover:hidden" }
+                                    span { class: "hidden group-hover:block", {glyph(icons::CLOSE, 12, "")} }
+                                } else {
+                                    {glyph(icons::CLOSE, 12, "")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `TabLabel`: the node's icon or verb, then its title.
+fn label(tab: &Tab, node: Option<&protocol::CatalogNode>) -> Element {
+    let lead = match (tab.kind, node) {
+        (DocumentKind::Collection, _) => rsx! { {glyph(icons::COLLECTION, ICON_SIZE, "shrink-0 text-ink-dim")} },
+        (DocumentKind::Folder, _) => rsx! { {glyph(icons::FOLDER, ICON_SIZE, "shrink-0 text-ink-dim")} },
+        (_, Some(node)) => match verb(node) {
+            Verb::Unsupported => {
+                rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{UNSUPPORTED_LABEL}" } }
+            }
+            Verb::Grpc => rsx! { span { class: "shrink-0 font-mono text-2xs text-method-grpc", "{GRPC_LABEL}" } },
+            Verb::Http { label, class } => {
+                rsx! { span { class: "shrink-0 font-mono text-2xs uppercase {class}", "{label}" } }
+            }
+        },
+        (_, None) => rsx! {},
+    };
+    rsx! {
+        {lead}
+        span { class: "truncate", "{tab.title}" }
+    }
+}
+
+/// The question before a dirty tab closes. Escape and the overlay cancel, as Radix's do.
+#[component]
+pub fn CloseConfirm(confirm: Signal<Option<String>>) -> Element {
+    let store = use_context::<WorkspaceStore>();
+    let Some(id) = confirm() else {
+        return rsx! {};
+    };
+    let title = store
+        .tabs
+        .read()
+        .tabs
+        .iter()
+        .find(|tab| tab.node_id == id)
+        .map(|tab| tab.title.clone())
+        .unwrap_or_default();
+    let mut dismiss = move || {
+        confirm.set(None);
+        focus_active();
+    };
+    rsx! {
+        div { class: OVERLAY, onclick: move |_| dismiss() }
+        div {
+            id: "close-confirm",
+            class: DIALOG,
+            role: "alertdialog",
+            aria_modal: "true",
+            aria_label: "Close {title}?",
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    dismiss();
+                }
+            },
+            h2 { class: "mb-3 text-sm font-medium text-ink", "Close {title}?" }
+            p { class: "text-xs leading-relaxed text-ink-dim", "This request has unsaved changes. Closing the tab discards them." }
+            div { class: "mt-4 flex justify-end gap-2",
+                button {
+                    id: "close-cancel",
+                    r#type: "button",
+                    class: NEUTRAL_BUTTON,
+                    onmounted: move |event| async move {
+                        let _ = event.set_focus(true).await;
+                    },
+                    onclick: move |_| dismiss(),
+                    "Cancel"
+                }
+                button {
+                    id: "close-discard",
+                    r#type: "button",
+                    class: DANGER_BUTTON,
+                    onclick: move |_| {
+                        store.close(&id);
+                        confirm.set(None);
+                        focus_active();
+                    },
+                    "Discard changes"
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "payment", "--dir", "test/fixtures/ws", "--var", "expected_code=NOPE"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 2
+fs.sandbox = true
+fs.base = "run-grpc-collection-test-fail.in"

@@ -1,0 +1,7 @@
+$kind: http-request
+name: Route
+url: "{{http_url}}/echo?x=1&x=2&e=%C3%A9"
+method: PATCH
+auth:
+  type: noauth
+order: 99

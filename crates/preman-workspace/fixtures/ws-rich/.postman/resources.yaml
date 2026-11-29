@@ -1,0 +1,10 @@
+workspace:
+  id: ws-123
+  extra: kept
+localResources:
+  specs:
+    - ../protos/a/b.proto
+    - ../protos/notes.txt
+    - ../PROTOS/C.PROTO
+    - /Users/Shared/postman-protos/other-repo/api/y.proto
+  collections: [../postman/collections/Zeta]

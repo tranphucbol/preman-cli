@@ -1,0 +1,4 @@
+bin.name = "preman"
+args = ["protos", "link", "zas-spec", "~/repos/zas-spec"]
+status.code = 1
+fs.sandbox = true

@@ -1,0 +1,5 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47101 [tls] (config/application-local.yml grpc.port) · schema proto-file
+
+✗ UNAVAILABLE [..]
+No connection established. Last error: Error: [..]. Resolution note: 

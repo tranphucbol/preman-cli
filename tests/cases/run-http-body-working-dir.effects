@@ -1,0 +1,7 @@
+db
+HTTP http POST /echo
+  connection: keep-alive
+  content-length: 23
+  content-type: text/plain
+  host: 127.0.0.1:47120
+  body: "receipt-id=fixture-123\n"

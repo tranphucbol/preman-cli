@@ -1,0 +1,12 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47111 [tls] (--url) · schema proto-file
+
+✓ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "ping"
+}
+
+✓ message echoes what we sent
+1 test · 1 passed

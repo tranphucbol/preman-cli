@@ -1,0 +1,453 @@
+//! The page's side of the shell: what the Tauri runtime injected, and the two calls it offers.
+//!
+//! Hand-written bindings to `window.__TAURI__` (`withGlobalTauri`), because no maintained crate
+//! wraps Tauri 2's JavaScript API for wasm and the page needs three functions of it. Every call is
+//! `catch`: outside the shell — a plain browser on the dev server — `__TAURI__` is undefined, and
+//! the page then runs on its defaults rather than failing.
+
+use appearance::preferences::Preferences;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use futures_channel::oneshot;
+
+use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
+use protocol::update::UpdateView;
+use protocol::{
+    Catalog, CloudWorkspaceList, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse,
+    GitStatus, Intent, MigrateResult,
+};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+/// What the shell writes onto `window` before any script of the page runs, so the first frame is
+/// already the stored theme. The shell's `boot_script` writes the same shape.
+pub const BOOT_GLOBAL: &str = "__PREMAN_BOOT__";
+
+/// Menu items arrive as this event, with the item's id as the payload.
+pub const MENU_EVENT: &str = "menu";
+
+/// A whole new catalog, pushed by the shell: the engine's `catalog` push after files changed, and
+/// the e2e build's when a spec switches sample workspaces.
+pub const CATALOG_EVENT: &str = "catalog";
+
+/// Everything the engine says without being asked: run events, run ends, external changes.
+pub const ENGINE_PUSH_EVENT: &str = "engine-push";
+
+/// The window now shows another workspace, with its root as the payload: the menu's Open
+/// Workspace, a file opened from Finder, a second launch, or the page's own `open_workspace`.
+pub const WORKSPACE_EVENT: &str = "workspace";
+
+/// A workspace's engine stopped for good (`HostFailure`).
+pub const HOST_FAILURE_EVENT: &str = "host-failure";
+
+/// The updater moved to another phase (`UpdateStatus`).
+pub const UPDATE_STATE_EVENT: &str = "update-state";
+
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    /// Resolves when the intent sent last has been answered (or given up on).
+    static INTENT_TAIL: RefCell<Option<oneshot::Receiver<()>>> = const { RefCell::new(None) };
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Boot {
+    pub preferences: Preferences,
+    /// The space the window's own controls take at the start of the title bar; 0 when it has a
+    /// native frame.
+    pub title_bar_gutter: f64,
+    /// Where the dividers were left at the last launch.
+    pub layout: protocol::session::Layout,
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
+    async fn tauri_invoke(command: &str, args: JsValue) -> Result<JsValue, JsValue>;
+
+    /// The same call, not awaited: what a panic hook can still make before the module aborts.
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke, catch)]
+    fn tauri_invoke_now(command: &str, args: JsValue) -> Result<js_sys::Promise, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"], js_name = listen, catch)]
+    async fn tauri_listen(event: &str, handler: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
+}
+
+pub fn boot() -> Boot {
+    let Some(window) = web_sys::window() else {
+        return Boot::default();
+    };
+    js_sys::Reflect::get(&window, &JsValue::from_str(BOOT_GLOBAL))
+        .ok()
+        .filter(|value| !value.is_undefined())
+        .and_then(|value| serde_wasm_bindgen::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct Dialog<'a> {
+    ask: &'a DialogAsk,
+}
+
+/// A native picker, shown by the shell: what was picked, empty when the reader cancelled. A report
+/// is written by the shell too, so the page never holds a path it did not get from a dialog.
+pub async fn dialog(ask: &DialogAsk) -> Result<DialogAnswer, EngineError> {
+    let args = to_js(&Dialog { ask }).map_err(unreachable)?;
+    invoke_json("dialog", args).await
+}
+
+#[derive(Serialize)]
+struct SavePreferences<'a> {
+    preferences: &'a Preferences,
+}
+
+/// Persist, and let the shell repaint what no stylesheet reaches: the window's background.
+pub async fn save_preferences(preferences: &Preferences) -> Result<(), String> {
+    let args = to_js(&SavePreferences { preferences })?;
+    tauri_invoke("save_preferences", args).await.map(drop).map_err(describe)
+}
+
+#[derive(Serialize)]
+struct SaveLayout<'a> {
+    layout: &'a protocol::session::Layout,
+}
+
+pub async fn save_layout(layout: &protocol::session::Layout) -> Result<(), String> {
+    let args = to_js(&SaveLayout { layout })?;
+    tauri_invoke("save_layout", args).await.map(drop).map_err(describe)
+}
+
+/// The first frame is on screen: the shell shows the window, which it kept hidden until now so
+/// the first thing the user sees is the page and not an empty frame.
+/// Hands a panic's message to the shell's log. The build aborts on panic, so the message is the
+/// only trace left: without it the log says only that unreachable code ran.
+pub fn report_panic(message: &str) {
+    let args = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&args, &JsValue::from_str("message"), &JsValue::from_str(message));
+    let _ = tauri_invoke_now("page_error", args.into());
+}
+
+/// One of the title bar's window gestures (`control_window`), sent while the press that asked for
+/// it is still down: AppKit can only start a window drag from the event it is handling.
+pub fn control_window(action: &str) {
+    let args = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&args, &JsValue::from_str("action"), &JsValue::from_str(action));
+    let _ = tauri_invoke_now("control_window", args.into());
+}
+
+pub async fn page_ready() -> Result<(), String> {
+    tauri_invoke("page_ready", JsValue::UNDEFINED)
+        .await
+        .map(drop)
+        .map_err(describe)
+}
+
+/// The open workspace's catalog, or `None` when there is none.
+///
+/// The shell answers with the JSON's bytes rather than a parsed object: reading five thousand
+/// nodes back out of JavaScript objects one property at a time costs several times what parsing
+/// the text in wasm does.
+pub async fn catalog() -> Result<Option<Catalog>, String> {
+    let value = tauri_invoke("catalog", JsValue::UNDEFINED).await.map_err(describe)?;
+    let bytes = js_sys::Uint8Array::new(&value).to_vec();
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+/// A catalog the shell pushed as `CATALOG_EVENT`, whose payload is the catalog's JSON text.
+pub fn parse_catalog(text: &str) -> Result<Option<Catalog>, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
+/// The workspace's git status, or `None` outside a repository.
+pub async fn git_status() -> Result<Option<GitStatus>, String> {
+    let value = tauri_invoke("git_status", JsValue::UNDEFINED).await.map_err(describe)?;
+    serde_wasm_bindgen::from_value(value).map_err(|error| error.to_string())
+}
+
+#[derive(Serialize)]
+struct SendIntent<'a> {
+    intent: &'a Intent,
+}
+
+/// Waits for every intent sent before this one to be answered, and makes the next one wait for
+/// this: the shell runs commands off its main thread, where two in flight may finish in either
+/// order, and a rename must not overtake the save before it. Queries (`engine`) do not queue.
+async fn intent_turn() -> oneshot::Sender<()> {
+    let (done, turn) = oneshot::channel();
+    let previous = INTENT_TAIL.with(|tail| tail.replace(Some(turn)));
+    if let Some(previous) = previous {
+        // A dropped sender (an intent whose future went away) is as good as an answered one.
+        let _ = previous.await;
+    }
+    done
+}
+
+/// Hands the shell something only an engine can do, without waiting for what it did.
+pub fn intent(intent: Intent) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let done = intent_turn().await;
+        let sent = match to_js(&SendIntent { intent: &intent }) {
+            Ok(args) => tauri_invoke("intent", args).await.map(drop).map_err(describe),
+            Err(error) => Err(error),
+        };
+        let _ = done.send(());
+        if let Err(error) = sent {
+            web_sys::console::info_1(&format!("intent {intent:?} not delivered: {error}").into());
+        }
+    });
+}
+
+/// Hands the shell an intent that writes (a save, a tree change) and waits for what it did: `None`
+/// from the stub, which writes nothing, and the engine's answer as `T` from the real engine.
+pub async fn intent_answer<T: DeserializeOwned>(intent: Intent) -> Result<Option<T>, EngineError> {
+    let args = to_js(&SendIntent { intent: &intent }).map_err(unreachable)?;
+    let done = intent_turn().await;
+    let response: Result<Option<EngineResponse>, EngineError> = invoke_json("intent", args).await;
+    let _ = done.send(());
+    response?.map(EngineResponse::into_result).transpose()
+}
+
+#[derive(Serialize)]
+struct SendRequest<'a> {
+    request: &'a EngineRequest,
+}
+
+/// Asks the engine one question and reads its answer as `T`, the request kind's result type.
+pub async fn engine<T: DeserializeOwned>(call: EngineCall) -> Result<T, EngineError> {
+    let request = EngineRequest {
+        id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
+        call,
+    };
+    let args = to_js(&SendRequest { request: &request }).map_err(unreachable)?;
+    let response: EngineResponse = invoke_json("engine", args).await?;
+    response.into_result()
+}
+
+/// A failure of the bridge itself, read as the engine error the caller already shows.
+fn unreachable(message: String) -> EngineError {
+    EngineError {
+        message,
+        details: Vec::new(),
+        exit_code: 1,
+    }
+}
+
+async fn invoke_json<T: DeserializeOwned>(command: &str, args: JsValue) -> Result<T, EngineError> {
+    let value = tauri_invoke(command, args)
+        .await
+        .map_err(|error| unreachable(describe(error)))?;
+    // Through JSON text rather than `serde_wasm_bindgen`: a JavaScript number reads back as a
+    // float, and `serde_json` will not turn `65536.0` into the `u64` an offset is.
+    let text = js_sys::JSON::stringify(&value)
+        .map(String::from)
+        .map_err(|error| unreachable(describe(error)))?;
+    serde_json::from_str(&text).map_err(|error| unreachable(error.to_string()))
+}
+
+#[derive(Serialize)]
+struct Root<'a> {
+    root: &'a str,
+}
+
+#[derive(Serialize)]
+struct Name<'a> {
+    name: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveSession<'a> {
+    root: &'a str,
+    snapshot: &'a SessionSnapshot,
+}
+
+/// The workspace the shell has open, or is about to: known before its catalog is.
+pub async fn reopening() -> Result<Option<String>, EngineError> {
+    invoke_json("reopening", JsValue::UNDEFINED).await
+}
+
+/// The running version, the auto-check preference and the updater's phase now.
+pub async fn update_view() -> Result<UpdateView, EngineError> {
+    invoke_json("update_view", JsValue::UNDEFINED).await
+}
+
+/// One of the updater's commands that take nothing and answer nothing; the result arrives as an
+/// `UPDATE_STATE_EVENT`. `install_update` quits the app when it answers `true`.
+pub async fn update_command(command: &str) -> Result<(), EngineError> {
+    invoke_json::<Option<bool>>(command, JsValue::UNDEFINED).await.map(drop)
+}
+
+#[derive(Serialize)]
+struct Version<'a> {
+    version: &'a str,
+}
+
+#[derive(Serialize)]
+struct Enabled {
+    enabled: bool,
+}
+
+pub async fn skip_update(version: &str) -> Result<(), EngineError> {
+    let args = to_js(&Version { version }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("skip_update", args).await.map(drop)
+}
+
+pub async fn set_auto_check(enabled: bool) -> Result<(), EngineError> {
+    let args = to_js(&Enabled { enabled }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("set_auto_check", args).await.map(drop)
+}
+
+/// The workspaces opened before, newest first.
+pub async fn list_workspaces() -> Result<Vec<WorkspaceHandle>, EngineError> {
+    invoke_json("list_workspaces", JsValue::UNDEFINED).await
+}
+
+/// Asks the shell for a workspace directory: the picked root, or `None` when the reader
+/// cancelled or picked a directory that is not a workspace (the shell said so itself).
+pub async fn pick_workspace() -> Result<Option<String>, EngineError> {
+    invoke_json("pick_workspace", JsValue::UNDEFINED).await
+}
+
+/// Opens `root` in the window. The shell answers with `WORKSPACE_EVENT` once it has switched.
+pub async fn open_workspace(root: &str) -> Result<(), EngineError> {
+    let args = to_js(&Root { root }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("open_workspace", args).await.map(drop)
+}
+
+pub async fn create_workspace(name: &str) -> Result<CreateWorkspaceResult, EngineError> {
+    let args = to_js(&Name { name }).map_err(unreachable)?;
+    invoke_json("create_workspace", args).await
+}
+
+/// What the window looked like when `root` was last open; empty when it never was.
+pub async fn read_session(root: &str) -> Result<SessionSnapshot, EngineError> {
+    let args = to_js(&Root { root }).map_err(unreachable)?;
+    invoke_json("read_session", args).await
+}
+
+pub async fn save_session(root: &str, snapshot: &SessionSnapshot) -> Result<(), EngineError> {
+    let args = to_js(&SaveSession { root, snapshot }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("save_session", args).await.map(drop)
+}
+
+#[derive(Serialize)]
+struct Target<'a> {
+    target: &'a str,
+}
+
+/// Shows `target` in Finder (or the platform's file manager), selected.
+pub async fn reveal_in_file_manager(target: &str) -> Result<(), EngineError> {
+    let args = to_js(&Target { target }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("reveal_in_file_manager", args)
+        .await
+        .map(drop)
+}
+
+/// The text on the clipboard, read by the shell: the webview's own clipboard API asks the user
+/// for permission on every read, which Electron's `clipboard.readText` never does.
+pub async fn read_clipboard() -> Result<String, EngineError> {
+    invoke_json("read_clipboard", JsValue::UNDEFINED).await
+}
+
+/// The cloud workspaces the signed-in Postman Desktop can see.
+pub async fn list_postman_workspaces() -> Result<CloudWorkspaceList, EngineError> {
+    invoke_json("list_postman_workspaces", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Migrate<'a> {
+    workspace_id: &'a str,
+}
+
+/// Asks for an empty directory, then migrates `workspace_id` into it; progress arrives as
+/// `MIGRATE_PROGRESS_EVENT` until this resolves.
+pub async fn migrate_postman_workspace(workspace_id: &str) -> Result<MigrateResult, EngineError> {
+    let args = to_js(&Migrate { workspace_id }).map_err(unreachable)?;
+    invoke_json("migrate_postman_workspace", args).await
+}
+
+/// A migration's progress, as `MigrationProgress`.
+pub const MIGRATE_PROGRESS_EVENT: &str = "migrate-progress";
+/// A batch of the log, as `LogBatch`, while `watch_log(true)` holds.
+pub const LOG_LINES_EVENT: &str = "log-lines";
+/// One reading of every process, as `ResourceSample`, once a second while watched.
+pub const RESOURCE_SAMPLE_EVENT: &str = "resource-sample";
+
+#[derive(Serialize)]
+struct Watching {
+    watching: bool,
+}
+
+pub async fn watch_log(watching: bool) -> Result<(), EngineError> {
+    let args = to_js(&Watching { watching }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("watch_log", args).await.map(drop)
+}
+
+pub async fn watch_resources(watching: bool) -> Result<(), EngineError> {
+    let args = to_js(&Watching { watching }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("watch_resources", args).await.map(drop)
+}
+
+pub async fn diagnostics() -> Result<DiagnosticsInfo, EngineError> {
+    invoke_json("diagnostics", JsValue::UNDEFINED).await
+}
+
+pub async fn shared_proto_root() -> Result<SharedProtoRoot, EngineError> {
+    invoke_json("shared_proto_root", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+struct ProtoRoot<'a> {
+    root: Option<&'a str>,
+}
+
+/// Stores the override (`None` for the default) and stops every engine, which read it at spawn.
+pub async fn save_shared_proto_root(root: Option<&str>) -> Result<(), EngineError> {
+    let args = to_js(&ProtoRoot { root }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("save_shared_proto_root", args)
+        .await
+        .map(drop)
+}
+
+/// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.
+pub async fn listen<T: DeserializeOwned + 'static>(
+    event: &str,
+    handler: impl FnMut(T) + 'static,
+) -> Result<(), String> {
+    let mut handler = handler;
+    let closure = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+        // JSON text for the same reason as `engine`: integers must read back as integers.
+        let payload = js_sys::Reflect::get(&event, &JsValue::from_str("payload"))
+            .and_then(|payload| js_sys::JSON::stringify(&payload))
+            .ok()
+            .and_then(|text| serde_json::from_str::<T>(&String::from(text)).ok());
+        if let Some(payload) = payload {
+            handler(payload);
+        }
+    });
+    tauri_listen(event, &closure).await.map_err(describe)?;
+    // The page never unlistens: the shell's events outlive every component.
+    closure.forget();
+    Ok(())
+}
+
+/// Calls `handler` with the id of every menu item the user picks, for the page's lifetime.
+pub async fn on_menu(handler: impl FnMut(String) + 'static) -> Result<(), String> {
+    listen(MENU_EVENT, handler).await
+}
+
+/// Serializes the way `JSON.stringify` would, so `None` reaches JavaScript as `null` — which the
+/// stored preferences and the island's `setUnresolved` both expect — and not as `undefined`.
+pub fn to_js(value: &impl Serialize) -> Result<JsValue, String> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|error| error.to_string())
+}
+
+fn describe(error: JsValue) -> String {
+    error.as_string().unwrap_or_else(|| format!("{error:?}"))
+}

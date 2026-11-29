@@ -1,0 +1,4 @@
+db
+CDP refused GET /json/list
+CDP refused ws {"id":1,"method":"DOMStorage.enable","params":{}}
+CDP refused ws {"id":2,"method":"DOMStorage.getDOMStorageItems","params":{"storageId":{"securityOrigin":"https://desktop.postman.com","isLocalStorage":true}}}

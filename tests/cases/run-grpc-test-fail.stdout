@@ -1,0 +1,17 @@
+payment/Echo  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+
+✗ OK / OK [..]
+{
+  "return_code": "OK",
+  "message": "done",
+  "echoed": "hello [..]",
+  "amount": "9007199254740993",
+  "trans_id": "[..]"
+}
+
+✗ return_code is as expected
+  expected 'OK' to equal 'NOPE'
+✓ grpc status is OK
+2 tests · 1 passed · 1 failed
+saved trans_id=[..] last_return_code=OK → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

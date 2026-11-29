@@ -1,0 +1,31 @@
+[package]
+name = "preman-tls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/tls/`: the `--ssl-*` layers, the certificate checks, and the rustls client config the HTTP and gRPC transports share"
+
+[dependencies]
+aes = "0.9"
+base64.workspace = true
+cbc = { version = "0.2", features = ["alloc"] }
+preman-errors.workspace = true
+der = "0.8"
+des = "0.9"
+md-5 = "0.11"
+pkcs1 = "0.8"
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls-pki-types.workspace = true
+pkcs8 = { version = "0.11", features = ["encryption", "3des", "des-insecure", "sha1-insecure"] }
+sec1 = "0.8"
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+webpki-roots.workspace = true
+x509-cert.workspace = true
+
+[dev-dependencies]
+preman-golden.workspace = true
+
+[lints]
+workspace = true

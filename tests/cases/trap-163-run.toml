@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "héllo wörld", "--dir", "test/fixtures/ws", "-r", "cli", "-r", "json", "-r", "junit", "--reporter-json-export", "out/r.json", "--reporter-junit-export", "out/j.xml"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "trap-163-run.in"

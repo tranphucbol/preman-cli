@@ -1,0 +1,55 @@
+{
+  "request": {
+    "name": "Authed",
+    "path": "admin/Authed",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Authed.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [],
+  "console": [],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/echo",
+  "finalUrl": "http://127.0.0.1:47120/echo",
+  "request_headers": {
+    "Authorization": "Basic w7xzZXI6cDpzcw=="
+  },
+  "request_body": null,
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "method": "GET",
+    "query": {},
+    "body": "",
+    "cookie": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "[..]",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

@@ -1,0 +1,4 @@
+bin.name = "preman"
+args = ["import", "--into", "héllo wörld", "--", "curl", "-X", "POST", "-H", "content-type: application/json", "--data-raw", '{"sku":"A-1","qty":2}', "https://api.example.test/v1/orders"]
+status.code = 1
+fs.sandbox = true

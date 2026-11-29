@@ -1,0 +1,12 @@
+[1mpayment/Ping[22m  [2m→[22m  [36mtest.echo.EchoService.Ping[39m
+[2mtarget localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file[22m
+
+[32m✓ OK / OK[39m [2m[..][22m
+{
+  [36m"return_code"[39m: [32m"OK"[39m,
+  [36m"message"[39m: [32m"done"[39m,
+  [36m"echoed"[39m: [32m"ping"[39m
+}
+
+[32m✓[39m message echoes what we sent[2m[22m
+[2m1 test · [32m1 passed[39m[22m

@@ -1,0 +1,756 @@
+{"fn":"splitWords","args":["curl 'https://api.example.com/v1/orders?limit=20&cursor=abc' \\\n  -H 'accept: application/json, text/plain, */*' \\\n  -H 'accept-language: en-US,en;q=0.9,vi;q=0.8' \\\n  -H 'authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc' \\\n  -H 'cache-control: no-cache' \\\n  -b 'session=abc123; theme=dark' \\\n  -H 'origin: https://app.example.com' \\\n  -H 'priority: u=1, i' \\\n  -H 'referer: https://app.example.com/' \\\n  -H 'sec-ch-ua: \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"' \\\n  -H 'sec-fetch-mode: cors' \\\n  -H 'user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'"],"ok":["curl","https://api.example.com/v1/orders?limit=20&cursor=abc","-H","accept: application/json, text/plain, */*","-H","accept-language: en-US,en;q=0.9,vi;q=0.8","-H","authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc","-H","cache-control: no-cache","-b","session=abc123; theme=dark","-H","origin: https://app.example.com","-H","priority: u=1, i","-H","referer: https://app.example.com/","-H","sec-ch-ua: \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"","-H","sec-fetch-mode: cors","-H","user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]}
+{"fn":"parseCurl","args":[["curl","https://api.example.com/v1/orders?limit=20&cursor=abc","-H","accept: application/json, text/plain, */*","-H","accept-language: en-US,en;q=0.9,vi;q=0.8","-H","authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc","-H","cache-control: no-cache","-b","session=abc123; theme=dark","-H","origin: https://app.example.com","-H","priority: u=1, i","-H","referer: https://app.example.com/","-H","sec-ch-ua: \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"","-H","sec-fetch-mode: cors","-H","user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]],"ok":{"method":"GET","url":"https://api.example.com/v1/orders?limit=20&cursor=abc","headers":[{"key":"accept","value":"application/json, text/plain, */*"},{"key":"accept-language","value":"en-US,en;q=0.9,vi;q=0.8"},{"key":"authorization","value":"Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc"},{"key":"cache-control","value":"no-cache"},{"key":"cookie","value":"session=abc123; theme=dark"},{"key":"origin","value":"https://app.example.com"},{"key":"priority","value":"u=1, i"},{"key":"referer","value":"https://app.example.com/"},{"key":"sec-ch-ua","value":"\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""},{"key":"sec-fetch-mode","value":"cors"},{"key":"user-agent","value":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://api.example.com/v1/orders?limit=20&cursor=abc","-H","accept: application/json, text/plain, */*","-H","accept-language: en-US,en;q=0.9,vi;q=0.8","-H","authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc","-H","cache-control: no-cache","-b","session=abc123; theme=dark","-H","origin: https://app.example.com","-H","priority: u=1, i","-H","referer: https://app.example.com/","-H","sec-ch-ua: \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"","-H","sec-fetch-mode: cors","-H","user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]],"ok":{"url":"curl","methodPath":"https:.api.example.com.v1.orders?limit=20&cursor=abc","message":{"$undefined":true},"metadata":[{"key":"accept","value":"application/json, text/plain, */*"},{"key":"accept-language","value":"en-US,en;q=0.9,vi;q=0.8"},{"key":"authorization","value":"Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc"},{"key":"cache-control","value":"no-cache"},{"key":"origin","value":"https://app.example.com"},{"key":"priority","value":"u=1, i"},{"key":"referer","value":"https://app.example.com/"},{"key":"sec-ch-ua","value":"\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""},{"key":"sec-fetch-mode","value":"cors"},{"key":"user-agent","value":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}],"protos":[],"dropped":[],"warnings":["-b is not a flag preman knows; the request was imported without it","\"session=abc123; theme=dark\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl 'https://api.example.com/graphql' \\\n  -H 'content-type: application/json' \\\n  --data-raw $'{\"query\":\"query {\\\\n  viewer { id }\\\\n}\",\"variables\":{}}'"],"ok":["curl","https://api.example.com/graphql","-H","content-type: application/json","--data-raw","{\"query\":\"query {\\n  viewer { id }\\n}\",\"variables\":{}}"]}
+{"fn":"parseCurl","args":[["curl","https://api.example.com/graphql","-H","content-type: application/json","--data-raw","{\"query\":\"query {\\n  viewer { id }\\n}\",\"variables\":{}}"]],"ok":{"method":"POST","url":"https://api.example.com/graphql","headers":[{"key":"content-type","value":"application/json"}],"queryParams":[],"body":{"type":"raw","content":"{\"query\":\"query {\\n  viewer { id }\\n}\",\"variables\":{}}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://api.example.com/graphql","-H","content-type: application/json","--data-raw","{\"query\":\"query {\\n  viewer { id }\\n}\",\"variables\":{}}"]],"ok":{"url":"curl","methodPath":"https:.api.example.com.graphql","message":{"$undefined":true},"metadata":[{"key":"content-type","value":"application/json"}],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","\"{\"query\":\"query {\\n  viewer { id }\\n}\",\"variables\":{}}\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl 'https://x.test/upload' -H $'x-note: it\\'s \\x41\\x4a fine\\n' --data-raw $'line1\\r\\nline2\\ttab\\\\back\\q\\x'"],"ok":["curl","https://x.test/upload","-H","x-note: it's AJ fine\n","--data-raw","line1\r\nline2\ttab\\backqx"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/upload","-H","x-note: it's AJ fine\n","--data-raw","line1\r\nline2\ttab\\backqx"]],"ok":{"method":"POST","url":"https://x.test/upload","headers":[{"key":"x-note","value":"it's AJ fine"}],"queryParams":[],"body":{"type":"raw","content":"line1\r\nline2\ttab\\backqx"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/upload","-H","x-note: it's AJ fine\n","--data-raw","line1\r\nline2\ttab\\backqx"]],"ok":{"url":"curl","methodPath":"https:.x.test.upload","message":{"$undefined":true},"metadata":[{"key":"x-note","value":"it's AJ fine"}],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","\"line1\r\nline2\ttab\\backqx\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl \"https://api.example.com/v1/items\" ^\r\n  -H \"accept: application/json\" ^\r\n  -H \"content-type: application/json\" ^\r\n  --data-raw \"{\\\"name\\\":\\\"widget\\\",\\\"price\\\":12}\" ^\r\n  --compressed"],"ok":["curl","https://api.example.com/v1/items","-H","accept: application/json","-H","content-type: application/json","--data-raw","{\"name\":\"widget\",\"price\":12}","--compressed"]}
+{"fn":"parseCurl","args":[["curl","https://api.example.com/v1/items","-H","accept: application/json","-H","content-type: application/json","--data-raw","{\"name\":\"widget\",\"price\":12}","--compressed"]],"ok":{"method":"POST","url":"https://api.example.com/v1/items","headers":[{"key":"accept","value":"application/json"},{"key":"content-type","value":"application/json"}],"queryParams":[],"body":{"type":"raw","content":"{\"name\":\"widget\",\"price\":12}"},"auth":{"$undefined":true},"dropped":[{"flag":"--compressed","reason":"preman already negotiates response encoding"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://api.example.com/v1/items","-H","accept: application/json","-H","content-type: application/json","--data-raw","{\"name\":\"widget\",\"price\":12}","--compressed"]],"ok":{"url":"curl","methodPath":"https:.api.example.com.v1.items","message":{"$undefined":true},"metadata":[{"key":"accept","value":"application/json"},{"key":"content-type","value":"application/json"}],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","-compressed is not a flag preman knows; the request was imported without it","\"{\"name\":\"widget\",\"price\":12}\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl 'https://api.example.com/v1/items' \\\r\n  -H 'accept: */*' \\\r\n  --data-raw 'a=1&b=2' \\\r\n  --compressed"],"ok":["curl","https://api.example.com/v1/items","-H","accept: */*","--data-raw","a=1&b=2","--compressed"]}
+{"fn":"parseCurl","args":[["curl","https://api.example.com/v1/items","-H","accept: */*","--data-raw","a=1&b=2","--compressed"]],"ok":{"method":"POST","url":"https://api.example.com/v1/items","headers":[{"key":"accept","value":"*/*"}],"queryParams":[],"body":{"type":"raw","content":"a=1&b=2"},"auth":{"$undefined":true},"dropped":[{"flag":"--compressed","reason":"preman already negotiates response encoding"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://api.example.com/v1/items","-H","accept: */*","--data-raw","a=1&b=2","--compressed"]],"ok":{"url":"curl","methodPath":"https:.api.example.com.v1.items","message":{"$undefined":true},"metadata":[{"key":"accept","value":"*/*"}],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","-compressed is not a flag preman knows; the request was imported without it","\"a=1&b=2\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl 'https://example.org/api/search' -X POST -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' -H 'Accept: */*' -H 'Accept-Language: en-US,en;q=0.5' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Content-Type: application/x-www-form-urlencoded; charset=UTF-8' -H 'X-Requested-With: XMLHttpRequest' -H 'Origin: https://example.org' -H 'Connection: keep-alive' -H 'Sec-Fetch-Dest: empty' -H 'TE: trailers' --data-raw 'q=rust&page=2'"],"ok":["curl","https://example.org/api/search","-X","POST","-H","User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0","-H","Accept: */*","-H","Accept-Language: en-US,en;q=0.5","-H","Accept-Encoding: gzip, deflate, br, zstd","-H","Content-Type: application/x-www-form-urlencoded; charset=UTF-8","-H","X-Requested-With: XMLHttpRequest","-H","Origin: https://example.org","-H","Connection: keep-alive","-H","Sec-Fetch-Dest: empty","-H","TE: trailers","--data-raw","q=rust&page=2"]}
+{"fn":"parseCurl","args":[["curl","https://example.org/api/search","-X","POST","-H","User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0","-H","Accept: */*","-H","Accept-Language: en-US,en;q=0.5","-H","Accept-Encoding: gzip, deflate, br, zstd","-H","Content-Type: application/x-www-form-urlencoded; charset=UTF-8","-H","X-Requested-With: XMLHttpRequest","-H","Origin: https://example.org","-H","Connection: keep-alive","-H","Sec-Fetch-Dest: empty","-H","TE: trailers","--data-raw","q=rust&page=2"]],"ok":{"method":"POST","url":"https://example.org/api/search","headers":[{"key":"User-Agent","value":"Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"},{"key":"Accept","value":"*/*"},{"key":"Accept-Language","value":"en-US,en;q=0.5"},{"key":"Accept-Encoding","value":"gzip, deflate, br, zstd"},{"key":"Content-Type","value":"application/x-www-form-urlencoded; charset=UTF-8"},{"key":"X-Requested-With","value":"XMLHttpRequest"},{"key":"Origin","value":"https://example.org"},{"key":"Connection","value":"keep-alive"},{"key":"Sec-Fetch-Dest","value":"empty"},{"key":"TE","value":"trailers"}],"queryParams":[],"body":{"type":"raw","content":"q=rust&page=2"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://example.org/api/search","-X","POST","-H","User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0","-H","Accept: */*","-H","Accept-Language: en-US,en;q=0.5","-H","Accept-Encoding: gzip, deflate, br, zstd","-H","Content-Type: application/x-www-form-urlencoded; charset=UTF-8","-H","X-Requested-With: XMLHttpRequest","-H","Origin: https://example.org","-H","Connection: keep-alive","-H","Sec-Fetch-Dest: empty","-H","TE: trailers","--data-raw","q=rust&page=2"]],"ok":{"url":"curl","methodPath":"https:.example.org.api.search","message":{"$undefined":true},"metadata":[{"key":"User-Agent","value":"Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"},{"key":"Accept","value":"*/*"},{"key":"Accept-Language","value":"en-US,en;q=0.5"},{"key":"Accept-Encoding","value":"gzip, deflate, br, zstd"},{"key":"Content-Type","value":"application/x-www-form-urlencoded; charset=UTF-8"},{"key":"X-Requested-With","value":"XMLHttpRequest"},{"key":"Origin","value":"https://example.org"},{"key":"Connection","value":"keep-alive"},{"key":"Sec-Fetch-Dest","value":"empty"},{"key":"TE","value":"trailers"}],"protos":[],"dropped":[],"warnings":["-X is not a flag preman knows; the request was imported without it","-data-raw is not a flag preman knows; the request was imported without it","\"POST\" is not part of the request and was ignored","\"q=rust&page=2\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --location 'https://postman-echo.com/post' \\\n--header 'Content-Type: application/json' \\\n--header 'Authorization: Basic dXNlcjpwYXNz' \\\n--data '{\n    \"hello\": \"world\",\n    \"n\": 1\n}'"],"ok":["curl","--location","https://postman-echo.com/post","--header","Content-Type: application/json","--header","Authorization: Basic dXNlcjpwYXNz","--data","{\n    \"hello\": \"world\",\n    \"n\": 1\n}"]}
+{"fn":"parseCurl","args":[["curl","--location","https://postman-echo.com/post","--header","Content-Type: application/json","--header","Authorization: Basic dXNlcjpwYXNz","--data","{\n    \"hello\": \"world\",\n    \"n\": 1\n}"]],"ok":{"method":"POST","url":"https://postman-echo.com/post","headers":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Basic dXNlcjpwYXNz"}],"queryParams":[],"body":{"type":"raw","content":"{\n    \"hello\": \"world\",\n    \"n\": 1\n}"},"auth":{"$undefined":true},"dropped":[{"flag":"--location","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--location","https://postman-echo.com/post","--header","Content-Type: application/json","--header","Authorization: Basic dXNlcjpwYXNz","--data","{\n    \"hello\": \"world\",\n    \"n\": 1\n}"]],"error":"-header needs a value"}
+{"fn":"splitWords","args":["curl --location 'https://postman-echo.com/post' \\\n--form 'name=\"preman\"' \\\n--form 'avatar=@\"/Users/me/Pictures/avatar.png\"' \\\n--form 'doc=@/tmp/doc.pdf;type=application/pdf' \\\n--form 'note=<notes.txt'"],"ok":["curl","--location","https://postman-echo.com/post","--form","name=\"preman\"","--form","avatar=@\"/Users/me/Pictures/avatar.png\"","--form","doc=@/tmp/doc.pdf;type=application/pdf","--form","note=<notes.txt"]}
+{"fn":"parseCurl","args":[["curl","--location","https://postman-echo.com/post","--form","name=\"preman\"","--form","avatar=@\"/Users/me/Pictures/avatar.png\"","--form","doc=@/tmp/doc.pdf;type=application/pdf","--form","note=<notes.txt"]],"ok":{"method":"POST","url":"https://postman-echo.com/post","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"name","type":"text","value":"\"preman\"","contentType":{"$undefined":true}},{"key":"avatar","type":"file","src":"\"/Users/me/Pictures/avatar.png\"","contentType":{"$undefined":true}},{"key":"doc","type":"file","src":"/tmp/doc.pdf","contentType":"application/pdf"},{"key":"note","type":"file","src":"notes.txt","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[{"flag":"--location","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--location","https://postman-echo.com/post","--form","name=\"preman\"","--form","avatar=@\"/Users/me/Pictures/avatar.png\"","--form","doc=@/tmp/doc.pdf;type=application/pdf","--form","note=<notes.txt"]],"ok":{"url":"curl","methodPath":"https:.postman-echo.com.post","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-location is not a flag preman knows; the request was imported without it","-form is not a flag preman knows; the request was imported without it","-form is not a flag preman knows; the request was imported without it","-form is not a flag preman knows; the request was imported without it","-form is not a flag preman knows; the request was imported without it","\"name=\"preman\"\" is not part of the request and was ignored","\"avatar=@\"/Users/me/Pictures/avatar.png\"\" is not part of the request and was ignored","\"doc=@/tmp/doc.pdf;type=application/pdf\" is not part of the request and was ignored","\"note=<notes.txt\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://example.com"],"ok":["curl","https://example.com"]}
+{"fn":"parseCurl","args":[["curl","https://example.com"]],"ok":{"method":"GET","url":"https://example.com","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://example.com"]],"ok":{"url":"curl","methodPath":"https:.example.com","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl example.com"],"ok":["curl","example.com"]}
+{"fn":"parseCurl","args":[["curl","example.com"]],"ok":{"method":"GET","url":"https://example.com","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","example.com"]],"ok":{"url":"curl","methodPath":"example.com","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl localhost:8080/health"],"ok":["curl","localhost:8080/health"]}
+{"fn":"parseCurl","args":[["curl","localhost:8080/health"]],"ok":{"method":"GET","url":"https://localhost:8080/health","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","localhost:8080/health"]],"ok":{"url":"curl","methodPath":"localhost:8080.health","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -sSL https://get.example.sh"],"ok":["curl","-sSL","https://get.example.sh"]}
+{"fn":"parseCurl","args":[["curl","-sSL","https://get.example.sh"]],"ok":{"method":"GET","url":"https://get.example.sh","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-s","reason":"output only"},{"flag":"-S","reason":"output only"},{"flag":"-L","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-sSL","https://get.example.sh"]],"ok":{"url":"curl","methodPath":"https:.get.example.sh","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-sSL is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -sSLo out.tar.gz https://example.com/a.tar.gz"],"ok":["curl","-sSLo","out.tar.gz","https://example.com/a.tar.gz"]}
+{"fn":"parseCurl","args":[["curl","-sSLo","out.tar.gz","https://example.com/a.tar.gz"]],"ok":{"method":"GET","url":"https://example.com/a.tar.gz","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-s","reason":"output only"},{"flag":"-S","reason":"output only"},{"flag":"-L","reason":"a preman run option, not a request field"},{"flag":"-o","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-sSLo","out.tar.gz","https://example.com/a.tar.gz"]],"ok":{"url":"curl","methodPath":"out.tar.gz","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-sSLo is not a flag preman knows; the request was imported without it","\"https://example.com/a.tar.gz\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -XPOST https://x.test/y -d 'a=1'"],"ok":["curl","-XPOST","https://x.test/y","-d","a=1"]}
+{"fn":"parseCurl","args":[["curl","-XPOST","https://x.test/y","-d","a=1"]],"ok":{"method":"POST","url":"https://x.test/y","headers":[],"queryParams":[],"body":{"type":"raw","content":"a=1"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-XPOST","https://x.test/y","-d","a=1"]],"ok":{"url":"curl","methodPath":"https:.x.test.y","message":"a=1","metadata":[],"protos":[],"dropped":[],"warnings":["-XPOST is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -X post https://x.test/y"],"ok":["curl","-X","post","https://x.test/y"]}
+{"fn":"parseCurl","args":[["curl","-X","post","https://x.test/y"]],"ok":{"method":"POST","url":"https://x.test/y","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-X","post","https://x.test/y"]],"error":"\"post\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -X DELETE 'https://x.test/items/42' -H 'Authorization: Bearer t'"],"ok":["curl","-X","DELETE","https://x.test/items/42","-H","Authorization: Bearer t"]}
+{"fn":"parseCurl","args":[["curl","-X","DELETE","https://x.test/items/42","-H","Authorization: Bearer t"]],"ok":{"method":"DELETE","url":"https://x.test/items/42","headers":[{"key":"Authorization","value":"Bearer t"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-X","DELETE","https://x.test/items/42","-H","Authorization: Bearer t"]],"error":"\"DELETE\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -I https://x.test"],"ok":["curl","-I","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-I","https://x.test"]],"ok":{"method":"HEAD","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-I","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-I is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --head https://x.test"],"ok":["curl","--head","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--head","https://x.test"]],"ok":{"method":"HEAD","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--head","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-head is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -i -v https://x.test"],"ok":["curl","-i","-v","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-i","-v","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-i","reason":"output only"},{"flag":"-v","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-i","-v","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-v","reason":"output only"}],"warnings":["-i is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -G https://x.test/search -d q=hello -d lang=en"],"ok":["curl","-G","https://x.test/search","-d","q=hello","-d","lang=en"]}
+{"fn":"parseCurl","args":[["curl","-G","https://x.test/search","-d","q=hello","-d","lang=en"]],"ok":{"method":"GET","url":"https://x.test/search","headers":[],"queryParams":[{"key":"q","value":"hello"},{"key":"lang","value":"en"}],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-G","https://x.test/search","-d","q=hello","-d","lang=en"]],"ok":{"url":"curl","methodPath":"https:.x.test.search","message":"lang=en","metadata":[],"protos":[],"dropped":[],"warnings":["-G is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -G https://x.test/search --data-urlencode 'q=hello world' -d page=2"],"ok":["curl","-G","https://x.test/search","--data-urlencode","q=hello world","-d","page=2"]}
+{"fn":"parseCurl","args":[["curl","-G","https://x.test/search","--data-urlencode","q=hello world","-d","page=2"]],"ok":{"method":"GET","url":"https://x.test/search","headers":[],"queryParams":[{"key":"page","value":"2"},{"key":"q","value":"hello world"}],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-G","https://x.test/search","--data-urlencode","q=hello world","-d","page=2"]],"ok":{"url":"curl","methodPath":"https:.x.test.search","message":"page=2","metadata":[],"protos":[],"dropped":[],"warnings":["-G is not a flag preman knows; the request was imported without it","-data-urlencode is not a flag preman knows; the request was imported without it","\"q=hello world\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --get --data 'a=1&b=2&&c' https://x.test"],"ok":["curl","--get","--data","a=1&b=2&&c","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--get","--data","a=1&b=2&&c","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[{"key":"a","value":"1"},{"key":"b","value":"2"},{"key":"c","value":""}],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--get","--data","a=1&b=2&&c","https://x.test"]],"error":"-data needs a value"}
+{"fn":"splitWords","args":["curl https://x.test --data-urlencode 'name=a b' --data-urlencode '=bare' --data-urlencode plain"],"ok":["curl","https://x.test","--data-urlencode","name=a b","--data-urlencode","=bare","--data-urlencode","plain"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-urlencode","name=a b","--data-urlencode","=bare","--data-urlencode","plain"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"urlencoded","urlencoded":[{"key":"name","value":"a b"},{"key":"","value":"bare"},{"key":"","value":"plain"}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-urlencode","name=a b","--data-urlencode","=bare","--data-urlencode","plain"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-urlencode is not a flag preman knows; the request was imported without it","-data-urlencode is not a flag preman knows; the request was imported without it","-data-urlencode is not a flag preman knows; the request was imported without it","\"name=a b\" is not part of the request and was ignored","\"=bare\" is not part of the request and was ignored","\"plain\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --data-urlencode @file.txt --data-urlencode name@file.txt --data-urlencode 'a=b@c'"],"ok":["curl","https://x.test","--data-urlencode","@file.txt","--data-urlencode","name@file.txt","--data-urlencode","a=b@c"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-urlencode","@file.txt","--data-urlencode","name@file.txt","--data-urlencode","a=b@c"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"urlencoded","urlencoded":[{"key":"a","value":"b@c"}]},"auth":{"$undefined":true},"dropped":[{"flag":"--data-urlencode","reason":"reads the body from a file; paste the body text instead"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-urlencode","@file.txt","--data-urlencode","name@file.txt","--data-urlencode","a=b@c"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-urlencode is not a flag preman knows; the request was imported without it","-data-urlencode is not a flag preman knows; the request was imported without it","-data-urlencode is not a flag preman knows; the request was imported without it","\"@file.txt\" is not part of the request and was ignored","\"name@file.txt\" is not part of the request and was ignored","\"a=b@c\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test -d @body.json"],"ok":["curl","https://x.test","-d","@body.json"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-d","@body.json"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-d","reason":"reads the body from a file; paste the body text instead"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-d","@body.json"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":"@body.json","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl https://x.test --data-binary @payload.bin"],"ok":["curl","https://x.test","--data-binary","@payload.bin"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-binary","@payload.bin"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--data-binary","reason":"reads the body from a file; paste the body text instead"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-binary","@payload.bin"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-binary is not a flag preman knows; the request was imported without it","\"@payload.bin\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --data-binary 'raw bytes'"],"ok":["curl","https://x.test","--data-binary","raw bytes"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-binary","raw bytes"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"raw bytes"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-binary","raw bytes"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-binary is not a flag preman knows; the request was imported without it","\"raw bytes\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --data-ascii 'ascii'"],"ok":["curl","https://x.test","--data-ascii","ascii"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-ascii","ascii"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"ascii"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-ascii","ascii"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-ascii is not a flag preman knows; the request was imported without it","\"ascii\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --data-raw '@literal'"],"ok":["curl","https://x.test","--data-raw","@literal"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-raw","@literal"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"@literal"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-raw","@literal"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","\"@literal\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test -d a=1 -d b=2"],"ok":["curl","https://x.test","-d","a=1","-d","b=2"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-d","a=1","-d","b=2"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"a=1&b=2"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-d","a=1","-d","b=2"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":"b=2","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl https://x.test -d 'a=1' --data-urlencode 'b=2 3'"],"ok":["curl","https://x.test","-d","a=1","--data-urlencode","b=2 3"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-d","a=1","--data-urlencode","b=2 3"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"urlencoded","urlencoded":[{"key":"a","value":"1"},{"key":"b","value":"2 3"}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-d","a=1","--data-urlencode","b=2 3"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":"a=1","metadata":[],"protos":[],"dropped":[],"warnings":["-data-urlencode is not a flag preman knows; the request was imported without it","\"b=2 3\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --json '{\"a\":1}'"],"ok":["curl","https://x.test","--json","{\"a\":1}"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--json","{\"a\":1}"]],"ok":{"method":"POST","url":"https://x.test","headers":[{"key":"content-type","value":"application/json"}],"queryParams":[],"body":{"type":"raw","content":"{\"a\":1}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--json","{\"a\":1}"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-json is not a flag preman knows; the request was imported without it","\"{\"a\":1}\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test -H 'Content-Type: text/plain' --json '{\"a\":1}'"],"ok":["curl","https://x.test","-H","Content-Type: text/plain","--json","{\"a\":1}"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-H","Content-Type: text/plain","--json","{\"a\":1}"]],"ok":{"method":"POST","url":"https://x.test","headers":[{"key":"Content-Type","value":"text/plain"}],"queryParams":[],"body":{"type":"raw","content":"{\"a\":1}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-H","Content-Type: text/plain","--json","{\"a\":1}"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"Content-Type","value":"text/plain"}],"protos":[],"dropped":[],"warnings":["-json is not a flag preman knows; the request was imported without it","\"{\"a\":1}\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test --json '{\"a\":1}' --json '{\"b\":2}'"],"ok":["curl","https://x.test","--json","{\"a\":1}","--json","{\"b\":2}"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--json","{\"a\":1}","--json","{\"b\":2}"]],"ok":{"method":"POST","url":"https://x.test","headers":[{"key":"content-type","value":"application/json"}],"queryParams":[],"body":{"type":"raw","content":"{\"a\":1}&{\"b\":2}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--json","{\"a\":1}","--json","{\"b\":2}"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-json is not a flag preman knows; the request was imported without it","-json is not a flag preman knows; the request was imported without it","\"{\"a\":1}\" is not part of the request and was ignored","\"{\"b\":2}\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -u admin:s3cr3t https://x.test"],"ok":["curl","-u","admin:s3cr3t","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-u","admin:s3cr3t","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"type":"basic","credentials":{"username":"admin","password":"s3cr3t"}},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-u","admin:s3cr3t","https://x.test"]],"error":"\"admin:s3cr3t\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -u admin https://x.test"],"ok":["curl","-u","admin","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-u","admin","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"type":"basic","credentials":{"username":"admin","password":""}},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-u","admin","https://x.test"]],"error":"\"admin\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --user 'me:pa:ss' https://x.test"],"ok":["curl","--user","me:pa:ss","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--user","me:pa:ss","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"type":"basic","credentials":{"username":"me","password":"pa:ss"}},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--user","me:pa:ss","https://x.test"]],"error":"\"me:pa:ss\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --oauth2-bearer tok123 https://x.test"],"ok":["curl","--oauth2-bearer","tok123","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--oauth2-bearer","tok123","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"type":"bearer","credentials":{"token":"tok123"}},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--oauth2-bearer","tok123","https://x.test"]],"error":"\"tok123\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -A 'my-agent/1.0' -e https://ref.example https://x.test"],"ok":["curl","-A","my-agent/1.0","-e","https://ref.example","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-A","my-agent/1.0","-e","https://ref.example","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"user-agent","value":"my-agent/1.0"},{"key":"referer","value":"https://ref.example"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-A","my-agent/1.0","-e","https://ref.example","https://x.test"]],"ok":{"url":"curl","methodPath":"my-agent.1.0","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-A is not a flag preman knows; the request was imported without it","-e is not a flag preman knows; the request was imported without it","\"https://ref.example\" is not part of the request and was ignored","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --user-agent ua --referer ref https://x.test"],"ok":["curl","--user-agent","ua","--referer","ref","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--user-agent","ua","--referer","ref","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"user-agent","value":"ua"},{"key":"referer","value":"ref"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--user-agent","ua","--referer","ref","https://x.test"]],"error":"\"ref\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -b 'a=1; b=2' https://x.test"],"ok":["curl","-b","a=1; b=2","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-b","a=1; b=2","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"cookie","value":"a=1; b=2"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-b","a=1; b=2","https://x.test"]],"error":"\"a=1; b=2\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -b cookies.txt -c jar.txt https://x.test"],"ok":["curl","-b","cookies.txt","-c","jar.txt","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-b","cookies.txt","-c","jar.txt","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-b","reason":"reads cookies from a file; paste the Cookie header instead"},{"flag":"-c","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-b","cookies.txt","-c","jar.txt","https://x.test"]],"ok":{"url":"curl","methodPath":"cookies.txt","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-b is not a flag preman knows; the request was imported without it","-c is not a flag preman knows; the request was imported without it","\"jar.txt\" is not part of the request and was ignored","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --cookie cookies.txt https://x.test"],"ok":["curl","--cookie","cookies.txt","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--cookie","cookies.txt","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--cookie","reason":"reads cookies from a file; paste the Cookie header instead"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--cookie","cookies.txt","https://x.test"]],"ok":{"url":"curl","methodPath":"cookies.txt","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-cookie is not a flag preman knows; the request was imported without it","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -H 'X-Empty;' https://x.test"],"ok":["curl","-H","X-Empty;","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","X-Empty;","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-H X-Empty","reason":"removes a header curl adds; preman adds none"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","X-Empty;","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-H X-Empty; names no value and was ignored"]}}
+{"fn":"splitWords","args":["curl -H 'Accept:' https://x.test"],"ok":["curl","-H","Accept:","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","Accept:","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-H Accept:","reason":"removes a header curl adds; preman adds none"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","Accept:","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"Accept","value":""}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -H 'Accept:' -H 'Accept:' https://x.test"],"ok":["curl","-H","Accept:","-H","Accept:","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","Accept:","-H","Accept:","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-H Accept:","reason":"removes a header curl adds; preman adds none"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","Accept:","-H","Accept:","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"Accept","value":""},{"key":"Accept","value":""}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -H 'NoColon' https://x.test"],"ok":["curl","-H","NoColon","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","NoColon","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-H NoColon","reason":"removes a header curl adds; preman adds none"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","NoColon","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-H NoColon names no value and was ignored"]}}
+{"fn":"splitWords","args":["curl -H '  Spaced  :   value  ' https://x.test"],"ok":["curl","-H","  Spaced  :   value  ","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","  Spaced  :   value  ","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"Spaced","value":"value"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","  Spaced  :   value  ","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"Spaced","value":"value"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -H 'a:b:c' https://x.test"],"ok":["curl","-H","a:b:c","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","a:b:c","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"a","value":"b:c"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","a:b:c","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"a","value":"b:c"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -F 'file=@/tmp/a.png' -F 'name=x' https://x.test/upload"],"ok":["curl","-F","file=@/tmp/a.png","-F","name=x","https://x.test/upload"]}
+{"fn":"parseCurl","args":[["curl","-F","file=@/tmp/a.png","-F","name=x","https://x.test/upload"]],"ok":{"method":"POST","url":"https://x.test/upload","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"file","type":"file","src":"/tmp/a.png","contentType":{"$undefined":true}},{"key":"name","type":"text","value":"x","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-F","file=@/tmp/a.png","-F","name=x","https://x.test/upload"]],"ok":{"url":"curl","methodPath":"file=@.tmp.a.png","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-F is not a flag preman knows; the request was imported without it","-F is not a flag preman knows; the request was imported without it","\"name=x\" is not part of the request and was ignored","\"https://x.test/upload\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -F 'file=@/tmp/a.png;type=image/png' -F 'meta=<meta.json' https://x.test"],"ok":["curl","-F","file=@/tmp/a.png;type=image/png","-F","meta=<meta.json","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-F","file=@/tmp/a.png;type=image/png","-F","meta=<meta.json","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"file","type":"file","src":"/tmp/a.png","contentType":"image/png"},{"key":"meta","type":"file","src":"meta.json","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-F","file=@/tmp/a.png;type=image/png","-F","meta=<meta.json","https://x.test"]],"ok":{"url":"curl","methodPath":"file=@.tmp.a.png;type=image.png","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-F is not a flag preman knows; the request was imported without it","-F is not a flag preman knows; the request was imported without it","\"meta=<meta.json\" is not part of the request and was ignored","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -F 'flag' -F 'k=v;type=text/plain' https://x.test"],"ok":["curl","-F","flag","-F","k=v;type=text/plain","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-F","flag","-F","k=v;type=text/plain","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"flag","type":"text","value":""},{"key":"k","type":"text","value":"v","contentType":"text/plain"}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-F","flag","-F","k=v;type=text/plain","https://x.test"]],"error":"\"flag\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --form-string 'k=@notafile' https://x.test"],"ok":["curl","--form-string","k=@notafile","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--form-string","k=@notafile","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"k","type":"file","src":"notafile","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--form-string","k=@notafile","https://x.test"]],"error":"\"k=@notafile\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -F a=1 -d raw https://x.test"],"ok":["curl","-F","a=1","-d","raw","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-F","a=1","-d","raw","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"a","type":"text","value":"1","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-F","a=1","-d","raw","https://x.test"]],"error":"\"a=1\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -G -F a=1 https://x.test"],"ok":["curl","-G","-F","a=1","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-G","-F","a=1","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"formdata","formdata":[{"key":"a","type":"text","value":"1","contentType":{"$undefined":true}}]},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-G","-F","a=1","https://x.test"]],"error":"\"a=1\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -k --cacert ca.pem --cert client.pem --key key.pem --pass pw https://x.test"],"ok":["curl","-k","--cacert","ca.pem","--cert","client.pem","--key","key.pem","--pass","pw","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-k","--cacert","ca.pem","--cert","client.pem","--key","key.pem","--pass","pw","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-k","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--cacert","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--cert","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--key","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--pass","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-k","--cacert","ca.pem","--cert","client.pem","--key","key.pem","--pass","pw","https://x.test"]],"error":"\"pw\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --insecure --tlsv1.2 --ciphers ECDHE https://x.test"],"ok":["curl","--insecure","--tlsv1.2","--ciphers","ECDHE","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--insecure","--tlsv1.2","--ciphers","ECDHE","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--insecure","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--tlsv1.2","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"--ciphers","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--insecure","--tlsv1.2","--ciphers","ECDHE","https://x.test"]],"error":"\"ECDHE\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -L --max-redirs 5 -m 10 --connect-timeout 3 --retry 2 https://x.test"],"ok":["curl","-L","--max-redirs","5","-m","10","--connect-timeout","3","--retry","2","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-L","--max-redirs","5","-m","10","--connect-timeout","3","--retry","2","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-L","reason":"a preman run option, not a request field"},{"flag":"--max-redirs","reason":"a preman run option, not a request field"},{"flag":"-m","reason":"a preman run option, not a request field"},{"flag":"--connect-timeout","reason":"a preman run option, not a request field"},{"flag":"--retry","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-L","--max-redirs","5","-m","10","--connect-timeout","3","--retry","2","https://x.test"]],"error":"\"5\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -o out.json -O -s -S -f --fail-with-body https://x.test"],"ok":["curl","-o","out.json","-O","-s","-S","-f","--fail-with-body","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-o","out.json","-O","-s","-S","-f","--fail-with-body","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-o","reason":"output only"},{"flag":"-O","reason":"output only"},{"flag":"-s","reason":"output only"},{"flag":"-S","reason":"output only"},{"flag":"-f","reason":"output only"},{"flag":"--fail-with-body","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-o","out.json","-O","-s","-S","-f","--fail-with-body","https://x.test"]],"ok":{"url":"curl","methodPath":"out.json","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-o is not a flag preman knows; the request was imported without it","-O is not a flag preman knows; the request was imported without it","-s is not a flag preman knows; the request was imported without it","-S is not a flag preman knows; the request was imported without it","-f is not a flag preman knows; the request was imported without it","-fail-with-body is not a flag preman knows; the request was imported without it","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -w '%{http_code}' -D headers.txt --trace trace.log https://x.test"],"ok":["curl","-w","%{http_code}","-D","headers.txt","--trace","trace.log","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-w","%{http_code}","-D","headers.txt","--trace","trace.log","https://x.test"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","-w","%{http_code}","-D","headers.txt","--trace","trace.log","https://x.test"]],"error":"\"%{http_code}\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --compressed https://x.test"],"ok":["curl","--compressed","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--compressed","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--compressed","reason":"preman already negotiates response encoding"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--compressed","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-compressed is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -x http://proxy:3128 -U u:p --noproxy '*' https://x.test"],"ok":["curl","-x","http://proxy:3128","-U","u:p","--noproxy","*","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-x","http://proxy:3128","-U","u:p","--noproxy","*","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-x","reason":"a request file has no field for it"},{"flag":"-U","reason":"a request file has no field for it"},{"flag":"--noproxy","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-x","http://proxy:3128","-U","u:p","--noproxy","*","https://x.test"]],"ok":{"url":"curl","methodPath":"http:.proxy:3128","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-x is not a flag preman knows; the request was imported without it","-U is not a flag preman knows; the request was imported without it","-noproxy is not a flag preman knows; the request was imported without it","\"u:p\" is not part of the request and was ignored","\"*\" is not part of the request and was ignored","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --resolve x.test:443:127.0.0.1 --connect-to a:1:b:2 https://x.test"],"ok":["curl","--resolve","x.test:443:127.0.0.1","--connect-to","a:1:b:2","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--resolve","x.test:443:127.0.0.1","--connect-to","a:1:b:2","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--resolve","reason":"a request file has no field for it"},{"flag":"--connect-to","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--resolve","x.test:443:127.0.0.1","--connect-to","a:1:b:2","https://x.test"]],"ok":{"url":"curl","methodPath":"x.test:443:127.0.0.1","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-resolve is not a flag preman knows; the request was imported without it","-connect-to is not a flag preman knows; the request was imported without it","\"a:1:b:2\" is not part of the request and was ignored","\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --unix-socket /var/run/docker.sock http://localhost/containers/json"],"ok":["curl","--unix-socket","/var/run/docker.sock","http://localhost/containers/json"]}
+{"fn":"parseCurl","args":[["curl","--unix-socket","/var/run/docker.sock","http://localhost/containers/json"]],"ok":{"method":"GET","url":"http://localhost/containers/json","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--unix-socket","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--unix-socket","/var/run/docker.sock","http://localhost/containers/json"]],"ok":{"url":"curl","methodPath":"var.run.docker.sock","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-unix-socket is not a flag preman knows; the request was imported without it","\"http://localhost/containers/json\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl --http2 --http1.1 --http2-prior-knowledge -4 -6 https://x.test"],"ok":["curl","--http2","--http1.1","--http2-prior-knowledge","-4","-6","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--http2","--http1.1","--http2-prior-knowledge","-4","-6","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--http2","reason":"a request file has no field for it"},{"flag":"--http1.1","reason":"a request file has no field for it"},{"flag":"--http2-prior-knowledge","reason":"a request file has no field for it"},{"flag":"-4","reason":"a request file has no field for it"},{"flag":"-6","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--http2","--http1.1","--http2-prior-knowledge","-4","-6","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-http2 is not a flag preman knows; the request was imported without it","-http1.1 is not a flag preman knows; the request was imported without it","-http2-prior-knowledge is not a flag preman knows; the request was imported without it","-4 is not a flag preman knows; the request was imported without it","-6 is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -T file.txt ftp://x.test/"],"ok":["curl","-T","file.txt","ftp://x.test/"]}
+{"fn":"parseCurl","args":[["curl","-T","file.txt","ftp://x.test/"]],"ok":{"method":"GET","url":"ftp://x.test/","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-T","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-T","file.txt","ftp://x.test/"]],"ok":{"url":"curl","methodPath":"file.txt","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-T is not a flag preman knows; the request was imported without it","\"ftp://x.test/\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -r 0-99 -z 'Jan 1 2024' https://x.test"],"ok":["curl","-r","0-99","-z","Jan 1 2024","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-r","0-99","-z","Jan 1 2024","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-r","reason":"a request file has no field for it"},{"flag":"-z","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-r","0-99","-z","Jan 1 2024","https://x.test"]],"error":"\"0-99\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --aws-sigv4 'aws:amz:us-east-1:s3' https://x.test"],"ok":["curl","--aws-sigv4","aws:amz:us-east-1:s3","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--aws-sigv4","aws:amz:us-east-1:s3","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--aws-sigv4","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--aws-sigv4","aws:amz:us-east-1:s3","https://x.test"]],"error":"\"aws:amz:us-east-1:s3\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -g -q -N -j -# https://x.test"],"ok":["curl","-g","-q","-N","-j","-#","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-g","-q","-N","-j","-#","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-g","reason":"a request file has no field for it"},{"flag":"-q","reason":"a request file has no field for it"},{"flag":"-N","reason":"a request file has no field for it"},{"flag":"-j","reason":"a request file has no field for it"},{"flag":"-#","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-g","-q","-N","-j","-#","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-g is not a flag preman knows; the request was imported without it","-q is not a flag preman knows; the request was imported without it","-N is not a flag preman knows; the request was imported without it","-j is not a flag preman knows; the request was imported without it","-# is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --no-progress-meter --trace-ascii - --location-trusted https://x.test"],"ok":["curl","--no-progress-meter","--trace-ascii","-","--location-trusted","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--no-progress-meter","--trace-ascii","-","--location-trusted","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"--no-progress-meter","reason":"output only"},{"flag":"--trace-ascii","reason":"output only"},{"flag":"--location-trusted","reason":"a preman run option, not a request field"}],"warnings":["\"-\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","--no-progress-meter","--trace-ascii","-","--location-trusted","https://x.test"]],"error":"\"-\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl --frobnicate https://x.test"],"ok":["curl","--frobnicate","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--frobnicate","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["--frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"parseGrpcurl","args":[["curl","--frobnicate","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --frobnicate=yes https://x.test"],"ok":["curl","--frobnicate=yes","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--frobnicate=yes","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["--frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"parseGrpcurl","args":[["curl","--frobnicate=yes","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -Z https://x.test"],"ok":["curl","-Z","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-Z","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["-Z is not a flag preman knows; the request was imported without it"]}}
+{"fn":"parseGrpcurl","args":[["curl","-Z","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-Z is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -sZv https://x.test"],"ok":["curl","-sZv","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-sZv","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-s","reason":"output only"},{"flag":"-v","reason":"output only"}],"warnings":["-Z is not a flag preman knows; the request was imported without it"]}}
+{"fn":"parseGrpcurl","args":[["curl","-sZv","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-sZv is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --url https://x.test/a"],"ok":["curl","--url","https://x.test/a"]}
+{"fn":"parseCurl","args":[["curl","--url","https://x.test/a"]],"ok":{"method":"GET","url":"https://x.test/a","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--url","https://x.test/a"]],"ok":{"url":"curl","methodPath":"https:.x.test.a","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-url is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --url=https://x.test/a"],"ok":["curl","--url=https://x.test/a"]}
+{"fn":"parseCurl","args":[["curl","--url=https://x.test/a"]],"ok":{"method":"GET","url":"https://x.test/a","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--url=https://x.test/a"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl --url https://x.test/a https://x.test/b"],"ok":["curl","--url","https://x.test/a","https://x.test/b"]}
+{"fn":"parseCurl","args":[["curl","--url","https://x.test/a","https://x.test/b"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","--url","https://x.test/a","https://x.test/b"]],"ok":{"url":"curl","methodPath":"https:.x.test.a","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-url is not a flag preman knows; the request was imported without it","\"https://x.test/b\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://a.test https://b.test"],"ok":["curl","https://a.test","https://b.test"]}
+{"fn":"parseCurl","args":[["curl","https://a.test","https://b.test"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","https://a.test","https://b.test"]],"ok":{"url":"curl","methodPath":"https:.a.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"https://b.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl"],"ok":["curl"]}
+{"fn":"parseCurl","args":[["curl"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl -s"],"ok":["curl","-s"]}
+{"fn":"parseCurl","args":[["curl","-s"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","-s"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl -X"],"ok":["curl","-X"]}
+{"fn":"parseCurl","args":[["curl","-X"]],"error":"-X needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","-X"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl https://x.test -H"],"ok":["curl","https://x.test","-H"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-H"]],"error":"-H needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-H"]],"error":"-H needs a value"}
+{"fn":"splitWords","args":["curl https://x.test -d"],"ok":["curl","https://x.test","-d"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-d"]],"error":"-d needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-d"]],"error":"-d needs a value"}
+{"fn":"splitWords","args":["curl https://x.test --data-raw"],"ok":["curl","https://x.test","--data-raw"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-raw"]],"error":"--data-raw needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-raw"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test -u"],"ok":["curl","https://x.test","-u"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-u"]],"error":"-u needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-u"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-u is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test --cookie"],"ok":["curl","https://x.test","--cookie"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--cookie"]],"error":"--cookie needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--cookie"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-cookie is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test -F"],"ok":["curl","https://x.test","-F"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-F"]],"error":"-F needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-F"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-F is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test --json"],"ok":["curl","https://x.test","--json"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--json"]],"error":"--json needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--json"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-json is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test --oauth2-bearer"],"ok":["curl","https://x.test","--oauth2-bearer"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--oauth2-bearer"]],"error":"--oauth2-bearer needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--oauth2-bearer"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-oauth2-bearer is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl --url"],"ok":["curl","--url"]}
+{"fn":"parseCurl","args":[["curl","--url"]],"error":"--url needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","--url"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl -- -notaflag.example.com"],"ok":["curl","--","-notaflag.example.com"]}
+{"fn":"parseCurl","args":[["curl","--","-notaflag.example.com"]],"ok":{"method":"GET","url":"https://-notaflag.example.com","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--","-notaflag.example.com"]],"error":"\"--\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl https://x.test -- --also-url.test"],"ok":["curl","https://x.test","--","--also-url.test"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--","--also-url.test"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--","--also-url.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-also-url.test is not a flag preman knows; the request was imported without it","\"--\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl - https://x.test"],"ok":["curl","-","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"-\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","-","https://x.test"]],"error":"\"-\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl 7 https://x.test"],"ok":["curl","7","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","7","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"7\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","7","https://x.test"]],"error":"\"7\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl notaurl https://x.test"],"ok":["curl","notaurl","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","notaurl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"notaurl\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","notaurl","https://x.test"]],"error":"\"notaurl\" does not name a service and a method"}
+{"fn":"splitWords","args":["/usr/bin/curl https://x.test"],"ok":["/usr/bin/curl","https://x.test"]}
+{"fn":"parseCurl","args":[["/usr/bin/curl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["/usr/bin/curl","https://x.test"]],"ok":{"url":"/usr/bin/curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["CURL.EXE https://x.test"],"ok":["CURL.EXE","https://x.test"]}
+{"fn":"parseCurl","args":[["CURL.EXE","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["CURL.EXE","https://x.test"]],"ok":{"url":"CURL.EXE","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl.exe -k https://x.test"],"ok":["curl.exe","-k","https://x.test"]}
+{"fn":"parseCurl","args":[["curl.exe","-k","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-k","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl.exe","-k","https://x.test"]],"ok":{"url":"curl.exe","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-k is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["C:/tools/curl.exe https://x.test"],"ok":["C:/tools/curl.exe","https://x.test"]}
+{"fn":"parseCurl","args":[["C:/tools/curl.exe","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["C:/tools/curl.exe","https://x.test"]],"ok":{"url":"C:/tools/curl.exe","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["https://x.test -H 'a: b'"],"ok":["https://x.test","-H","a: b"]}
+{"fn":"parseCurl","args":[["https://x.test","-H","a: b"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"a","value":"b"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["https://x.test","-H","a: b"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl 'https://x.test/a b/c?d=e#frag'"],"ok":["curl","https://x.test/a b/c?d=e#frag"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/a b/c?d=e#frag"]],"ok":{"method":"GET","url":"https://x.test/a b/c?d=e#frag","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/a b/c?d=e#frag"]],"ok":{"url":"curl","methodPath":"https:.x.test.a b.c?d=e#frag","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/'"],"ok":["curl","https://x.test/"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/"]],"ok":{"method":"GET","url":"https://x.test/","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/a/b/c/'"],"ok":["curl","https://x.test/a/b/c/"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/a/b/c/"]],"ok":{"method":"GET","url":"https://x.test/a/b/c/","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/a/b/c/"]],"ok":{"url":"curl","methodPath":"https:.x.test.a.b.c","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/../..'"],"ok":["curl","https://x.test/../.."]}
+{"fn":"parseCurl","args":[["curl","https://x.test/../.."]],"ok":{"method":"GET","url":"https://x.test/../..","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/../.."]],"ok":{"url":"curl","methodPath":"https:.x.test......","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/%20'"],"ok":["curl","https://x.test/%20"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/%20"]],"ok":{"method":"GET","url":"https://x.test/%20","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/%20"]],"ok":{"url":"curl","methodPath":"https:.x.test.%20","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/<>:\"|?*'"],"ok":["curl","https://x.test/<>:\"|?*"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/<>:\"|?*"]],"ok":{"method":"GET","url":"https://x.test/<>:\"|?*","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/<>:\"|?*"]],"ok":{"url":"curl","methodPath":"https:.x.test.<>:\"|?*","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'http://[::1]:8080/path'"],"ok":["curl","http://[::1]:8080/path"]}
+{"fn":"parseCurl","args":[["curl","http://[::1]:8080/path"]],"ok":{"method":"GET","url":"http://[::1]:8080/path","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","http://[::1]:8080/path"]],"ok":{"url":"curl","methodPath":"http:.[::1]:8080.path","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'mailto://x'"],"ok":["curl","mailto://x"]}
+{"fn":"parseCurl","args":[["curl","mailto://x"]],"ok":{"method":"GET","url":"mailto://x","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","mailto://x"]],"ok":{"url":"curl","methodPath":"mailto:.x","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'HTTPS://X.TEST/Upper'"],"ok":["curl","HTTPS://X.TEST/Upper"]}
+{"fn":"parseCurl","args":[["curl","HTTPS://X.TEST/Upper"]],"ok":{"method":"GET","url":"HTTPS://X.TEST/Upper","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","HTTPS://X.TEST/Upper"]],"ok":{"url":"curl","methodPath":"HTTPS:.X.TEST.Upper","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'ftp://files.example/pub/file.txt'"],"ok":["curl","ftp://files.example/pub/file.txt"]}
+{"fn":"parseCurl","args":[["curl","ftp://files.example/pub/file.txt"]],"ok":{"method":"GET","url":"ftp://files.example/pub/file.txt","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","ftp://files.example/pub/file.txt"]],"ok":{"url":"curl","methodPath":"ftp:.files.example.pub.file.txt","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/ünïcödé/路径'"],"ok":["curl","https://x.test/ünïcödé/路径"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/ünïcödé/路径"]],"ok":{"method":"GET","url":"https://x.test/ünïcödé/路径","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/ünïcödé/路径"]],"ok":{"url":"curl","methodPath":"https:.x.test.ünïcödé.路径","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test/' -H 'x-emoji: 😀'"],"ok":["curl","https://x.test/","-H","x-emoji: 😀"]}
+{"fn":"parseCurl","args":[["curl","https://x.test/","-H","x-emoji: 😀"]],"ok":{"method":"GET","url":"https://x.test/","headers":[{"key":"x-emoji","value":"😀"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test/","-H","x-emoji: 😀"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"x-emoji","value":"😀"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -X 'GeT' https://x.test"],"ok":["curl","-X","GeT","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-X","GeT","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-X","GeT","https://x.test"]],"error":"\"GeT\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -X 'straße' https://x.test"],"ok":["curl","-X","straße","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-X","straße","https://x.test"]],"ok":{"method":"STRASSE","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-X","straße","https://x.test"]],"error":"\"straße\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -d 'a' -X GET https://x.test"],"ok":["curl","-d","a","-X","GET","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-d","a","-X","GET","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"a"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-d","a","-X","GET","https://x.test"]],"error":"\"GET\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -H 'content-type: application/json' -d '{\"a\": [1, 2]}' https://x.test"],"ok":["curl","-H","content-type: application/json","-d","{\"a\": [1, 2]}","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","content-type: application/json","-d","{\"a\": [1, 2]}","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[{"key":"content-type","value":"application/json"}],"queryParams":[],"body":{"type":"raw","content":"{\"a\": [1, 2]}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","content-type: application/json","-d","{\"a\": [1, 2]}","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":"{\"a\": [1, 2]}","metadata":[{"key":"content-type","value":"application/json"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -d '' https://x.test"],"ok":["curl","-d","","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-d","","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":""},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-d","","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":"","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl --data '' --data '' https://x.test"],"ok":["curl","--data","","--data","","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","--data","","--data","","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"&"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","--data","","--data","","https://x.test"]],"error":"-data needs a value"}
+{"fn":"splitWords","args":["curl https://x.test --data-raw 'a=1&b' -G"],"ok":["curl","https://x.test","--data-raw","a=1&b","-G"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","--data-raw","a=1&b","-G"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[{"key":"a","value":"1"},{"key":"b","value":""}],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","--data-raw","a=1&b","-G"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-data-raw is not a flag preman knows; the request was imported without it","-G is not a flag preman knows; the request was imported without it","\"a=1&b\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl -sSLH 'a: b' https://x.test"],"ok":["curl","-sSLH","a: b","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-sSLH","a: b","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"a","value":"b"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-s","reason":"output only"},{"flag":"-S","reason":"output only"},{"flag":"-L","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-sSLH","a: b","https://x.test"]],"error":"\"a: b\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl -sXPOST https://x.test"],"ok":["curl","-sXPOST","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-sXPOST","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-s","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-sXPOST","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-sXPOST is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -kL https://x.test"],"ok":["curl","-kL","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-kL","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-k","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"},{"flag":"-L","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-kL","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-kL is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -vvv https://x.test"],"ok":["curl","-vvv","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-vvv","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-v","reason":"output only"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-vvv","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-vvv is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -Hfoo:bar https://x.test"],"ok":["curl","-Hfoo:bar","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-Hfoo:bar","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"foo","value":"bar"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-Hfoo:bar","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-Hfoo:bar is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -uuser:pass https://x.test"],"ok":["curl","-uuser:pass","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-uuser:pass","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"type":"basic","credentials":{"username":"user","password":"pass"}},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-uuser:pass","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-uuser:pass is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -d@file https://x.test"],"ok":["curl","-d@file","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-d@file","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-d","reason":"reads the body from a file; paste the body text instead"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-d@file","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-d@file is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl -dkey=value https://x.test"],"ok":["curl","-dkey=value","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-dkey=value","https://x.test"]],"ok":{"method":"POST","url":"https://x.test","headers":[],"queryParams":[],"body":{"type":"raw","content":"key=value"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-dkey=value","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-dkey is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curl https://x.test ; echo done"],"ok":["curl","https://x.test",";","echo","done"]}
+{"fn":"parseCurl","args":[["curl","https://x.test",";","echo","done"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\";\" is not a flag or a URL and was ignored","\"echo\" is not a flag or a URL and was ignored","\"done\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test",";","echo","done"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\";\" is not part of the request and was ignored","\"echo\" is not part of the request and was ignored","\"done\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test | jq ."],"ok":["curl","https://x.test","|","jq","."]}
+{"fn":"parseCurl","args":[["curl","https://x.test","|","jq","."]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","|","jq","."]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"|\" is not part of the request and was ignored","\"jq\" is not part of the request and was ignored","\".\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test && curl https://y.test"],"ok":["curl","https://x.test","&&","curl","https://y.test"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","&&","curl","https://y.test"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","&&","curl","https://y.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"&&\" is not part of the request and was ignored","\"curl\" is not part of the request and was ignored","\"https://y.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test || true"],"ok":["curl","https://x.test","||","true"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","||","true"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"||\" is not a flag or a URL and was ignored","\"true\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","||","true"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"||\" is not part of the request and was ignored","\"true\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test & wait"],"ok":["curl","https://x.test","&","wait"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","&","wait"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"&\" is not a flag or a URL and was ignored","\"wait\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","&","wait"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"&\" is not part of the request and was ignored","\"wait\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["echo hi; curl https://x.test"],"ok":["echo","hi;","curl","https://x.test"]}
+{"fn":"parseCurl","args":[["echo","hi;","curl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"echo\" is not a flag or a URL and was ignored","\"hi;\" is not a flag or a URL and was ignored","\"curl\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["echo","hi;","curl","https://x.test"]],"error":"\"hi;\" does not name a service and a method"}
+{"fn":"splitWords","args":["ls -la"],"ok":["ls","-la"]}
+{"fn":"parseCurl","args":[["ls","-la"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["ls","-la"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl -H 'a: b' https://x/$(id)"],"error":"the command runs another command with $("}
+{"fn":"splitWords","args":["curl -H \"authorization: Bearer $(cat token)\" https://x"],"error":"the command runs another command with $("}
+{"fn":"splitWords","args":["curl https://x.test/`hostname`"],"error":"the command runs another command with `"}
+{"fn":"splitWords","args":["curl -H 'a: b https://x"],"error":"the command has an unterminated ' quote"}
+{"fn":"splitWords","args":["curl --data-raw \"{\\\"q\\\":1}"],"error":"the command has an unterminated \" quote"}
+{"fn":"splitWords","args":["curl $'unterminated"],"error":"the command has an unterminated $' quote"}
+{"fn":"splitWords","args":["curl $'ends with backslash\\"],"error":"the command has an unterminated $' quote"}
+{"fn":"splitWords","args":["curl 'a' \\"],"ok":["curl","a","\\"]}
+{"fn":"parseCurl","args":[["curl","a","\\"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","a","\\"]],"error":"\"a\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl a\\ b"],"ok":["curl","a b"]}
+{"fn":"parseCurl","args":[["curl","a b"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","a b"]],"error":"\"a b\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl a\\\\b"],"ok":["curl","a\\b"]}
+{"fn":"parseCurl","args":[["curl","a\\b"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","a\\b"]],"error":"\"a\\b\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl ^a^b"],"ok":["curl","^a^b"]}
+{"fn":"parseCurl","args":[["curl","^a^b"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","^a^b"]],"error":"\"^a^b\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl a^"],"ok":["curl","a^"]}
+{"fn":"parseCurl","args":[["curl","a^"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","a^"]],"error":"\"a^\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl \"a\\b\\\"c\\$d\\`e\""],"ok":["curl","a\\b\"c$d`e"]}
+{"fn":"parseCurl","args":[["curl","a\\b\"c$d`e"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","a\\b\"c$d`e"]],"error":"\"a\\b\"c$d`e\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl \"line\\\ncontinued\""],"ok":["curl","linecontinued"]}
+{"fn":"parseCurl","args":[["curl","linecontinued"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","linecontinued"]],"error":"\"linecontinued\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl \"multi\nline\""],"ok":["curl","multi\nline"]}
+{"fn":"parseCurl","args":[["curl","multi\nline"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","multi\nline"]],"error":"\"multi\nline\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl 'single\nline'"],"ok":["curl","single\nline"]}
+{"fn":"parseCurl","args":[["curl","single\nline"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","single\nline"]],"error":"\"single\nline\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl $'\\x' $'\\xZZ' $'\\x4' $'\\x414'"],"ok":["curl","x","xZZ","\u0004","A4"]}
+{"fn":"parseCurl","args":[["curl","x","xZZ","\u0004","A4"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","x","xZZ","\u0004","A4"]],"error":"\"x\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl $'\\u00e9' $'\\'' $'\\\\'"],"ok":["curl","u00e9","'","\\"]}
+{"fn":"parseCurl","args":[["curl","u00e9","'","\\"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","u00e9","'","\\"]],"error":"\"u00e9\" does not name a service and a method"}
+{"fn":"splitWords","args":["   curl    https://x.test   "],"ok":["curl","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["\tcurl\thttps://x.test\n"],"ok":["curl","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl https://x.test"],"ok":["curl","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl　https://x.test -k"],"ok":["curl","https://x.test","-k"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-k"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-k","reason":"preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"}],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-k"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-k is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["curlhttps://x.test"],"ok":["curlhttps://x.test"]}
+{"fn":"parseCurl","args":[["curlhttps://x.test"]],"ok":{"method":"GET","url":"https://curlhttps://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curlhttps://x.test"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl https://x.test -H﻿'a: b'"],"ok":["curl","https://x.test","-H","a: b"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-H","a: b"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"a","value":"b"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-H","a: b"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"a","value":"b"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":[""],"ok":[]}
+{"fn":"parseCurl","args":[[]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[[]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["   "],"ok":[]}
+{"fn":"parseCurl","args":[[]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[[]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["''"],"ok":[""]}
+{"fn":"parseCurl","args":[[""]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[[""]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["curl '' ''"],"ok":["curl","",""]}
+{"fn":"parseCurl","args":[["curl","",""]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl","",""]],"error":"\"\" does not name a service and a method"}
+{"fn":"splitWords","args":["\"\""],"ok":[""]}
+{"fn":"parseCurl","args":[[""]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[[""]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["$'' x"],"ok":["","x"]}
+{"fn":"parseCurl","args":[["","x"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["","x"]],"error":"\"x\" does not name a service and a method"}
+{"fn":"splitWords","args":["curl $\"https://x.test\""],"ok":["curl","$https://x.test"]}
+{"fn":"parseCurl","args":[["curl","$https://x.test"]],"ok":{"method":"GET","url":"https://$https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","$https://x.test"]],"ok":{"url":"curl","methodPath":"$https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl https://x.test #comment"],"ok":["curl","https://x.test","#comment"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","#comment"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"#comment\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","#comment"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"#comment\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl ~/path https://x.test"],"ok":["curl","~/path","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","~/path","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"~/path\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["curl","~/path","https://x.test"]],"ok":{"url":"curl","methodPath":"~.path","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"https://x.test\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["curl https://x.test -H 'X-Long: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"],"ok":["curl","https://x.test","-H","X-Long: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-H","X-Long: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"X-Long","value":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-H","X-Long: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"X-Long","value":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -H $'x-bad: `nope' https://x.test"],"ok":["curl","-H","x-bad: `nope","https://x.test"]}
+{"fn":"parseCurl","args":[["curl","-H","x-bad: `nope","https://x.test"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"x-bad","value":"`nope"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-H","x-bad: `nope","https://x.test"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"x-bad","value":"`nope"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl 'https://x.test' -H \"x: $HOME\""],"ok":["curl","https://x.test","-H","x: $HOME"]}
+{"fn":"parseCurl","args":[["curl","https://x.test","-H","x: $HOME"]],"ok":{"method":"GET","url":"https://x.test","headers":[{"key":"x","value":"$HOME"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","https://x.test","-H","x: $HOME"]],"ok":{"url":"curl","methodPath":"https:.x.test","message":{"$undefined":true},"metadata":[{"key":"x","value":"$HOME"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["curl -X PUT \"https://api.example.com/items/{{id}}\" -H \"Authorization: Bearer {{token}}\" -d '{\"name\":\"{{name}}\"}'"],"ok":["curl","-X","PUT","https://api.example.com/items/{{id}}","-H","Authorization: Bearer {{token}}","-d","{\"name\":\"{{name}}\"}"]}
+{"fn":"parseCurl","args":[["curl","-X","PUT","https://api.example.com/items/{{id}}","-H","Authorization: Bearer {{token}}","-d","{\"name\":\"{{name}}\"}"]],"ok":{"method":"PUT","url":"https://api.example.com/items/{{id}}","headers":[{"key":"Authorization","value":"Bearer {{token}}"}],"queryParams":[],"body":{"type":"raw","content":"{\"name\":\"{{name}}\"}"},"auth":{"$undefined":true},"dropped":[],"warnings":[]}}
+{"fn":"parseGrpcurl","args":[["curl","-X","PUT","https://api.example.com/items/{{id}}","-H","Authorization: Bearer {{token}}","-d","{\"name\":\"{{name}}\"}"]],"error":"\"PUT\" does not name a service and a method"}
+{"fn":"splitWords","args":["grpcurl -plaintext localhost:50051 list"],"ok":["grpcurl","-plaintext","localhost:50051","list"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","localhost:50051","list"]],"ok":{"method":"GET","url":"https://localhost:50051","headers":[{"key":"referer","value":"xt"}],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[{"flag":"-i","reason":"output only"}],"warnings":["-p is not a flag preman knows; the request was imported without it","-l is not a flag preman knows; the request was imported without it","-a is not a flag preman knows; the request was imported without it","-n is not a flag preman knows; the request was imported without it","-t is not a flag preman knows; the request was imported without it","\"grpcurl\" is not a flag or a URL and was ignored","\"list\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","localhost:50051","list"]],"error":"`list` asks the server what it serves; it is not a request"}
+{"fn":"splitWords","args":["grpcurl -plaintext localhost:50051 describe helloworld.Greeter"],"ok":["grpcurl","-plaintext","localhost:50051","describe","helloworld.Greeter"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","localhost:50051","describe","helloworld.Greeter"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","localhost:50051","describe","helloworld.Greeter"]],"error":"`describe` asks the server what it serves; it is not a request"}
+{"fn":"splitWords","args":["grpcurl -plaintext -d '{\"name\": \"world\"}' localhost:50051 helloworld.Greeter/SayHello"],"ok":["grpcurl","-plaintext","-d","{\"name\": \"world\"}","localhost:50051","helloworld.Greeter/SayHello"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","-d","{\"name\": \"world\"}","localhost:50051","helloworld.Greeter/SayHello"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","-d","{\"name\": \"world\"}","localhost:50051","helloworld.Greeter/SayHello"]],"ok":{"url":"localhost:50051","methodPath":"helloworld.Greeter.SayHello","message":"{\"name\": \"world\"}","metadata":[],"protos":[],"dropped":[{"flag":"-plaintext","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -plaintext -proto helloworld.proto -d '{\"name\":\"x\"}' 127.0.0.1:50051 helloworld.Greeter/SayHello"],"ok":["grpcurl","-plaintext","-proto","helloworld.proto","-d","{\"name\":\"x\"}","127.0.0.1:50051","helloworld.Greeter/SayHello"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","-proto","helloworld.proto","-d","{\"name\":\"x\"}","127.0.0.1:50051","helloworld.Greeter/SayHello"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","-proto","helloworld.proto","-d","{\"name\":\"x\"}","127.0.0.1:50051","helloworld.Greeter/SayHello"]],"ok":{"url":"127.0.0.1:50051","methodPath":"helloworld.Greeter.SayHello","message":"{\"name\":\"x\"}","metadata":[],"protos":["helloworld.proto"],"dropped":[{"flag":"-plaintext","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -proto /abs/path/echo.proto -import-path /abs/path -H 'authorization: Bearer t' -d '{}' api.example.com:443 test.echo.EchoService/Echo"],"ok":["grpcurl","-proto","/abs/path/echo.proto","-import-path","/abs/path","-H","authorization: Bearer t","-d","{}","api.example.com:443","test.echo.EchoService/Echo"]}
+{"fn":"parseCurl","args":[["grpcurl","-proto","/abs/path/echo.proto","-import-path","/abs/path","-H","authorization: Bearer t","-d","{}","api.example.com:443","test.echo.EchoService/Echo"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-proto","/abs/path/echo.proto","-import-path","/abs/path","-H","authorization: Bearer t","-d","{}","api.example.com:443","test.echo.EchoService/Echo"]],"ok":{"url":"api.example.com:443","methodPath":"test.echo.EchoService.Echo","message":"{}","metadata":[{"key":"authorization","value":"Bearer t"}],"protos":["/abs/path/echo.proto"],"dropped":[{"flag":"-import-path","reason":"preman derives include dirs by climbing from the .proto to its checkout"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl --plaintext --proto a.proto --proto b.proto -d @ host:1 pkg.S/M"],"ok":["grpcurl","--plaintext","--proto","a.proto","--proto","b.proto","-d","@","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","--plaintext","--proto","a.proto","--proto","b.proto","-d","@","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","--plaintext","--proto","a.proto","--proto","b.proto","-d","@","host:1","pkg.S/M"]],"error":"-d @ reads the message from stdin"}
+{"fn":"splitWords","args":["grpcurl -d ' @ ' host:1 pkg.S/M"],"ok":["grpcurl","-d"," @ ","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-d"," @ ","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d"," @ ","host:1","pkg.S/M"]],"error":"-d @ reads the message from stdin"}
+{"fn":"splitWords","args":["grpcurl -d=@ host:1 pkg.S/M"],"ok":["grpcurl","-d=@","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-d=@","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d=@","host:1","pkg.S/M"]],"error":"-d @ reads the message from stdin"}
+{"fn":"splitWords","args":["grpcurl -d '{\"a\":1}' -d '{\"b\":2}' host:1 pkg.S/M"],"ok":["grpcurl","-d","{\"a\":1}","-d","{\"b\":2}","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-d","{\"a\":1}","-d","{\"b\":2}","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d","{\"a\":1}","-d","{\"b\":2}","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":"{\"b\":2}","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -H 'x-a: 1' -rpc-header 'x-b: 2' -reflect-header 'x-c: 3' host:1 pkg.S/M"],"ok":["grpcurl","-H","x-a: 1","-rpc-header","x-b: 2","-reflect-header","x-c: 3","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-H","x-a: 1","-rpc-header","x-b: 2","-reflect-header","x-c: 3","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-H","x-a: 1","-rpc-header","x-b: 2","-reflect-header","x-c: 3","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[{"key":"x-a","value":"1"},{"key":"x-b","value":"2"}],"protos":[],"dropped":[{"flag":"-reflect-header","reason":"preman reads .proto files rather than server reflection"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -H 'novalue' host:1 pkg.S/M"],"ok":["grpcurl","-H","novalue","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-H","novalue","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-H","novalue","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-H novalue names no value and was ignored"]}}
+{"fn":"splitWords","args":["grpcurl -H '  k  :  v  ' host:1 pkg.S/M"],"ok":["grpcurl","-H","  k  :  v  ","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-H","  k  :  v  ","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-H","  k  :  v  ","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[{"key":"k","value":"v"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -H=x-a:1 host:1 pkg.S/M"],"ok":["grpcurl","-H=x-a:1","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-H=x-a:1","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-H=x-a:1","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[{"key":"x-a","value":"1"}],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -insecure -cacert ca.pem -cert c.pem -key k.pem -authority a -servername s host:443 pkg.S/M"],"ok":["grpcurl","-insecure","-cacert","ca.pem","-cert","c.pem","-key","k.pem","-authority","a","-servername","s","host:443","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-insecure","-cacert","ca.pem","-cert","c.pem","-key","k.pem","-authority","a","-servername","s","host:443","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-insecure","-cacert","ca.pem","-cert","c.pem","-key","k.pem","-authority","a","-servername","s","host:443","pkg.S/M"]],"ok":{"url":"host:443","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-insecure","reason":"preman infers TLS from the target and layers certificates through --ssl-*"},{"flag":"-cacert","reason":"preman infers TLS from the target and layers certificates through --ssl-*"},{"flag":"-cert","reason":"preman infers TLS from the target and layers certificates through --ssl-*"},{"flag":"-key","reason":"preman infers TLS from the target and layers certificates through --ssl-*"},{"flag":"-authority","reason":"preman infers TLS from the target and layers certificates through --ssl-*"},{"flag":"-servername","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -max-time 5 -connect-timeout 2 -keepalive-time 10 host:1 pkg.S/M"],"ok":["grpcurl","-max-time","5","-connect-timeout","2","-keepalive-time","10","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-max-time","5","-connect-timeout","2","-keepalive-time","10","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-max-time","5","-connect-timeout","2","-keepalive-time","10","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-max-time","reason":"a preman run option, not a request field"},{"flag":"-connect-timeout","reason":"a preman run option, not a request field"},{"flag":"-keepalive-time","reason":"a preman run option, not a request field"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -v -vv -verbose -emit-defaults -format-error -msg-template -format json host:1 pkg.S/M"],"ok":["grpcurl","-v","-vv","-verbose","-emit-defaults","-format-error","-msg-template","-format","json","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-v","-vv","-verbose","-emit-defaults","-format-error","-msg-template","-format","json","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-v","-vv","-verbose","-emit-defaults","-format-error","-msg-template","-format","json","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-v","reason":"output only"},{"flag":"-vv","reason":"output only"},{"flag":"-verbose","reason":"output only"},{"flag":"-emit-defaults","reason":"output only"},{"flag":"-format-error","reason":"output only"},{"flag":"-msg-template","reason":"output only"},{"flag":"-format","reason":"output only"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -use-reflection -protoset x.pb -protoset-out y.pb host:1 pkg.S/M"],"ok":["grpcurl","-use-reflection","-protoset","x.pb","-protoset-out","y.pb","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-use-reflection","-protoset","x.pb","-protoset-out","y.pb","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-use-reflection","-protoset","x.pb","-protoset-out","y.pb","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-use-reflection","reason":"preman reads .proto files rather than server reflection"},{"flag":"-protoset","reason":"preman declares .proto sources; pass -proto instead"},{"flag":"-protoset-out","reason":"preman declares .proto sources; pass -proto instead"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -unix -user-agent ua -max-msg-sz 100 -allow-unknown-fields -expand-headers host:1 pkg.S/M"],"ok":["grpcurl","-unix","-user-agent","ua","-max-msg-sz","100","-allow-unknown-fields","-expand-headers","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-unix","-user-agent","ua","-max-msg-sz","100","-allow-unknown-fields","-expand-headers","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-unix","-user-agent","ua","-max-msg-sz","100","-allow-unknown-fields","-expand-headers","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-unix","reason":"a request file has no field for it"},{"flag":"-user-agent","reason":"a request file has no field for it"},{"flag":"-max-msg-sz","reason":"a request file has no field for it"},{"flag":"-allow-unknown-fields","reason":"a request file has no field for it"},{"flag":"-expand-headers","reason":"a request file has no field for it"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -plaintext -plaintext host:1 pkg.S/M"],"ok":["grpcurl","-plaintext","-plaintext","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","-plaintext","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","-plaintext","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-plaintext","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -frobnicate host:1 pkg.S/M"],"ok":["grpcurl","-frobnicate","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-frobnicate","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-frobnicate","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["grpcurl --frobnicate=1 host:1 pkg.S/M"],"ok":["grpcurl","--frobnicate=1","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","--frobnicate=1","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","--frobnicate=1","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["-frobnicate is not a flag preman knows; the request was imported without it"]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M extra more"],"ok":["grpcurl","host:1","pkg.S/M","extra","more"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","extra","more"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","extra","more"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"extra\" is not part of the request and was ignored","\"more\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["grpcurl host:1"],"ok":["grpcurl","host:1"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1"]],"ok":{"method":"GET","url":"https://host:1","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["grpcurl"],"ok":["grpcurl"]}
+{"fn":"parseCurl","args":[["grpcurl"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["grpcurl -plaintext"],"ok":["grpcurl","-plaintext"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext"]],"error":"the command names no address and method"}
+{"fn":"splitWords","args":["grpcurl host:1 Method"],"ok":["grpcurl","host:1","Method"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","Method"]],"ok":{"method":"GET","url":"https://host:1","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored","\"Method\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","Method"]],"error":"\"Method\" does not name a service and a method"}
+{"fn":"splitWords","args":["grpcurl host:1 /pkg.S/M/"],"ok":["grpcurl","host:1","/pkg.S/M/"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","/pkg.S/M/"]],"ok":{"method":"GET","url":"https://host:1","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored","\"/pkg.S/M/\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","/pkg.S/M/"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg//S///M"],"ok":["grpcurl","host:1","pkg//S///M"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg//S///M"]],"ok":{"method":"GET","url":"https://host:1","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored","\"pkg//S///M\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg//S///M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S.M"],"ok":["grpcurl","host:1","pkg.S.M"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S.M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S.M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 ///"],"ok":["grpcurl","host:1","///"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","///"]],"ok":{"method":"GET","url":"https://host:1","headers":[],"queryParams":[],"body":{"$undefined":true},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored","\"///\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","///"]],"error":"\"///\" does not name a service and a method"}
+{"fn":"splitWords","args":["grpcurl -d"],"ok":["grpcurl","-d"]}
+{"fn":"parseCurl","args":[["grpcurl","-d"]],"error":"-d needs a value"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d"]],"error":"-d needs a value"}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M -H"],"ok":["grpcurl","host:1","pkg.S/M","-H"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","-H"]],"error":"-H needs a value"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","-H"]],"error":"-H needs a value"}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M -proto"],"ok":["grpcurl","host:1","pkg.S/M","-proto"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","-proto"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","-proto"]],"error":"-proto needs a value"}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M -cacert"],"ok":["grpcurl","host:1","pkg.S/M","-cacert"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","-cacert"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","-cacert"]],"error":"-cacert needs a value"}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M -import-path"],"ok":["grpcurl","host:1","pkg.S/M","-import-path"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","-import-path"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","-import-path"]],"error":"-import-path needs a value"}
+{"fn":"splitWords","args":["grpcurl -- host:1 pkg.S/M"],"ok":["grpcurl","--","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","--","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","--","host:1","pkg.S/M"]],"error":"\"host:1\" does not name a service and a method"}
+{"fn":"splitWords","args":["grpcurl - host:1 pkg.S/M"],"ok":["grpcurl","-","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-","host:1","pkg.S/M"]],"error":"\"host:1\" does not name a service and a method"}
+{"fn":"splitWords","args":["/opt/bin/grpcurl -plaintext host:1 pkg.S/M"],"ok":["/opt/bin/grpcurl","-plaintext","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["/opt/bin/grpcurl","-plaintext","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["/opt/bin/grpcurl","-plaintext","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-plaintext","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":[]}}
+{"fn":"splitWords","args":["GRPCURL.exe host:1 pkg.S/M"],"ok":["GRPCURL.exe","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["GRPCURL.exe","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["GRPCURL.exe","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["host:1 pkg.S/M"],"ok":["host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/M | jq ."],"ok":["grpcurl","host:1","pkg.S/M","|","jq","."]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/M","|","jq","."]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/M","|","jq","."]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"|\" is not part of the request and was ignored","\"jq\" is not part of the request and was ignored","\".\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["grpcurl host:1 a.S/M; grpcurl host:1 b.S/M"],"ok":["grpcurl","host:1","a.S/M;","grpcurl","host:1","b.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","a.S/M;","grpcurl","host:1","b.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","a.S/M;","grpcurl","host:1","b.S/M"]],"ok":{"url":"host:1","methodPath":"a.S.M;","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"grpcurl\" is not part of the request and was ignored","\"host:1\" is not part of the request and was ignored","\"b.S/M\" is not part of the request and was ignored"]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/."],"ok":["grpcurl","host:1","pkg.S/."]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/."]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/."]],"ok":{"url":"host:1","methodPath":"pkg.S..","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/..."],"ok":["grpcurl","host:1","pkg.S/..."]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/..."]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/..."]],"ok":{"url":"host:1","methodPath":"pkg.S....","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl host:1 pkg.S/路径"],"ok":["grpcurl","host:1","pkg.S/路径"]}
+{"fn":"parseCurl","args":[["grpcurl","host:1","pkg.S/路径"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","host:1","pkg.S/路径"]],"ok":{"url":"host:1","methodPath":"pkg.S.路径","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -d $'{\\n  \"a\": 1\\n}' host:1 pkg.S/M"],"ok":["grpcurl","-d","{\n  \"a\": 1\n}","host:1","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-d","{\n  \"a\": 1\n}","host:1","pkg.S/M"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d","{\n  \"a\": 1\n}","host:1","pkg.S/M"]],"ok":{"url":"host:1","methodPath":"pkg.S.M","message":"{\n  \"a\": 1\n}","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -d '{\"id\": \"{{id}}\"}' {{host}} pkg.S/M"],"ok":["grpcurl","-d","{\"id\": \"{{id}}\"}","{{host}}","pkg.S/M"]}
+{"fn":"parseCurl","args":[["grpcurl","-d","{\"id\": \"{{id}}\"}","{{host}}","pkg.S/M"]],"ok":{"method":"POST","url":"https://pkg.S/M","headers":[],"queryParams":[],"body":{"type":"raw","content":"{\"id\": \"{{id}}\"}"},"auth":{"$undefined":true},"dropped":[],"warnings":["\"grpcurl\" is not a flag or a URL and was ignored","\"{{host}}\" is not a flag or a URL and was ignored"]}}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d","{\"id\": \"{{id}}\"}","{{host}}","pkg.S/M"]],"ok":{"url":"{{host}}","methodPath":"pkg.S.M","message":"{\"id\": \"{{id}}\"}","metadata":[],"protos":[],"dropped":[],"warnings":[]}}
+{"fn":"splitWords","args":["grpcurl -plaintext localhost:50051 list helloworld.Greeter"],"ok":["grpcurl","-plaintext","localhost:50051","list","helloworld.Greeter"]}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","localhost:50051","list","helloworld.Greeter"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","localhost:50051","list","helloworld.Greeter"]],"error":"`list` asks the server what it serves; it is not a request"}
+{"fn":"parseCurl","args":[[]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[[]],"error":"the command names no address and method"}
+{"fn":"parseCurl","args":[["curl"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl"]],"error":"the command names no address and method"}
+{"fn":"parseCurl","args":[["grpcurl"]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl"]],"error":"the command names no address and method"}
+{"fn":"parseCurl","args":[["curl","-X"]],"error":"-X needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","-X"]],"error":"the command names no address and method"}
+{"fn":"parseCurl","args":[["curl","-H"]],"error":"-H needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","-H"]],"error":"-H needs a value"}
+{"fn":"parseCurl","args":[["curl","--url"]],"error":"--url needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","--url"]],"error":"the command names no address and method"}
+{"fn":"parseCurl","args":[["curl","--data"]],"error":"--data needs a value"}
+{"fn":"parseGrpcurl","args":[["curl","--data"]],"error":"-data needs a value"}
+{"fn":"parseCurl","args":[["grpcurl","-d"]],"error":"-d needs a value"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-d"]],"error":"-d needs a value"}
+{"fn":"parseCurl","args":[["grpcurl","-H"]],"error":"-H needs a value"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-H"]],"error":"-H needs a value"}
+{"fn":"parseCurl","args":[["curl",""]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["curl",""]],"error":"\"\" does not name a service and a method"}
+{"fn":"parseCurl","args":[["grpcurl","",""]],"error":"the command names no URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","",""]],"error":"\"\" does not name a service and a method"}
+{"fn":"parseCurl","args":[["curl","https://a.example","https://b.example"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["curl","https://a.example","https://b.example"]],"ok":{"url":"curl","methodPath":"https:.a.example","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[],"warnings":["\"https://b.example\" is not part of the request and was ignored"]}}
+{"fn":"parseCurl","args":[["grpcurl","-plaintext","localhost:50051","pkg.Svc/Method","extra"]],"error":"the command names more than one URL"}
+{"fn":"parseGrpcurl","args":[["grpcurl","-plaintext","localhost:50051","pkg.Svc/Method","extra"]],"ok":{"url":"localhost:50051","methodPath":"pkg.Svc.Method","message":{"$undefined":true},"metadata":[],"protos":[],"dropped":[{"flag":"-plaintext","reason":"preman infers TLS from the target and layers certificates through --ssl-*"}],"warnings":["\"extra\" is not part of the request and was ignored"]}}
+{"fn":"nameForUrl","args":["https://example.com"],"ok":"example.com"}
+{"fn":"looksLikeUrl","args":["https://example.com"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com/"],"ok":"example.com"}
+{"fn":"looksLikeUrl","args":["https://example.com/"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com/a/b"],"ok":"b"}
+{"fn":"looksLikeUrl","args":["https://example.com/a/b"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com/a/b/"],"ok":"b"}
+{"fn":"looksLikeUrl","args":["https://example.com/a/b/"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com/a/b?c=d"],"ok":"b"}
+{"fn":"looksLikeUrl","args":["https://example.com/a/b?c=d"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com/a#b"],"ok":"a"}
+{"fn":"looksLikeUrl","args":["https://example.com/a#b"],"ok":true}
+{"fn":"nameForUrl","args":["https://example.com?x"],"ok":"example.com"}
+{"fn":"looksLikeUrl","args":["https://example.com?x"],"ok":true}
+{"fn":"nameForUrl","args":["example.com"],"ok":"example.com"}
+{"fn":"looksLikeUrl","args":["example.com"],"ok":true}
+{"fn":"nameForUrl","args":["example.com/users/42"],"ok":"42"}
+{"fn":"looksLikeUrl","args":["example.com/users/42"],"ok":true}
+{"fn":"nameForUrl","args":["localhost:8080"],"ok":"localhost 8080"}
+{"fn":"looksLikeUrl","args":["localhost:8080"],"ok":true}
+{"fn":"nameForUrl","args":["localhost"],"ok":"localhost"}
+{"fn":"looksLikeUrl","args":["localhost"],"ok":false}
+{"fn":"nameForUrl","args":["7"],"ok":"7"}
+{"fn":"looksLikeUrl","args":["7"],"ok":false}
+{"fn":"nameForUrl","args":[""],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":[""],"ok":false}
+{"fn":"nameForUrl","args":["/"],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["/"],"ok":false}
+{"fn":"nameForUrl","args":["//"],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["//"],"ok":false}
+{"fn":"nameForUrl","args":["a/b.c"],"ok":"b.c"}
+{"fn":"looksLikeUrl","args":["a/b.c"],"ok":false}
+{"fn":"nameForUrl","args":["a.b/c"],"ok":"c"}
+{"fn":"looksLikeUrl","args":["a.b/c"],"ok":true}
+{"fn":"nameForUrl","args":["-"],"ok":"-"}
+{"fn":"looksLikeUrl","args":["-"],"ok":false}
+{"fn":"nameForUrl","args":["https://"],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["https://"],"ok":true}
+{"fn":"nameForUrl","args":["https:///"],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["https:///"],"ok":true}
+{"fn":"nameForUrl","args":["x://y"],"ok":"y"}
+{"fn":"looksLikeUrl","args":["x://y"],"ok":true}
+{"fn":"nameForUrl","args":["1http://x"],"ok":"x"}
+{"fn":"looksLikeUrl","args":["1http://x"],"ok":true}
+{"fn":"nameForUrl","args":["h+t.t-p://x"],"ok":"x"}
+{"fn":"looksLikeUrl","args":["h+t.t-p://x"],"ok":true}
+{"fn":"nameForUrl","args":["http:/x"],"ok":"x"}
+{"fn":"looksLikeUrl","args":["http:/x"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/.."],"ok":"x.test"}
+{"fn":"looksLikeUrl","args":["https://x.test/.."],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/./."],"ok":"x.test"}
+{"fn":"looksLikeUrl","args":["https://x.test/./."],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/%2F"],"ok":"%2F"}
+{"fn":"looksLikeUrl","args":["https://x.test/%2F"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/CON"],"ok":"CON"}
+{"fn":"looksLikeUrl","args":["https://x.test/CON"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/a:b"],"ok":"a b"}
+{"fn":"looksLikeUrl","args":["https://x.test/a:b"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"],"ok":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"}
+{"fn":"looksLikeUrl","args":["https://x.test/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/ünïcödé"],"ok":"ünïcödé"}
+{"fn":"looksLikeUrl","args":["https://x.test/ünïcödé"],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/\u0001\u0002"],"ok":"x.test"}
+{"fn":"looksLikeUrl","args":["https://x.test/\u0001\u0002"],"ok":true}
+{"fn":"nameForUrl","args":["https://..../..."],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["https://..../..."],"ok":true}
+{"fn":"nameForUrl","args":["..."],"ok":"Imported request"}
+{"fn":"looksLikeUrl","args":["..."],"ok":true}
+{"fn":"nameForUrl","args":["https://x.test/😀"],"ok":"😀"}
+{"fn":"looksLikeUrl","args":["https://x.test/😀"],"ok":true}
+{"fn":"nameForUrl","args":["{{baseUrl}}/users"],"ok":"users"}
+{"fn":"looksLikeUrl","args":["{{baseUrl}}/users"],"ok":false}
+{"fn":"nameForUrl","args":["HTTPS://EXAMPLE.COM/PATH"],"ok":"PATH"}
+{"fn":"looksLikeUrl","args":["HTTPS://EXAMPLE.COM/PATH"],"ok":true}
+{"fn":"nameForMethod","args":["pkg.Service.Method"],"ok":"Method"}
+{"fn":"nameForMethod","args":["Method"],"ok":"Method"}
+{"fn":"nameForMethod","args":[""],"ok":"Imported request"}
+{"fn":"nameForMethod","args":["."],"ok":"Imported request"}
+{"fn":"nameForMethod","args":["..."],"ok":"Imported request"}
+{"fn":"nameForMethod","args":["a..b"],"ok":"b"}
+{"fn":"nameForMethod","args":["pkg.Service."],"ok":"Service"}
+{"fn":"nameForMethod","args":["pkg.Service.Me/thod"],"ok":"Me thod"}
+{"fn":"nameForMethod","args":["pkg.Service.Mé"],"ok":"Mé"}
+{"fn":"nameForMethod","args":["pkg.Service.CON"],"ok":"CON"}
+{"fn":"nameForMethod","args":["pkg.Service.\u0001"],"ok":"Imported request"}
+{"fn":"nameForMethod","args":["pkg.Service.mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"],"ok":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"}
+{"fn":"nameForMethod","args":["pkg.Service.😀"],"ok":"😀"}

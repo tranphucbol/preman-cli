@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework"]
+  },
+  "include": [
+    "wdio.conf.ts",
+    "wdio.live.conf.ts",
+    "wdio.perf.conf.ts",
+    "wdio.media.conf.ts",
+    "support.ts",
+    "front.ts",
+    "held.ts",
+    "launch.ts",
+    "specs/**/*.ts",
+    "live/**/*.ts",
+    "perf/**/*.ts",
+    "media/**/*.ts",
+    "../support/**/*.ts"
+  ]
+}

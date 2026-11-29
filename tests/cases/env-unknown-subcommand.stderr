@@ -1,0 +1,2 @@
+error: unknown env subcommand "frob"
+expected `show` or `set`

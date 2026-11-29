@@ -1,0 +1,2 @@
+error: could not read "nope.txt"
+ENOENT: no such file or directory, open 'nope.txt'

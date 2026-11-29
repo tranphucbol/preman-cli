@@ -1,0 +1,2 @@
+error: file body file "../../ssl/ca.crt" could not be resolved
+ENOENT: no such file or directory, lstat '[CWD]/test/ssl'

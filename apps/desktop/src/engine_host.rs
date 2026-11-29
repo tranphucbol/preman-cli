@@ -1,0 +1,196 @@
+//! One workspace's engine process (ADR-016): `preman --engine-host <root>`, the Electron utility
+//! process `main/hosts.ts` forks, here the app's own binary started without a window.
+//!
+//! It holds the workspace's `Live` host, the run seam and the body store, and answers the shell
+//! over its standard streams, one line per message:
+//!
+//! - in, from the shell: a [`HostRequest`] as JSON;
+//! - out, to the shell: `R <id> <json>` an answer, `C <id> <bytes>` a catalog, `X <id> <json>` the
+//!   reason a catalog is not there, `K <json>` a catalog push, `P <json>` an engine push.
+//!
+//! Every answer is one line because JSON writes no raw newline. Calls run on their own thread, so
+//! a slow git or a large catalog never holds up a body window, as Tauri's thread pool gave them
+//! before. The process exits when its input closes; stderr carries its log lines, tagged with
+//! their level for the shell to read off (`diagnostics::tag_line`).
+
+use std::io::{self, BufRead, Write};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use preman_runner::BodyStore;
+use protocol::{EngineCall, EnginePush, EngineRequest, EngineResponse, Intent, RunAcknowledgement, RunArgs};
+use serde::{Deserialize, Serialize};
+
+use crate::diagnostics::{Level, tag_line};
+use crate::engine::Engine;
+use crate::live::{Live, Outgoing};
+use crate::run_live::LiveRunner;
+use crate::runs::{Post, Runs};
+
+/// The flag that starts the binary as an engine rather than as the app.
+pub const ENGINE_HOST_FLAG: &str = "--engine-host";
+pub const ANSWER: char = 'R';
+pub const CATALOG: char = 'C';
+pub const CATALOG_ERROR: char = 'X';
+pub const CATALOG_PUSH: char = 'K';
+pub const PUSH: char = 'P';
+const CLEAN_EXIT: i32 = 0;
+const USAGE_EXIT: i32 = 1;
+const PANIC_LABEL: &str = "the engine panicked: ";
+
+/// What the shell asks an engine. The four engine commands, with the page's own shapes inside.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "kebab-case")]
+pub enum HostCall {
+    Catalog,
+    GitStatus,
+    Intent { intent: Intent },
+    Engine { request: EngineRequest },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostRequest {
+    pub id: u64,
+    #[serde(flatten)]
+    pub call: HostCall,
+}
+
+/// The process's stdout, one whole line at a time whichever thread writes it.
+#[derive(Clone)]
+struct Out(Arc<Mutex<io::Stdout>>);
+
+impl Out {
+    fn line(&self, kind: char, id: Option<u64>, body: &[u8]) {
+        let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let head = match id {
+            Some(id) => format!("{kind} {id} "),
+            None => format!("{kind} "),
+        };
+        let written = out
+            .write_all(head.as_bytes())
+            .and_then(|()| out.write_all(body))
+            .and_then(|()| out.write_all(b"\n"))
+            .and_then(|()| out.flush());
+        if let Err(error) = written {
+            eprintln!(
+                "{}",
+                tag_line(Level::Error, &format!("could not answer the shell: {error}"))
+            );
+        }
+    }
+
+    fn json<T: Serialize>(&self, kind: char, id: Option<u64>, value: &T) {
+        match serde_json::to_vec(value) {
+            Ok(body) => self.line(kind, id, &body),
+            Err(error) => eprintln!("{}", tag_line(Level::Error, &format!("unserializable answer: {error}"))),
+        }
+    }
+}
+
+struct Served {
+    live: Live,
+    engine: Arc<Engine>,
+    runs: Arc<Runs>,
+    out: Out,
+}
+
+impl Served {
+    fn node(&self, node_id: &str) -> Option<protocol::CatalogNode> {
+        self.live.node(node_id)
+    }
+
+    fn answer(&self, request: HostRequest) {
+        let id = request.id;
+        match request.call {
+            HostCall::Catalog => match self.live.catalog_bytes() {
+                Some(Ok(bytes)) => self.out.line(CATALOG, Some(id), &bytes),
+                Some(Err(error)) => self.out.json(CATALOG_ERROR, Some(id), &error),
+                None => self.out.line(CATALOG, Some(id), b"null"),
+            },
+            HostCall::GitStatus => self.out.json(ANSWER, Some(id), &self.live.git_status()),
+            HostCall::Intent { intent } => {
+                let answer = self.live.intent(&intent);
+                match &intent {
+                    Intent::Send { node_id, environment } => {
+                        let mut args = RunArgs::new(node_id.clone());
+                        args.environment.clone_from(environment);
+                        self.runs.start(args, self.node(node_id));
+                    }
+                    Intent::Cancel { run_id } => self.runs.cancel(run_id),
+                    _ => {}
+                }
+                self.out.json(ANSWER, Some(id), &answer);
+            }
+            HostCall::Engine { request } => {
+                let response = self.engine_answer(request);
+                self.out.json(ANSWER, Some(id), &response);
+            }
+        }
+    }
+
+    fn engine_answer(&self, request: EngineRequest) -> EngineResponse {
+        match &request.call {
+            EngineCall::Run { args } => {
+                let run_id = self.runs.start(args.clone(), self.node(&args.node_id));
+                return EngineResponse::ok(request.id, &RunAcknowledgement { run_id });
+            }
+            EngineCall::Cancel { run_id } => {
+                self.runs.cancel(run_id);
+                return EngineResponse::ok(request.id, &serde_json::Value::Null);
+            }
+            _ => {}
+        }
+        match self.live.answer(&request) {
+            Some(response) => response,
+            // The body store's windows: only runs fill it, and it lives here with them.
+            None => self.engine.answer(None, None, request),
+        }
+    }
+}
+
+/// Serves `root` until the shell closes this process's input; the exit code.
+pub fn serve(args: &[String]) -> i32 {
+    let Some(root) = args.first().filter(|root| !root.is_empty()) else {
+        eprintln!("{}", tag_line(Level::Error, "usage: preman --engine-host <workspace>"));
+        return USAGE_EXIT;
+    };
+    // Electron's host is a Node process, whose death the shell learns of with a Node diagnostic
+    // report. A Rust host has no report to write; it says what panicked, at `fatal`, one tagged
+    // line per line so the shell's log keeps the level for all of it.
+    std::panic::set_hook(Box::new(|info| {
+        for line in format!("{PANIC_LABEL}{info}").lines() {
+            eprintln!("{}", tag_line(Level::Fatal, line));
+        }
+    }));
+    let out = Out(Arc::new(Mutex::new(io::stdout())));
+    let pushes = out.clone();
+    let live = Live::for_root(root, move |outgoing| match outgoing {
+        Outgoing::Catalog(json) => pushes.line(CATALOG_PUSH, None, json.as_bytes()),
+        Outgoing::Push(push) => pushes.json(PUSH, None, &push),
+    });
+    let bodies = Arc::new(Mutex::new(BodyStore::default()));
+    let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
+    let Some(host) = live.host() else {
+        return USAGE_EXIT;
+    };
+    let runner = Arc::new(LiveRunner::new(host, live.reports()));
+    let posts = out.clone();
+    let post: Post = Arc::new(move |push: EnginePush| posts.json(PUSH, None, &push));
+    let served = Arc::new(Served {
+        live,
+        engine,
+        runs: Arc::new(Runs::new(runner, bodies, post)),
+        out,
+    });
+    for line in io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        match serde_json::from_str::<HostRequest>(&line) {
+            Ok(request) => {
+                let served = Arc::clone(&served);
+                std::thread::spawn(move || served.answer(request));
+            }
+            Err(error) => eprintln!("{}", tag_line(Level::Warn, &format!("unreadable request: {error}"))),
+        }
+    }
+    served.live.dispose();
+    CLEAN_EXIT
+}

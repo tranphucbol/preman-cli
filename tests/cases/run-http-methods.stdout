@@ -1,0 +1,19 @@
+admin/Route  →  PATCH /echo?x=1&x=2&e=%C3%A9
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "method": "PATCH",
+  "query": {
+    "x": "2",
+    "e": "é"
+  },
+  "body": "",
+  "cookie": ""
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

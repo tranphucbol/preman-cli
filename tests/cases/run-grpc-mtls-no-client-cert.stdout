@@ -1,0 +1,5 @@
+payment/Ping  →  test.echo.EchoService.Ping
+target localhost:47111 [tls] (--url) · schema proto-file
+
+✗ UNAVAILABLE [..]
+[..]

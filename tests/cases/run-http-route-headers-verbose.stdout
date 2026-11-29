@@ -1,0 +1,19 @@
+admin/Route  →  GET /headers
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "return_code": "OK"
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  set-cookie: a=1; Pat…, b=2; Pat…
+  transfer-encoding: chunked
+  x-multi: one, two
+  x-unicode: caf%C3%A9
+set-cookie:
+  a=1; Pat…
+  b=2; Pat…

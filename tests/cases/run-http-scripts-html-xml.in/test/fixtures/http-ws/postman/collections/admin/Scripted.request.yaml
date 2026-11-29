@@ -1,0 +1,14 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/html"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const $ = cheerio.load(pm.response.text());
+      console.log($("#t").text(), xml2Json("<a><b>1</b></a>"));
+      pm.test("title", () => pm.expect($("title").text()).to.equal("Fixture"));
+order: 99

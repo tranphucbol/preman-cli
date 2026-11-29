@@ -1,0 +1,5 @@
+$kind: grpc-request
+name: Echo
+url: localhost:50051
+methodPath: pkg.Svc.Echo
+order: 1000

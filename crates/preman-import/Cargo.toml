@@ -1,0 +1,21 @@
+[package]
+name = "preman-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/import/`"
+
+[dependencies]
+preman-errors.workspace = true
+preman-workspace.workspace = true
+indexmap = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+
+[dev-dependencies]
+preman-golden.workspace = true
+
+[lints]
+workspace = true

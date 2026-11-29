@@ -1,0 +1,3 @@
+defs: &a
+  type: OAuth2
+auth: *a

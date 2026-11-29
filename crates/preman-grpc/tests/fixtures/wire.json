@@ -1,0 +1,2480 @@
+{
+  "proto": "src/main/proto/echo/echo.proto",
+  "cases": [
+    {
+      "name": "ok with metadata and trailers",
+      "message": {
+        "text": "hi",
+        "amount": "42",
+        "trans_id": "t-1",
+        "mode": "SUCCEED"
+      },
+      "metadata": [
+        {
+          "key": "X-One",
+          "value": "1"
+        },
+        {
+          "key": "x-one",
+          "value": "2"
+        },
+        {
+          "key": "authorization",
+          "value": "Bearer abc"
+        },
+        {
+          "key": "",
+          "value": "skipped"
+        }
+      ],
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-handled-by": "test-server",
+          "grpc-accept-encoding": "identity"
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0",
+          "x-trailer": "t",
+          "x-bin-bin": "aGk="
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "x-one",
+              "1"
+            ],
+            [
+              "x-one",
+              "2"
+            ],
+            [
+              "authorization",
+              "Bearer abc"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4986m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "000000000d0a026869102a1a03742d312001"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-handled-by": "test-server"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "business failure is still OK",
+      "message": {
+        "text": "x",
+        "mode": "BUSINESS_FAIL"
+      },
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "00000000020803"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "00000000050a01782002"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "INVALID_ARGUMENT"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "handler exploded",
+      "message": {
+        "text": "x",
+        "mode": "TRANSPORT_FAIL"
+      },
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [],
+        "trailers": {
+          "grpc-status": "13",
+          "grpc-message": "handler exploded",
+          "x-handled-by": "test-server"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "00000000050a01782003"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "handler exploded",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {
+          "x-handled-by": "test-server"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "trailers-only with an encoded message",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "grpc-status": "5",
+          "grpc-message": "no%20such%20thing%3A%20%E2%9C%93"
+        },
+        "trailersOnly": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 5,
+        "codeName": "NOT_FOUND",
+        "message": "no such thing%3A ✓",
+        "metadata": {},
+        "trailers": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "trailers-only with a malformed escape",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "grpc-status": "3",
+          "grpc-message": "100%zz bad"
+        },
+        "trailersOnly": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 3,
+        "codeName": "INVALID_ARGUMENT",
+        "message": "100%zz bad",
+        "metadata": {},
+        "trailers": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "trailers-only without grpc-status",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-why": "none"
+        },
+        "trailersOnly": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 2,
+        "codeName": "UNKNOWN",
+        "message": "Received HTTP status code 200",
+        "metadata": {},
+        "trailers": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-why": "none"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "http 404 trailers-only",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 404,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailersOnly": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4998m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 12,
+        "codeName": "UNIMPLEMENTED",
+        "message": "Received HTTP status code 404",
+        "metadata": {},
+        "trailers": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "http 503 with a body and no status",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 503,
+          "content-type": "text/plain",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [],
+        "end": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 14,
+        "codeName": "UNAVAILABLE",
+        "message": "Received HTTP status code 503",
+        "metadata": {
+          "content-type": "text/plain",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "ok without a message",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [],
+        "trailers": {
+          "grpc-status": "0",
+          "x-trailer": "empty"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4997m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 12,
+        "codeName": "UNIMPLEMENTED",
+        "message": "No message received",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {
+          "x-trailer": "empty"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "two messages",
+      "message": {},
+      "timeoutMs": 400,
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31",
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "399m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 4,
+        "codeName": "DEADLINE_EXCEEDED",
+        "message": "Deadline exceeded after {elapsed}",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "message split across frames",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "000000",
+          "00130801120470",
+          "6f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4998m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "undecodable reply",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-meta": "kept"
+        },
+        "data": [
+          "00000000017f"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Response message parsing error: invalid wire type 7 at offset 1",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-meta": "kept"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "binary and duplicate metadata",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-custom-bin": "aGk=, aGVsbG8=",
+          "grpc-thing-bin": "aGk=",
+          "x-dup": [
+            "a",
+            "b"
+          ],
+          "set-cookie": [
+            "c=1",
+            "d=2"
+          ]
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0",
+          "x-dup-trailer": [
+            "1",
+            "2"
+          ]
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "x-custom-bin": "hi",
+          "grpc-thing-bin": "hi",
+          "x-dup": "a, b",
+          "set-cookie": "c=1"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "ended without status",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "end": true
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Received RST_STREAM with code 0 (Call ended without gRPC status)",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset internal error",
+      "message": {},
+      "respond": {
+        "rst": 2
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4993m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Received RST_STREAM with code 2 (Internal server error)",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset refused stream",
+      "message": {},
+      "respond": {
+        "rst": 7
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4997m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        },
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4994m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 14,
+        "codeName": "UNAVAILABLE",
+        "message": "Stream refused by server",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset cancel",
+      "message": {},
+      "respond": {
+        "rst": 8
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 1,
+        "codeName": "CANCELLED",
+        "message": "Call cancelled",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset enhance your calm",
+      "message": {},
+      "respond": {
+        "rst": 11
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 8,
+        "codeName": "RESOURCE_EXHAUSTED",
+        "message": "Bandwidth exhausted or memory limit exceeded",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset inadequate security",
+      "message": {},
+      "respond": {
+        "rst": 12
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "5000m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 7,
+        "codeName": "PERMISSION_DENIED",
+        "message": "Protocol not secure enough",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset other code",
+      "message": {},
+      "respond": {
+        "rst": 6
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Received RST_STREAM with code 6",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "reset no error",
+      "message": {},
+      "respond": {
+        "rst": 0
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Received RST_STREAM with code 0 (Call ended without gRPC status)",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "gzip message",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "grpc-encoding": "gzip"
+        },
+        "data": [
+          "01000000271f8b0800000000000013e360146229c8cf4b9762cac854d0d2622ed1350400ac5c9ced13000000"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "deflate message",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "grpc-encoding": "deflate"
+        },
+        "data": [
+          "010000001b789ce360146229c8cf4b9762cac854d0d2622ed135040025fe040a"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "corrupt gzip message",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT",
+          "grpc-encoding": "gzip"
+        },
+        "data": [
+          "010000000400010203"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Failed to decompress gzip-encoded message",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "compressed flag on identity",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "010000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 2,
+        "codeName": "UNKNOWN",
+        "message": "undefined undefined: undefined",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "message over the limit",
+      "message": {},
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "0001000000"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4999m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 8,
+        "codeName": "RESOURCE_EXHAUSTED",
+        "message": "Received message larger than max (16777216 vs 4194304)",
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "illegal metadata key",
+      "message": {},
+      "metadata": [
+        {
+          "key": "bad key",
+          "value": "x"
+        }
+      ],
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "rejected": "Metadata key \"bad key\" contains illegal characters"
+      }
+    },
+    {
+      "name": "binary metadata as text",
+      "message": {},
+      "metadata": [
+        {
+          "key": "x-bin",
+          "value": "x"
+        }
+      ],
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "rejected": "keys that end with '-bin' must have Buffer values"
+      }
+    },
+    {
+      "name": "illegal metadata value",
+      "message": {},
+      "metadata": [
+        {
+          "key": "x-a",
+          "value": "café"
+        }
+      ],
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "rejected": "Metadata string value \"café\" contains illegal characters"
+      }
+    },
+    {
+      "name": "array message",
+      "message": [],
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Request message serialization failure: Failed to serialize message: expected object with EchoRequest structure, got array instead",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "unserializable field",
+      "message": {
+        "amount": "1-2"
+      },
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 13,
+        "codeName": "INTERNAL",
+        "message": "Request message serialization failure: interior hyphen",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "deadline",
+      "message": {
+        "text": "slow"
+      },
+      "timeoutMs": 300,
+      "respond": "none",
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "299m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "00000000060a04736c6f77"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 4,
+        "codeName": "DEADLINE_EXCEEDED",
+        "message": "Deadline exceeded after {elapsed}",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "cancelled",
+      "message": {
+        "text": "slow"
+      },
+      "abortOnRequest": true,
+      "respond": "none",
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "127.0.0.1:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "http"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4998m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "00000000060a04736c6f77"
+        }
+      ],
+      "result": {
+        "ok": false,
+        "code": 1,
+        "codeName": "CANCELLED",
+        "message": "Cancelled on client",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "already aborted",
+      "message": {},
+      "abortAfterMs": 0,
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 1,
+        "codeName": "CANCELLED",
+        "message": "Cancelled on client",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "connection refused",
+      "message": {},
+      "respond": "refused",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 14,
+        "codeName": "UNAVAILABLE",
+        "message": "No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:{port}. Resolution note: ",
+        "metadata": {},
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "tls with the CA",
+      "message": {},
+      "tls": {
+        "server": "server",
+        "ca": true
+      },
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "localhost:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "https"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4987m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "tls insecure",
+      "message": {},
+      "tls": {
+        "server": "server",
+        "insecure": true
+      },
+      "respond": {
+        "headers": {
+          ":status": 200,
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "data": [
+          "000000001308011204706f6e671a026869202a2a03742d31"
+        ],
+        "trailers": {
+          "grpc-status": "0"
+        }
+      },
+      "requests": [
+        {
+          "headers": [
+            [
+              ":authority",
+              "localhost:{port}"
+            ],
+            [
+              ":method",
+              "POST"
+            ],
+            [
+              ":path",
+              "/test.echo.EchoService/Echo"
+            ],
+            [
+              ":scheme",
+              "https"
+            ],
+            [
+              "grpc-accept-encoding",
+              "identity,deflate,gzip"
+            ],
+            [
+              "accept-encoding",
+              "identity"
+            ],
+            [
+              "grpc-timeout",
+              "4995m"
+            ],
+            [
+              "user-agent",
+              "grpc-node-js/1.14.4"
+            ],
+            [
+              "content-type",
+              "application/grpc"
+            ],
+            [
+              "te",
+              "trailers"
+            ]
+          ],
+          "body": "0000000000"
+        }
+      ],
+      "result": {
+        "ok": true,
+        "code": 0,
+        "codeName": "OK",
+        "message": "",
+        "response": {
+          "return_code": "OK",
+          "message": "pong",
+          "echoed": "hi",
+          "amount": "42",
+          "trans_id": "t-1"
+        },
+        "metadata": {
+          "content-type": "application/grpc",
+          "date": "Sat, 28 Nov 2026 00:00:00 GMT"
+        },
+        "trailers": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "tls untrusted",
+      "message": {},
+      "tls": {
+        "server": "server"
+      },
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 14,
+        "codeName": "UNAVAILABLE",
+        "message": "No connection established. Last error: Error: unable to verify the first certificate. Resolution note: ",
+        "metadata": {},
+        "trailers": {},
+        "warnings": [
+          "the server certificate is not trusted; pass --ssl-extra-ca-certs <path> to trust its CA, or -k to skip verification"
+        ]
+      }
+    },
+    {
+      "name": "tls wrong host",
+      "message": {},
+      "tls": {
+        "server": "wrong-host",
+        "ca": true
+      },
+      "respond": "none",
+      "requests": [],
+      "result": {
+        "ok": false,
+        "code": 14,
+        "codeName": "UNAVAILABLE",
+        "message": "No connection established. Last error: Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: Host: localhost. is not in the cert's altnames: DNS:wrong.example. Resolution note: ",
+        "metadata": {},
+        "trailers": {},
+        "warnings": [
+          "the server certificate does not cover the host you dialled; dial a host it covers, or pass -k to skip verification"
+        ]
+      }
+    }
+  ]
+}

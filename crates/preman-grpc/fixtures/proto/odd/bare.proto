@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+message Bare { string a = 1; }
+
+service Naked {
+  rpc Go(Bare) returns (Bare);
+}

@@ -1,0 +1,5 @@
+admin/Route  →  GET /html
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+<!doctype html><html><head><title>Fixture</title></head><body><h1 id='t'>Hello</h1></body></html>

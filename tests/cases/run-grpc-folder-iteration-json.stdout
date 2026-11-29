@@ -1,0 +1,152 @@
+{
+  "group": "payment/nested",
+  "items": [
+    {
+      "request": {
+        "name": "Deep Echo",
+        "path": "payment/nested/Deep Echo",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Deep Echo",
+          "path": "payment/nested/Deep Echo",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "methodPath": "test.echo.EchoService.Echo",
+        "schemaSource": "proto-file",
+        "request_message": {
+          "text": "deep",
+          "mode": "SUCCEED",
+          "trans_id": ""
+        },
+        "request_metadata": {
+          "x-collection-script": "payment"
+        },
+        "ok": true,
+        "status": {
+          "code": 0,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "message": "done",
+          "echoed": "deep",
+          "trans_id": ""
+        },
+        "responseMetadata": {
+          "content-type": "application/grpc+proto",
+          "x-initial": "fixture",
+          "date": "[..]"
+        },
+        "trailers": {},
+        "returnCode": "OK"
+      }
+    },
+    {
+      "request": {
+        "name": "Deep Echo",
+        "path": "payment/nested/Deep Echo",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 1,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Deep Echo",
+          "path": "payment/nested/Deep Echo",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "methodPath": "test.echo.EchoService.Echo",
+        "schemaSource": "proto-file",
+        "request_message": {
+          "text": "deep",
+          "mode": "SUCCEED",
+          "trans_id": ""
+        },
+        "request_metadata": {
+          "x-collection-script": "payment"
+        },
+        "ok": true,
+        "status": {
+          "code": 0,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "message": "done",
+          "echoed": "deep",
+          "trans_id": ""
+        },
+        "responseMetadata": {
+          "content-type": "application/grpc+proto",
+          "x-initial": "fixture",
+          "date": "[..]"
+        },
+        "trailers": {},
+        "returnCode": "OK"
+      }
+    }
+  ],
+  "bailed": false,
+  "bailReason": null,
+  "iterations": 2,
+  "tests": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  [..],
+  "exitCode": 0
+}

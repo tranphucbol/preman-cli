@@ -1,0 +1,33 @@
+[package]
+name = "preman-postman"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/postman/` and `packages/cli/src/postman.ts`"
+
+[dependencies]
+base64.workspace = true
+brotli-decompressor.workspace = true
+preman-errors.workspace = true
+preman-http.workspace = true
+preman-scripts.workspace = true
+preman-tls.workspace = true
+preman-workspace.workspace = true
+preman-yaml.workspace = true
+flate2.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+httparse.workspace = true
+indexmap.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+sha1 = "0.10"
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+url.workspace = true
+
+[dev-dependencies]
+preman-golden.workspace = true
+
+[lints]
+workspace = true

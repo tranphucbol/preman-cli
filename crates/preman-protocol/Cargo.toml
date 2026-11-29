@@ -1,0 +1,25 @@
+[package]
+name = "preman-protocol"
+description = "The engine-to-window messages of the desktop app; port of packages/desktop/src/engine/protocol.ts, carrying preman-runner's run events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "protocol"
+
+[features]
+# The sample catalogs the shell serves until it has an engine: the committed fixture workspace
+# and a generated one of any size, in the shape `tests/support/big-workspace.ts` writes.
+sample = []
+
+[dependencies]
+# The run events and body handles, without the run itself: the page builds this crate for wasm.
+preman-runner = { path = "../preman-runner", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[lints]
+workspace = true

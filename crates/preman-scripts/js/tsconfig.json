@@ -1,0 +1,18 @@
+{
+  // What `build.ts` hands Bun when it bundles; nothing here is a path alias, so the sources the
+  // Rust sandbox embeds resolve from this package alone (ADR-066).
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node", "bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["*.ts", "src/**/*.ts"]
+}

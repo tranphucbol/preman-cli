@@ -1,0 +1,7 @@
+$kind: http-request
+name: Route
+url: "{{http_url}}/headers"
+method: GET
+auth:
+  type: noauth
+order: 99

@@ -1,0 +1,4 @@
+$kind: http-request
+name: Leaf
+url: https://example.test/leaf
+method: ""

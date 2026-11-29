@@ -1,0 +1,3 @@
+error: no usable schema for test.echo.EchoService.Ping
+schema.location resolved to [CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto
+and the request has no methodDescriptor to fall back to

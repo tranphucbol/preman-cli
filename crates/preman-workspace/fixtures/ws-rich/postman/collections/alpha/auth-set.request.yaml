@@ -1,0 +1,4 @@
+$kind: grpc-request
+name: auth-set
+methodPath: a.b
+auth: !!set {a: ~}

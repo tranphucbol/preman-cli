@@ -1,0 +1,10 @@
+$kind: grpc-request
+name: Dynamic
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: "{}"
+schema:
+  source: file
+  location: ./nope.proto
+order: 99

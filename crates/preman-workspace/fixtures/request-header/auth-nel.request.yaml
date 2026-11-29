@@ -1,0 +1,2 @@
+auth:
+  type: "\x85apikey"

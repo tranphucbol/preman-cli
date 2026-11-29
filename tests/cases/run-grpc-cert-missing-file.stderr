@@ -1,0 +1,4 @@
+error: cannot read --ssl-extra-ca-certs file
+set by --ssl-*
+resolved to [CWD]/nope.crt
+reason: ENOENT

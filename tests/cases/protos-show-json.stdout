@@ -1,0 +1,21 @@
+{
+  "root": "[CWD]/test/fixtures/ws",
+  "resourcesPath": "[CWD]/test/fixtures/ws/.postman/resources.yaml",
+  "sharedRoot": "[CWD]/.protos",
+  "specs": [
+    {
+      "declared": "../src/main/proto/echo/echo.proto",
+      "path": "[CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto",
+      "exists": true,
+      "via": "link"
+    },
+    {
+      "declared": "../src/main/proto/echo/common.proto",
+      "path": "[CWD]/test/fixtures/ws/src/main/proto/echo/common.proto",
+      "exists": true,
+      "via": "link"
+    }
+  ],
+  "links": [],
+  "unresolvedLinks": []
+}

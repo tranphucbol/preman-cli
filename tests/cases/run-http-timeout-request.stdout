@@ -1,0 +1,5 @@
+admin/Route  →  GET /slow?ms=1500
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ no response [..]
+timed out after [..]

@@ -1,0 +1,11 @@
+$kind: http-request
+name: Authed
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: apikey
+  credentials:
+    key: api key
+    value: k&1
+    in: query
+order: 99

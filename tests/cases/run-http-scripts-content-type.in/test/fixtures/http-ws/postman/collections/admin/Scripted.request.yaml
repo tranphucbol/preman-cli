@@ -1,0 +1,15 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: json
+  content: '{"a":1}'
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.request.headers.upsert("Content-Type", "application/vnd.custom+json");
+order: 99

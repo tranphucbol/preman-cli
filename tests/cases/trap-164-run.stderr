@@ -1,0 +1,2 @@
+error: reporters "cli", "json" all target stdout
+give each additional reporter an export path

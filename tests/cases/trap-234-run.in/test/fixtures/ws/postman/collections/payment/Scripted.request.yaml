@@ -1,0 +1,30 @@
+$kind: grpc-request
+name: Scripted
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+scripts:
+  - type: beforeInvoke
+    language: text/javascript
+    code: |-
+      const m = JSON.parse(pm.request.body.raw);
+      m.text = "edited by " + pm.variables.get("nested_token");
+      pm.request.body.raw = JSON.stringify(m);
+      console.log("info", 1, { a: [1, 2] }, null, undefined);
+      console.warn("careful");
+      console.error("bad");
+      pm.variables.set("local_only", "x");
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("echoed edit", () => pm.expect(pm.response.messages.idx(0).data.echoed).to.include("edited"));
+      console.log(pm.response.code, pm.response.status);
+order: 99

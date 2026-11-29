@@ -1,0 +1,81 @@
+{
+  "request": {
+    "name": "Callback Login",
+    "path": "admin/Callback Login",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Callback Login.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [
+    "script type \"onLunarEclipse\" is not recognised, so it was not run (known types: beforeinvoke, beforerequest, prerequest, pre-request, onmessage, afterresponse, test, postresponse, post-response)",
+    "bearer token is empty; sending the request unauthenticated"
+  ],
+  "console": [],
+  "sideRequests": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:47120/login",
+      "statusCode": 200,
+      "statusMessage": "OK",
+      "message": "",
+      "ok": true,
+      [..]
+    }
+  ],
+  "tests": [
+    {
+      "name": "the callback login authenticated this request",
+      "status": "passed",
+      "error": null,
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "token": "jwt-123"
+  },
+  "savedTo": "[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml",
+  "exitCode": 0,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/profile",
+  "finalUrl": "http://127.0.0.1:47120/profile",
+  "request_headers": {
+    "Authorization": "Bearer jwt-123",
+    "Cookie": "sid=session-abc"
+  },
+  "request_body": null,
+  "ok": true,
+  "status": {
+    "code": 200,
+    "name": "OK",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "OK",
+    "query": {},
+    "cookie": "sid=session-abc",
+    "body": ""
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "[..]",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

@@ -1,0 +1,4 @@
+$kind: grpc-request
+name: auth-list
+methodPath: ''
+auth: [1]

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "name": "Echo",
+    "path": "payment/Echo",
+    "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Echo.request.yaml"
+  },
+  "protocol": "grpc",
+  "target": {
+    "authority": "localhost:47101",
+    "tls": false,
+    "source": "config/application-local.yml grpc.port"
+  },
+  "warnings": [
+    "afterResponse scripts skipped: the call failed at the transport level"
+  ],
+  "console": [
+    {
+      "level": "log",
+      "text": "generated trans_id [..]",
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "sideRequests": [],
+  "tests": [],
+  "testSummary": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "trans_id": "[..]"
+  },
+  "savedTo": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+  "exitCode": 2,
+  "methodPath": "test.echo.EchoService.Echo",
+  "schemaSource": "proto-file",
+  "request_message": {
+    "text": "hello [..]",
+    "amount": "9007199254740993",
+    "trans_id": "[..]",
+    "mode": "TRANSPORT_FAIL"
+  },
+  "request_metadata": {
+    "x-request-id": "[..]",
+    "x-collection-script": "payment",
+    "x-scripted": "beforeInvoke"
+  },
+  "ok": false,
+  "status": {
+    "code": 13,
+    "name": "INTERNAL",
+    "message": "handler exploded"
+  },
+  [..],
+  "response": null,
+  "responseMetadata": {
+    "content-type": "application/grpc+proto",
+    "x-initial": "fixture",
+    "date": "[..]"
+  },
+  "trailers": {
+    "x-handled-by": "fixture-server"
+  },
+  "returnCode": null
+}

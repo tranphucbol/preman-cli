@@ -1,0 +1,24 @@
+admin/Body  →  POST /redirect-preserve
+target http://127.0.0.1:47120 [plaintext] (request url)
+request headers:
+  content-length: 18
+  content-type: image/png
+request body:
+<18 bytes>
+
+✓ 200 OK [..]
+{
+  "method": "POST",
+  "query": {
+    "redirected": "true"
+  },
+  "body": "PNG fixture bytes\n",
+  "cookie": ""
+}
+redirect 307: http://127.0.0.1:47120/redirect-preserve → http://127.0.0.1:47120/echo?redirected=true
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

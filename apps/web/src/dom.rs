@@ -1,0 +1,175 @@
+//! The few DOM calls Dioxus has no event or method for: frames, the clock, focus by selector, and
+//! the numbers the end-to-end specs read off the document.
+
+use dioxus::prelude::MountedData;
+use wasm_bindgen::JsCast;
+
+/// Resolves on the next animation frame; two of them in a row means the last one was painted.
+pub async fn next_frame() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = window.request_animation_frame(&resolve);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// How long `next_frame_within` waits for a frame before going on without one.
+pub const FRAME_WAIT_MS: u32 = 250;
+
+/// The next frame, or `FRAME_WAIT_MS` if none comes first: a hidden page (a locked screen, an
+/// occluded window) runs no animation frames at all, and a wait on one would never end.
+pub async fn next_frame_within() {
+    use futures_util::future::{FutureExt, select};
+    let frame = next_frame().boxed_local();
+    let timeout = sleep(FRAME_WAIT_MS).boxed_local();
+    select(frame, timeout).await;
+}
+
+/// Milliseconds since the page started, the clock `performance.now()` reads.
+pub fn now() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.performance())
+        .map_or(0.0, |performance| performance.now())
+}
+
+/// Writes `data-<name>` on the root element, where a spec can read a measurement.
+pub fn record(name: &str, value: f64) {
+    if let Some(root) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+        && let Ok(root) = root.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = root.dataset().set(name, &format!("{value:.1}"));
+    }
+}
+
+/// Focuses the first element `selector` matches, if any.
+pub fn focus(selector: &str) {
+    if let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.query_selector(selector).ok().flatten())
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = element.focus();
+    }
+}
+
+fn query(selector: &str) -> Option<web_sys::Element> {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.query_selector(selector).ok().flatten())
+}
+
+/// How far the element `selector` matches is scrolled from its bottom, in pixels.
+pub fn distance_from_bottom(selector: &str) -> Option<f64> {
+    query(selector).map(|element| {
+        f64::from(element.scroll_height()) - f64::from(element.client_height()) - f64::from(element.scroll_top())
+    })
+}
+
+/// Scrolls the element `selector` matches to its end.
+pub fn scroll_to_bottom(selector: &str) {
+    if let Some(element) = query(selector) {
+        element.set_scroll_top(element.scroll_height());
+    }
+}
+
+/// Where the top edge of the element `selector` matches sits in the viewport, in pixels.
+pub fn top_of(selector: &str) -> Option<f64> {
+    query(selector).map(|element| element.get_bounding_client_rect().top())
+}
+
+/// Whether anything in the document matches `selector`.
+pub fn exists(selector: &str) -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.query_selector(selector).ok().flatten())
+        .is_some()
+}
+
+/// The DOM element behind an `onmounted` event, for code that reads geometry synchronously.
+pub fn element_of(data: &MountedData) -> Option<web_sys::Element> {
+    data.downcast::<web_sys::Element>().cloned()
+}
+
+/// What the field a focus event happened on holds: an input's or a textarea's value.
+pub fn event_value(event: &dioxus::prelude::FocusEvent) -> Option<String> {
+    let target = event.data().downcast::<web_sys::FocusEvent>()?.target()?;
+    if let Some(input) = target.dyn_ref::<web_sys::HtmlInputElement>() {
+        return Some(input.value());
+    }
+    target
+        .dyn_ref::<web_sys::HtmlTextAreaElement>()
+        .map(web_sys::HtmlTextAreaElement::value)
+}
+
+/// Blurs whatever holds the focus, so Enter in a field commits it the way leaving it does.
+pub fn blur_active() {
+    if let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.active_element())
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = element.blur();
+    }
+}
+
+/// The size, along one axis, of the element holding the focused one: a divider's group.
+pub fn focused_parent_extent(column: bool) -> Option<f64> {
+    let parent = web_sys::window()?.document()?.active_element()?.parent_element()?;
+    let extent = if column {
+        parent.client_width()
+    } else {
+        parent.client_height()
+    };
+    Some(f64::from(extent))
+}
+
+/// Writes `text` to the clipboard; resolves to whether it got there.
+pub async fn copy_text(text: &str) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let promise = window.navigator().clipboard().write_text(text);
+    wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
+}
+
+/// Minutes east of UTC on this machine, for the clock `frame_time` prints.
+pub fn utc_offset_minutes() -> i32 {
+    // A zone offset is at most ±840 minutes, far inside `i32`.
+    -(js_sys::Date::new_0().get_timezone_offset() as i32)
+}
+
+/// Epoch milliseconds, the clock run events and `startedAt` are in.
+pub fn epoch_ms() -> f64 {
+    js_sys::Date::now()
+}
+
+/// Resolves after `ms` milliseconds: `setTimeout` as a future.
+pub async fn sleep(ms: u32) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let delay = i32::try_from(ms).unwrap_or(i32::MAX);
+        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, delay);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;
+/// the browser releases it on `pointerup`.
+pub fn capture_pointer(event: &dioxus::prelude::PointerEvent) {
+    let Some(native) = event.data().downcast::<web_sys::PointerEvent>().cloned() else {
+        return;
+    };
+    if let Some(element) = native
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+    {
+        // A pointer already released cannot be captured; the drag then ends at the next move.
+        let _ = element.set_pointer_capture(native.pointer_id());
+    }
+}

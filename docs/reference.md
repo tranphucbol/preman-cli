@@ -366,7 +366,7 @@ A multipart body warns: `curl` generates its own boundary, so the bytes will dif
 | `url` and `methodPath`     | the two positionals, `authority` and `pkg.Service/Method`    |
 
 `-proto` and `-import-path` are absolute paths on this machine, which is warned: the declaration
-is portable ([ADR 038](decisions/038-one-shared-proto-root.md)), a path handed to another tool is
+is portable ([ADR 038](decisions/038-a-proto-is-declared-through-a-shared-link.md)), a path handed to another tool is
 not. A method resolved from an embedded `methodDescriptor` has no `.proto` to name, so `schema`
 is listed as unexpressed and the command carries a warning that it will not run as written.
 
@@ -867,7 +867,8 @@ from Postman, which leaves an unknown token unchanged, so unresolved braces neve
 
 ## Scripts
 
-Scripts run in a `node:vm` sandbox in this order:
+Scripts run in a QuickJS sandbox embedded in preman
+([record 070](decisions/070-scripts-run-in-quickjs-on-bundled-library-builds.md)), in this order:
 
 | Request event type                                       | When it runs                             |
 | -------------------------------------------------------- | ---------------------------------------- |
@@ -937,7 +938,7 @@ Scripts can load this fixed library set through either `require(name)` or `pm.re
 | `uuid`               | UUID parsing and generation                                         |
 | `xml2js`             | XML parsing and building                                            |
 
-Modules are loaded from preman's own installation, lazily on first use, and memoised. `require()`
+The libraries are built into preman itself, loaded lazily on first use, and memoised. `require()`
 does not search the workspace. Any name outside the table, including `fs`, `node:fs`, and relative
 paths, is rejected with the full allow-list. Lodash is additionally available as `_`, and CryptoJS
 as `CryptoJS`, matching Postman's bare globals.
@@ -945,7 +946,10 @@ as `CryptoJS`, matching Postman's bare globals.
 The sandbox also provides `Buffer`, `atob`, `btoa`, `TextEncoder`, `TextDecoder`, `URL`,
 `URLSearchParams`, `Promise`, `Symbol`, `Map`, `Set`, `WeakMap`, `WeakSet`, and `RegExp` directly.
 It deliberately does not expose `Function`, `eval`, `process`, `fetch`, `setInterval`, filesystem
-access, or unrestricted Node module loading.
+access, or any other module loading. QuickJS has no `Intl`, so the sandbox carries an en-US one:
+other locales format as en-US. Each script gets fresh built-ins, so a patched `Array.prototype`
+does not reach the next script, and a script that runs past its deadline is stopped, also after an
+`await`.
 
 `--safe-eval` (or `safeEval: true` in `.postman/preman.yaml`) adds `eval`, which Postman's shared
 library idiom needs:
@@ -956,9 +960,9 @@ const key = await lib(pm).getMacKey(pm.variables.get("app_id"));
 ```
 
 The flag omits the `eval` override rather than injecting the host's, so evaluated code runs in the
-same vm realm as the script around it and sees the same allow-list. `Function` stays absent.
+same realm as the script around it and sees the same allow-list. `Function` stays absent.
 
-`node:vm` is isolation by convention, not a security boundary. Library parsers and `Buffer`
+The sandbox is isolation by convention, not a security boundary. Library parsers and `Buffer`
 increase what a script can do, and dependencies can have vulnerabilities of their own. Preman runs
 the scripts checked into the workspace; trust them the same way you trust the rest of that
 repository.
@@ -1079,58 +1083,67 @@ and local changes last for the run.
 ## Engine protocol
 
 The desktop app runs the same engine as the CLI, in a different process. The window holds no
-workspace state and cannot call the engine directly: it sends messages over a port. The contract is
-`packages/desktop/src/engine/protocol.ts`, the only module the engine and the renderer share.
+workspace state and cannot call the engine directly: the page (`apps/web`, Dioxus on wasm) asks
+the shell (`apps/desktop`, Tauri), and the shell asks the workspace's engine process. The contract
+is the `preman-protocol` crate, the only crate the shell and the page share, and no crate of the
+engine depends on it ([record 067](decisions/067-the-engine-never-depends-on-a-front-end.md)).
+Its JSON is the JSON the Electron app's `protocol.ts` wrote: the same field names, the same
+optional fields left out rather than `null`.
 
-One workspace is one engine host — a Node `utilityProcess` started by the main process, which
-creates a `MessageChannelMain` and transfers one end to the renderer. From then on the main process
-is not in the path; it owns windows, menus, and dialogs, and nothing about a request. Opening a
-second workspace starts a second host and leaves the first one running for five minutes, so
-switching back is a port transfer rather than a process start. A host that dies is respawned up to
-three times before the failure is reported to the window.
+One workspace is one engine process: the app's own binary started as
+`preman --engine-host <workspace>`, without a window
+([record 068](decisions/068-each-workspace-engine-is-a-process-of-the-apps-own-binary.md)). The
+shell writes one JSON request per line to its standard input and reads one tagged line per answer
+or push from its standard output; standard error is the engine's log. Each call runs on its own
+thread, so a slow `git` never holds up a body window. Opening a second workspace starts a second
+process and leaves the first running for five minutes, so switching back finds a warm engine. A
+process that dies is respawned up to three times before the failure is reported to the window.
 
-Only types cross from `@preman/core` into that module, and they are erased at build time. That is
-what stops a `Catalog` type import from becoming a `runRequest` call in the renderer bundle.
+The page reaches the shell through Tauri commands (`apps/web/src/bridge.rs`): `catalog` and
+`git-status` for the sidebar, `engine` for a question it waits on, and `intent` for something only
+an engine can do — send, save, rename, move. Intents are sent one at a time, so a rename never
+overtakes the save before it; questions do not queue.
 
 ### Requests
 
 An `EngineRequest` carries a caller-chosen `id` and a `kind`. Every request is answered exactly once
-by an `EngineResponse` with the same `id`:
-
-```ts
-type EngineResponse = { id: number; ok: true; data: EngineResult } | { id: number; ok: false; error: EngineError };
-```
+by an `EngineResponse` with the same `id`, either `{ id, ok: true, data }` or
+`{ id, ok: false, error }`.
 
 `EngineError` is a `PremanError` flattened for the wire — `message`, `details[]`, and `exitCode`.
 The details are carried, never dropped: a window that shows only the first line of an engine error
 is worse than the CLI.
 
-`EngineResults` maps each kind to what it resolves to, so a typed client is derived from the union
-rather than written twice.
+| Kind                                                     | Resolves to                 | Purpose                                                           |
+| -------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------- |
+| `catalog`                                                | `Catalog`                   | The whole tree; pushed again on change                            |
+| `read-node`                                              | `NodeDocument`              | One request, group, or environment file, raw text and parsed      |
+| `write-node`                                             | `NodeDocument`              | Apply `FieldEdit[]`; comments and key order survive               |
+| `write-text`                                             | `NodeDocument`              | Replace the file from the raw YAML tab                            |
+| `mutate`                                                 | `MutateResult`              | Create, duplicate, rename, move, delete, reorder                  |
+| `run`                                                    | `{ runId }`                 | Acknowledged before it starts; results arrive as pushes           |
+| `cancel`                                                 | `null`                      | Cancel a run by `runId`                                           |
+| `variables`, `write-variable`                            | `VariableView`              | The resolved layers, and a write that returns the re-read view    |
+| `preview`                                                | `TextPreview`               | What a text becomes on the next run, and the tokens it misses     |
+| `plan-command`                                           | `CommandPlan`               | A request as a cURL or grpcurl command                            |
+| `run-report`                                             | `RunReportText`             | A finished run as `json` or `junit` text                          |
+| `list-methods`                                           | `MethodChoices`             | Every method the declared protos offer, with `schema.location`    |
+| `message-skeleton`                                       | `string`                    | A request body for a method, with `{{token}}` where one exists    |
+| `specs`, `collect-protos`                                | see `specs.rs`              | The declared protos and their links; the protos under a directory |
+| `plan-specs`, `plan-conversion`                          | see `specs.rs`              | What declaring protos would write, without writing it             |
+| `apply-specs`, `remove-spec`, `link-checkout`            | see `specs.rs`              | Write a plan, remove a declaration, point a shared link           |
+| `plan-import`                                            | `ImportPlan`                | What a pasted cURL or grpcurl command would write                 |
+| `grep`                                                   | `GrepResult`                | Search the workspace                                              |
+| `git-status`                                             | `GitStatus`                 | The tree's decorations                                            |
+| `body-head`, `-window`, `-search`, `-format`, `-release` | `BodyHead`, `BodyWindow`, … | Read a response body that never traveled whole                    |
 
-| Kind                                                     | Resolves to         | Purpose                                                        |
-| -------------------------------------------------------- | ------------------- | -------------------------------------------------------------- |
-| `catalog`                                                | `Catalog`           | The whole tree; cached by the host and pushed on change        |
-| `read-node`                                              | `NodeDocument`      | One request, group, or environment file, raw text and parsed   |
-| `write-node`                                             | `NodeDocument`      | Apply `FieldEdit[]`; comments and key order survive            |
-| `write-text`                                             | `NodeDocument`      | Replace the file from the raw YAML tab                         |
-| `mutate`                                                 | `MutateResult`      | Create, duplicate, rename, move, delete, reorder               |
-| `run`                                                    | `{ runId }`         | Acknowledged before it starts; results arrive as pushes        |
-| `cancel`                                                 | `null`              | Cancel a run by `runId`                                        |
-| `variables`, `write-variable`                            | `VariableView`      | The resolved layers, and a write that returns the re-read view |
-| `run-report`                                             | `RunReportText`     | A finished run as `json` or `junit` text                       |
-| `list-methods`                                           | `MethodChoices`     | Every method the declared protos offer, with `schema.location` |
-| `message-skeleton`                                       | `string`            | A request body for a method, with `{{token}}` where one exists |
-| `grep`                                                   | `GrepResult`        | Search the workspace                                           |
-| `git-status`                                             | `GitStatus`         | The tree's decorations                                         |
-| `body-head`, `-window`, `-search`, `-format`, `-release` | see `EngineResults` | Read a response body that never traveled whole                 |
-
-A response body stays in the host's `BodyStore` and is addressed by handle. The renderer asks for
-windows of it, so a 200MB response costs a 64KB message rather than a structured clone of 200MB.
+A response body stays in the engine's body store and is addressed by handle. The page asks for
+64KB windows of it, so a 200MB response never crosses into the window whole.
 
 ### Pushes
 
-An `EnginePush` is unsolicited and has no `id`. `isEnginePush` separates the two.
+An `EnginePush` is unsolicited and has no `id`; the shell emits it to the page as the
+`engine-push` event.
 
 | Push              | Meaning                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------ |
@@ -1139,16 +1152,16 @@ An `EnginePush` is unsolicited and has no `id`. `isEnginePush` separates the two
 | `catalog`         | The tree, re-read after the workspace changed on disk                                |
 | `external-change` | Node ids whose files changed outside the app                                         |
 | `git-status`      | The decorations, re-read; a branch switch changes every row at once                  |
-| `degraded`        | The watcher could not do its job, so external edits will be missed                   |
+| `degraded`        | The workspace did not open, or the watcher cannot do its job                         |
 
 `run-done` always arrives, and `run-end` does not: a selector that resolves to nothing fails before
-core emits any event at all. Anything waiting on a run waits for `run-done`.
+the runner emits any event at all. Anything waiting on a run waits for `run-done`.
 
 ### Run events
 
-`RunEvent` is core's, not the app's — the same type the CLI's reporters could consume. Events are
-ordered by arrival rather than importance, so a window paints as the run happens instead of staying
-blank until it ends:
+`RunEvent` belongs to `preman-runner`, not to the app — the same type a CLI reporter could consume;
+`preman-protocol` re-exports it. Events are ordered by arrival rather than importance, so a window
+paints as the run happens instead of staying blank until it ends:
 
 `run-start` → per request `request-start`, `request-sent`, `response-head`, `response-body`,
 interleaved `console`, `test`, and `side-request`, then `request-end` → `run-end`.
@@ -1161,35 +1174,33 @@ arrives as soon as the headers do, with `streaming: true` and a `headersMs` timi
 response, so nothing downstream has to special-case a stream to read its body.
 
 `response-frames` is batched by the engine rather than emitted per event: a model streaming tokens
-dispatches faster than any window can paint. Batching changes when a frame arrives, never which,
-in what order, or after `stream-end`. A batch that had to be trimmed to stay bounded says so in
-`dropped`, and `stream-end.total` remains the number core actually dispatched.
+dispatches faster than any window can paint. A batch waits at most 32ms for company and holds at
+most 500 frames. Batching changes when a frame arrives, never which, in what order, or after
+`stream-end`. A batch that had to be trimmed to stay bounded says so in `dropped`, and
+`stream-end.total` remains the number the runner actually dispatched.
 
 Every variant carries `runId`, so two concurrent runs cannot be interleaved by mistake. Every
 per-request variant carries `nodeId`, which is the same string as that node's `CatalogNode.id`.
 
-### A port that closed
+### An engine that stopped
 
-The port is the only thing the renderer has, so a host that is gone has to be a fact the port
-reports. `EnginePort` declares a second `addEventListener` overload for `"close"`, which fires when
-the far end is dead — crashed, killed, or reaped after the five-minute idle window.
+A call whose engine process is gone is answered, not left waiting: the shell answers it with an
+`EngineError` whose message is `the engine stopped`, exit code `2`, and details saying the
+workspace's engine process is gone and to reopen the workspace. The shell also emits
+`host-failure` to the page, so a workspace that was still opening stops showing a skeleton that
+will never fill. When the process is respawned, the shell emits `workspace` with the same root and
+the page opens it again. After the third respawn the failure is final, and its details carry the
+last lines the engine wrote.
 
-`createEngineClient` treats that as terminal. Every pending request is rejected with an
-`EngineRequestError` carrying `EXIT_CODES.TRANSPORT` and details saying the engine stopped and to
-reopen the workspace, and every later `send` rejects the same way without posting. The client also
-exposes `onClose(listener)`, returning an unsubscribe function; the session subscribes and raises a
-`HostFailure`, so a workspace that was still opening stops showing a skeleton that will never fill.
+A process the app itself released — its workspace closed and the five minutes passed — is not a
+failure, and the page hears nothing of it.
 
-`client.close()` is the other direction — the renderer letting the port go — and deliberately does
-**not** notify `onClose` listeners: a host the app itself released is not a failure to report.
-
-Without this a dead engine is a promise that never settles, which is indistinguishable from a slow
+Without this a dead engine is a call that never returns, which is indistinguishable from a slow
 one. A timeout would answer both with the same sentence; this answers exactly the second.
 
 ### Duplicated constants
 
-A few of core's constants are declared in the protocol module rather than imported: `EXIT_CODES`,
-`ORDER_STEP`, `ORDER_ABSENT`, `BODY_FORMAT_LIMIT_BYTES`, and `GROUP_DEFINITION_SUFFIX`. The
-renderer needs the numbers to plan a reorder or decorate a row, and importing them from core would
-mean importing the engine. `test/desktop.protocol.test.ts` pins each one to core's value, so the
-duplication cannot drift without a red test.
+A few of the engine's constants are declared again in `preman-protocol`: `ORDER_STEP`,
+`ORDER_ABSENT`, and `GROUP_DEFINITION_SUFFIX`. The page needs the numbers to plan a reorder or
+decorate a row, and it may not depend on the engine crates that own them. `BODY_FORMAT_LIMIT_BYTES`
+is re-exported from `preman-runner` rather than declared again.

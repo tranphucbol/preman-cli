@@ -1,0 +1,16 @@
+admin/Callback Login  →  GET /profile
+target http://127.0.0.1:47120 [plaintext] (request url)
+warn: script type "onLunarEclipse" is not recognised, so it was not run (known types: beforeinvoke, beforerequest, prerequest, pre-request, onmessage, afterresponse, test, postresponse, post-response)
+warn: bearer token is empty; sending the request unauthenticated
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "query": {},
+  "cookie": "sid=session-abc",
+  "body": ""
+}
+
+✓ the callback login authenticated this request
+1 test · 1 passed
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

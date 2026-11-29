@@ -1,0 +1,7 @@
+$kind: http-request
+name: Bad Auth
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: oauth2
+order: 99

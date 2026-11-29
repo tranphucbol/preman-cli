@@ -1,0 +1,4 @@
+bin.name = "preman"
+args = ["run", "payment/Long Chau"]
+status.code = 1
+fs.sandbox = true

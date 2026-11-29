@@ -1,0 +1,19 @@
+db
+HTTP http POST /login
+  connection: keep-alive
+  content-length: 45
+  content-type: application/json
+  host: 127.0.0.1:47120
+  body: "{\n  \"user_name\": \"admin\",\n  \"password\": \"1\"\n}"
+HTTP http GET /profile?tab=main&page=2
+  authorization: Bearer jwt-123
+  connection: keep-alive
+  cookie: sid=session-abc
+  host: 127.0.0.1:47120
+  x-trace: trace-1
+  body: (empty)
+HTTP http GET /boom
+  connection: keep-alive
+  cookie: sid=session-abc
+  host: 127.0.0.1:47120
+  body: (empty)

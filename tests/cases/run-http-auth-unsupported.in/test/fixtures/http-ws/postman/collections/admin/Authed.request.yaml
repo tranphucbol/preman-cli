@@ -1,0 +1,7 @@
+$kind: http-request
+name: Authed
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: digest
+order: 99

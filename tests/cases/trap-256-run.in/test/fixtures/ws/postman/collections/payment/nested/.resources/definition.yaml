@@ -1,0 +1,5 @@
+$kind: collection
+name: nested
+scripts:
+  - type: grpc:beforeInvoke
+    code: throw new Error("folder exploded");

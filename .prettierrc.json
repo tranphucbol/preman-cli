@@ -7,6 +7,6 @@
   "arrowParens": "always",
   "endOfLine": "lf",
   "plugins": ["prettier-plugin-tailwindcss"],
-  "tailwindStylesheet": "packages/desktop/src/renderer/app.css",
+  "tailwindStylesheet": "apps/web/island/app.css",
   "tailwindFunctions": ["clsx", "cn", "cva"]
 }

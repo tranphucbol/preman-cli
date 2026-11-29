@@ -1,0 +1,20 @@
+values:
+  - key: n
+    value: 1.50
+  - key: big
+    value: 1e21
+  - key: t
+    value: true
+  - key: nul
+    value: null
+  - key: off
+    value: x
+    enabled: false
+  - key: missing
+  - key: secret
+    value: s3
+    type: secret
+  - key: n
+    value: overwritten
+  - key: "1"
+    value: one

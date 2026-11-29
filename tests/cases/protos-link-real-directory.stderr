@@ -1,0 +1,2 @@
+error: [CWD]/.protos/echo is a real directory, not a link
+move it aside, or link this checkout under a different name

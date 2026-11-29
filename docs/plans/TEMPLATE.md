@@ -5,16 +5,16 @@ sections that genuinely do not apply — an empty heading is worse than no headi
 
 Rules the existing plans follow, and this one should too:
 
-- **Point at code.** Every claim about current behaviour cites `file.ts:line`. A plan that says
+- **Point at code.** Every claim about current behaviour cites `file.rs:line`. A plan that says
   "the runner ignores group scripts" without a line number cannot be checked.
 - **Decide, don't survey.** The Decisions table holds rulings, not options. If a choice is still
   open, the plan is not ready.
 - **Name the consequences.** Anything that changes existing behaviour, weakens a guarantee, or
   was chosen without asking gets called out by name before the phases start.
-- **Phases land green.** Each phase is independently shippable with `bun run typecheck` and
-  `bun run test` clean. A phase that only adds a field nothing reads belongs in the phase that
+- **Phases land green.** Each phase is independently shippable with `cargo xtask check`
+  clean, and `cargo xtask cases` when the CLI changed. A phase that only adds a field nothing reads belongs in the phase that
   reads it.
-- **Write the test names.** Listing the `givenX_whenY_thenZ` cases up front is the cheapest
+- **Write the test names.** Listing the `given_x_when_y_then_z` cases up front is the cheapest
   scope check there is.
 - **Keep it honest after the fact.** Update `Status:` and append the deviations when the work
   lands. The plan is a record, not a pitch.
@@ -44,7 +44,7 @@ green-field addition, skip this section — the intro paragraph is enough._
 
 | # | Cause |
 | - | ----- |
-| 1 | _`fn()` (`src/x.ts:30`) does A but not B_ |
+| 1 | _`fn()` (`src/x.rs:30`) does A but not B_ |
 | 2 | _..._ |
 
 _Then any adjacent facts that shape the design but are not themselves causes — a field that
@@ -91,7 +91,7 @@ _Where several files each get one job, a table reads better than prose:_
 
 | File | Responsibility |
 | ---- | -------------- |
-| `src/x/target.ts` | _one sentence, plus the failure mode it owns_ |
+| `src/x/target.rs` | _one sentence, plus the failure mode it owns_ |
 
 _Where resolution has cases, tabulate them — this is also the test matrix:_
 
@@ -107,27 +107,27 @@ _Always the last phase._
 
 _State the fixture constraint from `AGENTS.md` up front: several suites assert the exact
 5-request list and its group statuses, so say which changes are permanent edits to the shared
-fixture and which are made in a `cloneFixtureWorkspace()` clone._
+fixture and which are made in a copy in a temp dir._
 
 Permanent:
 
 - _fixture file, the edit, and why it is observably safe_
 
-Cloned, via `cloneFixtureWorkspace()`:
+Copied to a temp dir:
 
 - _..._
 
-New `test/<area>.test.ts` for _the pure units_.
+New tests in _the crate_ (`tests/<area>.rs`, or a `#[cfg(test)]` module) for _the pure units_.
 
 New cases:
 
-`givenX_whenY_thenZ`,
-`given…`.
+`given_x_when_y_then_z`,
+`given_…`.
 
 _Docs: which section of `README.md` / `docs/reference.md` gains what. Name the section, not
 just the file._
 
-Every phase ends with `bun run typecheck` and `bun run test` both green.
+Every phase ends with `cargo xtask check` green.
 
 ---
 

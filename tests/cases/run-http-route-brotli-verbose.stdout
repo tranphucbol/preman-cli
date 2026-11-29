@@ -1,0 +1,15 @@
+admin/Route  →  GET /br
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✓ 200 OK [..]
+{
+  "return_code": "OK",
+  "brotli": true
+}
+response headers:
+  connection: keep-alive
+  content-encoding: br
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked

@@ -1,0 +1,15 @@
+$kind: http-request
+name: Upload
+url: "{{http_url}}/echo"
+method: POST
+body:
+  type: formdata
+  formdata:
+    - key: note
+      value: hi
+    - key: receipt
+      type: file
+      src: upload/receipt.txt
+auth:
+  type: noauth
+order: 99

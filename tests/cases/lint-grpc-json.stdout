@@ -1,0 +1,35 @@
+{
+  "root": "[CWD]/test/fixtures/ws",
+  "workspace": [],
+  "requests": [
+    {
+      "path": "payment/Legacy Http",
+      "file": "postman/collections/payment/Legacy Http.request.yaml",
+      "findings": [
+        {
+          "rule": "kind-unsupported",
+          "severity": "warning",
+          "field": "$kind",
+          "message": "websocket-request is not a kind preman can run yet; it is skipped",
+          "remedy": "supported kinds: grpc-request, http-request"
+        }
+      ]
+    },
+    {
+      "path": "payment/Descriptor Only",
+      "file": "postman/collections/payment/Descriptor Only.request.yaml",
+      "findings": [
+        {
+          "rule": "grpc-schema-descriptor-only",
+          "severity": "warning",
+          "field": "schema.location",
+          "message": "schema.location names \"./does-not-exist.proto\", which is not on disk; the embedded descriptor is used instead",
+          "remedy": "correct the path to edit against the .proto; the descriptor may be stale or partial"
+        }
+      ]
+    }
+  ],
+  "checked": 5,
+  "errors": 0,
+  "warnings": 2
+}

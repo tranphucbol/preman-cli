@@ -1,0 +1,56 @@
+{
+  "format": "curl",
+  "kind": "http-request",
+  "words": [
+    "curl",
+    "-H",
+    "x-trace: trace-1",
+    "-L",
+    "http://127.0.0.1:47120/profile?tab=main&page=2"
+  ],
+  "command": "curl -H 'x-trace: trace-1' -L 'http://127.0.0.1:47120/profile?tab=main&page=2'",
+  "unexpressed": [
+    {
+      "field": "collection admin http:beforeRequest",
+      "reason": "not run; a script that sets a header is not in this command"
+    },
+    {
+      "field": "afterResponse",
+      "reason": "not run; a script that sets a header is not in this command"
+    },
+    {
+      "field": "pm.test assertions",
+      "reason": "a command has no test result"
+    },
+    {
+      "field": "variable writeback",
+      "reason": "--save writes the environment after a run; a command writes nothing"
+    },
+    {
+      "field": "cookie jar",
+      "reason": "populated by earlier responses in a run"
+    },
+    {
+      "field": "timeout",
+      "reason": "a preman run option, not a request field"
+    },
+    {
+      "field": "iteration data",
+      "reason": "a command is one call"
+    }
+  ],
+  "revealed": [
+    {
+      "name": "http_url",
+      "scope": "local"
+    },
+    {
+      "name": "token",
+      "scope": "environment"
+    }
+  ],
+  "warnings": [
+    "query params already in the url were not appended twice: tab",
+    "bearer token is empty; sending the request unauthenticated"
+  ]
+}

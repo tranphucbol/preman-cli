@@ -1,0 +1,2 @@
+error: iterations require a collection or folder; "payment/Ping" is a single request
+run its parent collection or folder instead

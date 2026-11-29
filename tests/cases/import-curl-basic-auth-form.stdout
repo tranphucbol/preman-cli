@@ -1,0 +1,20 @@
+Would import POST echo into admin
+
+$kind: http-request
+name: echo
+method: POST
+url: http://127.0.0.1:47120/echo
+body:
+  type: formdata
+  formdata:
+    - key: note
+      type: text
+      value: hi
+    - key: file
+      type: file
+      src: upload/receipt.txt
+auth:
+  type: basic
+  credentials:
+    username: user
+    password: pa ss

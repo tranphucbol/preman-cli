@@ -1,0 +1,12 @@
+payment  5 requests
+
+✓ payment/Ping              OK / OK [..] 1/1 tests
+✗ payment/Echo              OK / OK [..] 1/2 tests
+  ✗ return_code is as expected
+    expected 'OK' to equal 'NOPE'
+- payment/Legacy Http       skipped: websocket-request is not supported yet
+✗ payment/Descriptor Only   UNIMPLEMENTED [..]
+✓ payment/nested/Deep Echo  OK / OK [..]
+
+5 requests · 2 ok · 1 with failed tests · 1 failed · 1 skipped · 3 assertions · 2 passed · 1 failed · [..]
+saved trans_id=[..] last_return_code=OK → [CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml

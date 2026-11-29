@@ -1,0 +1,33 @@
+admin/Login  →  POST /login
+target http://127.0.0.1:47120 [plaintext] (request url)
+request headers:
+  content-length: 45
+  content-type: application/json
+request body:
+{
+  "user_name": "admin",
+  "password": "1"
+}
+
+✓ 200 OK [..]
+{
+  "reason_code": "SUCCESSFUL",
+  "data": {
+    "token": "jwt-123"
+  }
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  set-cookie: sid=; Pa…, sid=sess…
+  transfer-encoding: chunked
+set-cookie:
+  sid=; Pa…
+  sid=sess…
+
+✓ logged in
+✓ the live cookie survived the delete-then-set pair
+2 tests · 2 passed
+saved token=jwt-123 → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

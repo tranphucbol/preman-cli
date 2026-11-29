@@ -1,0 +1,8 @@
+db
+HTTP https GET /echo
+  connection: keep-alive
+  content-length: 20
+  content-type: text/plain
+  host: localhost:47121
+  body: "{\"kept\": \"verbatim\"}"
+  peer: (none)

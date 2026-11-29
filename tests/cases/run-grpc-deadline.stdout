@@ -1,0 +1,5 @@
+payment/Slow  →  test.echo.EchoService.Echo
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
+
+✗ DEADLINE_EXCEEDED [..]
+[..]

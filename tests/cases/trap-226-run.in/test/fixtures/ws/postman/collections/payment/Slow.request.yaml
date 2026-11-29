@@ -1,0 +1,17 @@
+$kind: grpc-request
+name: Slow
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+metadata:
+  - key: x-sleep-ms
+    value: "1500"
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+order: 99

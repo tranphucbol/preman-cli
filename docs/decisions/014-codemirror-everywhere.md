@@ -1,6 +1,6 @@
 # 014: CodeMirror 6 everywhere, no Monaco
 
-Status: Accepted
+Status: Accepted, amended by 072
 
 ## Decision
 

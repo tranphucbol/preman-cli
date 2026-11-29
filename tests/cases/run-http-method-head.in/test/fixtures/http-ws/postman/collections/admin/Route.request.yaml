@@ -1,0 +1,7 @@
+$kind: http-request
+name: Route
+url: "{{http_url}}/echo"
+method: HEAD
+auth:
+  type: noauth
+order: 99

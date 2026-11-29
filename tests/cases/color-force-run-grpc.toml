@@ -1,0 +1,10 @@
+bin.name = "preman"
+args = ["run", "payment/Ping", "--dir", "test/fixtures/ws", "-v"]
+env.add.FORCE_COLOR = "1"
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 0
+fs.sandbox = true
+fs.base = "color-force-run-grpc.in"

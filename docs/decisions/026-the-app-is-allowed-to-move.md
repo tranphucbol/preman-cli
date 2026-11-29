@@ -1,6 +1,6 @@
 # 026: The app is allowed to move
 
-Status: Accepted
+Status: Accepted, amended by 072
 
 ## Decision
 

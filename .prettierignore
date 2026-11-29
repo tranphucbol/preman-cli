@@ -1,11 +1,32 @@
-node_modules/
+**/node_modules/
 dist/
 .idea/
 bun.lock
 docs/plans/
-test/fixtures/
+tests/fixtures/
 # Vendored verbatim from openchamber. Reformatting them would lose the byte-for-byte match with
 # upstream, which is the only thing that makes a re-vendor a readable diff.
-packages/desktop/scripts/palettes/
+crates/preman-appearance/palettes/
 # Same bargain, for the googleapis protos: verbatim is what makes a re-fetch reviewable.
-packages/core/vendor/
+crates/preman-workspace/vendor/
+# The Rust tree (ADR-066) is formatted by `cargo fmt`; what else it holds is generated bindings,
+# recorded cases and YAML fixtures that are invalid on purpose. `docs/migration/` is the port's
+# archived paperwork, which was never formatted here and is kept as written. Prettier owns the TypeScript the Rust build bundles or
+# drives: the editor island, the sandbox's JS and the desktop's WebDriver suites.
+docs/migration/
+target/
+npm/
+crates/*
+!crates/preman-scripts/
+crates/preman-scripts/*
+!crates/preman-scripts/js/
+crates/preman-scripts/js/.build/
+apps/*
+!apps/web/
+apps/web/*
+!apps/web/island/
+tests/*
+!tests/e2e/
+tests/e2e/package-lock.json
+# Written by `intl-data.mjs` out of Node's Intl; regenerated, never edited.
+crates/preman-scripts/js/intl-data.ts

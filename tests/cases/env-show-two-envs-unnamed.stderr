@@ -1,0 +1,4 @@
+error: multiple environments exist; pass -e <NAME>
+available:
+  LOCAL
+  QC

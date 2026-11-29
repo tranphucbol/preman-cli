@@ -1,0 +1,2 @@
+error: "Legacy Http" is a websocket-request, which preman does not support yet
+supported kinds: grpc-request, http-request

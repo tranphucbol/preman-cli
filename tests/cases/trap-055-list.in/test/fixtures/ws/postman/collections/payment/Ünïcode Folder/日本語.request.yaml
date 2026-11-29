@@ -1,0 +1,4 @@
+$kind: http-request
+name: 日本語
+url: http://127.0.0.1/
+method: GET

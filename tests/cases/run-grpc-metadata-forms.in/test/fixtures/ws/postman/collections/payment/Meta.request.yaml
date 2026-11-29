@@ -1,0 +1,23 @@
+$kind: grpc-request
+name: Meta
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+metadata:
+  x-map-a: "{{greeting}}"
+  x-map-b: two
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+scripts:
+  - type: beforeInvoke
+    language: text/javascript
+    code: |-
+      pm.request.metadata.add({ key: "x-dup", value: "1" });
+      pm.request.metadata.add({ key: "x-dup", value: "2" });
+order: 99

@@ -1,0 +1,5 @@
+admin/Route  →  GET /reset-connection
+target http://127.0.0.1:47120 [plaintext] (request url)
+
+✗ no response [..]
+socket hang up

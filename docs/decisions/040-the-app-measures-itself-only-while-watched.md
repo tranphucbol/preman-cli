@@ -1,6 +1,6 @@
 # 040: The app measures itself, only while watched
 
-Status: Accepted
+Status: Accepted, amended by 077
 
 ## Decision
 

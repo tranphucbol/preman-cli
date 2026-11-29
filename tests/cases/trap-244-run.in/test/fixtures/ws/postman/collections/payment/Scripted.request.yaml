@@ -1,0 +1,40 @@
+$kind: grpc-request
+name: Scripted
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+scripts:
+  - type: beforeInvoke
+    language: text/javascript
+    code: |-
+      const _ = require("lodash");
+      const moment = require("moment");
+      const CryptoJS = require("crypto-js");
+      const cheerio = require("cheerio");
+      const xml2js = require("xml2js");
+      const tv4 = require("tv4");
+      const Ajv = require("ajv");
+      const uuid = require("uuid");
+      const atob = require("atob");
+      const btoa = require("btoa");
+      const { parse } = require("csv-parse/sync");
+      console.log(_.chunk([1, 2, 3, 4, 5], 2));
+      console.log(moment.utc("2024-02-29T10:00:00Z").add(1, "year").format("YYYY-MM-DD dddd"));
+      console.log(CryptoJS.SHA256("preman").toString(), CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse("hé")));
+      console.log(cheerio.load("<p class=a>hi <b>there</b></p>")("p").text());
+      xml2js.parseString("<a x=\"1\"><b>2</b></a>", (e, r) => console.log(JSON.stringify(r)));
+      console.log(tv4.validate({ a: 1 }, { type: "object", properties: { a: { type: "string" } } }), tv4.error && tv4.error.message);
+      const ajv = new Ajv(); console.log(ajv.validate({ type: "integer" }, 1.5), JSON.stringify(ajv.errors));
+      console.log(uuid.validate("6ba7b810-9dad-11d1-80b4-00c04fd430c8"), uuid.v5("preman", uuid.v5.DNS));
+      console.log(atob(btoa("ok?")), parse("a,b\n1,2", { columns: true }));
+      console.log([1] instanceof Array, typeof structuredClone, JSON.stringify({ n: 1e21, m: -0, u: undefined }));
+      console.log((1234567.891).toFixed(2), (-7) % 3, Math.round(-2.5), 0.1 + 0.2, 2 ** 53 + 1);
+order: 99

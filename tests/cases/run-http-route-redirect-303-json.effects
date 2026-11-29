@@ -1,0 +1,9 @@
+db
+HTTP http GET /redirect-echo
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)
+HTTP http GET /echo?redirected=true
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  body: (empty)

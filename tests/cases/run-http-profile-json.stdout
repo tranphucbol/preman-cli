@@ -1,0 +1,66 @@
+{
+  "request": {
+    "name": "Profile",
+    "path": "admin/Profile",
+    "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Profile.request.yaml"
+  },
+  "protocol": "http",
+  "target": {
+    "origin": "http://127.0.0.1:47120",
+    "tls": false,
+    "source": "request url"
+  },
+  "warnings": [
+    "query params already in the url were not appended twice: tab",
+    "bearer token is empty; sending the request unauthenticated"
+  ],
+  "console": [],
+  "sideRequests": [],
+  "tests": [
+    {
+      "name": "bearer auth reached the server",
+      "status": "failed",
+      "error": "expected status 200 but got 401 (Unauthorized)",
+      "origin": {
+        "level": "request",
+        "label": "request"
+      }
+    }
+  ],
+  "testSummary": {
+    "total": 1,
+    "passed": 0,
+    "failed": 1,
+    "skipped": 0
+  },
+  "savedVars": {},
+  "savedTo": null,
+  "exitCode": 3,
+  "method": "GET",
+  "url": "http://127.0.0.1:47120/profile?tab=main&page=2",
+  "finalUrl": "http://127.0.0.1:47120/profile?tab=main&page=2",
+  "request_headers": {
+    "x-trace": "trace-1"
+  },
+  "request_body": null,
+  "ok": false,
+  "status": {
+    "code": 401,
+    "name": "Unauthorized",
+    "message": ""
+  },
+  [..],
+  "response": {
+    "return_code": "UNAUTHENTICATED",
+    "message": "bad token"
+  },
+  "responseHeaders": {
+    "content-type": "application/json",
+    "date": "[..]",
+    "connection": "keep-alive",
+    "keep-alive": "timeout=5",
+    "transfer-encoding": "chunked"
+  },
+  "setCookies": [],
+  "redirects": []
+}

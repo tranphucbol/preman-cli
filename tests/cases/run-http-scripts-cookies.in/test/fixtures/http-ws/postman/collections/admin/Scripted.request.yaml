@@ -1,0 +1,13 @@
+$kind: http-request
+name: Scripted
+url: "{{http_url}}/headers"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      console.log(pm.cookies.get("a"), pm.cookies.get("b"), pm.response.headers.all().length);
+      pm.test("multi", () => pm.expect(pm.response.headers.get("x-multi")).to.be.a("string"));
+order: 99

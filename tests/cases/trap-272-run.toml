@@ -1,0 +1,9 @@
+bin.name = "preman"
+args = ["run", "admin/Echo Get Body", "--dir", "héllo wörld", "--var", "http_url=http://127.0.0.1:47120", "--json"]
+env.add.HOME = "home"
+env.add.PREMAN_SHARED_PROTO_ROOT = ".protos"
+env.add.TZ = "UTC"
+env.add.XDG_CONFIG_HOME = ".xdg"
+status.code = 1
+fs.sandbox = true
+fs.base = "trap-272-run.in"

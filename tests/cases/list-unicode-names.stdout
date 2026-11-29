@@ -1,0 +1,16 @@
+workspace [CWD]/test/fixtures/ws
+
+requests
+  payment
+    Ping  grpc
+    Echo  grpc
+    Legacy Http  websocket-request
+    Descriptor Only  grpc
+    Café ✓ 🚀  grpc
+  payment/nested
+    Deep Echo  grpc
+  payment/Ünïcode Folder
+    日本語  http-request
+
+environments
+  LOCAL  5 vars

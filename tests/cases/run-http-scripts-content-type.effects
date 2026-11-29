@@ -1,0 +1,7 @@
+db
+HTTP http POST /echo
+  connection: keep-alive
+  content-length: 7
+  content-type: application/vnd.custom+json
+  host: 127.0.0.1:47120
+  body: "{\"a\":1}"

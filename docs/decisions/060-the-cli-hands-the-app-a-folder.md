@@ -1,6 +1,6 @@
 # 060: The CLI hands the app a folder
 
-Status: Accepted
+Status: Accepted, amended by 074
 
 ## Decision
 

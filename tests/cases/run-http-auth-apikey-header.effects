@@ -1,0 +1,6 @@
+db
+HTTP http GET /echo
+  connection: keep-alive
+  host: 127.0.0.1:47120
+  x-api-key: k-1
+  body: (empty)

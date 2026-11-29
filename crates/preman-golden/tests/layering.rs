@@ -1,0 +1,92 @@
+//! The engine never depends on a front end (ADR-066): no crate under `crates/` may depend, in any
+//! dependency table, on `preman-protocol` (the window's contract) or on a package under `apps/`.
+//! `preman-protocol` itself may depend on the engine: it re-exports `preman-runner`'s run events.
+
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+/// The front-end contract every engine crate stays clear of.
+const PROTOCOL: &str = "preman-protocol";
+
+fn metadata() -> Value {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| env!("CARGO").to_owned());
+    let output = Command::new(cargo)
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .current_dir(preman_golden::root())
+        .output()
+        .expect("cargo metadata runs");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON")
+}
+
+/// `crates/...` or `apps/...` for a path under the checkout, `None` for anything else.
+fn area(path: &Path, root: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?;
+    relative
+        .components()
+        .next()
+        .map(|first| first.as_os_str().to_string_lossy().into_owned())
+}
+
+#[test]
+fn given_the_workspace_when_its_dependencies_are_read_then_no_engine_crate_depends_on_a_front_end()
+{
+    let root = preman_golden::root();
+    let metadata = metadata();
+    let packages = metadata["packages"].as_array().expect("packages");
+    let apps: Vec<&str> = packages
+        .iter()
+        .filter(|package| {
+            area(
+                Path::new(package["manifest_path"].as_str().unwrap_or_default()),
+                root,
+            )
+            .as_deref()
+                == Some("apps")
+        })
+        .filter_map(|package| package["name"].as_str())
+        .collect();
+    assert!(
+        apps.contains(&"preman"),
+        "apps/cli is a workspace member: {apps:?}"
+    );
+
+    let mut violations = Vec::new();
+    let mut checked = 0;
+    for package in packages {
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap_or_default());
+        if area(manifest, root).as_deref() != Some("crates") {
+            continue;
+        }
+        checked += 1;
+        let name = package["name"].as_str().unwrap_or_default();
+        for dependency in package["dependencies"].as_array().into_iter().flatten() {
+            let target = dependency["name"].as_str().unwrap_or_default();
+            let in_apps = dependency["path"]
+                .as_str()
+                .is_some_and(|path| area(Path::new(path), root).as_deref() == Some("apps"));
+            if target == PROTOCOL || apps.contains(&target) || in_apps {
+                let kind = dependency["kind"].as_str().unwrap_or("normal");
+                violations.push(format!("{name} -> {target} ({kind})"));
+            }
+        }
+    }
+    assert!(checked > 10, "found only {checked} crates under crates/");
+    assert!(
+        violations.is_empty(),
+        "crates under crates/ depend on a front end:\n  {}",
+        violations.join("\n  ")
+    );
+}

@@ -1,6 +1,6 @@
 # 002: Three processes, and a direct port between renderer and engine
 
-Status: Accepted
+Status: Superseded by 067 and 068
 
 ## Decision
 

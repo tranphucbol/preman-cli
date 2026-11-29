@@ -1,0 +1,19 @@
+Would import gRPC Ping (2) into payment
+
+  Not imported
+    -plaintext      preman infers TLS from the target and layers certificates through --ssl-*
+    -emit-defaults  output only
+
+  Warnings
+    no .proto was named, so sending this will fail with "no declared spec defines test.echo.EchoService.Ping"
+    declare one in the Protos pane, or with `preman protos link <name> <checkout>`
+
+$kind: grpc-request
+name: Ping (2)
+url: echo.example.test:443
+methodPath: test.echo.EchoService.Ping
+message:
+  content: '{"text":"ping"}'
+metadata:
+  - key: x-tenant
+    value: acme

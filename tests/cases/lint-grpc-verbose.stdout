@@ -1,0 +1,10 @@
+workspace [CWD]/test/fixtures/ws
+
+  payment/Legacy Http  postman/collections/payment/Legacy Http.request.yaml
+    warn  $kind  websocket-request is not a kind preman can run yet; it is skipped [kind-unsupported]
+           supported kinds: grpc-request, http-request
+  payment/Descriptor Only  postman/collections/payment/Descriptor Only.request.yaml
+    warn  schema.location  schema.location names "./does-not-exist.proto", which is not on disk; the embedded descriptor is used instead [grpc-schema-descriptor-only]
+           correct the path to edit against the .proto; the descriptor may be stale or partial
+
+2 warnings in 5 requests checked

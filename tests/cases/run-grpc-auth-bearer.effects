@@ -1,0 +1,6 @@
+db
+GRPC plain Echo
+  authorization: Bearer tok-hello
+  user-agent: grpc-node-js/1.14.4
+  x-collection-script: payment
+  message: {"text":"hi"}

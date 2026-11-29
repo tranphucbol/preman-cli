@@ -1,0 +1,338 @@
+{
+  "group": "payment",
+  "items": [
+    {
+      "request": {
+        "name": "Ping",
+        "path": "payment/Ping",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Ping.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Ping",
+          "path": "payment/Ping",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Ping.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "message echoes what we sent",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "methodPath": "test.echo.EchoService.Ping",
+        "schemaSource": "proto-file",
+        "request_message": {
+          "text": "ping"
+        },
+        "request_metadata": {
+          "x-collection-script": "payment"
+        },
+        "ok": true,
+        "status": {
+          "code": 0,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "message": "done",
+          "echoed": "ping"
+        },
+        "responseMetadata": {
+          "content-type": "application/grpc+proto",
+          "x-initial": "fixture",
+          "date": "[..]"
+        },
+        "trailers": {},
+        "returnCode": "OK"
+      }
+    },
+    {
+      "request": {
+        "name": "Echo",
+        "path": "payment/Echo",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Echo.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Echo",
+          "path": "payment/Echo",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Echo.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [],
+        "console": [
+          {
+            "level": "log",
+            "text": "generated trans_id [..]",
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "return_code is as expected",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          },
+          {
+            "name": "grpc status is OK",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 2,
+          "passed": 2,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "methodPath": "test.echo.EchoService.Echo",
+        "schemaSource": "proto-file",
+        "request_message": {
+          "text": "hello [..]",
+          "amount": "9007199254740993",
+          "trans_id": "[..]",
+          "mode": "SUCCEED"
+        },
+        "request_metadata": {
+          "x-request-id": "[..]",
+          "x-collection-script": "payment",
+          "x-scripted": "beforeInvoke"
+        },
+        "ok": true,
+        "status": {
+          "code": 0,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "message": "done",
+          "echoed": "hello [..]",
+          "amount": "9007199254740993",
+          "trans_id": "[..]"
+        },
+        "responseMetadata": {
+          "content-type": "application/grpc+proto",
+          "x-initial": "fixture",
+          "date": "[..]"
+        },
+        "trailers": {},
+        "returnCode": "OK"
+      }
+    },
+    {
+      "request": {
+        "name": "Legacy Http",
+        "path": "payment/Legacy Http",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Legacy Http.request.yaml",
+        "kind": "websocket-request"
+      },
+      "iteration": 0,
+      "status": "skipped",
+      "error": {
+        "message": "websocket-request is not supported yet",
+        "details": []
+      },
+      "run": null
+    },
+    {
+      "request": {
+        "name": "Descriptor Only",
+        "path": "payment/Descriptor Only",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Descriptor Only.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 0,
+      "status": "transport",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Descriptor Only",
+          "path": "payment/Descriptor Only",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/Descriptor Only.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [
+          "schema file not found: [CWD]/test/fixtures/ws/postman/collections/payment/does-not-exist.proto",
+          "using the descriptor embedded in the request; it may be stale or partial"
+        ],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 2,
+        "methodPath": "pe.aev2.ExchangeService.Exchange",
+        "schemaSource": "descriptor",
+        "request_message": {
+          "product_code": "AC005"
+        },
+        "request_metadata": {
+          "x-collection-script": "payment"
+        },
+        "ok": false,
+        "status": {
+          "code": 12,
+          "name": "UNIMPLEMENTED",
+          "message": "The server does not implement the method /pe.aev2.ExchangeService/Exchange"
+        },
+        [..],
+        "response": null,
+        "responseMetadata": {},
+        "trailers": {
+          "content-type": "application/grpc+proto",
+          "date": "[..]"
+        },
+        "returnCode": null
+      }
+    },
+    {
+      "request": {
+        "name": "Deep Echo",
+        "path": "payment/nested/Deep Echo",
+        "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml",
+        "kind": "grpc-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Deep Echo",
+          "path": "payment/nested/Deep Echo",
+          "file": "[CWD]/test/fixtures/ws/postman/collections/payment/nested/Deep Echo.request.yaml"
+        },
+        "protocol": "grpc",
+        "target": {
+          "authority": "localhost:47101",
+          "tls": false,
+          "source": "config/application-local.yml grpc.port"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "methodPath": "test.echo.EchoService.Echo",
+        "schemaSource": "proto-file",
+        "request_message": {
+          "text": "deep",
+          "mode": "SUCCEED",
+          "trans_id": "[..]"
+        },
+        "request_metadata": {
+          "x-collection-script": "payment"
+        },
+        "ok": true,
+        "status": {
+          "code": 0,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "message": "done",
+          "echoed": "deep",
+          "trans_id": "[..]"
+        },
+        "responseMetadata": {
+          "content-type": "application/grpc+proto",
+          "x-initial": "fixture",
+          "date": "[..]"
+        },
+        "trailers": {},
+        "returnCode": "OK"
+      }
+    }
+  ],
+  "bailed": false,
+  "bailReason": null,
+  "iterations": 1,
+  "tests": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "trans_id": "[..]",
+    "last_return_code": "OK"
+  },
+  "savedTo": "[CWD]/test/fixtures/ws/postman/environments/LOCAL.environment.yaml",
+  [..],
+  "exitCode": 2
+}

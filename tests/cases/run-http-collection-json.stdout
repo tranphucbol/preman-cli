@@ -1,0 +1,758 @@
+{
+  "group": "admin",
+  "items": [
+    {
+      "request": {
+        "name": "Login",
+        "path": "admin/Login",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Login.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Login",
+          "path": "admin/Login",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Login.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "logged in",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          },
+          {
+            "name": "the live cookie survived the delete-then-set pair",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 2,
+          "passed": 2,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "POST",
+        "url": "http://127.0.0.1:47120/login",
+        "finalUrl": "http://127.0.0.1:47120/login",
+        "request_headers": {
+          "content-type": "application/json",
+          "content-length": "45"
+        },
+        "request_body": "{\n  \"user_name\": \"admin\",\n  \"password\": \"1\"\n}",
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "reason_code": "SUCCESSFUL",
+          "data": {
+            "token": "jwt-123"
+          }
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "set-cookie": [
+            "sid=; Path=/legacy; Max-Age=0",
+            "sid=session-abc; Path=/; HttpOnly"
+          ],
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [
+          "sid=; Path=/legacy; Max-Age=0",
+          "sid=session-abc; Path=/; HttpOnly"
+        ],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Profile",
+        "path": "admin/Profile",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Profile.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Profile",
+          "path": "admin/Profile",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Profile.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [
+          "query params already in the url were not appended twice: tab"
+        ],
+        "console": [],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "bearer auth reached the server",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/profile?tab=main&page=2",
+        "finalUrl": "http://127.0.0.1:47120/profile?tab=main&page=2",
+        "request_headers": {
+          "x-trace": "trace-1",
+          "Authorization": "Bearer jwt-123",
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "query": {
+            "tab": "main",
+            "page": "2"
+          },
+          "cookie": "sid=session-abc",
+          "body": ""
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Denied",
+        "path": "admin/Denied",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Denied.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "business",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Denied",
+          "path": "admin/Denied",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Denied.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "the error body is readable",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 3,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/boom",
+        "finalUrl": "http://127.0.0.1:47120/boom",
+        "request_headers": {
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": false,
+        "status": {
+          "code": 401,
+          "name": "Unauthorized",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "UNAUTHENTICATED",
+          "message": "denied"
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Echo Get Body",
+        "path": "admin/Echo Get Body",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Echo Get Body",
+          "path": "admin/Echo Get Body",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Echo Get Body.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/echo",
+        "finalUrl": "http://127.0.0.1:47120/echo",
+        "request_headers": {
+          "content-type": "text/plain",
+          "Cookie": "sid=session-abc",
+          "content-length": "20"
+        },
+        "request_body": "{\"kept\": \"verbatim\"}",
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "method": "GET",
+          "query": {},
+          "body": "{\"kept\": \"verbatim\"}",
+          "cookie": "sid=session-abc"
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Squeezed",
+        "path": "admin/Squeezed",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Squeezed.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Squeezed",
+          "path": "admin/Squeezed",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Squeezed.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/gzip",
+        "finalUrl": "http://127.0.0.1:47120/gzip",
+        "request_headers": {
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "squeezed": true
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "content-encoding": "gzip",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Round And Round",
+        "path": "admin/Round And Round",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Round And Round.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "business",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Round And Round",
+          "path": "admin/Round And Round",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Round And Round.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [
+          "stopped after 5 redirects"
+        ],
+        "console": [],
+        "sideRequests": [],
+        "tests": [],
+        "testSummary": {
+          "total": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 3,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/loop",
+        "finalUrl": "http://127.0.0.1:47120/loop6",
+        "request_headers": {
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": false,
+        "status": {
+          "code": 302,
+          "name": "Found",
+          "message": ""
+        },
+        [..],
+        "response": null,
+        "responseHeaders": {
+          "location": "/loop6",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": [
+          {
+            "status": 302,
+            "from": "http://127.0.0.1:47120/loop",
+            "to": "http://127.0.0.1:47120/loop5"
+          },
+          {
+            "status": 302,
+            "from": "http://127.0.0.1:47120/loop5",
+            "to": "http://127.0.0.1:47120/loop6"
+          },
+          {
+            "status": 302,
+            "from": "http://127.0.0.1:47120/loop6",
+            "to": "http://127.0.0.1:47120/loop6"
+          },
+          {
+            "status": 302,
+            "from": "http://127.0.0.1:47120/loop6",
+            "to": "http://127.0.0.1:47120/loop6"
+          },
+          {
+            "status": 302,
+            "from": "http://127.0.0.1:47120/loop6",
+            "to": "http://127.0.0.1:47120/loop6"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "name": "Side Login",
+        "path": "admin/Side Login",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Side Login.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Side Login",
+          "path": "admin/Side Login",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Side Login.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:47120/login",
+            "statusCode": 200,
+            "statusMessage": "OK",
+            "message": "",
+            "ok": true,
+            [..]
+          }
+        ],
+        "tests": [
+          {
+            "name": "the side request's cookie came along",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/profile",
+        "finalUrl": "http://127.0.0.1:47120/profile",
+        "request_headers": {
+          "authorization": "Bearer jwt-123",
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "query": {},
+          "cookie": "sid=session-abc",
+          "body": ""
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Callback Login",
+        "path": "admin/Callback Login",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Callback Login.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Callback Login",
+          "path": "admin/Callback Login",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Callback Login.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [
+          "script type \"onLunarEclipse\" is not recognised, so it was not run (known types: beforeinvoke, beforerequest, prerequest, pre-request, onmessage, afterresponse, test, postresponse, post-response)"
+        ],
+        "console": [],
+        "sideRequests": [
+          {
+            "method": "POST",
+            "url": "http://127.0.0.1:47120/login",
+            "statusCode": 200,
+            "statusMessage": "OK",
+            "message": "",
+            "ok": true,
+            [..]
+          }
+        ],
+        "tests": [
+          {
+            "name": "the callback login authenticated this request",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "GET",
+        "url": "http://127.0.0.1:47120/profile",
+        "finalUrl": "http://127.0.0.1:47120/profile",
+        "request_headers": {
+          "Authorization": "Bearer jwt-123",
+          "Cookie": "sid=session-abc"
+        },
+        "request_body": null,
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "return_code": "OK",
+          "query": {},
+          "cookie": "sid=session-abc",
+          "body": ""
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    },
+    {
+      "request": {
+        "name": "Signed Form",
+        "path": "admin/Signed Form",
+        "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Signed Form.request.yaml",
+        "kind": "http-request"
+      },
+      "iteration": 0,
+      "status": "ok",
+      "error": null,
+      "run": {
+        "request": {
+          "name": "Signed Form",
+          "path": "admin/Signed Form",
+          "file": "[CWD]/test/fixtures/http-ws/postman/collections/admin/Signed Form.request.yaml"
+        },
+        "protocol": "http",
+        "target": {
+          "origin": "http://127.0.0.1:47120",
+          "tls": false,
+          "source": "request url"
+        },
+        "warnings": [],
+        "console": [],
+        "sideRequests": [],
+        "tests": [
+          {
+            "name": "scripts see the authored fields, not the encoded string",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          },
+          {
+            "name": "the form reached the server percent-encoded",
+            "status": "passed",
+            "error": null,
+            "origin": {
+              "level": "request",
+              "label": "request"
+            }
+          }
+        ],
+        "testSummary": {
+          "total": 2,
+          "passed": 2,
+          "failed": 0,
+          "skipped": 0
+        },
+        "savedVars": {},
+        "savedTo": null,
+        "exitCode": 0,
+        "method": "POST",
+        "url": "http://127.0.0.1:47120/echo?signed=true",
+        "finalUrl": "http://127.0.0.1:47120/echo?signed=true",
+        "request_headers": {
+          "X-Signature": "eeeb4f8003c2e2a2171adcb2d641dcf96d9267e9effeadbc1321d46f94c0f4d3",
+          "content-type": "application/x-www-form-urlencoded",
+          "Cookie": "sid=session-abc",
+          "content-length": "98"
+        },
+        "request_body": "clientid=11&note=a%2Bb%2Fc%3D&sig=eeeb4f8003c2e2a2171adcb2d641dcf96d9267e9effeadbc1321d46f94c0f4d3",
+        "ok": true,
+        "status": {
+          "code": 200,
+          "name": "OK",
+          "message": ""
+        },
+        [..],
+        "response": {
+          "method": "POST",
+          "query": {
+            "signed": "true"
+          },
+          "body": "clientid=11&note=a%2Bb%2Fc%3D&sig=eeeb4f8003c2e2a2171adcb2d641dcf96d9267e9effeadbc1321d46f94c0f4d3",
+          "cookie": "sid=session-abc"
+        },
+        "responseHeaders": {
+          "content-type": "application/json",
+          "date": "[..]",
+          "connection": "keep-alive",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "setCookies": [],
+        "redirects": []
+      }
+    }
+  ],
+  "bailed": false,
+  "bailReason": null,
+  "iterations": 1,
+  "tests": {
+    "total": 8,
+    "passed": 8,
+    "failed": 0,
+    "skipped": 0
+  },
+  "savedVars": {
+    "token": "jwt-123"
+  },
+  "savedTo": "[CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml",
+  [..],
+  "exitCode": 3
+}

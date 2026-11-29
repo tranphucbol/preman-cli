@@ -1,0 +1,4 @@
+curl 'http://127.0.0.1:47120/echo' \
+  -H 'x-a: 1' \
+  -H 'x-b: 2' \
+  --compressed -s -v -o out.txt

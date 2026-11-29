@@ -1,0 +1,18 @@
+curl -H 'x-trace: trace-1' -L 'http://127.0.0.1:47120/profile?tab=main&page=2'
+
+  Not in this command
+    collection admin http:beforeRequest  not run; a script that sets a header is not in this command
+    afterResponse                        not run; a script that sets a header is not in this command
+    pm.test assertions                   a command has no test result
+    variable writeback                   --save writes the environment after a run; a command writes nothing
+    cookie jar                           populated by earlier responses in a run
+    timeout                              a preman run option, not a request field
+    iteration data                       a command is one call
+
+  In cleartext
+    http_url  local
+    token     environment
+
+  Warnings
+    query params already in the url were not appended twice: tab
+    bearer token is empty; sending the request unauthenticated

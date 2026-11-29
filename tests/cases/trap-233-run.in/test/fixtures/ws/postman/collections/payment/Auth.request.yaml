@@ -1,0 +1,16 @@
+$kind: grpc-request
+name: Auth
+url: "{{grpc_url}}"
+methodPath: test.echo.EchoService.Echo
+message:
+  content: |-
+    {
+      "text": "hi"
+    }
+settings: {}
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+auth:
+  type: hawk
+order: 99
