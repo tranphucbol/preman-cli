@@ -1,4 +1,4 @@
-//! The request files of `test/support/big-workspace.ts`, which `cases.request-header.jsonl` reads:
+//! The request files of `tests/support/big-workspace.ts`, which `cases.request-header.jsonl` reads:
 //! its thousand generated cases were recorded against `writeBigWorkspace(5000)` in a temp
 //! directory, and name that workspace `fixtures/generated/ws5000` since. Only the request files
 //! are written; the readers those cases exercise open nothing else.

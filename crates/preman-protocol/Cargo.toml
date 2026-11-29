@@ -12,7 +12,7 @@ name = "protocol"
 
 [features]
 # The sample catalogs the shell serves until it has an engine: the committed fixture workspace
-# and a generated one of any size, in the shape `test/support/big-workspace.ts` writes.
+# and a generated one of any size, in the shape `tests/support/big-workspace.ts` writes.
 sample = []
 
 [dependencies]
