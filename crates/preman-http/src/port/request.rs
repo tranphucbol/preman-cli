@@ -6,9 +6,9 @@ use preman_errors::PremanError;
 use preman_scripts::live::{
     LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url as LiveUrl,
 };
-use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
-use preman_vars::port::store::VariableStore;
-use preman_vars::port::template::{
+use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
+use preman_vars::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
 use preman_workspace::port::files::{FileReader, ResolvedAuth, ScriptLevel};

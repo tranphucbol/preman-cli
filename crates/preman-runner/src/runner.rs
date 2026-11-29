@@ -19,7 +19,7 @@ use preman_scripts::chain::{RequestScript, ScriptGroup};
 use preman_scripts::sandbox::Sandbox;
 use preman_scripts::send::HeaderValue;
 use preman_tls_rustls::certs::TlsCertOptions;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::store::{Scope, VariableStore};
 use preman_workspace::port::collections::RequestEntry;
 use preman_workspace::port::definitions::{GroupDefinition, collection_variables_of};
 use preman_workspace::port::discover::Workspace;

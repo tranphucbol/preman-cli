@@ -4,7 +4,7 @@
 
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
 use preman_scripts::{Sandbox, ScriptRun};
-use preman_vars::port::store::VariableStore;
+use preman_vars::store::VariableStore;
 use serde::Deserialize;
 
 const CASES: &str = include_str!("intl/cases.jsonl");

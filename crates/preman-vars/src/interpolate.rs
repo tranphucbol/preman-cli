@@ -1,8 +1,8 @@
 //! Port of `packages/core/src/vars/interpolate.ts`: `{{token}}` substitution.
 
+use crate::dynamic;
 use indexmap::IndexSet;
 use preman_errors::PremanError;
-use preman_vars_dynamic::port as dynamic;
 
 use super::store::VariableStore;
 
@@ -83,10 +83,11 @@ pub fn interpolate_strict(
     strict(interpolate(text, store, samples, source)?, label)
 }
 
-/// A variable lookup; the bridge's fails the way a value that is not a store fails in JS.
-pub(crate) type Lookup<'s, E> = dyn Fn(&str) -> Result<Option<&'s str>, E> + 's;
+/// A variable lookup that can fail, as a JS caller's can when its store is not a store.
+pub type Lookup<'s, E> = dyn Fn(&str) -> Result<Option<&'s str>, E> + 's;
 
-pub(crate) fn interpolate_with<'s, E: From<PremanError>>(
+/// [`interpolate`] over any lookup, failing with the lookup's own error type.
+pub fn interpolate_with<'s, E: From<PremanError>>(
     text: &str,
     lookup: &Lookup<'s, E>,
     samples: &mut DynamicSamples,
@@ -108,7 +109,9 @@ pub(crate) fn interpolate_with<'s, E: From<PremanError>>(
     })
 }
 
-pub(crate) fn strict(result: InterpolateResult, label: &str) -> Result<String, PremanError> {
+/// What [`interpolate_strict`] makes of a result: its text, or the error naming what did not
+/// resolve under `label`.
+pub fn strict(result: InterpolateResult, label: &str) -> Result<String, PremanError> {
     if result.missing.is_empty() && result.unsupported.is_empty() {
         return Ok(result.text);
     }

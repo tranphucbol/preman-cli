@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_vars::port::interpolate::{DynamicSamples, DynamicSource, interpolate};
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::interpolate::{DynamicSamples, DynamicSource, interpolate};
+use preman_vars::store::{Scope, VariableStore};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::Rest;
 use rquickjs::loader::Loader;

@@ -2,8 +2,8 @@
 
 use preman_auth::port::credentials::{RenderedAuth, render_auth};
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
 use url::Url;
 
 use super::headers::{KeyValue, js_trim, replace_header};

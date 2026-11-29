@@ -118,7 +118,7 @@ pub use preman_postman::port::convert::SkippedItem;
 pub use preman_postman::port::progress::{MigrationPhase, MigrationProgress, MigrationReporter};
 
 // vars/store.ts
-pub use preman_vars::port::store::Scope;
+pub use preman_vars::store::Scope;
 
 // report/json.ts
 pub use preman_report::{to_group_json_report, to_json_report};

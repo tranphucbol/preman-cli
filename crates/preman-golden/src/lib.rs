@@ -436,6 +436,65 @@ pub fn as_number(value: &Value) -> Option<f64> {
     }
 }
 
+/// JS `Number.prototype.toString()` (what `${n}` and `String(n)` print): `1e+21`, `5e-324`,
+/// `0` for `-0`, `NaN`, `Infinity`, and the shortest digits that read back as the same number
+/// (the closest of them on a tie, as V8 picks). The digits come from serde_json's printer, several
+/// times faster than `format!`.
+pub fn number_to_string(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    if x.fract() == 0.0 && x.abs() < 9007199254740992.0 {
+        return (x as i64).to_string();
+    }
+    let json = serde_json::to_string(&x).unwrap_or_default();
+    let (sign, json) = match json.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", json.as_str()),
+    };
+    let (mantissa, exponent) = match json.find(['e', 'E']) {
+        Some(i) => (&json[..i], json[i + 1..].parse::<i64>().unwrap_or(0)),
+        None => (json, 0),
+    };
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let all = format!("{int}{frac}");
+    let lead = all.len() - all.trim_start_matches('0').len();
+    let digits = all[lead..].trim_end_matches('0');
+    let k = digits.len() as i64;
+    let n = int.len() as i64 - lead as i64 + exponent;
+    let mut out = String::with_capacity(digits.len() + 8);
+    out.push_str(sign);
+    if k <= n && n <= 21 {
+        out.push_str(digits);
+        out.extend(std::iter::repeat_n('0', (n - k) as usize));
+    } else if 0 < n && n <= 21 {
+        out.push_str(&digits[..n as usize]);
+        out.push('.');
+        out.push_str(&digits[n as usize..]);
+    } else if -6 < n && n <= 0 {
+        out.push_str("0.");
+        out.extend(std::iter::repeat_n('0', (-n) as usize));
+        out.push_str(digits);
+    } else {
+        let e = n - 1;
+        out.push_str(&digits[..1]);
+        if k > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        out.push(if e < 0 { '-' } else { '+' });
+        out.push_str(&e.abs().to_string());
+    }
+    out
+}
+
 // ---- results, as JavaScript received them ----------------------------------------------------
 
 /// A result serialized as the bindings serialized it.
@@ -844,13 +903,25 @@ fn replay_scenario(
 /// Replays a crate's `cases.jsonl` (with its `known-diffs.jsonl`, if any) through `bridge` and
 /// fails the test unless all `expected` cases pass.
 pub fn check_crate(manifest_dir: &str, expected: usize, bridge: &dyn Bridge) -> Report {
+    check_corpus(manifest_dir, "cases.jsonl", expected, bridge)
+}
+
+/// Replays one corpus of a crate that holds several (`cases.<module>.jsonl` beside
+/// `known-diffs.<module>.jsonl`, from a crate merged into this one) and fails the test unless all
+/// `expected` cases pass.
+pub fn check_corpus(
+    manifest_dir: &str,
+    file: &str,
+    expected: usize,
+    bridge: &dyn Bridge,
+) -> Report {
     let dir = Path::new(manifest_dir);
-    let cases = lines(&dir.join("cases.jsonl"));
-    let known = KnownDiffs::load(&dir.join("known-diffs.jsonl"));
+    let cases = lines(&dir.join(file));
+    let known = KnownDiffs::load(&dir.join(file.replacen("cases", "known-diffs", 1)));
     let name = dir
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let report = replay(&format!("{name}/cases.jsonl"), &cases, &known, bridge);
+    let report = replay(&format!("{name}/{file}"), &cases, &known, bridge);
     report.assert_all_pass(expected);
     report
 }

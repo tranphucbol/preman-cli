@@ -189,7 +189,7 @@ impl PropertyList {
 
     /// Last write wins; keys lowercased when the list is case-insensitive (`toObject`).
     pub fn to_object(&self) -> IndexMap<String, String> {
-        preman_vars::port::store::js_object(self.entries.iter().map(|e| {
+        preman_vars::store::js_object(self.entries.iter().map(|e| {
             let key = if self.case_insensitive {
                 js_lower(&e.key)
             } else {

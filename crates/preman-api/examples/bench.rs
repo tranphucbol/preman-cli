@@ -9,7 +9,7 @@ use preman_api::inspect::describe_workspace;
 use preman_api::lint::lint_workspace;
 use preman_api::protos::ProtoCache;
 use preman_api::selection::EnvironmentChoice;
-use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::interpolate::NoGenerators;
 
 const ROUNDS: usize = 5;
 

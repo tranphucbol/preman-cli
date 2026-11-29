@@ -3,7 +3,7 @@
 //! (`record/errors.mjs`); the arguments are read the way the bridge reads them.
 
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::interpolate::NoGenerators;
 use serde_json::Value;
 
 use preman_http::port::values::{js_string, key_values, store_from_js, url_of};

@@ -36,7 +36,6 @@ preman-tls = { path = "crates/preman-tls", default-features = false }
 preman-tls-rustls = { path = "crates/preman-tls-rustls" }
 preman-update = { path = "crates/preman-update" }
 preman-vars = { path = "crates/preman-vars", default-features = false }
-preman-vars-dynamic = { path = "crates/preman-vars-dynamic", default-features = false }
 preman-workspace = { path = "crates/preman-workspace", default-features = false }
 preman-yaml = { path = "crates/preman-yaml" }
 

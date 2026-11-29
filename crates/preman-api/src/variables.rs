@@ -3,8 +3,8 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::{DynamicSource, interpolate};
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::interpolate::{DynamicSource, interpolate};
+use preman_vars::store::{Scope, VariableStore};
 use preman_workspace::port::definitions::{GroupKind, read_group_definition};
 use preman_workspace::port::discover::{Workspace, require_workspace};
 use preman_workspace::port::environments::{

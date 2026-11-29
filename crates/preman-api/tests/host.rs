@@ -11,7 +11,7 @@ use preman_api::host::{
 };
 use preman_api::mutate::FieldEdit;
 use preman_api::{Step, Value};
-use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::interpolate::NoGenerators;
 use serde_json::json;
 use support::{PROTOCOL_FIXTURES, clone_ws, collection_path, read, usage};
 

@@ -9,8 +9,8 @@ use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_scripts::send::{Completion, Header, HttpCall, HttpOutcome, HttpPort};
 use preman_tls_rustls::certs::TlsCertOptions;
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
 use url::Url;
 
 use super::auth::apply_auth;

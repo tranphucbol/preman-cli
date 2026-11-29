@@ -1,8 +1,8 @@
 //! `http/body.ts`: every authored body mode as wire bytes.
 
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
 use preman_workspace::port::files::FileReader;
 use serde_json::Value;
 

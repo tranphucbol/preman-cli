@@ -3,8 +3,8 @@
 //! case threw.
 
 use preman_errors::Exit;
-use preman_vars::port::interpolate::NoGenerators;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::interpolate::NoGenerators;
+use preman_vars::store::{Scope, VariableStore};
 use preman_yaml::value::{Map, Value};
 use serde_json::json;
 

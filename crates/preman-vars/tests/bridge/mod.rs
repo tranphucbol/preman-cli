@@ -1,25 +1,16 @@
-//! The Rust port of `packages/core/src/vars/`.
+//! The JS-facing surface the napi bindings called, kept as test code for the golden replay
+//! (ADR-066): it takes values as JSON, and reproduces what the original does with arguments
+//! outside its types, down to the engine's `TypeError` text. `Template`, `resolveList` and `resolveListAgain` take functions or
+//! a class with an accessor, so the bridge kept them in TypeScript; their Rust is in `template`.
 //!
-//! Rust callers use the submodules: [`store`], [`interpolate`] and [`template`] (`core::vars` in
-//! the glossary). This file is only the JS-facing surface the bindings call: it takes values as
-//! JSON, and reproduces what the original does with arguments outside its types, down to the
-//! engine's `TypeError` text. `Template`, `resolveList` and `resolveListAgain` take functions or
-//! a class with an accessor, so the bridge keeps them in TypeScript; their Rust is in [`template`].
-//!
-//! Dynamic values come from an injected [`interpolate::DynamicSource`]; the bindings have none
-//! ([`interpolate::NoGenerators`]), so they only resolve `{{$name}}` from the samples passed in.
-
-#![forbid(unsafe_code)]
-
-pub mod interpolate;
-pub mod store;
-pub mod template;
+//! Dynamic values come from an injected `interpolate::DynamicSource`; the bindings had none
+//! (`interpolate::NoGenerators`), so they only resolve `{{$name}}` from the samples passed in.
 
 use serde_json::{Map, Value};
 
-use crate::js;
-use interpolate::{InterpolateResult, NoGenerators};
-use store::Scope;
+use preman_golden as js;
+use preman_vars::interpolate::{self, InterpolateResult, NoGenerators};
+use preman_vars::store::{self, Scope};
 
 /// Port of `interpolate` (`packages/core/src/vars/interpolate.ts:48`).
 pub fn interpolate(text: String, store: Value, samples: Value) -> Result<Value, String> {
@@ -395,6 +386,3 @@ fn property_key(value: &Value) -> Result<String, String> {
         Value::Object(_) => "[object Object]".to_owned(), // recorded-literal: V8's Object.prototype.toString
     })
 }
-
-#[cfg(test)]
-mod tests;

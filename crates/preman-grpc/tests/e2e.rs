@@ -20,7 +20,7 @@ use preman_grpc::port::entry_of;
 use preman_http::port::transport::AbortSignal;
 use preman_protobuf::{Method, deserialize, serialize};
 use preman_tls_rustls::certs::TlsCertOptions;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::store::{Scope, VariableStore};
 use serde_json::{Value, json};
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic::codegen::{BoxFuture, Service, http};

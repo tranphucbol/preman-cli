@@ -505,7 +505,7 @@ fn copy_args(args: &[Value]) -> preman_api::command::CopySelectionArgs {
 }
 
 fn call_command(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use preman_vars::port::interpolate::NoGenerators;
+    use preman_vars::interpolate::NoGenerators;
     match name {
         "copySelection" => to_json(preman_api::command::copy_selection(
             &copy_args(args),

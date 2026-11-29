@@ -15,8 +15,8 @@ use preman_scripts::chain::{
 use preman_scripts::live::{LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::template::{
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
 use preman_workspace::port::files::{ScriptLevel, resolve_auth};

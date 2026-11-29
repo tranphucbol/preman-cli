@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::interpolate::DynamicSource;
 use preman_workspace::js;
 use preman_workspace::port::path;
 use preman_workspace::port::paths::{

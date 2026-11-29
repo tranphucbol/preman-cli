@@ -3,9 +3,9 @@
 use preman_errors::PremanError;
 use preman_http::port::headers::{KeyValue, normalize_properties, yaml_to_json};
 use preman_scripts::live::{Property, PropertyList};
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::store::VariableStore;
-use preman_vars::port::template::{Template, TemplateOptions, resolve_list};
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
+use preman_vars::template::{Template, TemplateOptions, resolve_list};
 use preman_workspace::port::collections::RequestEntry;
 use preman_workspace::port::files::{ResolvedAuth, ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;

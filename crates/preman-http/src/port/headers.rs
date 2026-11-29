@@ -3,13 +3,13 @@
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_scripts::send::HeaderValue;
-use preman_vars::port::store::array_index;
+use preman_vars::store::array_index;
 use serde_json::Value;
 
 use crate::js;
 
 /// `KeyValue` (`Property`): `disabled` keeps absent apart from `false`.
-pub type KeyValue = preman_vars::port::template::Entry;
+pub type KeyValue = preman_vars::template::Entry;
 
 const SHAPE_DETAIL: &str = "expected a map of key: value, or a list of {key, value} entries";
 

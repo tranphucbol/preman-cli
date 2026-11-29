@@ -5030,25 +5030,10 @@ dependencies = [
 name = "preman-vars"
 version = "0.1.0"
 dependencies = [
- "indexmap 2.14.2",
- "napi",
- "napi-build",
- "napi-derive",
- "preman-errors",
- "preman-vars-dynamic",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "preman-vars-dynamic"
-version = "0.1.0"
-dependencies = [
  "icu_collator",
- "napi",
- "napi-build",
- "napi-derive",
- "serde",
+ "indexmap 2.14.2",
+ "preman-errors",
+ "preman-golden",
  "serde_json",
 ]
 

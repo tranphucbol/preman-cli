@@ -27,7 +27,7 @@ use preman_http::port::headers::json_to_yaml;
 use preman_http::port::values::{js_string, store_from_js};
 use preman_protobuf::json::stringify;
 use preman_scripts::live::{Property, PropertyList};
-use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::interpolate::NoGenerators;
 use preman_workspace::port::collections::RequestEntry;
 use preman_workspace::port::definitions::{GroupDefinition, GroupKind};
 use serde_json::{Value, json};

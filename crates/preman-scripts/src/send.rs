@@ -7,8 +7,8 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::{DynamicSamples, DynamicSource, interpolate_strict};
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::{DynamicSamples, DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
 
 const CONTENT_TYPE: &str = "content-type";
 const MODE_CONTENT_TYPES: [(&str, &str); 2] = [
@@ -212,8 +212,8 @@ pub fn prepare_call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use preman_vars::port::interpolate::NoGenerators;
-    use preman_vars::port::store::Scope;
+    use preman_vars::interpolate::NoGenerators;
+    use preman_vars::store::Scope;
 
     struct Port;
     impl HttpPort for Port {

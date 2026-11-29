@@ -6,7 +6,7 @@
 //! errors are the TypeScript's. It gets its own runtime, started on the first value asked for.
 
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::interpolate::DynamicSource;
 use rquickjs::{
     CatchResultExt, CaughtError, Context, Function, Object, Persistent, Runtime, Value,
 };

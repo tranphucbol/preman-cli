@@ -15,7 +15,7 @@ use preman_scripts::{
     ConsoleLine, GroupKind, Sandbox, ScriptObserver, ScriptOrigin, ScriptOutcome, ScriptRun,
     SideRequestRecord, TestResult,
 };
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::store::{Scope, VariableStore};
 
 const PACKAGES: [&str; 12] = [
     "ajv",

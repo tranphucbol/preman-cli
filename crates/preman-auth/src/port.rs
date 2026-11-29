@@ -12,8 +12,8 @@
 pub mod credentials;
 
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::NoGenerators;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::interpolate::NoGenerators;
+use preman_vars::store::{Scope, VariableStore};
 use preman_yaml::value::{Map, Value as Yaml};
 use serde_json::{Value, json};
 

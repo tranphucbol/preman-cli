@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use preman_errors::PremanError;
 use preman_http::port::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
-use preman_vars::port::interpolate::NoGenerators;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::interpolate::NoGenerators;
+use preman_vars::store::{Scope, VariableStore};
 use preman_workspace::port::files::FileReader;
 use serde_json::{Value, json};
 

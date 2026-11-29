@@ -4,8 +4,8 @@ use preman_auth::port::credentials::{RenderedAuth, render_auth};
 use preman_errors::PremanError;
 use preman_http::port::headers::js_trim;
 use preman_scripts::live::{NewProperty, PropertyList};
-use preman_vars::port::interpolate::DynamicSource;
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
 use preman_yaml::Value as Yaml;
 
 const REPLACED_REMEDY: &str = "delete the auth block to send the metadata instead";

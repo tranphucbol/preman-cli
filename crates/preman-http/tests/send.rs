@@ -13,7 +13,7 @@ use preman_scripts::faker::FakerSource;
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
 use preman_scripts::{Sandbox, ScriptOutcome, ScriptRun};
 use preman_tls_rustls::certs::empty_tls_certs;
-use preman_vars::port::store::{Scope, VariableStore};
+use preman_vars::store::{Scope, VariableStore};
 
 const STACK: usize = 8 * 1024 * 1024;
 

@@ -12,15 +12,19 @@ use std::sync::LazyLock;
 use icu_collator::options::CollatorOptions;
 use icu_collator::{Collator, CollatorBorrowed};
 
-use crate::utf16;
-
 const MAX_SUGGESTIONS: usize = 5;
 const MAX_DISTANCE: usize = 4;
 const DYNAMIC_PREFIX: &str = "$";
 
 /// Every generator name, table by table in the order `index.ts` assembles them.
 const GENERATOR_TABLES: &[&[&str]] = &[
-    &["$guid", "$randomUUID", "$timestamp", "$isoTimestamp", "$randomInt"],
+    &[
+        "$guid",
+        "$randomUUID",
+        "$timestamp",
+        "$isoTimestamp",
+        "$randomInt",
+    ],
     &[
         "$randomWord",
         "$randomWords",
@@ -60,7 +64,11 @@ const GENERATOR_TABLES: &[&[&str]] = &[
         "$randomLatitude",
         "$randomLongitude",
     ],
-    &["$randomPhoneNumber", "$randomPhoneNumberExt", "$randomPhoneFormats"],
+    &[
+        "$randomPhoneNumber",
+        "$randomPhoneNumberExt",
+        "$randomPhoneFormats",
+    ],
     &[
         "$randomEmail",
         "$randomExampleEmail",
@@ -107,8 +115,19 @@ const GENERATOR_TABLES: &[&[&str]] = &[
         "$randomCatchPhraseNoun",
     ],
     &["$randomColor", "$randomHexColor", "$randomAbbreviation"],
-    &["$randomDatabaseColumn", "$randomDatabaseType", "$randomDatabaseCollation", "$randomDatabaseEngine"],
-    &["$randomDatePast", "$randomDateFuture", "$randomDateRecent", "$randomMonth", "$randomWeekday"],
+    &[
+        "$randomDatabaseColumn",
+        "$randomDatabaseType",
+        "$randomDatabaseCollation",
+        "$randomDatabaseEngine",
+    ],
+    &[
+        "$randomDatePast",
+        "$randomDateFuture",
+        "$randomDateRecent",
+        "$randomMonth",
+        "$randomWeekday",
+    ],
     &[
         "$randomFileName",
         "$randomFileExt",
@@ -135,14 +154,22 @@ const GENERATOR_TABLES: &[&[&str]] = &[
         "$randomSportsImage",
         "$randomTransportImage",
     ],
-    &["$randomBoolean", "$randomDigit", "$randomAlphaNumeric", "$randomIntFromInterval"],
+    &[
+        "$randomBoolean",
+        "$randomDigit",
+        "$randomAlphaNumeric",
+        "$randomIntFromInterval",
+    ],
 ];
 
 /// The names sorted as `Array#sort` sorts strings: by UTF-16 code unit. Built once, as the
 /// original builds `supportedNames` once at import.
 static SUPPORTED_NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let mut names: Vec<&str> = GENERATOR_TABLES.iter().flat_map(|table| table.iter().copied()).collect();
-    names.sort_by_cached_key(|name| utf16::units(name));
+    let mut names: Vec<&str> = GENERATOR_TABLES
+        .iter()
+        .flat_map(|table| table.iter().copied())
+        .collect();
+    names.sort_by_cached_key(|name| units(name));
     names
 });
 
@@ -157,7 +184,9 @@ pub fn is_dynamic_variable(name: String) -> Result<bool, String> {
 
 /// Port of `isSupportedDynamicVariable` (`packages/core/src/vars/dynamic/index.ts:41`).
 pub fn is_supported_dynamic_variable(name: String) -> Result<bool, String> {
-    Ok(GENERATOR_TABLES.iter().any(|table| table.contains(&name.as_str())))
+    Ok(GENERATOR_TABLES
+        .iter()
+        .any(|table| table.contains(&name.as_str())))
 }
 
 /// Port of `unsupportedDynamicVariableDetails` (`packages/core/src/vars/dynamic/index.ts:45`).
@@ -167,33 +196,53 @@ pub fn unsupported_dynamic_variable_details(name: String) -> Result<Vec<String>,
     Ok(if suggestions.is_empty() {
         vec![format!("{} dynamic variables are supported", names.len())]
     } else {
-        let listed: Vec<String> = suggestions.iter().map(|candidate| format!("{{{{{candidate}}}}}")).collect();
+        let listed: Vec<String> = suggestions
+            .iter()
+            .map(|candidate| format!("{{{{{candidate}}}}}"))
+            .collect();
         vec![format!("did you mean: {}", listed.join(", "))]
     })
 }
 
 /// Port of `supportedDynamicVariables` (`packages/core/src/vars/dynamic/index.ts:62`).
 pub fn supported_dynamic_variables() -> Result<Vec<String>, String> {
-    Ok(supported_names().iter().map(|name| (*name).to_owned()).collect())
+    Ok(supported_names()
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect())
 }
 
 /// Port of `nearestNames` (`packages/core/src/vars/dynamic/suggest.ts:23`).
 pub fn nearest_names(name: String, candidates: Vec<String>) -> Result<Vec<String>, String> {
-    Ok(nearest(&name, &candidates).into_iter().map(String::from).collect())
+    Ok(nearest(&name, &candidates)
+        .into_iter()
+        .map(String::from)
+        .collect())
 }
 
 fn nearest<'a, S: AsRef<str>>(name: &str, candidates: &'a [S]) -> Vec<&'a str> {
-    let normalized = utf16::units(&name.to_lowercase());
+    let normalized = units(&name.to_lowercase());
     let mut scored: Vec<(&str, usize)> = candidates
         .iter()
         .map(|candidate| {
             let candidate = candidate.as_ref();
-            (candidate, edit_distance(&normalized, &utf16::units(&candidate.to_lowercase())))
+            (
+                candidate,
+                edit_distance(&normalized, &units(&candidate.to_lowercase())),
+            )
         })
         .filter(|&(_, distance)| distance <= MAX_DISTANCE)
         .collect();
-    scored.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| locale_compare(left.0, right.0)));
-    scored.into_iter().take(MAX_SUGGESTIONS).map(|(candidate, _)| candidate).collect()
+    scored.sort_by(|left, right| {
+        left.1
+            .cmp(&right.1)
+            .then_with(|| locale_compare(left.0, right.0))
+    });
+    scored
+        .into_iter()
+        .take(MAX_SUGGESTIONS)
+        .map(|(candidate, _)| candidate)
+        .collect()
 }
 
 /// Levenshtein distance over UTF-16 code units, as the original indexes its strings.
@@ -204,8 +253,9 @@ fn edit_distance(left: &[u16], right: &[u16]) -> usize {
         current.push(left_index + 1);
         for (right_index, right_unit) in right.iter().enumerate() {
             let substitution = usize::from(left_unit != right_unit);
-            let best =
-                (current[right_index] + 1).min(previous[right_index + 1] + 1).min(previous[right_index] + substitution);
+            let best = (current[right_index] + 1)
+                .min(previous[right_index + 1] + 1)
+                .min(previous[right_index] + substitution);
             current.push(best);
         }
         previous = current;
@@ -221,8 +271,13 @@ static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> =
 fn locale_compare(left: &str, right: &str) -> Ordering {
     match &*COLLATOR {
         Some(collator) => collator.compare(left, right),
-        None => utf16::units(left).cmp(&utf16::units(right)),
+        None => units(left).cmp(&units(right)),
     }
+}
+
+/// The UTF-16 code units of `s`, as JavaScript indexes the string.
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
 }
 
 #[cfg(test)]

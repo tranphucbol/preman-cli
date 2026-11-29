@@ -10,7 +10,7 @@
 use preman_errors::PremanError;
 use preman_http::port::headers::json_to_yaml;
 use preman_http::port::values::{js_string, store_from_js};
-use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::interpolate::NoGenerators;
 use serde_json::Value;
 
 use preman_grpc::port::{self, auth, call, message, schema, target};

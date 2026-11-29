@@ -3,8 +3,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use preman_errors::PremanError;
-use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
-use preman_vars::port::store::VariableStore;
+use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
 use preman_yaml::value::Value;
 
 const NO_AUTH: &str = "noauth";
