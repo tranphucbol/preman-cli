@@ -7,7 +7,7 @@
 //! is byte-identical to the TypeScript's. Anything needing a resolved variable is left out: a
 //! `{{token}}` may be set by a script in another request.
 
-use preman_auth::port::credentials::SUPPORTED_AUTH_TYPES;
+use preman_auth::credentials::SUPPORTED_AUTH_TYPES;
 use preman_errors::PremanError;
 use preman_http::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,

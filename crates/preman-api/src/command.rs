@@ -17,7 +17,7 @@ pub mod plan;
 pub mod shell;
 
 use indexmap::{IndexMap, IndexSet};
-use preman_auth::port::credentials::{RenderedAuth, render_auth};
+use preman_auth::credentials::{RenderedAuth, render_auth};
 use preman_errors::{Exit, PremanError};
 use preman_grpc::call::{ResolveGrpcCallOptions, resolve_grpc_call};
 use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};

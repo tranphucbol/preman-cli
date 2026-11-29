@@ -1,15 +1,9 @@
-//! The Rust port of `packages/core/src/auth/`.
-//!
-//! Rust callers use [`credentials`] (`core::auth` in the glossary). This file is only the
-//! JS-facing surface the bindings call: it takes values as JSON, and fails where the original
+//! The JS-facing surface `cases.jsonl` was recorded through, kept for the replay in
+//! `tests/golden.rs` and `tests/suites.rs`: it takes values as JSON, and fails where the original
 //! would on arguments outside its types, with the engine's `TypeError` text.
 //!
-//! Dynamic values come from an injected `DynamicSource`; the bindings have none
-//! ([`NoGenerators`]), so a credential holding `{{$guid}}` fails here where the original draws one.
-
-#![forbid(unsafe_code)]
-
-pub mod credentials;
+//! Dynamic values come from an injected `DynamicSource`; the bridge has none ([`NoGenerators`]),
+//! so a credential holding `{{$guid}}` fails here where the original draws one.
 
 use preman_errors::PremanError;
 use preman_vars::interpolate::NoGenerators;
@@ -17,8 +11,8 @@ use preman_vars::store::{Scope, VariableStore};
 use preman_yaml::value::{Map, Value as Yaml};
 use serde_json::{Value, json};
 
-use crate::js;
-use credentials::{RenderedAuth, RenderedAuthResult};
+use preman_auth::credentials::{self, RenderedAuth, RenderedAuthResult};
+use preman_golden as js;
 
 /// Port of `renderAuth` (`packages/core/src/auth/credentials.ts:57`).
 pub fn render_auth(auth: Value, store: Value) -> Result<Value, String> {

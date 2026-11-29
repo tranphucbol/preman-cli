@@ -1,6 +1,6 @@
 //! `grpc/auth.ts`: the resolved `auth` block written into request metadata.
 
-use preman_auth::port::credentials::{RenderedAuth, render_auth};
+use preman_auth::credentials::{RenderedAuth, render_auth};
 use preman_errors::PremanError;
 use preman_http::headers::js_trim;
 use preman_scripts::live::{NewProperty, PropertyList};

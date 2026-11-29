@@ -1,6 +1,6 @@
 //! `http/auth.ts`: the resolved `auth` block as a header or a query param.
 
-use preman_auth::port::credentials::{RenderedAuth, render_auth};
+use preman_auth::credentials::{RenderedAuth, render_auth};
 use preman_errors::PremanError;
 use preman_vars::interpolate::DynamicSource;
 use preman_vars::store::VariableStore;

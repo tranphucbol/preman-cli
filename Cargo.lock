@@ -4665,13 +4665,10 @@ name = "preman-auth"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "napi",
- "napi-build",
- "napi-derive",
  "preman-errors",
+ "preman-golden",
  "preman-vars",
  "preman-yaml",
- "serde",
  "serde_json",
 ]
 

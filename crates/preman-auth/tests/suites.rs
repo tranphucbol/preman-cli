@@ -8,7 +8,9 @@ use preman_vars::store::{Scope, VariableStore};
 use preman_yaml::value::{Map, Value};
 use serde_json::json;
 
-use preman_auth::port::credentials::{
+mod bridge;
+
+use preman_auth::credentials::{
     RenderedAuth, RenderedAuthResult, SUPPORTED_AUTH_TYPES, render_auth,
 };
 
@@ -266,8 +268,8 @@ fn given_recorded_failures_when_replayed_then_messages_details_and_exit_codes_ma
                 "{args}"
             );
         }
-        // Every failure, the engine's included, through the bindings' surface.
-        let bridged = preman_auth::port::render_auth(args[0].clone(), args[1].clone());
+        // Every failure, the engine's included, through the surface the corpus was recorded through.
+        let bridged = bridge::render_auth(args[0].clone(), args[1].clone());
         assert_eq!(
             bridged.err().map(|message| json!(message)),
             Some(expected["message"].clone()),
