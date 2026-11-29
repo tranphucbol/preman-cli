@@ -2,16 +2,21 @@
 
 `apps/web/island/app.css` is the design system. It names every token and, in its
 comments, the reason each value is what it is. What a token _resolves to_ is another matter: colours
-come from `renderer/appearance/themes/` and heights from `renderer/appearance/density.ts`, and
-`appearance/apply.ts` is the one module that writes either onto the document. This file does not
+come from `crates/preman-appearance/src/themes/` and heights from
+`crates/preman-appearance/src/density.rs`, `preman_appearance::apply` says what to write, and
+`apps/web/src/style.rs` is the one module that writes it onto the document. This file does not
 repeat any of it. It answers the question a token list cannot: **which token do I reach for, and
 what breaks if I reach for the wrong one.**
 
 It exists because four bugs shipped in one screen from the same cause — one token doing five jobs,
 with nothing written down to say it should not. Every rule below is one of those bugs, generalised.
 
-The CLI has no design system. It has `packages/cli/src/render/` and picocolors, and none of this
-applies to it.
+The page is Dioxus (`apps/web/src/*.rs`) with one CodeMirror island in TypeScript
+(`apps/web/island/src/`); a file named below without a directory is one of the page's Rust modules.
+Every class string in `apps/web/src` is a whole literal, because Tailwind finds classes by scanning
+the sources as text.
+
+The CLI has no design system. It has `apps/cli/src/render/`, and none of this applies to it.
 
 ## The one rule
 
@@ -30,8 +35,8 @@ Two heights, and a control belongs to a tier by what it is for, never by where i
 | **row**     | `--spacing-row`        | 28px   | `CellField`, every virtualized list row, the phase rail   |
 
 Every height in this file is the `default` density. Two other presets exist, and the tiers hold in
-all three — that is what makes them presets rather than three designs. `appearance/density.ts` has
-the numbers; decision 21 has the reason.
+all three — that is what makes them presets rather than three designs. `density.rs` in
+`preman-appearance` has the numbers; decision 21 has the reason.
 
 Content tier is the thing you came to the pane to operate: the URL, the method, Send. Chrome tier
 is everything that acts on the pane rather than being it: toolbars, menus, icon affordances.
@@ -60,14 +65,14 @@ not a judgement call — it is arithmetic. The air is what the presets preserve:
 
 Current assignment, which is the audit as much as the rule:
 
-- `h-bar` — the title bar (`App.tsx`) and `ImportPane`'s footer. The title bar is the row the macOS
-  traffic lights are centred in, which is why a density change has to reach the main process at
-  all; see decision 21. The footer is there because it holds a content-tier `Button`, which is the
+- `h-bar` — the title bar (`shell.rs`) and `ImportPane`'s footer. The title bar is the row the macOS
+  traffic lights are centred in, which is why a density change has to reach the shell at all
+  (`apps/desktop/src/traffic_lights.rs`); see decision 21. The footer is there because it holds a content-tier `Button`, which is the
   rule above and not an exception to it: a dialog's commit is the one control in a band that cannot
   be quiet, and a 30px control makes the row 40px whatever the band is called. `CommandPane` has no
   such band on purpose — its one action is an `IconButton` in the header, because a 40px footer
   holding a single button took a tenth of a narrow aside to say what a glyph beside the title says.
-- `h-tab` — everything else: the tab bar and sidebar header and status bar (`App.tsx`), the
+- `h-tab` — everything else: the tab bar and sidebar header and status bar (`shell.rs`), the
   breadcrumb (`DocumentChrome`), the message and body toolbars (`RequestEditor`), `KeyValueGrid`,
   `RunnerPane`, `VariablesPane`, `ConsoleDrawer`, the `CommandPane` header, both `BodyViewer`
   strips, and the sub-tab triggers in `RequestEditor`, `GroupEditor` and `ResponsePane`, which are
@@ -78,7 +83,7 @@ That `h-bar` has two callers and not twelve is the rule working, not a token goi
 toolbar that wanted `h-bar` was a toolbar that had not been asked which tier its buttons were in.
 Both earned it by holding a 30px control, which is the only way to earn it.
 
-One row is neither, on purpose: the request bar (`RequestEditor.tsx`, the `px-gutter py-2` strip) is
+One row is neither, on purpose: the request bar (`request_editor.rs`, the `px-gutter py-2` strip) is
 `px-gutter py-2` around a 30px field, so 46px. It is the only row in the app that is the subject of
 its pane rather than chrome around one, and it is allowed the extra 6px for exactly that reason. Do
 not add a second exception without deciding it is one.
@@ -106,7 +111,7 @@ displays, so a write from either side remounts it. Only gRPC has this. HTTP has 
 `url.protocol === "https:"`, the url text already says which, and a lock would be a second way to
 say the same thing.
 
-The geometry is three constants in `Controls.tsx` and they are one budget: the lead is inset 2px,
+The geometry is three constants in `controls.rs` and they are one budget: the lead is inset 2px,
 may be 24px square, and `FIELD_LEAD_PAD` pads the text to 32px to clear it. 24px because that is
 WCAG 2.5.8's minimum target — and it is why a lead is not an `IconButton`, which is 26px and does
 not fit inside a 30px field. A lead that outgrows the budget does not clip; it slides under the
@@ -115,10 +120,11 @@ text.
 Two things hold that arrangement together, and both are load-bearing:
 
 - **The padding is one string.** `FIELD_PAD` and `FIELD_LEAD_PAD` are exclusive, not a base plus an
-  override, because `cn` joins and does not merge — `px-2` beside `pl-8` would leave the winner to
-  the order Tailwind emitted them in, and losing that puts the text under the lock. The same string
-  is handed to `TokenOverlay`, so the `{{token}}` pills move with the text by construction.
-- **The lead renders after the input.** `follow()` in `TokenOverlay.tsx` reaches the backdrop as the
+  override, because a class string is a join and not a merge — `px-2` beside `pl-8` would leave the
+  winner to the order Tailwind emitted them in, and losing that puts the text under the lock. The
+  same string is handed to `TokenOverlay`, so the `{{token}}` pills move with the text by
+  construction.
+- **The lead renders after the input.** `follow()` in `token_box.rs` reaches the backdrop as the
   input's `previousElementSibling`. Anything inserted ahead of the input silently breaks the
   horizontal scroll sync on a long value. The input also keeps its own border and rounding, so the
   `:focus-visible` ring still hugs the whole field, lead included.
@@ -126,61 +132,63 @@ Two things hold that arrangement together, and both are load-bearing:
 The lock is also the one place a status colour lands on an icon instead of a tag. Pinned is
 `text-ok`, not `text-accent`: the accent is a fill exactly once per pane and that is Send. Unpinned
 is `text-ink-dim`, because letting the target decide is a choice and not a fault — `text-warn` there
-would nag on every localhost request. `FIELD_LEAD_BUTTON_CLASS` carries no ink at all, for the reason
+would nag on every localhost request. `FIELD_LEAD_BUTTON` carries no ink at all, for the reason
 `FIELD_METRICS` carries no fill: a lead's colour is what it is saying, so the caller declares it and
 there is exactly one declaration.
 
 Both states are a real `<button>`, and a lead should stay that way. A disabled `<button>` emits no
-pointer events in Chromium, so a lead whose whole content is an _explanation_ of why it cannot be
+pointer events in WebKit or in Chromium (WebView2), so a lead whose whole content is an _explanation_ of why it cannot be
 pressed is a lead whose tooltip never opens. If a lead has a state it cannot act in, that state is a
 labelled `text-glyph` span — the tier for a non-text affordance — and not a disabled button.
 
 ## Virtualized rows
 
-A list that can be long is virtualized, per decision 9, and its row height is read as a number
-rather than a class, because TanStack Virtual needs the number.
+A list that can be long is virtualized, and its row height is read as a number rather than a
+class, because the virtualizer places each row at a pixel offset and needs the number. The page has
+no virtualizer library: the sidebar places row `i` at `i × row`, and the other lists hand their
+heights to `row_window` in `model/stream.rs`, which says which rows are in view plus an overscan.
 
-| List                                | Height | Derivation                                  |
-| ----------------------------------- | ------ | ------------------------------------------- |
-| Sidebar, Variables, Console, Runner | 28px   | `useDensityTokens().row`                    |
-| `CommandPalette`                    | 34px   | `paletteRowHeight()` — `row + 6`, two lines |
-| `SearchPane`                        | 44px   | `searchRowHeight()` — `row + 16`, plus path |
+| List                       | Height | Derivation                                    |
+| -------------------------- | ------ | --------------------------------------------- |
+| Sidebar, Variables, Runner | 28px   | the density tokens' `row`                     |
+| `CommandPalette`           | 34px   | `palette_row_height()` — `row + 6`, two lines |
+| `SearchPane`               | 44px   | `search_row_height()` — `row + 16`, plus path |
 
 The two that are not `row` are not drift: both hold more than one line, and both say so as
-arithmetic on `row` rather than as a second constant. A new list that holds one line reads
-`row` directly.
+arithmetic on `row` in `density.rs` rather than as a second constant. A new list that holds one line
+reads `row` directly.
 
-The Console is the one whose height is an estimate rather than a fact. A collapsed row is `row`,
-and an expanded call row holds the request and response it logged — many lines of it. That is why
-every row in the drawer carries `measureElement`: `estimateSize` places the row and the measurement
-corrects it, so a list of mostly-collapsed rows still scrolls off the estimate. A list whose rows
-are all one line does not need the ref and should not carry it.
+The stream viewer is the one whose height is an estimate rather than a fact. A collapsed event is
+`row` plus its rule, and an expanded one holds the whole event — many lines of it. So every painted
+row reports its measured height, keyed by the frame's sequence, and the estimate only places the
+rows nobody has measured yet. A list whose rows are all one line does not need the measurement and
+should not carry it.
 
-A virtualized list has one more obligation: `useRemeasure(virtualizer, rowHeight)` from
-`stores/appearance.ts`. TanStack caches measurements, so a changed `estimateSize` closure alone
-leaves the list at the old height until something else invalidates it.
+Read the row height from the appearance store inside the component that lays the list out, never
+once into a constant: a density change then re-renders the list at the new height, and a height
+read once would leave it at the old one.
 
 ## Vertical selection lists
 
 A vertical list with one current entry takes the **row** tier and the sidebar's paint —
 `bg-selected` for the current one, `bg-hover` under the pointer — and not the horizontal sub-tab's
-accent underline. The Scripts phase rail (`ScriptsPane` in `RequestEditor.tsx`) is a Radix tab list
-and still follows this rule, because it is read as a list. The create dialog's type list
-(`ui/Dialog.tsx`) is three native radios and follows it too, and adds the one glyph the rule does not
-name: `SelectOption`'s tick, on the right, in the accent. Two visual languages for "this is the
+accent underline. The Scripts phase rail (`ScriptsPane` in `request_editor.rs`) is a tab list and
+still follows this rule, because it is read as a list. The create dialog's type list
+(`dialog.rs`) is three native radios and follows it too, and adds the one glyph the rule does not
+name: the select list's tick, on the right, in the accent. Two visual languages for "this is the
 current one" inside one pane is the confusion; picking by orientation rather than by widget is what
 stops it.
 
-A **command** in a list of values is `SelectCommand`: last, behind a `SelectSeparator`, wearing an
-icon where the values wear a tick. The tick is the list's word for "the one you are on", so a row
+A **command** in a list of values is a `Choice` with an `icon` (in `select.rs`): last, behind
+`separator_before`, wearing an icon where the values wear a tick. The tick is the list's word for "the one you are on", so a row
 that can never be that must not be able to show one, and the icon says which kind of row it is
 before it is pressed. One per list, at the bottom — a list whose middle is commands is a menu, and
-`Menu.tsx` already exists. The environment picker in `App.tsx` is the case: the alternative was a
+`menu.rs` already exists. The environment picker in `shell.rs` is the case: the alternative was a
 control the user could not reach while a workspace had nothing to select.
 
 A radio group in a **grid** is the other shape, and it is a card: `rounded-md border p-2`,
 `border-accent bg-selected` when on, `border-line-strong bg-control hover:bg-hover` when off — the
-`Choice` in `panes/SettingsPane.tsx`. Both are a native `<input type="radio">` inside a `<label>`
+`Choice` in `settings.rs`. Both are a native `<input type="radio">` inside a `<label>`
 with `sr-only` on the input and `has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent` on the
 label, because that is what buys arrow keys and the roving tab stop for free. Share the mechanism,
 not the markup: one component with a layout prop puts "which one" back in the caller's hands.
@@ -204,7 +212,7 @@ Two more sit behind them under Islands, and neither is a sixth surface a compone
 | `--color-frame`        | the window around the islands, and the title and status bars on it     |
 | `--color-frame-raised` | a hovered or pressed control on the frame — `hover`'s step, from there |
 
-Only the shell's root paints `bg-frame`, behind the islands. The title bar and the status bar wear `FRAME_SURFACE` from `ui/Island.tsx`,
+Only the shell's root paints `bg-frame`, behind the islands. The title bar and the status bar wear `FRAME_SURFACE` from `shell.rs`,
 which re-points `--color-panel` to the frame and `--color-hover` to `frame-raised` on the bar, and
 every button inside inherits that without a variant of its own. Both are derived rather than stored,
 and both are held to the same floors as the five: `ink` and `ink-dim` still read on them. The Islands
@@ -214,7 +222,7 @@ section below says how.
 does not shimmer, which costs it contrast — about 1.2:1 against the panel — and a row can afford
 that because it is full-width and carries its own text. A band drawn behind four characters cannot:
 it is the only indicator there is, and 1.4.11 asks 3:1 of exactly that. So the editor's selection
-band is the accent mixed down instead (`ui/editorTheme.ts`), which is the one colour every palette is
+band is the accent mixed down instead (the island's `ui/editorTheme.ts`), which is the one colour every palette is
 already audited readable on canvas and panel, and therefore an answer for all forty-three rather
 than a forty-fourth token to generate. Reach for `bg-selected` for a row; never for a highlight.
 
@@ -224,11 +232,12 @@ counts, paths.
 
 Those five surfaces and three tiers are now the same five and three in forty-three themes, which
 means the sentence above stopped being a description of one palette and became a constraint on all
-of them. `packages/desktop/scripts/audit.ts` states it as arithmetic — the ink tiers against the
+of them. `audit.rs` in `preman-appearance` states it as arithmetic — the ink tiers against the
 worst of the five surfaces, the surfaces monotonically stepping away from the ink, the six verbs
 pairwise distinct in OKLab, every syntax colour readable on canvas and panel, `--syntax-template`
 far enough from `string`, `number` and `property` that a `{{token}}` never reads as one of them — and
-`test/renderer/themes.test.ts` runs it over every committed theme. A theme is not a set of
+`tests/parity.rs` fails on any palette whose theme it does not pass; `generate-themes` reports the
+same violations when it writes the themes. A theme is not a set of
 preferences; it is a set of numbers that pass. Decision 20 is why.
 
 What that buys the rules below: they still hold. `text-glyph` clears 3:1 in every theme because the
@@ -237,32 +246,33 @@ different things because the generator repairs them until they are.
 
 **`text-glyph` is never text.** It clears 3:1, which is WCAG 1.4.11 for a non-text control and is
 below AA for anything with words in it. It is for carets, drag handles, the select's own caret, and
-a border that is a control's only affordance. `GLYPH_CLASS` in `ui/icons.ts` is the same value
-named for that use. If you are about to put `text-glyph` on a string, you want `text-ink-faint`.
+a border that is a control's only affordance. `GLYPH_CLASS` in the island's `ui/icons.ts` is the
+same value named for that use. If you are about to put `text-glyph` on a string, you want `text-ink-faint`.
 
 **An icon is TableCraft's glyph for the same verb, at 16px, and its weight is a rule.** Decision 59
-is why. Reach for a name in `ui/icons.ts`, never for `@phosphor-icons/react` at a call site, and
-never pass `size` unless the glyph is a mark (the 24px failure mark) or a caret (12px). Leave
-`weight` alone too: `Button` fills its icon because a label sits beside it, `IconButton` stays
-regular, and the only call-site weights are `CONFIRMATION_WEIGHT` on the tick that answers a copy
-and `STATUS_WEIGHT` on a warning that marks one row or notice — not on a heading that names a kind.
+is why. The page's glyphs are Phosphor's paths, copied into `icons.rs` at the names the island's
+`ui/icons.ts` gives them: reach for a constant there, never paste a path at a call site, and never
+pick a size unless the glyph is a mark (the 24px failure mark) or a caret (12px). Leave the weight
+alone too: a glyph is the regular weight, and the one filled path, `WARNING_FILL`, is
+`STATUS_WEIGHT` on a warning that marks one row or notice — not on a heading that names a kind.
 
 `--color-accent` has no dimmed variant, deliberately: the one that used to exist read at 2.5:1.
 The accent is a fill exactly once per pane — the thing you came there to press.
 
 The `--color-method-*` tokens are keyed by verb, and so is the one function that reads them:
-`methodClass()` in `ui/method.ts`. Never write `text-method-get` at a call site. The sidebar, the
+`method_class()` in `method.rs`. Never write `text-method-get` at a call site. The sidebar, the
 tab strip and the method picker all show the same verb within a few hundred pixels of each other,
 and three copies of the map is how one of them ends up a shade off.
 
-The 36 `--syntax-*` tokens belong to the editor, and 35 of them are a Lezer tag: `ui/highlight.ts`
-is the whole map, and `test/renderer/appearance.test.ts` asserts it is exhaustive. The thirty-sixth,
-`--syntax-template`, has no tag because `{{token}}` is not a language construct — `ui/template.ts`
-paints it with a decoration, and the audit holds it further from `string`, `number` and `property`
+The 36 `--syntax-*` tokens belong to the editor, and 35 of them are a Lezer tag: the island's
+`ui/highlight.ts` is the whole map, and it must stay exhaustive. The thirty-sixth,
+`--syntax-template`, has no tag because `{{token}}` is not a language construct — the island's
+`ui/template.ts` paints it with a decoration, and the audit holds it further from `string`, `number` and `property`
 than any two verbs have to be from each other, because it sits on the same line as all three.
 Decision 23 is why.
 
-That map is also the reason a new language costs no theme work. `ui/shell.ts` is a five-branch
+That map is also the reason a new language costs no theme work. The island's `ui/shell.ts` is a
+five-branch
 tokenizer over the one-line `curl` and `grpcurl` the command aside shows, and it names four tags —
 `variableName.function` for the tool, `attributeName` for a flag, `string` for a quoted word, `url`
 for the target. It names no colour at all, so all 43 themes and the contrast audit came with it.
@@ -270,25 +280,26 @@ Reach for an existing tag when adding one; a construct that genuinely has no tag
 `--syntax-template` was, and that is a decision rather than an addition.
 
 `--syntax-template` is now the token for a `{{token}}` **wherever one is editable**, not only in the
-editor, and `ui/template.ts` exports it as `TOKEN_COLOR` so there is one declaration of it. A plain
-field cannot carry a decoration, so `ui/TokenOverlay.tsx` paints a pill behind the text instead: the
-same colour at 22% in OKLab, on a backdrop the input sits transparently on top of. A token is also
-clickable in both — the box that opens is `ui/TokenBox.tsx`, on `Menu.tsx`'s floating surface below.
+editor, and `ui/template.ts` exports it as `TOKEN_COLOR` so the island has one declaration of it;
+the page names the same variable. A plain field cannot carry a decoration, so `TokenOverlay` in
+`token_box.rs` paints a pill behind the text instead: the same colour at 22% in OKLab, on a backdrop
+the input sits transparently on top of. A token is also clickable in both — the box that opens is
+`TokenBox`, in the same module, on `menu.rs`'s floating surface below.
 An unresolved name gets CodeMirror's own `linter()` underline rather than a colour of its own,
 because a warning squiggle is a shape the editor already speaks and a second red would have to be
 audited against the other 36. Decision 25 is why. The pill is opt-in per call site: `Field` and
-`CellField` paint one only where `onToken` is passed, because the search box and the rename dialog
+`CellField` paint one only where `on_token` is passed, because the search box and the rename dialog
 hold text nothing will ever interpolate.
 
 ## Islands
 
 The default window style (ADR 058). The shell's three panes — sidebar, editor, console — are rounded
 cards on a frame, and under Classic they are the edge-to-edge columns they always were. It is one
-setting, and switching it never remounts a pane: `ui/Island.tsx` is the same `<div>` in both styles
-and only its classes change, so the editor keeps its cursor and the tree its scroll.
+setting, and switching it never remounts a pane: `island_class` in `shell.rs` gives the same `<div>`
+in both styles and only its classes change, so the editor keeps its cursor and the tree its scroll.
 
 **The frame is derived, never picked.** 42 of the 43 themes come from upstream palettes with no
-colour for it, so `frameColors()` in `appearance/islands.ts` makes one: `panel`, stepped away from
+colour for it, so `frame_colors()` in `preman-appearance`'s `islands.rs` makes one: `panel`, stepped away from
 `canvas` in the direction the ladder already runs, until it holds 1.2:1 against the island. It stops
 early where `ink` or `ink-dim` would stop meeting the audit's floors on it, because the title bar is
 read on the frame. `frame-raised` steps on by however far `hover` sits from `panel`, and back toward
@@ -296,10 +307,13 @@ the island when going on would cost the text its floor — which in most themes 
 
 **An island is canvas, and it says so by re-pointing `--color-panel`.** The sidebar and the console
 paint `bg-panel`; inside an island they draw on canvas without either knowing which style is on. That
-is the whole mechanism, and it is also the one trap: anything that floats and is _not_ portalled out
-paints canvas too, and reads as a hole in the island rather than a surface above it. Every Radix
-surface portals to `body`. CodeMirror's tooltips do not by default, so `CodeEditor.tsx` mounts them
-there with `tooltips({ parent: document.body })`. A new floating thing portals, or it is wrong.
+is the whole mechanism, and it is also the one trap: anything that floats inside an island inherits
+the re-pointed `--color-panel`, paints canvas too, and reads as a hole in the island rather than a
+surface above it. Dioxus has no portal: a menu, a select list or a `TokenBox` is `position: fixed`
+where it is rendered (`popover.rs` places it), so it is a descendant of whatever island rendered
+it. A floating surface therefore has to be rendered outside the islands, or put `--color-panel`
+back itself. CodeMirror's tooltips are mounted on `document.body` by the island's `main.ts` with
+`tooltips({ parent: document.body })` for the same reason.
 
 **The edge is a fallback, not a style.** `--color-island-edge` is `canvas`, the island's own colour,
 whenever the frame reached 1.2:1 — no outline at all. Where the readability cap stopped it first
@@ -330,8 +344,8 @@ Classic, which this style promised not to do.
 ## Floating surfaces
 
 Menus, select popups, dialogs and tooltips are one visual family, and they look alike because to
-the user they are alike. `Menu.tsx` holds `CONTENT_CLASS` and `ITEM_CLASS`; `Controls.tsx` mirrors
-them for the select popup. A new floating list copies those two constants rather than inventing a
+the user they are alike. `menu.rs` holds `CONTENT_CLASS` and `ITEM_CLASS`; `select.rs` mirrors them
+for the select popup. A new floating list copies those two constants rather than inventing a
 surface.
 
 They differ in one thing, how far they float, and that picks a rung of the ladder: a radius and a
@@ -348,17 +362,18 @@ rounds more than what it floats over; a popover is 8px because its rows are `rou
 and 4 inset by 4 nests in 8 concentrically. Classic keeps the 8/6/4 that `rounded-lg`, `rounded-md`
 and `rounded-sm` drew before the ladder, so that style did not move a pixel of radius.
 
-**The shadows follow the theme, not the window style.** `ELEVATION` in `appearance/islands.ts` has a
-light pair and a dark pair, each a soft ambient shadow with a tight contact one under it, and a dark
+**The shadows follow the theme, not the window style.** `elevation()` in `preman-appearance`'s
+`apply.rs` has a light pair and a dark pair, each a soft ambient shadow with a tight contact one under it, and a dark
 theme casts three to five times as dark as a light one because a stock black shadow barely reads on a
 dark canvas. A rung keeps its shadow wherever it opens — over the frame, over an island — and both
 styles changed when it arrived, on purpose. Only what floats casts a shadow at all: a pane, a card or
 a control has none. The drag preview is the one exception, and it keeps the theme's own `shadow-float`
 because it is a row, not a surface.
 
-`test/renderer/surfaceRadius.test.ts` holds all of this: it scans the renderer and fails on
-`rounded-lg`, on Tailwind's shadow scale, on a literal `shadow-black/…` and on a `shadow-dialog` that
-is not `rounded-dialog`. `appearance/` is exempt, because it is where the values are written down.
+So the page never writes `rounded-lg`, a step of Tailwind's shadow scale, a literal
+`shadow-black/…`, or a `shadow-dialog` that is not `rounded-dialog`. `preman-appearance` is exempt,
+because it is where the values are written down. The Electron renderer had a test that scanned for
+all four; the page has none yet, so a review is what holds it.
 
 | Layer                         | Token       |
 | ----------------------------- | ----------- |
@@ -376,30 +391,30 @@ Tooltips clear menus because a tooltip explaining a menu item has to. The drag p
 menus because the two are never on screen at once: a drag begins on pointer-down, which closes any
 open menu.
 
-**Every pane boundary is `ui/Handle.tsx`**, and it is one element a pixel across — except the two
-between islands, which the Islands section covers. Reach for it;
-never write a `Separator` at a call site. It paints `bg-line` at rest, `bg-glyph` under the pointer
-and `bg-accent` while being dragged, off `react-resizable-panels`' own `data-separator` attribute
-rather than CSS `:hover` — the library widens the grab to a 9px band and is the only thing that
-knows it. Each boundary used to carry an absolutely-positioned child spanning `-inset-y-1` in the
-belief that the child _was_ the hit area. Measured, it was not: the pointer 4px clear of the line
-reports `data-separator="hover"` with the child deleted. All the child ever did was make `:hover`
-match across the band, and it painted `bg-accent/40` while doing so, which put a full-width
-nine-pixel translucent accent bar directly under the code editor — read by everyone who saw it as
-that editor's horizontal scrollbar. It is the sharpest illustration in this document of why the
-accent has no dimmed variant and is a fill exactly once per pane. The markup it replaced also
-tested `data-[state=drag]`, which this library never sets, so the drag feedback had been dead for
-as long as the hover band had been loud. Those two facts are probably the same fact.
+**Every pane boundary is `Handle` in `shell.rs`**, and it is one element a pixel across — except the
+two between islands, which the Islands section covers. Reach for it; never draw a separator at a
+call site. It paints `bg-line` at rest, `bg-glyph` under the pointer and `bg-accent` while being
+dragged, off its own `data-separator` attribute (`inactive`, `hover`, `active`) rather than CSS
+`:hover`, and it takes `react-resizable-panels`' keys: an arrow along the axis moves it by a
+twentieth of the group, Home and End as far as it goes. In Electron that library set the attribute
+and widened the grab to a 9px band around the line; the page's handle sets the attribute from its
+own pointer handlers, and its hit area is the element itself.
+
+The Electron history is still the rule. Each boundary there once carried an absolutely-positioned
+child that painted `bg-accent/40` across the grab band, which put a full-width nine-pixel
+translucent accent bar directly under the code editor — read by everyone who saw it as that
+editor's horizontal scrollbar. It is the sharpest illustration in this document of why the accent
+has no dimmed variant and is a fill exactly once per pane.
 
 ## Saying something went wrong
 
 Three things, and they are not interchangeable.
 
-| Shape                | Component                   | For                                                                       |
-| -------------------- | --------------------------- | ------------------------------------------------------------------------- |
-| a strip above a pane | `ui/Banner.tsx`             | this pane is usable but something is off: a stale file, a run that failed |
-| the pane's content   | `panes/ResponseFailure.tsx` | there is nothing to show, and why there is nothing is the information     |
-| one faint line       | a local `Hint`              | there is nothing to show and that is unremarkable: no cookies, no tests   |
+| Shape                | Component                               | For                                                                       |
+| -------------------- | --------------------------------------- | ------------------------------------------------------------------------- |
+| a strip above a pane | `Banner` in `controls.rs`               | this pane is usable but something is off: a stale file, a run that failed |
+| the pane's content   | `ResponseFailure` in `response_pane.rs` | there is nothing to show, and why there is nothing is the information     |
+| one faint line       | a local hint                            | there is nothing to show and that is unremarkable: no cookies, no tests   |
 
 `Banner` is `border-{tone}/40 bg-{tone}/10`, chrome tier, `px-gutter py-1.5`, and two tones, both
 wearing the `WarningIcon`. `ok` and `neutral` still do not warrant a bar, and neither does good
@@ -411,32 +426,35 @@ path — or `details` below it, one prose line each, which is what a `PremanErro
 because four panes wanted it and three had already written their own with three different class
 strings.
 
-**A fact that is not a problem goes in the chrome, not in a bar.** The update chip in `App.tsx` is
+**A fact that is not a problem goes in the chrome, not in a bar.** The update chip (`UpdateChip` in
+`update.rs`) is
 the one case and the pattern for the next: a chrome-tier control at the trailing end of the title
 bar, borrowing the workspace picker's geometry exactly — `h-control rounded-sm px-1.5 text-xs` — so
 the row reads as one strip rather than as a strip with a notice bolted onto it. It is the only
 accent in that row, and it is the thing you came to press, so it is not an exception to the rule
 below. The phase it cannot act in is a `<span>` and not a disabled button, for the reason a field's
-lead is: Chromium emits no pointer events from a disabled button, so its tooltip never opens.
+lead is: a disabled button emits no pointer events, so its tooltip never opens.
 
 Two things about it generalise. It goes **before** the row's permanent controls, never after: a
 transient that arrives last widens the trailing group leftwards and shifts everything that was
 already there, while one that arrives first grows into the empty run and shifts nothing. And it
-carries its **own** glyph — `ui/icons.ts` is the audit precisely so that the second control to want
+carries its **own** glyph — `icons.rs` is the audit precisely so that the second control to want
 a download arrow has to answer why it is not the first one.
 
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines
-come the whole way from core's `PremanError`, the CLI prints all of them, and a window that drops
+come the whole way from the engine's `PremanError`, the CLI prints all of them, and a window that drops
 the last fourteen is worse than the terminal. `danger` carries a copy button before its action for
 the same reason — being able to paste every line is what makes capping the visible ones honest — and
 `warn` and `info` do not, because nothing either says is a bug report. The height and the count are
-two spellings of one number, so `test/renderer/banner.test.ts` holds them to agreeing.
+two spellings of one number — `max-h-32` in `BANNER_DETAILS` and `BANNER_VISIBLE_DETAILS` in
+`controls.rs` — and change together; Electron had a test holding them to agreeing, and the page has
+not ported it.
 
-A banner takes one optional action as `children`, to the right of the copy button. `App.tsx` used to
-own a second banner for exactly that and it is gone; `RequestEditor`'s `ConflictBanner` is the one
-remaining bar of its own, because it offers two answers to a question rather than one action, and it
-spreads `BANNER_MOTION` so it at least arrives the same way.
+A banner takes one optional action as `children`, to the right of the copy button.
+`request_editor.rs`'s `ConflictBanner` is the one remaining bar of its own, because it offers two
+answers to a question rather than one action, and it arrives inside the same `BannerPresence` as
+every other banner, so it at least arrives and leaves the same way.
 
 A failure that fills a pane is centred in `max-w-lg`: a 24px mark, the headline with its status tag
 beside it, one line of guidance, then the server's own words verbatim in a
@@ -458,10 +476,11 @@ it would be the same drawing for every failure.
 
 ## Statuses wear one tag
 
-`ui/StatusTag.tsx` paints every response status, both transports, in both the response summary and
-the failure block: `rounded-sm px-1.5 py-px font-mono text-2xs` over `toneTagClass(statusTone(…))`.
+`status_tag()` in `controls.rs` paints every response status, both transports, in both the response
+summary and the failure block: `rounded-sm px-1.5 py-px font-mono text-2xs` over
+`tone_tag_class(status_tone(…))`.
 
-The tone is graded, and the grading is not ours: `statusTone` maps each gRPC code name through the
+The tone is graded, and the grading is not ours: `status_tone` in `model/response.rs` maps each gRPC code name through the
 canonical `google/rpc/code.proto` HTTP equivalent, so everything that is a 4xx reads `warn` and
 everything that is a 5xx reads `danger`. `NOT_FOUND` and `404` are therefore the same colour,
 because they are the same event. A code name this build does not know reads `danger`, since an
@@ -477,15 +496,18 @@ back, so its tone is a constant and carries no information.
 
 ## The sidebar column invariant
 
-`Sidebar.tsx` draws every row as the same three columns, and the invariant is that **every name
+`sidebar.rs` draws every row as the same three columns, and the invariant is that **every name
 starts at the same x**, whatever kind of node it is.
 
-| Constant             | Value | What it is                                                               |
+| Name                 | Value | What it is                                                               |
 | -------------------- | ----- | ------------------------------------------------------------------------ |
 | `INDENT_PX`          | 12    | one level of nesting                                                     |
-| `LEAD_COLUMN_WIDTH`  | `7ch` | one right-aligned column: caret + folder for a group, verb for a request |
-| `GIT_COLUMN_PX`      | 10    | the unsaved mark or the git letter, on the far right                     |
+| the lead column      | `7ch` | one right-aligned column: caret + folder for a group, verb for a request |
+| the git column       | 10px  | the unsaved mark or the git letter, on the far right                     |
 | `DROP_LINE_INSET_PX` | 16    | where a drop indicator starts, so it does not span the lead column       |
+
+`INDENT_PX` and `DROP_LINE_INSET_PX` are constants in `sidebar.rs`; the two column widths are
+literals on the row's spans there.
 
 The lead column is **one** column, right-aligned. It was two — a caret column then a verb column —
 and that is bug four: a group's caret sat a full `DELETE` width from its own folder icon. Its width
@@ -493,24 +515,24 @@ is the longest verb, `OPTIONS`, in `ch` of the label's monospace face, so it fol
 the mono font and never leaves blank tree to the left of the widest label. Anything
 that adds a per-row affordance goes inside the existing column or the invariant is gone. The
 unsaved mark below is the case in point: it had nowhere else to go, so it took over the same
-`GIT_COLUMN_PX` slot the git letter already used, rather than opening a fourth column.
+git column the git letter already used, rather than opening a fourth column.
 
 ### Two facts, one shape, one column
 
 A node can be unsaved (edits sit in this tab, not yet written to disk) and modified in git (the
 file on disk differs from the last commit) independently, and the app has always had one glyph
-each for them: the accent-filled `size-1.5` disc — the same shape `TabStrip.tsx`'s close button
-uses for a dirty tab — and the single-letter `GIT_MARK` (`M`/`A`/`D`/`R`/`U`/`!`/`•`) coloured by
-`toneTagClass`. `docs/plans/016-unsaved-is-not-modified.md` makes that pairing consistent
-everywhere a node can show one:
+each for them: the accent-filled `size-1.5` disc — the same shape `tab_strip.rs`'s close button
+uses for a dirty tab — and the single letter `GitDecoration::mark` in `model/git.rs` gives
+(`M`/`A`/`D`/`R`/`U`/`!`/`•`), in a status colour. Plan 016 made that pairing consistent everywhere
+a node can show one:
 
 - **The filled accent disc always means "unsaved work of mine, right now."** Nowhere else uses
   that shape for anything else, so seeing it never requires reading a tooltip to know it means
   "you have not saved this."
-- **The sidebar's `GIT_COLUMN_PX` slot shows at most one glyph, and unsaved outranks git.** A row
+- **The sidebar's git column shows at most one glyph, and unsaved outranks git.** A row
   with unsaved edits shows the disc, not the letter, even if the file is also modified in git —
-  `resolveMark` in `model/git.ts` picks the disc first and only falls back to `GIT_MARK` once a
-  tab has nothing unsaved. The `title` on that slot still names both facts when both are true
+  the row in `sidebar.rs` draws the disc first and only falls back to the letter once a tab has
+  nothing unsaved. The `title` on that slot still names both facts when both are true
   (`"Unsaved changes · Modified in git"`), because outranking a fact in the glyph is not the same
   as hiding it.
 - **The script-phase rail does not spend the disc on "this phase has code."** That fact is shown
@@ -525,36 +547,41 @@ the file; **git status** describes this file against the repository, is scoped t
 and clears the moment the change is committed. `M`/`A`/`D`/`R`/`U`/`!` keep their meaning exactly as
 before — decision 16 changes what shares a column with them, not what they mean.
 
-## TypeScript is the source
+## Rust is the source
 
-This section used to list tokens that CSS owned and TypeScript copied, with a warning that changing
-one side silently broke the other. That mirror is gone. For anything configurable, TypeScript holds
-the value and CSS receives it.
+For anything configurable, `preman-appearance` holds the value and CSS receives it. Electron's
+renderer once kept a CSS copy and a TypeScript copy of some tokens, with a warning that changing one
+side silently broke the other; that mirror went before the port and did not come back.
 
-| Value                     | Owned by                          | Written to CSS by                          |
-| ------------------------- | --------------------------------- | ------------------------------------------ |
-| the ten density tokens    | `appearance/density.ts`           | `appearance/apply.ts`, before React exists |
-| 21 colours, 36 syntax     | `appearance/themes/*.ts`          | `appearance/apply.ts`                      |
-| `--editor-font-size`      | `Preferences` in `preload/bridge` | `appearance/apply.ts`                      |
-| `--font-user-{mono,sans}` | `Preferences`                     | `appearance/apply.ts`                      |
+| Value                     | Owned by                                       | Written to CSS by                              |
+| ------------------------- | ---------------------------------------------- | ---------------------------------------------- |
+| the ten density tokens    | `density.rs`                                   | `style.rs`, from `apply::density_declarations` |
+| 21 colours, 36 syntax     | `themes/` (generated by `cargo xtask codegen`) | `style.rs`, from `apply::theme_declarations`   |
+| `--editor-font-size`      | `Preferences` in `preferences.rs`              | `style.rs`, from `apply::font_declarations`    |
+| `--font-user-{mono,sans}` | `Preferences`                                  | `style.rs`, from `apply::font_declarations`    |
+
+The shell reads the same preferences before the page exists: `apps/desktop/src/window.rs` paints the
+window's background in the theme's colour and hands the page its boot preferences, so the first
+frame is already the right theme and density.
 
 `app.css` still declares all of them, and what it declares is what `default` and `preman-dark` say.
-It is a fallback and a reading aid, not a second source. `test/renderer/appearance.test.ts` asserts
-the two agree.
+It is a fallback and a reading aid, not a second source. Electron had a test asserting the two
+agree; the port has not carried it over, so change both in one commit.
 
-Two things are still literals on both sides, because neither is configurable:
+Two things are still literals, because neither is configurable:
 
-| CSS token        | TypeScript                                | Read by                         |
-| ---------------- | ----------------------------------------- | ------------------------------- |
-| `--z-index-drag` | `DRAG_Z_INDEX` in `Sidebar.tsx`           | the drag preview's inline style |
-| —                | `TITLE_BAR_GUTTER_PX = 76` in `bridge.ts` | the title bar's left padding    |
+| CSS token        | Rust                                                       | Read by                      |
+| ---------------- | ---------------------------------------------------------- | ---------------------------- |
+| `--z-index-drag` | none: the drag preview wears the `z-drag` class            | the drag preview             |
+| —                | `TITLE_BAR_GUTTER_PX = 76` in `apps/desktop/src/window.rs` | the title bar's left padding |
 
 `TITLE_BAR_GUTTER_PX` has no CSS token at all: it is the horizontal room the traffic lights need,
-which does not change with density, and only one element depends on it.
+which does not change with density, and only one element depends on it. The shell sends it with the
+boot preferences on macOS and sends `0` elsewhere, where the window has no traffic lights.
 
 One consequence is worth stating plainly, because it is the rule the block in `app.css` depends on:
 that block is `@theme` and **not** `@theme inline`. `inline` substitutes the literal at build time
-and leaves nothing on `:root` for `apply.ts` to override, which would silently disable every
+and leaves nothing on `:root` for `style.rs` to override, which would silently disable every
 preference at once.
 
 ## Motion
@@ -570,7 +597,7 @@ Decision 26 is the reversal and the why; this is which token to reach for.
 | `--ease-in`     | Tailwind's default                | **never.** It starts slow, delaying the frame being watched |
 
 `--ease-out` and `--ease-in-out` are retunes of Tailwind's own keys, for the same reason density is
-retuned in place: a later Radix or shadcn control inherits them without being patched. `--ease-in`
+retuned in place: a class that names Tailwind's own ease picks ours up without being patched. `--ease-in`
 is left alone precisely so that a stray `ease-in` in a diff is visibly not one of ours.
 
 Durations are named for the surface, not the number, and none exceeds 200ms: `--duration-press`
@@ -581,32 +608,35 @@ point of pain is how one answer becomes three.
 What actually animates:
 
 - **Floating surfaces, on enter only.** `.surface-enter`, `.modal-enter` and `.scrim-enter` in
-  `app.css`'s `@layer components` fade and scale from the origin Radix publishes, with
-  `@starting-style` and no JS. There is no exit animation on a Radix surface — see decision 26 for
-  why `Presence` makes one worse than none.
+  `app.css`'s `@layer components` fade and scale from the corner nearest what opened them (`popover.rs` sets
+  the origin), with
+  `@starting-style` and no script. There is no exit animation on a floating surface — see
+  decision 26 for why one is worse than none.
 - **Controls, on hover and press.** Colour transitions everywhere, plus `active:scale-[0.97]` on
   buttons and icon buttons. Never on a text field, and never on a disabled control.
 - **The in-flight request.** `.inflight-bar` sweeps the top of the response pane; `.body-enter`
-  fades a response body in once. That sweep is now also the indeterminate half of `ui/Progress.tsx`,
+  fades a response body in once. That sweep is now also the indeterminate half of `Progress` in `controls.rs`,
   at `--inflight-thickness: 4px` instead of the 2px an edge hairline wants. The thickness is a
   variable rather than a second rule: a copy of the keyframe at another height would be a copy.
-- **A migration's progress bar.** `ui/Progress.tsx`, in `MigratePane` and nowhere else. The
+- **A migration's progress bar.** `Progress`, in `MigratePane` and nowhere else. The
   determinate fill is `scaleX` from `origin-left` at `--duration-panel`, never an animated `width` —
   see the paragraph below, which this would otherwise be the exception to.
-- **A workspace that is opening.** `.skeleton-block` pulses the placeholder bars `ui/Skeleton.tsx`
-  fills the sidebar and the editor with. Opacity only, and no `transform`: a skeleton is a promise
+- **A workspace that is opening.** `.skeleton-block` pulses the placeholder bars `skeleton_block` in
+  `controls.rs` fills the sidebar and the editor with. Opacity only, and no `transform`: a skeleton is a promise
   about where things will be, and a bar that also slides breaks that promise once a second. It only
-  appears at all after 150ms of waiting — a workspace of a normal size opens inside that and paints
+  appears at all after 150ms of waiting (`SKELETON_DELAY_MS` in `model/opening.rs`) — a workspace of a normal size opens inside that and paints
   no placeholder, which is the whole reason the delay is there. `docs/performance.md` gates both
   halves of that.
-- **Three surfaces with real presence**, via Motion through `ui/motion.tsx`: the banner, the
-  overlay-pane swap, and the title bar's update chip. The chip spreads `BANNER_MOTION` rather than
-  restating the curve — it is the same gesture, a notice arriving — which is what keeps the
-  duplicated easing below a count of one.
-- **The disclosure caret**, in the sidebar and the console drawer, and dnd-kit's drop animation.
-- **The active tab's underline**, which travels rather than blinking. `ui/Tabs.tsx` owns the trigger
-  and the underline for all four tab groups — the request editor's sections, its Edit/Preview
-  switch, the response tabs, and `SettingsPane`'s Appearance/Diagnostics switch; reach for
+- **Three surfaces with real presence**, on the Web Animations API through `motion.rs`: the banner,
+  the overlay-pane swap, and the title bar's update chip. The chip arrives on the banner's timing
+  rather than restating the curve — it is the same gesture, a notice arriving. These run from
+  script because each starts from a value read at that moment, so `app.css`'s reduced-motion block
+  does not reach them and `motion.rs` restates it: a height, a transform and a layout snap, an
+  opacity still fades.
+- **The disclosure caret**, in the sidebar and the console drawer.
+- **The active tab's underline**, which travels rather than blinking. `TabTrigger` in `controls.rs` owns
+  the trigger and the underline for all four tab groups — the request editor's sections, its Edit/Preview
+  switch, the response tabs, and Settings' Appearance/Diagnostics switch; reach for
   `TabTrigger`, never for a bottom border on a trigger, or the underline will look right and not
   move.
 - **The console's call detail**, opening and shutting by height. The one height animation in the app,
@@ -614,11 +644,13 @@ What actually animates:
 - **Sidebar rows, on a folder toggle.** Each row is placed by `translateY` at `index * rowHeight`, so
   opening or closing a folder slides everything below it. The offset is absolute, which is why this
   never runs on a scroll. Position a row with `top` and the slide silently stops happening.
-- **The sidebar itself, opening and shutting.** `flex-grow` on `[data-panel][data-sliding]` at
-  `--duration-panel` on `--ease-drawer`. The one width-ish animation in the app, and the only rule in
-  `app.css` allowed to tween a layout property — see the paragraph below and decision 34. The
-  `data-sliding` half is not optional: the handle drags the same property, and a standing transition
-  would put the pane 180ms behind the pointer.
+- **The sidebar itself, opening and shutting.** `flex-grow` on the sidebar and the pane beside it,
+  at `--duration-panel` on `--ease-drawer`, animated by `slide_grow` in `motion.rs` while the
+  sidebar carries `data-sliding`. The one width-ish animation in the app, and the only place
+  allowed to tween a layout property — see the paragraph below and decision 34. It is armed only
+  for the length of a toggle, never standing: the handle drags the same property, and a standing
+  transition would put the pane 180ms behind the pointer. (`app.css` still carries Electron's
+  `[data-panel][data-sliding]` rule; the page sets no `data-panel`, so the rule matches nothing.)
 
 Everything on that list but the last two animates `opacity`, `transform` or colour, because decision
 17's budgets are blocking-time medians and motion is mostly only affordable as compositor work. The
@@ -631,14 +663,15 @@ that it is bounded: one pane, 180ms, on a gesture with nothing else in flight. T
 apply to the next one, and it is the test a progress fill fails, which is why `Progress` still uses
 `scaleX`.
 
-So `width`, `top` and `all` animate nowhere, and `flex-grow` animates in exactly one rule. `top` is
+So `width`, `top` and `all` animate nowhere, and `flex-grow` animates in exactly one place. `top` is
 load-bearing rather than a preference, since it is the one property that would turn the sidebar rows'
-slide back off. `test/renderer/motion.test.ts` asserts both halves: no layout tween in any component,
-and exactly one in the stylesheet.
+slide back off. Electron had a test that scanned for a layout tween; the page's
+`tests/e2e/specs/motion.e2e.ts` drives the motions themselves instead — the sidebar slide, the
+underline, the banner, and reduced motion for each — and nothing scans the class strings.
 
 ## What this system does not have
 
-- **OS following.** There is no `nativeTheme`, no `prefers-color-scheme`, and no "System" entry in
+- **OS following.** There is no system-theme listener, no `prefers-color-scheme`, and no "System" entry in
   the picker. Light themes exist and are chosen; a request tool that repaints itself at sunset is a
   tool that changed under the user's hands mid-debug. This is the surviving half of the original
   dark-only rule, and decision 20 is where the other half was reversed.
@@ -652,15 +685,17 @@ and exactly one in the stylesheet.
   when the padding is that inset and for the Tailwind scale when it is not — a gap between two
   fields is `gap-3`, not a second gutter. Unlike the heights it sits beside, the gutter does not
   move with density, nor with the window style; `app.css` says why, and so does the Islands section.
-- **A component library boundary.** shadcn components are vendored and retuned, per decision 9.
-  There is no `@preman/ui` package and there should not be one for a single consumer.
-- **A general progress bar.** `ui/Progress.tsx` is drawn in `MigratePane` and nowhere else, because
+- **A component library boundary.** The controls are the page's own (`controls.rs`, `select.rs`,
+  `menu.rs`, `popover.rs`), ported from the vendored shadcn components decision 9 chose with their
+  class strings whole. There is no shared UI crate and there should not be one for a single
+  consumer.
+- **A general progress bar.** `Progress` is drawn in `MigratePane` and nowhere else, because
   a migration is the one operation here that is worth watching and can state a proportion at all.
   A collection run reports `12 of 41` as text in `RunnerPane`'s summary and should keep doing so:
   the run list beside it already _is_ the progress, and `--bail` leaves a bar parked at 30% with no
   way to say why. Reach for `Progress` when the wait is long, opaque, and has a denominator that
   cannot be revised; two of those three is a count.
-- **A charting library.** `ui/Sparkline.tsx` is drawn in Settings' Resources tab and nowhere else.
+- **A charting library.** `Sparkline` in `diagnostics_pane.rs` is drawn in Settings' Resources tab and nowhere else.
   It is the second indicator, and the first one that is not a proportion — a CPU history has no
   denominator, which is the whole reason it is a separate primitive rather than a `Progress` whose
   total is revised every second. What keeps it affordable is that it never tweens: a fixed
@@ -671,11 +706,11 @@ and exactly one in the stylesheet.
 
   It also holds **no colour of its own, not even a default**. The stroke and the wash beneath it are
   both `currentColor`, so one `text-*` class on the element paints the pair, and the pane hands it
-  the row's CPU band — `text-ok`, `text-warn` or `text-danger`, through `toneClass()` in
-  `model/response.ts` rather than through a second map. That is the whole answer to how a data
+  the row's CPU band — `text-ok`, `text-warn` or `text-danger`, through `tone_class()` in
+  `model/response.rs` rather than through a second map. That is the whole answer to how a data
   visualisation follows forty-three themes: it never learns a value, exactly as the rest of the
-  renderer never does. A component that takes a colour from its caller must not also carry one:
-  `cn` is a plain join and does not merge, so both classes survive onto the element and the
+  page never does. A component that takes a colour from its caller must not also carry one:
+  a class string is a plain join and does not merge, so both classes survive onto the element and the
   stylesheet's declaration order silently picks the winner. Read that as the general rule and not
   as a note about one component, because the Resources table broke it a second time in the same
   change: a shared cell class held `text-ink-faint`, three of the five cells added a tier or a band
@@ -685,14 +720,14 @@ and exactly one in the stylesheet.
   explicit about, because a chart is where both get broken first. It is not the accent, which is a fill exactly once per pane and belongs to the thing
   you came there to press; a table of readings has nothing to press. And it is not the
   `--color-method-*` family, however tempting six audited, mutually distinct hues are as per-process
-  identity colours: those tokens are keyed by verb, `methodClass()` is the one function allowed to
+  identity colours: those tokens are keyed by verb, `method_class()` is the one function allowed to
   read them, and a green row that means "this process" in a tool where green means `GET` is a worse
   failure than a monochrome table. The bands say _how big_, not _how bad_, and the legend under the
   table says so in words — colour on a monitor that nobody explained is read as an alarm.
 
 - **Motion on the command palette, or on the open-request strip.** The palette is a 100+/day keyboard
-  action and animates never, permanently. The strip needs `layout` rather than `layoutId`, on the
-  interaction the 16ms budget is named after. Decision 26, as amended by plan 019, says what each
+  action and animates never, permanently. Animating the strip would mean a layout
+  animation on the interaction the 16ms budget is named after. Decision 26, as amended by plan 019, says what each
   costs; the tab _underline_ moves, and that is a different control from the strip.
 
 ## Changing this system
