@@ -8,12 +8,13 @@
  *   TAG          the pushed tag, `v1.4.0`
  *   VERSION      the same thing without the `v`
  *   REPOSITORY   `owner/name`, which is `$GITHUB_REPOSITORY`
- *   ASSET        the path to the built `*-mac.zip`
+ *   ASSET        the path to the update payload `apps/desktop/scripts/update-payload.sh` laid out
  *   OUTPUT       where to write the manifest; the signature goes beside it with `.sig` appended
  *   PREMAN_UPDATE_KEY   the Ed25519 private key, PEM, from the environment's secret
  *   PLATFORM     optional, Node's name for the payload's OS (`darwin`, `win32`, `linux`). Set, it
- *                is written into the manifest, which the Tauri app checks against its own; unset,
- *                the manifest is the one the Electron app has always read, byte for byte
+ *                is written into the manifest, which the desktop app checks against its own;
+ *                unset, the manifest is the one the retired Electron app read, byte for byte.
+ *                `release.yml` always sets it: Electron installs ignore the field (ADR-048)
  *   ARCH         optional, `arm64` or `x64`; `arm64` when unset, the only Electron build
  *
  * `node:crypto` and nothing else. Ed25519 needs no dependency, and a signing step that installed

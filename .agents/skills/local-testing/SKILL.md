@@ -1,55 +1,59 @@
 ---
 name: local-testing
-description: Run and verify preman locally - the Electron desktop app, the CLI, and the vitest suites - including driving a built app to prove a renderer change by eye. Use when the user says "local testing" or "e2e testing", asks how to run or debug this app, asks to verify a change before opening a PR, or asks for a screenshot of the running app.
+description: Run and verify preman locally - the Rust CLI, the Tauri desktop app, the cargo tests, the recorded CLI cases and the WebdriverIO suites - including driving a built app to prove a page change by eye. Use when the user says "local testing" or "e2e testing", asks how to run or debug this app, asks to verify a change before opening a PR, or asks for a screenshot of the running app.
 ---
 
 # Local testing
 
-Three packages, three ways a change can be wrong. `@preman/core` is the engine, `preman` is the
-CLI, `@preman/desktop` is the Electron app. A change to the engine is provable by a test; a change
-to the renderer usually is not, and the last step is your eyes.
+preman is a Rust workspace. `apps/cli` is the `preman` binary, `apps/desktop` is the Tauri shell,
+`apps/web` is the Dioxus page it shows, and `crates/preman-*` are the libraries both share. A
+change to a crate is provable by a cargo test; a change to the page usually is not, and the last
+step is your eyes.
+
+Put `~/.cargo/bin` on `PATH` first: `cargo xtask` calls `dx`, and the system cargo may be older
+than the workspace's `rust-version`.
 
 ## The gate
 
-Nothing is done until all four are clean. This is not advice, it is `AGENTS.md`.
+Nothing is done until all of these are clean. This is not advice, it is `AGENTS.md`.
 
 ```sh
-bun run typecheck
+cargo xtask check        # fmt, clippy in three configurations, then `cargo xtask test`
+cargo xtask cases        # the release CLI against the 741 recorded cases
+bun run typecheck        # the island, its tests, the script sandbox, the WebdriverIO suites
+bun run test             # the island's bun tests
 bun run lint
 bun run format:check
-bun run test
 ```
 
-`bun run test` is the whole suite and takes about 15 seconds. Run it, not a subset, before saying
-a change works.
+`cargo xtask cases` needs `rust-anything` 5.0.1 on `PATH` (`npm i -g rust-anything@5.0.1`) and the
+root `bun install`, because its fixture servers import `@grpc/grpc-js` from there.
 
 ## Pick the path by what changed
 
-| Changed                                       | Do this                                                                                                                                     |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core/`                              | The suite, plus the CLI against a fixture. See [automated-tests.md](references/automated-tests.md) and [running.md](references/running.md). |
-| `packages/cli/`                               | The suite. `test/commands.test.ts` and `test/render.test.ts` assert exact output, so a rendering change fails there first.                  |
-| `packages/desktop/src/main/` or `src/engine/` | The `desktop.*` suites, then launch the app and read the log. See [diagnostics.md](references/diagnostics.md).                              |
-| `packages/desktop/src/renderer/`              | The renderer suites prove the logic; they do not prove the pixels. Finish with [ui-verification.md](references/ui-verification.md).         |
-| Anything on a hot path                        | Both perf gates. See the perf section of [automated-tests.md](references/automated-tests.md).                                               |
-| A flow a user clicks through, or Linux        | `bun run test:app`, or `bun run test:app:linux` in Docker. See the app section of [automated-tests.md](references/automated-tests.md).      |
-| Something a README GIF shows                  | `bun run readme:media` and commit the GIFs. See the app section of [automated-tests.md](references/automated-tests.md).                     |
+| Changed                             | Do this                                                                                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/preman-*`                   | `cargo xtask test -p <crate>`, then the whole gate. See [automated-tests.md](references/automated-tests.md).                                        |
+| `apps/cli/`                         | `cargo xtask cases`: the recorded cases assert exact output, so a rendering change fails there first.                                               |
+| `apps/desktop/src/`                 | `cargo test -p preman-desktop`, then launch the app and read the log. See [diagnostics.md](references/diagnostics.md).                              |
+| `apps/web/` or `apps/web/island/`   | The page's cargo tests and the island's bun tests prove the logic, not the pixels. Finish with [ui-verification.md](references/ui-verification.md). |
+| A flow a user clicks through        | `cargo xtask e2e`. See the e2e section of [automated-tests.md](references/automated-tests.md).                                                      |
+| Anything on a hot path              | `cargo xtask perf`, and the clock budgets of `cargo xtask test` without `PREMAN_SKIP_PERF`.                                                         |
+| Something a README GIF shows        | `cargo xtask media` and commit the GIFs.                                                                                                            |
+| A theme palette or the sandbox's JS | `cargo xtask codegen`, then commit what it regenerated; CI runs `codegen --check`.                                                                  |
 
-## What the suite cannot tell you
+## What the suites cannot tell you
 
-The renderer suites are pure-module tests. They import from `packages/desktop/src/renderer/` and
-assert on returned values. The app smoke suite (`test/app/`) clicks through a few flows in the built
-app, but no suite asserts what a pane looks like. A change to a label, a colour token, a truncation rule or a layout passes a green suite while
-being visibly wrong, so a renderer change is verified by launching the built app and looking at it.
-[ui-verification.md](references/ui-verification.md) is how, without the two traps that make it
-appear impossible.
+The page's tests are model tests: they call the pure functions under `apps/web/src/model/` and
+assert on returned values. The WebdriverIO suites click through flows in a built app, but no suite
+asserts what a pane looks like. A change to a label, a colour token, a truncation rule or a layout
+passes a green suite while being visibly wrong, so a page change is verified by launching the app
+and looking at it. [ui-verification.md](references/ui-verification.md) is how.
 
 ## Rules
 
-- The desktop app's state is global, not per-checkout. `main.ts:52-56` forces the app name to
-  `preman` so a source build and an installed build share one `userData` directory. Testing
-  against your own state mutates your own preferences and open tabs. Pass `--user-data-dir` to
-  isolate a run.
+- The desktop app's state is global, not per-checkout: a source build and an installed one share
+  `<config dir>/preman/state.json`. Set `PREMAN_PROFILE_DIR` to a temp directory to isolate a run.
 - Localhost is not a guarantee of no side effects. A request in a workspace goes wherever its
   environment points. Read the environment before running a request you did not write, and ask
   before running one that mutates anything.
@@ -58,19 +62,21 @@ appear impossible.
   credential.
 - `preman.log` names files inside the workspace, which puts your home directory in it. Read it
   before attaching it to anything.
-- Do not run `bun run desktop:package` to verify a change. It builds a DMG and proves nothing a
-  `bun run build` does not.
-- Do not add a request file to `test/fixtures/ws` to test something. Several suites assert the
-  exact five-request list. Add a script or a variable to an existing request instead.
+- Do not run `cargo xtask desktop package` to verify a change. It bundles an installer and proves
+  nothing `cargo xtask desktop build` does not.
+- Do not add a request file to `tests/fixtures/ws` to test something. Several suites assert the
+  exact request list. Add a script or a variable to an existing request instead.
+- Never re-record a golden (`cases*.jsonl`, `tests/cases/*.toml`) from Rust output; they are the
+  TypeScript's frozen behaviour (ADR-076).
 - Screenshots, logs and scratch workspaces go in a temp directory, never in the repo.
 
 ## References
 
 - [running.md](references/running.md) - build outputs, launching the app and the CLI, where app
   data lives, isolating and resetting it
-- [automated-tests.md](references/automated-tests.md) - the vitest layout, running one file, the
-  fixtures, the two performance gates, the app smoke suite, the Linux box, and the README GIFs
-- [ui-verification.md](references/ui-verification.md) - driving a built Electron app over CDP to
-  see and screenshot a renderer change
-- [diagnostics.md](references/diagnostics.md) - `preman.log`, the engine host output tail,
-  `PREMAN_INSPECT`, and what a crash leaves behind
+- [automated-tests.md](references/automated-tests.md) - cargo tests and goldens, the recorded CLI
+  cases, the island's bun tests, the WebdriverIO suites, perf and README media
+- [ui-verification.md](references/ui-verification.md) - seeing and screenshotting a page change in
+  the built app
+- [diagnostics.md](references/diagnostics.md) - `preman.log`, the engine host output, the
+  inspector, and what a crash leaves behind

@@ -51,7 +51,9 @@ function startProbe(): Promise<void> {
 
 function stopProbe(): Promise<Probe> {
   return browser.execute((key: string) => {
-    const holder = (window as unknown as Record<string, { probe: Probe & { running: boolean }; mark: () => void }>)[key];
+    const holder = (window as unknown as Record<string, { probe: Probe & { running: boolean }; mark: () => void }>)[
+      key
+    ];
     if (!holder) throw new Error("the probe was never started");
     holder.probe.running = false;
     document.removeEventListener("keydown", holder.mark, true);

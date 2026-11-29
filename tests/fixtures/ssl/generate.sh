@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Regenerates the TLS fixtures used by test/tls.test.ts and test/tls-e2e.test.ts.
+# Regenerates the TLS fixtures used by crates/preman-tls, crates/preman-http/tests/tls.rs and
+# crates/preman-grpc/tests/wire.rs. The recorded goldens and tests/cases/files/ hold their own
+# copies, so a regeneration means re-checking every test that names a certificate.
 #
 # The output is committed so CI never needs openssl. Run this only when the
 # fixture shape must change (new SAN, new key type, expiry); then commit the
 # regenerated files alongside the change.
 #
-#   ./test/fixtures/ssl/generate.sh
+#   ./tests/fixtures/ssl/generate.sh
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 DAYS=7300                      # ~20 years: fixtures must not rot the test suite
 KEY_BITS=2048
-PASSPHRASE=preman-test         # must match CLIENT_KEY_PASSPHRASE in test/helpers.ts
+PASSPHRASE=preman-test         # must match CLIENT_KEY_PASSPHRASE in crates/preman-http/tests/tls.rs
 
 rm -f ./*.crt ./*.key ./*.pem ./*.srl
 

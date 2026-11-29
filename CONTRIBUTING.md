@@ -5,27 +5,36 @@ layout, commands and conventions; this file is the short version.
 
 ## Setting up
 
-Requires Bun and Node.js 20.19 or later.
+The CLI and the app are Rust. The editor island and the script sandbox are TypeScript that the
+build bundles, so it needs:
+
+- Rust 1.97 or later with the `wasm32-unknown-unknown` target, and `~/.cargo/bin` on `PATH`
+- [dioxus-cli](https://dioxuslabs.com) 0.7.10 (`dx`), which builds the app's page
+- Bun 1.3.4 (`.bun-version`) and Node.js 22, which runs npm for the WebdriverIO suites
+- on Linux, the WebKitGTK packages Tauri builds against: `libwebkit2gtk-4.1-dev libgtk-3-dev
+libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`
 
 ```sh
 bun install
-bun run build
-bun run desktop          # build the app and launch it
-bun run packages/cli/src/bin.ts <args>   # run the CLI from source
+cargo run -p preman -- <args>   # run the CLI from source
+cargo xtask desktop             # build the page and the app, then launch it
+cargo xtask help                # every build step, in the order CI runs them
 ```
 
 ## Before you open a pull request
 
 ```sh
-bun run typecheck
-bun run typecheck:core
-bun run test
+cargo xtask check        # rustfmt, clippy in its three configurations, every cargo test
+cargo xtask cases        # the 741 recorded CLI cases; needs `npm i -g rust-anything@5.0.1`
+bun run typecheck        # the island, its tests, the sandbox and the WebdriverIO suites
+bun run test             # the island's bun tests
 bun run lint
 bun run format:check
 ```
 
-All of them must be clean. `bun run test:watch`, `bun run lint:fix` and `bun run format` are the
-interactive and fixing variants.
+All of them must be clean. `bun run lint:fix` and `bun run format` are the fixing variants, and
+`cargo xtask codegen` regenerates the themes and the sandbox's script bundles when you change
+their sources; CI fails when either is stale.
 
 ## Branches
 
@@ -70,57 +79,52 @@ The subject follows [Conventional Commits](https://www.conventionalcommits.org/)
   and the diff: what the user sees, what it costs, which decision it follows.
 - A new decision record goes in its own commit: _docs: record decision 042 for the second resolver
   root_.
-- Never commit `docs/plans/` (only its template is tracked), `gdb/` drafts or any `dist/` and
-  `release/` output.
+- Never commit `docs/plans/` (only its template is tracked), `gdb/` drafts or anything under
+  `target/`.
 
 ## Releases
 
-A `v*` tag on `main` is the version: [`release.yml`](.github/workflows/release.yml) publishes the
-CLI to npm and attaches the macOS DMG to a GitHub release. Nothing else carries a version number;
+A `v*` tag on `main` is the version: [`release.yml`](.github/workflows/release.yml) runs the same
+gate as CI, then publishes the CLI to npm and attaches the CLI archives and the desktop bundles for
+macOS, Linux and Windows to a GitHub release. Nothing else carries a version number;
 [decision 030](docs/decisions/030-ci-asserts-everything-but-the-clock.md) says why.
 
 ## App tests
 
-The desktop app has a small smoke suite that launches the built app and clicks through it. It is
-gated, so `bun run test` skips it:
+`tests/e2e/` drives the built app through WebdriverIO. It keeps its own `package-lock.json`, and
+`cargo xtask` installs it on first use:
 
 ```sh
-bun run test:app          # on this machine
-bun run test:app:linux    # in a Linux box under Xvfb; needs Docker
+cargo xtask e2e           # the sample suite, then the live one
+cargo xtask e2e sample    # one of them; arguments after it go to wdio
 ```
-
-The Linux box is `test/app/docker/`: Debian, Xvfb, openbox, and fonts with macOS metrics. The first
-run builds the image and installs dependencies into Docker volumes, so it takes a few minutes; later
-runs take seconds. Arguments go to Vitest, so `bun run test:app:linux -- test/app/smoke.test.ts -t
-palette` runs one test.
 
 ## README media
 
-The GIFs in [`docs/media/`](docs/media) are recorded from the built app, not by hand. Re-record them
-after a change that shows in them:
+The README's GIFs are recorded from the built app, not by hand. Re-record them after a change that
+shows in them; it needs ffmpeg:
 
 ```sh
-bun run readme:media                     # every scene, in the Linux box
-bun run readme:media -- --media=send     # one scene
-bun run readme:media:host                # on this machine; needs ffmpeg
+cargo xtask media
 ```
 
-The scenes are in `test/app/media/readme.media.test.ts`. Each GIF must stay under 2 MiB and 25
-seconds, and all of them together under 12 MiB. Commit the GIFs with the change.
+The scenes are in `tests/e2e/media/`. Each GIF must stay under 2 MiB and 25 seconds. Commit the
+GIFs with the change.
 
 ## Performance budgets
 
-The performance budgets in `test/perf.test.ts` run with the normal suite. The ones that need a real
-window launch Electron several times, so they are gated and want a built app:
+The budgets that are a function call are cargo tests and run with `cargo xtask test`; CI sets
+`PREMAN_SKIP_PERF=1` because it cannot hold the clock. The ones that need a real window run
+against a release build:
 
 ```sh
-bun run build && PREMAN_PERF=1 bunx vitest run test/renderer/perf.app.test.ts
+cargo xtask perf
 ```
 
 [`docs/performance.md`](docs/performance.md) is the budget itself, and what each number counts.
 
 ## Decisions
 
-[`docs/decisions/`](docs/decisions/README.md) is why the app is shaped the way it is — three
-processes, a synchronous core, an editor that never reformats your files. Read the record before
-changing any of those, and add the next-numbered one when you make a decision of that weight.
+[`docs/decisions/`](docs/decisions/README.md) is why the app is shaped the way it is. Read the
+record before changing the process model, how files are written or how a budget is read, and add
+the next-numbered one when you make a decision of that weight.

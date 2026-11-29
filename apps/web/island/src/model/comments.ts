@@ -2,9 +2,9 @@
  * Where the comments are in a body someone authored, and the same document with them blanked out.
  *
  * Decision 047 made a body preman parses accept `//` and `/* *\/`, which the engine implements in
- * `packages/core/src/json/comments.ts`. This is that scanner again, on this side of the fence,
- * because the renderer may not import `@preman/core` — the rule that keeps a window from becoming
- * an engine. Two copies of forty lines is the price, and it is the right one: what is duplicated is
+ * `crates/preman-json/src/comments.rs`. This is that scanner again, on this side of the fence,
+ * because the island may not reach the engine — the rule that keeps a window from becoming an
+ * engine. Two copies of forty lines is the price, and it is the right one: what is duplicated is
  * a definition of JSON's syntax, which does not change, rather than any of preman's behaviour.
  *
  * The engine only ever needs the masked text. An editor also needs to know where the comments were,

@@ -346,4 +346,3 @@ describe("the ported motion", () => {
     expect(slides).toBe(0);
   });
 });
-

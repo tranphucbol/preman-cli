@@ -20,10 +20,7 @@ const COMPACT_ROW_LABEL = "24px row";
 const MISSING_FAMILY = "Preman Missing Mono";
 
 function rootStyle(property: string): Promise<string> {
-  return browser.execute(
-    (name: string) => document.documentElement.style.getPropertyValue(name).trim(),
-    property,
-  );
+  return browser.execute((name: string) => document.documentElement.style.getPropertyValue(name).trim(), property);
 }
 
 function savedPreferences(): Record<string, unknown> {

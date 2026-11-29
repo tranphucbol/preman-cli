@@ -33,22 +33,8 @@ import {
 } from "../model/find.js";
 import { cn } from "./cn.js";
 import { Button, Field, IconButton } from "./Controls.js";
-import {
-  findPanelField,
-  setFindText,
-  showReplace,
-  withQuery,
-  type FindHost,
-  type Stepper,
-} from "./findPanel.js";
-import {
-  CaretRightIcon,
-  CloseIcon,
-  GLYPH_CLASS,
-  NextMatchIcon,
-  PreviousMatchIcon,
-  SearchIcon,
-} from "./icons.js";
+import { findPanelField, setFindText, showReplace, withQuery, type FindHost, type Stepper } from "./findPanel.js";
+import { CaretRightIcon, CloseIcon, GLYPH_CLASS, NextMatchIcon, PreviousMatchIcon, SearchIcon } from "./icons.js";
 
 const ENTER = "Enter";
 const FIND_LABEL = "Find";

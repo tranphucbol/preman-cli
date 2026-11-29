@@ -91,7 +91,9 @@ async function press(selector: string, detail: number, release?: { dx: number })
 function optionValues(list: string): Promise<string[]> {
   return browser.execute(
     (target: string) =>
-      [...document.querySelectorAll<HTMLElement>(`${target} [role=option]`)].map((option) => option.dataset.value ?? ""),
+      [...document.querySelectorAll<HTMLElement>(`${target} [role=option]`)].map(
+        (option) => option.dataset.value ?? "",
+      ),
     list,
   );
 }
@@ -167,10 +169,9 @@ describe("the window chrome", () => {
       if (process.platform !== "darwin" || action === "Minimize" || action === "None") this.skip();
       const before = await invoke<{ width: number; height: number }>("e2e_bounds");
       await invoke("control_window", { action: "title-bar-double-click" });
-      await browser.waitUntil(
-        async () => (await invoke<{ width: number }>("e2e_bounds"))?.width !== before?.width,
-        { timeoutMsg: "the window never zoomed" },
-      );
+      await browser.waitUntil(async () => (await invoke<{ width: number }>("e2e_bounds"))?.width !== before?.width, {
+        timeoutMsg: "the window never zoomed",
+      });
       await invoke("control_window", { action: "title-bar-double-click" });
       await browser.waitUntil(
         async () => {
@@ -286,12 +287,7 @@ describe("the window chrome", () => {
       const [width, height] = await browser.execute(() => [innerWidth, innerHeight]);
       const outside = { x: Math.round(width / 2), y: Math.round(height - 60) };
       expect(outside.y).toBeGreaterThan(surface.bottom);
-      await browser
-        .action("pointer")
-        .move(outside)
-        .down()
-        .up()
-        .perform();
+      await browser.action("pointer").move(outside).down().up().perform();
       await expect($(list)).not.toBeExisting();
       expect(await focusedId()).toBe("environment-select");
       await expect($("#environment-select")).toHaveValue("QC");

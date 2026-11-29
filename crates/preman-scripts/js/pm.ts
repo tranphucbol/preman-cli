@@ -259,7 +259,13 @@ export function create(host) {
     Array.from(Buffer.from(text, "utf8"), (b) =>
       b === 0x20
         ? "+"
-        : (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || b === 0x2a || b === 0x2d || b === 0x2e || b === 0x5f
+        : (b >= 0x30 && b <= 0x39) ||
+            (b >= 0x41 && b <= 0x5a) ||
+            (b >= 0x61 && b <= 0x7a) ||
+            b === 0x2a ||
+            b === 0x2d ||
+            b === 0x2e ||
+            b === 0x5f
           ? String.fromCharCode(b)
           : `%${b.toString(16).toUpperCase().padStart(2, "0")}`,
     ).join("");
@@ -282,7 +288,8 @@ export function create(host) {
     constructor(init = "", onChange) {
       this.#onChange = onChange;
       if (typeof init === "object" && init !== null) {
-        const pairs = typeof init[Symbol.iterator] === "function" ? Array.from(init, (p) => Array.from(p)) : Object.entries(init);
+        const pairs =
+          typeof init[Symbol.iterator] === "function" ? Array.from(init, (p) => Array.from(p)) : Object.entries(init);
         for (const pair of pairs) {
           if (pair.length !== 2) throw new TypeError("Each query pair must be an iterable [name, value] tuple");
           this.#list.push([String(pair[0]), String(pair[1])]);
@@ -294,7 +301,9 @@ export function create(host) {
       for (const part of text.replace(/^\?/, "").split("&")) {
         if (part.length === 0) continue;
         const at = part.indexOf("=");
-        this.#list.push(at < 0 ? [formDecode(part), ""] : [formDecode(part.slice(0, at)), formDecode(part.slice(at + 1))]);
+        this.#list.push(
+          at < 0 ? [formDecode(part), ""] : [formDecode(part.slice(0, at)), formDecode(part.slice(at + 1))],
+        );
       }
     }
     _reset(text) {
@@ -327,11 +336,17 @@ export function create(host) {
       const key = String(name);
       const at = this.#list.findIndex(([k]) => k === key);
       if (at < 0) this.#list.push([key, String(value)]);
-      else this.#list = this.#list.filter(([k], i) => k !== key || i === at).map((p, i) => (p[0] === key ? [key, String(value)] : p));
+      else
+        this.#list = this.#list
+          .filter(([k], i) => k !== key || i === at)
+          .map((p, i) => (p[0] === key ? [key, String(value)] : p));
       this.#changed();
     }
     sort() {
-      this.#list = this.#list.map((p, i) => [p, i]).sort((a, b) => (a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1])).map(([p]) => p);
+      this.#list = this.#list
+        .map((p, i) => [p, i])
+        .sort((a, b) => (a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]))
+        .map(([p]) => p);
       this.#changed();
     }
     forEach(fn, thisArg) {
@@ -354,7 +369,18 @@ export function create(host) {
     }
   }
 
-  const URL_FIELDS = ["href", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"];
+  const URL_FIELDS = [
+    "href",
+    "protocol",
+    "username",
+    "password",
+    "host",
+    "hostname",
+    "port",
+    "pathname",
+    "search",
+    "hash",
+  ];
   const urlParts = new WeakMap();
   const parseUrl = (input, base) => host.urlParse(String(input), base === undefined ? undefined : String(base));
   class URL {
@@ -451,7 +477,9 @@ export function create(host) {
 
   const makeGrpcResponse = (info) => {
     const { expect, makeHeaderList, makeMessageList } = loadChai();
-    const messages = makeMessageList(info.response === undefined ? [] : [{ data: info.response, timestamp: new Date() }]);
+    const messages = makeMessageList(
+      info.response === undefined ? [] : [{ data: info.response, timestamp: new Date() }],
+    );
     const metadata = makeHeaderList(info.metadata);
     const response = {
       code: info.code,
@@ -497,7 +525,8 @@ export function create(host) {
   };
 
   // --- pm.request: a facade over the Rust `LiveRequest` --------------------------------------
-  const copyEntry = (e) => (e.disabled === true ? { key: e.key, value: e.value, disabled: true } : { key: e.key, value: e.value });
+  const copyEntry = (e) =>
+    e.disabled === true ? { key: e.key, value: e.value, disabled: true } : { key: e.key, value: e.value };
   const entryArgs = (entry, value) => {
     const e = typeof entry === "string" ? { key: entry, value: value ?? "" } : { ...entry };
     const raw = e.value ?? "";
@@ -536,7 +565,12 @@ export function create(host) {
   const ARRAY_TRAPS = ["set", "deleteProperty", "defineProperty", "setPrototypeOf", "preventExtensions"];
   const makeSegments = (field) => {
     const mirror = [];
-    const sync = () => host.req("url.set", field, mirror.map((part) => String(part)));
+    const sync = () =>
+      host.req(
+        "url.set",
+        field,
+        mirror.map((part) => String(part)),
+      );
     const handler = {};
     for (const trap of ARRAY_TRAPS) {
       handler[trap] = (...args) => {
@@ -568,7 +602,11 @@ export function create(host) {
         return hostParts();
       },
       set host(value) {
-        host.req("url.set", "host", Array.from(value, (part) => String(part)));
+        host.req(
+          "url.set",
+          "host",
+          Array.from(value, (part) => String(part)),
+        );
       },
       get port() {
         return host.req("url.get", "port");
@@ -580,7 +618,11 @@ export function create(host) {
         return pathParts();
       },
       set path(value) {
-        host.req("url.set", "path", Array.from(value, (part) => String(part)));
+        host.req(
+          "url.set",
+          "path",
+          Array.from(value, (part) => String(part)),
+        );
       },
       get query() {
         return query;
@@ -940,7 +982,13 @@ export function create(host) {
 
   const describe = (cause) =>
     cause instanceof PremanError
-      ? { preman: true, message: cause.message, details: cause.details.map(String), exitCode: cause.exitCode, abortsGroup: cause.abortsGroup }
+      ? {
+          preman: true,
+          message: cause.message,
+          details: cause.details.map(String),
+          exitCode: cause.exitCode,
+          abortsGroup: cause.abortsGroup,
+        }
       : { preman: false, message: messageOf(cause) };
 
   const makeError = (message, details, exitCode, abortsGroup) =>

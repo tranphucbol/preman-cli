@@ -1,10 +1,8 @@
 /**
  * The CodeMirror island (ADR-015), bundled into `editor.js` as the global `PremanEditor`.
  *
- * The editor is the Electron app's own: the theme, the highlight style, the keymap, the
- * `{{token}}`-aware JSON language and the find bar live in `./ui/`, and the Electron renderer
- * imports them from here until E4 retires it, so both apps type into one editor. What this
- * file adds is the seam - one `create`, one `flush` and two message unions - which is everything
+ * The editor is the one the Electron app had: the theme, the highlight style, the keymap, the
+ * `{{token}}`-aware JSON language and the find bar live in `./ui/`. What this file adds is the seam - one `create`, one `flush` and two message unions - which is everything
  * the Dioxus page may know about it. The find bar is React, so React comes with it, mounted into
  * the one panel CodeMirror opens for it and nowhere else.
  */
@@ -35,14 +33,7 @@ import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
 import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
-import {
-  editability,
-  findKeymap,
-  findPanel,
-  findPanelField,
-  openFind,
-  type FindHost,
-} from "./ui/findPanel.js";
+import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
 import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
 import { shellCommand } from "./ui/shell.js";
 import {
@@ -54,14 +45,7 @@ import {
   type UnresolvedNames,
 } from "./ui/template.js";
 
-import type {
-  EditorCommand,
-  EditorEvent,
-  EditorHandle,
-  EditorInit,
-  Language,
-  UnresolvedMessage,
-} from "./protocol.js";
+import type { EditorCommand, EditorEvent, EditorHandle, EditorInit, Language, UnresolvedMessage } from "./protocol.js";
 
 import "../shell.css";
 
@@ -149,9 +133,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       return;
     }
     findRoot ??= createRoot(findHost.dom);
-    findRoot.render(
-      createElement(TooltipProvider, null, createElement(FindBar, { host: findHost, readOnly, remote })),
-    );
+    findRoot.render(createElement(TooltipProvider, null, createElement(FindBar, { host: findHost, readOnly, remote })));
   }
 
   function onFindHost(host: FindHost | null): void {
@@ -195,7 +177,11 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         ...(init.tokenClicks
           ? [
               tokenClicks((name, at) => {
-                emit({ type: "tokenClick", name, at: { left: at.left, top: at.top, width: at.width, height: at.height } });
+                emit({
+                  type: "tokenClick",
+                  name,
+                  at: { left: at.left, top: at.top, width: at.width, height: at.height },
+                });
               }),
             ]
           : []),
@@ -223,7 +209,8 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
             if (!init.edges) return false;
             const { scrollTop, scrollHeight, clientHeight } = instance.scrollDOM;
             if (scrollTop <= EDGE_THRESHOLD_PX) emit({ type: "edge", edge: "top" });
-            else if (scrollHeight - (scrollTop + clientHeight) <= EDGE_THRESHOLD_PX) emit({ type: "edge", edge: "bottom" });
+            else if (scrollHeight - (scrollTop + clientHeight) <= EDGE_THRESHOLD_PX)
+              emit({ type: "edge", edge: "bottom" });
             return false;
           },
         }),
@@ -272,7 +259,10 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         const length = view.state.doc.length;
         const from = Math.min(command.from, length);
         const to = Math.min(command.to, length);
-        view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+        view.dispatch({
+          selection: { anchor: from, head: to },
+          effects: EditorView.scrollIntoView(from, { y: "center" }),
+        });
         return;
       }
       case "openFind":

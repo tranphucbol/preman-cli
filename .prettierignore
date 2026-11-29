@@ -1,4 +1,4 @@
-node_modules/
+**/node_modules/
 dist/
 .idea/
 bun.lock
@@ -9,12 +9,24 @@ tests/fixtures/
 crates/preman-appearance/palettes/
 # Same bargain, for the googleapis protos: verbatim is what makes a re-fetch reviewable.
 crates/preman-workspace/vendor/
-# rust-anything's ports: generated bindings, recorded cases and YAML fixtures that are invalid on
-# purpose. Rust is formatted by `cargo fmt`, which `rust-anything gate` checks. The Rust tree moved
-# to the root (ADR-066); `rust/` keeps the migration's paperwork, which was never formatted here.
+# The Rust tree (ADR-066) is formatted by `cargo fmt`; what else it holds is generated bindings,
+# recorded cases and YAML fixtures that are invalid on purpose. `rust/` keeps the migration's
+# paperwork, which was never formatted here. Prettier owns the TypeScript the Rust build bundles or
+# drives: the editor island, the sandbox's JS and the desktop's WebDriver suites.
 rust/
-crates/
-apps/
-tests/
-npm/
 target/
+npm/
+crates/*
+!crates/preman-scripts/
+crates/preman-scripts/*
+!crates/preman-scripts/js/
+crates/preman-scripts/js/.build/
+apps/*
+!apps/web/
+apps/web/*
+!apps/web/island/
+tests/*
+!tests/e2e/
+tests/e2e/package-lock.json
+# Written by `intl-data.mjs` out of Node's Intl; regenerated, never edited.
+crates/preman-scripts/js/intl-data.ts

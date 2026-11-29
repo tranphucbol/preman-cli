@@ -81,7 +81,7 @@ const parseCases = texts.map((text) => {
   const out = { text };
   try {
     out.strict = encode(parse(text));
-  } catch (e) {
+  } catch {
     out.strict = { $error: true };
   }
   try {
@@ -89,7 +89,7 @@ const parseCases = texts.map((text) => {
     out.lenient = doc.errors.some((e) => !["DUPLICATE_KEY", "MULTIPLE_DOCS"].includes(e.code))
       ? { $error: true }
       : encode(doc.toJS());
-  } catch (e) {
+  } catch {
     out.lenient = { $error: true };
   }
   return out;

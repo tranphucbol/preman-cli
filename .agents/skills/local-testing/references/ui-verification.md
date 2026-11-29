@@ -1,155 +1,58 @@
 # Verifying the window by eye
 
-No suite asserts what a pane looks like. A change to a label, a token, a truncation rule or a
-layout ships green. This is how to drive the built app and see it, and how to capture the before
-and after when a reviewer needs evidence.
-
-Everything here assumes macOS, because the Electron binary path is a `.app` bundle. The shape holds
-elsewhere; the path does not.
+No suite asserts what a pane looks like, so a change to the page (`apps/web/`, the island, a token
+in `apps/web/island/app.css` or `crates/preman-appearance`) is finished by looking at it. Two ways,
+by whether you are at the screen.
 
 ## Two traps, first
 
-**Do not launch Electron in the foreground from an agent shell.** The child holds the shell's
-stdout open, so the command never returns and the tool call hangs until it is killed. Launch it
-detached with output redirected, then talk to it over a debugging port.
+- **The page is embedded at compile time.** `target/debug/preman-desktop` shows the page it was
+  built with. After a page change, `cargo xtask desktop build` (or `cargo xtask desktop`) before
+  you look; launching an old binary shows the old page and proves nothing.
+- **A window launched from a terminal opens behind it, and a hidden page runs no transitions.** A
+  menu or dialog that fades in stays at opacity 0 while the window is covered or the screen is
+  locked. Bring the window forward before judging a missing popover; the WebdriverIO suite does
+  this for you (`tests/e2e/front.ts`, and `prepare` in `tests/e2e/wdio.conf.ts`).
 
-**Do not use `playwright-cli screenshot <element>` on a moving pane.** Playwright waits for the
-element to be stable before it shoots. The app animates its panes, and on a region that is still
-settling the wait never completes. Take the screenshot through `run-code` with an explicit clip
-instead.
-
-## Launch
-
-```sh
-bun run build
-
-T=$(mktemp -d) && mkdir -p "$T/ud"
-cat > "$T/ud/state.json" <<JSON
-{
-  "version": 1,
-  "window": { "x": 0, "y": 0, "width": 1100, "height": 760 },
-  "preferences": {
-    "themeId": "preman-dark",
-    "density": "default",
-    "editorFontSize": 13,
-    "fontMono": null,
-    "fontSans": null,
-    "canvas": "#16181d",
-    "barHeightPx": 38
-  },
-  "activeRoot": "$PWD/test/fixtures/ws",
-  "workspaces": []
-}
-JSON
-
-nohup packages/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron \
-  packages/desktop/dist/main/main.js \
-  --user-data-dir="$T/ud" \
-  --remote-debugging-port=9222 \
-  > "$T/electron.log" 2>&1 &
-```
-
-`--user-data-dir` keeps the run away from your own preferences and open tabs. Seeding `activeRoot`
-skips the open-workspace dialog. `--remote-debugging-port` is what makes the window reachable.
-
-Then attach:
+## Look, by hand
 
 ```sh
-playwright-cli -s=preman attach --cdp=http://localhost:9222
+cargo xtask desktop build
+T=$(mktemp -d)
+cp -R tests/fixtures/ws "$T/ws"
+PREMAN_PROFILE_DIR="$T/profile" target/debug/preman-desktop "$T/ws"
 ```
 
-Attaching leaves the app running and under your control; it does not launch anything.
+A throwaway profile keeps your own tabs and preferences out of it, and a copy of the fixture keeps
+the app's writes out of the repo. In a debug build View → Toggle Developer Tools (Alt+Cmd+I) opens
+the webview inspector, where computed styles show which token a value came from.
 
-## Look
+## Screenshot, unattended
+
+The WebdriverIO suite can drive the app and save pictures; three specs already do, off unless
+`PREMAN_SCREENSHOT_DIR` is set:
 
 ```sh
-playwright-cli -s=preman --raw snapshot
+T=$(mktemp -d)
+PREMAN_SCREENSHOT_DIR="$T" cargo xtask e2e sample --spec ./specs/screenshots.e2e.ts
+PREMAN_SCREENSHOT_DIR="$T" cargo xtask e2e sample --spec ./specs/visual.e2e.ts
+PREMAN_SCREENSHOT_DIR="$T" cargo xtask e2e live --spec ./live/screenshots.e2e.ts
 ```
 
-The accessibility tree is usually the whole answer. If the question is "does the tab strip say
-`gRPC`", the snapshot says so in text, costs nothing, and is not a picture someone has to squint
-at. Reach for a screenshot only when the evidence has to be visual - a colour, a spacing, a
-truncation, or a PR description.
+For a pane none of them reaches, write a throwaway spec beside them that opens it with the helpers
+in `tests/e2e/support.ts` (`loadSample`, `waitForTree`, `open`, `row`, `closeSettings`) and calls
+`browser.saveScreenshot(join(process.env.PREMAN_SCREENSHOT_DIR!, "name.png"))`, run it the same
+way, then delete it. Do not commit a spec that only takes pictures.
 
-Selectors worth knowing, taken from the perf suite so they stay true
-(`test/renderer/perf.app.test.ts:73,82,84,86`):
-
-| Selector                                                    | What                              |
-| ----------------------------------------------------------- | --------------------------------- |
-| `[role="treeitem"]`                                         | any sidebar row, including groups |
-| `[role="treeitem"]:not([aria-expanded])`                    | a request row, excluding groups   |
-| `[role="tablist"][aria-label="Open requests"]`              | the tab strip                     |
-| `[role="tablist"][aria-label="Open requests"] [role="tab"]` | one open tab                      |
-| `button[aria-label="Hide the sidebar (Cmd+B)"]`             | the sidebar is open and painted   |
-
-A sidebar row opens a tab on a **single** click. `dblclick` opens and then closes it, which looks
-like nothing happened.
-
-```sh
-playwright-cli -s=preman click "getByRole('treeitem', { name: 'gRPC Ping' })"
-```
-
-## Screenshot
-
-Write the shot as a file and run it. The file must contain **only a bare arrow-function
-expression**: no trailing semicolon, no statements around it, and no reference to `process`. The
-CLI wraps the file as an expression and evaluates it without a Node global, so any of those three
-turns into a parse or reference error.
-
-```js
-// /tmp/shot.js
-async (page) => {
-  const strip = page.locator('[role="tablist"][aria-label="Open requests"]');
-  const box = await strip.boundingBox();
-  if (box === null) throw new Error("the tab strip is not on screen");
-  await page.screenshot({
-    path: "/tmp/tabstrip.png",
-    clip: { x: box.x - 8, y: box.y - 6, width: box.width + 16, height: box.height + 12 },
-  });
-};
-```
-
-```sh
-playwright-cli -s=preman --raw run-code --filename=/tmp/shot.js
-```
-
-`page.screenshot` with an explicit `clip` does not wait for actionability, which is exactly why it
-works where the element screenshot does not. The padding keeps a border or a focus ring from being
-cut off at the edge of the crop.
-
-For the whole window, drop the `clip` and keep the `path`.
+Each spec file gets its own app and profile, so a picture never shows another spec's state.
 
 ## Before and after
 
-A reviewer wants two pictures of the same thing. Take the after first, from the current build, then
-step the changed files back one commit, rebuild, and take the before with the app in the same state.
-
-```sh
-git checkout HEAD~1 -- packages/desktop/src/renderer/panes/TabStrip.tsx
-bun run build
-# relaunch, reopen the same tabs, shoot again
-git checkout HEAD -- packages/desktop/src/renderer/panes/TabStrip.tsx
-bun run build
-```
-
-Restore the files and confirm `git status --short` is empty before doing anything else. A
-half-reverted worktree that then gets committed is a worse outcome than no screenshot.
-
-Open the same tabs in the same order for both shots. Two pictures that differ in more than the
-change are not evidence of the change.
-
-## Tear down
-
-```sh
-playwright-cli -s=preman detach
-pkill -f "dist/main/main.js"
-rm -rf .playwright-cli
-```
-
-`detach` leaves the app running, so kill it separately. `playwright-cli` writes snapshots into a
-`.playwright-cli/` directory under the cwd; remove it, it does not belong in the repo.
+Shoot the same scene on the base commit and on your change, with the same density, theme and
+window size, and compare the pair rather than one picture against memory. `git stash`, rebuild,
+shoot, `git stash pop`, rebuild, shoot.
 
 ## Where the pictures go
 
-A temp directory, never the repo. If they are going on a pull request, the `github-pr` skill uploads
-them to a branch and gives back an embeddable URL.
+A temp directory, never the repo. Evidence for a pull request goes on the `pr-evidence` branch
+(`CONTRIBUTING.md`), not in the change.

@@ -54,7 +54,9 @@ function unitPatterns(unit) {
   const at = unit.indexOf(PER);
   const numerator = unit.slice(0, at);
   const suffixes = per[unit.slice(at + PER.length)];
-  return units()[numerator].map((forms, i) => forms.map((p) => (numerator === PERCENT && i !== 1 ? p : p + suffixes[i])));
+  return units()[numerator].map((forms, i) =>
+    forms.map((p) => (numerator === PERCENT && i !== 1 ? p : p + suffixes[i])),
+  );
 }
 const relative = json(RELATIVE);
 const lists = json(LISTS);
@@ -177,7 +179,8 @@ function resolveLocaleKeys(locales, relevant, drop = []) {
 
 function supportedLocalesOf(locales, options) {
   const requested = canonicalizeLocaleList(locales);
-  if (options !== undefined) getOption(coerceOptions(options), "localeMatcher", "string", ["lookup", "best fit"], "best fit", "Locale");
+  if (options !== undefined)
+    getOption(coerceOptions(options), "localeMatcher", "string", ["lookup", "best fit"], "best fit", "Locale");
   return requested.filter((tag) => ENGLISH.has(withoutExtensions(tag)));
 }
 
@@ -199,7 +202,9 @@ function slotsOf(store, owner, method) {
   return (receiver) => {
     const slots = typeof receiver === "object" && receiver !== null ? store.get(receiver) : undefined;
     if (slots === undefined) {
-      throw new TypeError(`Method Intl.${owner}.prototype.${method} called on incompatible receiver ${String(receiver)}`);
+      throw new TypeError(
+        `Method Intl.${owner}.prototype.${method} called on incompatible receiver ${String(receiver)}`,
+      );
     }
     return slots;
   };
@@ -363,7 +368,14 @@ function digitOptions(slots, options, mnfdDefault, mxfdDefault, notation, owner)
   const increment = getNumberOption(options, "roundingIncrement", 1, 5000, 1);
   if (!ROUNDING_INCREMENTS.includes(increment)) throw new RangeError("roundingIncrement value is out of range.");
   const roundingMode = getOption(options, "roundingMode", "string", ROUNDING_MODES, "halfExpand", owner);
-  const priority = getOption(options, "roundingPriority", "string", ["auto", "morePrecision", "lessPrecision"], "auto", owner);
+  const priority = getOption(
+    options,
+    "roundingPriority",
+    "string",
+    ["auto", "morePrecision", "lessPrecision"],
+    "auto",
+    owner,
+  );
   const trailing = getOption(options, "trailingZeroDisplay", "string", ["auto", "stripIfInteger"], "auto", owner);
   if (increment !== 1) mxfdDefault = mnfdDefault;
   slots.minimumIntegerDigits = mnid;
@@ -530,7 +542,6 @@ function signOf(slots, value, zero) {
 }
 
 const SYMBOL_END = /\p{S}$/u;
-const SYMBOL_START = /^\p{S}/u;
 const NBSP = "\u00a0";
 
 function currencyData(code) {
@@ -544,8 +555,8 @@ function pluralOne(number) {
 function formatToPartsNumber(slots, x) {
   const value = toIntlMathematicalValue(x);
   const parts = [];
-  let numberParts = [];
-  let plainNumber = "";
+  const numberParts = [];
+  let plainNumber;
   let zero = false;
   let shifted = 0;
   if (value.nan) {
@@ -586,7 +597,8 @@ function formatToPartsNumber(slots, x) {
   else if (sign) parts.push({ type: sign === "-" ? "minusSign" : "plusSign", value: sign });
   if (slots.style === "currency" && slots.currencyDisplay !== "name") {
     const [symbol, narrow] = currencyData(slots.currency);
-    const text = slots.currencyDisplay === "code" ? slots.currency : slots.currencyDisplay === "narrowSymbol" ? narrow : symbol;
+    const text =
+      slots.currencyDisplay === "code" ? slots.currency : slots.currencyDisplay === "narrowSymbol" ? narrow : symbol;
     parts.push({ type: "currency", value: text });
     if (!SYMBOL_END.test(text) && numberParts[0].type === "integer") parts.push({ type: "literal", value: NBSP });
     parts.push(...numberParts);
@@ -643,11 +655,20 @@ function initNumberFormat(locales, input) {
   const slots = { locale };
   slots.style = getOption(options, "style", "string", ["decimal", "percent", "currency", "unit"], "decimal", owner);
   let currency = getOption(options, "currency", "string", undefined, undefined, owner);
-  if (currency !== undefined && !/^[a-z]{3}$/i.test(currency)) throw new RangeError(`Invalid currency code : ${currency}`);
-  const currencyDisplay = getOption(options, "currencyDisplay", "string", ["code", "symbol", "narrowSymbol", "name"], "symbol", owner);
+  if (currency !== undefined && !/^[a-z]{3}$/i.test(currency))
+    throw new RangeError(`Invalid currency code : ${currency}`);
+  const currencyDisplay = getOption(
+    options,
+    "currencyDisplay",
+    "string",
+    ["code", "symbol", "narrowSymbol", "name"],
+    "symbol",
+    owner,
+  );
   const currencySign = getOption(options, "currencySign", "string", ["standard", "accounting"], "standard", owner);
   const unit = getOption(options, "unit", "string", undefined, undefined, owner);
-  if (unit !== undefined && !isWellFormedUnit(unit)) throw new RangeError(`Invalid unit argument for Intl.NumberFormat() '${unit}'`);
+  if (unit !== undefined && !isWellFormedUnit(unit))
+    throw new RangeError(`Invalid unit argument for Intl.NumberFormat() '${unit}'`);
   const unitDisplay = getOption(options, "unitDisplay", "string", ["short", "narrow", "long"], "short", owner);
   if (slots.style === "currency") {
     if (currency === undefined) throw new TypeError("Currency code is required with currency style.");
@@ -658,7 +679,14 @@ function initNumberFormat(locales, input) {
     if (unit === undefined) throw new TypeError("Unit is required with unit style.");
     Object.assign(slots, { unit, unitDisplay });
   }
-  slots.notation = getOption(options, "notation", "string", ["standard", "scientific", "engineering", "compact"], "standard", owner);
+  slots.notation = getOption(
+    options,
+    "notation",
+    "string",
+    ["standard", "scientific", "engineering", "compact"],
+    "standard",
+    owner,
+  );
   let mnfdDefault = 0;
   let mxfdDefault = slots.style === "percent" ? 0 : 3;
   if (slots.style === "currency" && slots.notation === "standard") {
@@ -668,7 +696,14 @@ function initNumberFormat(locales, input) {
   const compactDisplay = getOption(options, "compactDisplay", "string", ["short", "long"], "short", owner);
   if (slots.notation === "compact") slots.compactDisplay = compactDisplay;
   slots.useGrouping = groupingOption(options, slots.notation === "compact" ? "min2" : "auto");
-  slots.signDisplay = getOption(options, "signDisplay", "string", ["auto", "never", "always", "exceptZero", "negative"], "auto", owner);
+  slots.signDisplay = getOption(
+    options,
+    "signDisplay",
+    "string",
+    ["auto", "never", "always", "exceptZero", "negative"],
+    "auto",
+    owner,
+  );
   return slots;
 }
 
@@ -1014,7 +1049,10 @@ function elementsOf(text, slots) {
     if (slots.numeric && ch >= "0" && ch <= "9") {
       let j = i;
       while (j < chars.length && chars[j] >= "0" && chars[j] <= "9") j++;
-      const run = chars.slice(i, j).join("").replace(/^0+(?=\d)/, "");
+      const run = chars
+        .slice(i, j)
+        .join("")
+        .replace(/^0+(?=\d)/, "");
       out.push({ p: table.zero + run.length * 1e-6, s: 1, t: 0, c: 0 });
       for (const digit of run) out.push({ p: table.letters.get(digit).p, s: 1, t: 0, c: 0 });
       i = j - 1;
@@ -1064,7 +1102,14 @@ function initCollator(locales, input) {
   typeOption(options, "collation", owner);
   const numeric = getOption(options, "numeric", "boolean", undefined, keys.kn === "true", owner);
   const caseFirst = getOption(options, "caseFirst", "string", ["upper", "lower", "false"], keys.kf ?? "false", owner);
-  const sensitivity = getOption(options, "sensitivity", "string", ["base", "accent", "case", "variant"], "variant", owner);
+  const sensitivity = getOption(
+    options,
+    "sensitivity",
+    "string",
+    ["base", "accent", "case", "variant"],
+    "variant",
+    owner,
+  );
   const ignorePunctuation = getOption(options, "ignorePunctuation", "boolean", undefined, false, owner);
   return { locale, usage, sensitivity, ignorePunctuation, numeric, caseFirst };
 }
@@ -1207,7 +1252,12 @@ function zoneName(zone, offset, kind) {
   const fallback = index % 2 === 0 ? shortOffset(offset) : longOffset(offset);
   const entry = zone.entry;
   if (entry === undefined) return fallback;
-  const names = entry.offsets[1] !== undefined && offset === entry.offsets[1] ? entry.names[1] : offset === entry.offsets[0] ? entry.names[0] : undefined;
+  const names =
+    entry.offsets[1] !== undefined && offset === entry.offsets[1]
+      ? entry.names[1]
+      : offset === entry.offsets[0]
+        ? entry.names[0]
+        : undefined;
   const id = names?.[index];
   return id === undefined || id === "" ? fallback : zoneStrings()[Number(id)];
 }
@@ -1223,7 +1273,19 @@ const STYLE_WIDTHS = { full: "long", long: "long", medium: "short" };
 const STYLE_ZONES = { full: "long", long: "short" };
 const TEXT_WIDTHS = ["narrow", "short", "long"];
 const ZONE_KINDS = ["short", "long", "shortOffset", "longOffset", "shortGeneric", "longGeneric"];
-const COMPONENTS = ["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName"];
+const COMPONENTS = [
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits",
+  "timeZoneName",
+];
 const COMPONENT_VALUES = {
   weekday: TEXT_WIDTHS,
   era: TEXT_WIDTHS,
@@ -1236,7 +1298,20 @@ const COMPONENT_VALUES = {
   second: ["2-digit", "numeric"],
   timeZoneName: ZONE_KINDS,
 };
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ERAS = { narrow: ["B", "A"], short: ["BC", "AD"], long: ["Before Christ", "Anno Domini"] };
 
@@ -1264,20 +1339,25 @@ function templateOf(slots) {
   const { templates } = patterns;
   if (slots.dateStyle !== undefined || slots.timeStyle !== undefined) {
     const cycle = slots.timeStyle === undefined ? 0 : at(CYCLES, slots.hourCycle);
-    return templates[code(patterns.styles, (at(STYLES, slots.dateStyle) * 5 + at(STYLES, slots.timeStyle)) * 4 + cycle)];
+    return templates[
+      code(patterns.styles, (at(STYLES, slots.dateStyle) * 5 + at(STYLES, slots.timeStyle)) * 4 + cycle)
+    ];
   }
   const dateKey =
     (((at(ERA, slots.era) * 4 + at(ERA, slots.weekday)) * 3 + at(YEAR, slots.year)) * 6 + at(MONTH, slots.month)) * 3 +
     at(YEAR, slots.day);
   const hasHour = slots.hour !== undefined || slots.dayPeriod !== undefined;
   const timeKey =
-    (((((at(YEAR, slots.hour) * 3 + at(YEAR, slots.minute)) * 3 + at(YEAR, slots.second)) * 4 + at(ERA, slots.dayPeriod)) * 4 +
+    (((((at(YEAR, slots.hour) * 3 + at(YEAR, slots.minute)) * 3 + at(YEAR, slots.second)) * 4 +
+      at(ERA, slots.dayPeriod)) *
+      4 +
       (hasHour ? at(CYCLES, slots.hourCycle) : 0)) *
       2 +
       (slots.fractionalSecondDigits === undefined ? 0 : 1)) *
       2 +
     (slots.timeZoneName === undefined ? 0 : 1);
-  const clock = hasHour || slots.minute !== undefined || slots.second !== undefined || slots.fractionalSecondDigits !== undefined;
+  const clock =
+    hasHour || slots.minute !== undefined || slots.second !== undefined || slots.fractionalSecondDigits !== undefined;
   // A zone name alone counts as no time field, so its recorded template brings a date with it.
   const time = clock || slots.timeZoneName === undefined ? templates[code(patterns.time, timeKey)] : ["%z"];
   if (dateKey === 0) return time;
@@ -1285,13 +1365,15 @@ function templateOf(slots) {
   const before = templates[code(patterns.beforeTime, dateKey)];
   let [glue] = templates[code(patterns.glue, dateKey)];
   // A weekday alone joins its time with a space in the patterns ICU has for that pairing.
-  const weekdayOnly = slots.era === undefined && slots.year === undefined && slots.month === undefined && slots.day === undefined;
+  const weekdayOnly =
+    slots.era === undefined && slots.year === undefined && slots.month === undefined && slots.day === undefined;
   if (
     weekdayOnly &&
     slots.hour !== undefined &&
     slots.timeZoneName === undefined &&
     slots.fractionalSecondDigits === undefined &&
-    (slots.minute !== undefined || (slots.second === undefined && (slots.hourCycle === "h11" || slots.hourCycle === "h12")))
+    (slots.minute !== undefined ||
+      (slots.second === undefined && (slots.hourCycle === "h11" || slots.hourCycle === "h12")))
   ) {
     glue = " ";
   }
@@ -1312,7 +1394,7 @@ const isField = (token) => token.length <= 3 && token[0] === "%";
 
 function dateFields(slots, t) {
   const { zone } = slots;
-  const offset = zone.local ? -new Date(t).getTimezoneOffset() : zone.fixed ?? zoneOffset(zone.entry, t);
+  const offset = zone.local ? -new Date(t).getTimezoneOffset() : (zone.fixed ?? zoneOffset(zone.entry, t));
   const wall = new Date(t + offset * MINUTE);
   return {
     offset,
@@ -1417,7 +1499,9 @@ function timeValue(date) {
 function formatToPartsDate(slots, date) {
   const f = dateFields(slots, timeValue(date));
   return slots.tokens.map((token) =>
-    isField(token) ? { type: TOKEN_TYPES[token[1]], value: fieldValue(slots, token, f) } : { type: "literal", value: token },
+    isField(token)
+      ? { type: TOKEN_TYPES[token[1]], value: fieldValue(slots, token, f) }
+      : { type: "literal", value: token },
   );
 }
 
@@ -1465,19 +1549,27 @@ function initDateTimeFormat(locales, input, required = "any", defaults = "date")
   const timeStyle = getOption(options, "timeStyle", "string", STYLES.slice(1), undefined, owner);
   slots.hourCycle = hour12 === true ? "h12" : hour12 === false ? "h23" : (hourCycle ?? "h12");
   if (dateStyle !== undefined || timeStyle !== undefined) {
-    if (explicit) throw new TypeError(`Can't set option ${COMPONENTS.find((c) => slots[c] !== undefined)} when ${dateStyle !== undefined ? "dateStyle" : "timeStyle"} is used`);
+    if (explicit)
+      throw new TypeError(
+        `Can't set option ${COMPONENTS.find((c) => slots[c] !== undefined)} when ${dateStyle !== undefined ? "dateStyle" : "timeStyle"} is used`,
+      );
     if (required === "date" && timeStyle !== undefined) throw new TypeError("Invalid option : timeStyle");
     if (required === "time" && dateStyle !== undefined) throw new TypeError("Invalid option : dateStyle");
     slots.dateStyle = dateStyle;
     slots.timeStyle = timeStyle;
   } else {
     let needDefaults = true;
-    if (required !== "time" && ["weekday", "year", "month", "day"].some((c) => slots[c] !== undefined)) needDefaults = false;
-    if (required !== "date" && ["dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"].some((c) => slots[c] !== undefined)) {
+    if (required !== "time" && ["weekday", "year", "month", "day"].some((c) => slots[c] !== undefined))
+      needDefaults = false;
+    if (
+      required !== "date" &&
+      ["dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"].some((c) => slots[c] !== undefined)
+    ) {
       needDefaults = false;
     }
     if (needDefaults && (defaults === "date" || defaults === "all")) slots.year = slots.month = slots.day = "numeric";
-    if (needDefaults && (defaults === "time" || defaults === "all")) slots.hour = slots.minute = slots.second = "numeric";
+    if (needDefaults && (defaults === "time" || defaults === "all"))
+      slots.hour = slots.minute = slots.second = "numeric";
   }
   slots.tokens = mergeLiterals(templateOf(slots));
   return slots;
@@ -1608,7 +1700,9 @@ export function installIntl(realm, zone) {
     function (locales, options) {
       const t = Date.prototype.valueOf.call(this);
       if (Number.isNaN(t)) return "Invalid Date";
-      const slots = defaultOr(cache, kind, locales, options, () => initDateTimeFormat(locales, options, required, defaults));
+      const slots = defaultOr(cache, kind, locales, options, () =>
+        initDateTimeFormat(locales, options, required, defaults),
+      );
       return formatDate(slots, t);
     };
   define(realm.Date.prototype, {
@@ -1621,18 +1715,29 @@ export function installIntl(realm, zone) {
   define(realm.Number.prototype, {
     toLocaleString(locales, options) {
       const value = thisNumber.call(this);
-      return joinParts(formatToPartsNumber(defaultOr(cache, "number", locales, options, () => initNumberFormat(locales, options)), value));
+      return joinParts(
+        formatToPartsNumber(
+          defaultOr(cache, "number", locales, options, () => initNumberFormat(locales, options)),
+          value,
+        ),
+      );
     },
   });
   define(realm.BigInt.prototype, {
     toLocaleString(locales, options) {
       const value = thisBigInt.call(this);
-      return joinParts(formatToPartsNumber(defaultOr(cache, "number", locales, options, () => initNumberFormat(locales, options)), value));
+      return joinParts(
+        formatToPartsNumber(
+          defaultOr(cache, "number", locales, options, () => initNumberFormat(locales, options)),
+          value,
+        ),
+      );
     },
   });
   define(realm.String.prototype, {
     localeCompare(that, locales, options) {
-      if (this === undefined || this === null) throw new TypeError("String.prototype.localeCompare called on null or undefined");
+      if (this === undefined || this === null)
+        throw new TypeError("String.prototype.localeCompare called on null or undefined");
       const slots = defaultOr(cache, "collator", locales, options, () => initCollator(locales, options));
       return collate(slots, String(this), String(that));
     },

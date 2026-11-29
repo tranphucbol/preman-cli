@@ -9,9 +9,9 @@
  * whole point: a later Radix or shadcn control inherits it without being patched.
  *
  * What this file declares is a default, not the only answer. The colour and height tokens are
- * configurable at run time: `renderer/appearance/` holds forty-three themes and three density
- * presets in TypeScript, and `appearance/apply.ts` writes the chosen pair onto `:root` before React
- * exists. The literals below are what `preman-dark` and `default` resolve to, kept here so the
+ * configurable at run time: `crates/preman-appearance` holds forty-three themes and three density
+ * presets, `src/apply.rs` there decides every property, and the page writes the chosen pair onto
+ * `:root` before it renders. The literals below are what `preman-dark` and `default` resolve to, kept here so the
  * stylesheet is readable on its own and so an unstyled document is still the shipped design.
  * Decisions 20 and 21.
  *
@@ -21,8 +21,8 @@
  *
  * Every foreground token below states its worst-case contrast against the five surfaces. Those
  * numbers are computed, not chosen: the ratios are the reason the values look the way they do, and
- * the same arithmetic is a gate every other theme has to pass — `packages/desktop/scripts/audit.ts`
- * states it, `test/renderer/themes.test.ts` runs it over all forty-three.
+ * the same arithmetic is a gate every other theme has to pass — `crates/preman-appearance/src/audit.rs`
+ * states it, and the theme generator runs it over all forty-three.
  */
 @import "tailwindcss";
 
@@ -44,8 +44,8 @@
    *
    * `--font-user-*` is unset until someone chooses one, and an unset `var()` resolves to its
    * fallback — which here is the first entry of the stack that shipped. So the default is not
-   * reconstructed in TypeScript and then written back; it is simply what these declarations
-   * already say. `renderer/appearance/fonts.ts` writes the slot and nothing else. */
+   * reconstructed in Rust and then written back; it is simply what these declarations
+   * already say. `crates/preman-appearance/src/fonts.rs` decides the slot and nothing else. */
   --font-sans:
     var(--font-user-sans, ui-sans-serif), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
@@ -66,12 +66,12 @@
   /* The window style's shape (ADR 058): the island, and the floating ladder above it. A ladder
    * rather than a free choice per component because a dialog that rounds more than the island it
    * floats over reads as a toy, and a menu that rounds more than its rows reads as a pill. The
-   * island radius and gap come from the density preset; under Classic `apply.ts` writes
+   * island radius and gap come from the density preset; under Classic `apply.rs` writes
    * `--radius-island: 0px` and the ladder falls back to the 8/6/4 the app drew before it existed.
    *
-   * The literals are what `apply.ts` writes for the default preferences, Islands at `default`
+   * The literals are what `apply.rs` writes for the default preferences, Islands at `default`
    * density, for the same reason as the heights below: the unstyled first frame is the applied one.
-   * test/renderer/appearance.test.ts holds them equal. */
+   * `apps/web/tests/stylesheet.rs` holds them equal. */
   --radius-island: 10px;
   --radius-dialog: 10px;
   --radius-popover: 8px;
@@ -80,11 +80,11 @@
 
   /* Control heights, and the five values below them, are the `default` density preset.
    *
-   * TypeScript owns these now: `renderer/appearance/density.ts` holds all three presets and
-   * `apply.ts` writes the chosen one onto `:root` at startup, before React exists. What is written
+   * Rust owns these now: `crates/preman-appearance/src/density.rs` holds all three presets and
+   * the page writes the chosen one onto `:root` at startup, before it renders. What is written
    * here is what `default` says, so an unstyled first frame and the applied one are the same
    * pixels. Six virtualizers need `--spacing-row` as a number and the main process needs
-   * `--spacing-bar` as one, and a token that CSS owns and TypeScript copies is a token that gets
+   * `--spacing-bar` as one, and a token that CSS owns and Rust copies is a token that gets
    * copied wrong. See docs/decisions/021.
    *
    * This is also why the block is `@theme` and not `@theme inline`: `inline` substitutes the
@@ -108,7 +108,7 @@
    * Unlike the five above it, this one is not part of a density preset, and that is deliberate: a
    * preset moves control heights, the gutter is the room around them, and scaling both compounds —
    * `compact` would lose height and inset at once and land somewhere nobody has looked at. If it
-   * ever should scale, it belongs in `density.ts` with the others, not in a second
+   * ever should scale, it belongs in `density.rs` with the others, not in a second
    * mechanism. */
   --spacing-gutter: 12px;
 
@@ -124,8 +124,8 @@
   --color-hover: #212635;
   --color-selected: #1b2741;
 
-  /* The frame the islands sit on, and a control raised on it. Not in any theme file: `islands.ts`
-   * derives both from `panel` (stepped away from `canvas` until the two hold 1.2:1, never past where
+  /* The frame the islands sit on, and a control raised on it. Not in any theme file:
+   * `crates/preman-appearance/src/islands.rs` derives both from `panel` (stepped away from `canvas` until the two hold 1.2:1, never past where
    * ink and ink-dim stop reading), so every theme has a frame on the day it is added. The island
    * edge is `canvas` — no visible outline — unless the frame could not reach 1.2:1, when it is
    * `line`. These literals are preman-dark's derivation; the appearance test holds them to it. */
@@ -217,7 +217,7 @@
 
 /*
  * The shadows, outside `@theme` on purpose. Tailwind parses a `--shadow-*` theme value to thread
- * `--tw-shadow-color` through it and bakes the result into the utility, so a value `apply.ts` wrote
+ * `--tw-shadow-color` through it and bakes the result into the utility, so a value `apply.rs` wrote
  * onto `:root` would never reach `shadow-popover`: every theme would cast preman-dark's shadow. Here
  * they are plain properties, and the three utilities below read them through `var()`.
  */
@@ -230,7 +230,7 @@
    * and the palette. Keyed by the theme's variant and not by the window style — the reason for them
    * is a dark canvas, on which a stock `shadow-lg` barely shows. A soft ambient shadow paired with
    * a tight contact one, so the edge still reads over a darker island. These are the dark pair;
-   * `islands.ts` holds both. */
+   * `islands.rs` holds both. */
   --shadow-popover: 0 6px 20px -2px rgb(0 0 0 / 0.5), 0 1px 4px rgb(0 0 0 / 0.4);
   --shadow-dialog: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.4);
 }
@@ -317,7 +317,7 @@
   }
 
   /* The frame in which a preference is applied is not a frame anything should animate through.
-   * `appearance/apply.ts` rewrites about sixty custom properties in one go, and every control with
+   * `crates/preman-appearance/src/apply.rs` rewrites about sixty custom properties in one go, and every control with
    * a colour transition would start one — forty to a hundred of them at once, in the frame the
    * 16ms theme-switch budget is measuring. Decision 26. */
   :root[data-retheme] *,
@@ -457,7 +457,7 @@
    * It has to be layout. A pane that collapses horizontally has no transform that expresses it:
    * translate it and it overlaps the editor, scale it and the text distorts, and the editor beside
    * it has to give the width back either way. So this is the exception the paragraph in
-   * `docs/design-system.md` now names, and `test/renderer/motion.test.ts` allows this rule and no
+   * `docs/design-system.md` now names, and `apps/web/tests/stylesheet.rs` allows this rule and no
    * other. It is affordable because it is bounded: 180ms, one pane, on a gesture with nothing else
    * happening — not the per-frame cost of a progress fill, which is why that one still uses scaleX.
    *

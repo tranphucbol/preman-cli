@@ -11,7 +11,7 @@
  * The pattern is the wire's name-extracting one, not `ui/template.ts`'s wider mask: a box that
  * opens on a name needs the name, so `{{}}` is not a token here even though it is one to mask.
  */
-import type { Scope, VariableView } from "@preman/desktop/engine/protocol.js";
+import type { Scope, VariableView } from "../types.js";
 
 import { VARIABLE_TOKEN_SOURCE } from "./tokenSource.js";
 

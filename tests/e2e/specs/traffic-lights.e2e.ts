@@ -23,10 +23,7 @@ function closeButtonFrame(): Promise<Frame> {
 }
 
 function rootStyle(property: string): Promise<string> {
-  return browser.execute(
-    (name: string) => document.documentElement.style.getPropertyValue(name).trim(),
-    property,
-  );
+  return browser.execute((name: string) => document.documentElement.style.getPropertyValue(name).trim(), property);
 }
 
 /** Where the button's middle sits relative to the bar's middle; 0 is centred. */

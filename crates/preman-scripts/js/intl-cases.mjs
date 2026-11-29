@@ -29,12 +29,66 @@ const lit = (value) => {
 // --- numbers --------------------------------------------------------------------------------
 
 const NUMBERS = [
-  0, -0, 1, -1, 2, 1.5, 0.5, 2.5, -2.5, 0.125, 1234.5, -1234.5, 1234567.891, 0.000123, 0.1 + 0.2, 1.005, 999.9,
-  999999, 999950, 12345.6789, -0.0001, 5e-7, 1e-7, 98765.4321, 1e21, 123456789012345680000, 1.7976931348623157e308,
-  5e-324, NaN, Infinity, -Infinity, 1000, 1500000, 2.5e9, 7.25e12, 3e15, 0.001, 0.015, 0.045, 100, 10, 11, 21, 22, 23,
+  0,
+  -0,
+  1,
+  -1,
+  2,
+  1.5,
+  0.5,
+  2.5,
+  -2.5,
+  0.125,
+  1234.5,
+  -1234.5,
+  1234567.891,
+  0.000123,
+  0.1 + 0.2,
+  1.005,
+  999.9,
+  999999,
+  999950,
+  12345.6789,
+  -0.0001,
+  5e-7,
+  1e-7,
+  98765.4321,
+  1e21,
+  123456789012345680000,
+  1.7976931348623157e308,
+  5e-324,
+  NaN,
+  Infinity,
+  -Infinity,
+  1000,
+  1500000,
+  2.5e9,
+  7.25e12,
+  3e15,
+  0.001,
+  0.015,
+  0.045,
+  100,
+  10,
+  11,
+  21,
+  22,
+  23,
   12345678.9,
 ];
-const EXACT = [12345678901234567890n, -5n, 0n, "1234.5678901234567890123", "0x1F", "  42 ", "abc", "", "-0", "1e3", "-1.5"];
+const EXACT = [
+  12345678901234567890n,
+  -5n,
+  0n,
+  "1234.5678901234567890123",
+  "0x1F",
+  "  42 ",
+  "abc",
+  "",
+  "-0",
+  "1e3",
+  "-1.5",
+];
 const NUMBER_OPTIONS = [
   undefined,
   {},
@@ -113,7 +167,12 @@ for (const options of NUMBER_OPTIONS) {
   add(`new Intl.NumberFormat("en-US"${o}).resolvedOptions()`);
   for (const n of [-1234.5678, 0, 1, 1500000]) add(`new Intl.NumberFormat("en-US"${o}).formatToParts(${lit(n)})`);
 }
-for (const options of [undefined, { maximumFractionDigits: 2 }, { style: "currency", currency: "USD" }, { notation: "compact" }]) {
+for (const options of [
+  undefined,
+  { maximumFractionDigits: 2 },
+  { style: "currency", currency: "USD" },
+  { notation: "compact" },
+]) {
   const o = options === undefined ? "" : `, ${JSON.stringify(options)}`;
   for (const n of EXACT) add(`new Intl.NumberFormat("en-US"${o}).format(${lit(n)})`);
 }
@@ -256,7 +315,11 @@ const odd = (options, t) => {
   const shown = new Intl.DateTimeFormat("en-US", options).format(t);
   return shown.includes("\u251c") || shown.includes(" (");
 };
-const dateTimes = [Date.UTC(2026, 0, 2, 15, 4, 5, 6), Date.UTC(2026, 6, 4, 0, 9, 0, 120), Date.UTC(2026, 6, 4, 12, 0, 59, 999)];
+const dateTimes = [
+  Date.UTC(2026, 0, 2, 15, 4, 5, 6),
+  Date.UTC(2026, 6, 4, 0, 9, 0, 120),
+  Date.UTC(2026, 6, 4, 12, 0, 59, 999),
+];
 dateMixes.forEach((options, i) => {
   const o = JSON.stringify({ timeZone: "UTC", ...options });
   add(`D(${o}, ${dateTimes[i % 3]})`);
@@ -281,7 +344,8 @@ for (let i = 0; i < 800; i++) {
   };
   if (next(5) === 0) options.hour12 = next(2) === 0;
   add(`D(${JSON.stringify(options)}, ${dateTimes[i % 3]})`);
-  if (i % 8 === 0) add(`new Intl.DateTimeFormat("en-US", ${JSON.stringify(options)}).formatToParts(${dateTimes[i % 3]})`);
+  if (i % 8 === 0)
+    add(`new Intl.DateTimeFormat("en-US", ${JSON.stringify(options)}).formatToParts(${dateTimes[i % 3]})`);
   if (i % 8 === 1 && !odd(options, dateTimes[i % 3])) add(`DR(${JSON.stringify(options)})`);
 }
 const STYLES = [undefined, "full", "long", "medium", "short"];
@@ -295,7 +359,13 @@ for (const dateStyle of STYLES)
       add(`DR(${JSON.stringify(options)})`);
     }
 for (const t of [0, PROBE, Date.UTC(2026, 6, 4, 0, 0, 0)]) {
-  for (const options of [{}, { hour: "numeric" }, { weekday: "long" }, { timeStyle: "short" }, { dateStyle: "short" }]) {
+  for (const options of [
+    {},
+    { hour: "numeric" },
+    { weekday: "long" },
+    { timeStyle: "short" },
+    { dateStyle: "short" },
+  ]) {
     const o = JSON.stringify({ timeZone: "UTC", ...options });
     add(`new Date(${t}).toLocaleString("en-US", ${o})`);
     add(`new Date(${t}).toLocaleDateString("en-US", ${o})`);
@@ -314,20 +384,149 @@ add(`new Intl.DateTimeFormat("en-US", { fractionalSecondDigits: 4 })`);
 add(`new Date(0).toLocaleDateString("en-US", { timeStyle: "short" })`);
 add(`new Date(0).toLocaleTimeString("en-US", { dateStyle: "short" })`);
 add(`new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).formatToParts(${PROBE})`);
-add(`new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "full", timeStyle: "full" }).formatToParts(${PROBE})`);
+add(
+  `new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "full", timeStyle: "full" }).formatToParts(${PROBE})`,
+);
 add(`[${PROBE}, 0].map(new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format)`);
 add(`Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(${PROBE}))`);
 
 // --- collation ------------------------------------------------------------------------------
 
 const WORDS = [
-  "a", "A", "á", "à", "â", "ä", "å", "ã", "ā", "ă", "ą", "æ", "Æ", "ae", "AE", "b", "B", "c", "ç", "C", "Ç", "d", "ð",
-  "đ", "e", "é", "è", "ê", "ë", "E", "É", "f", "g", "h", "i", "ı", "I", "İ", "í", "î", "ï", "l", "ł", "n", "ñ", "Ñ", "o",
-  "ø", "ö", "œ", "oe", "s", "ß", "ss", "SS", "ſ", "t", "þ", "u", "ü", "z", "Z", "ž", " ", "_", "-", ",", ".", "!", "?",
-  "'", "\"", "(", "@", "*", "/", "&", "#", "%", "+", "<", "=", "$", "€", "0", "1", "2", "9", "10", "01", "½", "ﬁ", "fi",
-  "a b", "ab", "a-b", "a_b", "Ab", "aB", "résumé", "resume", "Resume", "rèsume", "coop", "co-op", "co op", "Co-op",
-  "file10", "file2", "file02", "File1", "α", "β", "Ω", "ω", "я", "Я", "ж", "中", "日", "😀", "", "x\u0301", "\u00e9",
-  "e\u0301", "item 10", "item 9", "Ö", "Ø", "Å", "Zürich", "zurich", "Straße", "strasse",
+  "a",
+  "A",
+  "á",
+  "à",
+  "â",
+  "ä",
+  "å",
+  "ã",
+  "ā",
+  "ă",
+  "ą",
+  "æ",
+  "Æ",
+  "ae",
+  "AE",
+  "b",
+  "B",
+  "c",
+  "ç",
+  "C",
+  "Ç",
+  "d",
+  "ð",
+  "đ",
+  "e",
+  "é",
+  "è",
+  "ê",
+  "ë",
+  "E",
+  "É",
+  "f",
+  "g",
+  "h",
+  "i",
+  "ı",
+  "I",
+  "İ",
+  "í",
+  "î",
+  "ï",
+  "l",
+  "ł",
+  "n",
+  "ñ",
+  "Ñ",
+  "o",
+  "ø",
+  "ö",
+  "œ",
+  "oe",
+  "s",
+  "ß",
+  "ss",
+  "SS",
+  "ſ",
+  "t",
+  "þ",
+  "u",
+  "ü",
+  "z",
+  "Z",
+  "ž",
+  " ",
+  "_",
+  "-",
+  ",",
+  ".",
+  "!",
+  "?",
+  "'",
+  '"',
+  "(",
+  "@",
+  "*",
+  "/",
+  "&",
+  "#",
+  "%",
+  "+",
+  "<",
+  "=",
+  "$",
+  "€",
+  "0",
+  "1",
+  "2",
+  "9",
+  "10",
+  "01",
+  "½",
+  "ﬁ",
+  "fi",
+  "a b",
+  "ab",
+  "a-b",
+  "a_b",
+  "Ab",
+  "aB",
+  "résumé",
+  "resume",
+  "Resume",
+  "rèsume",
+  "coop",
+  "co-op",
+  "co op",
+  "Co-op",
+  "file10",
+  "file2",
+  "file02",
+  "File1",
+  "α",
+  "β",
+  "Ω",
+  "ω",
+  "я",
+  "Я",
+  "ж",
+  "中",
+  "日",
+  "😀",
+  "",
+  "x\u0301",
+  "\u00e9",
+  "e\u0301",
+  "item 10",
+  "item 9",
+  "Ö",
+  "Ø",
+  "Å",
+  "Zürich",
+  "zurich",
+  "Straße",
+  "strasse",
 ];
 const COLLATOR_OPTIONS = [
   undefined,
@@ -370,7 +569,8 @@ add("Intl.PluralRules()");
 for (const options of [undefined, { numeric: "auto" }, { style: "short" }, { style: "narrow", numeric: "auto" }]) {
   const o = options === undefined ? "" : `, ${JSON.stringify(options)}`;
   for (const unit of ["year", "quarter", "months", "week", "day", "days", "hour", "minute", "second"])
-    for (const n of [-2, -1, -0, 0, 1, 2, 1.5, 1000, -1234.5]) add(`new Intl.RelativeTimeFormat("en-US"${o}).format(${lit(n)}, "${unit}")`);
+    for (const n of [-2, -1, -0, 0, 1, 2, 1.5, 1000, -1234.5])
+      add(`new Intl.RelativeTimeFormat("en-US"${o}).format(${lit(n)}, "${unit}")`);
   add(`new Intl.RelativeTimeFormat("en-US"${o}).formatToParts(-1234.5, "day")`);
   add(`new Intl.RelativeTimeFormat("en-US"${o}).resolvedOptions()`);
 }
@@ -380,7 +580,8 @@ for (const type of ["conjunction", "disjunction", "unit"])
   for (const style of ["long", "short", "narrow"])
     for (const list of [[], ["A"], ["A", "B"], ["A", "B", "C"], ["A", "B", "C", "D"]]) {
       add(`new Intl.ListFormat("en-US", ${JSON.stringify({ type, style })}).format(${JSON.stringify(list)})`);
-      if (list.length === 3) add(`new Intl.ListFormat("en-US", ${JSON.stringify({ type, style })}).formatToParts(${JSON.stringify(list)})`);
+      if (list.length === 3)
+        add(`new Intl.ListFormat("en-US", ${JSON.stringify({ type, style })}).formatToParts(${JSON.stringify(list)})`);
     }
 add(`new Intl.ListFormat("en-US").format([1, 2])`);
 add(`new Intl.ListFormat("en-US").resolvedOptions()`);
@@ -393,9 +594,20 @@ add(`typeof Intl`);
 // Locales: English ones resolve as asked, and -u- keys stay where the shim honours them. Other
 // languages, and keys the shim cannot honour (nu-arab, ca-buddhist), resolve without them where
 // Node has them: those are not recorded (ADR-036, known-diffs.jsonl).
-for (const tag of ["en-US", "en", "EN-us", "en-US-u-nu-latn", "en-u-ca-gregory", "en-US-u-hc-h23",
-  "en-US-u-kn-true", "en-US-u-kn-false", "en-US-u-co-phonebk", "en-US-u-kf-upper-kn",
-  "en-US-x-foo", "en-US-u-nu-latn-x-y"]) {
+for (const tag of [
+  "en-US",
+  "en",
+  "EN-us",
+  "en-US-u-nu-latn",
+  "en-u-ca-gregory",
+  "en-US-u-hc-h23",
+  "en-US-u-kn-true",
+  "en-US-u-kn-false",
+  "en-US-u-co-phonebk",
+  "en-US-u-kf-upper-kn",
+  "en-US-x-foo",
+  "en-US-u-nu-latn-x-y",
+]) {
   for (const C of ["NumberFormat", "DateTimeFormat", "Collator", "PluralRules", "RelativeTimeFormat", "ListFormat"])
     add(`new Intl.${C}(${JSON.stringify(tag)}).resolvedOptions().locale`);
 }
@@ -435,7 +647,8 @@ function record(expr) {
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 mkdirSync(OUT, { recursive: true });
-const write = (name, list) => writeFileSync(join(OUT, name), list.map((expr) => JSON.stringify(record(expr))).join("\n") + "\n");
+const write = (name, list) =>
+  writeFileSync(join(OUT, name), list.map((expr) => JSON.stringify(record(expr))).join("\n") + "\n");
 write("cases.jsonl", cases);
 write(`local-${zone.replaceAll("/", "_")}.jsonl`, local);
 writeFileSync(join(OUT, "prelude.js"), `${PRELUDE}\n`);

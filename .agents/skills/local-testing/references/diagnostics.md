@@ -1,35 +1,35 @@
 # Diagnosing a running app
 
-Three processes, so "it did not work" has three places to look: the window, the main process, and
-one engine host per open workspace.
+Three places to look when "it did not work": the window (the Dioxus page in a webview), the shell
+process, and one engine host per open workspace. The engine host is the same binary started as
+`preman-desktop --engine-host <root>`.
 
 ## The log
 
 One file, always on, nothing to enable.
 
-| Path                                 | What             |
-| ------------------------------------ | ---------------- |
-| `~/Library/Logs/preman/preman.log`   | the current log  |
-| `~/Library/Logs/preman/preman.log.1` | the previous one |
+| macOS                                | Elsewhere                               | What             |
+| ------------------------------------ | --------------------------------------- | ---------------- |
+| `~/Library/Logs/preman/preman.log`   | `<config dir>/preman/logs/preman.log`   | the current log  |
+| `~/Library/Logs/preman/preman.log.1` | `<config dir>/preman/logs/preman.log.1` | the previous one |
 
-The directory is `app.getPath("logs")`, passed in by `main.ts:614` so that
-`packages/desktop/src/main/diagnostics.ts` owns no path decision of its own
-(`packages/desktop/src/main/diagnostics.ts:122,162`). It rotates at 2MB, and there are never more
-than the two files (`packages/desktop/src/main/diagnostics.ts:38-40`).
+With `PREMAN_PROFILE_DIR` set, it is `$PREMAN_PROFILE_DIR/logs/preman.log` instead. It rotates at
+2 MiB and there are never more than the two files (`apps/desktop/src/diagnostics.rs`).
 
 Each line is a timestamp, a level, and a message. The levels are `INFO`, `WARN`, `ERROR`, `FATAL`.
-Engine lines are tagged with the host they came from, which is how you tell two open workspaces
-apart:
+Engine lines are tagged with the host they came from (`preman-engine-<workspace>`), which is how
+you tell two open workspaces apart:
 
 ```
-2026-08-31T20:36:35.613Z INFO  preman starting: 43.4.1 (electron 43.4.1, chrome 150.0.7871.224, node 24.18.1)
-2026-08-31T20:36:35.644Z INFO  preman-engine-acquiring-core: engine host started for /Users/you/repos/acquiring-core
-2026-08-31T20:36:45.283Z WARN  preman-engine-acquiring-core: proto not loaded: cannot load /Users/you/repos/acquiring-core/docs/openapi.yaml: illegal token 'openapi'
+2026-11-28T07:13:39.706Z INFO  preman-engine-ws: engine host started for /Users/you/repos/ws
+2026-11-28T07:13:45.283Z WARN  preman-engine-ws: proto not loaded: cannot load .../openapi.yaml
 ```
 
 ```sh
 tail -f ~/Library/Logs/preman/preman.log
 ```
+
+The same lines stream into Settings → Diagnostics in the app.
 
 **What is in it:** process and host lifecycle, engine failures, protos that would not load, and the
 paths named in banners the user was already shown.
@@ -44,56 +44,40 @@ It does name files inside the workspace, which means it contains your home direc
 before attaching it to a bug report, and never paste it wholesale.
 
 To see a request and its response, use the console drawer in the app. It logs every call the app
-makes, not only what the scripts said, with `pm.sendRequest` calls indented under the request that
-caused them.
+makes, with `pm.sendRequest` calls indented under the request that caused them.
 
-## The engine host output tail
+## The engine host output
 
-An engine host's stdout and stderr are captured line by line. The last 200 lines are kept, each
-truncated to 4KB (`packages/desktop/src/main/diagnostics.ts:35-36`). That tail is what a crash
-banner shows, and it is written into the log, so a host that died still explains itself.
+An engine host's stderr is its log: each tagged line is written to the one log at the level the
+engine gave it, and the last 200 lines (each cut at 4 KiB) are kept for a failure banner. A host
+that exits non-zero is respawned three times; after that the window shows the failure with that
+tail (`apps/desktop/src/hosts.rs`).
 
-If a workspace opens to a broken pane rather than to rows, the tail is the first thing to read: the
-host failed before it could answer, and the reason is in its own output rather than in the
-renderer.
+If a workspace opens to a broken pane rather than to rows, read the tail first: the host failed
+before it could answer, and the reason is in its own output rather than in the page.
 
-## Debugging the engine
+## Panics
 
-```sh
-PREMAN_INSPECT=1 bun run desktop     # attach an inspector to each engine host
-PREMAN_INSPECT=brk bun run desktop   # stop before it reads the workspace
-```
+The build aborts on a panic. The shell writes what panicked to the log at `FATAL` before it dies;
+an engine host prints it to stderr as tagged `FATAL` lines, which reach the same log. There is no
+separate crash report file.
 
-`packages/desktop/src/main/hosts.ts:72-79`. The port is ephemeral (`127.0.0.1:0`), deliberately:
-there is one host per open workspace, so a fixed port is a collision the second workspace finds.
-Node prints the chosen `Debugger listening on ws://...` URL to stderr, which is captured and
-forwarded to the terminal and the log. `.vscode/launch.json` has an **engine** configuration that
-asks for that URL, and a **preman** configuration that attaches to both processes at once.
+## The inspector
 
-An unrecognised value is treated as unset. A typo in the variable will never stop the app starting.
-
-```sh
-bun run desktop:inspect
-```
-
-is the separate case: a Node debugger on the **main** process, not the engine.
-
-## Crash reports
-
-A Node diagnostic report is written as `report-<stamp>-<n>.json` in the same logs directory, and the
-newest five are kept (`packages/desktop/src/main/diagnostics.ts:45-47,143-155`). The log records the
-path to the report, never its contents. Open the file directly when a crash needs more than the
-banner.
+A debug build (`cargo xtask desktop`) has View → Toggle Developer Tools (Alt+Cmd+I): the webview's
+inspector, for the page's DOM, console and network. A release build has no inspector. For the Rust
+side, attach a native debugger (lldb, CodeLLDB) to `target/debug/preman-desktop`; an engine host is
+a child process with `--engine-host` in its arguments.
 
 ## Reproducing without the window
 
-If a failure is in the engine rather than the window, the CLI runs the same core against the same
+If a failure is in the engine rather than the window, the CLI runs the same crates against the same
 workspace, and its output is not filtered by a pane:
 
 ```sh
-bun run packages/cli/src/bin.ts run <collection/request> -d <workspace> -v --no-save
+cargo run -q -p preman -- run <collection/request> -d <workspace> -v --no-save
 ```
 
-`--no-save` keeps a diagnostic run from writing variables back. If it fails there, it is a core
-bug and a test in `test/` can hold it. If it only fails in the app, the difference is the desktop
-layer, and `test/desktop.*.test.ts` is where that gets pinned down.
+`--no-save` keeps a diagnostic run from writing variables back. If it fails there, it is an engine
+bug and a cargo test in the crate that owns it can hold it. If it only fails in the app, the
+difference is `apps/desktop/` or `apps/web/`, and their tests are where it gets pinned down.
