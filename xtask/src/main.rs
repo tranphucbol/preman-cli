@@ -30,7 +30,7 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
                         protos as <out>/archive/preman-<version>-<triple>.{tar.gz,zip};
                         <out> defaults to target/dist, the version to $PREMAN_VERSION
   npm <version> <binaries-dir> <out-dir>
-                        the CLI's npm packages (npm/pack.mjs)
+                        the CLI's npm package (npm/pack.mjs)
   codegen [--check]     the generated themes and the sandbox's script bundles; --check fails
                         when either is stale instead of rewriting it
   verify                everything a release needs: the bun checks, `codegen --check`, `check`,

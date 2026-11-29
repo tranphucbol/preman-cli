@@ -96,7 +96,7 @@ tests/fixtures/ws/               a real Postman workspace + .proto used by every
 tests/fixtures/http-ws/          the HTTP workspace; `Legacy Http` in `ws/` is a skipped websocket
 tests/fixtures/ssl/              committed certificates; regenerate with `generate.sh`
 tests/support/big-workspace.ts   generates an N-request workspace in a temp dir; never committed
-npm/                             the launcher and per-platform packages the CLI ships in
+npm/                             the one npm package the CLI ships in: all five binaries + launcher
 docs/decisions/                  the decision records
 docs/migration/                  the port's archived paperwork
 .github/workflows/               ci.yml gates every push; release.yml turns a `v*` tag into the

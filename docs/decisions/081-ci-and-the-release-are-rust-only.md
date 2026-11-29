@@ -18,7 +18,7 @@ The two workflows keep 030's shape, with Rust steps:
   says why macOS), and the lint and format of the remaining JavaScript.
 - `release.yml`, on a `v*` tag, builds the five CLI targets and four desktop builds (076), signs the
   update manifests (075), creates the GitHub release with the archives, DMGs, installer, AppImage and
-  `.deb`, then publishes the platform packages and `preman` to npm.
+  `.deb`, then publishes `preman` to npm (083).
 - `cargo xtask verify` runs what a release depends on, locally, in one command.
 
 The tag is still the version. Nothing commits a version between releases: the release sets

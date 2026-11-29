@@ -12,12 +12,12 @@ npm install -g preman
 preman --help
 ```
 
-The `preman` package is a small launcher; npm installs, beside it, the one optional dependency
-built for your machine: `@preman/cli-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64` or
-`-win32-x64`. Node 18 or later runs the launcher; nothing else of preman runs on Node. The Linux
-binaries are static, so they run on any glibc or musl distribution. A package manager that skips
-optional dependencies leaves the launcher with no binary; it says so, and `PREMAN_BINARY_PATH`
-points it at one you installed yourself.
+The `preman` package is one package, as it was before the port: it holds the binaries for
+`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64` and `win32-x64` and a small launcher that
+runs the one for your machine ([record 083](../decisions/083-npm-ships-one-unscoped-package.md)).
+Node 18 or later runs the launcher; nothing else of preman runs on Node. The Linux binaries are
+static, so they run on any glibc or musl distribution. On another platform the launcher says it has
+no build, and `PREMAN_BINARY_PATH` points it at one you built yourself.
 
 Without npm, each release attaches `preman-<version>-<target>.tar.gz` (`.zip` on Windows) for
 `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-musl`,

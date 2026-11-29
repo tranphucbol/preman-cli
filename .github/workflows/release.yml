@@ -376,8 +376,8 @@ jobs:
 
   # The npm release (ADR-005): one package per platform holding its binary, then `preman`, a
   # launcher that names them all as optional dependencies so npm installs only the one that fits.
-  # Platform packages go first: a `preman` published before them installs nothing it can run. Last,
-  # because it is the only step here that cannot be taken back.
+  # One `preman` package holding all five binaries (record 083). Last, because it is the only step
+  # here that cannot be taken back.
   npm:
     needs: [version, release]
     runs-on: ubuntu-latest

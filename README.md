@@ -80,8 +80,8 @@ A pasted `curl` becomes a request file you can send straight away:
 
 ## Install
 
-**CLI**: one native binary for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64). npm
-installs the one for your machine:
+**CLI**: one native binary for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64). The npm
+package carries all five and runs the one for your machine:
 
 ```sh
 npm install -g preman
