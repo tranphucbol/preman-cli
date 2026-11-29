@@ -1,6 +1,7 @@
 # 076: What ships: five CLI targets on npm and in archives, four desktop builds
 
-Status: Accepted; supersedes 018
+Status: Accepted; supersedes 018. Its npm layout, one scoped package per platform, is superseded
+by 083
 
 Condenses ADR-005, ADR-018, ADR-023, ADR-024, ADR-026, ADR-027 and ADR-044 of the migration
 ([docs/migration/DECISIONS.md](../migration/DECISIONS.md)).

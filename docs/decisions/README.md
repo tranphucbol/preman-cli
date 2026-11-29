@@ -96,6 +96,7 @@ code, each naming the ADRs it came from.
 | [080](080-readme-gifs-are-recorded-on-the-macos-host.md)                   | The README GIFs are recorded on the macOS host                                             |
 | [081](081-ci-and-the-release-are-rust-only.md)                             | CI and the release are Rust only, and the cutover was a merge                              |
 | [082](082-where-the-tauri-app-departs-from-electron.md)                    | Where the Tauri app departs from the Electron one                                          |
+| [083](083-npm-ships-one-unscoped-package.md)                               | npm ships one unscoped package with every binary                                           |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -524,5 +525,8 @@ itself without Node, 078 how the window is tested on WebKit, 079 how the budget 
 there is no Chromium to read it from, 080 how the README is filmed, and 081 how the switch happened:
 by merging, with no switch left behind. 082 lists the places the rebuilt window deliberately differs
 from the Electron one, so that a parity report against any of them finds its answer.
+
+083 came with the first Rust release: 0.10.0 could not publish 076's scoped platform packages, so
+npm ships one unscoped `preman` again, as it did before the port, with all five binaries inside.
 
 `TEMPLATE.md` is the shape of a new one.

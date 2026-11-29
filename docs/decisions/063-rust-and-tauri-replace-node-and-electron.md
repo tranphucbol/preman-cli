@@ -5,7 +5,8 @@ Status: Accepted, in effect since `rust-migration` was merged; supersedes 001
 ## Decision
 
 preman becomes a Rust program. The CLI is one static binary built from `apps/cli`, shipped through
-npm as a launcher plus one `@preman/cli-<os>-<cpu>` package per platform and as release archives.
+npm as one `preman` package holding every platform's binary and a launcher (083), and as release
+archives.
 The desktop app is a Tauri 2 app built from `apps/desktop` and `apps/web`: a Dioxus page in the
 system webview, the engine as a process of the app's own binary per open workspace, and CodeMirror 6
 kept as the one JavaScript island inside the page.
