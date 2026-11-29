@@ -82,7 +82,7 @@
   "responseMetadata": {
     "content-type": "application/grpc+proto",
     "x-initial": "fixture",
-    "date": "Sat, 28 Nov 2026 [..] GMT"
+    "date": "[..]"
   },
   "trailers": {},
   "returnCode": "INVALID_ARGUMENT"

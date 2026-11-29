@@ -37,7 +37,7 @@
   [..],
   "response": null,
   "responseHeaders": {
-    "date": "Sat, 28 Nov 2026 [..] GMT",
+    "date": "[..]",
     "connection": "keep-alive",
     "keep-alive": "timeout=5"
   },

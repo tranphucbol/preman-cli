@@ -39,7 +39,7 @@
   "responseHeaders": {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
-    "date": "Sat, 28 Nov 2026 [..] GMT",
+    "date": "[..]",
     "connection": "keep-alive",
     "keep-alive": "timeout=5",
     "transfer-encoding": "chunked"

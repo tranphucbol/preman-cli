@@ -18,7 +18,7 @@ request body:
 handler exploded
 response metadata:
   content-type: application/grpc+proto
-  date: Sat, 28 Nov 2026 [..] GMT
+  date: [..]
   x-initial: fixture
 trailers:
   x-handled-by: fixture-server
