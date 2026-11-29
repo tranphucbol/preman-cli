@@ -209,7 +209,7 @@ pub fn write_shared_link(
     let created = std::fs::create_dir_all(shared_root)
         .map_err(|e| io_message(&e, "mkdir", shared_root))
         .and_then(|()| {
-            std::os::unix::fs::symlink(&resolved_target, &link)
+            symlink(&resolved_target, &link)
                 .map_err(|e| io_message(&e, "symlink", &format!("{resolved_target}' -> '{link}")))
         });
     created.map_err(|message| {
@@ -223,6 +223,22 @@ pub fn write_shared_link(
         target: Some(resolved_target),
         resolves: true,
     })
+}
+
+#[cfg(unix)]
+fn symlink(target: &str, link: &str) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+// Node's symlinkSync picks a directory or a file link from what the target is when no type is
+// given; Windows needs the kind up front.
+#[cfg(windows)]
+fn symlink(target: &str, link: &str) -> std::io::Result<()> {
+    if std::path::Path::new(target).is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
 }
 
 pub fn link_name_for_repo(repo_root: &str) -> String {

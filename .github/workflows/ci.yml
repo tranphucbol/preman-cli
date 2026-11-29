@@ -153,3 +153,28 @@ jobs:
       # page half, bundled from the suite's packages) and the page on wasm32; then
       # `cargo test --workspace`, every crate's recorded goldens included (ADR-067 ended with E2).
       - run: cargo xtask check
+
+  # Windows builds what `release.yml` builds there, so a tag is never the first Windows compile:
+  # v0.10.0's release failed on Windows alone. Builds only; the goldens and the cases were recorded
+  # on macOS (ADR-047), so no tests run here.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # RULES.md: the dx that builds the page is the Dioxus the page depends on.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+      - run: cargo xtask dist --target x86_64-pc-windows-msvc --out "$RUNNER_TEMP/dist"
+      - run: cargo xtask desktop package --target x86_64-pc-windows-msvc
