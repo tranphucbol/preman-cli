@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
+use crate::wire::RunEvent;
 use indexmap::IndexMap;
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_api::selection::{
@@ -17,7 +18,6 @@ use preman_workspace::discover::{Workspace, load_preman_config, require_workspac
 use preman_workspace::environments::{EnvironmentEntry, load_globals};
 use preman_workspace::files::FileReader;
 use preman_workspace::resources::{Resources, load_resources};
-use protocol::run::RunEvent;
 use serde_json::Value;
 
 use crate::bodies::BodyStore;

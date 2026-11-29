@@ -1,5 +1,6 @@
 //! `runGrpcRequest`: resolve, run the pre-request scripts, resolve again, call, report.
 
+use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::auth::apply_grpc_auth;
@@ -21,7 +22,6 @@ use preman_vars::template::{
 };
 use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
-use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{RequestEvents, timings};
 use crate::events::flatten_metadata;

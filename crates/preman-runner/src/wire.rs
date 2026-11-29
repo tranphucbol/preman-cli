@@ -1,9 +1,13 @@
 //! What a run reports while it is in flight: core's `RunEvent` (`packages/core/src/api/events.ts`)
-//! and the shapes it carries, as the engine host posts them inside a `run-event` push.
+//! and the shapes it carries, as the engine host posts them inside a `run-event` push, plus the
+//! body handles a run's `BodyStore` hands out.
+//!
+//! The types live with the runner, so the engine depends on no front end; `preman-protocol`
+//! re-exports them as `protocol::run`, and the window reads the same definitions. This module
+//! needs only serde: without the default `engine` feature it is all the crate builds, which is how
+//! the page (wasm) reads it.
 
 use serde::{Deserialize, Serialize};
-
-use crate::{number, optional};
 
 /// A header or metadata map as wire pairs: a repeated header is normal, so it is not a map.
 pub type HeaderPairs = Vec<(String, String)>;
@@ -49,7 +53,10 @@ pub struct Timings(pub Vec<(String, f64)>);
 
 impl Timings {
     pub fn get(&self, key: &str) -> Option<f64> {
-        self.0.iter().find(|(name, _)| name == key).map(|(_, value)| *value)
+        self.0
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| *value)
     }
 }
 
@@ -78,7 +85,10 @@ impl<'de> Deserialize<'de> for Timings {
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str("a map of numbers")
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut access: A) -> Result<Timings, A::Error> {
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut access: A,
+            ) -> Result<Timings, A::Error> {
                 let mut entries = Vec::new();
                 while let Some((key, value)) = access.next_entry::<String, f64>()? {
                     entries.push((key, value));
@@ -92,7 +102,11 @@ impl<'de> Deserialize<'de> for Timings {
 
 /// What was actually sent, after scripts and interpolation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "protocol", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "protocol",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum SentRequest {
     Http {
         method: String,
@@ -221,7 +235,11 @@ pub struct SideRequestRecord {
 
 /// What the engine reports while a run is in flight, in arrival order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum RunEvent {
     RunStart {
         run_id: String,
@@ -342,59 +360,70 @@ impl RunEvent {
     }
 }
 
-/// What `run` takes. `environment` absent leaves the choice to the engine; `null` runs with none.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A held body's size and type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RunArgs {
-    pub node_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]
-    pub environment: Option<Option<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub iteration_count: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub iteration_data: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bail: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "optional")]
-    pub delay_request_ms: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "optional")]
-    pub timeout_ms: Option<f64>,
+pub struct BodyHead {
+    pub byte_length: u64,
+    pub content_type: Option<String>,
 }
 
-impl RunArgs {
-    pub fn new(node_id: impl Into<String>) -> Self {
-        Self {
-            node_id: node_id.into(),
-            environment: None,
-            iteration_count: None,
-            iteration_data: None,
-            bail: None,
-            delay_request_ms: None,
-            timeout_ms: None,
-        }
-    }
+/// A slice of a held body, both ends on a codepoint boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyWindow {
+    pub text: String,
+    /// Where the window starts after alignment.
+    pub offset: u64,
+    /// Where to ask next; `byteLength` at the end.
+    pub next_offset: u64,
+    /// The whole body's size.
+    pub byte_length: u64,
+    pub eof: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunAcknowledgement {
-    pub run_id: String,
+pub struct BodyMatch {
+    /// Byte offset, in the same space as `BodyWindow::offset`.
+    pub offset: u64,
+    pub line: u64,
+    pub preview: String,
 }
 
-/// Absent and `null` are two answers: the outer `None` is absent, `Some(None)` is `null`.
-pub(crate) mod double_option {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+/// Above this the engine refuses to pretty-print, so the toggle is not offered.
+pub const BODY_FORMAT_LIMIT_BYTES: u64 = 2 * 1024 * 1024;
 
-    pub fn serialize<T: Serialize, S: Serializer>(value: &Option<Option<T>>, serializer: S) -> Result<S::Ok, S::Error> {
+/// JavaScript's `Number.MAX_SAFE_INTEGER`: the largest integer an `f64` holds exactly.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// JavaScript has one number type and prints `1000`, where serde_json prints an `f64` as
+/// `1000.0`; an integral value goes out as an integer so the JSON matches.
+pub fn number<S: serde::Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+    if value.fract() == 0.0 && value.abs() <= MAX_SAFE_INTEGER {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "integral and within ±2^53, so exact"
+        )]
+        serializer.serialize_i64(*value as i64)
+    } else {
+        serializer.serialize_f64(*value)
+    }
+}
+
+/// [`number`] for an optional field: `#[serde(with = "optional")]`.
+pub mod optional {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
         match value {
-            Some(inner) => inner.serialize(serializer),
+            Some(value) => super::number(value, serializer),
             None => serializer.serialize_none(),
         }
     }
 
-    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(deserializer).map(Some)
+    ) -> Result<Option<f64>, D::Error> {
+        Option::<f64>::deserialize(deserializer)
     }
 }

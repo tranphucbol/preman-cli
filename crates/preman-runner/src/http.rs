@@ -1,11 +1,10 @@
 //! `runHttpRequest`: build, run the pre-request scripts, resolve again, send, report.
 
+use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_http::body::BodyBytes;
-use preman_http::invoke::{
-    HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http,
-};
+use preman_http::invoke::{HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http};
 use preman_http::request::{
     BuildHttpRequestOptions, build_live_http_request, finalise_http_request,
 };
@@ -19,7 +18,6 @@ use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
 use preman_workspace::files::resolve_auth;
 use preman_yaml::Value as Yaml;
-use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{Emitter, RequestEvents, timings};
 use crate::events::{flatten_headers, sse_frame};

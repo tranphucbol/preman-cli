@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::wire::{FailureStage, RunEvent};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::client::SharedChannels;
@@ -28,7 +29,6 @@ use preman_workspace::files::FileReader;
 use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, Protocol, parse_request_file};
 use preman_workspace::resources::Resources;
 use preman_yaml::Value as Yaml;
-use protocol::run::{FailureStage, RunEvent};
 use serde_json::Value;
 
 use crate::bodies::BodyStore;

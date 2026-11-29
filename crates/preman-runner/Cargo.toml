@@ -10,22 +10,42 @@ description = "Rust port of `packages/core/src/runner.ts` and the run side of `p
 [lib]
 crate-type = ["rlib"]
 
+[features]
+default = ["engine"]
+# The run itself: everything but `wire`. Without it the crate is its event types alone, which is
+# what `preman-protocol` (and through it the wasm page) builds.
+engine = [
+    "dep:preman-api",
+    "dep:preman-data",
+    "dep:preman-errors",
+    "dep:preman-grpc",
+    "dep:preman-http",
+    "dep:preman-protobuf",
+    "dep:preman-scripts",
+    "dep:preman-tls",
+    "dep:preman-vars",
+    "dep:preman-workspace",
+    "dep:preman-yaml",
+    "dep:indexmap",
+    "dep:tokio",
+]
+
 [dependencies]
-preman-api.workspace = true
-preman-data.workspace = true
-preman-errors.workspace = true
-preman-grpc.workspace = true
-preman-http.workspace = true
-preman-protobuf.workspace = true
-preman-scripts.workspace = true
-preman-tls.workspace = true
-preman-vars.workspace = true
-preman-workspace.workspace = true
-preman-yaml.workspace = true
-indexmap.workspace = true
-preman-protocol.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
-tokio = { workspace = true, features = ["rt", "net", "time"] }
+preman-api = { workspace = true, optional = true }
+preman-data = { workspace = true, optional = true }
+preman-errors = { workspace = true, optional = true }
+preman-grpc = { workspace = true, optional = true }
+preman-http = { workspace = true, optional = true }
+preman-protobuf = { workspace = true, optional = true }
+preman-scripts = { workspace = true, optional = true }
+preman-tls = { workspace = true, optional = true }
+preman-vars = { workspace = true, optional = true }
+preman-workspace = { workspace = true, optional = true }
+preman-yaml = { workspace = true, optional = true }
+indexmap = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "net", "time"], optional = true }
 
 [dev-dependencies]
 bytes.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "preman-protocol"
-description = "The engine-to-window messages of the desktop app; port of packages/desktop/src/engine/protocol.ts and the run events it carries"
+description = "The engine-to-window messages of the desktop app; port of packages/desktop/src/engine/protocol.ts, carrying preman-runner's run events"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,8 @@ name = "protocol"
 sample = []
 
 [dependencies]
+# The run events and body handles, without the run itself: the page builds this crate for wasm.
+preman-runner = { path = "../preman-runner", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 

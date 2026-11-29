@@ -30,7 +30,7 @@ tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
 preman-runner.workspace = true
 # The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
 preman-report.workspace = true
-# The candidates a `SelectionPort` is shown; without its napi bindings, as preman-runner uses it.
+# The candidates a `SelectionPort` is shown, read as preman-runner reads them.
 preman-workspace.workspace = true
 # `{{$random…}}` values for the variables preview, from the same faker the runner will use.
 preman-scripts.workspace = true

@@ -4758,6 +4758,7 @@ dependencies = [
 name = "preman-protocol"
 version = "0.1.0"
 dependencies = [
+ "preman-runner",
  "serde",
  "serde_json",
 ]
@@ -4791,13 +4792,13 @@ dependencies = [
  "preman-grpc",
  "preman-http",
  "preman-protobuf",
- "preman-protocol",
  "preman-scripts",
  "preman-tls",
  "preman-vars",
  "preman-workspace",
  "preman-yaml",
  "regex",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
