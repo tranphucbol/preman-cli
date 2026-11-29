@@ -1,0 +1,15 @@
+[package]
+name = "preman-golden"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+description = "Test support only: replays the recorded TypeScript results (`cases.jsonl`, `known-diffs.jsonl`) against the Rust functions, as `rust-anything diff` did (ADR-066). A dev-dependency of the ported crates, never a dependency."
+
+[dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+
+[lints]
+workspace = true

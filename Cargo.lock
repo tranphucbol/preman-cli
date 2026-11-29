@@ -4751,6 +4751,14 @@ name = "preman-errors"
 version = "0.1.0"
 
 [[package]]
+name = "preman-golden"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "preman-grpc"
 version = "0.1.0"
 dependencies = [

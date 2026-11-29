@@ -20,6 +20,7 @@ preman-auth = { path = "crates/preman-auth", default-features = false }
 preman-cli-postman = { path = "crates/preman-cli-postman", default-features = false }
 preman-data = { path = "crates/preman-data", default-features = false }
 preman-errors = { path = "crates/preman-errors" }
+preman-golden = { path = "crates/preman-golden" }
 preman-grpc = { path = "crates/preman-grpc", default-features = false }
 preman-grpc-client = { path = "crates/preman-grpc-client" }
 preman-http = { path = "crates/preman-http", default-features = false }
