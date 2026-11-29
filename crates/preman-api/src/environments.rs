@@ -5,8 +5,8 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_workspace::port::discover::{Workspace, require_workspace};
-use preman_workspace::port::environments::{
+use preman_workspace::discover::{Workspace, require_workspace};
+use preman_workspace::environments::{
     EnvironmentEntry, find_environment, list_environments, save_environment_values,
 };
 use serde::Serialize;

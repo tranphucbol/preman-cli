@@ -1,11 +1,9 @@
-//! The bridge surface of `packages/core/src/workspace/`: each function takes and returns the
-//! JSON the TypeScript's arguments and results serialize to, and calls the Rust API in
-//! `port/`. Later waves call `port::*` modules directly, not these.
+//! The surface the napi bindings exposed when `cases.jsonl` passed `rust-anything gate`: each
+//! function takes and returns the JSON the TypeScript's arguments and results serialize to, and
+//! calls the crate's Rust API.
 //!
 //! Errors cross as the `PremanError` message alone; the details are proven by the cargo tests
 //! against what the TypeScript prints (`tests/golden.rs`).
-
-#![forbid(unsafe_code)]
 
 use std::sync::Arc;
 
@@ -13,38 +11,62 @@ use preman_errors::PremanError;
 use preman_yaml::{Map, Value as Yaml};
 use serde_json::{Value, json};
 
-use crate::js;
+use preman_golden as js;
 
-pub mod atomic;
-pub mod collections;
-pub mod definitions;
-pub mod discover;
-pub mod environments;
-pub mod files;
-pub mod links;
-pub mod path;
-pub mod paths;
-pub mod request_file;
-pub mod resources;
-pub mod schemas;
-pub mod text;
+mod errors;
 
-#[cfg(test)]
-mod tests;
+use preman_workspace::{
+    atomic, collections, definitions, discover, environments, files, links, paths, request_file,
+    resources,
+};
 
 use collections::{RequestEntry, RequestGroup, RunTarget};
 use definitions::{GroupDefinition, GroupKind};
 use discover::Workspace;
 
-#[cfg(test)]
 thread_local! {
     /// The last error `message` flattened, so the tests can check the details and exit code that
     /// the bridge does not carry.
     static LAST_ERROR: std::cell::RefCell<Option<PremanError>> = const { std::cell::RefCell::new(None) };
 }
 
+/// What the recorded cases write and then read back, made by the cases themselves in order.
+const SCRATCH: &str = "fixtures/scratch";
+/// The scratch workspace whose personal environments live under the home directory.
+const SCRATCH_PERSONAL: &str = "fixtures/scratch/ws-personal";
+/// Where personal workspace directories live under the home directory.
+const PERSONAL_PARENT: &str = ".config/preman/workspaces";
+
+/// Holds the scratch directory for one replay: both replays write it, so they take turns, and each
+/// starts from none, as the recording did. The scratch workspace's personal directory goes too.
+pub fn fresh_scratch() -> std::sync::MutexGuard<'static, ()> {
+    static SCRATCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = SCRATCH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Where the recording put it: `$USER_HOME/.config/preman/workspaces/ws-personal-$SHA8{..}`.
+    let scratch_personal = preman_golden::path("crates/preman-workspace").join(SCRATCH_PERSONAL);
+    let personal = std::path::Path::new(&preman_golden::home())
+        .join(PERSONAL_PARENT)
+        .join(format!(
+            "ws-personal-{}",
+            preman_golden::sha8(&scratch_personal.to_string_lossy())
+        ));
+    for dir in [crate_dir.join(SCRATCH), personal] {
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::NotFound,
+                "cannot clear {}: {error}",
+                dir.display()
+            );
+        }
+    }
+    guard
+}
+
 fn message(error: PremanError) -> String {
-    #[cfg(test)]
     LAST_ERROR.with(|last| *last.borrow_mut() = Some(error.clone()));
     error.message
 }
@@ -483,7 +505,7 @@ pub fn resolve_auth(
 ) -> Result<Option<serde_json::Value>, String> {
     // The request's own block wins before the entry is read, as in the TypeScript: `null` is a
     // block (`!== undefined`), only `undefined` inherits.
-    let resolved = if crate::js::is_undefined(&request_auth) {
+    let resolved = if js::is_undefined(&request_auth) {
         files::resolve_auth(&entry_of(&entry)?, None)
     } else {
         Some(files::ResolvedAuth {

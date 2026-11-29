@@ -51,7 +51,7 @@ fn call(name: &str, args: &[Value]) -> Result<(), String> {
         "writeSharedLink" => {
             let options = args
                 .get(3)
-                .filter(|o| o.is_object() && !crate::js::is_undefined(o));
+                .filter(|o| o.is_object() && !preman_golden::is_undefined(o));
             super::write_shared_link(s(0), s(1), s(2), options.cloned()).map(drop)
         }
         "saveEnvironmentValues" => super::save_environment_values(s(0), arg(1)),
@@ -80,8 +80,10 @@ fn call(name: &str, args: &[Value]) -> Result<(), String> {
 
 #[test]
 fn given_recorded_failures_when_replayed_then_messages_details_and_exit_codes_match() {
+    let _scratch = super::fresh_scratch();
     let root = env!("CARGO_MANIFEST_DIR");
-    let golden = include_str!("../../tests/errors.jsonl").replace(CRATE_PLACEHOLDER, root);
+    let golden =
+        preman_golden::resolve(include_str!("../errors.jsonl")).replace(CRATE_PLACEHOLDER, root);
     let mut failures = Vec::new();
     let mut checked = 0;
     for line in golden.lines().filter(|l| !l.trim().is_empty()) {

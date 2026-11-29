@@ -12,13 +12,13 @@ use preman_errors::PremanError;
 use preman_http::port::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
-use preman_workspace::port::collections::{RequestEntry, list_requests};
-use preman_workspace::port::discover::require_workspace;
-use preman_workspace::port::links::shared_proto_root;
-use preman_workspace::port::path;
-use preman_workspace::port::paths::node_id_for;
-use preman_workspace::port::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
-use preman_workspace::port::text::{exists, trim};
+use preman_workspace::collections::{RequestEntry, list_requests};
+use preman_workspace::discover::require_workspace;
+use preman_workspace::links::shared_proto_root;
+use preman_workspace::path;
+use preman_workspace::paths::node_id_for;
+use preman_workspace::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
+use preman_workspace::text::{exists, trim};
 use preman_yaml::Value;
 use serde::Serialize;
 

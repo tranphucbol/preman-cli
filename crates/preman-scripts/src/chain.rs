@@ -39,8 +39,8 @@ pub fn known_script_types() -> impl Iterator<Item = &'static str> {
         .chain(POST_SCRIPT_TYPES)
 }
 
-pub use preman_workspace::port::definitions::GroupKind;
-pub use preman_workspace::port::files::{ScriptLevel, ScriptOrigin};
+pub use preman_workspace::definitions::GroupKind;
+pub use preman_workspace::files::{ScriptLevel, ScriptOrigin};
 
 /// `attribute`: only non-request origins are tagged (decision 8).
 fn attribute(origin: &ScriptOrigin, message: String) -> String {

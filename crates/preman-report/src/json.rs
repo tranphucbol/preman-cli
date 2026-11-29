@@ -4,7 +4,7 @@ use preman_protobuf::json::parse;
 use preman_protobuf::jsval::js_number;
 use preman_runner::{GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, RunOutcome};
 use preman_scripts::tests::{TestSummary, count_tests};
-use preman_workspace::port::files::ScriptOrigin;
+use preman_workspace::files::ScriptOrigin;
 use serde_json::{Map, Value, json};
 
 use crate::fixed_number;

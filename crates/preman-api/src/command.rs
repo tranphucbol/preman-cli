@@ -27,15 +27,15 @@ use preman_scripts::chain::{Protocol, RequestScript, ScriptGroup, resolve_script
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_vars::interpolate::{DynamicSource, interpolate_strict, next_token};
 use preman_vars::store::{Scope, VariableStore};
-use preman_workspace::port::collections::{RequestEntry, RunTarget, list_requests};
-use preman_workspace::port::discover::{load_preman_config, require_workspace};
-use preman_workspace::port::environments::load_globals;
-use preman_workspace::port::files::{FileReader, ResolvedAuth, ScriptLevel, resolve_auth};
-use preman_workspace::port::request_file::{
+use preman_workspace::collections::{RequestEntry, RunTarget, list_requests};
+use preman_workspace::discover::{load_preman_config, require_workspace};
+use preman_workspace::environments::load_globals;
+use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel, resolve_auth};
+use preman_workspace::request_file::{
     Protocol as RequestProtocol, parse_request_document, parse_request_file,
 };
-use preman_workspace::port::resources::load_resources;
-use preman_workspace::port::text::is_js_space;
+use preman_workspace::resources::load_resources;
+use preman_workspace::text::is_js_space;
 use preman_yaml::Value as Yaml;
 
 use self::curl::{CurlBody, CurlFormEntry, render_curl};

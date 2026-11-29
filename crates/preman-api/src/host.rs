@@ -22,12 +22,12 @@ use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::interpolate::DynamicSource;
 use preman_workspace::js;
-use preman_workspace::port::path;
-use preman_workspace::port::paths::{
+use preman_workspace::path;
+use preman_workspace::paths::{
     ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, definition_path_for, node_id_for, path_for_personal_id,
     personal_environments_dir_for,
 };
-use preman_workspace::port::text::exists;
+use preman_workspace::text::exists;
 use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize};
 

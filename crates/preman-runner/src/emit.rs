@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use preman_errors::Exit;
 use preman_scripts::TestResult;
 use preman_scripts::sandbox::{ConsoleLine, ScriptObserver, SideRequestRecord};
-use preman_workspace::port::collections::RequestEntry;
-use preman_workspace::port::paths::node_id_for;
+use preman_workspace::collections::RequestEntry;
+use preman_workspace::paths::node_id_for;
 use protocol::run::{
     FailureStage, HeaderPairs, ResponseFailure, ResponseHead, RunEvent, SentRequest, SseFrame,
     Status, Timings,

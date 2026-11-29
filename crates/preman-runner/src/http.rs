@@ -17,7 +17,7 @@ use preman_scripts::chain::{
 use preman_scripts::live::{LiveBody, LiveRequest, Property};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_workspace::port::files::resolve_auth;
+use preman_workspace::files::resolve_auth;
 use preman_yaml::Value as Yaml;
 use protocol::run::{FailureStage, SentRequest, Status};
 

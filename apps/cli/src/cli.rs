@@ -16,8 +16,8 @@ use preman_protobuf::jsval::{js_trim, number_to_string};
 use preman_report::RunReport;
 use preman_runner::{RunPorts, RunSelectionArgs, SharedFaker, run_selection};
 use preman_tls::certs::TlsCertInput;
-use preman_workspace::port::discover::find_workspace;
-use preman_workspace::port::paths::node_id_for;
+use preman_workspace::discover::find_workspace;
+use preman_workspace::paths::node_id_for;
 use regex::Regex;
 
 use crate::args::{Parsed, parse_args};

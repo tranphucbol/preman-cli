@@ -8,7 +8,7 @@ use preman_postman::port::convert::{FilePlan, SkippedItem, plan_workspace};
 use preman_postman::port::progress::NoProgress;
 use preman_postman::port::source_from_js;
 use preman_postman::port::write::apply_plan;
-use preman_workspace::port::paths::ORDER_STEP;
+use preman_workspace::paths::ORDER_STEP;
 use serde_json::{Value, json};
 use support::{TempDir, WORKSPACE_ID, detail_of, yaml};
 

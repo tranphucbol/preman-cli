@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use preman_errors::{Exit, PremanError};
 use preman_tls::certs::empty_tls_certs;
-use preman_workspace::port::path;
-use preman_workspace::port::text::{exists, io_message};
+use preman_workspace::path;
+use preman_workspace::text::{exists, io_message};
 use preman_yaml::check::Schema::{Array, Num, Object, Str};
 use preman_yaml::check::{Schema, field, optional, safe_parse};
 use preman_yaml::value::{Value, number_to_string};

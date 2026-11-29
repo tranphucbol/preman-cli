@@ -509,6 +509,13 @@ pub fn string_units(value: &Value) -> Option<Vec<u16>> {
     }
 }
 
+/// A structured `Option` result as the binary wire returned it: `None` is `undefined`.
+pub fn or_undefined<T: Serialize>(value: Option<T>) -> Value {
+    value.map_or_else(undefined, |value| {
+        serde_json::to_value(value).unwrap_or(Value::Null)
+    })
+}
+
 /// A number value, plain or marked.
 pub fn as_number(value: &Value) -> Option<f64> {
     match value {

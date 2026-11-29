@@ -6,10 +6,10 @@
 //! reach it without the transports (repo ADR 029).
 
 use preman_errors::PremanError;
-use preman_workspace::port::collections::{RequestEntry, RunTarget, resolve_selector};
-use preman_workspace::port::discover::Workspace;
-use preman_workspace::port::environments::{EnvironmentEntry, list_environments};
-use preman_workspace::port::text::trim;
+use preman_workspace::collections::{RequestEntry, RunTarget, resolve_selector};
+use preman_workspace::discover::Workspace;
+use preman_workspace::environments::{EnvironmentEntry, list_environments};
+use preman_workspace::text::trim;
 
 use crate::select::SelectionPort;
 

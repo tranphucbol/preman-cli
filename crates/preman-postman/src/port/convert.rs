@@ -4,12 +4,12 @@
 use std::collections::{HashMap, HashSet};
 
 use preman_errors::{Exit, PremanError};
-use preman_workspace::port::paths::{
+use preman_workspace::paths::{
     COLLECTIONS_DIR, DEFINITION_FILE, DOT_POSTMAN_DIR, ENVIRONMENT_SUFFIX, ENVIRONMENTS_DIR,
     ORDER_STEP, POSTMAN_DIR, REQUEST_SUFFIX, RESOURCES_DIR, RESOURCES_FILE, resolve_collision_with,
     sanitise_segment,
 };
-use preman_workspace::port::schemas::{GRPC_REQUEST, HTTP_REQUEST};
+use preman_workspace::schemas::{GRPC_REQUEST, HTTP_REQUEST};
 use preman_yaml::emit::stringify;
 use preman_yaml::value::{Map, Value};
 

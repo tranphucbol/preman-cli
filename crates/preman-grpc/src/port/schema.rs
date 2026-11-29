@@ -5,9 +5,9 @@
 use preman_errors::PremanError;
 use preman_http::port::headers::js_trim;
 use preman_protobuf::{Method, Schema, base64, jsval};
-use preman_workspace::port::links::{repo_root_for, shared_proto_root};
-use preman_workspace::port::path;
-use preman_workspace::port::resources::resolve_declared_spec;
+use preman_workspace::links::{repo_root_for, shared_proto_root};
+use preman_workspace::path;
+use preman_workspace::resources::resolve_declared_spec;
 use serde_json::Value;
 
 const METHOD_PATH_DETAIL: &str = "expected <package>.<Service>.<Method>";

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use indexmap::IndexSet;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use preman_workspace::port::path;
-use preman_workspace::port::paths::{DOT_POSTMAN_DIR, POSTMAN_DIR};
+use preman_workspace::path;
+use preman_workspace::paths::{DOT_POSTMAN_DIR, POSTMAN_DIR};
 
 /// `DEFAULT_DEBOUNCE_MS`: long enough to fold an editor's write-rename-chmod into one batch.
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(50);

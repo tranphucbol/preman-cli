@@ -3,7 +3,7 @@
 use preman_errors::PremanError;
 use preman_vars::interpolate::{DynamicSource, interpolate_strict};
 use preman_vars::store::VariableStore;
-use preman_workspace::port::files::FileReader;
+use preman_workspace::files::FileReader;
 use serde_json::Value;
 
 use super::headers::{KeyValue, js_trim, normalize_properties};

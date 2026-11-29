@@ -1,9 +1,9 @@
 //! Port of `write.ts`: a plan onto disk. Only new files, each written atomically.
 
 use preman_errors::{Exit, PremanError};
-use preman_workspace::port::atomic::write_file_atomic;
-use preman_workspace::port::path;
-use preman_workspace::port::text::{exists, io_message};
+use preman_workspace::atomic::write_file_atomic;
+use preman_workspace::path;
+use preman_workspace::text::{exists, io_message};
 
 use super::convert::FilePlan;
 use super::progress::{MigrationPhase, ProgressTracker};

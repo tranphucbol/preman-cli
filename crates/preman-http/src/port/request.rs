@@ -11,7 +11,7 @@ use preman_vars::store::VariableStore;
 use preman_vars::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
-use preman_workspace::port::files::{FileReader, ResolvedAuth, ScriptLevel};
+use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel};
 use preman_yaml::Value as Yaml;
 use url::Url;
 

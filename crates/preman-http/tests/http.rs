@@ -36,7 +36,7 @@ use preman_scripts::live::Property;
 use preman_scripts::send::HeaderValue;
 use preman_vars::interpolate::NoGenerators;
 use preman_vars::store::{Scope, VariableStore};
-use preman_workspace::port::files::FileReader;
+use preman_workspace::files::FileReader;
 use preman_yaml::value::Value as Yaml;
 use serde_json::{Value, json};
 use url::Url;

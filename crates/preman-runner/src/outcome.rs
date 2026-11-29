@@ -11,7 +11,7 @@ use preman_scripts::TestResult;
 use preman_scripts::sandbox::{ConsoleLine, SideRequestRecord};
 use preman_scripts::send::HeaderValue;
 use preman_scripts::tests::{TestSummary, count_tests};
-use preman_workspace::port::collections::RequestEntry;
+use preman_workspace::collections::RequestEntry;
 use serde_json::Value;
 
 /// `BaseRunOutcome`: what every request reports, whatever its protocol.

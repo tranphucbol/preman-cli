@@ -28,8 +28,8 @@ use preman_http::port::values::{js_string, store_from_js};
 use preman_protobuf::json::stringify;
 use preman_scripts::live::{Property, PropertyList};
 use preman_vars::interpolate::NoGenerators;
-use preman_workspace::port::collections::RequestEntry;
-use preman_workspace::port::definitions::{GroupDefinition, GroupKind};
+use preman_workspace::collections::RequestEntry;
+use preman_workspace::definitions::{GroupDefinition, GroupKind};
 use serde_json::{Value, json};
 
 use crate::js;

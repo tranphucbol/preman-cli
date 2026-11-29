@@ -8,8 +8,8 @@ use preman_api::mutate::{
     replace_file_text,
 };
 use preman_api::{Step, Value};
-use preman_workspace::port::path::{basename, dirname};
-use preman_workspace::port::paths::personal_environments_dir_for;
+use preman_workspace::path::{basename, dirname};
+use preman_workspace::paths::personal_environments_dir_for;
 use serde_json::json;
 use support::{clone_ws, collection_path, definition_path, read, usage};
 

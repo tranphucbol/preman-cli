@@ -5047,10 +5047,8 @@ version = "0.1.0"
 dependencies = [
  "icu_collator",
  "indexmap 2.14.2",
- "napi",
- "napi-build",
- "napi-derive",
  "preman-errors",
+ "preman-golden",
  "preman-tls",
  "preman-yaml",
  "serde",

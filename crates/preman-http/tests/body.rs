@@ -18,7 +18,7 @@ use preman_errors::PremanError;
 use preman_http::port::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
 use preman_vars::interpolate::NoGenerators;
 use preman_vars::store::{Scope, VariableStore};
-use preman_workspace::port::files::FileReader;
+use preman_workspace::files::FileReader;
 use serde_json::{Value, json};
 
 const FILE_BYTES: [u8; 4] = [0, 1, 2, 255];

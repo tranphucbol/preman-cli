@@ -50,7 +50,7 @@ pub fn list_environments_in(dir: &str) -> Result<Vec<EnvironmentEntry>, PremanEr
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for (name, kind) in crate::port::collections::read_dir(dir)? {
+    for (name, kind) in crate::collections::read_dir(dir)? {
         if kind.is_file() && name.ends_with(ENVIRONMENT_SUFFIX) {
             out.push(load_environment(&path::join(&[dir, &name]))?);
         }

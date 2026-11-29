@@ -2,7 +2,7 @@
 
 use preman_errors::PremanError;
 use preman_protobuf::jsval::js_trim;
-use preman_workspace::port::discover::require_workspace;
+use preman_workspace::discover::require_workspace;
 
 const MACOS: &str = "darwin";
 const OPEN_COMMAND: &str = "open";

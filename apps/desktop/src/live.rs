@@ -473,7 +473,7 @@ pub(crate) mod tests {
             .join("../..")
             .canonicalize()
             .unwrap();
-        let shared = preman_workspace::port::links::shared_proto_root();
+        let shared = preman_workspace::links::shared_proto_root();
         let text = text
             .replace(root, "<root>")
             .replace(&*repo.to_string_lossy(), "<repo>")

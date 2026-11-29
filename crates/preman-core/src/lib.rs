@@ -4,15 +4,15 @@
 pub use preman_errors::{Exit, PremanError};
 
 // workspace/discover.ts
-pub use preman_workspace::port::discover::{Workspace, find_workspace, require_workspace};
+pub use preman_workspace::discover::{Workspace, find_workspace, require_workspace};
 
 // workspace/collections.ts
-pub use preman_workspace::port::collections::{
+pub use preman_workspace::collections::{
     RequestEntry, RequestGroup, RunTarget, list_groups, list_requests, target_label, target_labels,
 };
 
 // workspace/environments.ts
-pub use preman_workspace::port::environments::EnvironmentEntry;
+pub use preman_workspace::environments::EnvironmentEntry;
 
 // runner.ts
 pub use preman_runner::outcome::{GroupRunItem, GroupRunOutcome, RunOutcome};
@@ -99,7 +99,7 @@ pub use preman_api::specs::{
 };
 
 // workspace/links.ts
-pub use preman_workspace::port::links::{
+pub use preman_workspace::links::{
     DEFAULT_SHARED_PROTO_ROOT, SHARED_PROTO_ROOT_ENV, SharedLink, shared_proto_root,
 };
 

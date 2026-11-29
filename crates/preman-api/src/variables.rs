@@ -5,14 +5,14 @@ use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::interpolate::{DynamicSource, interpolate};
 use preman_vars::store::{Scope, VariableStore};
-use preman_workspace::port::definitions::{GroupKind, read_group_definition};
-use preman_workspace::port::discover::{Workspace, require_workspace};
-use preman_workspace::port::environments::{
+use preman_workspace::definitions::{GroupKind, read_group_definition};
+use preman_workspace::discover::{Workspace, require_workspace};
+use preman_workspace::environments::{
     EnvironmentEntry, find_environment, globals_file, list_environments, load_globals,
     save_environment_values,
 };
-use preman_workspace::port::paths::{collection_dir_of, definition_path_for};
-use preman_workspace::port::text::locale_compare;
+use preman_workspace::paths::{collection_dir_of, definition_path_for};
+use preman_workspace::text::locale_compare;
 use serde::Serialize;
 
 use crate::mutate::set_definition_variable;

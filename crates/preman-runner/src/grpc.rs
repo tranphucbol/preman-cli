@@ -19,7 +19,7 @@ use preman_vars::interpolate::DynamicSource;
 use preman_vars::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
-use preman_workspace::port::files::{ScriptLevel, resolve_auth};
+use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
 use protocol::run::{FailureStage, SentRequest, Status};
 

@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_workspace::port::paths::sanitise_segment;
+use preman_workspace::paths::sanitise_segment;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{

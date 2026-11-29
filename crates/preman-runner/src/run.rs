@@ -12,11 +12,11 @@ use preman_api::selection::{
 use preman_errors::{Exit, PremanError};
 use preman_http::port::transport::AbortSignal;
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use preman_workspace::port::collections::{RunTarget, list_requests};
-use preman_workspace::port::discover::{Workspace, load_preman_config, require_workspace};
-use preman_workspace::port::environments::{EnvironmentEntry, load_globals};
-use preman_workspace::port::files::FileReader;
-use preman_workspace::port::resources::{Resources, load_resources};
+use preman_workspace::collections::{RunTarget, list_requests};
+use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
+use preman_workspace::environments::{EnvironmentEntry, load_globals};
+use preman_workspace::files::FileReader;
+use preman_workspace::resources::{Resources, load_resources};
 use protocol::run::RunEvent;
 use serde_json::Value;
 
