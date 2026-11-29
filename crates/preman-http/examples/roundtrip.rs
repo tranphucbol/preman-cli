@@ -1,4 +1,4 @@
-//! Sequential round trips against a local server, for the timing in rust/handoff/wave-3c-http.md:
+//! Sequential round trips against a local server, for the timing in docs/migration/handoff/wave-3c-http.md:
 //! `cargo run --release --example roundtrip -- <port> <count>` against a server already listening
 //! on `127.0.0.1:<port>` that answers every request.
 

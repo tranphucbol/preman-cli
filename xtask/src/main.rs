@@ -33,6 +33,8 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
                         the CLI's npm packages (npm/pack.mjs)
   codegen [--check]     the generated themes and the sandbox's script bundles; --check fails
                         when either is stale instead of rewriting it
+  verify                everything a release needs: the bun checks, `codegen --check`, `check`,
+                        `cases`, then both e2e suites
 ";
 
 const TAURI_CLI: &str = "@tauri-apps/cli@2.12.6";
@@ -56,6 +58,8 @@ const SCRIPT_BUNDLES: &str = "crates/preman-scripts/js/build.ts";
 /// for any `CI`, which every runner sets.
 const COLOUR_ENV: &[&str] = &["CI", "FORCE_COLOR", "NO_COLOR"];
 const CHECK_FLAG: &str = "--check";
+/// The root `package.json` scripts over the TypeScript that remains and the docs.
+const BUN_CHECKS: &[&str] = &["typecheck", "lint", "format:check", "test"];
 const RELEASE_FLAG: &str = "--release";
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -79,6 +83,7 @@ fn main() -> ExitCode {
         "dist" => dist(&args),
         "npm" => pack(&args),
         "codegen" => codegen(&args),
+        "verify" => verify(),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -341,6 +346,19 @@ fn dist(args: &[String]) -> Result {
     remove_dir(&out.join("stage"))?;
     eprintln!("xtask: {}", archive.display());
     Ok(())
+}
+
+/// What the cutover used to prove by hand (ADR-066): the release is a merge and a tag once this
+/// passes, so it runs every gate `ci.yml` runs, in the order a failure is cheapest to find.
+fn verify() -> Result {
+    run(tool("bun").args(["install", "--frozen-lockfile"]))?;
+    for script in BUN_CHECKS {
+        run(tool("bun").args(["run", script]))?;
+    }
+    codegen(&[CHECK_FLAG.to_owned()])?;
+    check()?;
+    cases(&[])?;
+    e2e(&[])
 }
 
 fn pack(args: &[String]) -> Result {

@@ -265,7 +265,7 @@ describe("the window chrome", () => {
 
     // Radix's `SelectContentImpl` closes on `window` blur and resize. Both close as a dismissal,
     // so the trigger takes the focus back, as Electron's does (measured, see
-    // rust/handoff/desktop-followups.md).
+    // docs/migration/handoff/desktop-followups.md).
     for (const [event, named] of [
       ["blur", "Blur"],
       ["resize", "Resize"],

@@ -10,10 +10,10 @@ crates/preman-appearance/palettes/
 # Same bargain, for the googleapis protos: verbatim is what makes a re-fetch reviewable.
 crates/preman-workspace/vendor/
 # The Rust tree (ADR-066) is formatted by `cargo fmt`; what else it holds is generated bindings,
-# recorded cases and YAML fixtures that are invalid on purpose. `rust/` keeps the migration's
-# paperwork, which was never formatted here. Prettier owns the TypeScript the Rust build bundles or
+# recorded cases and YAML fixtures that are invalid on purpose. `docs/migration/` is the port's
+# archived paperwork, which was never formatted here and is kept as written. Prettier owns the TypeScript the Rust build bundles or
 # drives: the editor island, the sandbox's JS and the desktop's WebDriver suites.
-rust/
+docs/migration/
 target/
 npm/
 crates/*

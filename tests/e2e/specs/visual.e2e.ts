@@ -5,7 +5,7 @@ import { Key } from "webdriverio";
 import { closeAll, closeSettings, loadSample, open, waitForTree, unstyledClasses } from "../support.js";
 
 // What Electron draws at the pinned 1200x800 and the default density, measured with Playwright on
-// `packages/desktop/dist` (rust/handoff/desktop-bugs-visual.md); the Tauri page has to match it.
+// `packages/desktop/dist` (docs/migration/handoff/desktop-bugs-visual.md); the Tauri page has to match it.
 const ELECTRON = {
   checkboxSize: 12,
   findFieldHeight: 30,

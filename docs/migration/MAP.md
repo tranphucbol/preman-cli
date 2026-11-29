@@ -4,12 +4,13 @@
 > day (see [README.md](README.md)). What still governs the code is in
 > [`docs/decisions/`](../decisions/README.md) from 063 on, and in [`AGENTS.md`](../../AGENTS.md).
 
-**Status 2026-11-29: phases A-D done; Phase E (Rust tree becomes the repository, ADR-066): E1-E3 done, E4 in progress.** Final verification from the main checkout on
-`rust-migration` (b94fac3): `rust/cutover.sh verify` exit 0 (repo typecheck/lint/format, Rust CLI
-trycmd + `app replay` 741/741, rust/desktop cargo tests, `bun run tauri:test` sample 13/13 and live
-8/8 spec files, screen locked, ADR-064), `PREMAN_SKIP_PERF=1 bun run test` 2415 passed / 33
-skipped, `test/perf.test.ts` 7/7. What is left is the user's: `rust/cutover.sh switch`, then
-`rust/cutover.sh publish vX.Y.Z`.
+**Status 2026-11-29: every phase done, A-E.** The Rust tree is the repository (ADR-066): `packages/`,
+`test/`, Electron and their tooling are deleted, and CI and the release are Rust only. Final
+verification from the main checkout on `rust-migration`: `cargo xtask verify` exit 0 (bun
+typecheck/lint/format:check/test with the island's 54 tests, `codegen --check`, fmt, clippy in three
+configurations, `cargo test --workspace` 1264 passed / 0 failed with every golden, the CLI's 741/741
+recorded cases, WebdriverIO sample 13/13 and live 8/8 spec files). What is left is the user's:
+merge `rust-migration` into `main` and push a `v*` tag (record 081).
 
 Goal: preman as a pure Rust app, CLI and Tauri 2 desktop app with a Rust UI, the TypeScript kept
 only as reference until the cutover. Branch `rust-migration`.
@@ -178,7 +179,7 @@ Rust from TypeScript and go away with the lift.
 | E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | done 2026-11-29 (`handoff/layout-move.md`): one root workspace and lock, crates/ apps/ tests/ npm/; CI desktop tests, Vitest 2420, tauri:test 13/13 + 8/8 green; app cases re-recorded with the weekday/date masked (`httpdate`) |
 | E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | done 2026-11-29 (`handoff/phase-e2.md`): napi gone; `crates/preman-golden` replays every corpus at the old gate counts (ADR-069/070); merged tls-rustls, vars-dynamic, grpc-client, cli-postman into their partners, `preman-update` into `apps/desktop/src/update/`, deleted `preman-core` and `preman-read-request-header` (ADR-073); run events in `preman_runner::wire` (ADR-071) fenced by `layering.rs` (ADR-072); `cargo test --workspace` one command (1234 tests); replay 741/741, Vitest 2410, e2e 13/13 + 8/8 after merge |
 | E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | done 2026-11-29 (`handoff/phase-e3.md`): fixtures in `tests/fixtures`, island + app.css in `apps/web/island` (`@preman/island`), sandbox JS in `crates/preman-scripts/js` (`@preman/scripts-js`), google protos in `crates/preman-workspace/vendor`, palettes in `crates/preman-appearance/palettes`; parity tests frozen (ADR-076); `cargo xtask` (ADR-077) replaces build.sh and `tauri:*`; replay 741/741 after merge |
-| E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | E4a (delete the TypeScript and Electron, CI and release Rust only, `cargo xtask verify`) and E4b (this paperwork moved to `docs/migration/`, live decisions as repo records 064-082, AGENTS.md, README and `docs/` for the Rust repository; `handoff/phase-e4b.md`) |
+| E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | E4a (delete the TypeScript and Electron, CI and release Rust only, `cargo xtask verify`) and E4b (this paperwork moved to `docs/migration/`, live decisions as repo records 064-082, AGENTS.md, README and `docs/` for the Rust repository; `handoff/phase-e4b.md`) — done 2026-11-29, see merge notes |
 
 ## Orchestration
 
@@ -534,6 +535,21 @@ as questions during Phase A.
   refocuses as Electron (ADR-065). Orchestrator after merge: hidden window warns by default,
   lifecycle spec bounds fit a laptop panel. `bun run tauri:test` from the main checkout with the
   screen locked: sample 13/13, live 8/8.
+
+- `rust/phase-e4b` and `rust/phase-e4a` merged 2026-11-29 (ae74509, d4a35fd; handoffs
+  `handoff/phase-e4b.md`, `handoff/phase-e4a.md`). E4b moved this paperwork here and wrote records
+  064-082, AGENTS.md, README and `docs/`; E4a deleted `packages/`, `test/`, Vitest, the TS record and
+  bench scripts and Electron, gave the island, the sandbox's JS and `tests/e2e` their own lint,
+  format and types, and made CI and the release Rust only. Orchestrator after merge: added
+  `cargo xtask verify` (bun checks, `codegen --check`, `check`, `cases`, both e2e suites), deleted
+  `rust/cutover.sh`, `.prettierignore` skips `docs/migration/`, seven stale `rust/` paths point
+  here. Left as known gaps, not blockers: no test of engine-host restarts; engine-client, web log
+  model, import and command panes thinly tested; Electron's static style checks partly ported
+  (`apps/web/tests/stylesheet.rs`); no test pins `preman-protocol`'s copies of `ORDER_STEP`,
+  `ORDER_ABSENT`, `GROUP_DEFINITION_SUFFIX`; record 032 (Linux watcher) not re-checked on `notify`;
+  three suspected page issues seen in code only (island menus may paint the island background,
+  1px resize handles, console drawer not virtualized). Windows and Linux bundles first build in
+  the release workflow.
 
 ## Out of scope
 

@@ -1,4 +1,4 @@
-//! `cargo run --release --example bench`: the numbers in `rust/handoff/wave-3b-scripts.md`.
+//! `cargo run --release --example bench`: the numbers in `docs/migration/handoff/wave-3b-scripts.md`.
 //! With a script argument it runs that script once and prints what it produced instead.
 
 use std::time::{Duration, Instant};

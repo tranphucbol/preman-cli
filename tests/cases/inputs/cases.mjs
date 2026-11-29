@@ -247,7 +247,7 @@ add("env-set-missing-value", ws("env", "set", "greeting"));
 add("env-set-missing-key", ws("env", "set"));
 add("env-set-named-unknown", ws("env", "set", "a", "b", "-e", "NOPE"));
 // One blank line, not two: the TypeScript re-print folds a run of blank lines into one and the Rust
-// splice keeps them as written (rust/DECISIONS.md ADR-013, ADR-040). Both turn CRLF into LF.
+// splice keeps them as written (docs/migration/DECISIONS.md ADR-013, ADR-040). Both turn CRLF into LF.
 add("env-set-crlf-file", ws("env", "set", "greeting", "hi"), {
   files: {
     [`${WS}/postman/environments/LOCAL.environment.yaml`]:

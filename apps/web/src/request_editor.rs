@@ -2,7 +2,7 @@
 //!
 //! Every edit is a `FieldEdit` on the open tab (`stores/tabs.ts`), projected over the saved document
 //! for display; nothing reaches the engine until Save or Send. What is left out this round, and why,
-//! is in `rust/handoff/desktop-round-3.md`: the command aside, the protos pane, the token box and
+//! is in `docs/migration/handoff/desktop-round-3.md`: the command aside, the protos pane, the token box and
 //! the body preview all need engine answers the stub does not give.
 
 use dioxus::core::spawn_forever;

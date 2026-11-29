@@ -2,7 +2,7 @@
 
 `packages/core/src/scripts/` in Rust: the pm script sandbox on rquickjs (ADR-009, ADR-010,
 ADR-036).
-A plain library crate, not bridged (ADR-028); see `rust/handoff/wave-3b-scripts.md`.
+A plain library crate, not bridged (ADR-028); see `docs/migration/handoff/wave-3b-scripts.md`.
 
 - `src/sandbox.rs`: `Sandbox::run(ScriptRun) -> ScriptOutcome`, the port of `runScript`.
 - `src/live.rs`: `PropertyList`, `Url`, `LiveBody`, `LiveRequest`.

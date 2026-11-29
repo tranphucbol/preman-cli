@@ -1,6 +1,6 @@
 /*
- * The page's stylesheet: `app.css`, tokens and all, which the Electron renderer also imports, so
- * both apps are one design system. Tailwind scans the Dioxus sources as text (`@source`), which is
+ * The page's stylesheet: `app.css`, the tokens and their why (`docs/design-system.md` picks
+ * between them). Tailwind scans the Dioxus sources as text (`@source`), which is
  * why every class string in `apps/web/src` is a whole literal.
  *
  * The island's own React (the find bar, `Controls`, the token overlay) lives in `src/`, under
