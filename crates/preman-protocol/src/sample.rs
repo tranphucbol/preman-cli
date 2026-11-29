@@ -13,7 +13,7 @@ pub const BIG_REQUESTS: usize = 5000;
 const WS: &str = include_str!("../fixtures/ws.catalog.json");
 const HTTP_WS: &str = include_str!("../fixtures/http-ws.catalog.json");
 
-// The shape of `test/support/big-workspace.ts`, constant for constant.
+// The shape of `tests/support/big-workspace.ts`, constant for constant.
 const REQUESTS_PER_FOLDER: usize = 10;
 const FOLDERS_PER_COLLECTION: usize = 5;
 const HTTP_EVERY: usize = 2;
@@ -27,7 +27,7 @@ const ENVIRONMENT_SUFFIX: &str = ".environment.yaml";
 const GRPC_LABEL: &str = "Measure";
 const HTTP_LABEL: &str = "POST";
 
-/// A sample by name: `ws` (test/fixtures/ws), `http-ws` (test/fixtures/http-ws), `responses` (see
+/// A sample by name: `ws` (tests/fixtures/ws), `http-ws` (tests/fixtures/http-ws), `responses` (see
 /// [`responses`]), `big` (5000 generated requests) or `big:N` (N of them). `None` for anything
 /// else.
 pub fn named(name: &str) -> Option<Catalog> {

@@ -31,8 +31,8 @@ fn bench(name: &str, iterations: u32, mut run: impl FnMut()) {
 
 fn main() {
     let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let ws = format!("{repo}/test/fixtures/ws");
-    let http_ws = format!("{repo}/test/fixtures/http-ws");
+    let ws = format!("{repo}/tests/fixtures/ws");
+    let http_ws = format!("{repo}/tests/fixtures/http-ws");
     let recorded = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/recorded/import.jsonl"

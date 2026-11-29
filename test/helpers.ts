@@ -8,7 +8,7 @@ import { requireWorkspace, type Workspace } from "@preman/core/workspace/discove
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export const FIXTURES_DIR = resolve(here, "fixtures");
+export const FIXTURES_DIR = resolve(here, "../tests/fixtures");
 /** The read-only fixture workspace checked into the repo. */
 export const FIXTURE_WS = join(FIXTURES_DIR, "ws");
 /** A gRPC-free workspace with no `.postman/`, used by the HTTP suites. */
@@ -17,9 +17,9 @@ export const FIXTURE_PROTO = join(FIXTURE_WS, "src/main/proto/echo/echo.proto");
 export const FIXTURE_INCLUDE_DIR = join(FIXTURE_WS, "src/main/proto");
 export const DATA_DIR = join(FIXTURES_DIR, "data");
 
-/** Committed certificates; regenerate with `test/fixtures/ssl/generate.sh`. */
+/** Committed certificates; regenerate with `tests/fixtures/ssl/generate.sh`. */
 export const SSL_DIR = join(FIXTURES_DIR, "ssl");
-/** Must match PASSPHRASE in `test/fixtures/ssl/generate.sh`. */
+/** Must match PASSPHRASE in `tests/fixtures/ssl/generate.sh`. */
 export const CLIENT_KEY_PASSPHRASE = "preman-test";
 
 export function sslPath(name: string): string {

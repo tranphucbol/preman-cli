@@ -4,7 +4,7 @@
 // logged; `ensure.mjs` (the recording's `--db-reset`) clears the log before each case and
 // `dump.mjs` (its `--db-dump`) prints it after, so a case records the bytes that reached the
 // wire next to what preman printed. The handlers mirror `test/e2e.test.ts`, `test/helpers.ts`
-// and `test/tls-e2e.test.ts`, with the certificates from `test/fixtures/ssl/`.
+// and `test/tls-e2e.test.ts`, with the certificates from `tests/fixtures/ssl/`.
 //
 // Started on demand by `ensure.mjs`, detached, and exits after IDLE_EXIT_MS without a reset or a
 // dump, or when `ensure.mjs` asks for a different version of this file.
@@ -21,8 +21,8 @@ import { PORTS } from "./ports.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../..");
-const SSL = join(repo, "test/fixtures/ssl");
-const PROTO_ROOT = join(repo, "test/fixtures/ws/src/main/proto");
+const SSL = join(repo, "tests/fixtures/ssl");
+const PROTO_ROOT = join(repo, "tests/fixtures/ws/src/main/proto");
 export const VERSION = createHash("sha256")
   .update(readFileSync(fileURLToPath(import.meta.url)))
   .update(readFileSync(join(here, "ports.mjs")))

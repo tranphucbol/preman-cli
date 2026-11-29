@@ -11,7 +11,7 @@ import { applyPlan } from "@preman/core/postman/write.js";
 import { listRequests } from "@preman/core/workspace/collections.js";
 import { requireWorkspace } from "@preman/core/workspace/discover.js";
 import { parseRequestFile } from "@preman/core/workspace/request-file.js";
-import { cloudFixture } from "./support/postman-cloud.js";
+import { cloudFixture } from "../tests/support/postman-cloud.js";
 
 const PROFILE = {
   type: "bearer",

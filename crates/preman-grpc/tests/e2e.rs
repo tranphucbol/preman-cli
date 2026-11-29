@@ -1,5 +1,5 @@
 //! What `test/e2e.test.ts` proves against a grpc-js server, proven against an in-process tonic
-//! server (ADR-028): the `Echo` request of `test/fixtures/ws` resolved by `resolve_grpc_call`,
+//! server (ADR-028): the `Echo` request of `tests/fixtures/ws` resolved by `resolve_grpc_call`,
 //! sent by `GrpcEngine`, and the bytes and headers that reached the server.
 #![expect(
     non_snake_case,
@@ -33,7 +33,7 @@ const SERVICE: &str = "test.echo.EchoService";
 const TIMEOUT_MS: u64 = 5000;
 
 fn ws() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/ws")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ws")
 }
 
 fn text(path: &Path) -> String {

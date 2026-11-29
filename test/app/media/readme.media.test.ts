@@ -10,7 +10,7 @@
  */
 import type { Locator, Page } from "playwright-core";
 import { httpWorkspace, HTTP_ENVIRONMENT } from "../fixtures.js";
-import { clickVisibly, pause, pressVisibly, typeSlowly } from "./pace.js";
+import { clickVisibly, pause, pressVisibly, typeSlowly } from "../../../tests/e2e/media/pace.js";
 import { mediaSuite, scene } from "./scenes.js";
 
 const REQUEST_ROW_SELECTOR = '[role="treeitem"]:not([aria-expanded])';

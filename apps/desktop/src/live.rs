@@ -334,7 +334,7 @@ pub(crate) mod tests {
 
     pub(crate) fn fixture() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/ws");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ws");
         copy(&source, dir.path());
         let root = dir.path().canonicalize().unwrap().to_string_lossy().into_owned();
         (dir, root)

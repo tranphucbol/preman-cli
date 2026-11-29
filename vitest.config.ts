@@ -40,7 +40,7 @@ const TEST_ENV = {
   XDG_CONFIG_HOME: join(tmpdir(), "preman-test-config"),
 };
 
-/** One Vitest project over one `test/fixtures/`; the packages only carry build config. */
+/** One Vitest project over one `tests/fixtures/`; the packages only carry build config. */
 export default defineConfig({
   resolve: {
     alias: {

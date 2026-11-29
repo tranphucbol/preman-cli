@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { concatList } from "./app/media/timeline.js";
+import { concatList } from "../tests/e2e/media/timeline.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 /** Every Markdown file a reader reaches from the README without leaving the repository. */

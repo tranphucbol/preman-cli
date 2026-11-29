@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 import { ROW_SELECTOR, closeSettings, intents, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
 
-// The shell's `ws` sample: `buildCatalog` over test/fixtures/ws, committed as
+// The shell's `ws` sample: `buildCatalog` over tests/fixtures/ws, committed as
 // crates/preman-protocol/fixtures/ws.catalog.json, in catalog order.
 const FIXTURE_ROWS = ["payment", "Ping", "Echo", "Legacy Http", "Descriptor Only", "nested", "Deep Echo"];
 const COLLECTION_ID = "postman/collections/payment";

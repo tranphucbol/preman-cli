@@ -104,7 +104,7 @@ const SUITE_ID = "postman/collections/admin/suite";
 const QC_ENV_PATH = "postman/environments/QC.environment.yaml";
 const REQUEST_SUFFIX = ".request.yaml";
 const SEPARATOR_LENGTH = 1;
-/** `test/fixtures/data/users.csv` has two rows, and one request runs once per row. */
+/** `tests/fixtures/data/users.csv` has two rows, and one request runs once per row. */
 const CSV_ROWS = 2;
 const MARKER_KEY = "run_marker";
 

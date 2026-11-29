@@ -539,7 +539,7 @@ mod tests {
     fn echo() -> MessageDescriptor {
         let root = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../test/fixtures/ws/src/main/proto"
+            "/../../tests/fixtures/ws/src/main/proto"
         );
         let schema =
             crate::schema::load_proto_file(&format!("{root}/echo/echo.proto"), &[root.to_string()])

@@ -12,9 +12,9 @@ use preman_errors::Exit;
 use preman_workspace::port::path;
 use preman_workspace::port::paths::personal_dir_for;
 
-pub const FIXTURE_WS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/ws");
+pub const FIXTURE_WS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/ws");
 pub const FIXTURE_HTTP_WS: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/http-ws");
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/http-ws");
 pub const PROTOCOL_FIXTURES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../preman-protocol/fixtures");
 

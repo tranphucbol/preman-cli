@@ -516,7 +516,7 @@ differently; `test/perf.test.ts` fails if any source names the barrel again.
 
 ## Where the fixtures come from
 
-`test/support/big-workspace.ts` — `writeBigWorkspace(n)` writes an n-request workspace into a temp
+`tests/support/big-workspace.ts` — `writeBigWorkspace(n)` writes an n-request workspace into a temp
 directory and returns `{root, requests, nodes, cleanup}`. Ten requests per folder, five folders per
 collection, alternating gRPC and HTTP, each request carrying a realistic message, metadata and two
 scripts.
@@ -526,5 +526,5 @@ just-written tree costs six seconds where the second costs four hundred millisec
 generator that leaves that bill unpaid hands it to whichever case reads first. The argument is in
 the section on the five-thousand-request open, and in the function's own comment.
 
-Generated rather than committed: a thousand YAML files in `test/fixtures/` would make every
+Generated rather than committed: a thousand YAML files in `tests/fixtures/` would make every
 `git status` in this repository slower for one test.

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { CDPSession } from "playwright-core";
 import type { LaunchedApp } from "../harness.js";
-import { concatList, type Frame } from "./timeline.js";
+import { concatList, type Frame } from "../../../tests/e2e/media/timeline.js";
 
 export const MEDIA_DIRECTORY = resolve(import.meta.dirname, "../../../docs/media");
 /** A README is read on a phone too; past ~2 MiB a GIF is a page that will not load. */

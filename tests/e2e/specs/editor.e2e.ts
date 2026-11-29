@@ -13,7 +13,7 @@ import {
   waitForTree,
 } from "../support.js";
 
-// The shell's `http-ws` sample: test/fixtures/http-ws, with its documents committed as
+// The shell's `http-ws` sample: tests/fixtures/http-ws, with its documents committed as
 // crates/preman-protocol/fixtures/http-ws.documents.jsonl and its recorded run as run-events.jsonl.
 const HTTP_NODES = 10;
 /** `motion::DETAIL_MS`: the console call detail opens over this long. */

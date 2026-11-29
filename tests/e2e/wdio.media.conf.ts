@@ -1,5 +1,5 @@
 // The README's GIFs from the Tauri app (`media/`), against Electron's scene workspace: a copy of
-// test/fixtures/http-ws named `admin-api`, its QC environment pointed at a server in this process.
+// tests/fixtures/http-ws named `admin-api`, its QC environment pointed at a server in this process.
 // Gated twice, like Electron's: PREMAN_TAURI_APP=1, and PREMAN_README_MEDIA because a run rewrites
 // the tracked GIFs under `apps/desktop/media/`. `build.sh media` sets both.
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { configFor } from "./wdio.conf.js";
 import { WORKSPACE_ENV } from "./wdio.live.conf.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = resolve(HERE, "..", "..", "test", "fixtures", "http-ws");
+const FIXTURE = resolve(HERE, "..", "..", "tests", "fixtures", "http-ws");
 /** The app titles a workspace after its folder, so this is the name a GIF shows. */
 const WORKSPACE_NAME = "admin-api";
 const ENVIRONMENT_FILE = join("postman", "environments", "QC.environment.yaml");
