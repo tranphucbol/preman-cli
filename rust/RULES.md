@@ -13,10 +13,10 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - A port that parallelises reads must raise errors in the order the original throws them: keep each result in traversal order and raise while emitting.
 - A crate that depends on another bridged crate uses it with default-features = false, or the dependency's wire init replaces its own ('wire buffers are not registered').
 - When a gate fails on size because of code that is not bridged, move that code into a plain crate instead of growing the port.
-- Re-record core-grpc-client-rs/record/wire.mjs whenever @grpc/grpc-js changes, and add a case to core-protobuf-rs/record/converter.mjs with every change to core-protobuf-rs.
+- Re-record preman-grpc-client/record/wire.mjs whenever @grpc/grpc-js changes, and add a case to preman-protobuf/record/converter.mjs with every change to preman-protobuf.
 - A crate other crates depend on must not force features on shared dependencies (e.g. serde_json/arbitrary_precision); put such features behind its default napi feature.
 - A wdio click that moves the desktop body viewer must retry while a body window is still loading: the viewer drops moves during a load, as Electron's does.
 - Progress or counters that depend on task interleaving are compared as phase order plus count, never by exact value.
-- Each wdio spec file gets its own app and throwaway profile (rust/desktop/e2e/launch.ts); a spec never relies on what another spec left.
+- Each wdio spec file gets its own app and throwaway profile (tests/e2e/launch.ts); a spec never relies on what another spec left.
 - A wdio read of a data-* measurement waits until the page has written it.
 - An e2e command that ends the app is sent without awaiting its reply.

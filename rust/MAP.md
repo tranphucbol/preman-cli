@@ -84,6 +84,8 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 064 | Motion specs hold the animation and set its time |
 | 065 | Select dismissal follows Radix, focus included |
 | 066 | The Rust tree becomes the repository: root workspace, crates/ + apps/, merges, golden tests, xtask, TS deleted before cutover |
+| 067 | Until E2, Rust tests run per crate: the napi features break `cargo test --workspace` |
+| 068 | The desktop binary is `preman-desktop` in `target/`; bundles keep `mainBinaryName = preman` |
 
 ## Research
 
@@ -105,30 +107,30 @@ States: `open`, `claimed by <session> <date>`, `done (<gate>, <replay>)`. Waves 
 | --- | --- |
 | `app record` the CLI (every command, error paths, traps) | done (741 cases in `app-cases/`: 426 inputs, 15 doc examples, 300 traps) |
 | `app replay` against the original: 100% | done (741/741) |
-| `app front-door`: clap parser, everything falls back | done (`rust/app`, 741/741, fallback 100%) |
+| `app front-door`: clap parser, everything falls back | done (`apps/cli`, 741/741, fallback 100%) |
 
 ### Phase B: core and CLI
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 0 | `packages/core/src/errors.ts` | 20 | done (`core-errors-rs`, plain crate: bridge refuses a class extending Error, so no gate; cargo tests) |
-| 0 | `packages/core/src/json/` | 71 | done (`core-json-rs`, gate, 498/498) |
-| 0 | `packages/cli/src/postman.ts` | 15 | done (`cli-postman-rs`, gate, 1/1, macOS branch only recorded) |
-| 1 | `packages/core/src/data/` | 80 | done (`core-data-rs`, gate, 496/496) |
-| 1 | `packages/core/src/tls/` | 191 | done (`core-tls-rs`, gate, 710/710, at its size limit; rustls glue in plain `core-tls-rustls-rs`: `secureContextOptions`/`httpsRequestOptions` = `client_config`, `grpcChannelCredentials` = `client_config` with h2 ALPN in wave 4) |
-| 1 | `packages/core/src/vars/dynamic/` | 302 | done (`core-vars-dynamic-rs`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `core_scripts_rs::FakerSource`) |
-| 2 | `packages/core/src/vars/` | 211 | done (`core-vars-rs`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
-| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`core-workspace-rs`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`core-auth-rs`, gate, 1154/1154), both on the new shared `core-yaml-rs` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`core-scripts-rs`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`core-http-rs`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
-| 4 | `packages/core/src/grpc/` | 476 | done (`core-grpc-rs`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `core-grpc-client-rs` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `core-protobuf-rs` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
-| 4 | `packages/core/src/postman/` | 892 | done (`core-postman-rs`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
-| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `core-api-rs` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `core-runner-rs` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `core-api-rs` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `core-api-rs` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `core-import-rs` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
-| 6 | `packages/core/src/report/` | 241 | done (plain `core-report-rs`: json, junit, xml, origin; 6 cargo tests + replay; desktop report export uses it) |
-| 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | done (`cli-rs`; TTY picker on `inquire`, see open questions) |
-| 7 | `packages/core/src/index.ts` (the library surface) | 149 | done (`rust/core-rs` = `preman-core`, re-exports the surface in `index.ts` order, a test names every item; shape differences listed in its crate doc) |
-| 8 | `packages/cli/src/render/` | 665 | done (`cli-rs`, own picocolors copy) |
-| 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | done (`cli-rs`) |
-| 10 | `packages/cli/src/main.ts` | 503 | done (`cli-rs`, wired with `app wire . cli-rs --command preman --command copy ... --command run`, kill switch `RUST_ANYTHING_UNIT_CLI=original`; replay 730/741, fallback 0%) |
-| 11 | `packages/cli/src/bin.ts` | 24 | done (`rust/app` main hands every argv to `cli_rs::run`) |
+| 0 | `packages/core/src/errors.ts` | 20 | done (`preman-errors`, plain crate: bridge refuses a class extending Error, so no gate; cargo tests) |
+| 0 | `packages/core/src/json/` | 71 | done (`preman-json`, gate, 498/498) |
+| 0 | `packages/cli/src/postman.ts` | 15 | done (`preman-cli-postman`, gate, 1/1, macOS branch only recorded) |
+| 1 | `packages/core/src/data/` | 80 | done (`preman-data`, gate, 496/496) |
+| 1 | `packages/core/src/tls/` | 191 | done (`preman-tls`, gate, 710/710, at its size limit; rustls glue in plain `preman-tls-rustls`: `secureContextOptions`/`httpsRequestOptions` = `client_config`, `grpcChannelCredentials` = `client_config` with h2 ALPN in wave 4) |
+| 1 | `packages/core/src/vars/dynamic/` | 302 | done (`preman-vars-dynamic`, gate, 2231/2231; faker generators run as faker-js in rquickjs per ADR-035: `preman_scripts::FakerSource`) |
+| 2 | `packages/core/src/vars/` | 211 | done (`preman-vars`, gate, 981/981; `Template`, `resolveList` cargo-tested only: not bridgeable) |
+| 3 | `auth/` + `http/` + `scripts/` + `workspace/` (tangled, one piece) | 3995 | split: `workspace/` done (`preman-workspace`, gate, 1538/1538 incl. 3 known diffs; `fileReader`, `resolveCollisionWith`, `loadResources`, `setKeyedValues` Rust-only, not bridgeable), `auth/` done (`preman-auth`, gate, 1154/1154), both on the new shared `preman-yaml` (YAML parse/emit/edit + zod checker, cargo tests); `scripts/` done (`preman-scripts`, plain crate on rquickjs, 119 cargo tests, not wired; workspace converts into `chain::ScriptGroup`, `http/` implements `send::HttpPort`); `http/` done (`preman-http`, gate, 969/969, 145 cargo tests incl. 57 Node wire cases and 89 TS-written errors; `HttpEngine` implements `send::HttpPort`; own HTTP/1.1 transport, no connection reuse yet, ADR-011 amendment) |
+| 4 | `packages/core/src/grpc/` | 476 | done (`preman-grpc`, gate, 282/282 with 1 ADR-003 known diff, coverage 100%; plain `preman-grpc-client` (hyper HTTP/2 unary client, 39 grpc-js wire scenarios) and `preman-protobuf` (protobufjs port, 774 conversions); bench 2.5x slower through napi, so a library for the runner, not enabled) |
+| 4 | `packages/core/src/postman/` | 892 | done (`preman-postman`, gate, 118/118, coverage 85%; bench 7.9x slower through napi, so a library for wave 5 `api/migrate.ts`, not enabled) |
+| 5 | `api/` + `command/` + `import/` + `runner.ts` (tangled, one piece) | 5250 | read side done as plain ports in `preman-api` (catalog, mutate, variables, preview, grep, git, watch; cargo tests against TS-generated fixtures, `mutate` errors byte-identical); done. Split: 5a done: `runner.ts` + `api/{run,events,bodies}` in plain `preman-runner` (20/20 TS runSelection scenarios, 5/5 protocol runs, 56 ported Vitest cases), `api/{select,selection}` in `preman-api` (14 tests); 5b done: `api/{lint,protos,specs,import,command,migrate,inspect,environments}` + `command/` as `preman-api` modules (`tests/recorded.rs`, 537/537 TS-recorded scenarios incl. 134 errors and every file written), `import/` as bridged `preman-import` (gate, 756/756, 185 TS errors replayed; 1.1x slower through napi, not enabled) |
+| 6 | `packages/core/src/report/` | 241 | done (plain `preman-report`: json, junit, xml, origin; 6 cargo tests + replay; desktop report export uses it) |
+| 6 | `packages/cli/src/import.ts`, `prompt.ts` | 147 | done (`apps/cli`; TTY picker on `inquire`, see open questions) |
+| 7 | `packages/core/src/index.ts` (the library surface) | 149 | done (`crates/preman-core` = `preman-core`, re-exports the surface in `index.ts` order, a test names every item; shape differences listed in its crate doc) |
+| 8 | `packages/cli/src/render/` | 665 | done (`apps/cli`, own picocolors copy) |
+| 9 | `packages/cli/src/progress.ts`, `reporters/` | 158 | done (`apps/cli`) |
+| 10 | `packages/cli/src/main.ts` | 503 | done (`apps/cli`, wired with `app wire . apps/cli --command preman --command copy ... --command run`, kill switch `RUST_ANYTHING_UNIT_CLI=original`; replay 730/741, fallback 0%) |
+| 11 | `packages/cli/src/bin.ts` | 24 | done (`apps/cli` main hands every argv to `preman::run`) |
 
 `packages/core/src/native/`, `vite.*.ts` and the build scripts are not ported: they exist to load
 Rust from TypeScript and go away with the lift.
@@ -137,22 +139,22 @@ Rust from TypeScript and go away with the lift.
 
 | Wave | Unit | Lines | State |
 | ---: | --- | ---: | --- |
-| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | done: read side of `host.ts` done (`core-api-rs/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `core_runner_rs::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `core_api_rs::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `core-report-rs`; native dialogs behind one `dialog` command. Desktop finish done: `plan-import` and import phases in the engine host, Postman migration in the shell (`app/src/migration.rs`, ADR-052), live log stream and resource sampler (`app/src/diagnostics.rs`, `app/src/resources.rs`) |
+| 7 | `packages/desktop/src/engine/` (Tauri commands and channels) | 1151 | done: read side of `host.ts` done (`preman-api/src/host.rs` + `app/src/live.rs`, opened from `PREMAN_WORKSPACE`; save, mutations, watcher, git status); runs, protos and bodies still on the stub. Engine round 2 done: commands async, host reads outside its lock, run seam `app/src/runs.rs` (`Runner` trait, Electron's 32 ms / 500-frame batching), live wdio suite `e2e/live` (`wdio.live.conf.ts`) on a copy of `test/fixtures/ws`. Desktop runs done: `app/src/run_live.rs` (`LiveRunner`, port of `startRun`) on `preman_runner::RunThread`, cancel through `AbortSignal`, app `bodies.rs` gone, live wdio `e2e/live/run.e2e.ts`. Desktop protos done: `app/src/protos.rs` (`list-methods`, `message-skeleton`, specs, collect/plan/apply/remove specs, link checkout, plan-command, run-report) on `preman_api::protos::ProtoCache`; `app/src/reports.rs` keeps the newest 20 run results and writes reports with `preman-report`; native dialogs behind one `dialog` command. Desktop finish done: `plan-import` and import phases in the engine host, Postman migration in the shell (`app/src/migration.rs`, ADR-052), live log stream and resource sampler (`app/src/diagnostics.rs`, `app/src/resources.rs`) |
 | 8 | `packages/desktop/src/preload/` (replaced by Tauri IPC) | 416 | done (desktop-main): replaced by commands and events, mapping table in `handoff/desktop-main.md` |
-| 9 | `packages/desktop/src/main/update/` | 493 | done (desktop-update): `rust/desktop/update` (`preman-update`: manifest, eligibility, swap scripts, updater; cargo tests run the real sh scripts), `app/src/updates.rs` (ureq host, commands, `update-state` event, menu item), `ui/src/update.rs` (title bar chip, Settings Updates section) + `ui/src/model/update.rs`, wdio `e2e/specs/update.e2e.ts`; per-target manifests and `scripts/update-payload.sh` in `release.yml`, ADR-048. Open: the packaging job must upload `desktop-update-<platform>-<arch>` artifacts from `update-payload.sh` |
-| 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`rust/desktop/appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
+| 9 | `packages/desktop/src/main/update/` | 493 | done (desktop-update): `crates/preman-update` (`preman-update`: manifest, eligibility, swap scripts, updater; cargo tests run the real sh scripts), `app/src/updates.rs` (ureq host, commands, `update-state` event, menu item), `ui/src/update.rs` (title bar chip, Settings Updates section) + `ui/src/model/update.rs`, wdio `e2e/specs/update.e2e.ts`; per-target manifests and `scripts/update-payload.sh` in `release.yml`, ADR-048. Open: the packaging job must upload `desktop-update-<platform>-<arch>` artifacts from `update-payload.sh` |
+| 9 | `packages/desktop/src/renderer/appearance/` | 419 | done (`crates/preman-appearance`, cargo tests + `tests/parity.rs`; no rust-anything gate: not bridgeable) |
 | 10 | `packages/desktop/src/main/` | 1415 | done except `update/` (desktop-main): `app/src/{main,store,diagnostics,hosts,engine_host,lifecycle,window,menu,dialogs}.rs`, ADR-045/046; not ported: `resources.ts` sampler, `logstream.ts` live tee, Postman migration handlers, Settings Diagnostics tab |
 | 10 | `renderer/appearance/themes/` (regenerate from palettes) | 3099 | done (Rust generator, 43/43 themes token-identical, `generate-themes --check`) |
-| 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `rust/desktop/ui` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
+| 11 | `packages/desktop/src/renderer/model/` | 2410 | done as plain ports in `apps/web` (request, body, response, stream, auth, format, comments, runs, opening, destination, breadcrumb, tabs; cargo tests per ADR-028, no gate: nothing in TS calls them) |
 | 11 | renderer `stores/`, `ui/`, `panes/`, root (rebuilt, ADR-001) | 12974 | done: Sidebar, TreeFilterBox, TabStrip, RequestEditor (all sub tabs), ResponsePane (body viewer, stream viewer, failure), ConsoleDrawer, dialogs, drafts, env picker, skeleton, rename/delete prompts, `+` button done on the stub engine (ADR-030); `{{token}}` pills, body Preview, collection/folder editor, variables overlay, stream viewer virtualization done (engine round 2); command aside, runner and Manage protos overlays done (desktop protos round); desktop finish done: Import and Migrate windows, workspace search, ⌘K palette, Settings tabs (Appearance, Protos, Diagnostics with Updates, Resources), orphaned tabs, degraded banner, sidebar resize + layout (ADR-051); find bar covered by specs; parity audit in `rust/handoff/desktop-finish.md`. Desktop polish done: 43 theme swatch cards, density px sub-label, font hint wording, measured missing-font check (ADR-054), overlay crossfade and console call detail on `ui/src/motion.rs` (ADR-053); parity audit re-run in `rust/handoff/desktop-polish.md`. Desktop motion done: banner enter/leave at all 11 sites (ADR-056), tab underline slide, sidebar width slide (ADR-058); deviations in the ADR-006 amendment after ADR-058. Done |
-| - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets done (packaging: `bun run tauri:perf` 9/9, cargo perf tests in core-api-rs and preman-ui, `docs/performance.md` Tauri section) |
+| - | `test/app/` harness and perf budgets replacement | - | harness part done (desktop-main: `e2e/launch.ts`, one app and throwaway profile per spec file, flakes fixed, 3 green runs); perf budgets done (packaging: `bun run tauri:perf` 9/9, cargo perf tests in preman-api and preman-web, `docs/performance.md` Tauri section) |
 
 ### Phase D: lift and cutover
 
 | Step | State |
 | --- | --- |
-| `app lift`: fallback rate 0, every unit gated | done by hand (ADR-043, cli-hand-lift): `rust/app` is the pure binary (`main` calls `cli_rs::run`; fallback, kill switch and clap gone, manifest `lifted: true`); replay 741/741 on macOS (from this checkout after merge), 734/741 on Linux (platform-only, ADR-047); trycmd subset `rust/app/tests/app_cases.rs` 175 cases. `preman --version` 4.5 ms vs Node 108 ms; binary 17.9 MB (14.9 MB stripped) |
-| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`rust/npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles done (packaging: `desktop-tauri` job, 4 ADR-023 targets, `PREMAN_DESKTOP: electron\|tauri`; orchestrator added the update payload upload and made `tauri` drop the Electron build and sign the Tauri manifests, so the cutover is the two switches); only the macOS arm64 leg proven locally |
+| `app lift`: fallback rate 0, every unit gated | done by hand (ADR-043, cli-hand-lift): `apps/cli` is the pure binary (`main` calls `preman::run`; fallback, kill switch and clap gone, manifest `lifted: true`); replay 741/741 on macOS (from this checkout after merge), 734/741 on Linux (platform-only, ADR-047); trycmd subset `apps/cli/tests/app_cases.rs` 175 cases. `preman --version` 4.5 ms vs Node 108 ms; binary 17.9 MB (14.9 MB stripped) |
+| npm platform packages and Tauri bundles in `release.yml` | npm platform packages done (`npm/{launcher.cjs,pack.mjs}`, `release.yml` jobs `cli` + `npm-cli`, `PREMAN_CLI: typescript\|rust`, ADR-044; `cli` job non-blocking while `PREMAN_CLI` is `typescript`, done in cli-hand-lift); CI replay job done (`ci.yml` `cli-replay`, macOS, ADR-047); Tauri bundles done (packaging: `desktop-tauri` job, 4 ADR-023 targets, `PREMAN_DESKTOP: electron\|tauri`; orchestrator added the update payload upload and made `tauri` drop the Electron build and sign the Tauri manifests, so the cutover is the two switches); only the macOS arm64 leg proven locally |
 | Repo ADR superseding `docs/decisions/001-electron-not-tauri.md` (ADR-022) | done: `docs/decisions/063-rust-and-tauri-replace-node-and-electron.md`, 001 marked superseded, index rows 062 and 063 |
 | `rust/cutover.sh` | done: `verify` (repo checks, CLI replay 741 + trycmd, desktop crates + `tauri:test`), `switch` (flips `PREMAN_CLI=rust`, `PREMAN_DESKTOP=tauri`, commits), `publish <tag>` (merge into main, push, tag; asks first). Only the user runs it |
 
@@ -160,7 +162,7 @@ Rust from TypeScript and go away with the lift.
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | claimed by layout-move 2026-11-29 |
+| E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | done 2026-11-29 (`handoff/layout-move.md`): one root workspace and lock, crates/ apps/ tests/ npm/; CI desktop tests, Vitest 2420, tauri:test 13/13 + 8/8 green; app cases re-recorded with the weekday/date masked (`httpdate`) |
 | E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | open (after E1) |
 | E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | open (after E1, parallel with E2) |
 | E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | open (after E2, E3) |
@@ -172,12 +174,12 @@ This session orchestrates; each piece of work runs in its own session, worktree 
 notes to `handoff/<task>.md`, and return open questions to the orchestrator. Desktop foundation
 (Tauri 2 + Dioxus shell, window chrome, CodeMirror island, WebdriverIO smoke test) is done in
 `rust/desktop/{app,ui,web,appearance,e2e}`, merged 2026-11-28 (see `handoff/desktop-foundation.md`).
-Round 2 (live traffic lights, `rust/desktop/protocol` = `preman-protocol`, sidebar, filter box, tab
+Round 2 (live traffic lights, `crates/preman-protocol` = `preman-protocol`, sidebar, filter box, tab
 strip, intent stub) merged 2026-11-28 (see `handoff/desktop-round-2.md`). Round 3 (request editor,
 response pane, console, stub engine with `bodies.rs` = Rust `BodyStore`) merged 2026-11-28 (see
-`handoff/desktop-round-3.md`). Engine round (live engine on `core-api-rs`, YAML in-place edits,
+`handoff/desktop-round-3.md`). Engine round (live engine on `preman-api`, YAML in-place edits,
 conflict banner) merged 2026-11-28 (see `handoff/desktop-engine.md`). Round 4 (CLI waves 6-11 as
-`cli-rs` + `core-report-rs`, wired through the front door; desktop protos, runner overlay, command
+`apps/cli` + `preman-report`, wired through the front door; desktop protos, runner overlay, command
 aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-door.md`,
 `handoff/desktop-protos.md`).
 
@@ -223,12 +225,12 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - Live `lifecycle.e2e.ts` quit-and-relaunch flaked once under load (session snapshot not written
   before quit); watch it in the final runs. Desktop-finish merge: sample 10/10, live 8/8 green.
   Final runs 2026-11-29 (three full `tauri:test` runs incl. `cutover.sh verify`): did not recur.
-- `@wdio/tauri-service` removed from `rust/desktop/e2e/package.json` in packaging.
+- `@wdio/tauri-service` removed from `tests/e2e/package.json` in packaging.
 - README GIFs for the Tauri app (ADR-021) not recorded: two of the three scenes need the command
   palette and the import window. Settled (orchestrator): record them in the round after
   desktop-finish, once its parity audit says whether the palette is ported. Palette and import
   window ported in desktop-finish; claimed by desktop-polish 2026-11-28. Done: `bun run tauri:media`
-  writes `rust/desktop/media/` on the macOS host (ADR-055); `rust/cutover.sh switch` copies them
+  writes `apps/desktop/media/` on the macOS host (ADR-055); `rust/cutover.sh switch` copies them
   over `docs/media/`.
 - Desktop-polish found three Electron motions the parity table did not list (banner enter/leave,
   tab underline slide, sidebar width slide). Settled (ADR-006 amendment): port them; claimed by
@@ -246,8 +248,8 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   step and `desktop-update-<target>` artifact, and made `PREMAN_DESKTOP: tauri` skip the Electron
   `desktop` job, its `mac` download and manifest, and sign the Tauri manifests (darwin-arm64 as
   `update-manifest.json`); under `electron` no Tauri manifest is signed. Checks here: release
-  profile `rust/app` 11,958,352 B (fat LTO, cgu 1, strip; 1m44s), `app replay` 741/741,
-  core-workspace-rs tests pass from the main checkout (its lib test reads the checkout path, so it
+  profile `apps/cli` 11,958,352 B (fat LTO, cgu 1, strip; 1m44s), `app replay` 741/741,
+  preman-workspace tests pass from the main checkout (its lib test reads the checkout path, so it
   fails in a worktree only), actionlint clean. `bun run test` timing of `buildCatalog` 1000 fails
   under load only (passes alone; `PREMAN_SKIP_PERF=1` green).
 
@@ -261,7 +263,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   arm64 zip as `update-manifest.json` so Electron arm64 users move over (ADR-007, ADR-048).
 
 - `rust/cli-hand-lift` merged 2026-11-28 (a1c0e7e; handoff `handoff/cli-hand-lift.md`). Checks here:
-  `rust/app` cargo build + trycmd test, `bun run build`, `app replay` 741/741. Orchestrator
+  `apps/cli` cargo build + trycmd test, `bun run build`, `app replay` 741/741. Orchestrator
   settled its questions: macOS-only replay (ADR-047); `[profile.release]` strip/LTO goes to the
   packaging round; `cli-replay` runs on every push (no path filter); the dead `switch` field stays
   (rust-anything 5.0.1 requires it).
@@ -280,7 +282,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 
 - `rust/cli-lift` merged 2026-11-28 (2cddd77: ADR-040 re-record with masks `grpcjsnoconn`,
   `opensslkey`, `openssltls`, `v8notfunction`, `v8syntax`, `yamlerror`; `env-set-crlf-file` input
-  has one blank line; `rust/core-rs`; `rust/npm` launcher and pack script, installed from packed
+  has one blank line; `crates/preman-core`; `npm` launcher and pack script, installed from packed
   tarballs only the matching platform package lands, launcher passes version, exit codes and
   signals; `vendor/google-protos` beside the binary in every package and archive; `release.yml` jobs
   `cli` (5 targets, static Linux check, `--version` = tag) and `npm-cli` (platform packages before
@@ -288,64 +290,64 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   741/741, fallback 0%. Every bridged crate's `rust-anything.json` `root` is the main checkout, so
   `gate` run from a worktree checks the main checkout's TypeScript.
 
-- `rust/cli-front-door` merged 2026-11-28 (44ac891: `cli-rs`, `core-report-rs`, `rust/app` hands
-  every argv to `cli_rs::run`). Fixes to preman's own messages in other crates found by replay:
-  `lint --json` key order (core-api-rs), Node `ENOENT` text for iteration data (core-data-rs),
-  `lstat` error names the first missing path part (core-workspace-rs), script timeout reads
-  `failed: Error: Script execution timed out after Nms` (core-scripts-rs; `handoff/wave-3b-scripts.md`
-  quotes the old text). Checks here: core-workspace-rs gate 1538/1538, `app replay` 730/741 with
+- `rust/cli-front-door` merged 2026-11-28 (44ac891: `apps/cli`, `preman-report`, `apps/cli` hands
+  every argv to `preman::run`). Fixes to preman's own messages in other crates found by replay:
+  `lint --json` key order (preman-api), Node `ENOENT` text for iteration data (preman-data),
+  `lstat` error names the first missing path part (preman-workspace), script timeout reads
+  `failed: Error: Script execution timed out after Nms` (preman-scripts; `handoff/wave-3b-scripts.md`
+  quotes the old text). Checks here: preman-workspace gate 1538/1538, `app replay` 730/741 with
   fallback 0% (`env -u CI -u FORCE_COLOR -u NO_COLOR`), `preman list` ~11 ms vs ~182 ms in Node.
   Gaps (ADR-003/004 risk, small): `protos` group order approximates ICU `localeCompare`; JS-only
   quirks not copied (`--reporter constructor`, integer-like keys sorting first in `--var` and saved
-  vars); CLI Vitest suites not ported one by one (23 cli-rs tests + replay). Details in
+  vars); CLI Vitest suites not ported one by one (23 apps/cli tests + replay). Details in
   `handoff/cli-front-door.md`.
 
 - `rust/desktop-protos` merged 2026-11-28 (9c8ec19 engine, 1d217f7 overlays, command aside, native
-  dialogs). Orchestrator then replaced its `UnportedWriter` with `CoreWriter` on `core-report-rs`
+  dialogs). Orchestrator then replaced its `UnportedWriter` with `CoreWriter` on `preman-report`
   (`app/src/reports.rs`) and made `e2e/live/protos.e2e.ts` export a JSON report through a queued
   dialog answer. Checks here: preman-desktop 33 tests, ui 291, protocol 18, clippy and fmt clean,
   `bun run tauri:test` sample 9/9 + live 4/4 (second run; see the flake question). wasm 2,280,369 B
   (785,950 gzip), editor.js unchanged. Parity: `app/src/testdata/host-protos.json` (re-record with
-  `rust/desktop/scripts/record-host-protos.ts`). Details in `handoff/desktop-protos.md`.
+  `apps/desktop/scripts/record-host-protos.ts`). Details in `handoff/desktop-protos.md`.
 
-- `rust/desktop-runs` merged 2026-11-28 (875b2c3 core-runner-rs `prepare`/`execute` +
+- `rust/desktop-runs` merged 2026-11-28 (875b2c3 preman-runner `prepare`/`execute` +
   `RunThread`; e1a7352 app `LiveRunner`, abort-signal cancel, shared `BodyStore`). Conflict only in
-  `rust/desktop/Cargo.lock` (took theirs, rebuilt). Checks here: core-runner-rs cargo tests
+  `rust/desktop/Cargo.lock` (took theirs, rebuilt). Checks here: preman-runner cargo tests
   release pass, rust/desktop workspace tests pass (app 30), clippy with and without `--features
   e2e` and fmt clean, `bun run tauri:test` sample 9/9 + live 3/3 (see open question on the flake).
   Orchestrator settled: ADR-039 amendment (one warm thread, cold threads for overlapping runs).
-  Not measured: release binary size and launch time with core-runner-rs. Details in
+  Not measured: release binary size and launch time with preman-runner. Details in
   `handoff/desktop-runs.md`.
 
-- `rust/desktop-engine-2` merged 2026-11-28. Checks here: core-api-rs 89 tests, rust/desktop
+- `rust/desktop-engine-2` merged 2026-11-28. Checks here: preman-api 89 tests, rust/desktop
   workspace 345 tests, `bun run tauri:test` sample 9/9 spec files + live 2/2 (16 passing), repo
   checks clean. Frame timings on an unlocked screen: launch to first row 412 ms warm, catalog to
   first row 18 ms (5000 requests: 24 ms), sidebar scroll median 17 ms / worst 26 ms, filter
   keystroke 24-33 ms; wasm 2.10 MB (724 KB gzip), editor.js 779 KB. Orchestrator settled: the
-  runner adapter hands core-runner-rs an abort handle (not polling); intent queue recorded in
+  runner adapter hands preman-runner an abort handle (not polling); intent queue recorded in
   ADR-030. Only difference to Electron screenshots: no git branch in the status bar (copy was not
   a repo). Details in `handoff/desktop-engine-2.md`.
 
-- `rust/wave-5a-runner` merged 2026-11-28 (new plain `core-runner-rs`; select/selection in
-  `core-api-rs`; keep-alive `ConnectionPool` in `core-http-rs`; `core-data-rs` napi bindings and
+- `rust/wave-5a-runner` merged 2026-11-28 (new plain `preman-runner`; select/selection in
+  `preman-api`; keep-alive `ConnectionPool` in `preman-http`; `preman-data` napi bindings and
   `serde_json/arbitrary_precision` behind a default `napi` feature, `port::load` public). From this
-  checkout: `record/run-selection.ts` re-recorded (20 scenarios), core-runner-rs cargo tests pass
-  (replay 20/20, protocol 5/5, events 37, bodies 19), clippy/fmt clean; gates core-http-rs 969/969
-  and core-data-rs 912/912; core-api-rs 87 tests. Bench (release, median of 30): one request 12.9 ms
+  checkout: `record/run-selection.ts` re-recorded (20 scenarios), preman-runner cargo tests pass
+  (replay 20/20, protocol 5/5, events 37, bodies 19), clippy/fmt clean; gates preman-http 969/969
+  and preman-data 912/912; preman-api 87 tests. Bench (release, median of 30): one request 12.9 ms
   vs TS 6.3 ms, group of 9 60 ms vs 21.5 ms, the gap is sandbox/chai/library loading and fresh
   realms (ADR-039). Deviations (ADR-003): a gRPC call rejected before sending throws with no
-  details (TS put the stack there); `core-data-rs` without `napi` reads `1e999` in iteration data
+  details (TS put the stack there); `preman-data` without `napi` reads `1e999` in iteration data
   as a parse error, not Infinity; HTTP pool lives per run thread, not per process (desktop keeps a
   warm thread, ADR-039). Commands in `handoff/wave-5a-runner.md`.
 
-- `rust/wave-3c-http` merged 2026-11-28 (`core-http-rs`, new plain `core-tls-rustls-rs`). Gates from
-  this checkout: core-http-rs 969/969 (size 2.9x), core-tls-rs 710/710, core-workspace-rs 1538/1538
-  (ADR-037 applied, its 3 known diffs gone), core-json-rs, core-vars-rs, core-auth-rs pass; cargo
-  tests core-scripts-rs 119, core-tls-rustls-rs 7, core-workspace-rs 78, core-api-rs 73; desktop
+- `rust/wave-3c-http` merged 2026-11-28 (`preman-http`, new plain `preman-tls-rustls`). Gates from
+  this checkout: preman-http 969/969 (size 2.9x), preman-tls 710/710, preman-workspace 1538/1538
+  (ADR-037 applied, its 3 known diffs gone), preman-json, preman-vars, preman-auth pass; cargo
+  tests preman-scripts 119, preman-tls-rustls 7, preman-workspace 78, preman-api 73; desktop
   workspace checks. Bench through napi 6.6x slower (only `normalizeKeyValues` 1.4x and `CookieJar`
-  1.1x faster): library, not enabled. Settled copies: `TlsCertInput` in `core_tls_rs::certs`,
-  `ScriptOrigin`/`ScriptLevel` in `core_workspace_rs::port::files` (`ScriptGroup.kind` is now
-  `GroupKind`). `core-json-rs` bindings moved behind a default `napi` feature. Wire fixtures are
+  1.1x faster): library, not enabled. Settled copies: `TlsCertInput` in `preman_tls::certs`,
+  `ScriptOrigin`/`ScriptLevel` in `preman_workspace::port::files` (`ScriptGroup.kind` is now
+  `GroupKind`). `preman-json` bindings moved behind a default `napi` feature. Wire fixtures are
   Node 22's bytes: re-run `record/wire.mjs` after a Node upgrade. Commands in
   `handoff/wave-3c-http.md`; re-rooting needs only `rust-anything.json`. Library or engine text
   differences (ADR-003/012): zone-less ISO dates in cookies read as UTC; all-addresses-refused
@@ -355,7 +357,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   Each `pm.sendRequest` runs on its own OS thread.
 
 - `rust/desktop-engine` merged 2026-11-28 (orchestrator committed the sub-session's work as
-  d49e6d3): `core-api-rs` 73 cargo tests, `core-yaml-rs` 28 (new `edit_in.rs`: set/delete one
+  d49e6d3): `preman-api` 73 cargo tests, `preman-yaml` 28 (new `edit_in.rs`: set/delete one
   field in place), app 23, ui 262, `bun run tauri:test` 9/9 spec files (35 passing, 6 skipped;
   round 3's "40" was a miscount). 5000-request catalog 230-280 ms (ADR-034). Found a likely TS bug:
   `host.ts` passes a folder's definition file to `reorderSiblings`, which appends
@@ -383,29 +385,29 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   transitions off only on a hidden page; WebDriver key presses are untrusted, so specs click submit.
   Stub saves write no files. Editor events reach Rust one task later: flush, yield once, then read.
 
-- `rust/wave-3a-workspace` merged 2026-11-28 (`core-yaml-rs`, `core-workspace-rs`, `core-auth-rs`).
+- `rust/wave-3a-workspace` merged 2026-11-28 (`preman-yaml`, `preman-workspace`, `preman-auth`).
   Bench through napi: workspace 3.9x slower (file readers 1.5-2.2x faster, entry/group crossings
   slow), auth 1.7x slower: libraries for `http/`, `grpc/` and the runner, not enabled. `diff` does
   not compare error text, so each crate replays a TS-written `tests/errors.jsonl` in cargo tests
   (workspace 100, auth 250). Recorded again from this checkout with `PREMAN_NATIVE=off` (otherwise
   `readHeader` runs the native port and the recorded messages are the port's); commands in
   `handoff/wave-3a-workspace.md`. Recording personal environments writes into the real
-  `~/.config/preman/workspaces/ws-personal-<hash>/`. `core-vars-rs`, `core-workspace-rs` and
-  `core-auth-rs` keep napi bindings behind a default `napi` feature: after `refresh`, run the
+  `~/.config/preman/workspaces/ws-personal-<hash>/`. `preman-vars`, `preman-workspace` and
+  `preman-auth` keep napi bindings behind a default `napi` feature: after `refresh`, run the
   crate's `record/napi-feature.py` and `cargo fmt`. Other differences: an explicit tag on a
   replaced environment value is dropped, folded strings save as literal blocks (same parsed value),
   sorting is ICU4X root collation.
 
-- `rust/wave-3b-scripts` merged 2026-11-28 (`core-scripts-rs`): cold start 2.5-3.1 ms, warm
+- `rust/wave-3b-scripts` merged 2026-11-28 (`preman-scripts`): cold start 2.5-3.1 ms, warm
   script 0.05 ms, first `require('cheerio')` 12.5 ms, +3.27 MB stripped (1.5 MB bundled JS).
   11 known diffs (ADR-003/009/010): engine error texts, stacks, no `Intl`, numeric timer ids, the
   two fixed sandbox bugs. A `Sandbox` is single-threaded and needs a >= 2 MiB stack thread;
   `rquickjs-sys` builds at opt-level 2 in debug. Only macOS arm64 built so far (ADR-009 wants
-  Windows + x64 CI before gating). Bundles regenerate with `bun rust/core-scripts-rs/js/build.ts`.
+  Windows + x64 CI before gating). Bundles regenerate with `bun crates/preman-scripts/js/build.ts`.
 - `rust/waves-0-1` merged 2026-11-28. Not wired yet (needs the Phase A front door). Every crate's
-  `rust-anything.json` root now points at this checkout; `core-data-rs` (912/912) and `core-tls-rs`
+  `rust-anything.json` root now points at this checkout; `preman-data` (912/912) and `preman-tls`
   (710/710) were recorded again here, and all seven crates pass `gate` from this checkout. A crate
-  merged from a worktree needs the same: fix `root`, record again if cases hold worktree paths. `core-tls-rs/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
+  merged from a worktree needs the same: fix `root`, record again if cases hold worktree paths. `preman-tls/src/wire.rs` carries a hand edit (`carries_bytes`, Buffer
   results go down the JSON path) that `rust-anything refresh` drops. Across napi only the error
   message survives, not `PremanError` details or exit code.
 - `rust/desktop-foundation` merged 2026-11-28: `.app` 6.5 MiB, DMG 4.55 MiB, warm launch to first
@@ -413,13 +415,13 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   the next launch; live move decided in ADR-029, open in the next desktop round. Root scripts `tauri:run`,
   `tauri:package`, `tauri:test`.
 - The two `test/events.test.ts` "givenGrpcCallRejected" failures seen by both sessions come from
-  Phase A's fixture server (`rust/app-cases/servers/serve.mjs`) listening on 19099, the fixture
+  Phase A's fixture server (`tests/cases/servers/serve.mjs`) listening on 19099, the fixture
   workspace's gRPC fallback target, while the suite expects nothing there. Do not run the Vitest
   suite while those fixture servers are up.
-- `rust/wave-2-vars` merged 2026-11-28 (`core-vars-rs`; bench 1.6x slower through napi, so a
+- `rust/wave-2-vars` merged 2026-11-28 (`preman-vars`; bench 1.6x slower through napi, so a
   library for waves 3-5, not enabled). Dynamic values come from an injected `DynamicSource`
-  (`NoGenerators` errors) until the faker question is answered. `core-vars-dynamic-rs` now keeps its
-  napi bindings behind a default `napi` feature, which `core-vars-rs` turns off: without it the
+  (`NoGenerators` errors) until the faker question is answered. `preman-vars-dynamic` now keeps its
+  napi bindings behind a default `napi` feature, which `preman-vars` turns off: without it the
   dependency's exports and setup land in the dependent `.node`. `rust-anything refresh` drops that
   edit; any crate depending on another bridged crate needs the same.
 - `rust/desktop-round-2` merged 2026-11-28: `bun run tauri:test` 21 passing (+1 screenshot spec on
@@ -430,7 +432,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - Known TLS key-check gaps: DSA always matches; Ed25519/Ed448 and EC keys without a public point
   are accepted without comparing to the certificate. Noise found by `app record` (lines in another order or count between two runs) comes back
 as questions during Phase A.
-- `rust/wave-4-postman` merged 2026-11-28 (`core-postman-rs`; re-recorded from the main checkout
+- `rust/wave-4-postman` merged 2026-11-28 (`preman-postman`; re-recorded from the main checkout
   because `harvestToken` inputs hold absolute paths). Rust API under `src/port/`, bindings behind
   default `napi`. Wave 5 composes `fetch_cloud_workspace` -> `plan_workspace` -> `apply_plan` with
   one progress tracker (see `tests/fetch.rs` `migrate`), and owns proxy connection reuse. Library
@@ -439,7 +441,7 @@ as questions during Phase A.
   serde_json text; truncated bodies read "fetch failed"; `wss:` debugger URLs refused. A refused
   WebSocket upgrade crashes Node with a stack overflow (`session.ts` recursion); Rust returns a
   transport error (ADR-038: TS left as is). `tests/session.rs` waits out a real 10 s timeout.
-- `rust/sandbox-adr-036` merged 2026-11-28 (ADR-036 built in `core-scripts-rs`): one module realm
+- `rust/sandbox-adr-036` merged 2026-11-28 (ADR-036 built in `preman-scripts`): one module realm
   per `Sandbox` keeps required libraries cached, each script runs in a fresh QuickJS context
   (`pm.js` as an ES module, bytecode compiled once per process, rquickjs `loader` feature), shared
   `Symbol.hasInstance` keeps `instanceof` working across realms. en-US Intl shim `js/intl.ts` with
@@ -448,7 +450,7 @@ as questions during Phase A.
   4.3 -> 1.2 ms, warm script 0.055 -> 0.95 ms (inside the ADR's 1-3 ms; lazy Intl load could cut
   it). 17 known diffs (current numbers supersede the wave-3b note above). `js/build.ts --check`
   must run from the repo root. Cargo tests 37+33+2+53.
-- `rust/wave-4-grpc` merged 2026-11-28 (`core-grpc-rs`, `core-grpc-client-rs`, `core-protobuf-rs`;
+- `rust/wave-4-grpc` merged 2026-11-28 (`preman-grpc`, `preman-grpc-client`, `preman-protobuf`;
   re-recorded from the main checkout, known diff re-copied). Runner API: `resolve_grpc_call` ->
   `ResolvedGrpcCall`, `GrpcEngine::send(&call, timeout_ms, &certs, Option<&AbortSignal>)` ->
   `InvokeResult`; return_code/exit mapping stays with the runner (wave 5). Orchestrator settled
@@ -459,11 +461,11 @@ as questions during Phase A.
   missing import; an unserializable message never reaches the server. Untested: proxies (unit
   tests only), mTLS over gRPC, proto2 `required` on encode, descriptor-set name resolution.
   Generated `index.cjs` drops `__proto__` keys in every bridged crate.
-- `rust/wave-5b-commands` merged 2026-11-28 (one conflict: `core-api-rs/src/lib.rs` module list;
-  its cherry-picks of 5a's select and pool commits merged clean). Re-rooted `core-import-rs`;
-  `core-api-rs` scenarios re-recorded from the main checkout with no change (paths are `$ROOT`
-  tokens). Checks here: gates core-import-rs 756/756, core-postman-rs 118/118, core-http-rs
-  969/969; core-api-rs cargo tests (recorded 8 over 537 scenarios), clippy clean; repo checks
+- `rust/wave-5b-commands` merged 2026-11-28 (one conflict: `preman-api/src/lib.rs` module list;
+  its cherry-picks of 5a's select and pool commits merged clean). Re-rooted `preman-import`;
+  `preman-api` scenarios re-recorded from the main checkout with no change (paths are `$ROOT`
+  tokens). Checks here: gates preman-import 756/756, preman-postman 118/118, preman-http
+  969/969; preman-api cargo tests (recorded 8 over 537 scenarios), clippy clean; repo checks
   clean. In-process bench vs TS: lint 1.9x, describeWorkspace 2.4x, planImport 3.3x,
   copySelection 2.0x, cold ProtoCache.index 1.9x faster. Postman proxy reuses connections (closes
   wave 4 deviation 5). Deviations: library text masked (YAML, protox, V8 `JSON.parse`); protox

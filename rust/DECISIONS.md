@@ -823,3 +823,28 @@ Rust Workspaces", cargo-xtask, uv, ruff, rust-analyzer, Zed, Helix, Spacedrive m
 Cost: one more large phase of moves before shipping; history of moved files is followed with
 `git log --follow` (moves committed apart from edits); the golden harness is new test code to
 maintain.
+
+## ADR-067: Rust tests run per crate until the napi era is gone
+
+Status: accepted 2026-11-29 (Phase E1). Temporary: E2 removes it.
+Context: in the one root workspace, `preman-data`'s default `napi` feature turns on
+`serde_json/arbitrary_precision` for every crate in a `cargo test --workspace` build, and five test
+targets then fail; each passes alone.
+Decision: CI, `rust/cutover.sh` and handoffs test crates by name (`-p ...`) until E2 deletes the
+napi features; then `cargo test --workspace` becomes the one command.
+Rejected: turning napi off by hand for workspace runs (a second way to build every crate).
+Cost: a longer test command for one phase.
+
+## ADR-068: The desktop binary is `preman-desktop` in `target/`
+
+Status: accepted 2026-11-29 (Phase E1).
+Context: one `target/` cannot hold two binaries named `preman` (the CLI and the Tauri app).
+Decision: the Tauri crate and binary are `preman-desktop`; `tauri.conf.json` keeps
+`mainBinaryName = "preman"`, so bundles, the updater swap and users see no change.
+Rejected: one shared name with a second `target/` (undoes ADR-066's one build folder).
+Cost: after a local `tauri:package`, the packaged binary is named `preman` while `target/release`
+holds both; scripts must name `preman-desktop` when they mean the app.
+
+Paths after Phase E1: names in ADR-001 to ADR-066 are those of their day; the old-to-new table is
+in `handoff/layout-move.md` (for example `rust/core-tls-rs` is `crates/preman-tls`,
+`rust/desktop/ui` is `apps/web`, `rust/app-cases` is `tests/cases`).
