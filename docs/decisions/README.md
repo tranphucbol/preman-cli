@@ -5,73 +5,97 @@ is later reversed keeps its file and gains a status, so that the reasoning behin
 something to point at.
 
 These are the decisions behind the desktop app, and from 030 the pipeline that ships both of them.
-The CLI's own design predates the practice.
+The CLI's own design predates the practice. 001-062 were taken while preman was TypeScript and
+Electron; those that describe how the product behaves still hold, and those about how Node, Electron
+or React did it carry a status naming the record that replaced them. From 063 on they describe the
+Rust repository. The migration's own decision log is archived in
+[`docs/migration/`](../migration/README.md); 064-082 restate the part of it that still governs the
+code, each naming the ADRs it came from.
 
-| #                                                                   | Decision                                                               |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [001](001-electron-not-tauri.md)                                    | Electron, not Tauri (superseded by 063)                                |
-| [002](002-three-processes-and-a-direct-port.md)                     | Three processes, and a direct port between renderer and engine         |
-| [003](003-core-stays-synchronous.md)                                | Core stays synchronous                                                 |
-| [004](004-the-app-authors-the-workspace.md)                         | The app authors the workspace, so core gains write responsibility      |
-| [005](005-yaml-document-api-and-atomic-writes.md)                   | Writes go through the YAML Document API, atomically                    |
-| [006](006-never-regenerate-methoddescriptor.md)                     | The app never regenerates `methodDescriptor`                           |
-| [007](007-postman-information-architecture.md)                      | Postman's information architecture, our own visual system              |
-| [008](008-react-and-zustand.md)                                     | React 19 with Zustand                                                  |
-| [009](009-radix-fenced-and-density-retuned.md)                      | shadcn on Radix, fenced — and density retuned first                    |
-| [010](010-explicit-save-and-app-state.md)                           | Explicit save, and app state never enters the workspace                |
-| [011](011-a-watcher-reconciles-external-edits.md)                   | A file watcher reconciles external edits                               |
-| [012](012-one-window-many-workspaces.md)                            | One window, many workspaces, one engine host each                      |
-| [013](013-response-bodies-stay-in-the-engine.md)                    | Response bodies stay in the engine host                                |
-| [014](014-codemirror-everywhere.md)                                 | CodeMirror 6 everywhere, no Monaco                                     |
-| [015](015-what-v1-ships.md)                                         | What v1 ships                                                          |
-| [016](016-the-performance-budget-is-asserted.md)                    | The performance budget is an assertion, not an aspiration              |
-| [017](017-interaction-budgets-measure-blocking-at-the-median.md)    | Interaction budgets measure blocking time, attributed, at the median   |
-| [018](018-what-goes-in-the-packaged-bundle.md)                      | What goes in the packaged bundle                                       |
-| [019](019-the-failure-crosses-the-wire.md)                          | The failure crosses the wire                                           |
-| [020](020-themes-are-generated-audited-data.md)                     | Themes are generated, audited data                                     |
-| [021](021-density-is-a-preset-and-typescript-owns-the-token.md)     | Density is a preset, and TypeScript owns the token                     |
-| [022](022-preferences-are-global-and-synchronous-at-first-paint.md) | Preferences are global, and read synchronously at first paint          |
-| [023](023-the-parser-is-fed-a-masked-document.md)                   | The parser is fed a masked document                                    |
-| [024](024-the-console-repeats-the-response-pane.md)                 | The console repeats the response pane                                  |
-| [025](025-variable-resolution-stays-in-the-engine.md)               | Variable resolution stays in the engine                                |
-| [026](026-the-app-is-allowed-to-move.md)                            | The app is allowed to move                                             |
-| [027](027-the-app-reports-its-own-phases.md)                        | The app reports its own phases                                         |
-| [028](028-the-create-dialog-asks-what-before-it-asks-name.md)       | The create dialog asks what before it asks name                        |
-| [029](029-the-engine-loads-the-send-path-on-demand.md)              | The engine loads the send path on demand                               |
-| [030](030-ci-asserts-everything-but-the-clock.md)                   | CI asserts everything but the clock, and the tag is the version        |
-| [031](031-an-authored-body-is-re-indented-not-reserialised.md)      | An authored body is re-indented, not reserialised                      |
-| [032](032-the-linux-watcher-is-partial-and-said-so.md)              | The Linux watcher is partial, and says so in prose rather than in code |
-| [033](033-migrating-from-postman-cloud.md)                          | Migration reads Postman's own private API, with Postman's own token    |
-| [034](034-the-sidebar-starts-shut.md)                               | The sidebar starts shut                                                |
-| [035](035-the-log-contains-no-traffic.md)                           | The log contains no traffic                                            |
-| [036](036-the-log-says-how-bad-it-was.md)                           | The log says how bad it was                                            |
-| [037](037-the-sidebar-starts-open-again.md)                         | The sidebar starts open again                                          |
-| [038](038-a-proto-is-declared-through-a-shared-link.md)             | A proto is declared through a shared link                              |
-| [039](039-a-request-resolves-twice-around-the-scripts.md)           | A request resolves twice, around the scripts                           |
-| [040](040-the-app-measures-itself-only-while-watched.md)            | The app measures itself, only while watched                            |
-| [041](041-a-throw-after-the-response-is-a-failed-test.md)           | A throw after the response is a failed test                            |
-| [042](042-the-resolver-has-two-roots.md)                            | The resolver has two roots, and the writer has one                     |
-| [043](043-importing-a-pasted-command.md)                            | Importing a pasted command, behind a fence                             |
-| [044](044-a-command-is-built-from-the-request.md)                   | A command is built from the request, not from the send                 |
-| [045](045-preman-ships-the-google-common-protos.md)                 | preman ships the google common protos                                  |
-| [046](046-a-request-is-named-by-its-file.md)                        | A request is named by its file, and a run that never opened reports    |
-| [047](047-a-parsed-body-may-carry-comments.md)                      | A body preman parses may carry comments                                |
-| [048](048-the-comment-shortcut-is-offered-wherever-a-token-is.md)   | The comment shortcut is offered wherever a `{{token}}` is              |
-| [049](049-a-group-is-a-document-you-can-open.md)                    | A group is a document you can open, and auth is one editor             |
-| [050](050-the-auth-block-wins-over-an-authored-header.md)           | The auth block wins over an authored header                            |
-| [051](051-cancel-reaches-the-socket.md)                             | Cancel reaches the socket                                              |
-| [052](052-a-stream-is-a-response-in-parts.md)                       | A stream is a response in parts                                        |
-| [053](053-a-json-body-arrives-pretty-printed.md)                    | A JSON body arrives pretty-printed                                     |
-| [054](054-the-app-signs-its-own-updates.md)                         | The app signs its own updates, because Squirrel cannot                 |
-| [055](055-the-update-lives-in-the-title-bar.md)                     | The update lives in the title bar                                      |
-| [056](056-the-log-can-be-watched-while-it-is-written.md)            | The log can be watched while it is written                             |
-| [057](057-lint-restates-the-runner-rather-than-running-it.md)       | Lint restates the runner rather than running it                        |
-| [058](058-the-window-is-islands-on-a-frame.md)                      | The window is islands on a frame                                       |
-| [059](059-one-glyph-per-verb-across-both-apps.md)                   | One glyph per verb across both apps                                    |
-| [060](060-the-cli-hands-the-app-a-folder.md)                        | The CLI hands the app a folder                                         |
-| [061](061-personal-environments-live-outside-the-checkout.md)       | Personal environments live outside the checkout                        |
-| [062](062-rust-ports-are-optional-native-builds.md)                 | Rust ports are optional native builds                                  |
-| [063](063-rust-and-tauri-replace-node-and-electron.md)              | Rust and Tauri replace Node and Electron                               |
+| #                                                                          | Decision                                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [001](001-electron-not-tauri.md)                                           | Electron, not Tauri (superseded by 063)                                                    |
+| [002](002-three-processes-and-a-direct-port.md)                            | Three processes, and a direct port between renderer and engine (superseded by 067 and 068) |
+| [003](003-core-stays-synchronous.md)                                       | Core stays synchronous (superseded by 068)                                                 |
+| [004](004-the-app-authors-the-workspace.md)                                | The app authors the workspace, so core gains write responsibility                          |
+| [005](005-yaml-document-api-and-atomic-writes.md)                          | Writes go through the YAML Document API, atomically (superseded by 069)                    |
+| [006](006-never-regenerate-methoddescriptor.md)                            | The app never regenerates `methodDescriptor`                                               |
+| [007](007-postman-information-architecture.md)                             | Postman's information architecture, our own visual system                                  |
+| [008](008-react-and-zustand.md)                                            | React 19 with Zustand (superseded by 072)                                                  |
+| [009](009-radix-fenced-and-density-retuned.md)                             | shadcn on Radix, fenced — and density retuned first (superseded by 072)                    |
+| [010](010-explicit-save-and-app-state.md)                                  | Explicit save, and app state never enters the workspace                                    |
+| [011](011-a-watcher-reconciles-external-edits.md)                          | A file watcher reconciles external edits                                                   |
+| [012](012-one-window-many-workspaces.md)                                   | One window, many workspaces, one engine host each                                          |
+| [013](013-response-bodies-stay-in-the-engine.md)                           | Response bodies stay in the engine host                                                    |
+| [014](014-codemirror-everywhere.md)                                        | CodeMirror 6 everywhere, no Monaco                                                         |
+| [015](015-what-v1-ships.md)                                                | What v1 ships                                                                              |
+| [016](016-the-performance-budget-is-asserted.md)                           | The performance budget is an assertion, not an aspiration                                  |
+| [017](017-interaction-budgets-measure-blocking-at-the-median.md)           | Interaction budgets measure blocking time, attributed, at the median                       |
+| [018](018-what-goes-in-the-packaged-bundle.md)                             | What goes in the packaged bundle (superseded by 076)                                       |
+| [019](019-the-failure-crosses-the-wire.md)                                 | The failure crosses the wire                                                               |
+| [020](020-themes-are-generated-audited-data.md)                            | Themes are generated, audited data                                                         |
+| [021](021-density-is-a-preset-and-typescript-owns-the-token.md)            | Density is a preset, and TypeScript owns the token                                         |
+| [022](022-preferences-are-global-and-synchronous-at-first-paint.md)        | Preferences are global, and read synchronously at first paint                              |
+| [023](023-the-parser-is-fed-a-masked-document.md)                          | The parser is fed a masked document                                                        |
+| [024](024-the-console-repeats-the-response-pane.md)                        | The console repeats the response pane                                                      |
+| [025](025-variable-resolution-stays-in-the-engine.md)                      | Variable resolution stays in the engine                                                    |
+| [026](026-the-app-is-allowed-to-move.md)                                   | The app is allowed to move                                                                 |
+| [027](027-the-app-reports-its-own-phases.md)                               | The app reports its own phases (superseded by 079)                                         |
+| [028](028-the-create-dialog-asks-what-before-it-asks-name.md)              | The create dialog asks what before it asks name                                            |
+| [029](029-the-engine-loads-the-send-path-on-demand.md)                     | The engine loads the send path on demand (superseded by 079)                               |
+| [030](030-ci-asserts-everything-but-the-clock.md)                          | CI asserts everything but the clock, and the tag is the version                            |
+| [031](031-an-authored-body-is-re-indented-not-reserialised.md)             | An authored body is re-indented, not reserialised                                          |
+| [032](032-the-linux-watcher-is-partial-and-said-so.md)                     | The Linux watcher is partial, and says so in prose rather than in code                     |
+| [033](033-migrating-from-postman-cloud.md)                                 | Migration reads Postman's own private API, with Postman's own token                        |
+| [034](034-the-sidebar-starts-shut.md)                                      | The sidebar starts shut                                                                    |
+| [035](035-the-log-contains-no-traffic.md)                                  | The log contains no traffic                                                                |
+| [036](036-the-log-says-how-bad-it-was.md)                                  | The log says how bad it was                                                                |
+| [037](037-the-sidebar-starts-open-again.md)                                | The sidebar starts open again                                                              |
+| [038](038-a-proto-is-declared-through-a-shared-link.md)                    | A proto is declared through a shared link                                                  |
+| [039](039-a-request-resolves-twice-around-the-scripts.md)                  | A request resolves twice, around the scripts                                               |
+| [040](040-the-app-measures-itself-only-while-watched.md)                   | The app measures itself, only while watched                                                |
+| [041](041-a-throw-after-the-response-is-a-failed-test.md)                  | A throw after the response is a failed test                                                |
+| [042](042-the-resolver-has-two-roots.md)                                   | The resolver has two roots, and the writer has one                                         |
+| [043](043-importing-a-pasted-command.md)                                   | Importing a pasted command, behind a fence                                                 |
+| [044](044-a-command-is-built-from-the-request.md)                          | A command is built from the request, not from the send                                     |
+| [045](045-preman-ships-the-google-common-protos.md)                        | preman ships the google common protos                                                      |
+| [046](046-a-request-is-named-by-its-file.md)                               | A request is named by its file, and a run that never opened reports                        |
+| [047](047-a-parsed-body-may-carry-comments.md)                             | A body preman parses may carry comments                                                    |
+| [048](048-the-comment-shortcut-is-offered-wherever-a-token-is.md)          | The comment shortcut is offered wherever a `{{token}}` is                                  |
+| [049](049-a-group-is-a-document-you-can-open.md)                           | A group is a document you can open, and auth is one editor                                 |
+| [050](050-the-auth-block-wins-over-an-authored-header.md)                  | The auth block wins over an authored header                                                |
+| [051](051-cancel-reaches-the-socket.md)                                    | Cancel reaches the socket                                                                  |
+| [052](052-a-stream-is-a-response-in-parts.md)                              | A stream is a response in parts                                                            |
+| [053](053-a-json-body-arrives-pretty-printed.md)                           | A JSON body arrives pretty-printed                                                         |
+| [054](054-the-app-signs-its-own-updates.md)                                | The app signs its own updates, because Squirrel cannot                                     |
+| [055](055-the-update-lives-in-the-title-bar.md)                            | The update lives in the title bar                                                          |
+| [056](056-the-log-can-be-watched-while-it-is-written.md)                   | The log can be watched while it is written                                                 |
+| [057](057-lint-restates-the-runner-rather-than-running-it.md)              | Lint restates the runner rather than running it                                            |
+| [058](058-the-window-is-islands-on-a-frame.md)                             | The window is islands on a frame                                                           |
+| [059](059-one-glyph-per-verb-across-both-apps.md)                          | One glyph per verb across both apps                                                        |
+| [060](060-the-cli-hands-the-app-a-folder.md)                               | The CLI hands the app a folder                                                             |
+| [061](061-personal-environments-live-outside-the-checkout.md)              | Personal environments live outside the checkout                                            |
+| [062](062-rust-ports-are-optional-native-builds.md)                        | Rust ports are optional native builds (superseded by 063)                                  |
+| [063](063-rust-and-tauri-replace-node-and-electron.md)                     | Rust and Tauri replace Node and Electron                                                   |
+| [064](064-one-cargo-workspace-crates-apps-and-xtask.md)                    | One Cargo workspace: crates for the engine, apps for the front ends                        |
+| [065](065-same-files-flags-and-exit-codes-only-library-text-may-differ.md) | Same files, flags and exit codes; only library error text may differ                       |
+| [066](066-recorded-goldens-are-the-proof-and-never-re-recorded.md)         | Recordings of the TypeScript are the proof, and are never re-recorded                      |
+| [067](067-the-engine-never-depends-on-a-front-end.md)                      | The engine never depends on a front end                                                    |
+| [068](068-each-workspace-engine-is-a-process-of-the-apps-own-binary.md)    | Each workspace's engine is a process of the app's own binary                               |
+| [069](069-a-yaml-edit-splices-only-the-edited-value.md)                    | A YAML edit splices only the edited value                                                  |
+| [070](070-scripts-run-in-quickjs-on-bundled-library-builds.md)             | Scripts run in QuickJS, on bundled builds of the same libraries                            |
+| [071](071-the-wire-is-hand-written-on-rustls.md)                           | The wire is hand-written: HTTP/1.1, gRPC on hyper, TLS on rustls                           |
+| [072](072-the-window-is-a-dioxus-page-with-one-codemirror-island.md)       | The window is a Dioxus page in Tauri, with one CodeMirror island                           |
+| [073](073-one-module-may-be-unsafe.md)                                     | One module may be unsafe: the macOS traffic lights                                         |
+| [074](074-the-app-keeps-electrons-state-json.md)                           | The app keeps Electron's `state.json`, and runs once per profile                           |
+| [075](075-the-updater-signs-one-manifest-per-target.md)                    | The updater is ours, with one signed manifest per target                                   |
+| [076](076-what-ships-five-cli-targets-and-four-desktop-builds.md)          | What ships: five CLI targets and four desktop builds                                       |
+| [077](077-diagnostics-without-node.md)                                     | Diagnostics without Node                                                                   |
+| [078](078-webdriverio-drives-the-desktop-and-motion-is-held.md)            | WebdriverIO drives the desktop app, and motion specs hold the animation                    |
+| [079](079-the-budget-is-measured-on-the-rust-app.md)                       | The performance budget is measured on the Rust app                                         |
+| [080](080-readme-gifs-are-recorded-on-the-macos-host.md)                   | The README GIFs are recorded on the macOS host                                             |
+| [081](081-ci-and-the-release-are-rust-only.md)                             | CI and the release are Rust only, and the cutover was a merge                              |
+| [082](082-where-the-tauri-app-departs-from-electron.md)                    | Where the Tauri app departs from the Electron one                                          |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -475,8 +499,30 @@ every header itself again.
 063 replaces Node and Electron with Rust and Tauri, and supersedes 001. Scripts run in an embedded
 QuickJS on the same library builds, so 001's argument is answered rather than overruled; gRPC is a
 hand-written HTTP/2 client kept to grpc-js's wire. Every unit was recorded from the TypeScript and
-diffed against it, and the CLI replays 741 recorded invocations. The TypeScript stays as the
-reference until `rust/cutover.sh` switches the release. The cost is library error text that reads
-differently, an en-US-only `Intl` in scripts, and a desktop app that rides each platform's webview.
+diffed against it, and the CLI replays 741 recorded invocations. The TypeScript stayed as the
+reference until the migration branch deleted it and was merged. The cost is library error text that
+reads differently, an en-US-only `Intl` in scripts, and a desktop app that rides each platform's
+webview.
+
+064-082 are the migration's own decisions, condensed: seventy-seven ADRs taken one round at a time in
+[`docs/migration/DECISIONS.md`](../migration/DECISIONS.md), regrouped by what they govern now, and
+each citing its sources. They are records written after the fact rather than at the moment of
+choice, so each states what the choice cost as it was measured then. 064 is the shape of the
+repository and 065 the contract it keeps: same files, flags and exit codes, with library error text
+the one thing allowed to differ — and 069, splicing YAML edits, the one place the bytes change on
+purpose, which is what 005 was reaching for and could not get from the Document API. 066 is the
+proof: the recordings of the TypeScript stay as cargo tests and are never re-recorded, because once
+the TypeScript is gone they are the only evidence the port equals it. 067 and 068 split 002: the
+renderer fence becomes a layering test and a wasm build that cannot link the engine, and the engine
+host becomes a process of the app's own binary because a thread cannot survive an abort. 070 and 071
+are the engine's two hard parts, the sandbox and the wire, each hand-written where a library would
+have changed what users see. 072 is the window, and supersedes the React and Radix records while
+keeping 014's editor as the one JavaScript island; 073 is its single `unsafe` module. 074 and 075
+carry the Electron app's users over: their `state.json` read in place, and an updater that reads the
+Electron app's own manifest name on darwin-arm64. 076 is what ships, 077 what the app can say about
+itself without Node, 078 how the window is tested on WebKit, 079 how the budget is read now that
+there is no Chromium to read it from, 080 how the README is filmed, and 081 how the switch happened:
+by merging, with no switch left behind. 082 lists the places the rebuilt window deliberately differs
+from the Electron one, so that a parity report against any of them finds its answer.
 
 `TEMPLATE.md` is the shape of a new one.

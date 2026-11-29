@@ -1,6 +1,6 @@
 # 035: The log contains no traffic
 
-Status: Accepted, amended by 036 and 056
+Status: Accepted, amended by 036, 056 and 077
 
 ## Decision
 

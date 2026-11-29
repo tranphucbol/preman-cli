@@ -1,6 +1,6 @@
 # 030: CI asserts everything but the clock, and the tag is the version
 
-Status: Accepted
+Status: Accepted, amended by 081
 
 ## Decision
 

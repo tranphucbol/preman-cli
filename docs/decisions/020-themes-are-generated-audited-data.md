@@ -1,6 +1,6 @@
 # 020: Themes are generated, audited data
 
-Status: Accepted
+Status: Accepted, amended by 072
 
 ## Decision
 

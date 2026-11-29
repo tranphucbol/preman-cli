@@ -1,6 +1,6 @@
 # 005: Writes go through the YAML Document API, atomically
 
-Status: Accepted
+Status: Superseded by 069
 
 ## Decision
 

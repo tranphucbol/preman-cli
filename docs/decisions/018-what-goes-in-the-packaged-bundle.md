@@ -1,6 +1,6 @@
 # 018: What goes in the packaged bundle
 
-Status: Accepted
+Status: Superseded by 076
 
 ## Decision
 

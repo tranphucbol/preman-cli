@@ -1,6 +1,6 @@
 # 012: One window, many workspaces, one engine host each
 
-Status: Accepted
+Status: Accepted, amended by 068
 
 ## Decision
 

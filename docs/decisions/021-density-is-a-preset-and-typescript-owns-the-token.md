@@ -1,6 +1,6 @@
 # 021: Density is a preset, and TypeScript owns the token
 
-Status: Accepted
+Status: Accepted, amended by 072
 
 ## Decision
 

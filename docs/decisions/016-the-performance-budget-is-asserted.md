@@ -1,6 +1,6 @@
 # 016: The performance budget is an assertion, not an aspiration
 
-Status: Accepted
+Status: Accepted, amended by 079
 
 ## Decision
 

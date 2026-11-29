@@ -1,6 +1,6 @@
 # 027: The app reports its own phases
 
-Status: Accepted
+Status: Superseded by 079
 
 ## Decision
 

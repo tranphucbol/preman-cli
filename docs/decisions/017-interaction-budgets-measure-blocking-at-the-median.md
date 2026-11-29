@@ -1,6 +1,6 @@
 # 017: Interaction budgets measure blocking time, attributed, at the median
 
-Status: Accepted
+Status: Accepted, amended by 079
 
 ## Decision
 

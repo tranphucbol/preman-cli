@@ -1,6 +1,6 @@
 # 008: React 19 with Zustand
 
-Status: Accepted
+Status: Superseded by 072
 
 ## Decision
 
