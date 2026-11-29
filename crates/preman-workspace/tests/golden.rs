@@ -1,18 +1,39 @@
-//! The recorded results of `packages/core/src/workspace/` (`cases.jsonl`), replayed against the Rust port (ADR-066).
+//! The recorded results of `packages/core/src/workspace/` (`cases.jsonl`, and
+//! `cases.request-header.jsonl`, `readRequestHeader` alone, recorded for the napi port that once
+//! stood in for it in the TypeScript), replayed against the Rust port (ADR-066).
 //!
 //! The table maps each recorded TypeScript function to the Rust one, reading its arguments and
 //! writing its result the way the napi bindings did when the corpus passed `rust-anything gate`.
 
-use preman_golden::{self as golden, Outcome, Value};
 mod bridge;
+
+use preman_golden::{self as golden, Outcome, Value};
 
 /// The cases `rust-anything gate` passed.
 const CASES: usize = 1538;
+
+/// The cases `rust-anything gate` passed for `crates/preman-read-request-header`.
+const REQUEST_HEADER_CASES: usize = 1316;
+
+/// How many of the generated workspace's requests `cases.request-header.jsonl` reads.
+const GENERATED_REQUESTS: usize = 1000;
 
 #[test]
 fn given_the_recorded_cases_when_replayed_then_rust_agrees_with_typescript() {
     let _scratch = bridge::fresh_scratch();
     golden::check_crate(env!("CARGO_MANIFEST_DIR"), CASES, &call);
+}
+
+#[test]
+fn given_the_recorded_request_headers_when_replayed_then_rust_agrees_with_typescript() {
+    let generated = golden::path("crates/preman-workspace/fixtures/generated/ws5000");
+    bridge::big_workspace::write_requests(&generated, GENERATED_REQUESTS);
+    golden::check_corpus(
+        env!("CARGO_MANIFEST_DIR"),
+        "cases.request-header.jsonl",
+        REQUEST_HEADER_CASES,
+        &call,
+    );
 }
 
 fn call(name: &str, args: &[Value]) -> Option<Outcome> {

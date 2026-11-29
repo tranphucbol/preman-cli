@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use preman_golden as js;
 
+pub mod big_workspace;
 mod errors;
 
 use preman_workspace::{
