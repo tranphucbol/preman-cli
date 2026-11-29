@@ -87,4 +87,7 @@ land; a unit names a thing the way this file does.
 | Orphaned tab | A tab whose file was deleted on disk; it stays open with a warning and saving writes the file back | `ui/DocumentChrome.tsx` | `ui/src/request_editor.rs`, `ui/src/model/tabs.rs` |
 | Updater | The app replacing itself from a signed manifest (repo ADR 054) | `main/update/` | `crates/preman-update` (`preman-update`: manifest, eligibility, swap, updater) + `app/src/updates.rs` |
 | Frozen golden | A TS result recorded once into a committed file, replacing a Rust test that read TS source (ADR-076) | - | `crates/preman-appearance/tests/golden/themes.json`, `CORE_SCHEMES` |
+| Golden | A recorded TypeScript call and its result, replayed against the Rust function as a cargo test (ADR-069) | `cases*.jsonl`, `errors.jsonl` | `crates/preman-golden`, each crate's `tests/golden.rs` |
+| Bridge (tests) | The test-only adapter from a recorded function name and JSON arguments to a Rust call; was the napi `port.rs` surface | - | each crate's `tests/bridge/` |
+| Location token | A path in a recording written as `$ROOT`, `$USER_HOME`, `$ROOT_ANCESTORS`, `$SHA8{..}` or `$RELATIVE{..}{..}`, resolved at replay (ADR-070) | - | `preman_golden` |
 | xtask | The Rust tree's one build tool (ADR-077) | `package.json` scripts, `build.sh` | `xtask/`, `cargo xtask help` |

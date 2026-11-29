@@ -826,7 +826,8 @@ maintain.
 
 ## ADR-067: Rust tests run per crate until the napi era is gone
 
-Status: accepted 2026-11-29 (Phase E1). Temporary: E2 removes it.
+Status: ended by E2, 2026-11-29: the napi features are gone and `cargo test --workspace` (or
+`cargo xtask test`) is the one command.
 Context: in the one root workspace, `preman-data`'s default `napi` feature turns on
 `serde_json/arbitrary_precision` for every crate in a `cargo test --workspace` build, and five test
 targets then fail; each passes alone.
@@ -848,6 +849,83 @@ holds both; scripts must name `preman-desktop` when they mean the app.
 Paths after Phase E1: names in ADR-001 to ADR-066 are those of their day; the old-to-new table is
 in `handoff/layout-move.md` (for example `rust/core-tls-rs` is `crates/preman-tls`,
 `rust/desktop/ui` is `apps/web`, `rust/app-cases` is `tests/cases`).
+
+## ADR-069: `preman-golden` replaces `rust-anything gate`
+
+Status: accepted 2026-11-29 (Phase E2).
+Context: with the napi bridges gone, `rust-anything diff`/`gate` can no longer call a crate, but the
+~10k recorded TypeScript results are still the proof of every library port.
+Decision: the dev-only crate `crates/preman-golden` reads the recorded JSONL, decodes the wire
+markers and compares as `diff` did: a thrown error matches any thrown error (error text is proven by
+the `errors.jsonl` replays), a Rust panic always fails, `ok` values compare as canonical JSON, and a
+`known-diffs.jsonl` case passes only with its recorded actual. Each crate has a `tests/golden.rs`
+dispatch table from recorded function name to Rust call; the old `port.rs` adapters live in that
+test code (`tests/bridge/`). Wire rule: a top-level `None` is `undefined`, except
+`find_workspace`, which gives `null` as the TypeScript did. The counts equal the last gates
+(json 498, vars 981 + dynamic 2231, tls 710, data 912, workspace 1538 + request-header 1316,
+http 969, grpc 282, auth 1154, import 756, postman 118 + app-data 1).
+Rejected: keeping napi only for testing (a second build of every crate); dropping the corpora
+(they are the only proof the port equals the TypeScript).
+Cost: dispatch tables to maintain by hand; a new Rust function reachable from a recorded name needs
+a line in `tests/golden.rs`.
+
+## ADR-070: Recordings name locations with tokens
+
+Status: accepted 2026-11-29 (Phase E2).
+Decision: absolute paths in recordings become `$ROOT`, `$USER_HOME`, `$ROOT_ANCESTORS`,
+`$SHA8{path}` and `$RELATIVE{from}{to}`, resolved by `preman-golden` at replay time, so a recording
+passes from any checkout. Rewriting a path into a token is a mechanical edit (its own commit, counts
+in the handoff); a recorded value is never changed.
+Cost: a reader sees tokens rather than real paths; `repoRootFor` cases need the checkout to be a
+git repository (CI checkouts are).
+
+## ADR-071: Run events live in `preman_runner::wire`
+
+Status: accepted 2026-11-29 (Phase E2).
+Decision: the run event types move from `preman-protocol` to `preman_runner::wire`; protocol
+re-exports them, so `protocol::run::X` paths keep working. The runner's engine code sits behind its
+default `engine` feature; `preman-protocol` depends on it with `default-features = false`, so the
+wasm page still builds.
+Rejected (for now): a separate `preman-events` crate. The feature split works; splitting the module
+into its own crate later changes no caller.
+Cost: one feature to keep honest; a protocol build without `default-features = false` would pull
+the engine into the page.
+
+## ADR-072: A test fences the layers
+
+Status: accepted 2026-11-29 (Phase E2).
+Decision: `crates/preman-golden/tests/layering.rs` fails when a package under `crates/` depends on
+`preman-protocol` or on anything under `apps/`. The engine never depends on a front end.
+Cost: none beyond the test.
+
+## ADR-073: The Node-API builds are gone; the updater is a desktop module
+
+Status: accepted 2026-11-29 (Phase E2). Repo ADR 062 is superseded by 063.
+Decision: the native loader, `bun run native`, the vite plugin, `asarUnpack`, the CI/release native
+steps and `test/native.test.ts` are deleted; the TypeScript CLI and Electron app run their own
+TypeScript until E4 deletes them. `preman-update` becomes `apps/desktop/src/update/`.
+`preman-core` (facade) and `preman-read-request-header` are deleted; the request-header corpus is
+replayed by `preman-workspace`.
+Cost: the TypeScript front ends lose the ~2x catalog speedup for the last days they exist.
+
+## ADR-074: `preman-data` reads out-of-range JSON numbers as Infinity
+
+Status: accepted 2026-11-29 (Phase E2).
+Context: the `1e400` golden passed only because the napi feature turned on
+`serde_json/arbitrary_precision` for everything.
+Decision: `rows.rs` falls back to its own small number reader and gives ±Infinity, as `JSON.parse`
+does; the runner no longer errors on such data rows.
+Cost: one small parser kept beside serde_json.
+
+Settled E2 open questions (orchestrator, ADR-006 amendment):
+- Record scripts and bench scripts that run the TypeScript are deleted with it in E4; git history
+  and the goldens' handoffs are their provenance. Rust-only benches (`examples/bench.rs`) stay.
+- The Postman app-data corpus stays macOS-only (recording needs Postman Desktop on each OS); other
+  platforms are covered by its unit tests.
+- Run events stay a module behind the `engine` feature (ADR-071) rather than their own crate.
+- `tests/fixtures/ssl` (and `generate.sh`) stays in `tests/fixtures`: it is the Rust tests'
+  fixture tree after E4, like `ws/` and `http-ws/`.
+- ADR-066's E2 items are done: napi era deleted, pairs merged, run events in the runner, goldens.
 
 ## ADR-075: TS packages read moved inputs through workspace packages until E4
 

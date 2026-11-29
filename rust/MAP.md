@@ -1,6 +1,6 @@
 # Rust migration map
 
-**Status 2026-11-29: phases A-D done; Phase E (Rust tree becomes the repository, ADR-066) in progress.** Final verification from the main checkout on
+**Status 2026-11-29: phases A-D done; Phase E (Rust tree becomes the repository, ADR-066): E1-E3 done, E4 in progress.** Final verification from the main checkout on
 `rust-migration` (b94fac3): `rust/cutover.sh verify` exit 0 (repo typecheck/lint/format, Rust CLI
 trycmd + `app replay` 741/741, rust/desktop cargo tests, `bun run tauri:test` sample 13/13 and live
 8/8 spec files, screen locked, ADR-064), `PREMAN_SKIP_PERF=1 bun run test` 2415 passed / 33
@@ -84,8 +84,14 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 064 | Motion specs hold the animation and set its time |
 | 065 | Select dismissal follows Radix, focus included |
 | 066 | The Rust tree becomes the repository: root workspace, crates/ + apps/, merges, golden tests, xtask, TS deleted before cutover |
-| 067 | Until E2, Rust tests run per crate: the napi features break `cargo test --workspace` |
+| 067 | Until E2, Rust tests ran per crate (ended by E2: `cargo test --workspace` is the one command) |
 | 068 | The desktop binary is `preman-desktop` in `target/`; bundles keep `mainBinaryName = preman` |
+| 069 | `preman-golden` replaces `rust-anything gate`: every recorded corpus replays as a cargo test, same counts |
+| 070 | Recordings name locations with `$ROOT`-style tokens; path rewrites are mechanical, values never change |
+| 071 | Run events live in `preman_runner::wire` behind the `engine` feature; protocol re-exports them |
+| 072 | `preman-golden/tests/layering.rs`: no crate depends on `preman-protocol` or `apps/` |
+| 073 | Node-API builds and ADR 062 loading deleted; updater is `apps/desktop/src/update/` |
+| 074 | `preman-data` reads out-of-range JSON numbers as Infinity without `arbitrary_precision` |
 | 075 | Until E4, TS packages read moved inputs through `@preman/island` / `@preman/scripts-js` and re-export shims |
 | 076 | Parity tests against TS become frozen goldens; no Rust test reads TS source |
 | 077 | `cargo xtask` is std-only and shells out to the existing tools |
@@ -166,7 +172,7 @@ Rust from TypeScript and go away with the lift.
 | Step | Scope | Status |
 | --- | --- | --- |
 | E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | done 2026-11-29 (`handoff/layout-move.md`): one root workspace and lock, crates/ apps/ tests/ npm/; CI desktop tests, Vitest 2420, tauri:test 13/13 + 8/8 green; app cases re-recorded with the weekday/date masked (`httpdate`) |
-| E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | open (after E1) |
+| E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | done 2026-11-29 (`handoff/phase-e2.md`): napi gone; `crates/preman-golden` replays every corpus at the old gate counts (ADR-069/070); merged tls-rustls, vars-dynamic, grpc-client, cli-postman into their partners, `preman-update` into `apps/desktop/src/update/`, deleted `preman-core` and `preman-read-request-header` (ADR-073); run events in `preman_runner::wire` (ADR-071) fenced by `layering.rs` (ADR-072); `cargo test --workspace` one command (1234 tests); replay 741/741, Vitest 2410, e2e 13/13 + 8/8 after merge |
 | E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | done 2026-11-29 (`handoff/phase-e3.md`): fixtures in `tests/fixtures`, island + app.css in `apps/web/island` (`@preman/island`), sandbox JS in `crates/preman-scripts/js` (`@preman/scripts-js`), google protos in `crates/preman-workspace/vendor`, palettes in `crates/preman-appearance/palettes`; parity tests frozen (ADR-076); `cargo xtask` (ADR-077) replaces build.sh and `tauri:*`; replay 741/741 after merge |
 | E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | open (after E2, E3) |
 
@@ -199,8 +205,8 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
   request uses; `type.proto`, `api.proto` and `descriptor.proto` differ by protobuf release
   (recorded in `handoff/packaging.md`, no action). The TypeScript cannot load a proto importing
   `google/protobuf/api.proto` alone and a few pairs; the Rust loads them (left better).
-- `read-request-header-rs` keeps its own yaml-rust2 parser. The Rust CLI does not link it (only the
-  TypeScript CLI and Electron engine load it), so it retires with them at the cutover; no move.
+- `read-request-header-rs` keeps its own yaml-rust2 parser. Done in E2: the crate is deleted with
+  ADR 062's native loading; its 1316-case corpus replays through `preman-workspace` (ADR-073).
 - Desktop wasm size: settled in packaging, budget 2.5 MiB wasm and 3.5 MiB for the whole embedded
   page (2.36 MB and 3.24 MB measured), asserted by `bun run tauri:perf`.
 
