@@ -11,13 +11,13 @@ pub fn parse_message_body(raw: &str, label: &str) -> Result<Value, PremanError> 
         return Ok(Value::Object(Map::new()));
     }
     // INFALLIBLE: both helpers return Err only for arguments the bridge could not read.
-    let source = preman_json::port::mask_comments(raw.to_owned()).unwrap_or_default();
+    let source = preman_json::mask_comments(raw.to_owned()).unwrap_or_default();
     if js_trim(&source).is_empty() {
         return Ok(Value::Object(Map::new()));
     }
     preman_protobuf::json::parse(&source).map_err(|message| {
         let details =
-            preman_json::port::offending_line(raw.to_owned(), message.clone()).unwrap_or_default();
+            preman_json::offending_line(raw.to_owned(), message.clone()).unwrap_or_default();
         PremanError::new(format!("{label}: {message}")).with_details(details)
     })
 }

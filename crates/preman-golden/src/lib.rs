@@ -487,6 +487,22 @@ impl<F: Fn(&str, &[Value]) -> Option<Outcome>> Bridge for F {
     }
 }
 
+/// A crate's dispatch tables: its functions and its classes, by their TypeScript names.
+pub struct Dispatch {
+    pub call: fn(&str, &[Value]) -> Option<Outcome>,
+    pub scenario: fn(&str, &[Value], &[MethodCall]) -> Option<Vec<Outcome>>,
+}
+
+impl Bridge for Dispatch {
+    fn call(&self, name: &str, args: &[Value]) -> Option<Outcome> {
+        (self.call)(name, args)
+    }
+
+    fn scenario(&self, class: &str, ctor: &[Value], calls: &[MethodCall]) -> Option<Vec<Outcome>> {
+        (self.scenario)(class, ctor, calls)
+    }
+}
+
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
@@ -585,8 +601,8 @@ impl Report {
 
     /// Fails the test unless every case passed, and the corpus held `expected` cases.
     pub fn assert_all_pass(&self, expected: usize) {
-        println!("{}", self.summary());
         assert!(self.groups.is_empty(), "{}", self.summary());
+        println!("{}", self.summary());
         assert_eq!(
             self.total, expected,
             "{} holds {} cases, not {expected}",

@@ -363,7 +363,7 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
 /// The GraphQL `variables` text as JSON. Comments are not data (decision 047), and a source that
 /// masks to nothing but comments sends no `variables` key.
 fn graphql_variables(source: &str, label: Option<&str>) -> Result<Option<Value>, PremanError> {
-    let masked = preman_json::port::mask_comments(source.to_string()).map_err(PremanError::new)?;
+    let masked = preman_json::mask_comments(source.to_string()).map_err(PremanError::new)?;
     let all_comments = !js_trim(source).is_empty() && js_trim(&masked).is_empty();
     if all_comments {
         return Ok(None);
