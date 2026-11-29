@@ -14,7 +14,7 @@ import {
   waitForTree,
 } from "../support.js";
 
-// A throwaway copy of test/fixtures/ws that wdio.live.conf.ts made and the app opened.
+// A throwaway copy of tests/fixtures/ws that wdio.live.conf.ts made and the app opened.
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const COLLECTION = join(WORKSPACE, "postman", "collections", "payment");
 const PING_FILE = join(COLLECTION, "Ping.request.yaml");

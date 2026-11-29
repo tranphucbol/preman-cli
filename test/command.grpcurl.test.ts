@@ -28,7 +28,7 @@ const BASE = {
   insecureFileRead: false,
 };
 
-/** Every runnable request in `test/fixtures/ws/`; `Legacy Http` is a websocket and is skipped. */
+/** Every runnable request in `tests/fixtures/ws/`; `Legacy Http` is a websocket and is skipped. */
 const GRPC_SELECTORS = ["payment/Ping", "payment/Echo", "payment/Descriptor Only", "payment/nested/Deep Echo"];
 
 function plan(selector: string, overrides: Partial<typeof BASE> = {}): Promise<CommandPlan> {

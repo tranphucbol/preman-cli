@@ -22,7 +22,9 @@ import { DEFAULT_PREFERENCES } from "@preman/desktop/preload/bridge.js";
 import { premanDark } from "@preman/desktop/renderer/appearance/themes/preman-dark.js";
 
 const RENDERER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../packages/desktop/src/renderer");
-const APP_CSS = readFileSync(join(RENDERER_DIR, "app.css"), "utf8");
+/** The design system and the modules the Dioxus page shares moved here (ADR-066). */
+const ISLAND_DIR = join(RENDERER_DIR, "../../../../apps/web/island");
+const APP_CSS = readFileSync(join(ISLAND_DIR, "app.css"), "utf8");
 
 /** The three the app declares. `--ease-in` is deliberately absent, which is what the third case is. */
 const EASINGS = ["--ease-out", "--ease-in-out", "--ease-drawer"] as const;
@@ -81,9 +83,11 @@ const ROW_TRANSFORM = /transform:\s*`translateY\(\$\{offset\}px\)`/;
 
 /** Every hand-written renderer source. The generated themes are colour tables and carry no motion. */
 function rendererSources(): readonly { readonly path: string; readonly text: string }[] {
-  return readdirSync(RENDERER_DIR, { recursive: true, encoding: "utf8" })
-    .filter((entry) => /\.tsx?$/.test(entry) && !entry.includes("appearance/themes/"))
-    .map((entry) => ({ path: entry, text: readFileSync(join(RENDERER_DIR, entry), "utf8") }));
+  return [RENDERER_DIR, join(ISLAND_DIR, "src")].flatMap((directory) =>
+    readdirSync(directory, { recursive: true, encoding: "utf8" })
+      .filter((entry) => /\.tsx?$/.test(entry) && !entry.includes("appearance/themes/"))
+      .map((entry) => ({ path: entry, text: readFileSync(join(directory, entry), "utf8") })),
+  );
 }
 
 /** Comments say `ease-in` on purpose - they are where the rule is written down. */

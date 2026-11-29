@@ -54,8 +54,7 @@ pub fn installed_proto_roots(exe_dir: &str) -> Vec<String> {
 
 /// `bundledProtoRoot`. The TypeScript looks beside its own module; a native library has no such
 /// place, so this looks where an installed preman keeps them (`installed_proto_roots`) and then
-/// in this checkout's `packages/core/vendor`, which is where the TypeScript finds them when it
-/// runs from source.
+/// in this crate's `vendor`, which is where the TypeScript finds them when it runs from source.
 pub fn bundled_proto_root() -> Option<&'static str> {
     static ROOT: OnceLock<Option<String>> = OnceLock::new();
     ROOT.get_or_init(|| {
@@ -65,10 +64,6 @@ pub fn bundled_proto_root() -> Option<&'static str> {
             .unwrap_or_default();
         candidates.push(path::resolve(&[
             env!("CARGO_MANIFEST_DIR"),
-            "..",
-            "..",
-            "packages",
-            "core",
             VENDOR_DIR,
             GOOGLE_PROTOS_DIR,
         ]));

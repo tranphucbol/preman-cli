@@ -9,13 +9,14 @@ const GOOGLE_PROTOS_DIR = "google-protos";
 /**
  * Where the tree sits relative to *this module*, in each context that runs it.
  *
- * Source (`src/workspace/bundled.ts`) climbs to the package root. Both bundles are one flat
+ * Source (`src/workspace/bundled.ts`) climbs to the repository root and reads the tree from
+ * `crates/preman-workspace/vendor`, where the Rust port keeps it (ADR-066). Both bundles are one flat
  * file with `vendor/` emitted beside them, so the tree is a sibling. Order is irrelevant —
  * only one candidate can exist in a given layout — but source is first because that is the
  * one a test run asks for.
  */
 const CANDIDATE_PATHS = [
-  ["..", "..", VENDOR_DIR, GOOGLE_PROTOS_DIR],
+  ["..", "..", "..", "..", "crates", "preman-workspace", VENDOR_DIR, GOOGLE_PROTOS_DIR],
   [VENDOR_DIR, GOOGLE_PROTOS_DIR],
 ];
 

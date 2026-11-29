@@ -1,4 +1,4 @@
-// The same app against a real workspace: a throwaway copy of test/fixtures/ws, opened by the app's
+// The same app against a real workspace: a throwaway copy of tests/fixtures/ws, opened by the app's
 // engine host through PREMAN_WORKSPACE. Every spec under `live/` writes to that copy and reads the
 // bytes back from disk, so each spec file gets its own copy, with its own app and profile.
 import { cpSync, mkdtempSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { configFor } from "./wdio.conf.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const FIXTURE = resolve(HERE, "..", "..", "test", "fixtures", "ws");
+export const FIXTURE = resolve(HERE, "..", "..", "tests", "fixtures", "ws");
 export const WORKSPACE_ENV = "PREMAN_WORKSPACE";
 const WORKSPACE_PREFIX = "preman-live-";
 // The Manage protos overlay reads, and its writes would make, links under the shared proto root:

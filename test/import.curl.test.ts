@@ -7,7 +7,7 @@ import { FIXTURES_DIR, FIXTURE_WS } from "./helpers.js";
 
 /**
  * Planning is pure, so every case here reads a command and asserts the document it would write.
- * The commands that came out of a real *Copy as cURL* live in `test/fixtures/curl/`, sanitised;
+ * The commands that came out of a real *Copy as cURL* live in `tests/fixtures/curl/`, sanitised;
  * everything smaller is inline, because a one-flag case is easier to read beside its assertion.
  */
 

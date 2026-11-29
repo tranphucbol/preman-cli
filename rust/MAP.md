@@ -86,6 +86,9 @@ Read next: `DECISIONS.md` (the ADRs), `GLOSSARY.md`, `RULES.md` (`rust-anything 
 | 066 | The Rust tree becomes the repository: root workspace, crates/ + apps/, merges, golden tests, xtask, TS deleted before cutover |
 | 067 | Until E2, Rust tests run per crate: the napi features break `cargo test --workspace` |
 | 068 | The desktop binary is `preman-desktop` in `target/`; bundles keep `mainBinaryName = preman` |
+| 075 | Until E4, TS packages read moved inputs through `@preman/island` / `@preman/scripts-js` and re-export shims |
+| 076 | Parity tests against TS become frozen goldens; no Rust test reads TS source |
+| 077 | `cargo xtask` is std-only and shells out to the existing tools |
 
 ## Research
 
@@ -164,7 +167,7 @@ Rust from TypeScript and go away with the lift.
 | --- | --- | --- |
 | E1 | Root workspace; `git mv` into `crates/preman-*`, `apps/{cli,desktop,web}`, `tests/cases`, `tests/e2e`, `npm/`; rename packages; one lockfile; every path reference fixed | done 2026-11-29 (`handoff/layout-move.md`): one root workspace and lock, crates/ apps/ tests/ npm/; CI desktop tests, Vitest 2420, tauri:test 13/13 + 8/8 green; app cases re-recorded with the weekday/date masked (`httpdate`) |
 | E2 | Delete the napi era, promote `src/port/`, golden harness for every `cases.jsonl`, merge the pairs, run events into `preman-runner` | open (after E1) |
-| E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | open (after E1, parallel with E2) |
+| E3 | Build-time inputs out of `packages/` (island sources, app.css, expect.ts, faker vars, google protos, palettes, credentials.ts parity); `cargo xtask` replaces package.json scripts and build.sh | done 2026-11-29 (`handoff/phase-e3.md`): fixtures in `tests/fixtures`, island + app.css in `apps/web/island` (`@preman/island`), sandbox JS in `crates/preman-scripts/js` (`@preman/scripts-js`), google protos in `crates/preman-workspace/vendor`, palettes in `crates/preman-appearance/palettes`; parity tests frozen (ADR-076); `cargo xtask` (ADR-077) replaces build.sh and `tauri:*`; replay 741/741 after merge |
 | E4 | Delete `packages/`, `test/` TS suites, Electron, Vitest/TS tooling; CI and release Rust only; docs (`docs/migration/`, ADRs, AGENTS.md, README); cutover.sh = merge + tag | open (after E2, E3) |
 
 ## Orchestration
@@ -229,7 +232,7 @@ aside, native dialogs, report export) merged 2026-11-28 (see `handoff/cli-front-
 - README GIFs for the Tauri app (ADR-021) not recorded: two of the three scenes need the command
   palette and the import window. Settled (orchestrator): record them in the round after
   desktop-finish, once its parity audit says whether the palette is ported. Palette and import
-  window ported in desktop-finish; claimed by desktop-polish 2026-11-28. Done: `bun run tauri:media`
+  window ported in desktop-finish; claimed by desktop-polish 2026-11-28. Done: `bun run tauri:media` (now `cargo xtask media`)
   writes `apps/desktop/media/` on the macOS host (ADR-055); `rust/cutover.sh switch` copies them
   over `docs/media/`.
 - Desktop-polish found three Electron motions the parity table did not list (banner enter/leave,

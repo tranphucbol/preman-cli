@@ -19,7 +19,7 @@ export interface HttpWorkspace {
   dispose: () => Promise<void>;
 }
 
-/** A copy of `test/fixtures/http-ws` whose `QC` environment points at a live in-process server. */
+/** A copy of `tests/fixtures/http-ws` whose `QC` environment points at a live in-process server. */
 export async function httpWorkspace(name = DEFAULT_NAME): Promise<HttpWorkspace> {
   const server = await startHttpServer();
   const parent = mkdtempSync(join(tmpdir(), PARENT_PREFIX));

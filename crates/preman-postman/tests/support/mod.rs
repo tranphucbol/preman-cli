@@ -1,4 +1,4 @@
-//! What `test/support/postman-cloud.ts` gives the TypeScript suites: the captured proxy replies,
+//! What `tests/support/postman-cloud.ts` gives the TypeScript suites: the captured proxy replies,
 //! their ids, a stand-in for `/ws/proxy` that answers only what the real proxy answered, and a
 //! temporary directory that removes itself.
 
@@ -43,7 +43,7 @@ pub fn repo() -> PathBuf {
 
 pub fn appdata(name: &str) -> String {
     repo()
-        .join("test/fixtures/postman-appdata")
+        .join("tests/fixtures/postman-appdata")
         .join(name)
         .to_string_lossy()
         .into_owned()
@@ -52,7 +52,7 @@ pub fn appdata(name: &str) -> String {
 /// A captured reply, `data` envelope and all.
 pub fn cloud_fixture(name: &str) -> Value {
     let file = repo()
-        .join("test/fixtures/postman-cloud")
+        .join("tests/fixtures/postman-cloud")
         .join(format!("{name}.json"));
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()))

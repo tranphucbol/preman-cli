@@ -4,10 +4,7 @@ use super::*;
 use serde_json::json;
 
 fn data_path(name: &str) -> String {
-    format!(
-        "{}/../../test/fixtures/data/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    )
+    format!("{}/../../tests/fixtures/data/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn rows(input: &str) -> Result<Value, String> {

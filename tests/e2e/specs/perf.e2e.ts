@@ -3,7 +3,7 @@ import { ROW_SELECTOR, loadSample, measurement, pageHidden, waitForTree } from "
 
 // `docs/performance.md`'s sidebar budgets, measured the way `test/renderer/perf.app.test.ts`
 // measures them in Electron, against the shell's generated sample of the same shape as
-// `test/support/big-workspace.ts`: 5000 requests, 500 folders, 100 collections.
+// `tests/support/big-workspace.ts`: 5000 requests, 500 folders, 100 collections.
 const BIG_NODES = 5_600;
 const FIXTURE_ROW_COUNT = 7;
 const SCROLL_FRAMES = 180;

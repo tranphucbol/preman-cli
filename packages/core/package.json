@@ -20,6 +20,7 @@
     "@faker-js/faker": "^9.9.0",
     "@grpc/grpc-js": "^1.12.5",
     "@grpc/proto-loader": "^0.7.13",
+    "@preman/scripts-js": "workspace:*",
     "ajv": "^8.17.1",
     "atob": "^2.1.2",
     "btoa": "^1.2.1",

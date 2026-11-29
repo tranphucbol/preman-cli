@@ -32,7 +32,7 @@ use preman_yaml::value::Map;
 // ---- helpers.ts -------------------------------------------------------------------------------
 
 fn fixtures(name: &str) -> String {
-    path::resolve(&[env!("CARGO_MANIFEST_DIR"), "../../test/fixtures", name])
+    path::resolve(&[env!("CARGO_MANIFEST_DIR"), "../../tests/fixtures", name])
 }
 
 fn fixture_ws() -> String {

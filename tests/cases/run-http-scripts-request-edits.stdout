@@ -24,7 +24,7 @@ request body:
 response headers:
   connection: keep-alive
   content-type: application/json
-  date: Sat, 28 Nov 2026 [..] GMT
+  date: [..]
   keep-alive: timeout=5
   transfer-encoding: chunked
 

@@ -7,6 +7,6 @@ caf�
 response headers:
   connection: keep-alive
   content-type: text/plain; charset=iso-8859-1
-  date: Sat, 28 Nov 2026 [..] GMT
+  date: [..]
   keep-alive: timeout=5
   transfer-encoding: chunked

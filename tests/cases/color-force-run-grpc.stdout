@@ -15,7 +15,7 @@
 }
 [2mresponse metadata:[22m
 [2m  content-type: application/grpc+proto[22m
-[2m  date: Sat, 28 Nov 2026 [..] GMT[22m
+[2m  date: [..][22m
 [2m  x-initial: fixture[22m
 
 [32m✓[39m message echoes what we sent[2m[22m

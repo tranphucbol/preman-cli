@@ -20,3 +20,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - Each wdio spec file gets its own app and throwaway profile (tests/e2e/launch.ts); a spec never relies on what another spec left.
 - A wdio read of a data-* measurement waits until the page has written it.
 - An e2e command that ends the app is sent without awaiting its reply.
+- Nothing under apps/, crates/, tests/ or xtask/ reads packages/ or test/ at build or test time (ADR-075/076).

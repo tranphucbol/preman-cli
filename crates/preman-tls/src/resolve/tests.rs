@@ -32,7 +32,7 @@ const CLI_LABEL: &str = "--ssl-*";
 const CONFIG_LABEL: &str = ".postman/preman.yaml"; // recorded-literal: an input or message from test/tls.test.ts
 
 fn ssl_dir() -> String {
-    format!("{}/../../test/fixtures/ssl", env!("CARGO_MANIFEST_DIR"))
+    format!("{}/../../tests/fixtures/ssl", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn data_dir() -> String {

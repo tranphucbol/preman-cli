@@ -52,7 +52,7 @@ const SESSION = code(source("renderer/stores/session.ts"));
 const SKELETON = code(source("renderer/ui/Skeleton.tsx"));
 const PRELOAD = code(source("preload/preload.ts"));
 const MAIN = code(source("main/main.ts"));
-const APP_CSS = source("renderer/app.css");
+const APP_CSS = readFileSync(join(DESKTOP_SRC, "../../../apps/web/island/app.css"), "utf8");
 
 /** The three states, so a pane that handles two of them is a failure and not a lint opinion. */
 const OPENING_CASES = ['case "opening":', 'case "quiet":', 'case "idle":'] as const;

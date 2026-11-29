@@ -86,3 +86,5 @@ land; a unit names a thing the way this file does.
 | Session snapshot | A workspace's open tabs, drafts, folds and environment in `state.json` | `renderer/stores/session.ts` | `preman_protocol::session::SessionSnapshot`, written by `ui/src/persist.rs` |
 | Orphaned tab | A tab whose file was deleted on disk; it stays open with a warning and saving writes the file back | `ui/DocumentChrome.tsx` | `ui/src/request_editor.rs`, `ui/src/model/tabs.rs` |
 | Updater | The app replacing itself from a signed manifest (repo ADR 054) | `main/update/` | `crates/preman-update` (`preman-update`: manifest, eligibility, swap, updater) + `app/src/updates.rs` |
+| Frozen golden | A TS result recorded once into a committed file, replacing a Rust test that read TS source (ADR-076) | - | `crates/preman-appearance/tests/golden/themes.json`, `CORE_SCHEMES` |
+| xtask | The Rust tree's one build tool (ADR-077) | `package.json` scripts, `build.sh` | `xtask/`, `cargo xtask help` |

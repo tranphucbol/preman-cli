@@ -39,7 +39,7 @@ fn fixture() -> Result<Value, Failure> {
 }
 
 fn echo(proto: &str) -> Result<Method, Failure> {
-    let ws = repo().join("test/fixtures/ws");
+    let ws = repo().join("tests/fixtures/ws");
     let include = ws.join("src/main/proto").to_string_lossy().into_owned();
     let path = ws.join(proto).to_string_lossy().into_owned();
     let schema = load_proto_file(&path, &[include])?;
@@ -48,7 +48,7 @@ fn echo(proto: &str) -> Result<Method, Failure> {
 }
 
 fn ssl(name: &str) -> PathBuf {
-    repo().join("test/fixtures/ssl").join(name)
+    repo().join("tests/fixtures/ssl").join(name)
 }
 
 fn acceptor(server: &str) -> Result<tokio_rustls::TlsAcceptor, Failure> {

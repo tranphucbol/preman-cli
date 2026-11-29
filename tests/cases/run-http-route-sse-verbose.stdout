@@ -17,6 +17,6 @@ response headers:
   cache-control: no-cache
   connection: keep-alive
   content-type: text/event-stream
-  date: Sat, 28 Nov 2026 [..] GMT
+  date: [..]
   keep-alive: timeout=5
   transfer-encoding: chunked

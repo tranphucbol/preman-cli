@@ -21,7 +21,7 @@ const WARM_SWITCH_BUDGET: Duration = Duration::from_millis(100);
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
-/// `test/support/big-workspace.ts`, file for file, so both suites time the same workspace.
+/// `tests/support/big-workspace.ts`, file for file, so both suites time the same workspace.
 mod big {
     use std::fs;
     use std::path::Path;

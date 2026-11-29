@@ -3,12 +3,12 @@ dist/
 .idea/
 bun.lock
 docs/plans/
-test/fixtures/
+tests/fixtures/
 # Vendored verbatim from openchamber. Reformatting them would lose the byte-for-byte match with
 # upstream, which is the only thing that makes a re-vendor a readable diff.
-packages/desktop/scripts/palettes/
+crates/preman-appearance/palettes/
 # Same bargain, for the googleapis protos: verbatim is what makes a re-fetch reviewable.
-packages/core/vendor/
+crates/preman-workspace/vendor/
 # rust-anything's ports: generated bindings, recorded cases and YAML fixtures that are invalid on
 # purpose. Rust is formatted by `cargo fmt`, which `rust-anything gate` checks. The Rust tree moved
 # to the root (ADR-066); `rust/` keeps the migration's paperwork, which was never formatted here.

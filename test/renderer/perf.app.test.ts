@@ -60,7 +60,7 @@ import { PORT_CLOSED_MESSAGE } from "@preman/desktop/renderer/client.js";
 import { PHASE_READER_KEY, type PhaseReader } from "@preman/desktop/renderer/phases.js";
 import { electronBinary } from "../app/harness.js";
 import { FIXTURE_WS } from "../helpers.js";
-import { writeBigWorkspace, type GeneratedWorkspace } from "../support/big-workspace.js";
+import { writeBigWorkspace, type GeneratedWorkspace } from "../../tests/support/big-workspace.js";
 
 const PERF_ENV_VAR = "PREMAN_PERF";
 const PERF_ENABLED = process.env[PERF_ENV_VAR] === "1";

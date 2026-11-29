@@ -23,7 +23,7 @@ import {
   POSTMAN_NOT_RUNNING_DIR,
   WORKSPACE_ID,
   type ProxyTestServer,
-} from "./support/postman-cloud.js";
+} from "../tests/support/postman-cloud.js";
 
 /**
  * The transport, against an in-process stand-in for `/ws/proxy`. No test reaches Postman, and

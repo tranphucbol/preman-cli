@@ -96,7 +96,6 @@ export default tseslint.config(
       "dist/**",
       "**/dist/**",
       "node_modules/**",
-      "test/fixtures/**",
       ".github/**",
       "rust/**",
       "crates/**",

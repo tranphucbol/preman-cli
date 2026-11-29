@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { Plugin } from "vite";
 
-const VENDOR_ROOT = resolve(import.meta.dirname, "vendor");
+const VENDOR_ROOT = resolve(import.meta.dirname, "../../crates/preman-workspace/vendor");
 const PLUGIN_NAME = "preman-vendor-protos";
 /** Emitted names are POSIX regardless of host, and `bundledProtoRoot` joins them back per-platform. */
 const POSIX_SEP = "/";
@@ -15,7 +15,7 @@ function filesUnder(dir: string): string[] {
 }
 
 /**
- * Copies `packages/core/vendor/` beside the bundle it is building.
+ * Copies `crates/preman-workspace/vendor/` beside the bundle it is building.
  *
  * The vendored `google/**` protos are data the engine reads at runtime, so unlike everything
  * else in core they cannot be inlined into the bundle — `@grpc/proto-loader` opens them by

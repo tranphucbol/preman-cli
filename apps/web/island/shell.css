@@ -1,17 +1,15 @@
 /*
- * The page's stylesheet: the Electron renderer's own `app.css`, tokens and all, so both apps are
- * one design system. Tailwind scans the Dioxus sources as text (`@source`), which is why every
- * class string in `apps/web/src` is a whole literal.
+ * The page's stylesheet: `app.css`, tokens and all, which the Electron renderer also imports, so
+ * both apps are one design system. Tailwind scans the Dioxus sources as text (`@source`), which is
+ * why every class string in `apps/web/src` is a whole literal.
  *
- * The island bundles the Electron renderer's own React (the find bar, `Controls`, the token
- * overlay), whose classes are written in `renderer/ui` and nowhere this page's sources say them.
- * Vite's root is `island/`, so Tailwind never sees that directory unless it is named here.
+ * The island's own React (the find bar, `Controls`, the token overlay) lives in `src/`, under
+ * Vite's root, so `@source "."` covers it.
  */
-@import "../../../packages/desktop/src/renderer/app.css";
+@import "./app.css";
 
 @source "../src";
 @source ".";
-@source "../../../packages/desktop/src/renderer/ui";
 
 /* Dioxus mounts into `#main`; `app.css` sizes `#app`. */
 #main {

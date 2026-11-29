@@ -14,10 +14,9 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 const HERE = dirname(new URL(import.meta.url).pathname);
-const REPO = resolve(HERE, "../../..");
-const CORE = join(REPO, "packages/core");
 const OUT = resolve(HERE, "../src/js");
-const TMP = join(CORE, ".rust-js-build");
+/** Inside this package, so each entry's `require` resolves from its `node_modules`. */
+const TMP = join(HERE, ".build");
 
 /** The names a bundle reads from its wrapper rather than from globalThis; see `pm.ts` `instantiate`. */
 export const FACTORY_PARAMS = [
@@ -90,7 +89,7 @@ async function bundle(
     format,
     minify,
     plugins,
-    tsconfig: join(CORE, "tsconfig.json"),
+    tsconfig: join(HERE, "tsconfig.json"),
   });
   if (!out.success) throw new Error(`bundling ${entry} failed:\n${out.logs.join("\n")}`);
   const output = out.outputs[0];
@@ -113,11 +112,14 @@ async function build(): Promise<Map<string, string>> {
     }
     files.set(
       "chai.js",
-      wrap("packages/core/src/scripts/expect.ts", await bundle(join(CORE, "src/scripts/expect.ts"), true, [virtualModules])),
+      wrap("crates/preman-scripts/js/src/expect.ts", await bundle(join(HERE, "src/expect.ts"), true, [virtualModules])),
     );
     files.set(
       "dynamic.js",
-      wrap("packages/core/src/vars/dynamic/index.ts", await bundle(join(CORE, "src/vars/dynamic/index.ts"), true, [virtualModules])),
+      wrap(
+        "crates/preman-scripts/js/src/dynamic/index.ts",
+        await bundle(join(HERE, "src/dynamic/index.ts"), true, [virtualModules]),
+      ),
     );
     // An ES module, not a factory: Rust compiles it once per process and loads the bytecode into
     // every realm it makes (ADR-036), which takes a module.

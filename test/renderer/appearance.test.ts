@@ -83,7 +83,7 @@ const WINDOW_STYLE_VARIABLES = [
   "--shadow-dialog",
 ] as const;
 
-const APP_CSS = join(dirname(fileURLToPath(import.meta.url)), "../../packages/desktop/src/renderer/app.css");
+const APP_CSS = join(dirname(fileURLToPath(import.meta.url)), "../../apps/web/island/app.css");
 
 /** The literal `app.css` declares for `variable` in its `@theme` block. */
 function stylesheetLiteral(css: string, variable: string): string | undefined {

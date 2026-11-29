@@ -10,14 +10,14 @@ import {
   startProxyServer,
   WORKSPACE_ID,
   type ProxyTestServer,
-} from "../../../test/support/postman-cloud.js";
+} from "../../support/postman-cloud.js";
 import { launch, PROFILE_ENV, throwawayProfile, type Launched } from "../launch.js";
 import { prepare } from "../wdio.conf.js";
 import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV } from "../wdio.live.conf.js";
 
 // File > Migrate from Postman…, each test with an app of its own: the migration's two seams are
 // read at launch. PREMAN_E2E_POSTMAN_APP_DATA stands in for Postman's directory, and
-// PREMAN_E2E_POSTMAN_PROXY skips the token harvest for the captured proxy in test/support.
+// PREMAN_E2E_POSTMAN_PROXY skips the token harvest for the captured proxy in tests/support.
 const APP_DATA_ENV = "PREMAN_E2E_POSTMAN_APP_DATA";
 const PROXY_ENV = "PREMAN_E2E_POSTMAN_PROXY";
 const MIGRATE_MENU = "migrate-postman";

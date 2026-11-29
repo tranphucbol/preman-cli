@@ -39,7 +39,7 @@ import { shellCommand } from "@preman/desktop/renderer/ui/shell.js";
 const RENDERER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../packages/desktop/src/renderer");
 const PANE_SOURCE = readFileSync(join(RENDERER_DIR, "panes/CommandPane.tsx"), "utf8");
 /* The aside's currency is a property of how a `Field` commits, so the contract is pinned there. */
-const CONTROLS_SOURCE = readFileSync(join(RENDERER_DIR, "ui/Controls.tsx"), "utf8");
+const CONTROLS_SOURCE = readFileSync(join(RENDERER_DIR, "../../../../apps/web/island/src/ui/Controls.tsx"), "utf8");
 
 const CURL_COMMAND = "curl -H 'accept: application/json' https://api.example.test/v1/orders";
 const GRPCURL_COMMAND = "grpcurl -plaintext 127.0.0.1:50051 test.echo.EchoService/Ping";

@@ -23,8 +23,12 @@ and `@preman/desktop` is the window in front of it. Both front ends read and wri
 - `bun run format` - apply Prettier formatting
 - `bun run format:check` - verify Prettier formatting
 - `bun run packages/cli/src/bin.ts <args>` - run the CLI from source
+- `cargo xtask <command>` - the Rust tree's one build tool (ADR 066); `cargo xtask help` lists them:
+  `check` (fmt, clippy in three configurations, tests), `test`, `cases` (the 741 recorded CLI
+  cases), `web`, `desktop [run|build|package]`, `e2e`, `perf`, `media`, `dist`, `npm`,
+  `codegen [--check]`. Put `~/.cargo/bin` on `PATH`; `dx` is dioxus-cli 0.7.10
 - `cargo test --workspace` - every Rust crate and app, the recorded goldens included; the desktop
-  embeds the built page, so run `apps/desktop/scripts/build.sh web` once first
+  embeds the built page, so run `cargo xtask web` once first (`cargo xtask test` does both)
 
 Never mark work done without clean `typecheck`, `lint`, `format:check`, and a full green `test` run.
 
@@ -57,7 +61,7 @@ packages/core/                   @preman/core - the engine, private, bundled fro
                                  exchange timeout and 051 what then closes the socket instead
   src/tls/certs.ts               --ssl-* layering, secure context, gRPC credentials, handshake hints
   src/report/json.ts             machine-readable reports
-  src/errors.ts                  PremanError, EXIT codes
+  src/errors.ts                  PremanError, EXIT codes; re-exports crates/preman-scripts/js until E4
 packages/cli/                    preman - the published CLI
   src/bin.ts                     shebang and process wiring; the build entry
   src/main.ts                    main(argv): arg parsing, help, exit codes
@@ -79,7 +83,8 @@ packages/desktop/                @preman/desktop - the Electron app, private, th
     frames.ts                    the rate limiter between a stream and the window reading it;
                                  it may change when a frame arrives, never which or in what order
   src/renderer/                  the pure view: React 19, Zustand, Tailwind v4, CodeMirror 6
-    app.css                      the tokens and their why; docs/design-system.md picks between them
+    app.css                      imports apps/web/island/app.css, the tokens and their why;
+                                 docs/design-system.md picks between them
     appearance/                  what the tokens resolve to: theme.ts, density.ts, fonts.ts,
                                  themes/ (43, all but one generated), and apply.ts - the one
                                  module allowed to touch documentElement.style
@@ -89,14 +94,14 @@ packages/desktop/                @preman/desktop - the Electron app, private, th
     ui/                          cn, icons, Menu, Controls, Banner, Dialog, CodeEditor, highlight,
                                  editorTheme (the editor's chrome, reaching nothing so it is
                                  testable), editorKeymap (the defaults less the Send key),
-                                 template (the {{token}}-aware JSON language)
+                                 template (the {{token}}-aware JSON language); what the island
+                                 bundles is a one-line re-export of @preman/island until E4
     panes/                       Sidebar, TabStrip, RequestEditor, KeyValueGrid, ResponsePane,
                                  BodyViewer, StreamViewer (the Body tab when the response is a
                                  stream), ResponseFailure, ConsoleDrawer, SettingsPane, ProtosPane
   scripts/                       run by hand, never at build time
     audit.ts                     the contrast arithmetic; also asserted by test/renderer/themes
-    generate-themes.ts           palettes/*.json -> src/renderer/appearance/themes/
-    palettes/                    vendored upstream palettes; see NOTICE, prettier-ignored
+    generate-themes.ts           crates/preman-appearance/palettes/*.json -> appearance/themes/
   resources/                     the app icon; macOS masks nothing, so the rounding is in the art
     generate.swift               icon.source.png -> icon.png on Apple's grid; regenerate by hand
   electron-builder.yml           packs the built dist/ into release/; compiles nothing
@@ -108,8 +113,19 @@ crates/preman-protocol/          the front ends' contract; no other crate under 
                                  on it or on `apps/` (`tests/layering.rs` in preman-golden checks)
 apps/cli/                        `preman`, the Rust CLI binary
 apps/desktop/                    `preman-desktop`, the Tauri shell; apps/web is its Dioxus page
+apps/web/island/                 @preman/island: the CodeMirror island and app.css, the tokens
+                                 both front ends paint with
+crates/preman-appearance/palettes/  vendored upstream palettes; see NOTICE, prettier-ignored
+crates/preman-scripts/js/        @preman/scripts-js: the sandbox's JS (errors, expect, dynamic vars)
+                                 and build.ts, which bundles it into src/js/
+crates/preman-workspace/vendor/  the google protos every build ships beside itself
+xtask/                           `cargo xtask`; `.cargo/config.toml` holds the alias
 tests/cases/                     the CLI's recorded cases; `replay.sh` replays a build against them
 tests/e2e/                       the Tauri desktop's WebdriverIO suites
+tests/fixtures/ws/               a real Postman workspace + .proto used by every suite
+tests/fixtures/http-ws/          the HTTP workspace; `Legacy Http` in `ws/` is a skipped websocket
+tests/fixtures/ssl/              committed certificates; regenerate with `generate.sh`
+tests/support/big-workspace.ts   generates an N-request workspace in a temp dir; never committed
 npm/                             the per-platform npm packages the Rust CLI ships in
 rust/                            the port's paperwork only: MAP, DECISIONS, GLOSSARY, RULES,
                                  handoff/, research/, cutover.sh. `ts-source.mjs` lets plain
@@ -120,10 +136,6 @@ rust/                            the port's paperwork only: MAP, DECISIONS, GLOS
 vitest.config.ts                 the one test project, shared by every package
 packages/*/vite.*.config.ts      per-package build; the desktop has one config per process
 eslint.config.js                 lint, import layering, and the two purity fences
-test/fixtures/ws/                a real Postman workspace + .proto used by every suite
-test/fixtures/http-ws/           the HTTP workspace; `Legacy Http` in `ws/` is a skipped websocket
-test/fixtures/ssl/               committed certificates; regenerate with `generate.sh`
-test/support/big-workspace.ts    generates an N-request workspace in a temp dir; never committed
 test/perf.test.ts                the catalog and workspace-switch budgets; runs with the suite
 test/renderer/perf.app.test.ts   the budgets that need a window; gated behind PREMAN_PERF=1
 test/app/                        the built app driven by Playwright; gated behind PREMAN_APP=1

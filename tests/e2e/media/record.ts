@@ -22,8 +22,8 @@ import {
   OVERLAY_SCRIPT,
   POINTER_MOVE_MS,
   STEP_PAUSE_MS,
-} from "../../../test/app/media/pace.js";
-import { concatList, type Frame } from "../../../test/app/media/timeline.js";
+} from "./pace.js";
+import { concatList, type Frame } from "./timeline.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MEDIA_DIRECTORY = resolve(HERE, "..", "..", "..", "apps", "desktop", "media");

@@ -17,7 +17,7 @@ vi.hoisted(() => {
 import { handleClass } from "@preman/desktop/renderer/ui/Handle.js";
 import { FRAME_SURFACE, ISLAND_SURFACE, islandClass } from "@preman/desktop/renderer/ui/Island.js";
 
-const APP_CSS = readFileSync(new URL("../../packages/desktop/src/renderer/app.css", import.meta.url), "utf8");
+const APP_CSS = readFileSync(new URL("../../apps/web/island/app.css", import.meta.url), "utf8");
 const AXES = ["horizontal", "vertical"] as const;
 const CLASSIC_COLUMN = "flex min-h-0 min-w-0 flex-1 flex-col";
 const PLACEMENT = "ml-island-gap";
