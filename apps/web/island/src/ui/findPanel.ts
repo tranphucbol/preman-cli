@@ -17,7 +17,7 @@ import {
 import { EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { EditorView, runScopeHandlers, type KeyBinding, type Panel } from "@codemirror/view";
 
-import { nearestMatch, openingQuery } from "@preman/desktop/renderer/model/find.js";
+import { nearestMatch, openingQuery } from "../model/find.js";
 
 const PANEL_CLASS = "pm-find-panel";
 /** The scope CodeMirror's panel keymap runs in; bindings in it fire from the bar's fields too. */

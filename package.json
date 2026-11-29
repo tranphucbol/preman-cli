@@ -5,7 +5,9 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/web/island",
+    "crates/preman-scripts/js"
   ],
   "engines": {
     "node": ">=20"

@@ -1,0 +1,8 @@
+/*
+ * The design system moved to apps/web/island/app.css with the modules both apps render
+ * (ADR-066). Tailwind scans this renderer by default; the moved modules are named here because
+ * nothing under src/renderer spells their classes any more.
+ */
+@import "../../../../apps/web/island/app.css";
+
+@source "../../../../apps/web/island/src/ui";

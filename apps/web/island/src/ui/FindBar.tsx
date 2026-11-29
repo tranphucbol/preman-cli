@@ -30,9 +30,9 @@ import {
   type FindCount,
   type FoundMatches,
   type RemoteFind,
-} from "@preman/desktop/renderer/model/find.js";
-import { cn } from "@preman/desktop/renderer/ui/cn.js";
-import { Button, Field, IconButton } from "@preman/desktop/renderer/ui/Controls.js";
+} from "../model/find.js";
+import { cn } from "./cn.js";
+import { Button, Field, IconButton } from "./Controls.js";
 import {
   findPanelField,
   setFindText,
@@ -40,7 +40,7 @@ import {
   withQuery,
   type FindHost,
   type Stepper,
-} from "@preman/desktop/renderer/ui/findPanel.js";
+} from "./findPanel.js";
 import {
   CaretRightIcon,
   CloseIcon,
@@ -48,7 +48,7 @@ import {
   NextMatchIcon,
   PreviousMatchIcon,
   SearchIcon,
-} from "@preman/desktop/renderer/ui/icons.js";
+} from "./icons.js";
 
 const ENTER = "Enter";
 const FIND_LABEL = "Find";

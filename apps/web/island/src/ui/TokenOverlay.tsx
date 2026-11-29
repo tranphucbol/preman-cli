@@ -19,7 +19,7 @@
  */
 import { useCallback, useState, type InputEvent, type MouseEvent, type UIEvent } from "react";
 
-import { couldHaveTokens, findTokens, tokenAt, type TokenSpan } from "@preman/desktop/renderer/model/tokens.js";
+import { couldHaveTokens, findTokens, tokenAt, type TokenSpan } from "../model/tokens.js";
 
 import { cn } from "./cn.js";
 import { TOKEN_COLOR, type TokenReporter } from "./template.js";

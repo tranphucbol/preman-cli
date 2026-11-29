@@ -15,7 +15,7 @@
 /* eslint-disable */
 // @ts-nocheck - bundled by bun for QuickJS; the repo's typecheck and lint do not cover crates/.
 import { Buffer } from "node:buffer";
-import { PremanError } from "../../../packages/core/src/errors.ts";
+import { PremanError } from "./src/errors.ts";
 import { installIntl } from "./intl.ts";
 
 const ASYNC_TEST_MESSAGE =

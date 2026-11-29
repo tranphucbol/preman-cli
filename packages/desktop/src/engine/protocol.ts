@@ -546,15 +546,8 @@ export const EXIT_CODES = {
   TEST: 4,
 } as const satisfies Record<string, ExitCode>;
 
-/**
- * The wire's own copy of core's token pattern, as a source string rather than a `RegExp`: a global
- * regex carries `lastIndex`, so a shared instance is a bug two callers apart. Pinned to core's
- * `TOKEN_SOURCE` by `test/desktop.protocol.test.ts`.
- *
- * Deliberately not `ui/template.ts`'s `MASK_PATTERN`, which is wider — it masks `{{}}` too, and it
- * has no capture group, because the masker needs a length and not a name.
- */
-export const VARIABLE_TOKEN_SOURCE = String.raw`\{\{\s*([^{}]+?)\s*\}\}`;
+/** The wire's copy of core's token pattern; it lives with the island that bundles it (ADR-066). */
+export { VARIABLE_TOKEN_SOURCE } from "@preman/island/model/tokenSource.js";
 
 /**
  * The gap left between siblings, and the stand-in for a sibling that declares no

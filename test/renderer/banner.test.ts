@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 const RENDERER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../packages/desktop/src/renderer");
 const BANNER_MODULE = "ui/Banner.tsx";
 const BANNER = readFileSync(join(RENDERER_DIR, BANNER_MODULE), "utf8");
-const APP_CSS = readFileSync(join(RENDERER_DIR, "app.css"), "utf8");
+const APP_CSS = readFileSync(join(RENDERER_DIR, "../../../../apps/web/island/app.css"), "utf8");
 
 /** Tailwind's default spacing step. `app.css` declares no `--spacing`, so `max-h-32` is 32 of these. */
 const SPACING_REM = 0.25;

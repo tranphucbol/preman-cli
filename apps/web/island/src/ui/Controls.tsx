@@ -14,7 +14,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { useCallback, useEffect, useRef, type ComponentProps, type FocusEvent, type ReactNode, type Ref } from "react";
 
-import { clearFlush, registerFlush } from "@preman/desktop/renderer/pending.js";
+import { clearFlush, registerFlush } from "../pending.js";
 
 import { cn } from "./cn.js";
 import { CheckIcon, GLYPH_CLASS, IconContext, LABELLED_ICON, PickerIcon } from "./icons.js";

@@ -50,15 +50,15 @@ import {
 } from "@codemirror/view";
 import { type Input, Parser, type PartialParse, type TreeFragment } from "@lezer/common";
 
-import { VARIABLE_TOKEN_SOURCE } from "@preman/desktop/engine/protocol.js";
+import { VARIABLE_TOKEN_SOURCE } from "../model/tokenSource.js";
 import {
   BLOCK_CLOSE,
   BLOCK_OPEN,
   LINE_COMMENT,
   commentRanges,
   maskComments,
-} from "@preman/desktop/renderer/model/comments.js";
-import { tokenAt } from "@preman/desktop/renderer/model/tokens.js";
+} from "../model/comments.js";
+import { tokenAt } from "../model/tokens.js";
 
 /**
  * Two compiled instances of one pattern. A global regex carries `lastIndex`, and `MatchDecorator`
