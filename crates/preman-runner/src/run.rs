@@ -216,7 +216,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
     let resources = load_resources(&ws)?;
     let requests = list_requests(&ws)?;
     let rows = match &args.iteration_data {
-        Some(path) => Some(rows_of(&preman_data::port::load(path)?)),
+        Some(path) => Some(rows_of(&preman_data::load(path)?)),
         None => None,
     };
 

@@ -4704,11 +4704,9 @@ dependencies = [
 name = "preman-data"
 version = "0.1.0"
 dependencies = [
- "futures",
- "napi",
- "napi-build",
- "napi-derive",
+ "indexmap 2.14.2",
  "preman-errors",
+ "preman-golden",
  "ryu-js",
  "serde",
  "serde_json",
