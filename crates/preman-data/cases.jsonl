@@ -887,11 +887,11 @@
 {"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/unicode.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/unicode.csv","rows":[{"ключ":"значение","🙂":"ok"}]}}
 {"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/unicode.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/unicode.json","rows":[{"ключ":"значение 🙂","e":"😀","esc":"\"\\/\b\f\n\r\t"}]}}
 {"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/whitespace.json"],"ok":{"path":"$ROOT/crates/preman-data/testdata/whitespace.json","rows":[{"a":"1"}]}}
-{"fn":"loadIterationData","args":["$ROOT/test/fixtures/data/users.json"],"ok":{"path":"$ROOT/test/fixtures/data/users.json","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
-{"fn":"loadIterationData","args":["$ROOT/test/fixtures/data/users.csv"],"ok":{"path":"$ROOT/test/fixtures/data/users.csv","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
-{"fn":"loadIterationData","args":["$ROOT/test/fixtures/data/empty.csv"],"error":"iteration data \"$ROOT/test/fixtures/data/empty.csv\" contains no rows"}
-{"fn":"loadIterationData","args":["$ROOT/test/fixtures/data/not-an-array.json"],"error":"iteration data \"$ROOT/test/fixtures/data/not-an-array.json\" expects an array of objects"}
-{"fn":"loadIterationData","args":["$ROOT/test/fixtures/data/missing.json"],"error":"could not read iteration data \"$ROOT/test/fixtures/data/missing.json\""}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/users.json"],"ok":{"path":"$ROOT/tests/fixtures/data/users.json","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/users.csv"],"ok":{"path":"$ROOT/tests/fixtures/data/users.csv","rows":[{"msisdn":"84900000001","label":"first"},{"msisdn":"84900000002","label":"second"}]}}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/empty.csv"],"error":"iteration data \"$ROOT/tests/fixtures/data/empty.csv\" contains no rows"}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/not-an-array.json"],"error":"iteration data \"$ROOT/tests/fixtures/data/not-an-array.json\" expects an array of objects"}
+{"fn":"loadIterationData","args":["$ROOT/tests/fixtures/data/missing.json"],"error":"could not read iteration data \"$ROOT/tests/fixtures/data/missing.json\""}
 {"fn":"loadIterationData","args":["users.txt"],"error":"iteration data \"/private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/rust-anything-app-unit-97957-0/users.txt\" expects .json or .csv"}
 {"fn":"loadIterationData","args":["$ROOT/./apps/../crates/preman-data/testdata/basic.csv"],"ok":{"path":"$ROOT/crates/preman-data/testdata/basic.csv","rows":[{"name":"alice","age":"30"},{"name":"bob","age":"40"}]}}
 {"fn":"loadIterationData","args":["$ROOT/crates/preman-data/testdata/missing.csv"],"error":"could not read iteration data \"$ROOT/crates/preman-data/testdata/missing.csv\""}

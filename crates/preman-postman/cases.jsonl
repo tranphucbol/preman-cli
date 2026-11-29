@@ -113,6 +113,6 @@
 {"fn":"harvestToken","args":["$ROOT/crates/preman-postman/tests/fixtures/appdata/refused-exponent"],"error":"could not reach Postman Desktop on port 1"}
 {"fn":"harvestToken","args":["$ROOT/crates/preman-postman/tests/fixtures/appdata/refused-crlf"],"error":"could not reach Postman Desktop on port 1"}
 {"fn":"harvestToken","args":["$ROOT/crates/preman-postman/tests/fixtures/appdata/directory"],"error":"EISDIR: illegal operation on a directory, read"}
-{"fn":"harvestToken","args":["$ROOT/test/fixtures/postman-appdata"],"error":"could not read a debugging port from $ROOT/test/fixtures/postman-appdata/DevToolsActivePort"}
-{"fn":"harvestToken","args":["$ROOT/test/fixtures/postman-appdata/not-running"],"error":"Postman Desktop does not appear to be running"}
+{"fn":"harvestToken","args":["$ROOT/tests/fixtures/postman-appdata"],"error":"could not read a debugging port from $ROOT/tests/fixtures/postman-appdata/DevToolsActivePort"}
+{"fn":"harvestToken","args":["$ROOT/tests/fixtures/postman-appdata/not-running"],"error":"Postman Desktop does not appear to be running"}
 {"fn":"harvestToken","args":[""],"error":"Postman Desktop does not appear to be running"}
