@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_scripts::send::{Completion, Header, HttpCall, HttpOutcome, HttpPort};
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 use preman_vars::interpolate::DynamicSource;
 use preman_vars::store::VariableStore;
 use url::Url;

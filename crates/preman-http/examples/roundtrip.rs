@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use preman_http::port::invoke::{HttpInvokeOptions, invoke_http};
-use preman_tls_rustls::certs::empty_tls_certs;
+use preman_tls::certs::empty_tls_certs;
 use url::Url;
 
 const DEFAULT_COUNT: usize = 2000;

@@ -9,8 +9,8 @@ use base64::Engine;
 use bytes::Bytes;
 use hyper::client::conn::http2::{Builder, SendRequest};
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use preman_tls_rustls::certs::TlsCertOptions;
-use preman_tls_rustls::config::{NodeTlsError, client_config};
+use preman_tls::certs::TlsCertOptions;
+use preman_tls::config::{NodeTlsError, client_config};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 

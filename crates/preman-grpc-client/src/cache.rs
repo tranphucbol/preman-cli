@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 
 use crate::transport::Sender;
 

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use preman_errors::{Exit, PremanError};
-use preman_tls_rustls::certs::empty_tls_certs;
+use preman_tls::certs::empty_tls_certs;
 use preman_workspace::port::path;
 use preman_workspace::port::text::{exists, io_message};
 use preman_yaml::check::Schema::{Array, Num, Object, Str};

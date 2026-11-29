@@ -4,7 +4,7 @@
 use futures::future::BoxFuture;
 use preman_errors::{Exit, PremanError};
 use preman_http::port::pool::ConnectionPool;
-use preman_tls_rustls::certs::{TlsCertOptions, empty_tls_certs};
+use preman_tls::certs::{TlsCertOptions, empty_tls_certs};
 use preman_yaml::value::Value;
 
 use super::model::proxy_error;

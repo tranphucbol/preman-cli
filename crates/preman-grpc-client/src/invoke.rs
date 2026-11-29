@@ -13,7 +13,7 @@ use indexmap::IndexMap;
 use preman_http::port::headers::KeyValue;
 use preman_http::port::transport::AbortSignal;
 use preman_protobuf::Method;
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 use serde_json::Value;
 
 use crate::cache::ChannelCache;
@@ -449,7 +449,7 @@ pub async fn invoke_unary(
         duration_ms,
         metadata,
         trailers: status.metadata.flatten(),
-        warnings: preman_tls_rustls::certs::failure_hints(None, &error_message, None),
+        warnings: preman_tls::certs::failure_hints(None, &error_message, None),
     })
 }
 

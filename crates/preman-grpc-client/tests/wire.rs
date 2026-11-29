@@ -12,7 +12,7 @@ use preman_grpc_client::{FreshChannels, InvokeOptions, InvokeResult, invoke_unar
 use preman_http::port::headers::KeyValue;
 use preman_http::port::transport::AbortSignal;
 use preman_protobuf::{Method, load_proto_file};
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::{Map, Value, json};

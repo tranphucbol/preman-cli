@@ -12,7 +12,7 @@ use indexmap::IndexMap;
 use preman_http::port::pool::ConnectionPool;
 use preman_http::port::transport::{Hop, Limits, first_value, send};
 use preman_scripts::send::HeaderValue;
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 use preman_yaml::value::Value;
 use url::Url;
 

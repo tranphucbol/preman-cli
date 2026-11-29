@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use indexmap::IndexMap;
 use preman_scripts::send::HeaderValue;
-use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls::certs::TlsCertOptions;
 use url::Url;
 
 use super::body::BodyBytes;

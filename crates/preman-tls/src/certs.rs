@@ -1,15 +1,25 @@
 //! The typed Rust API of `tls/certs.ts`: what the workspace, the runner and the transports hold.
 //!
-//! [`resolve_tls_certs`] goes through the same `resolve` preman-tls records against, so the
-//! layering, the blame messages and the usability check have one implementation.
+//! [`resolve_tls_certs`] goes through the same [`resolve`](crate::resolve::resolve) the recorded
+//! cases replay against, so the layering, the blame messages and the usability check have one
+//! implementation.
 
 use preman_errors::PremanError;
 use serde_json::{Map, Value};
 
-pub use preman_tls::certs::TlsCertInput;
-use preman_tls::port::{
+use crate::resolve::{
     KeyForm, TlsError, failure_hints as hints, pem_certificates, pem_private_key, resolve,
 };
+
+/// Certificate material as the user spelled it: paths, a passphrase, newman's `-k` switch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TlsCertInput {
+    pub extra_ca_certs: Option<String>,
+    pub client_cert: Option<String>,
+    pub client_key: Option<String>,
+    pub client_passphrase: Option<String>,
+    pub insecure: Option<bool>,
+}
 
 /// One source of certificate input, with the directory its paths are relative to (`TlsCertLayer`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

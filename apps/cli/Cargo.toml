@@ -27,7 +27,7 @@ preman-protobuf.workspace = true
 preman-report.workspace = true
 preman-runner.workspace = true
 preman-scripts.workspace = true
-preman-tls-rustls.workspace = true
+preman-tls.workspace = true
 preman-workspace.workspace = true
 crossterm = { version = "0.29", default-features = false }
 indexmap.workspace = true

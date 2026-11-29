@@ -23,7 +23,7 @@ use rustls::{
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use x509_cert::der::Decode;
 
-use preman_tls::port::KeyForm;
+use crate::resolve::KeyForm;
 
 use crate::certs::TlsCertOptions;
 
@@ -83,7 +83,7 @@ impl NodeTlsError {
 
     /// `tlsFailureHints` for this failure.
     pub fn hints(&self) -> Vec<String> {
-        preman_tls::port::failure_hints(Some(&self.code), &self.message, self.reason.as_deref())
+        crate::resolve::failure_hints(Some(&self.code), &self.message, self.reason.as_deref())
     }
 }
 

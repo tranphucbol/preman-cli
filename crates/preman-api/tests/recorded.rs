@@ -477,7 +477,7 @@ fn copy_args(args: &[Value]) -> preman_api::command::CopySelectionArgs {
         },
         url: text_of(&options, "url"),
         tls: options.get("tls").and_then(Value::as_bool),
-        tls_certs: preman_tls_rustls::certs::TlsCertInput {
+        tls_certs: preman_tls::certs::TlsCertInput {
             extra_ca_certs: text_of(&certs, "extraCaCerts"),
             client_cert: text_of(&certs, "clientCert"),
             client_key: text_of(&certs, "clientKey"),
