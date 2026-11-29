@@ -4,6 +4,10 @@
 //! fixture servers and copies the fixture folders (`files/`) into the case's folder, which trycmd
 //! cannot. A case that names a fixture folder, or whose `.effects` shows a request reaching the
 //! servers, is left to replay; this test runs the rest.
+//!
+//! The cases were recorded on macOS and hold its paths and its `preman open` (ADR-047 in
+//! `docs/migration/DECISIONS.md`), so the test runs there only.
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 
