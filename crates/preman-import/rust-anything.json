@@ -4,7 +4,7 @@
   "unit": "packages/core/src/import/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-import-rs",
+  "crate_name": "preman-import",
   "exports": [
     {
       "name": "nameForUrl",

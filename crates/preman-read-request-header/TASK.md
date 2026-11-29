@@ -1,6 +1,6 @@
 # Port `readRequestHeader` to Rust
 
-`readRequestHeader` (`packages/core/src/workspace/collections.ts:96`) took 35% of `node --import ./rust/ts-source.mjs packages/cli/src/bin.ts -d /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/ra/ws5000 lint`. Port it, and only it, in `src/port.rs` of this crate (/Users/lap16078/Documents/repos/preman/rust/read-request-header-rs). The bindings, the recorded cases and `rust-anything.json` are generated: leave them as they are.
+`readRequestHeader` (`packages/core/src/workspace/collections.ts:96`) took 35% of `node --import ./rust/ts-source.mjs packages/cli/src/bin.ts -d /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/ra/ws5000 lint`. Port it, and only it, in `src/port.rs` of this crate (/Users/lap16078/Documents/repos/preman/crates/preman-read-request-header). The bindings, the recorded cases and `rust-anything.json` are generated: leave them as they are.
 
 ## Rules
 

@@ -3,7 +3,7 @@
  * as one classic script that sets `window.PremanEditor`, and `shell.css`, `app.css` compiled by
  * Tailwind over the Rust sources.
  *
- * Run by the repository's own Vite (`node_modules/.bin/vite build -c rust/desktop/web/vite.config.ts`).
+ * Run by the repository's own Vite (`node_modules/.bin/vite build -c apps/web/island/vite.config.ts`).
  * CodeMirror, Lezer and Tailwind are dependencies of `@preman/desktop` and are resolved from there,
  * so the island and the Electron renderer bundle the very same modules.
  */
@@ -18,8 +18,8 @@ const DESKTOP_ROOT = resolve(REPO_ROOT, "packages/desktop");
 /** Where the island's own bare imports are resolved from, so they find `@preman/desktop`'s copies. */
 const DESKTOP_IMPORTER = resolve(DESKTOP_ROOT, "src/renderer/main.tsx");
 const DESKTOP_PACKAGES = /^(@codemirror\/|@lezer\/|react$|react-dom(\/|$))/;
-/** `dx` copies `ui/public/` to the root of the page, where `Dioxus.toml` links both files. */
-const OUT_DIR = resolve(WEB_ROOT, "../ui/public");
+/** `dx` copies `apps/web/public/` to the root of the page, where `Dioxus.toml` links both files. */
+const OUT_DIR = resolve(WEB_ROOT, "../public");
 /** Tauri's macOS floor is 14.5 (ADR-018), whose WKWebView is Safari 17.5. */
 const TARGET = "safari17";
 
@@ -55,7 +55,7 @@ export default defineConfig({
     outDir: OUT_DIR,
     emptyOutDir: true,
     lib: {
-      entry: resolve(WEB_ROOT, "island/main.ts"),
+      entry: resolve(WEB_ROOT, "main.ts"),
       name: "PremanEditor",
       formats: ["iife"],
       fileName: () => "editor.js",

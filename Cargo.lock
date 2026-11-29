@@ -83,6 +83,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "anstream"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "824a212faf96e9acacdbd09febd34438f8f711fb84e09a8916013cd7815ca28d"
+dependencies = [
+ "anstyle",
+ "anstyle-parse",
+ "anstyle-query",
+ "anstyle-wincon",
+ "colorchoice",
+ "is_terminal_polyfill",
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle"
+version = "1.0.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
+
+[[package]]
+name = "anstyle-parse"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52ce7f38b242319f7cabaa6813055467063ecdc9d355bbb4ce0c68908cd8130e"
+dependencies = [
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle-query"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "anstyle-wincon"
+version = "3.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
+dependencies = [
+ "anstyle",
+ "once_cell_polyfill",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -394,6 +444,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -510,7 +570,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
- "shlex",
+ "shlex 2.0.1",
 ]
 
 [[package]]
@@ -660,6 +720,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "colorchoice"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
+
+[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -712,6 +778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "content_inspector"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7bda66e858c683005a53a9a60c69a4aca7eeaa45d124526e389f7aec8e62f38"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -725,6 +800,15 @@ name = "convert_case"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "convert_case"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1af709f1f33454bf52eadfc8c78b3b9ef9cb26fb54d16dc9cd9a7299f899fd1b"
 dependencies = [
  "unicode-segmentation",
 ]
@@ -757,57 +841,6 @@ dependencies = [
  "time",
  "url",
 ]
-
-[[package]]
-name = "core-api-rs"
-version = "0.1.0"
-dependencies = [
- "core-auth-rs",
- "core-errors-rs",
- "core-grpc-rs",
- "core-http-rs",
- "core-import-rs",
- "core-postman-rs",
- "core-protobuf-rs",
- "core-scripts-rs",
- "core-tls-rustls-rs",
- "core-vars-rs",
- "core-workspace-rs",
- "core-yaml-rs",
- "indexmap 2.14.2",
- "notify",
- "prost-reflect",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-auth-rs"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "core-errors-rs",
- "core-vars-rs",
- "core-yaml-rs",
- "napi-build",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-data-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "napi-build",
- "ryu-js",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-errors-rs"
-version = "0.1.0"
 
 [[package]]
 name = "core-foundation"
@@ -847,268 +880,6 @@ dependencies = [
  "bitflags 2.13.2",
  "core-foundation",
  "libc",
-]
-
-[[package]]
-name = "core-grpc-client-rs"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "core-http-rs",
- "core-protobuf-rs",
- "core-tls-rustls-rs",
- "core-yaml-rs",
- "flate2",
- "h2",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "indexmap 2.14.2",
- "rustls",
- "rustls-pki-types",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "url",
-]
-
-[[package]]
-name = "core-grpc-rs"
-version = "0.1.0"
-dependencies = [
- "core-auth-rs",
- "core-errors-rs",
- "core-grpc-client-rs",
- "core-http-rs",
- "core-json-rs",
- "core-protobuf-rs",
- "core-scripts-rs",
- "core-tls-rustls-rs",
- "core-vars-rs",
- "core-workspace-rs",
- "core-yaml-rs",
- "futures",
- "indexmap 2.14.2",
- "napi-build",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "core-http-rs"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "brotli-decompressor",
- "core-auth-rs",
- "core-errors-rs",
- "core-json-rs",
- "core-scripts-rs",
- "core-tls-rustls-rs",
- "core-vars-rs",
- "core-workspace-rs",
- "core-yaml-rs",
- "flate2",
- "getrandom 0.3.4",
- "httparse",
- "indexmap 2.14.2",
- "napi-build",
- "rustls",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "url",
-]
-
-[[package]]
-name = "core-import-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-workspace-rs",
- "indexmap 2.14.2",
- "napi-build",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-json-rs"
-version = "0.1.0"
-dependencies = [
- "napi-build",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-postman-rs"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "brotli-decompressor",
- "core-errors-rs",
- "core-http-rs",
- "core-scripts-rs",
- "core-tls-rustls-rs",
- "core-workspace-rs",
- "core-yaml-rs",
- "flate2",
- "futures",
- "getrandom 0.3.4",
- "httparse",
- "indexmap 2.14.2",
- "napi-build",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "core-protobuf-rs"
-version = "0.1.0"
-dependencies = [
- "core-yaml-rs",
- "prost-reflect",
- "protox",
- "serde_json",
-]
-
-[[package]]
-name = "core-report-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-grpc-rs",
- "core-http-rs",
- "core-protobuf-rs",
- "core-runner-rs",
- "core-scripts-rs",
- "core-workspace-rs",
- "indexmap 2.14.2",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-runner-rs"
-version = "0.1.0"
-dependencies = [
- "core-api-rs",
- "core-data-rs",
- "core-errors-rs",
- "core-grpc-rs",
- "core-http-rs",
- "core-protobuf-rs",
- "core-scripts-rs",
- "core-tls-rustls-rs",
- "core-vars-rs",
- "core-workspace-rs",
- "core-yaml-rs",
- "indexmap 2.14.2",
- "preman-protocol",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "core-scripts-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-vars-rs",
- "core-workspace-rs",
- "getrandom 0.3.4",
- "indexmap 2.14.2",
- "rquickjs",
- "serde",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "core-tls-rs"
-version = "0.1.0"
-dependencies = [
- "aes",
- "base64 0.22.1",
- "cbc",
- "core-errors-rs",
- "der",
- "des",
- "md-5",
- "napi-build",
- "pkcs1",
- "pkcs8",
- "sec1",
- "serde",
- "serde_json",
- "x509-cert",
-]
-
-[[package]]
-name = "core-tls-rustls-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-tls-rs",
- "rustls",
- "rustls-pki-types",
- "serde_json",
- "webpki-roots",
- "x509-cert",
-]
-
-[[package]]
-name = "core-vars-dynamic-rs"
-version = "0.1.0"
-dependencies = [
- "icu_collator",
- "napi-build",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-vars-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-vars-dynamic-rs",
- "indexmap 2.14.2",
- "napi-build",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "core-workspace-rs"
-version = "0.1.0"
-dependencies = [
- "core-errors-rs",
- "core-tls-rs",
- "core-yaml-rs",
- "icu_collator",
- "indexmap 2.14.2",
- "napi-build",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "core-yaml-rs"
-version = "0.1.0"
-dependencies = [
- "saphyr-parser",
- "serde_json",
 ]
 
 [[package]]
@@ -1160,10 +931,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crossterm"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm_winapi",
+ "derive_more",
+ "document-features",
+ "mio",
+ "parking_lot",
+ "rustix",
+ "signal-hook",
+ "signal-hook-mio",
+ "winapi",
+]
+
+[[package]]
+name = "crossterm_winapi"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
+dependencies = [
+ "winapi",
+]
 
 [[package]]
 name = "crunchy"
@@ -2123,6 +1940,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2777,6 +2604,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashlink"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
+dependencies = [
+ "hashbrown 0.17.2",
+]
+
+[[package]]
 name = "headers"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2892,6 +2728,22 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
+name = "humantime"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
+
+[[package]]
+name = "humantime-serde"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57a3db5ea5923d99402c94e9feb261dc5ee9b4efa158b0315f788cf549cc200c"
+dependencies = [
+ "humantime",
+ "serde",
+]
 
 [[package]]
 name = "hybrid-array"
@@ -3245,6 +3097,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "inquire"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8740906750ed5eebb24721bc5261928ed39ac9fb3b7ac78d2d2486f8037c8ab"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm",
+ "dyn-clone",
+ "unicode-segmentation",
+ "unicode-width 0.2.3",
+]
+
+[[package]]
 name = "inventory"
 version = "0.3.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3258,6 +3123,12 @@ name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+
+[[package]]
+name = "is_terminal_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "itertools"
@@ -3598,6 +3469,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3774,7 +3655,7 @@ checksum = "5f98efec8807c63c752b5bd61f862c165c115b0a35685bdcfd9238c7aeb592b7"
 dependencies = [
  "cfg-if",
  "miette-derive",
- "unicode-width",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -3891,10 +3772,63 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "napi"
+version = "3.16.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3638796ff28754eaeca96cda32e0c4e2e30b83d0e53f32a4537d6a8bcf15f532"
+dependencies = [
+ "bitflags 2.13.2",
+ "ctor",
+ "futures",
+ "libc",
+ "napi-build",
+ "napi-sys",
+ "nohash-hasher",
+ "rustc-hash 2.1.3",
+ "tokio",
+]
+
+[[package]]
 name = "napi-build"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb4c45ca811160461dba7eccc68b66702ddb5c9f30afb16007caac3c0eb6e2a"
+
+[[package]]
+name = "napi-derive"
+version = "3.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3f284288c8a2a4a66519e24dcc0cbfa1b7e0abc37bdd073185c68276f08f3d3"
+dependencies = [
+ "convert_case 0.12.0",
+ "napi-derive-backend",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "unicode-ident",
+]
+
+[[package]]
+name = "napi-derive-backend"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32477ed34450779386e6aaa3b33bcf3916035b7de0fee68b73716f65a3894003"
+dependencies = [
+ "convert_case 0.12.0",
+ "proc-macro2",
+ "quote",
+ "semver",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "napi-sys"
+version = "3.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d153beb7d5c973f4b9395be8a83054a28968b61188f1dd1a2cc2321af22daea2"
+dependencies = [
+ "libloading 0.9.1",
+]
 
 [[package]]
 name = "ndk"
@@ -3933,6 +3867,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nohash-hasher"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
+
+[[package]]
 name = "nom"
 version = "8.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3940,6 +3880,12 @@ checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "normalize-line-endings"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
 
 [[package]]
 name = "notify"
@@ -4281,6 +4227,12 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "once_cell_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "option-ext"
@@ -4646,6 +4598,60 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
+name = "preman"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "indexmap 2.14.2",
+ "inquire",
+ "preman-api",
+ "preman-cli-postman",
+ "preman-errors",
+ "preman-grpc",
+ "preman-http",
+ "preman-postman",
+ "preman-protobuf",
+ "preman-report",
+ "preman-runner",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-workspace",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "trycmd",
+ "url",
+]
+
+[[package]]
+name = "preman-api"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "indexmap 2.14.2",
+ "notify",
+ "preman-auth",
+ "preman-errors",
+ "preman-grpc",
+ "preman-http",
+ "preman-import",
+ "preman-postman",
+ "preman-protobuf",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-vars",
+ "preman-workspace",
+ "preman-yaml",
+ "prost-reflect",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "preman-appearance"
 version = "0.1.0"
 dependencies = [
@@ -4655,23 +4661,77 @@ dependencies = [
 ]
 
 [[package]]
+name = "preman-auth"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "preman-vars",
+ "preman-yaml",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-cli-postman"
+version = "0.1.0"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-core"
+version = "0.1.0"
+dependencies = [
+ "preman-api",
+ "preman-errors",
+ "preman-import",
+ "preman-postman",
+ "preman-report",
+ "preman-runner",
+ "preman-vars",
+ "preman-workspace",
+]
+
+[[package]]
+name = "preman-data"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "ryu-js",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "preman-desktop"
 version = "0.1.0"
 dependencies = [
- "core-api-rs",
- "core-postman-rs",
- "core-report-rs",
- "core-runner-rs",
- "core-scripts-rs",
- "core-workspace-rs",
- "core-yaml-rs",
  "dirs",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "preman-api",
  "preman-appearance",
+ "preman-postman",
  "preman-protocol",
+ "preman-report",
+ "preman-runner",
+ "preman-scripts",
  "preman-update",
+ "preman-workspace",
+ "preman-yaml",
  "serde",
  "serde_json",
  "sysinfo",
@@ -4687,6 +4747,156 @@ dependencies = [
 ]
 
 [[package]]
+name = "preman-errors"
+version = "0.1.0"
+
+[[package]]
+name = "preman-grpc"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-auth",
+ "preman-errors",
+ "preman-grpc-client",
+ "preman-http",
+ "preman-json",
+ "preman-protobuf",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-vars",
+ "preman-workspace",
+ "preman-yaml",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+]
+
+[[package]]
+name = "preman-grpc-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "flate2",
+ "h2",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap 2.14.2",
+ "preman-http",
+ "preman-protobuf",
+ "preman-tls-rustls",
+ "preman-yaml",
+ "rustls",
+ "rustls-pki-types",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "url",
+]
+
+[[package]]
+name = "preman-http"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "brotli-decompressor",
+ "flate2",
+ "getrandom 0.3.4",
+ "httparse",
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-auth",
+ "preman-errors",
+ "preman-json",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-vars",
+ "preman-workspace",
+ "preman-yaml",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "preman-import"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "preman-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-json"
+version = "0.1.0"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-postman"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "brotli-decompressor",
+ "flate2",
+ "futures",
+ "getrandom 0.3.4",
+ "httparse",
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "preman-http",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-workspace",
+ "preman-yaml",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "preman-protobuf"
+version = "0.1.0"
+dependencies = [
+ "preman-yaml",
+ "prost-reflect",
+ "protox",
+ "serde_json",
+]
+
+[[package]]
 name = "preman-protocol"
 version = "0.1.0"
 dependencies = [
@@ -4695,7 +4905,151 @@ dependencies = [
 ]
 
 [[package]]
-name = "preman-ui"
+name = "preman-read-request-header"
+version = "0.1.0"
+dependencies = [
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "preman-report"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.14.2",
+ "preman-errors",
+ "preman-grpc",
+ "preman-http",
+ "preman-protobuf",
+ "preman-runner",
+ "preman-scripts",
+ "preman-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-runner"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "indexmap 2.14.2",
+ "preman-api",
+ "preman-data",
+ "preman-errors",
+ "preman-grpc",
+ "preman-http",
+ "preman-protobuf",
+ "preman-protocol",
+ "preman-scripts",
+ "preman-tls-rustls",
+ "preman-vars",
+ "preman-workspace",
+ "preman-yaml",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "url",
+]
+
+[[package]]
+name = "preman-scripts"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "indexmap 2.14.2",
+ "preman-errors",
+ "preman-vars",
+ "preman-workspace",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "preman-tls"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "cbc",
+ "der",
+ "des",
+ "md-5",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "pkcs1",
+ "pkcs8",
+ "preman-errors",
+ "sec1",
+ "serde",
+ "serde_json",
+ "x509-cert",
+]
+
+[[package]]
+name = "preman-tls-rustls"
+version = "0.1.0"
+dependencies = [
+ "preman-errors",
+ "preman-tls",
+ "rustls",
+ "rustls-pki-types",
+ "serde_json",
+ "webpki-roots",
+ "x509-cert",
+]
+
+[[package]]
+name = "preman-update"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "preman-protocol",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "preman-vars"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "preman-vars-dynamic",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-vars-dynamic"
+version = "0.1.0"
+dependencies = [
+ "icu_collator",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "preman-web"
 version = "0.1.0"
 dependencies = [
  "dioxus",
@@ -4713,15 +5067,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "preman-update"
+name = "preman-workspace"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "preman-protocol",
- "ring",
+ "icu_collator",
+ "indexmap 2.14.2",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "preman-errors",
+ "preman-tls",
+ "preman-yaml",
+ "serde",
  "serde_json",
- "tempfile",
- "uuid",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "preman-yaml"
+version = "0.1.0"
+dependencies = [
+ "saphyr-parser",
+ "serde_json",
 ]
 
 [[package]]
@@ -5052,6 +5419,26 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "rayon"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
 
 [[package]]
 name = "redox_syscall"
@@ -5792,9 +6179,46 @@ dependencies = [
 
 [[package]]
 name = "shlex"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
+
+[[package]]
+name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-mio"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b75a19a7a740b25bc7944bdee6172368f988763b744e3d4dfe753f6b4ece40cc"
+dependencies = [
+ "libc",
+ "mio",
+ "signal-hook",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+dependencies = [
+ "errno",
+ "libc",
+]
 
 [[package]]
 name = "simd-adler32"
@@ -5807,6 +6231,15 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "similar"
+version = "3.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
+dependencies = [
+ "bstr",
+]
 
 [[package]]
 name = "siphasher"
@@ -5864,6 +6297,37 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "snapbox"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8de56eb4784a2c5c1efede55a0f06fbf481bc12b42b355b9525c15db1e3581a8"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "content_inspector",
+ "dunce",
+ "filetime",
+ "libc",
+ "normalize-line-endings",
+ "os_pipe",
+ "similar",
+ "snapbox-macros",
+ "tempfile",
+ "wait-timeout",
+ "walkdir",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "snapbox-macros"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed4a172e483585ebbc7c7f7d1705ca7e3f94f606ed78caa14805673189fd5455"
+dependencies = [
+ "anstream",
+]
 
 [[package]]
 name = "socket2"
@@ -6722,6 +7186,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-stream"
+version = "0.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
+dependencies = [
+ "futures-core",
+ "pin-project-lite",
+ "tokio",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6813,8 +7288,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
 dependencies = [
  "indexmap 2.14.2",
+ "serde_core",
+ "serde_spanned 1.1.3",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 
@@ -6834,6 +7312,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
+name = "tonic"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2cdfc673aabd30fe8fee92e65837b644c37c5d47f0f97ae6d5e0f1237d15e1b"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "h2",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "pin-project",
+ "socket2",
+ "sync_wrapper",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tower",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6844,6 +7351,7 @@ dependencies = [
  "pin-project-lite",
  "sync_wrapper",
  "tokio",
+ "tokio-util",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -6951,6 +7459,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "trycmd"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ba18343f71e7f135c56454a7d16e9b11f9a1b86c79f2ebab5cce7582c9a64e9"
+dependencies = [
+ "anstream",
+ "glob",
+ "humantime",
+ "humantime-serde",
+ "rayon",
+ "serde",
+ "shlex 1.3.0",
+ "snapbox",
+ "toml_edit 0.25.21+spec-1.1.0",
+]
+
+[[package]]
 name = "tungstenite"
 version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7019,6 +7544,12 @@ name = "unicode-width"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unicode-xid"
@@ -7126,6 +7657,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "utf8parse"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
 name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7172,6 +7709,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fb067e4cbd1ff067d1df46c9194b5de0e98efd2810bbc95c5d5e5f25a3231150"
 dependencies = [
  "cc",
+ "libc",
+]
+
+[[package]]
+name = "wait-timeout"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
+dependencies = [
  "libc",
 ]
 
@@ -8084,6 +8630,16 @@ name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
+
+[[package]]
+name = "yaml-rust2"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a8af4469040402b7fe43c26575bab9a3069f0717c4a2931ecf4fb8728ee4cec"
+dependencies = [
+ "arraydeque",
+ "hashlink",
+]
 
 [[package]]
 name = "yoke"

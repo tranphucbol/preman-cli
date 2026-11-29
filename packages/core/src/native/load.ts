@@ -15,7 +15,7 @@ const ENTRY_FILE = "index.cjs";
 const PREBUILT_DIR = "prebuilt";
 /** Where `packages/core/vite.native.ts` copies those builds beside a bundle. */
 const BUNDLED_DIR = "native";
-const CRATES_DIR = "rust";
+const CRATES_DIR = "crates";
 /** Node's own names, which is what the build script and the Vite plugin name directories after. */
 const PLATFORM_KEY = `${platform()}-${arch()}`;
 

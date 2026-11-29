@@ -1,7 +1,7 @@
 /**
  * The messages between the Dioxus page and the CodeMirror island.
  *
- * `rust/desktop/ui/src/editor.rs` declares the same unions as serde enums; its test
+ * `apps/web/src/editor.rs` declares the same unions as serde enums; its test
  * `messages_have_the_island_shape` pins the JSON both sides write. Change one, change both.
  */
 

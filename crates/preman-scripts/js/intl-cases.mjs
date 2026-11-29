@@ -1,6 +1,6 @@
 // Records what Node's Intl answers, for tests/intl.rs to replay against the shim (ADR-036).
 //
-// Run with Node: `node rust/core-scripts-rs/js/intl-cases.mjs`. It writes tests/intl/cases.jsonl,
+// Run with Node: `node crates/preman-scripts/js/intl-cases.mjs`. It writes tests/intl/cases.jsonl,
 // and tests/intl/local-<zone>.jsonl for the zone it runs in: run it again under
 // `TZ=UTC` and `TZ=Asia/Ho_Chi_Minh` to refresh both local files. Each line is an expression and
 // either the JSON of its value or the name of the error it throws; messages are V8's and not

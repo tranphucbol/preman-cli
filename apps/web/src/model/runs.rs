@@ -1419,7 +1419,7 @@ mod tests {
 
     #[test]
     fn given_the_recorded_engine_pushes_when_replayed_then_every_run_reads_as_it_happened() {
-        const FIXTURE: &str = include_str!("../../../protocol/fixtures/run-events.jsonl");
+        const FIXTURE: &str = include_str!("../../../../crates/preman-protocol/fixtures/run-events.jsonl");
         let mut runs = Runs::default();
         for line in FIXTURE.lines().filter(|line| !line.trim().is_empty()) {
             match serde_json::from_str::<EnginePush>(line) {

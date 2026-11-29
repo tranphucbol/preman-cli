@@ -6,7 +6,7 @@ uses this one as a Rust library (a later runner or grpc port, `default-features 
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
-    python3 rust/core-http-rs/record/napi-feature.py
+    python3 crates/preman-http/record/napi-feature.py
 """
 
 import pathlib

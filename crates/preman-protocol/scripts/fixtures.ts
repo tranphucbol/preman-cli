@@ -1,13 +1,13 @@
 // Writes the catalogs the Rust protocol crate is checked against: what `buildCatalog` returns for
 // the committed fixture workspace and for a small generated one. Run by hand after the catalog
 // shape changes; the crate's tests then say whether the serde types still read and write it.
-//   node --import ./rust/ts-source.mjs rust/desktop/protocol/scripts/fixtures.ts
+//   node --import ./rust/ts-source.mjs crates/preman-protocol/scripts/fixtures.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { buildCatalog } from "@preman/core/api/catalog.js";
-import { writeBigWorkspace } from "../../../../test/support/big-workspace.ts";
+import { writeBigWorkspace } from "../../../test/support/big-workspace.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY = join(HERE, "..", "..", "..", "..");

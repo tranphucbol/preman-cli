@@ -6,7 +6,7 @@ uses this one as a Rust library (the http/ port, `default-features = false`) mus
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
-    python3 rust/core-json-rs/record/napi-feature.py
+    python3 crates/preman-json/record/napi-feature.py
 """
 
 import pathlib

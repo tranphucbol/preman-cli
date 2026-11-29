@@ -17,7 +17,7 @@ import { FIXTURE_HTTP_WS, FIXTURE_WS, FIXTURES_DIR } from "./helpers.js";
 
 const REQUEST_SUFFIX = ".request.yaml";
 /** The port's own corpus: invalid YAML, duplicate keys, tags, aliases, BOMs, bytes that are not UTF-8. */
-const PORT_FIXTURES = resolve(FIXTURES_DIR, "..", "..", "rust", "read-request-header-rs", "fixtures");
+const PORT_FIXTURES = resolve(FIXTURES_DIR, "..", "..", "crates", "preman-read-request-header", "fixtures");
 const MISSING_CRATE = "no-such-port-rs";
 const portLoaded = readHeader !== readRequestHeader;
 

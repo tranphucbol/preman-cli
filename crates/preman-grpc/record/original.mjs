@@ -13,7 +13,7 @@
 //   values -> hex, `decode`: response hex -> `JSON.stringify(value, null, 2)`), so the recording
 //   holds the protobufjs conversion both ways too. A probe that throws reports `{error}`.
 //
-//   rust-anything record rust/core-grpc-rs --module $PWD/rust/core-grpc-rs/record/original.mjs \
+//   rust-anything record crates/preman-grpc --module $PWD/crates/preman-grpc/record/original.mjs \
 //     --node-arg=--import=$PWD/rust/ts-source.mjs ...
 import * as auth from "@preman/core/grpc/auth.js";
 import * as call from "@preman/core/grpc/call.js";

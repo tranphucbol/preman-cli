@@ -2,7 +2,7 @@
 //! time, so a 50MB response is paid for once and the viewer in front of it stays constant in
 //! memory however large the body is.
 //!
-//! Supersedes the stub's copy in `rust/desktop/app/src/bodies.rs`; the shapes are
+//! Supersedes the stub's copy in `apps/desktop/src/bodies.rs`; the shapes are
 //! `preman-protocol`'s, and the errors are `PremanError`s as `bodies.ts` throws them.
 
 use std::collections::VecDeque;

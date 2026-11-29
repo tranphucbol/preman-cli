@@ -4,7 +4,7 @@
   "unit": "packages/core/src/data/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-data-rs",
+  "crate_name": "preman-data",
   "exports": [
     {
       "name": "loadIterationData",

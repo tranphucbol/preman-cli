@@ -2,7 +2,7 @@
 // diff` compares that a case throws, not what it says, and preman's own messages and details must
 // stay byte for byte (RULES.md), so `tests/errors.rs` replays these against the port.
 //
-//   node --import ./rust/ts-source.mjs rust/core-workspace-rs/record/errors.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-workspace/record/errors.mjs
 //
 // Cases are replayed in `cases.jsonl` order, together with every case that writes, so the scratch
 // files and links a failing case expects are there. Paths inside the crate are written as

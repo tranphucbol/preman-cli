@@ -12,7 +12,7 @@ use appearance::theme::{COLOR_TOKENS, SYNTAX_TOKENS, Theme};
 use appearance::themes::themes;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn ts_theme_dir() -> PathBuf {

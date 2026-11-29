@@ -6,7 +6,7 @@
 // gives such a value its prototype back before handing it to the original, and changes nothing
 // else. The Rust port reads the same field shape (`port::store_from_js`).
 //
-//   rust-anything record rust/core-auth-rs --module $PWD/rust/core-auth-rs/record/original.mjs \
+//   rust-anything record crates/preman-auth --module $PWD/crates/preman-auth/record/original.mjs \
 //     --node-arg=--import=$PWD/rust/ts-source.mjs ...
 import * as original from "@preman/core/auth/credentials.js";
 import { VariableStore } from "@preman/core/vars/store.js";

@@ -4,7 +4,7 @@
   "unit": "packages/core/src/tls/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-tls-rs",
+  "crate_name": "preman-tls",
   "exports": [
     {
       "name": "resolveTlsCerts",

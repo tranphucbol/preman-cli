@@ -6,7 +6,7 @@
 // as in core-workspace-rs; `record/errors.mjs` writes them relative again for the replay.
 // Run from the repository root:
 //
-//   node --import ./rust/ts-source.mjs rust/core-postman-rs/record/inputs.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-postman/record/inputs.mjs
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

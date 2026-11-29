@@ -69,7 +69,7 @@ fn given_missing_cert_path_when_resolving_then_preman_error_names_the_flag_and_p
     assert_eq!(error.exit_code, core_errors_rs::Exit::Cli);
     assert!(error.message.contains("--ssl-extra-ca-certs"));
     assert!(
-        error.details.join("\n").contains(&format!("{}/nope.crt", ssl_dir().replace("/rust/core-tls-rs/../..", "")))
+        error.details.join("\n").contains(&format!("{}/nope.crt", ssl_dir().replace("/crates/preman-tls/../..", "")))
     );
     assert!(error.details.join("\n").contains("ENOENT"));
 }

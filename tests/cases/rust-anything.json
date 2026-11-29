@@ -26,8 +26,8 @@
   },
   "timeout_secs": 30,
   "effects": {
-    "db_reset": "node rust/app-cases/servers/ensure.mjs",
-    "db_dump": "node rust/app-cases/servers/dump.mjs"
+    "db_reset": "node tests/cases/servers/ensure.mjs",
+    "db_dump": "node tests/cases/servers/dump.mjs"
   },
   "fresh": [
     "test/fixtures/ws",

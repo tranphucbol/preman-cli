@@ -63,7 +63,7 @@ import type {
   UnresolvedMessage,
 } from "./protocol.js";
 
-import "../shell.css";
+import "./shell.css";
 
 /** `CodeEditor.tsx`'s: a document idle this long commits itself. */
 const IDLE_COMMIT_MS = 300;

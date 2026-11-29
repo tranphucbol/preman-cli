@@ -4,7 +4,7 @@
   "unit": "packages/core/src/http/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-http-rs",
+  "crate_name": "preman-http",
   "exports": [
     {
       "name": "applyAuth",

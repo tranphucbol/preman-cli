@@ -2,7 +2,7 @@
 // suites build, and the edges of each credential shape, against stores that do and do not resolve
 // them. Run from the repository root:
 //
-//   node --import ./rust/ts-source.mjs rust/core-auth-rs/record/inputs.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-auth/record/inputs.mjs
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { VariableStore } from "@preman/core/vars/store.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..", "..");
-const WORKSPACES = ["test/fixtures/ws", "test/fixtures/http-ws", "rust/core-workspace-rs/fixtures"];
+const WORKSPACES = ["test/fixtures/ws", "test/fixtures/http-ws", "crates/preman-workspace/fixtures"];
 const UNDEFINED = { $undefined: true };
 
 function* yamlFiles(dir) {

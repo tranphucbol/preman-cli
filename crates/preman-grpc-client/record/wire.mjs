@@ -2,7 +2,7 @@
 // server reply at a time. `tests/wire.rs` replays every reply from an h2 server and asserts the
 // Rust client sent the same request and settled the same way.
 //
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-grpc-client-rs/record/wire.mjs
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-grpc-client/record/wire.mjs
 //
 // Volatile parts are normalized on both sides: the server port, the `grpc-timeout` amount and the
 // deadline text after "Deadline exceeded after" (grpc-js appends resolver details there).

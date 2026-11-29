@@ -1,6 +1,6 @@
 // runSelection timed in TypeScript and in Rust against the same Node test server, per-run medians.
-//   (cd rust/core-runner-rs && cargo build --release --example bench)
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-runner-rs/record/bench.ts [rounds]
+//   (cd crates/preman-runner && cargo build --release --example bench)
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-runner/record/bench.ts [rounds]
 import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

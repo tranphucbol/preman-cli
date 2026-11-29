@@ -39,14 +39,15 @@ verify() {
   bun run format:check
 
   step "The Rust CLI against the 741 recorded cases (ADR-043, ADR-047)"
-  cargo build --release --locked --manifest-path rust/app/Cargo.toml
-  (cd rust/app && env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked)
-  env -u CI -u FORCE_COLOR -u NO_COLOR rust-anything app replay . --build "$root/rust/app/target/release/preman"
+  cargo build --release --locked -p preman
+  env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked -p preman
+  env -u CI -u FORCE_COLOR -u NO_COLOR tests/cases/replay.sh "$root/target/release/preman"
 
   step "The Tauri desktop: crates, then the WebdriverIO suites"
-  (cd rust/desktop && cargo test --locked --workspace)
+  cargo test --locked -p preman-protocol -p preman-appearance -p preman-update -p preman-web \
+    -p preman-desktop
   bun run tauri:test
-  git checkout -- rust/app-cases/replay-report.md 2>/dev/null || true
+  git checkout -- tests/cases/replay-report.md 2>/dev/null || true
 }
 
 switch() {
@@ -58,7 +59,7 @@ switch() {
     -e 's/^  PREMAN_DESKTOP: electron$/  PREMAN_DESKTOP: tauri/' "$release"
   rm -f "$release.bak"
   step "Show the Tauri app in the README (ADR-055)"
-  cp "$root"/rust/desktop/media/{send,palette,import}.gif "$root/docs/media/"
+  cp "$root"/apps/desktop/media/{send,palette,import}.gif "$root/docs/media/"
   git -C "$root" diff --stat
   git -C "$root" commit -am "chore(release): ship the Rust CLI and the Tauri desktop (ADR 063)"
 }

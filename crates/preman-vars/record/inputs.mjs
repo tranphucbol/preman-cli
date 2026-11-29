@@ -2,7 +2,7 @@
 // original on top of its generated cases, which never contain a `{{token}}`, never hold a real
 // store and never feed a dynamic variable a sample.
 //
-//   node rust/core-vars-rs/record/inputs.mjs
+//   node crates/preman-vars/record/inputs.mjs
 //
 // Dynamic variables only ever reach the original here with a sample for every occurrence: an
 // unfed one is random, so it can be recorded only by the tests that assert its shape.

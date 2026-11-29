@@ -2,8 +2,8 @@
 // original. Generated cases are off (`--count 0`): two of the exports write files and links, and
 // a generated path would write them anywhere in the checkout.
 //
-//   python3 rust/core-workspace-rs/record/make-fixtures.py
-//   node --import ./rust/ts-source.mjs rust/core-workspace-rs/record/inputs.mjs
+//   python3 crates/preman-workspace/record/make-fixtures.py
+//   node --import ./rust/ts-source.mjs crates/preman-workspace/record/inputs.mjs
 //
 // Entries, groups and targets are what the original builds from the fixture workspaces, so a case
 // carries the shape a caller really passes. Every case reads committed fixtures except the ones

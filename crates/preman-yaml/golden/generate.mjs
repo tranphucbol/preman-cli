@@ -1,5 +1,5 @@
 // Writes the golden files `tests/golden.rs` compares against: what yaml 2.9 does with each input.
-// Run from the repository root: node rust/core-yaml-rs/golden/generate.mjs
+// Run from the repository root: node crates/preman-yaml/golden/generate.mjs
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

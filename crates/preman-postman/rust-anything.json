@@ -4,7 +4,7 @@
   "unit": "packages/core/src/postman/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-postman-rs",
+  "crate_name": "preman-postman",
   "exports": [
     {
       "name": "shape",

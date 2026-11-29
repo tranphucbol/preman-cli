@@ -15,7 +15,7 @@ import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV, workspaceCopy } from "
 // is left alone. A test quits an app the way ⌘Q does and starts another on the same profile, which
 // is how a person sees what the app kept (ADR-004: Electron's app data, read in place).
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ELECTRON_STATE = resolve(HERE, "..", "..", "app", "tests", "fixtures", "electron-state.json");
+const ELECTRON_STATE = resolve(HERE, "..", "..", "..", "apps", "desktop", "tests", "fixtures", "electron-state.json");
 const STATE_FILE = "state.json";
 const ROW_SELECTOR = "[role=treeitem]";
 const TAB_SELECTOR = "#tab-strip [role=tab]";

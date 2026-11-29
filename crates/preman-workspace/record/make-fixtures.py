@@ -1,6 +1,6 @@
-"""Writes rust/core-workspace-rs/fixtures: the workspaces the recorded cases read.
+"""Writes crates/preman-workspace/fixtures: the workspaces the recorded cases read.
 
-Run from the repo root: python3 rust/core-workspace-rs/record/make-fixtures.py
+Run from the repo root: python3 crates/preman-workspace/record/make-fixtures.py
 Edge cases the shared test fixtures do not reach: broken definitions, odd orders, names that
 sort differently by code unit and by locale, every environment value type, and the shared
 proto root's links.

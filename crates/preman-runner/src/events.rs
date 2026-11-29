@@ -1,6 +1,6 @@
 //! `api/events.ts`: the run event stream. The types are `preman-protocol`'s own: the desktop
 //! engine forwards these events to the window unchanged, so there is one definition of their
-//! shape and the fixture `rust/desktop/protocol/fixtures/run-events.jsonl` checks it.
+//! shape and the fixture `crates/preman-protocol/fixtures/run-events.jsonl` checks it.
 
 use core_scripts_rs::sandbox::{ConsoleLine, SideRequestRecord};
 use core_scripts_rs::send::HeaderValue;

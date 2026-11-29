@@ -2,7 +2,7 @@
 // details and exit code, because `rust-anything diff` compares only that a case threw. Run from the
 // repository root after `record`:
 //
-//   node --import ./rust/ts-source.mjs rust/core-auth-rs/record/errors.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-auth/record/errors.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

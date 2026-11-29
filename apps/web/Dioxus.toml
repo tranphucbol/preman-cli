@@ -1,7 +1,7 @@
 [application]
 name = "preman"
 default_platform = "web"
-# `web/vite.config.ts` writes `editor.js` and `shell.css` here; dx copies it to the page's root.
+# `island/vite.config.ts` writes `editor.js` and `shell.css` here; dx copies it to the page's root.
 public_dir = "public"
 
 [web.app]

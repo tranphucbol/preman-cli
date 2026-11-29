@@ -174,7 +174,7 @@ mod tests {
 
     fn testdata(name: &str) -> String {
         format!(
-            "{}/../core-tls-rs/testdata/{name}",
+            "{}/../preman-tls/testdata/{name}",
             env!("CARGO_MANIFEST_DIR")
         )
     }

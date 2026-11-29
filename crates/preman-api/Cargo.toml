@@ -1,43 +1,39 @@
 [package]
-name = "core-api-rs"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.97"
-publish = false
+name = "preman-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
 description = "Rust port of the read side of `packages/core/src/api/`: the catalog, field and file edits, tree mutations, variables, preview, grep, git status and the watcher. A plain library for the desktop engine, not bridged; its tests are cargo tests (ADR-028)."
 
 [lib]
 crate-type = ["rlib"]
 
 [dependencies]
-core-auth-rs = { path = "../core-auth-rs", default-features = false }
-core-errors-rs = { path = "../core-errors-rs" }
-core-grpc-rs = { path = "../core-grpc-rs", default-features = false }
-core-http-rs = { path = "../core-http-rs", default-features = false }
-core-import-rs = { path = "../core-import-rs", default-features = false }
-core-postman-rs = { path = "../core-postman-rs", default-features = false }
-core-protobuf-rs = { path = "../core-protobuf-rs" }
-core-scripts-rs = { path = "../core-scripts-rs" }
-core-tls-rustls-rs = { path = "../core-tls-rustls-rs" }
-core-vars-rs = { path = "../core-vars-rs", default-features = false }
-core-workspace-rs = { path = "../core-workspace-rs", default-features = false }
-core-yaml-rs = { path = "../core-yaml-rs" }
-indexmap = "2"
-prost-reflect = "0.16"
+preman-auth.workspace = true
+preman-errors.workspace = true
+preman-grpc.workspace = true
+preman-http.workspace = true
+preman-import.workspace = true
+preman-postman.workspace = true
+preman-protobuf.workspace = true
+preman-scripts.workspace = true
+preman-tls-rustls.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+preman-yaml.workspace = true
+indexmap.workspace = true
+prost-reflect.workspace = true
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
 
 [dev-dependencies]
-core-errors-rs = { path = "../core-errors-rs" }
-futures = "0.3"
-tokio = { version = "1", features = ["rt", "time"] }
-tempfile = "3"
+preman-errors.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+tempfile.workspace = true
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-
-[lints.rust]
-unused_lifetimes = "warn"
-trivial_numeric_casts = "warn"
-unsafe_code = "forbid"
+[lints]
+workspace = true

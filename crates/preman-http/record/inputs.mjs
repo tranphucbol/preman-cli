@@ -4,7 +4,7 @@
 // argument is in the shape `record/original.mjs` takes (URLs as strings, stores as their fields).
 // Run from the repository root:
 //
-//   node --import ./rust/ts-source.mjs rust/core-http-rs/record/inputs.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-http/record/inputs.mjs
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

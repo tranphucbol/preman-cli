@@ -6,7 +6,7 @@ uses this one as a Rust library (the runner port, `default-features = false`) mu
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
-    python3 rust/core-grpc-rs/record/napi-feature.py
+    python3 crates/preman-grpc/record/napi-feature.py
 """
 
 import pathlib

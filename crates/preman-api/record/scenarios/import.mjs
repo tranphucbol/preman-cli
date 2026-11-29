@@ -1,7 +1,7 @@
 // api/import.ts: every curl and grpcurl line core-import-rs records, planned; then the paths only
 // a workspace reaches - free names, protos on this machine, the shared links they plan, the write
 // and its rename.
-import { CURL_TEXTS, GRPCURL_TEXTS } from "../../../core-import-rs/record/commands.mjs";
+import { CURL_TEXTS, GRPCURL_TEXTS } from "../../../preman-import/record/commands.mjs";
 
 const PAYMENT = "$ROOT/postman/collections/payment";
 const ECHO = "src/main/proto/echo/echo.proto";

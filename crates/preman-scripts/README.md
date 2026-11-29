@@ -21,16 +21,16 @@ After editing `js/pm.ts` or `js/intl.ts`, or after a sandbox module's version ch
 the repo root:
 
 ```sh
-bun rust/core-scripts-rs/js/build.ts          # rewrite src/js/
-bun rust/core-scripts-rs/js/build.ts --check  # fail if src/js/ is stale
+bun crates/preman-scripts/js/build.ts          # rewrite src/js/
+bun crates/preman-scripts/js/build.ts --check  # fail if src/js/ is stale
 ```
 
 After a Node upgrade (new ICU, CLDR or tz data), regenerate the tables and the recordings, then
 rebuild:
 
 ```sh
-node rust/core-scripts-rs/js/intl-data.mjs
-cd rust/core-scripts-rs && node js/intl-cases.mjs && TZ=UTC node js/intl-cases.mjs
+node crates/preman-scripts/js/intl-data.mjs
+cd crates/preman-scripts && node js/intl-cases.mjs && TZ=UTC node js/intl-cases.mjs
 ```
 
 `cargo test` runs the ported suites; `cargo run --release --example bench` prints the timings,

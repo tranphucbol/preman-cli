@@ -3,13 +3,13 @@ import { Key } from "webdriverio";
 import { ROW_SELECTOR, closeSettings, intents, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
 
 // The shell's `ws` sample: `buildCatalog` over test/fixtures/ws, committed as
-// rust/desktop/protocol/fixtures/ws.catalog.json, in catalog order.
+// crates/preman-protocol/fixtures/ws.catalog.json, in catalog order.
 const FIXTURE_ROWS = ["payment", "Ping", "Echo", "Legacy Http", "Descriptor Only", "nested", "Deep Echo"];
 const COLLECTION_ID = "postman/collections/payment";
 const PING_ID = `${COLLECTION_ID}/Ping.request.yaml`;
 const ECHO_ID = `${COLLECTION_ID}/Echo.request.yaml`;
 const NESTED_ID = `${COLLECTION_ID}/nested`;
-// `Density::tokens().row` in rust/desktop/appearance, as `density.ts` has them.
+// `Density::tokens().row` in crates/preman-appearance, as `density.ts` has them.
 const COMPACT_ROW_PX = 24;
 const COMFORTABLE_ROW_PX = 32;
 

@@ -13,8 +13,8 @@
   "units": [
     {
       "name": "cli",
-      "crate": "cli-rs",
-      "path": "../cli-rs",
+      "crate": "preman",
+      "path": ".",
       "commands": [
         "preman",
         "copy",

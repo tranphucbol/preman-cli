@@ -6,7 +6,7 @@ uses this one as a Rust library (the http/ and grpc/ ports, `default-features = 
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
-    python3 rust/core-tls-rs/record/napi-feature.py
+    python3 crates/preman-tls/record/napi-feature.py
 """
 
 import pathlib

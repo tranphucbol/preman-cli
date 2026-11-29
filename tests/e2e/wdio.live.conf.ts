@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { configFor } from "./wdio.conf.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const FIXTURE = resolve(HERE, "..", "..", "..", "test", "fixtures", "ws");
+export const FIXTURE = resolve(HERE, "..", "..", "test", "fixtures", "ws");
 export const WORKSPACE_ENV = "PREMAN_WORKSPACE";
 const WORKSPACE_PREFIX = "preman-live-";
 // The Manage protos overlay reads, and its writes would make, links under the shared proto root:

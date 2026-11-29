@@ -448,7 +448,7 @@ mod tests {
     use serde_json::json;
 
     /// Core's source, so the scheme list is checked against the original rather than a third copy.
-    const CORE_CREDENTIALS: &str = include_str!("../../../../../packages/core/src/auth/credentials.ts");
+    const CORE_CREDENTIALS: &str = include_str!("../../../../packages/core/src/auth/credentials.ts");
     const CORE_DECLARATION: &str = "export const SUPPORTED_AUTH_TYPES = [";
 
     fn auth_of(data: &Value) -> Option<&Value> {

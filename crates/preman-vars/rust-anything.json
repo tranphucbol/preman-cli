@@ -4,7 +4,7 @@
   "unit": "packages/core/src/vars/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-vars-rs",
+  "crate_name": "preman-vars",
   "exports": [
     {
       "name": "interpolate",

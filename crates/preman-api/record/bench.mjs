@@ -1,5 +1,5 @@
 // The TypeScript side of `examples/bench.rs`: the same calls on the same fixtures, best of five.
-// Run: PREMAN_NATIVE=off node --no-warnings --experimental-transform-types --import ./rust/ts-source.mjs rust/core-api-rs/record/bench.mjs
+// Run: PREMAN_NATIVE=off node --no-warnings --experimental-transform-types --import ./rust/ts-source.mjs crates/preman-api/record/bench.mjs
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { copySelection } from "@preman/core/api/command.js";

@@ -334,7 +334,7 @@ pub(crate) mod tests {
 
     pub(crate) fn fixture() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures/ws");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/ws");
         copy(&source, dir.path());
         let root = dir.path().canonicalize().unwrap().to_string_lossy().into_owned();
         (dir, root)
@@ -470,7 +470,7 @@ pub(crate) mod tests {
     /// shared root, and every `{{$guid}}` value.
     fn redact(text: &str, root: &str) -> String {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../..")
+            .join("../..")
             .canonicalize()
             .unwrap();
         let shared = core_workspace_rs::port::links::shared_proto_root();

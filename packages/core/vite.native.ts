@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 
-const CRATES_ROOT = resolve(import.meta.dirname, "..", "..", "rust");
+const CRATES_ROOT = resolve(import.meta.dirname, "..", "..", "crates");
 const PREBUILT_DIR = "prebuilt";
 /** The directory beside the bundle that `src/native/load.ts` looks in. */
 const BUNDLED_DIR = "native";

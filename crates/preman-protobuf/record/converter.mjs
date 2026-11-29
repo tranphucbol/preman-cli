@@ -1,6 +1,6 @@
 // Records how @grpc/proto-loader (protobufjs) converts JSON to wire bytes and wire bytes back
 // to the object preman prints, so tests/converter.rs can replay every case against the port.
-// Run from the repo root: node rust/core-protobuf-rs/record/converter.mjs
+// Run from the repo root: node crates/preman-protobuf/record/converter.mjs
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

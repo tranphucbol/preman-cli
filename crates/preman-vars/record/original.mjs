@@ -7,7 +7,7 @@
 // any other `store` reaches the original untouched, failures included. The Rust port reads the
 // same field shape (`port::store_from_js`).
 //
-//   rust-anything record rust/core-vars-rs --module rust/core-vars-rs/record/original.mjs \
+//   rust-anything record crates/preman-vars --module crates/preman-vars/record/original.mjs \
 //     --node-arg=--import=<abs>/rust/ts-source.mjs ...
 import * as original from "@preman/core/vars/interpolate.js";
 import { VariableStore } from "@preman/core/vars/store.js";

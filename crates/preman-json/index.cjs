@@ -1,5 +1,5 @@
 // Loads the native module built by `rust-anything build`.
-const native = require('./core_json_rs.node')
+const native = require('./preman_json.node')
 module.exports = native
 
 // The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn`, results read

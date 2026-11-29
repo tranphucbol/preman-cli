@@ -2,7 +2,7 @@
 // throws, message, details and exit code, because `rust-anything diff` compares only that a case
 // threw. Run from the repository root after `record`:
 //
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-http-rs/record/errors.mjs
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-http/record/errors.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

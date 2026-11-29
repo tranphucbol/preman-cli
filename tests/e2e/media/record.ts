@@ -1,5 +1,5 @@
 // The README's scenes recorded from the Tauri app: Electron's `test/app/media/`, driven through the
-// embedded WebDriver instead of Playwright. Each scene file writes `rust/desktop/media/<name>.gif`.
+// embedded WebDriver instead of Playwright. Each scene file writes `apps/desktop/media/<name>.gif`.
 //
 // Frames are WebDriver screenshots, which the plugin takes as a WKWebView snapshot: the web contents
 // at their own pixel size, no title bar and no screen-recording permission, the same picture
@@ -22,11 +22,11 @@ import {
   OVERLAY_SCRIPT,
   POINTER_MOVE_MS,
   STEP_PAUSE_MS,
-} from "../../../../test/app/media/pace.js";
-import { concatList, type Frame } from "../../../../test/app/media/timeline.js";
+} from "../../../test/app/media/pace.js";
+import { concatList, type Frame } from "../../../test/app/media/timeline.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const MEDIA_DIRECTORY = resolve(HERE, "..", "..", "media");
+export const MEDIA_DIRECTORY = resolve(HERE, "..", "..", "..", "apps", "desktop", "media");
 // Electron's caps (`test/app/media/scenes.ts`, `recorder.ts`), so both READMEs cost the same.
 const GIF_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_GIF_SECONDS = 25;

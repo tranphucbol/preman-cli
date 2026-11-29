@@ -4,7 +4,7 @@
   "unit": "packages/core/src/json/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-json-rs",
+  "crate_name": "preman-json",
   "exports": [
     {
       "name": "maskComments",

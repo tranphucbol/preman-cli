@@ -1,5 +1,5 @@
 // Bundles the frontend half of `@wdio/tauri-plugin` into one classic script. The `e2e` build of the
-// shell injects it as an initialization script (`app/src/window.rs`), so the page itself never
+// shell injects it as an initialization script (`apps/desktop/src/window.rs`), so the page itself never
 // imports test code and a release build never carries it.
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ export default defineConfig({
   logLevel: "warn",
   build: {
     target: "safari17",
-    outDir: resolve(HERE, "../app/e2e/generated"),
+    outDir: resolve(HERE, "../../apps/desktop/e2e/generated"),
     emptyOutDir: true,
     minify: false,
     lib: {

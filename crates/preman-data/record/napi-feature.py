@@ -6,7 +6,7 @@ uses this one as a Rust library (the runner port, `default-features = false`) mu
 and must not get serde_json's `arbitrary_precision`, which the `napi` feature turns on. Run this
 after every `refresh`:
 
-    python3 rust/core-data-rs/record/napi-feature.py
+    python3 crates/preman-data/record/napi-feature.py
 """
 
 import pathlib

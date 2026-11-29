@@ -5,7 +5,7 @@ import { held, only } from "../held.js";
 import { row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
-// proven against (`rust/desktop/appearance/tests/parity.rs`).
+// proven against (`crates/preman-appearance/tests/parity.rs`).
 const DEFAULT_THEME = { id: "preman-dark", canvas: "#0e1016" };
 const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3" };
 // `app/src/window.rs` pins the e2e build's content to this, as `test/app/harness.ts` does.

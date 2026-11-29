@@ -2,7 +2,7 @@
 // of the bytes a server sends back, as `tests/fixtures/wire.json`. `tests/wire.rs` replays every
 // case against the Rust port with the same scripted server and asserts the same bytes and results.
 //
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-postman-rs/record/wire.mjs
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-postman/record/wire.mjs
 //
 // A case is one call and, for each connection the server accepts, what it answers: raw HTTP bytes
 // (`{port}` is the server's port), or `ws` to upgrade and send scripted frames once the client has

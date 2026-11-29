@@ -3,7 +3,7 @@
 // host's answers with. Paths under the copy are written as `<root>`, the shared root as
 // `<shared>`, this checkout as `<repo>`, and a `{{$guid}}`'s value as `<guid>`.
 //   PREMAN_NATIVE=off node --experimental-transform-types --import ./rust/ts-source.mjs \
-//     rust/desktop/scripts/record-host-protos.ts
+//     apps/desktop/scripts/record-host-protos.ts
 import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { createEngineHost } from "@preman/desktop/engine/host.js";
 import type { EngineRequest } from "@preman/desktop/engine/protocol.js";
 
 const ECHO = "postman/collections/payment/Echo.request.yaml";
-const OUT = new URL("../app/src/testdata/host-protos.json", import.meta.url);
+const OUT = new URL("../src/testdata/host-protos.json", import.meta.url);
 const REPO = fileURLToPath(new URL("../../..", import.meta.url)).replace(/\/$/, "");
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 

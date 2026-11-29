@@ -1,4 +1,4 @@
-//! The desktop protocol's own recording, `rust/desktop/protocol/fixtures/run-events.jsonl`, replayed
+//! The desktop protocol's own recording, `crates/preman-protocol/fixtures/run-events.jsonl`, replayed
 //! through the Rust runner: the five runs `scripts/run-events.ts` made, made again here against
 //! Rust servers, must push the same events and the same `run-done`, after the shared
 //! normalisation. This is what ties the runner's events to `preman-protocol`'s types.
@@ -13,7 +13,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 use support::{Clone, Collect, Failure, first_difference, normalise, servers, text};
 
-const RECORDED: &str = include_str!("../../desktop/protocol/fixtures/run-events.jsonl");
+const RECORDED: &str = include_str!("../../preman-protocol/fixtures/run-events.jsonl");
 const TIMEOUT_MS: u64 = 5_000;
 const HTTP_TOKEN: &str = "jwt-123";
 

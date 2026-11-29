@@ -3,7 +3,7 @@
 // threw. The fixture paths `record/inputs.mjs` made absolute are written as `$CRATE/...` and
 // `$REPO/...`, so the replay runs from any checkout. Run from the repository root after `record`:
 //
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-postman-rs/record/errors.mjs
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-postman/record/errors.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-cases");
+const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/cases");
 const FIXTURES: &str = "test/fixtures";
 const NOTHING_REACHED: &str = "db\n(nothing reached the servers)\n";
 /// The cases were recorded with these unset; picocolors (and the port) colour on any of them.
@@ -21,7 +21,7 @@ fn needs_replay(case: &Path) -> bool {
 
 fn cases() -> Vec<PathBuf> {
     let mut cases: Vec<PathBuf> = std::fs::read_dir(CASES)
-        .expect("rust/app-cases is readable")
+        .expect("tests/cases is readable")
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
         .collect();

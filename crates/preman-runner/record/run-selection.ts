@@ -3,7 +3,7 @@
 // writes. The Rust replay (tests/replay.rs) runs the same scenarios against its own servers and
 // compares after one shared normalisation, so this file stores raw values plus the context
 // (origins, workspace paths) the normaliser needs.
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-runner-rs/record/run-selection.ts
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-runner/record/run-selection.ts
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

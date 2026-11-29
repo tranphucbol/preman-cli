@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { expect } from "@wdio/globals";
 import { remote } from "webdriverio";
 
-import { writeBigWorkspace } from "../../../../test/support/big-workspace.js";
+import { writeBigWorkspace } from "../../../test/support/big-workspace.js";
 import { launch, type Launched } from "../launch.js";
 import { prepare } from "../wdio.conf.js";
 import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV, workspaceCopy } from "../wdio.live.conf.js";
@@ -17,7 +17,7 @@ import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV, workspaceCopy } from "
 // JavaScript before its page, so here the clock starts at spawn and so also pays for the process,
 // the webview and the engine host coming up. That makes the launch rows stricter than Electron's.
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PAGE_ROOT = resolve(HERE, "..", "..", "target", "dx", "preman-ui", "release", "web", "public");
+const PAGE_ROOT = resolve(HERE, "..", "..", "..", "target", "dx", "preman-web", "release", "web", "public");
 const LOCALHOST = "127.0.0.1";
 const SESSION_WAIT_MS = 10_000;
 const FIRST_ROW_TIMEOUT_MS = 20_000;

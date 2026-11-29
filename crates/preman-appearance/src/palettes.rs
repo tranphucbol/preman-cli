@@ -16,7 +16,7 @@ const JSON_EXTENSION: &str = "json";
 
 /// The vendored palettes, which stay where the TypeScript generator reads them.
 pub fn palette_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packages/desktop/scripts/palettes")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/desktop/scripts/palettes")
 }
 
 pub fn generated_file() -> PathBuf {

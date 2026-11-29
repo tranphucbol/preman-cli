@@ -4,7 +4,7 @@
   "unit": "packages/cli/src/postman.ts",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "cli-postman-rs",
+  "crate_name": "preman-cli-postman",
   "exports": [
     {
       "name": "defaultPostmanAppData",

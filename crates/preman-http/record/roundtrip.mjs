@@ -1,6 +1,6 @@
 // Sequential round trips through the TypeScript invokeHttp, then through the Rust example against
 // the same server. From the repo root:
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-http-rs/record/roundtrip.mjs [count]
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-http/record/roundtrip.mjs [count]
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";

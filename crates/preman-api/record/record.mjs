@@ -1,6 +1,6 @@
 // Records the TypeScript api/ command side over scenarios, for the cargo tests to replay.
 //
-//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs rust/core-api-rs/record/record.mjs [module...]
+//   PREMAN_NATIVE=off node --import ./rust/ts-source.mjs crates/preman-api/record/record.mjs [module...]
 //
 // Each scenario clones a fixture workspace into a temp directory, writes the files it lists,
 // creates the shared links it lists, calls one api function and records what it returned or

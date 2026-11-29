@@ -1,5 +1,5 @@
 /**
- * Builds the Rust ports under `rust/` into `rust/<crate>/prebuilt/<platform>-<arch>/`.
+ * Builds the Rust ports under `crates/` into `crates/<crate>/prebuilt/<platform>-<arch>/`.
  *
  *   bun run native                               # this machine
  *   bun run native --target x86_64-apple-darwin  # another one, via `rustup target add` first
@@ -14,10 +14,12 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
-const CRATES_DIR = join(REPO_ROOT, "rust");
+const CRATES_DIR = join(REPO_ROOT, "crates");
+/** The one Cargo workspace's output (ADR-066 in `rust/DECISIONS.md`). */
+const TARGET_DIR = join(REPO_ROOT, "target");
 /** Every crate a core module loads with `loadNative`, and the library name Cargo builds it as. */
 const CRATES: Record<string, string> = {
-  "read-request-header-rs": "read_request_header_rs",
+  "preman-read-request-header": "read_request_header_rs",
 };
 const ENTRY_FILE = "index.cjs";
 const PREBUILT_DIR = "prebuilt";
@@ -61,14 +63,14 @@ if (libraryFile === undefined) fail(`cannot name the library Cargo builds for ${
 
 for (const [crate, lib] of Object.entries(CRATES)) {
   const crateDir = join(CRATES_DIR, crate);
-  const cargoArgs = ["build", "--release", "--manifest-path", join(crateDir, "Cargo.toml")];
+  const cargoArgs = ["build", "--release", "--manifest-path", join(REPO_ROOT, "Cargo.toml"), "-p", crate];
   if (triple !== undefined) cargoArgs.push(TARGET_FLAG, triple);
 
   const cargo = spawnSync("cargo", cargoArgs, { stdio: "inherit" });
   if (cargo.error !== undefined) fail(`cargo did not start (${cargo.error.message}); install Rust with rustup`);
   if (cargo.status !== 0) fail(`cargo build failed for ${crate}`);
 
-  const built = join(crateDir, "target", ...(triple === undefined ? [] : [triple]), "release", libraryFile(lib));
+  const built = join(TARGET_DIR, ...(triple === undefined ? [] : [triple]), "release", libraryFile(lib));
   if (!existsSync(built)) fail(`cargo reported success but ${built} is missing`);
 
   const outDir = join(crateDir, PREBUILT_DIR, platformKey);

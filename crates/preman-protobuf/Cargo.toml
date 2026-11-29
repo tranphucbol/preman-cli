@@ -1,16 +1,17 @@
 [package]
-name = "core-protobuf-rs"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.97"
-publish = false
+name = "preman-protobuf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
 description = "protobufjs and @grpc/proto-loader as preman uses them, on protox descriptors (plain crate, wave 4)"
 
 [dependencies]
-core-yaml-rs = { path = "../core-yaml-rs" }
-prost-reflect = "0.16"
+preman-yaml.workspace = true
+prost-reflect.workspace = true
 protox = "0.10"
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

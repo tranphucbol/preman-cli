@@ -6,7 +6,7 @@ uses this one as a Rust library (the Rust CLI, `default-features = false`) must 
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
-    python3 rust/cli-postman-rs/record/napi-feature.py
+    python3 crates/preman-cli-postman/record/napi-feature.py
 """
 
 import pathlib

@@ -1,5 +1,5 @@
 // Loads the native module built by `rust-anything build`.
-const native = require('./core_grpc_rs.node')
+const native = require('./preman_grpc.node')
 
 // Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
 // or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects

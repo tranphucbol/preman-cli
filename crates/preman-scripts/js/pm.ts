@@ -13,7 +13,7 @@
  * module realm and every realm's built-in constructors answer `instanceof` for every other's.
  */
 /* eslint-disable */
-// @ts-nocheck - bundled by bun for QuickJS; the repo's typecheck and lint do not cover rust/.
+// @ts-nocheck - bundled by bun for QuickJS; the repo's typecheck and lint do not cover crates/.
 import { Buffer } from "node:buffer";
 import { PremanError } from "../../../packages/core/src/errors.ts";
 import { installIntl } from "./intl.ts";

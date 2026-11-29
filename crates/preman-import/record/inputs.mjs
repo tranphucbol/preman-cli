@@ -3,7 +3,7 @@
 // paste mistake, and each parser has to refuse it the same way), plus the URL and method-path
 // helpers on their own. Run from the repository root:
 //
-//   node --import ./rust/ts-source.mjs rust/core-import-rs/record/inputs.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-import/record/inputs.mjs
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

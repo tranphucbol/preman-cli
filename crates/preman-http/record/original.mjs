@@ -9,7 +9,7 @@
 //   argument, which a recorded result does not show. Each returns what it mutated next to what
 //   it returned, so the port is held to the mutation too.
 //
-//   rust-anything record rust/core-http-rs --module $PWD/rust/core-http-rs/record/original.mjs \
+//   rust-anything record crates/preman-http --module $PWD/crates/preman-http/record/original.mjs \
 //     --node-arg=--import=$PWD/rust/ts-source.mjs ...
 import * as auth from "@preman/core/http/auth.js";
 import * as body from "@preman/core/http/body.js";

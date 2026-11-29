@@ -1,7 +1,7 @@
 // Writes the run traffic the Rust protocol crate is checked against: every push a real run sends
 // the window, as `host.ts` posts it, one JSON message per line. Run by hand after the event shape
 // changes; the crate's tests then say whether the serde types still read and write it.
-//   node --import ./rust/ts-source.mjs rust/desktop/protocol/scripts/run-events.ts
+//   node --import ./rust/ts-source.mjs crates/preman-protocol/scripts/run-events.ts
 //
 // Three runs: the HTTP fixture workspace against the test server (heads, bodies, console lines,
 // tests, side requests, a 4xx), a gRPC request nobody answers (a transport failure with the
@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 import { BodyStore } from "@preman/core/api/bodies.js";
 import type { RunEvent } from "@preman/core/api/events.js";
 import { runSelection, type RunSelectionArgs } from "@preman/core/api/run.js";
-import type { EnginePush } from "../../../../packages/desktop/src/engine/protocol.ts";
-import { FIXTURE_HTTP_WS, FIXTURE_WS, HTTP_TOKEN, startHttpServer } from "../../../../test/helpers.ts";
+import type { EnginePush } from "../../../packages/desktop/src/engine/protocol.ts";
+import { FIXTURE_HTTP_WS, FIXTURE_WS, HTTP_TOKEN, startHttpServer } from "../../../test/helpers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "..", "fixtures", "run-events.jsonl");

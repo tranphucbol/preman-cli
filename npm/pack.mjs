@@ -1,7 +1,7 @@
 // Lays out the npm packages of the Rust CLI (ADR-005, ADR-027): one package per platform holding
 // its binary, and `preman`, the launcher that depends on all of them optionally. Publish the
 // platform packages first: `preman` names them at this exact version.
-//   node rust/npm/pack.mjs <version> <binaries-dir> <out-dir>
+//   node npm/pack.mjs <version> <binaries-dir> <out-dir>
 // <binaries-dir> holds one directory per Rust target with the binary in it, as the release
 // workflow downloads them: <binaries-dir>/aarch64-apple-darwin/preman, .../preman.exe on Windows.
 // Writes <out-dir>/<platform>/ for each target and <out-dir>/preman/, and prints their paths in
@@ -11,7 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, "..", "..");
+const ROOT = join(HERE, "..");
 const SCOPE = "@preman";
 const EXECUTABLE = 0o755;
 
@@ -38,7 +38,7 @@ const VENDOR = join(ROOT, "packages", "core", "vendor");
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/;
 
 function usage(message) {
-  process.stderr.write(`error: ${message}\n  usage: node rust/npm/pack.mjs <version> <binaries-dir> <out-dir>\n`);
+  process.stderr.write(`error: ${message}\n  usage: node npm/pack.mjs <version> <binaries-dir> <out-dir>\n`);
   process.exit(1);
 }
 

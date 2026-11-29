@@ -4,7 +4,7 @@
   "unit": "packages/core/src/workspace/",
   "language": "ts",
   "kind": "napi",
-  "crate_name": "core-workspace-rs",
+  "crate_name": "preman-workspace",
   "exports": [
     {
       "name": "writeFileAtomic",

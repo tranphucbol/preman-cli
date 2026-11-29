@@ -11,16 +11,16 @@ license.workspace = true
 name = "update"
 
 [dependencies]
-protocol = { package = "preman-protocol", path = "../protocol" }
-serde_json = "1"
+preman-protocol.workspace = true
+serde_json.workspace = true
 # Ed25519 and SHA-256, from the `ring` rustls already links for every TLS connection the engine makes.
 ring = "0.17"
 # The public key is a PEM block, as `manifest.ts` holds it and `openssl` writes it.
-base64 = "0.22"
+base64.workspace = true
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true

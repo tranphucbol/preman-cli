@@ -5,7 +5,7 @@
 // their fields, `includeDirs` for `includeDirsFor`, probes to encode and decode). Run from the
 // repository root:
 //
-//   node --import ./rust/ts-source.mjs rust/core-grpc-rs/record/inputs.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-grpc/record/inputs.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ const PAYMENT = join(WS, "postman/collections/payment");
 const ECHO_REQUEST = join(PAYMENT, "Echo.request.yaml");
 const FIXTURES = join(CRATE, "fixtures");
 const ODD = join(FIXTURES, "proto/odd");
-const RICH_ROOT = join(REPO, "rust/core-protobuf-rs/tests/fixtures/proto");
+const RICH_ROOT = join(REPO, "crates/preman-protobuf/tests/fixtures/proto");
 const DESCRIPTOR = /^methodDescriptor: (\S+)$/m.exec(readFileSync(join(PAYMENT, "Descriptor Only.request.yaml"), "utf8"))[1];
 
 const STORE = new VariableStore({

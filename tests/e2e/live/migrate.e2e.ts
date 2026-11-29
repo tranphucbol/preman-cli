@@ -10,7 +10,7 @@ import {
   startProxyServer,
   WORKSPACE_ID,
   type ProxyTestServer,
-} from "../../../../test/support/postman-cloud.js";
+} from "../../../test/support/postman-cloud.js";
 import { launch, PROFILE_ENV, throwawayProfile, type Launched } from "../launch.js";
 import { prepare } from "../wdio.conf.js";
 import { SHARED_ROOT_ENV, sharedProtoRoot, WORKSPACE_ENV } from "../wdio.live.conf.js";

@@ -2,7 +2,7 @@
 // server sends back, as `tests/fixtures/wire.json`. `tests/wire.rs` replays every case against
 // the Rust transport with the same scripted server and asserts the same bytes and results.
 //
-//   node --import ./rust/ts-source.mjs rust/core-http-rs/record/wire.mjs
+//   node --import ./rust/ts-source.mjs crates/preman-http/record/wire.mjs
 //
 // A case is one exchange: the request to make, and for each connection the server accepts, the
 // raw response it writes (`{port}` is the server's port). `hold` keeps the socket open after it,

@@ -12,9 +12,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BINARY_NAME = process.platform === "win32" ? "preman.exe" : "preman";
+const BINARY_NAME = process.platform === "win32" ? "preman-desktop.exe" : "preman-desktop";
 /** The `--features e2e` build; a release build has no WebDriver port. */
-export const BINARY = process.env.PREMAN_TAURI_BINARY ?? resolve(HERE, "..", "target", "debug", BINARY_NAME);
+export const BINARY = process.env.PREMAN_TAURI_BINARY ?? resolve(HERE, "..", "..", "target", "debug", BINARY_NAME);
 export const PROFILE_ENV = "PREMAN_PROFILE_DIR";
 const PROFILE_PREFIX = "preman-tauri-";
 const PORT_ENV = "TAURI_WEBDRIVER_PORT";

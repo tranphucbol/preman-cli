@@ -16,7 +16,7 @@ pub const FIXTURE_WS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fi
 pub const FIXTURE_HTTP_WS: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/fixtures/http-ws");
 pub const PROTOCOL_FIXTURES: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../desktop/protocol/fixtures");
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../preman-protocol/fixtures");
 
 /// A cloned workspace; the clone and its personal directory go when it drops.
 pub struct Clone {
