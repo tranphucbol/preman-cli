@@ -41,7 +41,7 @@ pub type Outcome = Result<Value, String>;
 /// The token recordings use for the root of the checkout they were made in.
 pub const ROOT_TOKEN: &str = "$ROOT";
 /// The token recordings use for the home directory of the machine they were made on.
-pub const HOME_TOKEN: &str = "$HOME";
+pub const HOME_TOKEN: &str = "$USER_HOME";
 /// The recorder's marker for JS `undefined`.
 const UNDEFINED: &str = "$undefined";
 /// Where `Number.MAX_SAFE_INTEGER` ends: floats below it are written as integers.
@@ -79,7 +79,7 @@ fn json_escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_owned()
 }
 
-/// Recorded JSON text with `$ROOT` and `$HOME` replaced by this checkout's root and home.
+/// Recorded JSON text with `$ROOT` and `$USER_HOME` replaced by this checkout's root and home.
 pub fn resolve(text: &str) -> String {
     let root = json_escaped(&root().to_string_lossy());
     text.replace(ROOT_TOKEN, &root)
