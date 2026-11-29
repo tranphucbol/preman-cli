@@ -152,7 +152,8 @@ fn test(args: &[String]) -> Result {
     {
         command.arg("--workspace");
     }
-    run(command.args(args))
+    // The workspace includes `apps/cli/tests/app_cases.rs`, which refuses to run with them set.
+    run(without_colour(command.args(args)))
 }
 
 fn cases(args: &[String]) -> Result {
