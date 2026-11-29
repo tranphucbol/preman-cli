@@ -1,9 +1,11 @@
 # The desktop app
 
-`@preman/desktop` puts a window in front of the same engine: it opens a workspace, edits requests
-and environments, and runs them. The CLI and the app read and write the same files, so a request
-created in the window runs from the terminal, and a file changed by either one appears in the other
-on its next read. [Install](install.md#the-desktop-app) covers getting it onto a Mac.
+The desktop app (`apps/desktop`) puts a window in front of the same engine: it opens a workspace,
+edits requests and environments, and runs them. The CLI and the app read and write the same files,
+so a request created in the window runs from the terminal, and a file changed by either one appears
+in the other on its next read. [Install](install.md#the-desktop-app) covers getting it onto macOS,
+Windows or Linux. Shortcuts below are written for macOS; on Windows and Linux `Cmd` is `Ctrl` and
+`Option` is `Alt`.
 
 ## Workspaces
 
@@ -11,9 +13,11 @@ The app can create an empty workspace, named from the workspace dropdown, the Fi
 command palette, always under `~/.local/share/preman/workspace`; `Open workspace…` remains the way
 to a workspace that already exists anywhere else.
 
-Window bounds, open tabs, and unsaved drafts live in Electron's `userData`, never in the workspace,
-so `git status` stays clean while the app is open
-([ADR 010](../decisions/010-explicit-save-and-app-state.md)).
+Window bounds, open tabs, and unsaved drafts live in the app's own data directory
+(`~/Library/Application Support/preman` on macOS, `~/.config/preman` on Linux, `%APPDATA%\preman`
+on Windows), never in the workspace, so `git status` stays clean while the app is open
+([ADR 010](../decisions/010-explicit-save-and-app-state.md),
+[record 074](../decisions/074-the-app-keeps-electrons-state-json.md)).
 
 ## Requests, folders and collections
 

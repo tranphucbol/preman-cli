@@ -25,7 +25,8 @@ lists every command.
   AppImage and `.deb` on Linux, NSIS on Windows)
 - `cargo xtask e2e [build|sample|live]` - the WebdriverIO suites in `tests/e2e`; both by default
 - `cargo xtask perf` - the budgets that need a window (`docs/performance.md`)
-- `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/` (record 080)
+- `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/`, then copy them over
+  `docs/media/`, which the README shows, in the same commit (record 080)
 - `cargo xtask dist [--target T] [--out DIR]` - CLI binaries and archives into `target/dist`
 - `cargo xtask npm <version> <binaries-dir> <out-dir>` - the npm packages from built binaries
 - `cargo xtask codegen [--check]` - regenerate the themes and the sandbox bundles; `--check` fails

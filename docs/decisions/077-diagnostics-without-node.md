@@ -11,8 +11,8 @@ The log keeps 035's, 036's and 056's rules: one file, `preman.log`, no traffic, 
 engine's lines tagged, watchable from Settings while it is written (`apps/desktop/src/diagnostics.rs`).
 There is no Node diagnostic report and no inspector: a panic in the shell, an engine host or the page
 is written to the log at `fatal` with its location and backtrace. `PREMAN_INSPECT` is read by
-nothing. To debug an engine host, attach `lldb` (or the platform's debugger) to the pid that
-Settings > Resources shows.
+nothing. To debug an engine host, attach `lldb` (or the platform's debugger) to the process
+started as `preman --engine-host <workspace>`.
 
 Resources (`apps/desktop/src/resources.rs`) keeps 040's rule that nothing samples while the tab is
 shut. It shows resident memory per process — the shell, each engine host, and the webview — and on
