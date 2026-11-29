@@ -434,7 +434,7 @@ fn import_command(
 
 fn migrate_command(values: &Parsed, json: bool) -> Result<Exit, PremanError> {
     let postman_app_data =
-        preman_cli_postman::port::default_postman_app_data().map_err(PremanError::new)?;
+        preman_postman::app_data::default_postman_app_data().map_err(PremanError::new)?;
     if values.flag("list") {
         let workspaces = runtime()?.block_on(list_cloud_workspaces(&postman_app_data))?;
         out(&format!("{}\n", render_workspace_list(&workspaces, json)));

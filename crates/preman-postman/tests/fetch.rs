@@ -7,15 +7,13 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use preman_errors::Exit;
-use preman_postman::port::convert::plan_workspace;
-use preman_postman::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
-use preman_postman::port::model::{CloudWorkspace, PostmanWorkspaceSource};
-use preman_postman::port::progress::{
-    MigrationPhase, MigrationProgress, NoProgress, migration_progress,
-};
-use preman_postman::port::proxy::PostmanProxy;
-use preman_postman::port::session::{PostmanSession, harvest_token};
-use preman_postman::port::write::apply_plan;
+use preman_postman::convert::plan_workspace;
+use preman_postman::fetch::{fetch_cloud_workspace, fetch_workspace_list};
+use preman_postman::model::{CloudWorkspace, PostmanWorkspaceSource};
+use preman_postman::progress::{MigrationPhase, MigrationProgress, NoProgress, migration_progress};
+use preman_postman::proxy::PostmanProxy;
+use preman_postman::session::{PostmanSession, harvest_token};
+use preman_postman::write::apply_plan;
 use serde_json::Value;
 use support::{
     ADAPTER_ID, ENVIRONMENT_ID, GRPC_COLLECTION_ID, ProxyServer, Recorded, TempDir, WORKSPACE_ID,
@@ -225,12 +223,7 @@ fn given_a_cloud_account_when_listed_then_every_visible_workspace_is_named() {
 }
 
 /// `migrateWith` for a workspace id: read, convert, write, reporting each phase.
-fn migrate(
-    target: &str,
-) -> (
-    Vec<MigrationProgress>,
-    preman_postman::port::convert::FilePlan,
-) {
+fn migrate(target: &str) -> (Vec<MigrationProgress>, preman_postman::convert::FilePlan) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
     let progress = migration_progress(Some(Box::new(move |p| {

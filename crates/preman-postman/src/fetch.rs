@@ -6,13 +6,13 @@ use preman_errors::PremanError;
 use preman_yaml::value::Value;
 use tokio::sync::Semaphore;
 
-use super::model::{
+use crate::model::{
     CLOUD_COLLECTION, CLOUD_ENVIRONMENT, CloudWorkspace, ITEM_DETAIL, PostmanSourceCollection,
     PostmanSourceItem, PostmanWorkspaceSource, WORKSPACE_LIST, items_of, parse_response,
     parse_workspace, text_of, unwrap_envelope,
 };
-use super::progress::{MigrationPhase, ProgressTracker};
-use super::proxy::{COLLECTION_SERVICE, ProxyCall, ProxyClient, SYNC_SERVICE, WORKSPACES_SERVICE};
+use crate::progress::{MigrationPhase, ProgressTracker};
+use crate::proxy::{COLLECTION_SERVICE, ProxyCall, ProxyClient, SYNC_SERVICE, WORKSPACES_SERVICE};
 
 const WORKSPACES_PATH: &str = "/workspaces";
 const PERSONAL_TYPE: &str = "personal";

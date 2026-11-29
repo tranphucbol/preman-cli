@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use preman_postman::port::proxy::{PostmanProxy, ProxyCall, ProxyClient};
-use preman_postman::port::session::PostmanSession;
+use preman_postman::proxy::{PostmanProxy, ProxyCall, ProxyClient};
+use preman_postman::session::PostmanSession;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

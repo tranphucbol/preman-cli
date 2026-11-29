@@ -1,6 +1,5 @@
-//! The Rust port of `packages/cli/src/postman.ts`.
-
-#![forbid(unsafe_code)]
+//! Port of `packages/cli/src/postman.ts`: where Postman Desktop keeps its data on this machine,
+//! the directory `migrate` reads the session from when `--postman-app-data` is not given.
 
 const POSTMAN_DIR_NAME: &str = "Postman";
 const MACOS_SEGMENTS: [&str; 2] = ["Library", "Application Support"];

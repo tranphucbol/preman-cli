@@ -11,7 +11,7 @@ use std::thread;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use preman_errors::Exit;
-use preman_postman::port::session::harvest_token;
+use preman_postman::session::harvest_token;
 use sha1::{Digest, Sha1};
 use support::TempDir;
 

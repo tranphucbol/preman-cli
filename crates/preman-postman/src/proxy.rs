@@ -7,9 +7,9 @@ use preman_http::pool::ConnectionPool;
 use preman_tls::certs::{TlsCertOptions, empty_tls_certs};
 use preman_yaml::value::Value;
 
-use super::model::proxy_error;
-use super::session::PostmanSession;
-use super::web::fetch;
+use crate::model::proxy_error;
+use crate::session::PostmanSession;
+use crate::web::fetch;
 
 pub const DEFAULT_PROXY_URL: &str = "https://bifrost-https-v4.gw.postman.com/ws/proxy";
 const DEFAULT_METHOD: &str = "GET";

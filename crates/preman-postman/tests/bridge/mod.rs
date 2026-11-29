@@ -1,28 +1,19 @@
-//! The Rust port of `packages/core/src/postman/`.
-//!
-//! Rust callers use the modules below (`core::postman` in the glossary): [`fetch`] reads a cloud
-//! workspace through [`proxy`] with the token [`session`] harvests, [`convert`] plans the files
-//! and [`write`] puts them on disk. This file is only the JS-facing surface the bindings call:
-//! values cross as JSON, `undefined` as `{"$undefined": true}` and a `Set` as `{"$set": [...]}`.
+//! The surface `rust-anything` once bound to JavaScript, kept as the golden tests' bridge: values
+//! cross as the recorder's JSON, `undefined` as `{"$undefined": true}` and a `Set` as
+//! `{"$set": [...]}`, and come back the same way.
 
-#![forbid(unsafe_code)]
-
-pub mod convert;
-pub mod fetch;
-pub mod model;
-pub mod progress;
-pub mod proxy;
-pub mod session;
-pub mod web;
-pub mod write;
-pub mod ws;
+#![allow(
+    dead_code,
+    reason = "each test file uses a different part of the bridge"
+)]
 
 use preman_errors::PremanError;
+use preman_postman::{convert, session};
 use preman_yaml::value::Value as Js;
 use serde_json::{Map, Value, json};
 
-use crate::js;
-use model::{PostmanSourceCollection, PostmanSourceItem, PostmanWorkspaceSource};
+use preman_golden as js;
+use preman_postman::model::{PostmanSourceCollection, PostmanSourceItem, PostmanWorkspaceSource};
 
 /// A JSON value from JS as the engine's value; `undefined` entries are left out of objects.
 fn from_js(value: &Value) -> Js {

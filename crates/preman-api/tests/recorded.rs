@@ -365,10 +365,10 @@ struct TableProxy {
     calls: std::sync::Mutex<Vec<String>>,
 }
 
-impl preman_postman::port::proxy::ProxyClient for TableProxy {
+impl preman_postman::proxy::ProxyClient for TableProxy {
     fn call(
         &self,
-        call: preman_postman::port::proxy::ProxyCall,
+        call: preman_postman::proxy::ProxyCall,
     ) -> futures::future::BoxFuture<'_, Result<preman_api::Value, PremanError>> {
         let key = format!("{} {}", call.service, call.path);
         let logged = match &call.entity_type {

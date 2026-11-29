@@ -7,15 +7,15 @@
 
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_postman::port::convert::{SkippedItem, plan_workspace};
-use preman_postman::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
-use preman_postman::port::model::CloudWorkspace;
-use preman_postman::port::progress::{
+use preman_postman::convert::{SkippedItem, plan_workspace};
+use preman_postman::fetch::{fetch_cloud_workspace, fetch_workspace_list};
+use preman_postman::model::CloudWorkspace;
+use preman_postman::progress::{
     MigrationPhase, MigrationReporter, ProgressTracker, migration_progress,
 };
-use preman_postman::port::proxy::{PostmanProxy, ProxyClient};
-use preman_postman::port::session::harvest_token;
-use preman_postman::port::write::apply_plan;
+use preman_postman::proxy::{PostmanProxy, ProxyClient};
+use preman_postman::session::harvest_token;
+use preman_postman::write::apply_plan;
 use serde::Serialize;
 use serde::ser::{SerializeStruct, Serializer};
 

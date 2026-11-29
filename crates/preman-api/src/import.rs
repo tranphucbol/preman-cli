@@ -9,7 +9,7 @@ use preman_import::curl::{ParsedCurl, name_for_url, parse_curl};
 use preman_import::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
 use preman_import::plan::DroppedFlag;
 use preman_import::shell::split_words;
-use preman_postman::port::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
+use preman_postman::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
 use preman_workspace::links::shared_proto_root;
 use preman_workspace::path;
 use preman_workspace::paths::{REQUEST_SUFFIX, request_path_for};

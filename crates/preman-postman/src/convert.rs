@@ -13,7 +13,7 @@ use preman_workspace::schemas::{GRPC_REQUEST, HTTP_REQUEST};
 use preman_yaml::emit::stringify;
 use preman_yaml::value::{Map, Value};
 
-use super::model::{
+use crate::model::{
     CLOUD_COLLECTION, CLOUD_ENVIRONMENT, PostmanSourceItem, PostmanWorkspaceSource, items_of,
     parse_maybe, parse_response, text_of,
 };

@@ -1,14 +1,15 @@
 //! `test/postman.auth.test.ts`: collection and folder auth arrive as arrays and are written as
 //! their first entry; request auth stays an object; no diagnostic quotes a secret.
 
+mod bridge;
 mod support;
 
+use bridge::source_from_js;
 use preman_errors::PremanError;
-use preman_postman::port::convert::{FilePlan, plan_workspace};
-use preman_postman::port::model::{CLOUD_COLLECTION, parse_response};
-use preman_postman::port::progress::NoProgress;
-use preman_postman::port::source_from_js;
-use preman_postman::port::write::apply_plan;
+use preman_postman::convert::{FilePlan, plan_workspace};
+use preman_postman::model::{CLOUD_COLLECTION, parse_response};
+use preman_postman::progress::NoProgress;
+use preman_postman::write::apply_plan;
 use preman_workspace::collections::list_requests;
 use preman_workspace::discover::require_workspace;
 use preman_workspace::js;

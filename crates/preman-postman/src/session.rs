@@ -12,9 +12,9 @@ use preman_yaml::check::{Schema, field, optional, safe_parse};
 use preman_yaml::value::{Value, number_to_string};
 use url::Url;
 
-use super::model::parse_response;
-use super::web::{fetch, json_parse};
-use super::ws::{WebSocket, websocket_url};
+use crate::model::parse_response;
+use crate::web::{fetch, json_parse};
+use crate::ws::{WebSocket, websocket_url};
 
 const DEVTOOLS_PORT_FILE: &str = "DevToolsActivePort";
 const LOOPBACK: &str = "127.0.0.1";

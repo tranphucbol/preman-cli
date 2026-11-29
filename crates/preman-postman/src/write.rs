@@ -5,8 +5,8 @@ use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::path;
 use preman_workspace::text::{exists, io_message};
 
-use super::convert::FilePlan;
-use super::progress::{MigrationPhase, ProgressTracker};
+use crate::convert::FilePlan;
+use crate::progress::{MigrationPhase, ProgressTracker};
 
 const OS_BOOKKEEPING: [&str; 3] = [".DS_Store", "Thumbs.db", ".localized"];
 const PROGRESS_FILE_INTERVAL: usize = 25;

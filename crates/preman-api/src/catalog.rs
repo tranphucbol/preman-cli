@@ -4,13 +4,13 @@
 use std::collections::HashMap;
 
 use preman_errors::PremanError;
-use preman_workspace::js;
 use preman_workspace::collections::{
     RequestHeader, auth_type_of, compare_order_then_name, read_request_header,
 };
 use preman_workspace::definitions::{GroupDefinition, GroupKind, read_group_definition};
 use preman_workspace::discover::{Workspace, require_workspace};
 use preman_workspace::environments::list_environments;
+use preman_workspace::js;
 use preman_workspace::path;
 use preman_workspace::paths::{
     COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, PERSONAL_ID_PREFIX, REQUEST_SUFFIX,
