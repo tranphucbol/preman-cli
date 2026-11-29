@@ -848,3 +848,48 @@ holds both; scripts must name `preman-desktop` when they mean the app.
 Paths after Phase E1: names in ADR-001 to ADR-066 are those of their day; the old-to-new table is
 in `handoff/layout-move.md` (for example `rust/core-tls-rs` is `crates/preman-tls`,
 `rust/desktop/ui` is `apps/web`, `rust/app-cases` is `tests/cases`).
+
+## ADR-075: TS packages read moved inputs through workspace packages until E4
+
+Status: accepted 2026-11-29 (Phase E3). Temporary: E4 deletes the TS packages.
+Context: the Rust build read the island sources, `app.css`, `expect.ts`, the faker vars and other
+inputs out of `packages/`, which E4 deletes.
+Decision: those inputs move under the Rust tree; the island and the sandbox's JS become the bun
+workspaces `@preman/island` (`apps/web/island`) and `@preman/scripts-js`
+(`crates/preman-scripts/js`). Until E4 the TS packages keep one-line re-exports at the old paths.
+Rejected: copies (two truths); relative imports from `packages/` into `apps/` (break the island's
+self-containment and the import fences).
+Cost: two more workspaces in `bun.lock`, 20 re-export files to delete in E4, and the moved TS is
+no longer linted by ESLint/Prettier (tsc still checks it) until E4 gives the island its own lint.
+
+## ADR-076: Parity tests against TS become frozen goldens
+
+Status: accepted 2026-11-29 (Phase E3).
+Decision: a Rust test may not read TS source. A TS result it compared against is recorded once
+into a committed file next to the test (`crates/preman-appearance/tests/golden/themes.json`,
+`CORE_SCHEMES` in `apps/web/src/model/auth.rs`).
+Cost: a TS-side change no longer fails the Rust test; once TS is frozen, that is the point.
+
+## ADR-077: `cargo xtask` is std-only and calls the existing tools
+
+Status: accepted 2026-11-29 (Phase E3).
+Decision: `xtask/` depends only on the standard library and shells out to cargo, node, npx, dx and
+bun as `build.sh` and the `tauri:*` scripts did; `.cargo/config.toml` holds the alias. Commands:
+check, test, cases, web, desktop, e2e, perf, media, dist, npm, codegen.
+Rejected: clap/xshell (slower cold builds for a dozen subcommands).
+Cost: hand-written argument parsing.
+
+Settled E3 open questions (orchestrator, ADR-006 amendment):
+- `tests/cases/rust-anything.json` `fresh` still names `test/fixtures`: replay is unaffected
+  (741/741 after the merge). Re-recording from TS stops at E4, so E4 rewrites `fresh` to
+  `tests/fixtures` mechanically if anything still reads it; until then re-record with a temporary
+  `test/fixtures` symlink.
+- The four island types imported from `@preman/desktop` (`Variant`, `SyntaxToken`, `Scope`,
+  `VariableView`) move into `@preman/island` in E4.
+- E4 gives `apps/web/island`, `crates/preman-scripts/js` and `tests/e2e` their own
+  ESLint/Prettier coverage.
+- `crates/preman-protocol/scripts/run-events.ts` and other TS recording scripts that read
+  `packages/` are deleted in E2/E4; their recordings stay as goldens.
+- The `preman-workspace` replay that hashes the checkout's directory is fixed by E2's `$ROOT`
+  golden harness.
+- `desktop package` off macOS and `dist` on Windows are first proven by CI after cutover.
