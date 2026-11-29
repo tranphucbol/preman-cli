@@ -1,8 +1,8 @@
 //! Compares the crate with what yaml 2.9 did on the same inputs (`golden/generate.mjs`).
 
-use core_yaml_rs::emit::{self, Ctx};
-use core_yaml_rs::parse::{self, Mode};
-use core_yaml_rs::{Map, Other, Value, edit};
+use preman_yaml::emit::{self, Ctx};
+use preman_yaml::parse::{self, Mode};
+use preman_yaml::{Map, Other, Value, edit};
 use serde_json::{Value as J, json};
 
 fn rows(name: &str) -> Vec<J> {

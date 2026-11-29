@@ -4,9 +4,9 @@
 //! The TypeScript port returns promises; here a port is a plain blocking call, so a front end
 //! that has to ask a window blocks the run thread on its own channel until the answer comes back.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::collections::{RunTarget, target_labels};
-use core_workspace_rs::port::environments::EnvironmentEntry;
+use preman_errors::PremanError;
+use preman_workspace::port::collections::{RunTarget, target_labels};
+use preman_workspace::port::environments::EnvironmentEntry;
 
 /// Consulted only where the engine has more than one legitimate answer. Every deterministic
 /// branch stays in the engine, so a port can never widen or narrow what counts as a candidate.

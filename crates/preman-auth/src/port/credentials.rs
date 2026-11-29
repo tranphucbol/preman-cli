@@ -2,10 +2,10 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::{DynamicSource, interpolate_strict};
-use core_vars_rs::port::store::VariableStore;
-use core_yaml_rs::value::Value;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::port::store::VariableStore;
+use preman_yaml::value::Value;
 
 const NO_AUTH: &str = "noauth";
 const API_KEY_IN_QUERY: &str = "query";

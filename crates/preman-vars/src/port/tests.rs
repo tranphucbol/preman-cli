@@ -1,8 +1,8 @@
 //! `test/vars.test.ts` (the `VariableStore` and `interpolate` suites) as cargo tests (ADR-028),
 //! plus the `Template` and `resolveList` behaviour the bridge keeps in TypeScript.
 
-use core_errors_rs::PremanError;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
 
 use super::interpolate::{
     DynamicSamples, InterpolateResult, NoGenerators, interpolate, interpolate_strict, next_token,

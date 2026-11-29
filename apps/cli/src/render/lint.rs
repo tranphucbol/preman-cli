@@ -1,6 +1,6 @@
 //! `render/lint.ts`.
 
-use core_api_rs::lint::{LintFinding, LintReport, LintSeverity};
+use preman_api::lint::{LintFinding, LintReport, LintSeverity};
 
 use super::to_json;
 use crate::color::{bold, cyan, dim, green, red, yellow};

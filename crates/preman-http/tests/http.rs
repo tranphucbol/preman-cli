@@ -15,29 +15,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use core_errors_rs::PremanError;
-use core_http_rs::port::auth::apply_auth;
-use core_http_rs::port::body::{BodyBytes, read_request_body, render_body};
-use core_http_rs::port::cookies::CookieJar;
-use core_http_rs::port::headers::{
+use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_http::port::auth::apply_auth;
+use preman_http::port::body::{BodyBytes, read_request_body, render_body};
+use preman_http::port::cookies::CookieJar;
+use preman_http::port::headers::{
     KeyValue, drop_empty_values, find_header, json_to_yaml, normalize_key_values, replace_header,
     set_header_if_absent, to_outgoing_headers,
 };
-use core_http_rs::port::query::merge_query;
-use core_http_rs::port::request::{
+use preman_http::port::query::merge_query;
+use preman_http::port::request::{
     BuildHttpRequestOptions, BuiltHttpRequest, BuiltLiveHttpRequest, build_http_request,
     build_live_http_request, finalise_http_request,
 };
-use core_http_rs::port::target::{
+use preman_http::port::target::{
     HttpTarget, ResolveHttpUrlOptions, ResolvedHttpUrl, path_portion, resolve_http_url, search,
 };
-use core_scripts_rs::live::Property;
-use core_scripts_rs::send::HeaderValue;
-use core_vars_rs::port::interpolate::NoGenerators;
-use core_vars_rs::port::store::{Scope, VariableStore};
-use core_workspace_rs::port::files::FileReader;
-use core_yaml_rs::value::Value as Yaml;
-use indexmap::IndexMap;
+use preman_scripts::live::Property;
+use preman_scripts::send::HeaderValue;
+use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::port::store::{Scope, VariableStore};
+use preman_workspace::port::files::FileReader;
+use preman_yaml::value::Value as Yaml;
 use serde_json::{Value, json};
 use url::Url;
 

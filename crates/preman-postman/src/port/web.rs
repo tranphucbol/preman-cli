@@ -1,19 +1,19 @@
 //! The part of Node's global `fetch` (undici) that `proxy.ts` and `session.ts` use: one request
 //! with undici's header list, its redirect rule and decompression, and `response.json()`.
 //!
-//! The wire is `core_http_rs::port::transport`, the same hand-written HTTP/1.1 client the http/
+//! The wire is `preman_http::port::transport`, the same hand-written HTTP/1.1 client the http/
 //! port sends with; this module only decides what undici would put on it. Every failure to get a
 //! response is undici's `TypeError: fetch failed`.
 
 use std::io::Read;
 use std::time::{Duration, Instant};
 
-use core_http_rs::port::pool::ConnectionPool;
-use core_http_rs::port::transport::{Hop, Limits, first_value, send};
-use core_scripts_rs::send::HeaderValue;
-use core_tls_rustls_rs::certs::TlsCertOptions;
-use core_yaml_rs::value::Value;
 use indexmap::IndexMap;
+use preman_http::port::pool::ConnectionPool;
+use preman_http::port::transport::{Hop, Limits, first_value, send};
+use preman_scripts::send::HeaderValue;
+use preman_tls_rustls::certs::TlsCertOptions;
+use preman_yaml::value::Value;
 use url::Url;
 
 pub const FETCH_FAILED: &str = "fetch failed";

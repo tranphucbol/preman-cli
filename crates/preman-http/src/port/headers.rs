@@ -1,15 +1,15 @@
 //! `http/headers.ts`: key-value normalisation and the header helpers.
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::send::HeaderValue;
-use core_vars_rs::port::store::array_index;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_scripts::send::HeaderValue;
+use preman_vars::port::store::array_index;
 use serde_json::Value;
 
 use crate::js;
 
 /// `KeyValue` (`Property`): `disabled` keeps absent apart from `false`.
-pub type KeyValue = core_vars_rs::port::template::Entry;
+pub type KeyValue = preman_vars::port::template::Entry;
 
 const SHAPE_DETAIL: &str = "expected a map of key: value, or a list of {key, value} entries";
 
@@ -140,7 +140,7 @@ pub fn normalize_properties(
 
 /// `normalizeProperties` over a parsed YAML value.
 pub fn normalize_yaml(
-    source: Option<&core_yaml_rs::Value>,
+    source: Option<&preman_yaml::Value>,
     label: &str,
 ) -> Result<Vec<KeyValue>, PremanError> {
     let json = source.map(yaml_to_json);
@@ -159,8 +159,8 @@ pub fn normalize_key_values(
 }
 
 /// A YAML value as the JS value the TypeScript would see.
-pub fn yaml_to_json(value: &core_yaml_rs::Value) -> Value {
-    use core_yaml_rs::Value as Y;
+pub fn yaml_to_json(value: &preman_yaml::Value) -> Value {
+    use preman_yaml::Value as Y;
     match value {
         Y::Null => Value::Null,
         Y::Bool(b) => Value::Bool(*b),
@@ -177,8 +177,8 @@ pub fn yaml_to_json(value: &core_yaml_rs::Value) -> Value {
 }
 
 /// A JS value as the YAML value the workspace schemas hand on; `None` for `undefined`.
-pub fn json_to_yaml(value: &Value) -> Option<core_yaml_rs::Value> {
-    use core_yaml_rs::Value as Y;
+pub fn json_to_yaml(value: &Value) -> Option<preman_yaml::Value> {
+    use preman_yaml::Value as Y;
     if js::is_undefined(value) {
         return None;
     }

@@ -1,5 +1,5 @@
 //! `import/plan.ts` (the part with no dependency on the workspace): a dropped flag.
-//! `ImportPlan` itself lives with `api/import.ts` in `core-api-rs`, beside the spec plan it holds.
+//! `ImportPlan` itself lives with `api/import.ts` in `preman-api`, beside the spec plan it holds.
 
 use serde::{Deserialize, Serialize};
 
@@ -61,13 +61,13 @@ pub(crate) fn strip_command<'a>(words: &'a [String], programs: &[&str]) -> &'a [
     }
 }
 
-pub(crate) fn usage(message: String, details: Vec<String>) -> core_errors_rs::PremanError {
-    core_errors_rs::PremanError::new(message)
-        .with_exit_code(core_errors_rs::Exit::Cli)
+pub(crate) fn usage(message: String, details: Vec<String>) -> preman_errors::PremanError {
+    preman_errors::PremanError::new(message)
+        .with_exit_code(preman_errors::Exit::Cli)
         .with_details(details)
 }
 
-pub(crate) fn require_value(flag: &Flag) -> Result<String, core_errors_rs::PremanError> {
+pub(crate) fn require_value(flag: &Flag) -> Result<String, preman_errors::PremanError> {
     flag.value.clone().ok_or_else(|| {
         usage(
             format!("{} needs a value", flag.spelling),

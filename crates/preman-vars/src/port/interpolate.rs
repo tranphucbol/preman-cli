@@ -1,8 +1,8 @@
 //! Port of `packages/core/src/vars/interpolate.ts`: `{{token}}` substitution.
 
-use core_errors_rs::PremanError;
-use core_vars_dynamic_rs::port as dynamic;
 use indexmap::IndexSet;
+use preman_errors::PremanError;
+use preman_vars_dynamic::port as dynamic;
 
 use super::store::VariableStore;
 

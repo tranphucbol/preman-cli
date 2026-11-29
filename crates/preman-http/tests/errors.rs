@@ -2,12 +2,12 @@
 //! compares only that a case threw. `tests/errors.jsonl` is written by the original
 //! (`record/errors.mjs`); the arguments are read the way the bridge reads them.
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::NoGenerators;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::NoGenerators;
 use serde_json::Value;
 
-use core_http_rs::port::values::{js_string, key_values, store_from_js, url_of};
-use core_http_rs::port::{auth, body, headers, target};
+use preman_http::port::values::{js_string, key_values, store_from_js, url_of};
+use preman_http::port::{auth, body, headers, target};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 

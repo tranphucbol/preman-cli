@@ -1,8 +1,8 @@
 //! `command/grpcurl.ts`: a resolved gRPC call as `grpcurl` words.
 
-use core_grpc_rs::port::call::ResolvedGrpcCall;
-use core_grpc_rs::port::schema::SchemaSource;
-use core_protobuf_rs::json::stringify;
+use preman_grpc::port::call::ResolvedGrpcCall;
+use preman_grpc::port::schema::SchemaSource;
+use preman_protobuf::json::stringify;
 
 use super::plan::{CommandCerts, CommandWords, Unexpressed};
 

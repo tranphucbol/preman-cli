@@ -1,7 +1,7 @@
 //! `desktop::ui::appearance`: themes, density, fonts and the window frame of the preman desktop
 //! app, ported from `packages/desktop/src/renderer/appearance/` and `packages/desktop/scripts/`.
 //!
-//! Pure data and arithmetic. The page (`preman-ui`) writes [`apply::preference_declarations`] onto
+//! Pure data and arithmetic. The page (`preman-web`) writes [`apply::preference_declarations`] onto
 //! the document; the shell (`preman-desktop`) paints [`islands::window_background`] behind it.
 
 pub mod apply;

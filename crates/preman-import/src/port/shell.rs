@@ -3,7 +3,7 @@
 //! Works on `char`s; offsets that reach a message (`near: …`) are counted in UTF-16 units, as
 //! the original slices them.
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 
 use super::text::is_js_whitespace;
 

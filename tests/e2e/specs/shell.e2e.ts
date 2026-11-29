@@ -8,7 +8,7 @@ import { row, waitForTree } from "../support.js";
 // proven against (`crates/preman-appearance/tests/parity.rs`).
 const DEFAULT_THEME = { id: "preman-dark", canvas: "#0e1016" };
 const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3" };
-// `app/src/window.rs` pins the e2e build's content to this, as `test/app/harness.ts` does.
+// `apps/desktop/src/window.rs` pins the e2e build's content to this, as `test/app/harness.ts` does.
 const PINNED_VIEWPORT = { width: 1200, height: 800 };
 const COMPACT_BAR = "36px";
 const STATE_FILE = "state.json";

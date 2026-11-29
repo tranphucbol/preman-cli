@@ -1,9 +1,9 @@
 //! The CodeMirror island (ADR-015): the editor stays TypeScript, and this is the whole of what the
 //! page knows about it.
 //!
-//! `web/island/main.ts` is bundled into `editor.js`, which sets `window.PremanEditor` before the
+//! `apps/web/island/main.ts` is bundled into `editor.js`, which sets `window.PremanEditor` before the
 //! wasm loads. It is driven by messages, both ways: the page posts an [`EditorCommand`], the island
-//! emits an [`EditorEvent`]. `web/island/protocol.ts` declares the same two unions, and
+//! emits an [`EditorEvent`]. `apps/web/island/protocol.ts` declares the same two unions, and
 //! `messages_have_the_island_shape` below pins the JSON both sides agree on.
 
 use std::cell::RefCell;

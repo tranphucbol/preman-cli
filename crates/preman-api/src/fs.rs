@@ -2,8 +2,8 @@
 
 use std::fs::FileType;
 
-use core_errors_rs::{Exit, PremanError};
-use core_workspace_rs::port::text::io_message;
+use preman_errors::{Exit, PremanError};
+use preman_workspace::port::text::io_message;
 
 /// `readdirSync(dir, { withFileTypes: true })`. libuv's scandir sorts the names with `strcmp`,
 /// so the order is the bytes', not the file system's.

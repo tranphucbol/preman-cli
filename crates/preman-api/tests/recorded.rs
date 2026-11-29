@@ -11,7 +11,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use core_api_rs::PremanError;
+use preman_api::PremanError;
 use serde_json::{Value, json};
 use support::{FIXTURE_HTTP_WS, FIXTURE_WS};
 
@@ -246,8 +246,7 @@ fn parse_yaml_files(written: &mut Value) {
     };
     for (path, content) in files.iter_mut() {
         if let (true, Some(text)) = (path.ends_with(".yaml"), content.as_str()) {
-            let parsed =
-                core_yaml_rs::parse::parse(text, core_yaml_rs::parse::Mode::Strict).unwrap();
+            let parsed = preman_yaml::parse::parse(text, preman_yaml::parse::Mode::Strict).unwrap();
             *content = parsed.to_json(&|n| json!(n));
         }
     }
@@ -276,7 +275,7 @@ fn strings(args: &[Value], i: usize) -> Vec<String> {
         .collect()
 }
 
-fn plan_options(args: &[Value], i: usize) -> core_api_rs::specs::PlanOptions {
+fn plan_options(args: &[Value], i: usize) -> preman_api::specs::PlanOptions {
     args.get(i)
         .filter(|v| !v.is_null())
         .map(|v| serde_json::from_value(v.clone()).unwrap())
@@ -284,7 +283,7 @@ fn plan_options(args: &[Value], i: usize) -> core_api_rs::specs::PlanOptions {
 }
 
 fn call_specs(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::specs::*;
+    use preman_api::specs::*;
     match name {
         "collectProtoFiles" => Ok(json!(collect_proto_files(s(args, 0)))),
         "isProtoFile" => Ok(json!(is_proto_file(s(args, 0)))),
@@ -293,7 +292,7 @@ fn call_specs(name: &str, args: &[Value]) -> Result<Value, PremanError> {
 }
 
 fn call_plain(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::{environments, inspect};
+    use preman_api::{environments, inspect};
     match name {
         "describeWorkspace" => to_json(inspect::describe_workspace(s(args, 0))),
         "readEnvironment" => to_json(environments::read_environment(s(args, 0), opt(args, 1))),
@@ -308,7 +307,7 @@ fn call_plain(name: &str, args: &[Value]) -> Result<Value, PremanError> {
 }
 
 fn call_protos(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::protos::ProtoCache;
+    use preman_api::protos::ProtoCache;
     let mut cache = ProtoCache::new(s(args, 0));
     match name {
         "protoIndex" => to_json(cache.index()),
@@ -333,8 +332,8 @@ fn call_protos(name: &str, args: &[Value]) -> Result<Value, PremanError> {
     }
 }
 
-fn import_args(args: &[Value]) -> core_api_rs::import::PlanImportArgs {
-    core_api_rs::import::PlanImportArgs {
+fn import_args(args: &[Value]) -> preman_api::import::PlanImportArgs {
+    preman_api::import::PlanImportArgs {
         root: s(args, 0).to_owned(),
         text: s(args, 1).to_owned(),
         format: args
@@ -346,7 +345,7 @@ fn import_args(args: &[Value]) -> core_api_rs::import::PlanImportArgs {
 }
 
 fn call_import(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::import::*;
+    use preman_api::import::*;
     let shared = shared();
     let plan = plan_import_in(&import_args(args), &shared);
     match name {
@@ -366,11 +365,11 @@ struct TableProxy {
     calls: std::sync::Mutex<Vec<String>>,
 }
 
-impl core_postman_rs::port::proxy::ProxyClient for TableProxy {
+impl preman_postman::port::proxy::ProxyClient for TableProxy {
     fn call(
         &self,
-        call: core_postman_rs::port::proxy::ProxyCall,
-    ) -> futures::future::BoxFuture<'_, Result<core_api_rs::Value, PremanError>> {
+        call: preman_postman::port::proxy::ProxyCall,
+    ) -> futures::future::BoxFuture<'_, Result<preman_api::Value, PremanError>> {
         let key = format!("{} {}", call.service, call.path);
         let logged = match &call.entity_type {
             Some(entity) => format!("{key} {entity}"),
@@ -379,18 +378,18 @@ impl core_postman_rs::port::proxy::ProxyClient for TableProxy {
         self.calls.lock().unwrap().push(logged);
         let answer = match self.routes.get(&key) {
             None => Err(PremanError::new(format!("no route for {key}"))
-                .with_exit_code(core_errors_rs::Exit::Transport)),
+                .with_exit_code(preman_errors::Exit::Transport)),
             Some(route) => match route.get("error") {
                 Some(error) => {
                     let exit = match error["exitCode"].as_u64() {
-                        Some(2) => core_errors_rs::Exit::Transport,
-                        _ => core_errors_rs::Exit::Cli,
+                        Some(2) => preman_errors::Exit::Transport,
+                        _ => preman_errors::Exit::Cli,
                     };
                     Err(PremanError::new(error["message"].as_str().unwrap())
                         .with_exit_code(exit)
                         .with_details(strings(std::slice::from_ref(&error["details"]), 0)))
                 }
-                None => Ok(core_api_rs::Value::from_json(&route["payload"])),
+                None => Ok(preman_api::Value::from_json(&route["payload"])),
             },
         };
         Box::pin(std::future::ready(answer))
@@ -427,7 +426,7 @@ fn scheduler_free(value: &mut Value) {
 }
 
 fn call_migrate(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::migrate::*;
+    use preman_api::migrate::*;
     assert_eq!(name, "migrateThroughProxy");
     let proxy = TableProxy {
         routes: args[1].as_object().unwrap().clone(),
@@ -464,12 +463,12 @@ fn text_of(options: &Value, key: &str) -> Option<String> {
     options.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn copy_args(args: &[Value]) -> core_api_rs::command::CopySelectionArgs {
-    use core_api_rs::selection::EnvironmentChoice;
+fn copy_args(args: &[Value]) -> preman_api::command::CopySelectionArgs {
+    use preman_api::selection::EnvironmentChoice;
     let dir = s(args, 0).to_owned();
     let options = args.get(1).cloned().unwrap_or(Value::Null);
     let certs = options.get("tlsCerts").cloned().unwrap_or(Value::Null);
-    core_api_rs::command::CopySelectionArgs {
+    preman_api::command::CopySelectionArgs {
         selector: text_of(&options, "selector"),
         env: match options.get("env") {
             None => EnvironmentChoice::Unchosen,
@@ -478,7 +477,7 @@ fn copy_args(args: &[Value]) -> core_api_rs::command::CopySelectionArgs {
         },
         url: text_of(&options, "url"),
         tls: options.get("tls").and_then(Value::as_bool),
-        tls_certs: core_tls_rustls_rs::certs::TlsCertInput {
+        tls_certs: preman_tls_rustls::certs::TlsCertInput {
             extra_ca_certs: text_of(&certs, "extraCaCerts"),
             client_cert: text_of(&certs, "clientCert"),
             client_key: text_of(&certs, "clientKey"),
@@ -500,15 +499,15 @@ fn copy_args(args: &[Value]) -> core_api_rs::command::CopySelectionArgs {
             .get("insecureFileRead")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        draft: options.get("draft").map(core_yaml_rs::Value::from_json),
+        draft: options.get("draft").map(preman_yaml::Value::from_json),
         dir,
     }
 }
 
 fn call_command(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_vars_rs::port::interpolate::NoGenerators;
+    use preman_vars::port::interpolate::NoGenerators;
     match name {
-        "copySelection" => to_json(core_api_rs::command::copy_selection(
+        "copySelection" => to_json(preman_api::command::copy_selection(
             &copy_args(args),
             None,
             &mut NoGenerators,
@@ -589,7 +588,7 @@ fn shared() -> String {
 }
 
 fn call_with_shared(name: &str, args: &[Value]) -> Result<Value, PremanError> {
-    use core_api_rs::specs::*;
+    use preman_api::specs::*;
     let shared = shared();
     let shared = shared.as_str();
     match name {
@@ -623,7 +622,7 @@ fn call_with_shared(name: &str, args: &[Value]) -> Result<Value, PremanError> {
             plan_spec_conversion_in(s(args, 0), &plan_options(args, 1), shared)
                 .and_then(|plan| to_json(apply_spec_plan(s(args, 0), &plan)))
         }
-        "lintWorkspace" => to_json(core_api_rs::lint::lint_workspace_in(s(args, 0), shared)),
+        "lintWorkspace" => to_json(preman_api::lint::lint_workspace_in(s(args, 0), shared)),
         _ => call_specs(name, args),
     }
 }

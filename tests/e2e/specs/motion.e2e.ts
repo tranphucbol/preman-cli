@@ -3,7 +3,7 @@ import { requireVisible } from "../front.js";
 import { type Box, type Captured, centre, held, only } from "../held.js";
 import { closeAll, closeSettings, loadSample, open, pick, waitForTree } from "../support.js";
 
-// The three script animations `ui/src/motion.rs` ports from Electron's Motion: the sidebar slide
+// The three script animations `apps/web/src/motion.rs` ports from Electron's Motion: the sidebar slide
 // (`data-sliding` in `App.tsx`), the tab underline (`layoutId` in `Tabs.tsx`) and a banner's
 // arrival and leave (`BANNER_MOTION` in `Banner.tsx`), each with its reduced-motion restatement.
 const HTTP_NODES = 10;

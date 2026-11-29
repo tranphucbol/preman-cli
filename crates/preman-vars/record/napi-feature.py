@@ -2,7 +2,7 @@
 """Puts the generated bindings in `src/lib.rs` behind the default `napi` feature again.
 
 `rust-anything refresh` regenerates `src/lib.rs` with the bindings at the crate root. A crate that
-uses this one as a Rust library (`core-auth-rs`, `default-features = false`) must not link them: a
+uses this one as a Rust library (`preman-auth`, `default-features = false`) must not link them: a
 second copy of the exports would replace the dependent's own `rustAnythingWireInit`. Run this after
 every `refresh`:
 
@@ -16,7 +16,7 @@ LIB = pathlib.Path(__file__).resolve().parent.parent / "src" / "lib.rs"
 HEADER = """//! JS bindings for `packages/core/src/vars/`: generated from the signatures in `port.rs` by rust-anything.
 //! Regenerate with `rust-anything refresh` after changing them.
 //!
-//! Hand edit (wave 3a, `core-auth-rs`): the bindings sit behind the default `napi` feature, so a
+//! Hand edit (wave 3a, `preman-auth`): the bindings sit behind the default `napi` feature, so a
 //! crate that uses this one as a Rust library (`default-features = false`) does not link a second
 //! copy of its exports, whose `rustAnythingWireInit` would replace the dependent's own. `refresh`
 //! drops this edit: run `record/napi-feature.py` after it.

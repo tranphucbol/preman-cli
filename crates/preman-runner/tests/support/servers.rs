@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::{Buf, BufMut};
-use core_grpc_rs::port::schema::{ResolveMethodOptions, resolve_method};
-use core_protobuf_rs::{Method, deserialize, serialize};
+use preman_grpc::port::schema::{ResolveMethodOptions, resolve_method};
+use preman_protobuf::{Method, deserialize, serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};

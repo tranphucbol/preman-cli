@@ -3,7 +3,7 @@
 // edges each has to get right: key order and dropped keys, envelopes, name collisions and
 // unsafe names, schema failures at every level, and every way `harvestToken` fails before it
 // needs a running Postman. `record` runs elsewhere, so paths are absolute,
-// as in core-workspace-rs; `record/errors.mjs` writes them relative again for the replay.
+// as in preman-workspace; `record/errors.mjs` writes them relative again for the replay.
 // Run from the repository root:
 //
 //   node --import ./rust/ts-source.mjs crates/preman-postman/record/inputs.mjs

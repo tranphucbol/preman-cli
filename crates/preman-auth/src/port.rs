@@ -11,10 +11,10 @@
 
 pub mod credentials;
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::NoGenerators;
-use core_vars_rs::port::store::{Scope, VariableStore};
-use core_yaml_rs::value::{Map, Value as Yaml};
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::port::store::{Scope, VariableStore};
+use preman_yaml::value::{Map, Value as Yaml};
 use serde_json::{Value, json};
 
 use crate::js;
@@ -95,7 +95,7 @@ fn yaml_of(value: &Value) -> Option<Yaml> {
 /// A `store` argument: a `VariableStore`'s own fields as they serialize
 /// (`{"scopes": {<scope>: {"$map": [[key, value]]}}, "dirty": {<scope>: {"$set": [...]}}}`), or
 /// the error the original meets when it calls `store.get` on anything else. The same reading as
-/// `core-vars-rs`'s bridge, whose helper is private to it.
+/// `preman-vars`'s bridge, whose helper is private to it.
 fn store_from_js(value: &Value) -> Result<VariableStore, String> {
     let fields = value
         .as_object()

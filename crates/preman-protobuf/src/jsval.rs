@@ -5,7 +5,7 @@
 
 use serde_json::{Map, Value};
 
-pub use core_yaml_rs::value::number_to_string;
+pub use preman_yaml::value::number_to_string;
 
 const TWO_32: f64 = 4_294_967_296.0;
 const MAX_SAFE: f64 = 9_007_199_254_740_992.0;

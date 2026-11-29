@@ -1,44 +1,44 @@
 //! The declared public surface of the engine, the Rust counterpart of `packages/core/src/index.ts`; anything not re-exported here is an implementation detail.
 
 // errors.ts
-pub use core_errors_rs::{Exit, PremanError};
+pub use preman_errors::{Exit, PremanError};
 
 // workspace/discover.ts
-pub use core_workspace_rs::port::discover::{Workspace, find_workspace, require_workspace};
+pub use preman_workspace::port::discover::{Workspace, find_workspace, require_workspace};
 
 // workspace/collections.ts
-pub use core_workspace_rs::port::collections::{
+pub use preman_workspace::port::collections::{
     RequestEntry, RequestGroup, RunTarget, list_groups, list_requests, target_label, target_labels,
 };
 
 // workspace/environments.ts
-pub use core_workspace_rs::port::environments::EnvironmentEntry;
+pub use preman_workspace::port::environments::EnvironmentEntry;
 
 // runner.ts
-pub use core_runner_rs::outcome::{GroupRunItem, GroupRunOutcome, RunOutcome};
-pub use core_runner_rs::runner::{RunOptions, run_group, run_request};
+pub use preman_runner::outcome::{GroupRunItem, GroupRunOutcome, RunOutcome};
+pub use preman_runner::runner::{RunOptions, run_group, run_request};
 
 // api/run.ts
-pub use core_runner_rs::run::{RunSelectionArgs, RunSelectionResult, run_selection};
+pub use preman_runner::run::{RunSelectionArgs, RunSelectionResult, run_selection};
 
 // api/select.ts
-pub use core_api_rs::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
+pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
 
 // api/inspect.ts
-pub use core_api_rs::inspect::{
+pub use preman_api::inspect::{
     SnapshotEnvironment, SnapshotRequest, WorkspaceSnapshot, describe_workspace,
 };
 
 // api/catalog.ts
-pub use core_api_rs::catalog::{
+pub use preman_api::catalog::{
     Catalog, CatalogNode, NodeKind, Protocol, build_catalog, refresh_catalog,
 };
 
 // api/watch.ts
-pub use core_api_rs::watch::{WorkspaceWatch, watch_workspace};
+pub use preman_api::watch::{WorkspaceWatch, watch_workspace};
 
 // api/mutate.ts
-pub use core_api_rs::mutate::{
+pub use preman_api::mutate::{
     FieldEdit, RequestKind, create_collection, create_environment_file, create_folder,
     create_request_file, delete_node, duplicate_environment_file, duplicate_request_file,
     edit_definition_file, edit_request_file, move_node, rename_node, reorder_siblings,
@@ -46,82 +46,82 @@ pub use core_api_rs::mutate::{
 };
 
 // api/import.ts
-pub use core_api_rs::import::{PlanImportArgs, apply_import_plan, plan_import};
+pub use preman_api::import::{PlanImportArgs, apply_import_plan, plan_import};
 
 // import/plan.ts
-pub use core_api_rs::import::ImportPlan;
-pub use core_import_rs::port::plan::DroppedFlag;
+pub use preman_api::import::ImportPlan;
+pub use preman_import::port::plan::DroppedFlag;
 
 // command/format.ts
-pub use core_api_rs::command::format::CommandFormat;
+pub use preman_api::command::format::CommandFormat;
 
 // api/command.ts
-pub use core_api_rs::command::{
+pub use preman_api::command::{
     CopySelectionArgs, CopySelectionResult, PlanCommandArgs, copy_selection, plan_command,
 };
 
 // command/plan.ts
-pub use core_api_rs::command::plan::{CommandPlan, Revealed, Unexpressed};
+pub use preman_api::command::plan::{CommandPlan, Revealed, Unexpressed};
 
 // api/events.ts
-pub use core_runner_rs::events::{
+pub use preman_runner::events::{
     HeaderPairs, RunEvent, RunEventSink, SentRequest, flatten_headers,
 };
 
 // api/bodies.ts
-pub use core_runner_rs::bodies::{BodyHead, BodyMatch, BodyStore, BodyWindow};
-pub use core_runner_rs::events::ResponseBody;
+pub use preman_runner::bodies::{BodyHead, BodyMatch, BodyStore, BodyWindow};
+pub use preman_runner::events::ResponseBody;
 
 // api/environments.ts
-pub use core_api_rs::environments::{
+pub use preman_api::environments::{
     EnvironmentView, EnvironmentWrite, read_environment, select_environment,
     write_environment_value,
 };
 
 // api/variables.ts
-pub use core_api_rs::variables::{
+pub use preman_api::variables::{
     VariableBinding, VariableLayer, VariableView, read_variables, write_collection_variable,
 };
 
 // api/preview.ts
-pub use core_api_rs::variables::{TextPreview, preview_text};
+pub use preman_api::variables::{TextPreview, preview_text};
 
 // api/lint.ts
-pub use core_api_rs::lint::{
+pub use preman_api::lint::{
     LintFinding, LintReport, LintSeverity, LintedRequest, lint_workspace, rules,
 };
 
 // api/specs.ts
-pub use core_api_rs::specs::{
+pub use preman_api::specs::{
     DeclaredSpec, LinkAction, LinkOverride, PlanOptions, PlannedLink, PlannedSpec, SpecPlan,
     SpecsView, apply_spec_plan, collect_proto_files, describe_specs, is_proto_file, link_checkout,
     plan_spec_conversion, plan_specs, remove_spec,
 };
 
 // workspace/links.ts
-pub use core_workspace_rs::port::links::{
+pub use preman_workspace::port::links::{
     DEFAULT_SHARED_PROTO_ROOT, SHARED_PROTO_ROOT_ENV, SharedLink, shared_proto_root,
 };
 
 // api/migrate.ts
-pub use core_api_rs::migrate::{
+pub use preman_api::migrate::{
     MigrateArgs, MigrationOutcome, list_cloud_workspaces, migrate_cloud_workspace,
 };
 
 // postman/model.ts
-pub use core_api_rs::migrate::CloudWorkspaceView;
+pub use preman_api::migrate::CloudWorkspaceView;
 
 // postman/plan.ts
-pub use core_postman_rs::port::convert::SkippedItem;
+pub use preman_postman::port::convert::SkippedItem;
 
 // postman/progress.ts
-pub use core_postman_rs::port::progress::{MigrationPhase, MigrationProgress, MigrationReporter};
+pub use preman_postman::port::progress::{MigrationPhase, MigrationProgress, MigrationReporter};
 
 // vars/store.ts
-pub use core_vars_rs::port::store::Scope;
+pub use preman_vars::port::store::Scope;
 
 // report/json.ts
-pub use core_report_rs::{to_group_json_report, to_json_report};
+pub use preman_report::{to_group_json_report, to_json_report};
 
 // report/junit.ts
-pub use core_report_rs::{RunReport, to_junit_report};
+pub use preman_report::{RunReport, to_junit_report};

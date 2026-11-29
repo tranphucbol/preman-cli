@@ -1,18 +1,18 @@
 //! `http/request.ts`: a parsed `http-request` turned into what `invoke_http` sends, in two passes
 //! around the pre-request scripts (decision 039).
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::live::{
+use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_scripts::live::{
     LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url as LiveUrl,
 };
-use core_vars_rs::port::interpolate::{DynamicSource, interpolate_strict};
-use core_vars_rs::port::store::VariableStore;
-use core_vars_rs::port::template::{
+use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::port::store::VariableStore;
+use preman_vars::port::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
-use core_workspace_rs::port::files::{FileReader, ResolvedAuth, ScriptLevel};
-use core_yaml_rs::Value as Yaml;
-use indexmap::IndexMap;
+use preman_workspace::port::files::{FileReader, ResolvedAuth, ScriptLevel};
+use preman_yaml::Value as Yaml;
 use url::Url;
 
 use super::auth::apply_auth;

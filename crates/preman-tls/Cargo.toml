@@ -27,7 +27,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 x509-cert.workspace = true
 
-# Hand edit (wave 3c): the bindings are a default feature, so core-tls-rustls-rs and the workspace
+# Hand edit (wave 3c): the bindings are a default feature, so preman-tls-rustls and the workspace
 # port can use this crate as a Rust library without linking its exports.
 [features]
 default = ["napi"]

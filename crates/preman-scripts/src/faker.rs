@@ -5,8 +5,8 @@
 //! The bundle is `vars/dynamic/index.ts` itself, so the generator tables, their names and their
 //! errors are the TypeScript's. It gets its own runtime, started on the first value asked for.
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::DynamicSource;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::DynamicSource;
 use rquickjs::{
     CatchResultExt, CaughtError, Context, Function, Object, Persistent, Runtime, Value,
 };

@@ -1,6 +1,6 @@
 //! `render/env.ts`.
 
-use core_api_rs::environments::{EnvironmentView, EnvironmentWrite};
+use preman_api::environments::{EnvironmentView, EnvironmentWrite};
 use serde_json::json;
 
 use super::to_json;

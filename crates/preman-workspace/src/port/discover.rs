@@ -1,9 +1,9 @@
 //! Port of `discover.ts` and `config.ts`: finding the workspace, and its `.postman/preman.yaml`.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::check::safe_parse;
-use core_yaml_rs::parse::{Mode, parse};
-use core_yaml_rs::{Map, Value};
+use preman_errors::PremanError;
+use preman_yaml::check::safe_parse;
+use preman_yaml::parse::{Mode, parse};
+use preman_yaml::{Map, Value};
 
 use super::path;
 use super::paths::{COLLECTIONS_DIR, DOT_POSTMAN_DIR, POSTMAN_DIR, RESOURCES_FILE};
@@ -70,7 +70,7 @@ pub fn require_workspace(start_dir: &str) -> Result<Workspace, PremanError> {
 const PREMAN_CONFIG_FILE: &str = "preman.yaml";
 
 /// `tls/certs.ts`'s `TlsCertInput`: `config.ts` imports it from there, and so does this.
-pub use core_tls_rs::certs::TlsCertInput;
+pub use preman_tls::certs::TlsCertInput;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PremanConfig {

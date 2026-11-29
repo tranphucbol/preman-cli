@@ -1,7 +1,7 @@
 mod support;
 
-use core_api_rs::catalog::{NodeKind, Protocol, build_catalog, refresh_catalog};
-use core_api_rs::grep::{FieldStep, Where, grep_workspace};
+use preman_api::catalog::{NodeKind, Protocol, build_catalog, refresh_catalog};
+use preman_api::grep::{FieldStep, Where, grep_workspace};
 use support::{
     FIXTURE_HTTP_WS, FIXTURE_WS, PROTOCOL_FIXTURES, clone_ws, collection_path, definition_path,
     read,

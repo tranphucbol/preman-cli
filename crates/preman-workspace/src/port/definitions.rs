@@ -1,10 +1,10 @@
 //! Port of `definitions.ts`: a collection's or folder's `.resources/definition.yaml`.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
-use core_yaml_rs::check::safe_parse;
-use core_yaml_rs::parse::{Mode, parse};
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_yaml::Value;
+use preman_yaml::check::safe_parse;
+use preman_yaml::parse::{Mode, parse};
 
 use super::path;
 use super::paths::{DEFINITION_FILE, RESOURCES_DIR};
@@ -117,7 +117,7 @@ pub fn read_group_definition(
 }
 
 fn enabled_variables(rows: &[Value]) -> IndexMap<String, String> {
-    let mut values = core_yaml_rs::Map::new();
+    let mut values = preman_yaml::Map::new();
     for row in rows {
         if row.get("enabled") == Some(&Value::Bool(false))
             || row.get("disabled") == Some(&Value::Bool(true))

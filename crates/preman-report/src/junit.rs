@@ -1,8 +1,8 @@
 //! `report/junit.ts`: JUnit XML for a finished run. The only report format preman renders as XML.
 
-use core_errors_rs::Exit;
-use core_runner_rs::{GroupRunItem, GroupRunOutcome, ItemStatus, RunOutcome};
-use core_scripts_rs::tests::TestStatus;
+use preman_errors::Exit;
+use preman_runner::{GroupRunItem, GroupRunOutcome, ItemStatus, RunOutcome};
+use preman_scripts::tests::TestStatus;
 
 use crate::origin::origin_tag;
 use crate::to_fixed;

@@ -5,10 +5,10 @@
 //! interpolation and the content type stay here, in the TypeScript's order, so its errors win in
 //! the same order.
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::{DynamicSamples, DynamicSource, interpolate_strict};
-use core_vars_rs::port::store::VariableStore;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::{DynamicSamples, DynamicSource, interpolate_strict};
+use preman_vars::port::store::VariableStore;
 
 const CONTENT_TYPE: &str = "content-type";
 const MODE_CONTENT_TYPES: [(&str, &str); 2] = [
@@ -212,8 +212,8 @@ pub fn prepare_call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core_vars_rs::port::interpolate::NoGenerators;
-    use core_vars_rs::port::store::Scope;
+    use preman_vars::port::interpolate::NoGenerators;
+    use preman_vars::port::store::Scope;
 
     struct Port;
     impl HttpPort for Port {

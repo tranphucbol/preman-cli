@@ -3,8 +3,8 @@
 //! The state lives here, in Rust, because the HTTP and gRPC paths read it after the scripts ran;
 //! the `pm.request` objects a script sees are a JavaScript facade over it (`js/pm.ts`).
 
-use core_errors_rs::PremanError;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
 
 pub const FROZEN_REQUEST_MESSAGE: &str = "pm.request is read-only after the request has been sent";
 const DEFAULT_PROTOCOL: &str = "http";
@@ -189,7 +189,7 @@ impl PropertyList {
 
     /// Last write wins; keys lowercased when the list is case-insensitive (`toObject`).
     pub fn to_object(&self) -> IndexMap<String, String> {
-        core_vars_rs::port::store::js_object(self.entries.iter().map(|e| {
+        preman_vars::port::store::js_object(self.entries.iter().map(|e| {
             let key = if self.case_insensitive {
                 js_lower(&e.key)
             } else {

@@ -3,7 +3,7 @@
 //! committed certificates in `test/fixtures/ssl`.
 //!
 //! Not here: the gRPC halves (wave 4), the `preman.yaml` layering cases (the layering itself is
-//! `resolve_tls_certs`, covered by core-tls-rs's recorded cases; the CLI wiring is the runner's),
+//! `resolve_tls_certs`, covered by preman-tls's recorded cases; the CLI wiring is the runner's),
 //! and the CLI exit codes (a failed handshake is a status-0 result, which the runner maps to 2).
 //! The messages expected below are what Node printed for the same servers; the one Node takes
 //! from OpenSSL (a client certificate the server demanded) is library text under ADR-003.
@@ -19,9 +19,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-use core_http_rs::port::invoke::{HttpInvokeOptions, HttpInvokeResult, invoke_http};
-use core_tls_rustls_rs::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use core_tls_rustls_rs::config::root_store;
+use preman_http::port::invoke::{HttpInvokeOptions, HttpInvokeResult, invoke_http};
+use preman_tls_rustls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use preman_tls_rustls::config::root_store;
 
 const CLIENT_KEY_PASSPHRASE: &str = "preman-test";
 const UNTRUSTED: &str = "unable to verify the first certificate";

@@ -1,5 +1,5 @@
 //! Postman migration from the window: `main.ts`'s `listPostmanWorkspaces` and
-//! `migratePostmanWorkspace`, on `core_api_rs::migrate`.
+//! `migratePostmanWorkspace`, on `preman_api::migrate`.
 //!
 //! Each call runs on a thread of its own with a current-thread runtime, as the CLI runs it: the
 //! migration reads Postman Desktop's debug port and the cloud proxy for up to a minute, and none
@@ -12,9 +12,9 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use core_api_rs::PremanError;
-use core_api_rs::migrate::{MigrateArgs, MigrationOutcome, list_cloud_workspaces, migrate_cloud_workspace};
-use core_postman_rs::port::progress::{MigrationProgress, MigrationReporter};
+use preman_api::PremanError;
+use preman_api::migrate::{MigrateArgs, MigrationOutcome, list_cloud_workspaces, migrate_cloud_workspace};
+use preman_postman::port::progress::{MigrationProgress, MigrationReporter};
 use protocol::{CloudWorkspace, CloudWorkspaceList, MigrateOutcome, MigrateResult, SkippedItem};
 
 /// `migrateProgress`: one push per step, unthrottled as Electron sends it.
@@ -44,13 +44,13 @@ fn postman_app_data() -> String {
 }
 
 #[cfg(feature = "e2e")]
-fn fake_proxy() -> Option<core_postman_rs::port::proxy::PostmanProxy> {
+fn fake_proxy() -> Option<preman_postman::port::proxy::PostmanProxy> {
     let url = std::env::var(PROXY_ENV).ok()?;
-    let session = core_postman_rs::port::session::PostmanSession {
+    let session = preman_postman::port::session::PostmanSession {
         access_token: E2E_TOKEN.to_owned(),
         team_id: None,
     };
-    Some(core_postman_rs::port::proxy::PostmanProxy::new(&session, Some(&url)))
+    Some(preman_postman::port::proxy::PostmanProxy::new(&session, Some(&url)))
 }
 
 /// Runs `work` to completion on a thread and runtime of its own, and waits for it without holding
@@ -86,10 +86,10 @@ pub async fn list() -> CloudWorkspaceList {
     let listed = detached(|| async {
         #[cfg(feature = "e2e")]
         if let Some(proxy) = fake_proxy() {
-            let all = core_postman_rs::port::fetch::fetch_workspace_list(&proxy).await?;
+            let all = preman_postman::port::fetch::fetch_workspace_list(&proxy).await?;
             return Ok(all
                 .into_iter()
-                .map(core_api_rs::migrate::CloudWorkspaceView::from)
+                .map(preman_api::migrate::CloudWorkspaceView::from)
                 .collect());
         }
         list_cloud_workspaces(&postman_app_data()).await
@@ -154,7 +154,7 @@ pub async fn migrate(workspace: String, target: String, on_progress: MigrationRe
         };
         #[cfg(feature = "e2e")]
         if let Some(proxy) = fake_proxy() {
-            return core_api_rs::migrate::migrate_through_proxy(&proxy, args).await;
+            return preman_api::migrate::migrate_through_proxy(&proxy, args).await;
         }
         migrate_cloud_workspace(&postman_app_data(), args).await
     })
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn given_a_progress_step_when_pushed_then_the_phase_is_its_wire_name() {
         let push = progress_push(MigrationProgress {
-            phase: core_postman_rs::port::progress::MigrationPhase::ReadingCollections,
+            phase: preman_postman::port::progress::MigrationPhase::ReadingCollections,
             done: 2,
             total: Some(5),
             calls: 9,

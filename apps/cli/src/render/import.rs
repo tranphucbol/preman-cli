@@ -1,7 +1,7 @@
 //! `render/import.ts`: what an import wrote, and what it did not bring.
 
-use core_api_rs::import::ImportPlan;
-use core_protobuf_rs::jsval::is_js_space;
+use preman_api::import::ImportPlan;
+use preman_protobuf::jsval::is_js_space;
 use serde::Serialize;
 
 use super::command::{aligned_lines, warning_lines};

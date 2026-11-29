@@ -1,14 +1,14 @@
 //! The last runs' outcomes, kept so a finished run can be exported (Electron's `remember` and
-//! `runReport` in `engine/host.ts`). The bytes come from `core-report-rs`, the reporters the CLI
+//! `runReport` in `engine/host.ts`). The bytes come from `preman-report`, the reporters the CLI
 //! writes with, behind `ReportWriter` so a test can hand in its own.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use core_api_rs::PremanError;
-use core_report_rs::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
-use core_runner_rs::outcome::{GroupRunOutcome, RunOutcome};
-use core_runner_rs::run::RunSelectionResult;
+use preman_api::PremanError;
+use preman_report::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
+use preman_runner::outcome::{GroupRunOutcome, RunOutcome};
+use preman_runner::run::RunSelectionResult;
 use protocol::{EngineError, ReportFormat, RunReportText};
 
 use crate::live::engine_error;

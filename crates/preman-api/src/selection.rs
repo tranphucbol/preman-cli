@@ -1,15 +1,15 @@
 //! Port of `api/selection.ts`: turning a selector and an `--env` into the one request and one
 //! environment a call needs.
 //!
-//! Shared by the run (`core-runner-rs`) and the command copy path so the two cannot disagree
+//! Shared by the run (`preman-runner`) and the command copy path so the two cannot disagree
 //! about which environment is in play. It lives apart from the runner because the copy path must
 //! reach it without the transports (repo ADR 029).
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::collections::{RequestEntry, RunTarget, resolve_selector};
-use core_workspace_rs::port::discover::Workspace;
-use core_workspace_rs::port::environments::{EnvironmentEntry, list_environments};
-use core_workspace_rs::port::text::trim;
+use preman_errors::PremanError;
+use preman_workspace::port::collections::{RequestEntry, RunTarget, resolve_selector};
+use preman_workspace::port::discover::Workspace;
+use preman_workspace::port::environments::{EnvironmentEntry, list_environments};
+use preman_workspace::port::text::trim;
 
 use crate::select::SelectionPort;
 

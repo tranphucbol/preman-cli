@@ -8,26 +8,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use core_workspace_rs::port::atomic::{
+use preman_workspace::port::atomic::{
     bundled_proto_root, installed_proto_roots, with_bundled_proto_root,
 };
-use core_workspace_rs::port::collections::{
+use preman_workspace::port::collections::{
     RequestEntry, RunTarget, list_groups, list_requests, resolve_request, resolve_selector,
     target_label, target_labels, target_path,
 };
-use core_workspace_rs::port::definitions::{GroupDefinition, GroupKind};
-use core_workspace_rs::port::discover::{Workspace, find_workspace, require_workspace};
-use core_workspace_rs::port::environments::{
+use preman_workspace::port::definitions::{GroupDefinition, GroupKind};
+use preman_workspace::port::discover::{Workspace, find_workspace, require_workspace};
+use preman_workspace::port::environments::{
     find_environment, list_environments, load_environment, load_globals, save_environment_values,
 };
-use core_workspace_rs::port::files::{FileReader, ScriptLevel, ScriptOrigin, resolve_auth};
-use core_workspace_rs::port::links::{
+use preman_workspace::port::files::{FileReader, ScriptLevel, ScriptOrigin, resolve_auth};
+use preman_workspace::port::links::{
     DEFAULT_SHARED_PROTO_ROOT, canonical_shared_path, own_checkout_path, resolve_shared_path,
 };
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::resources::{derive_include_dirs, load_resources};
-use core_yaml_rs::Value;
-use core_yaml_rs::value::Map;
+use preman_workspace::port::path;
+use preman_workspace::port::resources::{derive_include_dirs, load_resources};
+use preman_yaml::Value;
+use preman_yaml::value::Map;
 
 // ---- helpers.ts -------------------------------------------------------------------------------
 

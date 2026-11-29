@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use core_errors_rs::{Exit, PremanError};
-use core_tls_rustls_rs::certs::empty_tls_certs;
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::text::{exists, io_message};
-use core_yaml_rs::check::Schema::{Array, Num, Object, Str};
-use core_yaml_rs::check::{Schema, field, optional, safe_parse};
-use core_yaml_rs::value::{Value, number_to_string};
+use preman_errors::{Exit, PremanError};
+use preman_tls_rustls::certs::empty_tls_certs;
+use preman_workspace::port::path;
+use preman_workspace::port::text::{exists, io_message};
+use preman_yaml::check::Schema::{Array, Num, Object, Str};
+use preman_yaml::check::{Schema, field, optional, safe_parse};
+use preman_yaml::value::{Value, number_to_string};
 use url::Url;
 
 use super::model::parse_response;

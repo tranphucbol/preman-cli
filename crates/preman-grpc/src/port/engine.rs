@@ -1,11 +1,11 @@
 //! The plain Rust entry the runner (wave 5) calls: a resolved call sent over an injectable
-//! channel cache (core-grpc-client-rs holds the client itself).
+//! channel cache (preman-grpc-client holds the client itself).
 
 use std::sync::Arc;
 
-use core_grpc_client_rs::{ChannelCache, FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
-use core_http_rs::port::transport::AbortSignal;
-use core_tls_rustls_rs::certs::TlsCertOptions;
+use preman_grpc_client::{ChannelCache, FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
+use preman_http::port::transport::AbortSignal;
+use preman_tls_rustls::certs::TlsCertOptions;
 
 use super::call::ResolvedGrpcCall;
 

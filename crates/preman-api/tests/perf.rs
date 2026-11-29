@@ -9,8 +9,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use core_api_rs::catalog::{NodeKind, build_catalog};
-use core_api_rs::host::EngineHost;
+use preman_api::catalog::{NodeKind, build_catalog};
+use preman_api::host::EngineHost;
 
 /// The workspace that drove the plan: 43 requests across nine collections.
 const REAL_WORKSPACE_REQUESTS: usize = 43;

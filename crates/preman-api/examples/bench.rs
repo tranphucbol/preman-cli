@@ -3,13 +3,13 @@
 
 use std::time::Instant;
 
-use core_api_rs::command::{CopySelectionArgs, copy_selection};
-use core_api_rs::import::{PlanImportArgs, plan_import};
-use core_api_rs::inspect::describe_workspace;
-use core_api_rs::lint::lint_workspace;
-use core_api_rs::protos::ProtoCache;
-use core_api_rs::selection::EnvironmentChoice;
-use core_vars_rs::port::interpolate::NoGenerators;
+use preman_api::command::{CopySelectionArgs, copy_selection};
+use preman_api::import::{PlanImportArgs, plan_import};
+use preman_api::inspect::describe_workspace;
+use preman_api::lint::lint_workspace;
+use preman_api::protos::ProtoCache;
+use preman_api::selection::EnvironmentChoice;
+use preman_vars::port::interpolate::NoGenerators;
 
 const ROUNDS: usize = 5;
 

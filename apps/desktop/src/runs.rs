@@ -3,7 +3,7 @@
 //! Electron's `host.ts` `startRun`/`cancelRun` and `frames.ts`. The shell names the run, keeps its
 //! bodies, batches its stream frames, silences it once cancelled, reports a run that failed before
 //! it started, and posts its one `run-done`. What actually runs a selection is a [`Runner`]: the
-//! stub engine for the sample workspaces, `core-runner-rs` for a real one (`run_live.rs`), picked
+//! stub engine for the sample workspaces, `preman-runner` for a real one (`run_live.rs`), picked
 //! in one line of `main.rs`.
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use core_runner_rs::{AbortSignal, BodyStore, RunEventSink};
+use preman_runner::{AbortSignal, BodyStore, RunEventSink};
 use protocol::run::{FailureStage, ResponseFailure};
 use protocol::{CatalogNode, CatalogNodeKind, EngineError, EnginePush, RunArgs, RunEvent, SseFrame};
 
@@ -202,7 +202,7 @@ impl State {
     }
 }
 
-/// The run seam as `core-runner-rs` reports to it: the same gate [`Run::emit`] goes through.
+/// The run seam as `preman-runner` reports to it: the same gate [`Run::emit`] goes through.
 struct Sink(Arc<State>);
 
 impl RunEventSink for Sink {
@@ -242,7 +242,7 @@ impl Run {
         self.state.emit(event);
     }
 
-    /// [`Run::emit`] as `core-runner-rs` takes it.
+    /// [`Run::emit`] as `preman-runner` takes it.
     pub fn sink(&self) -> Arc<dyn RunEventSink> {
         Arc::new(Sink(Arc::clone(&self.state)))
     }

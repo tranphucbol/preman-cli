@@ -9,8 +9,8 @@
 
 #![forbid(unsafe_code)]
 
-use core_errors_rs::PremanError;
 use der::{Decode, Encode, SliceReader};
+use preman_errors::PremanError;
 use serde_json::{Map, Value, json};
 
 use crate::js;

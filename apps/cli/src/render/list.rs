@@ -1,6 +1,6 @@
 //! `render/list.ts`.
 
-use core_api_rs::inspect::WorkspaceSnapshot;
+use preman_api::inspect::WorkspaceSnapshot;
 use serde_json::json;
 
 use super::to_json;

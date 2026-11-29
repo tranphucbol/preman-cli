@@ -2,8 +2,8 @@
 //!
 //! Rust callers use the modules below (`core::grpc` in the glossary): [`call`] resolves a request,
 //! [`engine`] sends it over an injectable channel cache (the client itself is the plain crate
-//! core-grpc-client-rs, re-exported as [`client`]). The protobufjs half (loading `.proto`
-//! files and descriptors, JSON conversion both ways) is the plain crate core-protobuf-rs. This
+//! preman-grpc-client, re-exported as [`client`]). The protobufjs half (loading `.proto`
+//! files and descriptors, JSON conversion both ways) is the plain crate preman-protobuf. This
 //! file is only the JS-facing surface the bindings call, in the shapes `record/original.mjs`
 //! hands the original: a store as its fields, a `PropertyList` as its rows, `includeDirs` as a
 //! list where the original takes a resolver, and a resolved method as a summary plus the bytes
@@ -18,18 +18,18 @@ pub mod message;
 pub mod schema;
 pub mod target;
 
-pub use core_grpc_client_rs as client;
+pub use preman_grpc_client as client;
 
 use std::sync::Arc;
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::json_to_yaml;
-use core_http_rs::port::values::{js_string, store_from_js};
-use core_protobuf_rs::json::stringify;
-use core_scripts_rs::live::{Property, PropertyList};
-use core_vars_rs::port::interpolate::NoGenerators;
-use core_workspace_rs::port::collections::RequestEntry;
-use core_workspace_rs::port::definitions::{GroupDefinition, GroupKind};
+use preman_errors::PremanError;
+use preman_http::port::headers::json_to_yaml;
+use preman_http::port::values::{js_string, store_from_js};
+use preman_protobuf::json::stringify;
+use preman_scripts::live::{Property, PropertyList};
+use preman_vars::port::interpolate::NoGenerators;
+use preman_workspace::port::collections::RequestEntry;
+use preman_workspace::port::definitions::{GroupDefinition, GroupKind};
 use serde_json::{Value, json};
 
 use crate::js;
@@ -198,7 +198,7 @@ pub fn entry_of(value: &Value) -> RequestEntry {
 /// Port of `resolveGrpcCall` (`packages/core/src/grpc/call.ts:59`), through the adapter.
 pub fn resolve_grpc_call(options: Value) -> Result<Value, String> {
     let entry = entry_of(&options["entry"]);
-    let request = json_to_yaml(&options["request"]).unwrap_or(core_yaml_rs::Value::Null);
+    let request = json_to_yaml(&options["request"]).unwrap_or(preman_yaml::Value::Null);
     let store = store_from_js(&options["store"])?;
     let dirs = include_dirs(&options["includeDirs"]);
     let url_override = optional_string(&options["urlOverride"]);
@@ -216,7 +216,7 @@ pub fn resolve_grpc_call(options: Value) -> Result<Value, String> {
     .map_err(message)?;
     let auth = resolved.auth.as_ref().map_or_else(js::undefined, |a| {
         json!({
-            "auth": core_http_rs::port::headers::yaml_to_json(&a.auth),
+            "auth": preman_http::port::headers::yaml_to_json(&a.auth),
             "origin": { "level": a.origin.level.name(), "label": a.origin.label },
         })
     });

@@ -33,6 +33,6 @@ pub mod specs;
 pub mod variables;
 pub mod watch;
 
-pub use core_errors_rs::PremanError;
-pub use core_yaml_rs::Value;
-pub use core_yaml_rs::edit_in::Step;
+pub use preman_errors::PremanError;
+pub use preman_yaml::Value;
+pub use preman_yaml::edit_in::Step;

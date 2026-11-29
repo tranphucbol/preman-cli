@@ -1,13 +1,13 @@
 //! `grpc/schema.ts`: a `methodPath` resolved to an invocable method, from the `.proto` on disk
 //! or the descriptor embedded in the request. The protobufjs side (loading, conversion) is
-//! core-protobuf-rs.
+//! preman-protobuf.
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::js_trim;
-use core_protobuf_rs::{Method, Schema, base64, jsval};
-use core_workspace_rs::port::links::{repo_root_for, shared_proto_root};
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::resources::resolve_declared_spec;
+use preman_errors::PremanError;
+use preman_http::port::headers::js_trim;
+use preman_protobuf::{Method, Schema, base64, jsval};
+use preman_workspace::port::links::{repo_root_for, shared_proto_root};
+use preman_workspace::port::path;
+use preman_workspace::port::resources::resolve_declared_spec;
 use serde_json::Value;
 
 const METHOD_PATH_DETAIL: &str = "expected <package>.<Service>.<Method>";
@@ -138,7 +138,7 @@ fn schema_path_for(schema_location: &str, request_file_path: &str) -> String {
 }
 
 fn load_from_proto_file(proto_path: &str, include_dirs: &[String]) -> Result<Schema, PremanError> {
-    core_protobuf_rs::load_proto_file(proto_path, include_dirs).map_err(|cause| {
+    preman_protobuf::load_proto_file(proto_path, include_dirs).map_err(|cause| {
         let mut details = vec!["include dirs tried:".to_owned()];
         details.extend(include_dirs.iter().map(|d| format!("  {d}")));
         PremanError::new(format!("failed to load {proto_path}: {cause}")).with_details(details)
@@ -151,7 +151,7 @@ fn buffer_type_error(value: &Value) -> String {
         Value::Bool(b) => format!("type boolean ({b})"),
         Value::Number(_) => format!(
             "type number ({})",
-            jsval::as_number(value).map_or_else(String::new, core_yaml_rs::value::number_to_string)
+            jsval::as_number(value).map_or_else(String::new, preman_yaml::value::number_to_string)
         ),
         _ => "an instance of Object".to_owned(),
     };
@@ -181,7 +181,7 @@ fn load_from_descriptor(descriptor: &Value, why_not: &[String]) -> Result<Schema
         return Err(PremanError::new("methodDescriptor decoded to zero bytes")
             .with_details(why_not.to_vec()));
     }
-    core_protobuf_rs::load_descriptor_set(&bytes).map_err(|cause| {
+    preman_protobuf::load_descriptor_set(&bytes).map_err(|cause| {
         let mut details = vec![format!(
             "the descriptor is {length} base64 characters and does not decode to a FileDescriptorSet"
         )];

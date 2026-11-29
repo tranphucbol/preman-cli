@@ -2,22 +2,22 @@
 //! would become, then written.
 //!
 //! The plan is a value, validated against the schema the runner reads with, so a preview and a
-//! dry run show exactly what [`apply_import_plan`] writes. The parsers are `core-import-rs`.
+//! dry run show exactly what [`apply_import_plan`] writes. The parsers are `preman-import`.
 
-use core_errors_rs::PremanError;
-use core_import_rs::port::curl::{ParsedCurl, name_for_url, parse_curl};
-use core_import_rs::port::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
-use core_import_rs::port::plan::DroppedFlag;
-use core_import_rs::port::shell::split_words;
-use core_postman_rs::port::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
-use core_workspace_rs::port::links::shared_proto_root;
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::paths::{REQUEST_SUFFIX, request_path_for};
-use core_workspace_rs::port::schemas::{GRPC_REQUEST, HTTP_REQUEST};
-use core_workspace_rs::port::text::{exists, trim};
-use core_yaml_rs::Value;
-use core_yaml_rs::check::{Schema, safe_parse};
-use core_yaml_rs::emit::stringify;
+use preman_errors::PremanError;
+use preman_import::port::curl::{ParsedCurl, name_for_url, parse_curl};
+use preman_import::port::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
+use preman_import::port::plan::DroppedFlag;
+use preman_import::port::shell::split_words;
+use preman_postman::port::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
+use preman_workspace::port::links::shared_proto_root;
+use preman_workspace::port::path;
+use preman_workspace::port::paths::{REQUEST_SUFFIX, request_path_for};
+use preman_workspace::port::schemas::{GRPC_REQUEST, HTTP_REQUEST};
+use preman_workspace::port::text::{exists, trim};
+use preman_yaml::Value;
+use preman_yaml::check::{Schema, safe_parse};
+use preman_yaml::emit::stringify;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use crate::command::format::CommandFormat;
@@ -245,7 +245,7 @@ fn curl_document(parsed: &ParsedCurl, name: &str) -> Value {
 /// `validated`: refuse a document the runner's own reader would refuse.
 fn validated(document: &Value, schema: &Schema) -> Result<serde_json::Value, PremanError> {
     match safe_parse(schema, document) {
-        Ok(parsed) => Ok(parsed.to_json(&core_protobuf_rs::jsval::js_number)),
+        Ok(parsed) => Ok(parsed.to_json(&preman_protobuf::jsval::js_number)),
         Err(issues) => Err(usage(
             "the command does not describe a request preman can hold",
             issues.iter().map(|i| i.line(ROOT_PATH)).chain([

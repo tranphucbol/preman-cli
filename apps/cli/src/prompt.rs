@@ -7,11 +7,11 @@
 
 use std::io::IsTerminal;
 
-use core_api_rs::select::{FAIL_ON_AMBIGUITY, SelectionPort};
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::collections::{RunTarget, target_labels};
-use core_workspace_rs::port::environments::EnvironmentEntry;
 use inquire::{InquireError, Select};
+use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
+use preman_errors::PremanError;
+use preman_workspace::port::collections::{RunTarget, target_labels};
+use preman_workspace::port::environments::EnvironmentEntry;
 
 /// What `@inquirer/prompts` throws on Ctrl-C.
 const FORCE_CLOSED: &str = "User force closed the prompt with SIGINT";

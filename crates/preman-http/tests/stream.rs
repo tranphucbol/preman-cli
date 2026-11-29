@@ -19,13 +19,13 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use core_http_rs::port::invoke::{
+use preman_http::port::invoke::{
     AbortSignal, HttpInvokeOptions, HttpInvokeResult, HttpStreamOpen, HttpStreamSink,
     NO_RESPONSE_STATUS, invoke_http,
 };
-use core_http_rs::port::sse::SseFrame;
-use core_http_rs::port::transport::CANCELLED_MESSAGE;
-use core_tls_rustls_rs::certs::{TlsCertOptions, empty_tls_certs};
+use preman_http::port::sse::SseFrame;
+use preman_http::port::transport::CANCELLED_MESSAGE;
+use preman_tls_rustls::certs::{TlsCertOptions, empty_tls_certs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;

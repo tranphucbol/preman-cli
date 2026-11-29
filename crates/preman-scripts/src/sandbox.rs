@@ -13,10 +13,10 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use core_errors_rs::{Exit, PremanError};
-use core_vars_rs::port::interpolate::{DynamicSamples, DynamicSource, interpolate};
-use core_vars_rs::port::store::{Scope, VariableStore};
 use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_vars::port::interpolate::{DynamicSamples, DynamicSource, interpolate};
+use preman_vars::port::store::{Scope, VariableStore};
 use rquickjs::context::EvalOptions;
 use rquickjs::function::Rest;
 use rquickjs::loader::Loader;

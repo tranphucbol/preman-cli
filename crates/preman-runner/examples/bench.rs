@@ -5,8 +5,8 @@
 
 use std::time::Instant;
 
-use core_errors_rs::PremanError;
-use core_runner_rs::{
+use preman_errors::PremanError;
+use preman_runner::{
     EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection,
 };
 

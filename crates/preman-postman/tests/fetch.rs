@@ -6,16 +6,16 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use core_errors_rs::Exit;
-use core_postman_rs::port::convert::plan_workspace;
-use core_postman_rs::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
-use core_postman_rs::port::model::{CloudWorkspace, PostmanWorkspaceSource};
-use core_postman_rs::port::progress::{
+use preman_errors::Exit;
+use preman_postman::port::convert::plan_workspace;
+use preman_postman::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
+use preman_postman::port::model::{CloudWorkspace, PostmanWorkspaceSource};
+use preman_postman::port::progress::{
     MigrationPhase, MigrationProgress, NoProgress, migration_progress,
 };
-use core_postman_rs::port::proxy::PostmanProxy;
-use core_postman_rs::port::session::{PostmanSession, harvest_token};
-use core_postman_rs::port::write::apply_plan;
+use preman_postman::port::proxy::PostmanProxy;
+use preman_postman::port::session::{PostmanSession, harvest_token};
+use preman_postman::port::write::apply_plan;
 use serde_json::Value;
 use support::{
     ADAPTER_ID, ENVIRONMENT_ID, GRPC_COLLECTION_ID, ProxyServer, Recorded, TempDir, WORKSPACE_ID,
@@ -32,7 +32,7 @@ fn client(server: &ProxyServer) -> PostmanProxy {
     PostmanProxy::new(&session, Some(&server.url))
 }
 
-fn js(value: &core_yaml_rs::Value) -> Value {
+fn js(value: &preman_yaml::Value) -> Value {
     value.to_json(&support::number)
 }
 
@@ -229,7 +229,7 @@ fn migrate(
     target: &str,
 ) -> (
     Vec<MigrationProgress>,
-    core_postman_rs::port::convert::FilePlan,
+    preman_postman::port::convert::FilePlan,
 ) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);

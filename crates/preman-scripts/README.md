@@ -1,4 +1,4 @@
-# core-scripts-rs
+# preman-scripts
 
 `packages/core/src/scripts/` in Rust: the pm script sandbox on rquickjs (ADR-009, ADR-010,
 ADR-036).

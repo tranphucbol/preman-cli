@@ -1,7 +1,7 @@
-//! Port of `schemas.ts`: the zod schemas as `core_yaml_rs::check` trees, field for field and in
+//! Port of `schemas.ts`: the zod schemas as `preman_yaml::check` trees, field for field and in
 //! the same order, because zod reports issues in shape order (ADR-013).
 
-use core_yaml_rs::check::{
+use preman_yaml::check::{
     Default::{EmptyArray, Str as DefaultStr},
     Field,
     Schema::{self, Array, Bool, Enum, Literal, Null, Num, Object, Record, Str, Union, Unknown},

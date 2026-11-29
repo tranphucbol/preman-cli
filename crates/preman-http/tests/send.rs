@@ -7,13 +7,13 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use core_http_rs::port::cookies::CookieJar;
-use core_http_rs::port::engine::HttpEngine;
-use core_scripts_rs::faker::FakerSource;
-use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
-use core_scripts_rs::{Sandbox, ScriptOutcome, ScriptRun};
-use core_tls_rustls_rs::certs::empty_tls_certs;
-use core_vars_rs::port::store::{Scope, VariableStore};
+use preman_http::port::cookies::CookieJar;
+use preman_http::port::engine::HttpEngine;
+use preman_scripts::faker::FakerSource;
+use preman_scripts::live::{LiveBody, LiveRequest, Url};
+use preman_scripts::{Sandbox, ScriptOutcome, ScriptRun};
+use preman_tls_rustls::certs::empty_tls_certs;
+use preman_vars::port::store::{Scope, VariableStore};
 
 const STACK: usize = 8 * 1024 * 1024;
 

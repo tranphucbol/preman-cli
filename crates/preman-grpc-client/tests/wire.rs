@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use core_grpc_client_rs::{FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
-use core_http_rs::port::headers::KeyValue;
-use core_http_rs::port::transport::AbortSignal;
-use core_protobuf_rs::{Method, load_proto_file};
-use core_tls_rustls_rs::certs::TlsCertOptions;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response};
+use preman_grpc_client::{FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
+use preman_http::port::headers::KeyValue;
+use preman_http::port::transport::AbortSignal;
+use preman_protobuf::{Method, load_proto_file};
+use preman_tls_rustls::certs::TlsCertOptions;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::{Map, Value, json};

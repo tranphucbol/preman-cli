@@ -1,10 +1,10 @@
 //! What grpc-js makes of a response's headers and trailers: `Metadata.fromHttp2Headers`,
 //! `handleTrailers`, the status names, and `getMap` as `invoke.ts` flattens it.
 
-use core_http_rs::port::headers::js_order;
-use core_protobuf_rs::base64;
 use http::HeaderMap;
 use indexmap::IndexMap;
+use preman_http::port::headers::js_order;
+use preman_protobuf::base64;
 
 pub const OK: f64 = 0.0;
 pub const CANCELLED: f64 = 1.0;
@@ -82,10 +82,7 @@ const URI_RESERVED: &str = ";/?:@&=+$,#";
 /// `grpc.status[code] ?? String(code)`.
 pub fn code_name(code: f64) -> String {
     let named = (code.fract() == 0.0 && (0.0..=16.0).contains(&code)).then(|| NAMES[code as usize]);
-    named.map_or_else(
-        || core_yaml_rs::value::number_to_string(code),
-        str::to_owned,
-    )
+    named.map_or_else(|| preman_yaml::value::number_to_string(code), str::to_owned)
 }
 
 /// One metadata value: a string, or the bytes of a `-bin` key.
@@ -204,10 +201,9 @@ impl Status {
 
     /// `callErrorFromStatus`'s message: `${code} ${Status[code]}: ${details}`.
     pub fn error_message(&self) -> String {
-        let code = self.code.map_or(
-            "undefined".to_owned(),
-            core_yaml_rs::value::number_to_string,
-        );
+        let code = self
+            .code
+            .map_or("undefined".to_owned(), preman_yaml::value::number_to_string);
         let name = self
             .code
             .filter(|c| c.fract() == 0.0 && (0.0..=16.0).contains(c))
@@ -282,7 +278,7 @@ pub fn from_trailers(headers: &HeaderMap, http_status_code: Option<u16>) -> Stat
     let mut metadata = Metadata::from_headers(headers);
     let status = metadata.first_text("grpc-status").map(str::to_owned);
     if let Some(status) = status {
-        let code = core_protobuf_rs::jsval::string_to_number(&status);
+        let code = preman_protobuf::jsval::string_to_number(&status);
         metadata.remove("grpc-status");
         let mut details = String::new();
         if let Some(message) = metadata.first_text("grpc-message").map(str::to_owned) {

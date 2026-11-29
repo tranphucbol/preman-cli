@@ -2,22 +2,22 @@
 
 use std::io::Write;
 
-use core_api_rs::command::{CopySelectionArgs, copy_selection};
-use core_api_rs::environments::{read_environment, write_environment_value};
-use core_api_rs::import::{PlanImportArgs, apply_import_plan, plan_import};
-use core_api_rs::inspect::describe_workspace;
-use core_api_rs::lint::lint_workspace;
-use core_api_rs::migrate::{MigrateArgs, list_cloud_workspaces, migrate_cloud_workspace};
-use core_api_rs::selection::EnvironmentChoice;
-use core_api_rs::specs::{describe_specs, link_checkout};
-use core_errors_rs::{Exit, PremanError};
-use core_protobuf_rs::jsval::{js_trim, number_to_string};
-use core_report_rs::RunReport;
-use core_runner_rs::{RunPorts, RunSelectionArgs, SharedFaker, run_selection};
-use core_tls_rustls_rs::certs::TlsCertInput;
-use core_workspace_rs::port::discover::find_workspace;
-use core_workspace_rs::port::paths::node_id_for;
 use indexmap::IndexMap;
+use preman_api::command::{CopySelectionArgs, copy_selection};
+use preman_api::environments::{read_environment, write_environment_value};
+use preman_api::import::{PlanImportArgs, apply_import_plan, plan_import};
+use preman_api::inspect::describe_workspace;
+use preman_api::lint::lint_workspace;
+use preman_api::migrate::{MigrateArgs, list_cloud_workspaces, migrate_cloud_workspace};
+use preman_api::selection::EnvironmentChoice;
+use preman_api::specs::{describe_specs, link_checkout};
+use preman_errors::{Exit, PremanError};
+use preman_protobuf::jsval::{js_trim, number_to_string};
+use preman_report::RunReport;
+use preman_runner::{RunPorts, RunSelectionArgs, SharedFaker, run_selection};
+use preman_tls_rustls::certs::TlsCertInput;
+use preman_workspace::port::discover::find_workspace;
+use preman_workspace::port::paths::node_id_for;
 use regex::Regex;
 
 use crate::args::{Parsed, parse_args};
@@ -434,7 +434,7 @@ fn import_command(
 
 fn migrate_command(values: &Parsed, json: bool) -> Result<Exit, PremanError> {
     let postman_app_data =
-        cli_postman_rs::port::default_postman_app_data().map_err(PremanError::new)?;
+        preman_cli_postman::port::default_postman_app_data().map_err(PremanError::new)?;
     if values.flag("list") {
         let workspaces = runtime()?.block_on(list_cloud_workspaces(&postman_app_data))?;
         out(&format!("{}\n", render_workspace_list(&workspaces, json)));

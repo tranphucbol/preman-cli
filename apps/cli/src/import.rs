@@ -1,12 +1,12 @@
 //! `packages/cli/src/import.ts`: where a paste comes from, and which group it lands in.
 
-use core_api_rs::import::CommandFormat;
-use core_errors_rs::{Exit, PremanError};
-use core_protobuf_rs::jsval::js_trim;
-use core_workspace_rs::port::collections::{RequestGroup, list_groups, list_requests};
-use core_workspace_rs::port::definitions::GroupKind;
-use core_workspace_rs::port::discover::require_workspace;
-use core_workspace_rs::port::path;
+use preman_api::import::CommandFormat;
+use preman_errors::{Exit, PremanError};
+use preman_protobuf::jsval::js_trim;
+use preman_workspace::port::collections::{RequestGroup, list_groups, list_requests};
+use preman_workspace::port::definitions::GroupKind;
+use preman_workspace::port::discover::require_workspace;
+use preman_workspace::port::path;
 use std::io::IsTerminal;
 
 use crate::nodefs;

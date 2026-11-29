@@ -5,11 +5,11 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use core_errors_rs::Exit;
-use core_scripts_rs::TestResult;
-use core_scripts_rs::sandbox::{ConsoleLine, ScriptObserver, SideRequestRecord};
-use core_workspace_rs::port::collections::RequestEntry;
-use core_workspace_rs::port::paths::node_id_for;
+use preman_errors::Exit;
+use preman_scripts::TestResult;
+use preman_scripts::sandbox::{ConsoleLine, ScriptObserver, SideRequestRecord};
+use preman_workspace::port::collections::RequestEntry;
+use preman_workspace::port::paths::node_id_for;
 use protocol::run::{
     FailureStage, HeaderPairs, ResponseFailure, ResponseHead, RunEvent, SentRequest, SseFrame,
     Status, Timings,

@@ -66,7 +66,7 @@ fn given_missing_cert_path_when_resolving_then_preman_error_names_the_flag_and_p
     let result = resolve(&json!([cli_layer(json!({ "extraCaCerts": "nope.crt" }))])); // recorded-literal: an input or message from test/tls.test.ts
     assert!(matches!(result, Err(TlsError::Preman(_))));
     let Err(TlsError::Preman(error)) = result else { return };
-    assert_eq!(error.exit_code, core_errors_rs::Exit::Cli);
+    assert_eq!(error.exit_code, preman_errors::Exit::Cli);
     assert!(error.message.contains("--ssl-extra-ca-certs"));
     assert!(
         error.details.join("\n").contains(&format!("{}/nope.crt", ssl_dir().replace("/crates/preman-tls/../..", "")))

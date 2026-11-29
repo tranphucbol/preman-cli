@@ -1,16 +1,16 @@
 //! The HTTP engine behind `pm.sendRequest` and `pm.cookies`: `send-request.ts`'s collaborators
 //! (`resolveHttpUrl`, `normalizeKeyValues`, `applyAuth`, `invokeHttp`, the jar) behind
-//! `core_scripts_rs::send::HttpPort`.
+//! `preman_scripts::send::HttpPort`.
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::send::{Completion, Header, HttpCall, HttpOutcome, HttpPort};
-use core_tls_rustls_rs::certs::TlsCertOptions;
-use core_vars_rs::port::interpolate::DynamicSource;
-use core_vars_rs::port::store::VariableStore;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_scripts::send::{Completion, Header, HttpCall, HttpOutcome, HttpPort};
+use preman_tls_rustls::certs::TlsCertOptions;
+use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::port::store::VariableStore;
 use url::Url;
 
 use super::auth::apply_auth;

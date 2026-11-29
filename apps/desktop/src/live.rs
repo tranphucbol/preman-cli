@@ -1,18 +1,18 @@
-//! The real engine (ADR-016, ADR-030): one `core_api_rs` host for the workspace `PREMAN_WORKSPACE`
+//! The real engine (ADR-016, ADR-030): one `preman_api` host for the workspace `PREMAN_WORKSPACE`
 //! names. It answers `engine` and the intents that write files, and pushes a new catalog, external
 //! changes, the git overlay and a degraded watcher to the page as Electron's engine does.
 //!
-//! A send goes through the run seam to `core-runner-rs` (`run_live.rs`), which shares this host's
+//! A send goes through the run seam to `preman-runner` (`run_live.rs`), which shares this host's
 //! catalog and keeps each run's outcome in `Reports` for export. The proto calls, the specs calls
 //! and the command plan go to `protos.rs`; the stub keeps serving the sample workspaces.
 
 use std::sync::Arc;
 
-use core_api_rs::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
-use core_api_rs::mutate::FieldEdit;
-use core_api_rs::specs;
-use core_api_rs::{PremanError, Step, Value};
-use core_scripts_rs::faker::FakerSource;
+use preman_api::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
+use preman_api::mutate::FieldEdit;
+use preman_api::specs;
+use preman_api::{PremanError, Step, Value};
+use preman_scripts::faker::FakerSource;
 use protocol::{CatalogNode, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, PathStep};
 use serde::Serialize;
 
@@ -473,7 +473,7 @@ pub(crate) mod tests {
             .join("../..")
             .canonicalize()
             .unwrap();
-        let shared = core_workspace_rs::port::links::shared_proto_root();
+        let shared = preman_workspace::port::links::shared_proto_root();
         let text = text
             .replace(root, "<root>")
             .replace(&*repo.to_string_lossy(), "<repo>")

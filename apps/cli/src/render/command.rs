@@ -1,6 +1,6 @@
 //! `render/command.ts`: a copied command, then what it does not carry and what it reveals.
 
-use core_api_rs::command::plan::{AUTH_SCOPE, CommandPlan, Revealed};
+use preman_api::command::plan::{AUTH_SCOPE, CommandPlan, Revealed};
 
 use super::to_json;
 use crate::color::{cyan, dim, yellow};

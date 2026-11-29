@@ -7,15 +7,15 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use core_errors_rs::{Exit, PremanError};
-use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
-use core_scripts_rs::send::{Completion, Header, HeaderValue, HttpCall, HttpOutcome, HttpPort};
-use core_scripts_rs::{
+use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_scripts::live::{LiveBody, LiveRequest, Url};
+use preman_scripts::send::{Completion, Header, HeaderValue, HttpCall, HttpOutcome, HttpPort};
+use preman_scripts::{
     ConsoleLine, GroupKind, Sandbox, ScriptObserver, ScriptOrigin, ScriptOutcome, ScriptRun,
     SideRequestRecord, TestResult,
 };
-use core_vars_rs::port::store::{Scope, VariableStore};
-use indexmap::IndexMap;
+use preman_vars::port::store::{Scope, VariableStore};
 
 const PACKAGES: [&str; 12] = [
     "ajv",

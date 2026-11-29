@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 use protocol::run::ResponseBody;
 pub use protocol::{
     BODY_FORMAT_LIMIT_BYTES as FORMAT_LIMIT_BYTES, BodyHead, BodyMatch, BodyWindow,
@@ -221,8 +221,8 @@ impl BodyStore {
             ]));
         }
         let raw = text(bytes);
-        Ok(match core_protobuf_rs::json::parse(&raw) {
-            Ok(value) => core_protobuf_rs::json::stringify(&value, JSON_INDENT),
+        Ok(match preman_protobuf::json::parse(&raw) {
+            Ok(value) => preman_protobuf::json::stringify(&value, JSON_INDENT),
             Err(_) => raw,
         })
     }

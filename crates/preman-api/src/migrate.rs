@@ -5,17 +5,17 @@
 //! exists, and the same tracker then counts every read, so the count never restarts. The proxy it
 //! builds keeps its sockets alive between calls (`PostmanProxy`'s pool), as Node's `fetch` does.
 
-use core_errors_rs::{Exit, PremanError};
-use core_postman_rs::port::convert::{SkippedItem, plan_workspace};
-use core_postman_rs::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
-use core_postman_rs::port::model::CloudWorkspace;
-use core_postman_rs::port::progress::{
+use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_postman::port::convert::{SkippedItem, plan_workspace};
+use preman_postman::port::fetch::{fetch_cloud_workspace, fetch_workspace_list};
+use preman_postman::port::model::CloudWorkspace;
+use preman_postman::port::progress::{
     MigrationPhase, MigrationReporter, ProgressTracker, migration_progress,
 };
-use core_postman_rs::port::proxy::{PostmanProxy, ProxyClient};
-use core_postman_rs::port::session::harvest_token;
-use core_postman_rs::port::write::apply_plan;
-use indexmap::IndexMap;
+use preman_postman::port::proxy::{PostmanProxy, ProxyClient};
+use preman_postman::port::session::harvest_token;
+use preman_postman::port::write::apply_plan;
 use serde::Serialize;
 use serde::ser::{SerializeStruct, Serializer};
 

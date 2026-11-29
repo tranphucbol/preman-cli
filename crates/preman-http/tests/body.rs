@@ -14,11 +14,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
-use core_vars_rs::port::interpolate::NoGenerators;
-use core_vars_rs::port::store::{Scope, VariableStore};
-use core_workspace_rs::port::files::FileReader;
+use preman_errors::PremanError;
+use preman_http::port::body::{BodyBytes, BuildBodyOptions, BuiltBody, WireBody, build_body};
+use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::port::store::{Scope, VariableStore};
+use preman_workspace::port::files::FileReader;
 use serde_json::{Value, json};
 
 const FILE_BYTES: [u8; 4] = [0, 1, 2, 255];

@@ -2,9 +2,9 @@
 //! answers to each expression in `tests/intl/`, and this replays every one in a sandbox. Errors
 //! compare by name; V8's messages are library text (ADR-003).
 
-use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
-use core_scripts_rs::{Sandbox, ScriptRun};
-use core_vars_rs::port::store::VariableStore;
+use preman_scripts::live::{LiveBody, LiveRequest, Url};
+use preman_scripts::{Sandbox, ScriptRun};
+use preman_vars::port::store::VariableStore;
 use serde::Deserialize;
 
 const CASES: &str = include_str!("intl/cases.jsonl");

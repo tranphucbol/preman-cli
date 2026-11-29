@@ -16,7 +16,7 @@
 use std::io::{self, BufRead, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use core_runner_rs::BodyStore;
+use preman_runner::BodyStore;
 use protocol::{EngineCall, EnginePush, EngineRequest, EngineResponse, Intent, RunAcknowledgement, RunArgs};
 use serde::{Deserialize, Serialize};
 

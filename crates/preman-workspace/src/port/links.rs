@@ -1,7 +1,7 @@
 //! Port of `links.ts`: the shared proto root and its symlinks (ADR 038), and reading a link
 //! that names the workspace's own checkout out of that checkout (ADR 042).
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 
 use super::path::{self, SEP, inside};
 use super::text::{exists, io_message};

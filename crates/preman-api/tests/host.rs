@@ -3,15 +3,15 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use core_api_rs::catalog::NodeKind;
-use core_api_rs::git::GitStatus;
-use core_api_rs::host::{
+use preman_api::catalog::NodeKind;
+use preman_api::git::GitStatus;
+use preman_api::host::{
     DocumentKind, EngineHost, GIT_STATUS_DEBOUNCE, GitReader, HostOptions, HostPush, MutateOp,
     RequestKindTag, VariableScope, VariableWrite, resolve_within_root,
 };
-use core_api_rs::mutate::FieldEdit;
-use core_api_rs::{Step, Value};
-use core_vars_rs::port::interpolate::NoGenerators;
+use preman_api::mutate::FieldEdit;
+use preman_api::{Step, Value};
+use preman_vars::port::interpolate::NoGenerators;
 use serde_json::json;
 use support::{PROTOCOL_FIXTURES, clone_ws, collection_path, read, usage};
 

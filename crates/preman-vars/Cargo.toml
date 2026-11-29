@@ -19,7 +19,7 @@ napi-derive = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 
-# Hand edit (wave 3a): the bindings are a default feature, so `core-auth-rs` can use this crate
+# Hand edit (wave 3a): the bindings are a default feature, so `preman-auth` can use this crate
 # as a Rust library without linking its exports.
 [features]
 default = ["napi"]

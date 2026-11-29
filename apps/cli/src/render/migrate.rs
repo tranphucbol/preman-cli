@@ -1,7 +1,7 @@
 //! `render/migrate.ts`: a migration's progress line, its workspace list and its report.
 
-use core_api_rs::migrate::{CloudWorkspaceView, MigrationOutcome};
-use core_postman_rs::port::progress::{MigrationPhase, MigrationProgress};
+use preman_api::migrate::{CloudWorkspaceView, MigrationOutcome};
+use preman_postman::port::progress::{MigrationPhase, MigrationProgress};
 
 use super::to_json;
 use crate::color::{cyan, dim, yellow};

@@ -1,6 +1,6 @@
 //! `command/curl.ts`: a built HTTP request as `curl` words.
 
-use core_http_rs::port::request::BuiltHttpRequest;
+use preman_http::port::request::BuiltHttpRequest;
 
 use super::plan::{CommandCerts, CommandWords};
 

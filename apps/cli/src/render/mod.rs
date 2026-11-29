@@ -9,8 +9,8 @@ pub mod migrate;
 pub mod outcome;
 pub mod protos;
 
-use core_protobuf_rs::json::stringify;
-use core_protobuf_rs::jsval::js_order;
+use preman_protobuf::json::stringify;
+use preman_protobuf::jsval::js_order;
 use serde::Serialize;
 use serde_json::Value;
 

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::paths::{DOT_POSTMAN_DIR, POSTMAN_DIR};
 use indexmap::IndexSet;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use preman_workspace::port::path;
+use preman_workspace::port::paths::{DOT_POSTMAN_DIR, POSTMAN_DIR};
 
 /// `DEFAULT_DEBOUNCE_MS`: long enough to fold an editor's write-rename-chmod into one batch.
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(50);

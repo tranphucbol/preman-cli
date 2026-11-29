@@ -1,7 +1,7 @@
 import { $, expect } from "@wdio/globals";
 import { closeAll, closeSettings, open, waitForTree } from "../support.js";
 
-// A send from the real workspace runs through core-runner-rs (ADR-039), not the stub's replay.
+// A send from the real workspace runs through preman-runner (ADR-039), not the stub's replay.
 // Nothing listens on the fixture's configured gRPC port, so the run's one outcome is a transport
 // failure.
 const FIXTURE_ROW_COUNT = 7;

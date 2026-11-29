@@ -1,6 +1,6 @@
 //! `http/target.ts`: which absolute URL a request calls.
 
-use core_errors_rs::PremanError;
+use preman_errors::PremanError;
 use url::Url;
 
 /// `HttpTarget`.

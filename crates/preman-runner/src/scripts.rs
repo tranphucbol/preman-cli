@@ -2,15 +2,15 @@
 
 use std::rc::Rc;
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::TestResult;
-use core_scripts_rs::TestStatus;
-use core_scripts_rs::chain::OwnedScript;
-use core_scripts_rs::live::LiveRequest;
-use core_scripts_rs::sandbox::{
+use preman_errors::PremanError;
+use preman_scripts::TestResult;
+use preman_scripts::TestStatus;
+use preman_scripts::chain::OwnedScript;
+use preman_scripts::live::LiveRequest;
+use preman_scripts::sandbox::{
     ConsoleLine, ScriptObserver, ScriptResponse, ScriptRun, SideRequestRecord,
 };
-use core_vars_rs::port::store::VariableStore;
+use preman_vars::port::store::VariableStore;
 
 use crate::emit::{Collector, RequestEvents};
 use crate::runner::{Machine, RunOptions};

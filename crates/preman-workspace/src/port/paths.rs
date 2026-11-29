@@ -1,7 +1,7 @@
 //! Port of `paths.ts`: where things live in a workspace, node ids, and turning display names
 //! into file names.
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 use sha2::{Digest, Sha256};
 
 use super::atomic::TEMP_SUFFIX;

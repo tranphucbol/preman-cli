@@ -2,10 +2,10 @@
 //! compares only that a case threw. `tests/errors.jsonl` is written by the original
 //! (`record/errors.mjs`).
 
-use core_errors_rs::PremanError;
+use preman_errors::PremanError;
 use serde_json::Value;
 
-use core_import_rs::port::{curl, grpcurl, shell};
+use preman_import::port::{curl, grpcurl, shell};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 

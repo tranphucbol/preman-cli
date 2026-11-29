@@ -16,7 +16,7 @@ use protocol::{
     MethodChoice, MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
 };
 
-use core_runner_rs::BodyStore;
+use preman_runner::BodyStore;
 
 use crate::live::engine_error;
 use crate::runs::{Run, Runner};

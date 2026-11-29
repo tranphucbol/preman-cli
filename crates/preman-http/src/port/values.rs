@@ -1,9 +1,9 @@
 //! JS values as the bridge and the error replay (`tests/errors.rs`) read them: the shapes
 //! `record/original.mjs` hands the original.
 
-use core_scripts_rs::send::HeaderValue;
-use core_vars_rs::port::store::{Scope, VariableStore};
 use indexmap::IndexMap;
+use preman_scripts::send::HeaderValue;
+use preman_vars::port::store::{Scope, VariableStore};
 use serde_json::{Map, Value, json};
 use url::Url;
 
@@ -67,7 +67,7 @@ pub fn header_map_json(headers: &IndexMap<String, HeaderValue>) -> Value {
 }
 
 /// A `store` argument: a `VariableStore`'s own fields as they serialize, or the error the
-/// original meets calling `store.get` on anything else. The reading core-auth-rs's bridge does.
+/// original meets calling `store.get` on anything else. The reading preman-auth's bridge does.
 pub fn store_from_js(value: &Value) -> Result<VariableStore, String> {
     let fields = value
         .as_object()

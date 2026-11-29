@@ -1,11 +1,11 @@
 //! Port of `model.ts`: the shapes preman relies on in Postman's undocumented proxy responses, and
 //! the source tree `fetch` builds out of them for `convert`.
 
-use core_errors_rs::{Exit, PremanError};
-use core_yaml_rs::check::Default::EmptyArray;
-use core_yaml_rs::check::Schema::{Array, Bool, Null, Num, Object, Str, Union};
-use core_yaml_rs::check::{Schema, default, field, optional, safe_parse};
-use core_yaml_rs::value::{Map, Value};
+use preman_errors::{Exit, PremanError};
+use preman_yaml::check::Default::EmptyArray;
+use preman_yaml::check::Schema::{Array, Bool, Null, Num, Object, Str, Union};
+use preman_yaml::check::{Schema, default, field, optional, safe_parse};
+use preman_yaml::value::{Map, Value};
 
 const ROOT_PATH: &str = "<root>";
 const UNDOCUMENTED: &str = "this is an undocumented Postman API; it may have changed";

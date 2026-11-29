@@ -7,10 +7,10 @@ pub mod servers;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use core_runner_rs::outcome::{GroupRunOutcome, RunOutcome};
-use core_runner_rs::{RunEvent, RunEventSink, RunSelectionResult};
-use core_scripts_rs::send::HeaderValue;
 use indexmap::IndexMap;
+use preman_runner::outcome::{GroupRunOutcome, RunOutcome};
+use preman_runner::{RunEvent, RunEventSink, RunSelectionResult};
+use preman_scripts::send::HeaderValue;
 use serde_json::{Map, Value, json};
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;

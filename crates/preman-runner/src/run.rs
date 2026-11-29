@@ -3,20 +3,20 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use core_api_rs::select::{FAIL_ON_AMBIGUITY, SelectionPort};
-use core_api_rs::selection::{
+use indexmap::IndexMap;
+use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
+use preman_api::selection::{
     CLI_CERT_LABEL, CONFIG_CERT_LABEL, EnvironmentChoice, NO_ENVIRONMENT_WARNING,
     select_environment, select_target,
 };
-use core_errors_rs::{Exit, PremanError};
-use core_http_rs::port::transport::AbortSignal;
-use core_tls_rustls_rs::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use core_workspace_rs::port::collections::{RunTarget, list_requests};
-use core_workspace_rs::port::discover::{Workspace, load_preman_config, require_workspace};
-use core_workspace_rs::port::environments::{EnvironmentEntry, load_globals};
-use core_workspace_rs::port::files::FileReader;
-use core_workspace_rs::port::resources::{Resources, load_resources};
-use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_http::port::transport::AbortSignal;
+use preman_tls_rustls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
+use preman_workspace::port::collections::{RunTarget, list_requests};
+use preman_workspace::port::discover::{Workspace, load_preman_config, require_workspace};
+use preman_workspace::port::environments::{EnvironmentEntry, load_globals};
+use preman_workspace::port::files::FileReader;
+use preman_workspace::port::resources::{Resources, load_resources};
 use protocol::run::RunEvent;
 use serde_json::Value;
 
@@ -216,7 +216,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
     let resources = load_resources(&ws)?;
     let requests = list_requests(&ws)?;
     let rows = match &args.iteration_data {
-        Some(path) => Some(rows_of(&core_data_rs::port::load(path)?)),
+        Some(path) => Some(rows_of(&preman_data::port::load(path)?)),
         None => None,
     };
 

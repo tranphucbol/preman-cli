@@ -1,18 +1,18 @@
 //! `api/variables.ts`, `api/environments.ts` (the write) and `api/preview.ts`: the scope chain
 //! behind a `{{token}}` for a reader, and the two writes the variables view makes.
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::{DynamicSource, interpolate};
-use core_vars_rs::port::store::{Scope, VariableStore};
-use core_workspace_rs::port::definitions::{GroupKind, read_group_definition};
-use core_workspace_rs::port::discover::{Workspace, require_workspace};
-use core_workspace_rs::port::environments::{
+use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::{DynamicSource, interpolate};
+use preman_vars::port::store::{Scope, VariableStore};
+use preman_workspace::port::definitions::{GroupKind, read_group_definition};
+use preman_workspace::port::discover::{Workspace, require_workspace};
+use preman_workspace::port::environments::{
     EnvironmentEntry, find_environment, globals_file, list_environments, load_globals,
     save_environment_values,
 };
-use core_workspace_rs::port::paths::{collection_dir_of, definition_path_for};
-use core_workspace_rs::port::text::locale_compare;
-use indexmap::IndexMap;
+use preman_workspace::port::paths::{collection_dir_of, definition_path_for};
+use preman_workspace::port::text::locale_compare;
 use serde::Serialize;
 
 use crate::mutate::set_definition_variable;

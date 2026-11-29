@@ -1,12 +1,12 @@
 //! `grpc/auth.ts`: the resolved `auth` block written into request metadata.
 
-use core_auth_rs::port::credentials::{RenderedAuth, render_auth};
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::js_trim;
-use core_scripts_rs::live::{NewProperty, PropertyList};
-use core_vars_rs::port::interpolate::DynamicSource;
-use core_vars_rs::port::store::VariableStore;
-use core_yaml_rs::Value as Yaml;
+use preman_auth::port::credentials::{RenderedAuth, render_auth};
+use preman_errors::PremanError;
+use preman_http::port::headers::js_trim;
+use preman_scripts::live::{NewProperty, PropertyList};
+use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::port::store::VariableStore;
+use preman_yaml::Value as Yaml;
 
 const REPLACED_REMEDY: &str = "delete the auth block to send the metadata instead";
 const QUERY_WARNING: &str = "apikey auth targets the query string, which gRPC has none of; sending the call unauthenticated";

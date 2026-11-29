@@ -20,7 +20,7 @@ e2e = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-# The real engine (ADR-016): `core-api-rs` is a plain rlib, so no napi reaches the app.
+# The real engine (ADR-016): `preman-api` is a plain rlib, so no napi reaches the app.
 preman-api.workspace = true
 # The e2e seam of the Postman migration builds a proxy without harvesting a token (`src/migration.rs`).
 preman-postman.workspace = true
@@ -30,7 +30,7 @@ tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
 preman-runner.workspace = true
 # The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
 preman-report.workspace = true
-# The candidates a `SelectionPort` is shown; without its napi bindings, as core-runner-rs uses it.
+# The candidates a `SelectionPort` is shown; without its napi bindings, as preman-runner uses it.
 preman-workspace.workspace = true
 # `{{$random…}}` values for the variables preview, from the same faker the runner will use.
 preman-scripts.workspace = true

@@ -1,14 +1,14 @@
 //! `grpc/call.ts`: everything a unary call is, resolved and stopped short of the wire.
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::{KeyValue, normalize_properties, yaml_to_json};
-use core_scripts_rs::live::{Property, PropertyList};
-use core_vars_rs::port::interpolate::DynamicSource;
-use core_vars_rs::port::store::VariableStore;
-use core_vars_rs::port::template::{Template, TemplateOptions, resolve_list};
-use core_workspace_rs::port::collections::RequestEntry;
-use core_workspace_rs::port::files::{ResolvedAuth, ScriptLevel, resolve_auth};
-use core_yaml_rs::Value as Yaml;
+use preman_errors::PremanError;
+use preman_http::port::headers::{KeyValue, normalize_properties, yaml_to_json};
+use preman_scripts::live::{Property, PropertyList};
+use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::port::store::VariableStore;
+use preman_vars::port::template::{Template, TemplateOptions, resolve_list};
+use preman_workspace::port::collections::RequestEntry;
+use preman_workspace::port::files::{ResolvedAuth, ScriptLevel, resolve_auth};
+use preman_yaml::Value as Yaml;
 use serde_json::Value;
 
 use super::auth::apply_grpc_auth;

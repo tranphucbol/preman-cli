@@ -1,26 +1,26 @@
 //! `runGrpcRequest`: resolve, run the pre-request scripts, resolve again, call, report.
 
-use core_errors_rs::{Exit, PremanError};
-use core_grpc_rs::port::auth::apply_grpc_auth;
-use core_grpc_rs::port::client::InvokeOptions;
-use core_grpc_rs::port::message::parse_message_body;
-use core_grpc_rs::port::schema::{ResolveMethodOptions, resolve_method};
-use core_grpc_rs::port::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
-use core_http_rs::port::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
-use core_scripts_rs::chain::{
+use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_grpc::port::auth::apply_grpc_auth;
+use preman_grpc::port::client::InvokeOptions;
+use preman_grpc::port::message::parse_message_body;
+use preman_grpc::port::schema::{ResolveMethodOptions, resolve_method};
+use preman_grpc::port::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
+use preman_http::port::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
+use preman_scripts::chain::{
     MESSAGE_SCRIPT_TYPES, POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of,
     resolve_script_chain,
 };
-use core_scripts_rs::live::{LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url};
-use core_scripts_rs::sandbox::ScriptResponse;
-use core_scripts_rs::send::HeaderValue;
-use core_vars_rs::port::interpolate::DynamicSource;
-use core_vars_rs::port::template::{
+use preman_scripts::live::{LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url};
+use preman_scripts::sandbox::ScriptResponse;
+use preman_scripts::send::HeaderValue;
+use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::port::template::{
     Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
 };
-use core_workspace_rs::port::files::{ScriptLevel, resolve_auth};
-use core_yaml_rs::Value as Yaml;
-use indexmap::IndexMap;
+use preman_workspace::port::files::{ScriptLevel, resolve_auth};
+use preman_yaml::Value as Yaml;
 use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{RequestEvents, timings};
@@ -337,7 +337,7 @@ pub(crate) fn run_grpc_request(
         );
         if invoke.ok {
             events.body(|| {
-                let json = core_protobuf_rs::json::stringify(
+                let json = preman_protobuf::json::stringify(
                     invoke.response.as_ref().unwrap_or(&serde_json::Value::Null),
                     GRPC_BODY_INDENT,
                 );

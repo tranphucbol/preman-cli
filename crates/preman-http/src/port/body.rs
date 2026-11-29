@@ -1,9 +1,9 @@
 //! `http/body.ts`: every authored body mode as wire bytes.
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::{DynamicSource, interpolate_strict};
-use core_vars_rs::port::store::VariableStore;
-use core_workspace_rs::port::files::FileReader;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::port::store::VariableStore;
+use preman_workspace::port::files::FileReader;
 use serde_json::Value;
 
 use super::headers::{KeyValue, js_trim, normalize_properties};
@@ -363,7 +363,7 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
 /// The GraphQL `variables` text as JSON. Comments are not data (decision 047), and a source that
 /// masks to nothing but comments sends no `variables` key.
 fn graphql_variables(source: &str, label: Option<&str>) -> Result<Option<Value>, PremanError> {
-    let masked = core_json_rs::port::mask_comments(source.to_string()).map_err(PremanError::new)?;
+    let masked = preman_json::port::mask_comments(source.to_string()).map_err(PremanError::new)?;
     let all_comments = !js_trim(source).is_empty() && js_trim(&masked).is_empty();
     if all_comments {
         return Ok(None);
@@ -437,7 +437,7 @@ pub fn read_request_body(body: Option<&Value>, url: &str) -> Result<RequestBody,
 
 /// `serializeUrlencoded`: browser form encoding, so `&`, `=` and spaces cannot forge fields.
 pub fn serialize_urlencoded(entries: &[KeyValue]) -> String {
-    core_scripts_rs::live::form_urlencode(entries.iter().map(|e| (&e.key, &e.value)))
+    preman_scripts::live::form_urlencode(entries.iter().map(|e| (&e.key, &e.value)))
 }
 
 fn urlencoded_wire(

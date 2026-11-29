@@ -1,17 +1,17 @@
 //! `test/select.test.ts`, the selection half: which branch `select_target` and
 //! `select_environment` reach, and what the default port refuses with. The run half (a choice
-//! actually running) lives in `core-runner-rs/tests/select.rs`.
+//! actually running) lives in `preman-runner/tests/select.rs`.
 
 mod support;
 
 use std::cell::RefCell;
 
-use core_api_rs::PremanError;
-use core_api_rs::select::{FAIL_ON_AMBIGUITY, SelectionPort};
-use core_api_rs::selection::{EnvironmentChoice, select_environment, select_target};
-use core_workspace_rs::port::collections::{RunTarget, list_requests, target_label, target_path};
-use core_workspace_rs::port::discover::require_workspace;
-use core_workspace_rs::port::environments::EnvironmentEntry;
+use preman_api::PremanError;
+use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
+use preman_api::selection::{EnvironmentChoice, select_environment, select_target};
+use preman_workspace::port::collections::{RunTarget, list_requests, target_label, target_path};
+use preman_workspace::port::discover::require_workspace;
+use preman_workspace::port::environments::EnvironmentEntry;
 use support::{FIXTURE_WS, clone_ws, collection_path};
 
 /// Answers with the first candidate and records that it was asked at all.

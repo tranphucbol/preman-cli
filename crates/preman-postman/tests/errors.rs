@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use core_errors_rs::PremanError;
+use preman_errors::PremanError;
 use serde_json::Value;
 
-use core_postman_rs::port::{convert, session, source_from_js};
+use preman_postman::port::{convert, session, source_from_js};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 

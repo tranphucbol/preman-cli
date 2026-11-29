@@ -3,7 +3,7 @@
 //! The modules are browser bundles of the versions `packages/core` pins, made by `js/build.ts`
 //! and compiled into the binary; Rust evaluates one the first time a script asks for it.
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 
 /// `SANDBOX_PACKAGES`: the names a script may `require`, in the order the error lists them.
 pub const SANDBOX_PACKAGES: [&str; 12] = [

@@ -1,17 +1,17 @@
 //! The outcome types of `runner.ts`: what one request, and one group, reported.
 
-use core_errors_rs::{Exit, PremanError};
-use core_grpc_rs::port::client::InvokeResult;
-use core_grpc_rs::port::schema::SchemaSource;
-use core_grpc_rs::port::target::GrpcTarget;
-use core_http_rs::port::invoke::HttpInvokeResult;
-use core_http_rs::port::target::HttpTarget;
-use core_scripts_rs::TestResult;
-use core_scripts_rs::sandbox::{ConsoleLine, SideRequestRecord};
-use core_scripts_rs::send::HeaderValue;
-use core_scripts_rs::tests::{TestSummary, count_tests};
-use core_workspace_rs::port::collections::RequestEntry;
 use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_grpc::port::client::InvokeResult;
+use preman_grpc::port::schema::SchemaSource;
+use preman_grpc::port::target::GrpcTarget;
+use preman_http::port::invoke::HttpInvokeResult;
+use preman_http::port::target::HttpTarget;
+use preman_scripts::TestResult;
+use preman_scripts::sandbox::{ConsoleLine, SideRequestRecord};
+use preman_scripts::send::HeaderValue;
+use preman_scripts::tests::{TestSummary, count_tests};
+use preman_workspace::port::collections::RequestEntry;
 use serde_json::Value;
 
 /// `BaseRunOutcome`: what every request reports, whatever its protocol.

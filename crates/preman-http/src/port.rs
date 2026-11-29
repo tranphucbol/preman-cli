@@ -27,8 +27,8 @@ pub mod target;
 pub mod transport;
 pub mod values;
 
-use core_errors_rs::PremanError;
-use core_vars_rs::port::interpolate::NoGenerators;
+use preman_errors::PremanError;
+use preman_vars::port::interpolate::NoGenerators;
 use serde_json::{Map, Value, json};
 
 use crate::js;

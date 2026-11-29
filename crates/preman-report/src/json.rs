@@ -1,10 +1,10 @@
 //! `report/json.ts`: the stable machine-readable shape of `--json`.
 
-use core_protobuf_rs::json::parse;
-use core_protobuf_rs::jsval::js_number;
-use core_runner_rs::{GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, RunOutcome};
-use core_scripts_rs::tests::{TestSummary, count_tests};
-use core_workspace_rs::port::files::ScriptOrigin;
+use preman_protobuf::json::parse;
+use preman_protobuf::jsval::js_number;
+use preman_runner::{GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, RunOutcome};
+use preman_scripts::tests::{TestSummary, count_tests};
+use preman_workspace::port::files::ScriptOrigin;
 use serde_json::{Map, Value, json};
 
 use crate::fixed_number;
@@ -52,7 +52,7 @@ fn duration(ms: f64) -> Value {
 
 /// `parseJson`: `None` when the text is not JSON, so an error page survives as-is.
 pub fn parse_body(text: &str) -> Option<Value> {
-    if core_protobuf_rs::jsval::js_trim(text).is_empty() {
+    if preman_protobuf::jsval::js_trim(text).is_empty() {
         return None;
     }
     parse(text).ok()

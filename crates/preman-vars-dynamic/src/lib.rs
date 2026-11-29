@@ -1,7 +1,7 @@
 //! JS bindings for `packages/core/src/vars/dynamic/`: generated from the signatures in `port.rs` by rust-anything.
 //! Regenerate with `rust-anything refresh` after changing them.
 //!
-//! Hand edit (wave 2, `core-vars-rs`): the bindings sit behind the default `napi` feature, so a
+//! Hand edit (wave 2, `preman-vars`): the bindings sit behind the default `napi` feature, so a
 //! crate that uses this one as a Rust library (`default-features = false`) does not link a second
 //! copy of its exports, whose `rustAnythingWireInit` would replace the dependent's own. `refresh`
 //! drops this edit: wrap the generated bindings in `mod bindings` again after it.

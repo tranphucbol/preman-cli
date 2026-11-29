@@ -1,10 +1,10 @@
 //! `grpc/target.ts`: where a call goes, and whether it goes over TLS.
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::js_trim;
-use core_workspace_rs::port::path;
-use core_yaml_rs::Value as Yaml;
-use core_yaml_rs::parse::{Mode, parse};
+use preman_errors::PremanError;
+use preman_http::port::headers::js_trim;
+use preman_workspace::port::path;
+use preman_yaml::Value as Yaml;
+use preman_yaml::parse::{Mode, parse};
 
 const DEFAULT_GRPC_PORT: f64 = 9090.0;
 const LOCAL_CONFIG_REL: &str = "config/application-local.yml";
@@ -100,7 +100,7 @@ pub fn should_use_tls(host: &str, port: Option<&str>, scheme: Option<&str>) -> b
 
 /// `Number.parseInt(text, 10)`.
 fn parse_int(text: &str) -> f64 {
-    let text = text.trim_start_matches(core_protobuf_rs::jsval::is_js_space);
+    let text = text.trim_start_matches(preman_protobuf::jsval::is_js_space);
     let (sign, digits) = match text.strip_prefix('-') {
         Some(rest) => (-1.0, rest),
         None => (1.0, text.strip_prefix('+').unwrap_or(text)),
@@ -187,6 +187,6 @@ pub fn resolve_target(options: &ResolveTargetOptions) -> Result<GrpcTarget, Prem
         Some(_) => format!("{LOCAL_CONFIG_REL} grpc.port"),
         None => "default port".to_owned(),
     };
-    let authority = format!("localhost:{}", core_yaml_rs::value::number_to_string(port));
+    let authority = format!("localhost:{}", preman_yaml::value::number_to_string(port));
     apply_tls(parse_authority(&authority), &source, options.tls_override)
 }

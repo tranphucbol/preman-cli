@@ -3,7 +3,7 @@ import { closeAll, closeSettings, intents, loadSample, open, unstyledClasses, wa
 
 // The shell's `responses` sample: four requests the stub engine answers with a 5 MB JSON body, a
 // twelve-event stream a quarter second apart, a thousand events in bursts of a hundred, and a small
-// JSON body (`app/src/engine.rs`).
+// JSON body (`apps/desktop/src/engine.rs`).
 const RESPONSE_NODES = 5;
 const FIXTURE_ROW_COUNT = 7;
 const STREAM_FRAMES = 12;

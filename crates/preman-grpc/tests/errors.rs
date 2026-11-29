@@ -7,13 +7,13 @@
 //! reader there, prost's decoder here). Those are compared up to that prefix; their details,
 //! which preman writes, are compared whole.
 
-use core_errors_rs::PremanError;
-use core_http_rs::port::headers::json_to_yaml;
-use core_http_rs::port::values::{js_string, store_from_js};
-use core_vars_rs::port::interpolate::NoGenerators;
+use preman_errors::PremanError;
+use preman_http::port::headers::json_to_yaml;
+use preman_http::port::values::{js_string, store_from_js};
+use preman_vars::port::interpolate::NoGenerators;
 use serde_json::Value;
 
-use core_grpc_rs::port::{self, auth, call, message, schema, target};
+use preman_grpc::port::{self, auth, call, message, schema, target};
 
 const ERRORS: &str = include_str!("errors.jsonl");
 const LIBRARY_TEXT: [&str; 2] = [
@@ -66,7 +66,7 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
         }
         "resolveGrpcCall" => {
             let entry = port::entry_of(&options["entry"]);
-            let request = json_to_yaml(&options["request"]).unwrap_or(core_yaml_rs::Value::Null);
+            let request = json_to_yaml(&options["request"]).unwrap_or(preman_yaml::Value::Null);
             let store = store_from_js(&options["store"]).unwrap_or_else(fail);
             let dirs = port::include_dirs(&options["includeDirs"]);
             let url_override = port::optional_string(&options["urlOverride"]);

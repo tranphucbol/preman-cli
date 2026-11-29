@@ -3,22 +3,22 @@
 
 use std::collections::HashMap;
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::js;
-use core_workspace_rs::port::collections::{
+use preman_errors::PremanError;
+use preman_workspace::js;
+use preman_workspace::port::collections::{
     RequestHeader, auth_type_of, compare_order_then_name, read_request_header,
 };
-use core_workspace_rs::port::definitions::{GroupDefinition, GroupKind, read_group_definition};
-use core_workspace_rs::port::discover::{Workspace, require_workspace};
-use core_workspace_rs::port::environments::list_environments;
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::paths::{
+use preman_workspace::port::definitions::{GroupDefinition, GroupKind, read_group_definition};
+use preman_workspace::port::discover::{Workspace, require_workspace};
+use preman_workspace::port::environments::list_environments;
+use preman_workspace::port::path;
+use preman_workspace::port::paths::{
     COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, PERSONAL_ID_PREFIX, REQUEST_SUFFIX,
     RESOURCES_DIR, RESOURCES_FILE, node_id_for,
 };
-use core_workspace_rs::port::request_file::{GRPC_KIND, HTTP_KIND};
-use core_workspace_rs::port::resources::load_resources;
-use core_workspace_rs::port::text::exists;
+use preman_workspace::port::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::port::resources::load_resources;
+use preman_workspace::port::text::exists;
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::fs::read_dir;

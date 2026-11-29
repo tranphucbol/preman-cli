@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use core_errors_rs::PremanError;
-use core_postman_rs::port::proxy::{PostmanProxy, ProxyCall, ProxyClient};
-use core_postman_rs::port::session::{PostmanSession, harvest_token};
+use preman_errors::PremanError;
+use preman_postman::port::proxy::{PostmanProxy, ProxyCall, ProxyClient};
+use preman_postman::port::session::{PostmanSession, harvest_token};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

@@ -1,4 +1,4 @@
-//! The real engine's [`Runner`] (ADR-039): `core-runner-rs` behind the run seam, as Electron's
+//! The real engine's [`Runner`] (ADR-039): `preman-runner` behind the run seam, as Electron's
 //! `host.ts` `startRun` calls `runSelection`.
 //!
 //! One [`RunThread`] per workspace keeps the run thread warm between sends. The seam has already
@@ -7,13 +7,13 @@
 
 use std::sync::Arc;
 
-use core_api_rs::PremanError;
-use core_api_rs::catalog::{Catalog, NodeKind};
-use core_api_rs::host::EngineHost;
-use core_api_rs::selection::EnvironmentChoice;
-use core_runner_rs::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunThread, SelectionPort};
-use core_workspace_rs::port::collections::RunTarget;
-use core_workspace_rs::port::environments::EnvironmentEntry;
+use preman_api::PremanError;
+use preman_api::catalog::{Catalog, NodeKind};
+use preman_api::host::EngineHost;
+use preman_api::selection::EnvironmentChoice;
+use preman_runner::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunThread, SelectionPort};
+use preman_workspace::port::collections::RunTarget;
+use preman_workspace::port::environments::EnvironmentEntry;
 use protocol::{EngineError, RunArgs};
 
 use crate::live::engine_error;
@@ -152,7 +152,7 @@ mod tests {
 
     use super::*;
     use crate::live::tests::fixture;
-    use core_api_rs::PremanError;
+    use preman_api::PremanError;
     use protocol::ReportFormat;
 
     use crate::reports::{HeldReport, ReportWriter};
@@ -212,7 +212,7 @@ mod tests {
                 LiveRunner::new(Arc::clone(&host), Arc::clone(&reports)),
                 Mutex::new(done),
             );
-            let bodies = Arc::new(Mutex::new(core_runner_rs::BodyStore::default()));
+            let bodies = Arc::new(Mutex::new(preman_runner::BodyStore::default()));
             Self {
                 _dir: dir,
                 root,

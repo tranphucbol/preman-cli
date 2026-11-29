@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use core_errors_rs::PremanError;
+use preman_errors::PremanError;
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 use std::path::{Component, Path, PathBuf};

@@ -1,13 +1,13 @@
 //! The typed Rust API of `tls/certs.ts`: what the workspace, the runner and the transports hold.
 //!
-//! [`resolve_tls_certs`] goes through the same `resolve` core-tls-rs records against, so the
+//! [`resolve_tls_certs`] goes through the same `resolve` preman-tls records against, so the
 //! layering, the blame messages and the usability check have one implementation.
 
-use core_errors_rs::PremanError;
+use preman_errors::PremanError;
 use serde_json::{Map, Value};
 
-pub use core_tls_rs::certs::TlsCertInput;
-use core_tls_rs::port::{
+pub use preman_tls::certs::TlsCertInput;
+use preman_tls::port::{
     KeyForm, TlsError, failure_hints as hints, pem_certificates, pem_private_key, resolve,
 };
 

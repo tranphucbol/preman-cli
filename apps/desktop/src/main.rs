@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
-use core_runner_rs::BodyStore;
+use preman_runner::BodyStore;
 use protocol::session::{
     CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
 };
@@ -512,7 +512,7 @@ fn read_log(shell: State<'_, Shell>) -> Vec<LogRecord> {
 fn shared_proto_root(shell: State<'_, Shell>) -> protocol::session::SharedProtoRoot {
     protocol::session::SharedProtoRoot {
         configured: shell.store.shared_proto_root(),
-        default_root: core_workspace_rs::port::links::DEFAULT_SHARED_PROTO_ROOT.to_owned(),
+        default_root: preman_workspace::port::links::DEFAULT_SHARED_PROTO_ROOT.to_owned(),
     }
 }
 

@@ -1,7 +1,7 @@
 //! JS bindings for `packages/core/src/vars/`: generated from the signatures in `port.rs` by rust-anything.
 //! Regenerate with `rust-anything refresh` after changing them.
 //!
-//! Hand edit (wave 3a, `core-auth-rs`): the bindings sit behind the default `napi` feature, so a
+//! Hand edit (wave 3a, `preman-auth`): the bindings sit behind the default `napi` feature, so a
 //! crate that uses this one as a Rust library (`default-features = false`) does not link a second
 //! copy of its exports, whose `rustAnythingWireInit` would replace the dependent's own. `refresh`
 //! drops this edit: run `record/napi-feature.py` after it.

@@ -1,11 +1,11 @@
 //! Port of `proxy.ts`: Postman Desktop's own proxy, the only way in with the token the desktop
 //! app holds.
 
-use core_errors_rs::{Exit, PremanError};
-use core_http_rs::port::pool::ConnectionPool;
-use core_tls_rustls_rs::certs::{TlsCertOptions, empty_tls_certs};
-use core_yaml_rs::value::Value;
 use futures::future::BoxFuture;
+use preman_errors::{Exit, PremanError};
+use preman_http::port::pool::ConnectionPool;
+use preman_tls_rustls::certs::{TlsCertOptions, empty_tls_certs};
+use preman_yaml::value::Value;
 
 use super::model::proxy_error;
 use super::session::PostmanSession;

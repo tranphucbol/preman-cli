@@ -10,7 +10,7 @@ mod support;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use core_runner_rs::{
+use preman_runner::{
     AbortSignal, BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, run_selection,
 };
 use serde_json::{Map, Value, json};

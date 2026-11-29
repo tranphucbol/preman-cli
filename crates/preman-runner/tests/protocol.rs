@@ -8,8 +8,8 @@ mod support;
 
 use std::sync::Arc;
 
-use core_runner_rs::{BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, run_selection};
 use indexmap::IndexMap;
+use preman_runner::{BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, run_selection};
 use serde_json::{Value, json};
 use support::{Clone, Collect, Failure, first_difference, normalise, servers, text};
 

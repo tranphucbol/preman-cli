@@ -1,9 +1,9 @@
 //! Port of `request-file.ts`: a request file, checked against its kind's schema.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
-use core_yaml_rs::check::{Issue, safe_parse};
-use core_yaml_rs::parse::{Mode, parse};
+use preman_errors::PremanError;
+use preman_yaml::Value;
+use preman_yaml::check::{Issue, safe_parse};
+use preman_yaml::parse::{Mode, parse};
 
 use super::collections::RequestEntry;
 use super::discover::{ROOT_PATH, or_empty};
@@ -56,9 +56,9 @@ fn shown(kind: Option<&Value>) -> String {
             .join(","),
         Some(Value::Map(_)) => "[object Object]".into(),
         Some(Value::Other(other)) => match other {
-            core_yaml_rs::Other::Set => "[object Set]".into(),
-            core_yaml_rs::Other::OrderedMap => "[object Map]".into(),
-            core_yaml_rs::Other::Binary | core_yaml_rs::Other::Date => "[object Object]".into(),
+            preman_yaml::Other::Set => "[object Set]".into(),
+            preman_yaml::Other::OrderedMap => "[object Map]".into(),
+            preman_yaml::Other::Binary | preman_yaml::Other::Date => "[object Object]".into(),
         },
         Some(v) => v.js_string().unwrap_or_default(),
     }

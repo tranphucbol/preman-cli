@@ -3,14 +3,14 @@
 
 mod support;
 
-use core_errors_rs::PremanError;
-use core_postman_rs::port::convert::{FilePlan, plan_workspace};
-use core_postman_rs::port::model::{CLOUD_COLLECTION, parse_response};
-use core_postman_rs::port::progress::NoProgress;
-use core_postman_rs::port::source_from_js;
-use core_postman_rs::port::write::apply_plan;
-use core_workspace_rs::port::{list_requests, parse_request_file, require_workspace};
-use core_yaml_rs::Value as Yaml;
+use preman_errors::PremanError;
+use preman_postman::port::convert::{FilePlan, plan_workspace};
+use preman_postman::port::model::{CLOUD_COLLECTION, parse_response};
+use preman_postman::port::progress::NoProgress;
+use preman_postman::port::source_from_js;
+use preman_postman::port::write::apply_plan;
+use preman_workspace::port::{list_requests, parse_request_file, require_workspace};
+use preman_yaml::Value as Yaml;
 use serde_json::{Value, json};
 use support::{TempDir, detail_of, yaml};
 

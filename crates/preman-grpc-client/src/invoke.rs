@@ -6,14 +6,14 @@ use std::io::Read;
 use std::time::Instant;
 
 use bytes::{Buf, Bytes, BytesMut};
-use core_http_rs::port::headers::KeyValue;
-use core_http_rs::port::transport::AbortSignal;
-use core_protobuf_rs::Method;
-use core_tls_rustls_rs::certs::TlsCertOptions;
 use http::{HeaderMap, HeaderName, HeaderValue, Request};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
 use indexmap::IndexMap;
+use preman_http::port::headers::KeyValue;
+use preman_http::port::transport::AbortSignal;
+use preman_protobuf::Method;
+use preman_tls_rustls::certs::TlsCertOptions;
 use serde_json::Value;
 
 use crate::cache::ChannelCache;
@@ -449,7 +449,7 @@ pub async fn invoke_unary(
         duration_ms,
         metadata,
         trailers: status.metadata.flatten(),
-        warnings: core_tls_rustls_rs::certs::failure_hints(None, &error_message, None),
+        warnings: preman_tls_rustls::certs::failure_hints(None, &error_message, None),
     })
 }
 

@@ -17,8 +17,8 @@ pub mod web;
 pub mod write;
 pub mod ws;
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::value::Value as Js;
+use preman_errors::PremanError;
+use preman_yaml::value::Value as Js;
 use serde_json::{Map, Value, json};
 
 use crate::js;

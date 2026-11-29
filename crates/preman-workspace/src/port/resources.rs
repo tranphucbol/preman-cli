@@ -1,11 +1,11 @@
 //! Port of `resources.ts`: `.postman/resources.yaml`, declared specs, and the include dirs a
 //! proto is loaded with.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
-use core_yaml_rs::check::safe_parse;
-use core_yaml_rs::parse::{Mode, parse};
 use indexmap::IndexSet;
+use preman_errors::PremanError;
+use preman_yaml::Value;
+use preman_yaml::check::safe_parse;
+use preman_yaml::parse::{Mode, parse};
 
 use super::atomic::with_bundled_proto_root;
 use super::discover::{ROOT_PATH, Workspace, or_empty};

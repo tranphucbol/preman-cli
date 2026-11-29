@@ -6,9 +6,9 @@
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::faker::FakerSource;
-use core_vars_rs::port::interpolate::DynamicSource;
+use preman_errors::PremanError;
+use preman_scripts::faker::FakerSource;
+use preman_vars::port::interpolate::DynamicSource;
 
 /// QuickJS wants a deep stack; see RULES (Sandbox threads).
 const FAKER_STACK_BYTES: usize = 8 * 1024 * 1024;

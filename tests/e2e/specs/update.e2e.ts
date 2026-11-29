@@ -14,7 +14,7 @@ import { prepare } from "../wdio.conf.js";
 // The updater end to end against a release this spec publishes: a local server answers for the
 // GitHub release, signed with a key made here, and the install it replaces is a fake one in a
 // directory whose name needs quoting. The e2e build reads the three stand-ins from its environment
-// (`app/src/updates.rs`); a release build has none of them.
+// (`apps/desktop/src/updates.rs`); a release build has none of them.
 //
 // Each test starts an app of its own, as `live/lifecycle.e2e.ts` does: one of them quits it.
 const MANIFEST_URL_ENV = "PREMAN_UPDATE_MANIFEST_URL";

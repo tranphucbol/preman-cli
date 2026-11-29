@@ -13,10 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use core_scripts_rs::send::HeaderValue;
-use core_tls_rustls_rs::certs::TlsCertOptions;
-use core_tls_rustls_rs::config::{NodeTlsError, client_config, failure_hints};
 use indexmap::IndexMap;
+use preman_scripts::send::HeaderValue;
+use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls_rustls::config::{NodeTlsError, client_config, failure_hints};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
@@ -132,7 +132,7 @@ pub struct Failure {
 impl Failure {
     fn new(message: impl Into<String>) -> Self {
         let message = message.into();
-        let hints = core_tls_rustls_rs::certs::failure_hints(None, &message, None);
+        let hints = preman_tls_rustls::certs::failure_hints(None, &message, None);
         Self { message, hints }
     }
 

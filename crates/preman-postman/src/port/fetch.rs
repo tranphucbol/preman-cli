@@ -1,9 +1,9 @@
 //! Port of `fetch.ts`: a whole cloud workspace read through the proxy, at most eight calls in
 //! flight. Everything runs as futures of one task, so progress counters move in order.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::value::Value;
 use futures::future::{BoxFuture, try_join_all};
+use preman_errors::PremanError;
+use preman_yaml::value::Value;
 use tokio::sync::Semaphore;
 
 use super::model::{

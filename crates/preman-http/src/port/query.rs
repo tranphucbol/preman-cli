@@ -1,6 +1,6 @@
 //! `http/query.ts`, and the `URLSearchParams` operations the http code calls on a URL.
 
-use core_scripts_rs::live::form_urlencode;
+use preman_scripts::live::form_urlencode;
 use url::Url;
 
 use super::headers::KeyValue;

@@ -1,7 +1,7 @@
 //! Port of `scripts/chain.ts`: which declared scripts a request runs, and in what order.
 //!
 //! [`ScriptGroup`] and [`RequestScript`] hold only the fields of `GroupDefinition` and
-//! `RequestScript` this reads; [`ScriptOrigin`] is core-workspace-rs's, which an inherited auth
+//! `RequestScript` this reads; [`ScriptOrigin`] is preman-workspace's, which an inherited auth
 //! carries too.
 
 /// The two wire protocols preman can invoke (`Protocol`), also the legal group-level prefixes.
@@ -39,8 +39,8 @@ pub fn known_script_types() -> impl Iterator<Item = &'static str> {
         .chain(POST_SCRIPT_TYPES)
 }
 
-pub use core_workspace_rs::port::definitions::GroupKind;
-pub use core_workspace_rs::port::files::{ScriptLevel, ScriptOrigin};
+pub use preman_workspace::port::definitions::GroupKind;
+pub use preman_workspace::port::files::{ScriptLevel, ScriptOrigin};
 
 /// `attribute`: only non-request origins are tagged (decision 8).
 fn attribute(origin: &ScriptOrigin, message: String) -> String {

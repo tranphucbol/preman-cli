@@ -1,8 +1,8 @@
 //! Port of `files.ts` and `inherit.ts`: reading a file a request names, kept inside the
 //! working directory, and the auth a request inherits.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
+use preman_errors::PremanError;
+use preman_yaml::Value;
 use serde::Serialize;
 
 use super::collections::RequestEntry;
@@ -104,7 +104,7 @@ impl FileReader {
 }
 
 /// `scripts/chain.ts`'s `ScriptLevel`. It lives here, below the scripts port, so that an
-/// inherited auth and an inherited script carry one origin type (core-scripts-rs re-exports it).
+/// inherited auth and an inherited script carry one origin type (preman-scripts re-exports it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScriptLevel {

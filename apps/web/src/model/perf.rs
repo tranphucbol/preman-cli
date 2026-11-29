@@ -2,8 +2,8 @@
 //! every console event and every keystroke, held to the TypeScript's numbers
 //! (`docs/performance.md`). Best of three after a discarded first, skipped when
 //! `PREMAN_SKIP_PERF=1` (CI, repo ADR 030) and in a debug build: run them with
-//! `cargo test --release -p preman-ui perf`. The page runs them as wasm, which is slower than
-//! the host; these gate the algorithm, and `e2e/specs/perf.e2e.ts` the keystroke in the page.
+//! `cargo test --release -p preman-web perf`. The page runs them as wasm, which is slower than
+//! the host; these gate the algorithm, and `tests/e2e/specs/perf.e2e.ts` the keystroke in the page.
 
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,7 @@ fn clock_skipped() -> bool {
         return true;
     }
     if cfg!(debug_assertions) {
-        eprintln!("skipped: a debug build; run `cargo test --release -p preman-ui perf`");
+        eprintln!("skipped: a debug build; run `cargo test --release -p preman-web perf`");
         return true;
     }
     false

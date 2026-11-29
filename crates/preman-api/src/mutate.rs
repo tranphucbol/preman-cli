@@ -2,26 +2,26 @@
 //! file's text (ADR-013), validated against the schema its own reader uses, and written
 //! atomically; a refused edit leaves the file as it was.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::atomic::write_file_atomic;
-use core_workspace_rs::port::environments::existing_environment_name;
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::paths::{
+use preman_errors::PremanError;
+use preman_workspace::port::atomic::write_file_atomic;
+use preman_workspace::port::environments::existing_environment_name;
+use preman_workspace::port::path;
+use preman_workspace::port::paths::{
     DEFINITION_FILE, ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, collections_dir_for, definition_path_for,
     environment_path_for, environments_dir_for, group_path_for, next_order,
     personal_environments_dir_for, request_path_for, sanitise_segment,
 };
-use core_workspace_rs::port::request_file::{GRPC_KIND, HTTP_KIND};
-use core_workspace_rs::port::schemas::{
+use preman_workspace::port::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::port::schemas::{
     ENVIRONMENT, GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST, OTHER_REQUEST,
 };
-use core_workspace_rs::port::text::{exists, read_utf8, trim};
-use core_yaml_rs::check::{Schema, safe_parse};
-use core_yaml_rs::edit::set_keyed_values;
-use core_yaml_rs::edit_in::{Step, delete_in, set_in};
-use core_yaml_rs::emit::stringify;
-use core_yaml_rs::parse::{Mode, parse_document};
-use core_yaml_rs::{Map, Value};
+use preman_workspace::port::text::{exists, read_utf8, trim};
+use preman_yaml::check::{Schema, safe_parse};
+use preman_yaml::edit::set_keyed_values;
+use preman_yaml::edit_in::{Step, delete_in, set_in};
+use preman_yaml::emit::stringify;
+use preman_yaml::parse::{Mode, parse_document};
+use preman_yaml::{Map, Value};
 
 use crate::fs::{io_error, is_dir, read_dir, usage};
 

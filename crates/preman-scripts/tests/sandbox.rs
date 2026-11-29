@@ -2,14 +2,12 @@
 //! Where QuickJS words an engine error differently from V8, the assertion names both and the
 //! difference is listed in `known-diffs.jsonl` (ADR-003).
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::live::{LiveBody, LiveRequest, Property, Url};
-use core_scripts_rs::send::HeaderValue;
-use core_scripts_rs::{
-    Sandbox, ScriptOrigin, ScriptOutcome, ScriptResponse, ScriptRun, TestStatus,
-};
-use core_vars_rs::port::store::{Scope, VariableStore};
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
+use preman_scripts::send::HeaderValue;
+use preman_scripts::{Sandbox, ScriptOrigin, ScriptOutcome, ScriptResponse, ScriptRun, TestStatus};
+use preman_vars::port::store::{Scope, VariableStore};
 
 const REAL_TRANS_ID_SCRIPT: &str = "const date = new Date();
 const prefix =

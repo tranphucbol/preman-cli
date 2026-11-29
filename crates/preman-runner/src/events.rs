@@ -2,10 +2,10 @@
 //! engine forwards these events to the window unchanged, so there is one definition of their
 //! shape and the fixture `crates/preman-protocol/fixtures/run-events.jsonl` checks it.
 
-use core_scripts_rs::sandbox::{ConsoleLine, SideRequestRecord};
-use core_scripts_rs::send::HeaderValue;
-use core_scripts_rs::{ScriptLevel, ScriptOrigin, TestResult, TestStatus};
 use indexmap::IndexMap;
+use preman_scripts::sandbox::{ConsoleLine, SideRequestRecord};
+use preman_scripts::send::HeaderValue;
+use preman_scripts::{ScriptLevel, ScriptOrigin, TestResult, TestStatus};
 use protocol::run as wire;
 
 pub use protocol::run::{
@@ -92,7 +92,7 @@ pub(crate) fn side_request(record: &SideRequestRecord) -> wire::SideRequestRecor
     }
 }
 
-pub(crate) fn sse_frame(frame: &core_http_rs::port::sse::SseFrame) -> wire::SseFrame {
+pub(crate) fn sse_frame(frame: &preman_http::port::sse::SseFrame) -> wire::SseFrame {
     wire::SseFrame {
         seq: frame.seq,
         at: frame.at,

@@ -19,7 +19,7 @@ const MIN_HEIGHT: f64 = 560.0;
 /// assertion never depends on the screen it runs on: the first-launch size of a throwaway profile.
 #[cfg(feature = "e2e")]
 const E2E_SIZE: (f64, f64) = (1200.0, 800.0);
-/// The frontend half of the WebDriver plugin (`e2e/vite.plugin.config.ts` writes it). Only an
+/// The frontend half of the WebDriver plugin (`tests/e2e/vite.plugin.config.ts` writes it). Only an
 /// `e2e` build has it, so the page itself never imports test code.
 #[cfg(feature = "e2e")]
 const E2E_PLUGIN_SCRIPT: &str = include_str!("../e2e/generated/wdio-plugin.js");
@@ -31,7 +31,7 @@ pub const TRAFFIC_LIGHT_HEIGHT_PX: f64 = 12.0;
 pub const TITLE_BAR_GUTTER_PX: f64 = 76.0;
 const OPAQUE: u8 = 255;
 
-/// The `window.__PREMAN_BOOT__` the page reads (`ui/src/bridge.rs`'s `Boot`).
+/// The `window.__PREMAN_BOOT__` the page reads (`apps/web/src/bridge.rs`'s `Boot`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Boot<'a> {

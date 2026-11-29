@@ -1,12 +1,12 @@
 //! Port of `environments.ts`: shared and personal environments, globals, and writing values
 //! back into a file in place.
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
-use core_yaml_rs::check::safe_parse;
-use core_yaml_rs::edit::set_keyed_values;
-use core_yaml_rs::parse::{Mode, parse};
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_yaml::Value;
+use preman_yaml::check::safe_parse;
+use preman_yaml::edit::set_keyed_values;
+use preman_yaml::parse::{Mode, parse};
 
 use super::discover::{ROOT_PATH, Workspace, or_empty};
 use super::path;
@@ -93,7 +93,7 @@ pub fn load_environment(file_path: &str) -> Result<EnvironmentEntry, PremanError
             .with_details(issues.iter().map(|i| i.line(ROOT_PATH)))
     })?;
 
-    let mut values = core_yaml_rs::Map::new();
+    let mut values = preman_yaml::Map::new();
     if let Some(Value::Seq(items)) = data.get(VALUES_FIELD) {
         for item in items {
             // `enabled: false` mirrors an unchecked row in the Postman UI.

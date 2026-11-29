@@ -4,8 +4,8 @@
 //! and again after, because that is what goes on the wire. A field a script assigned is taken
 //! verbatim; a field it only read is resolved again from the file (repo decision 039).
 
-use core_errors_rs::PremanError;
 use indexmap::{IndexMap, IndexSet};
+use preman_errors::PremanError;
 
 use super::interpolate::{DynamicSamples, DynamicSource, interpolate, interpolate_strict};
 use super::store::VariableStore;

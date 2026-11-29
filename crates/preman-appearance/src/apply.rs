@@ -1,5 +1,5 @@
 //! Port of `renderer/appearance/apply.ts`, split in two: this module decides every custom property
-//! and its value; the page (`preman-ui`) is the one place that writes them onto
+//! and its value; the page (`preman-web`) is the one place that writes them onto
 //! `documentElement.style`. Keeping the decision pure is what lets it be tested without a window.
 
 use crate::density::{Density, DensityTokens};

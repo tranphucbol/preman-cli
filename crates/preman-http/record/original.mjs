@@ -3,7 +3,7 @@
 // A recording crosses as JSON, which costs three things this module gives back and nothing else:
 //
 // - a `VariableStore` serializes to its fields (`{"scopes": {<scope>: Map}, "dirty": {...}}`)
-//   without its prototype; it gets the prototype back, as in core-auth-rs's adapter;
+//   without its prototype; it gets the prototype back, as in preman-auth's adapter;
 // - a `URL` has no own keys, so it crosses as a string (its `href`) both ways;
 // - `applyAuth`, `setHeaderIfAbsent`, `replaceHeader` and `mergeQuery` answer by mutating an
 //   argument, which a recorded result does not show. Each returns what it mutated next to what

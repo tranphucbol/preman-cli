@@ -2,9 +2,9 @@
 
 use std::cmp::Ordering;
 
-use core_api_rs::specs::{DeclaredSpec, LinkView, SpecsView};
-use core_protobuf_rs::jsval::is_js_space;
 use indexmap::IndexMap;
+use preman_api::specs::{DeclaredSpec, LinkView, SpecsView};
+use preman_protobuf::jsval::is_js_space;
 use serde_json::Value;
 
 use super::{js_ordered, to_json, value_json};

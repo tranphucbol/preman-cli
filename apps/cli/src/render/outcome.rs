@@ -2,18 +2,18 @@
 
 use std::sync::LazyLock;
 
-use core_errors_rs::Exit;
-use core_http_rs::port::invoke::NO_RESPONSE_STATUS;
-use core_protobuf_rs::json::{parse, stringify};
-use core_protobuf_rs::jsval::js_trim;
-use core_report_rs::{origin_tag, to_fixed};
-use core_runner_rs::{
+use indexmap::IndexMap;
+use preman_errors::Exit;
+use preman_http::port::invoke::NO_RESPONSE_STATUS;
+use preman_protobuf::json::{parse, stringify};
+use preman_protobuf::jsval::js_trim;
+use preman_report::{origin_tag, to_fixed};
+use preman_runner::{
     BailReason, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, ItemStatus,
     RunOutcome,
 };
-use core_scripts_rs::send::HeaderValue;
-use core_scripts_rs::tests::{TestResult, TestStatus, count_tests};
-use indexmap::IndexMap;
+use preman_scripts::send::HeaderValue;
+use preman_scripts::tests::{TestResult, TestStatus, count_tests};
 use regex::{Captures, Regex};
 use serde_json::Value;
 

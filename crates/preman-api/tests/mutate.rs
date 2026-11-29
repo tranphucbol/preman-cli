@@ -1,15 +1,15 @@
 mod support;
 
-use core_api_rs::catalog::{NodeKind, Protocol, build_catalog};
-use core_api_rs::mutate::{
+use preman_api::catalog::{NodeKind, Protocol, build_catalog};
+use preman_api::mutate::{
     FieldEdit, RequestKind, create_collection, create_environment_file, create_folder,
     create_request_file, delete_node, duplicate_environment_file, duplicate_request_file,
     edit_definition_file, edit_request_file, move_node, rename_node, reorder_siblings,
     replace_file_text,
 };
-use core_api_rs::{Step, Value};
-use core_workspace_rs::port::path::{basename, dirname};
-use core_workspace_rs::port::paths::personal_environments_dir_for;
+use preman_api::{Step, Value};
+use preman_workspace::port::path::{basename, dirname};
+use preman_workspace::port::paths::personal_environments_dir_for;
 use serde_json::json;
 use support::{clone_ws, collection_path, definition_path, read, usage};
 
@@ -68,7 +68,7 @@ fn commented(root: &str) -> String {
 
 fn yaml(file: &str) -> serde_json::Value {
     let text = read(file);
-    core_yaml_rs::parse::parse(&text, core_yaml_rs::parse::Mode::Strict)
+    preman_yaml::parse::parse(&text, preman_yaml::parse::Mode::Strict)
         .unwrap()
         .to_json(&|n| json!(n))
 }

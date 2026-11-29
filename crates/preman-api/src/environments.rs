@@ -3,12 +3,12 @@
 //! Its `selectEnvironment` is stricter than the run's (`selection::select_environment`): no
 //! environment is an error, and a name falls back to the filename stem.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::discover::{Workspace, require_workspace};
-use core_workspace_rs::port::environments::{
+use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_workspace::port::discover::{Workspace, require_workspace};
+use preman_workspace::port::environments::{
     EnvironmentEntry, find_environment, list_environments, save_environment_values,
 };
-use indexmap::IndexMap;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -3,12 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-use core_errors_rs::PremanError;
-use core_scripts_rs::live::{LiveBody, LiveRequest, Url};
-use core_scripts_rs::modules::SANDBOX_PACKAGES;
-use core_scripts_rs::{Sandbox, ScriptOutcome, ScriptRun};
-use core_vars_rs::port::interpolate::DynamicSource;
-use core_vars_rs::port::store::VariableStore;
+use preman_errors::PremanError;
+use preman_scripts::live::{LiveBody, LiveRequest, Url};
+use preman_scripts::modules::SANDBOX_PACKAGES;
+use preman_scripts::{Sandbox, ScriptOutcome, ScriptRun};
+use preman_vars::port::interpolate::DynamicSource;
+use preman_vars::port::store::VariableStore;
 
 const ROUNDS: u32 = 1000;
 const COLD_ROUNDS: u32 = 20;
@@ -26,7 +26,7 @@ fn request() -> Result<LiveRequest, PremanError> {
 
 fn run(sandbox: &mut Sandbox, code: &str) -> Result<ScriptOutcome, PremanError> {
     let mut store = VariableStore::default();
-    store.set(core_vars_rs::port::store::Scope::Environment, "id", "42");
+    store.set(preman_vars::port::store::Scope::Environment, "id", "42");
     let mut request = request()?;
     sandbox.run(ScriptRun::new(
         code,
@@ -107,7 +107,7 @@ fn main() -> Result<(), PremanError> {
     }
 
     let started = Instant::now();
-    let mut faker = core_scripts_rs::faker::FakerSource::new(None);
+    let mut faker = preman_scripts::faker::FakerSource::new(None);
     faker.generate("$randomFirstName")?;
     println!(
         "faker first value        {}",

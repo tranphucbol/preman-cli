@@ -12,15 +12,15 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use bytes::{Buf, BufMut};
-use core_errors_rs::PremanError;
-use core_grpc_rs::port::call::{ResolveGrpcCallOptions, ResolvedGrpcCall, resolve_grpc_call};
-use core_grpc_rs::port::client::{InvokeResult, SharedChannels};
-use core_grpc_rs::port::engine::GrpcEngine;
-use core_grpc_rs::port::entry_of;
-use core_http_rs::port::transport::AbortSignal;
-use core_protobuf_rs::{Method, deserialize, serialize};
-use core_tls_rustls_rs::certs::TlsCertOptions;
-use core_vars_rs::port::store::{Scope, VariableStore};
+use preman_errors::PremanError;
+use preman_grpc::port::call::{ResolveGrpcCallOptions, ResolvedGrpcCall, resolve_grpc_call};
+use preman_grpc::port::client::{InvokeResult, SharedChannels};
+use preman_grpc::port::engine::GrpcEngine;
+use preman_grpc::port::entry_of;
+use preman_http::port::transport::AbortSignal;
+use preman_protobuf::{Method, deserialize, serialize};
+use preman_tls_rustls::certs::TlsCertOptions;
+use preman_vars::port::store::{Scope, VariableStore};
 use serde_json::{Value, json};
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic::codegen::{BoxFuture, Service, http};
@@ -189,9 +189,9 @@ fn store(port: u16, mode: &str) -> VariableStore {
 
 fn resolve(port: u16, mode: &str) -> Result<ResolvedGrpcCall, Failure> {
     let file = ws().join("postman/collections/payment/Echo.request.yaml");
-    let request = core_yaml_rs::parse::parse(
+    let request = preman_yaml::parse::parse(
         &std::fs::read_to_string(&file)?,
-        core_yaml_rs::parse::Mode::Strict,
+        preman_yaml::parse::Mode::Strict,
     )?;
     let entry = entry_of(&json!({ "filePath": text(&file), "ancestors": [] }));
     let include = text(&ws().join("src/main/proto"));

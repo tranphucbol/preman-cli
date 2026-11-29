@@ -4,9 +4,9 @@
 
 use std::collections::HashSet;
 
-use core_workspace_rs::port::paths::{definition_path_for, node_id_for};
-use core_workspace_rs::port::text::{read_utf8, trim};
-use core_yaml_rs::parse::{Kind, Mode, Node, parse_document};
+use preman_workspace::port::paths::{definition_path_for, node_id_for};
+use preman_workspace::port::text::{read_utf8, trim};
+use preman_yaml::parse::{Kind, Mode, Node, parse_document};
 use serde::Serialize;
 
 use crate::catalog::{Catalog, CatalogNode, NodeKind};

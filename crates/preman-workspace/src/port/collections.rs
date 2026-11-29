@@ -3,10 +3,10 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::Value;
-use core_yaml_rs::parse::{Mode, parse};
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_yaml::Value;
+use preman_yaml::parse::{Mode, parse};
 
 use super::definitions::{GroupDefinition, GroupKind, read_group_definition};
 use super::discover::Workspace;

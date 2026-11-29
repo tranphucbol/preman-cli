@@ -1,4 +1,4 @@
-// api/import.ts: every curl and grpcurl line core-import-rs records, planned; then the paths only
+// api/import.ts: every curl and grpcurl line preman-import records, planned; then the paths only
 // a workspace reaches - free names, protos on this machine, the shared links they plan, the write
 // and its rename.
 import { CURL_TEXTS, GRPCURL_TEXTS } from "../../../preman-import/record/commands.mjs";

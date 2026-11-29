@@ -1,7 +1,7 @@
 //! `import/grpcurl.ts`: a split `grpcurl` command line to the fields of a unary gRPC request.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::paths::sanitise_segment;
+use preman_errors::PremanError;
+use preman_workspace::port::paths::sanitise_segment;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{

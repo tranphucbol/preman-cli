@@ -1,5 +1,5 @@
 //! The proto half of Electron's `engine/host.ts`: the method picker, message skeletons, the
-//! Manage protos overlay's specs calls and the command aside's plan, over `core_api_rs`.
+//! Manage protos overlay's specs calls and the command aside's plan, over `preman_api`.
 //!
 //! One `ProtoCache` per workspace, made on the first call that needs it and dropped after any call
 //! that writes specs, as `writeSpecs` drops it: the next index re-reads `resources.yaml` anyway,
@@ -7,17 +7,17 @@
 
 use std::sync::Mutex;
 
-use core_api_rs::PremanError;
-use core_api_rs::command::{CopySelectionArgs, copy_selection};
-use core_api_rs::host::{EngineHost, resolve_within_root};
-use core_api_rs::protos::ProtoCache;
-use core_api_rs::specs::{self, PlanOptions};
-use core_scripts_rs::faker::FakerSource;
-use core_workspace_rs::port::links::{canonical_shared_path, repo_root_for, shared_proto_root};
-use core_workspace_rs::port::path::{dirname, relative};
-use core_workspace_rs::port::paths::node_id_for;
-use core_yaml_rs::Value as Yaml;
-use core_yaml_rs::parse::{Mode, parse};
+use preman_api::PremanError;
+use preman_api::command::{CopySelectionArgs, copy_selection};
+use preman_api::host::{EngineHost, resolve_within_root};
+use preman_api::protos::ProtoCache;
+use preman_api::specs::{self, PlanOptions};
+use preman_scripts::faker::FakerSource;
+use preman_workspace::port::links::{canonical_shared_path, repo_root_for, shared_proto_root};
+use preman_workspace::port::path::{dirname, relative};
+use preman_workspace::port::paths::node_id_for;
+use preman_yaml::Value as Yaml;
+use preman_yaml::parse::{Mode, parse};
 use protocol::{LinkOverrides, MethodChoice, MethodChoices, RequestDraft};
 
 use crate::run_live::{WindowSelection, environment, selector_for};

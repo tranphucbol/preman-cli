@@ -1,16 +1,16 @@
 //! The HTTP/2 connection a unary call runs on, opened the way grpc-js's pick-first subchannel
 //! opens one: DNS, an optional HTTP CONNECT proxy (`grpc_proxy`, ADR-012), TLS with h2 ALPN from
-//! core-tls-rustls-rs, then the h2 handshake. Failures carry grpc-js's status text.
+//! preman-tls-rustls, then the h2 handshake. Failures carry grpc-js's status text.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use base64::Engine;
 use bytes::Bytes;
-use core_tls_rustls_rs::certs::TlsCertOptions;
-use core_tls_rustls_rs::config::{NodeTlsError, client_config};
 use hyper::client::conn::http2::{Builder, SendRequest};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use preman_tls_rustls::certs::TlsCertOptions;
+use preman_tls_rustls::config::{NodeTlsError, client_config};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 

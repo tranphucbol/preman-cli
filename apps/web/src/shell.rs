@@ -2,7 +2,7 @@
 //! the console, and the status bar.
 //!
 //! The class strings are `App.tsx`'s, `Island.tsx`'s, `Handle.tsx`'s and `Controls.tsx`'s, whole
-//! and literal so Tailwind finds them when `web/shell.css` scans this file (`@source`).
+//! and literal so Tailwind finds them when `apps/web/island/shell.css` scans this file (`@source`).
 
 use appearance::islands::WindowStyle;
 use appearance::preferences::Preferences;

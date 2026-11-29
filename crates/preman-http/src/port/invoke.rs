@@ -5,9 +5,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use core_scripts_rs::send::HeaderValue;
-use core_tls_rustls_rs::certs::TlsCertOptions;
 use indexmap::IndexMap;
+use preman_scripts::send::HeaderValue;
+use preman_tls_rustls::certs::TlsCertOptions;
 use url::Url;
 
 use super::body::BodyBytes;

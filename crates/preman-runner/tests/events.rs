@@ -6,13 +6,13 @@ mod support;
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use core_errors_rs::{Exit, PremanError};
-use core_runner_rs::{
+use preman_errors::{Exit, PremanError};
+use preman_runner::{
     AbortSignal, BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult,
     RunThread, SelectionPort, run_selection,
 };
-use core_workspace_rs::port::collections::{RunTarget, target_label};
-use core_workspace_rs::port::environments::EnvironmentEntry;
+use preman_workspace::port::collections::{RunTarget, target_label};
+use preman_workspace::port::environments::EnvironmentEntry;
 use serde_json::Value;
 use support::{Clone, Collect, Failure, servers, text};
 
@@ -315,7 +315,7 @@ fn givenGrpcRequestWithDisabledMetadata_whenRun_thenTheDisabledEntryIsAbsent() {
 fn givenRequestSent_whenStructuredCloned_thenTheSentPayloadSurvives() {
     let observed = observe(&dead_grpc("payment/Echo"), false);
     let sent = first_of(&observed.events, "request-sent").expect("request-sent");
-    let event: core_runner_rs::RunEvent =
+    let event: preman_runner::RunEvent =
         serde_json::from_value(sent.clone()).expect("the event parses back");
     assert_eq!(
         serde_json::to_value(event).expect("and serialises"),
@@ -555,9 +555,9 @@ fn givenCliRun_whenNoSinkPassed_thenOutcomeIsByteIdenticalToBefore() {
         format!("{:?}", seen.report().console_lines)
     );
     assert_eq!(plain.protocol(), "http");
-    let body = |outcome: &core_runner_rs::RunOutcome| match outcome {
-        core_runner_rs::RunOutcome::Http(http) => Some(http.invoke.body.clone()),
-        core_runner_rs::RunOutcome::Grpc(_) => None,
+    let body = |outcome: &preman_runner::RunOutcome| match outcome {
+        preman_runner::RunOutcome::Http(http) => Some(http.invoke.body.clone()),
+        preman_runner::RunOutcome::Grpc(_) => None,
     };
     assert_eq!(body(&plain), body(seen));
 }
@@ -808,7 +808,7 @@ fn givenCertPathRelative_whenCertBaseDirDiffersFromDir_thenResolvedAgainstCertBa
 fn givenGroupWithAssertions_whenAggregateTests_thenTotalsSummed() {
     let observed = run_with_sink("admin");
     let group = ok(&observed).group.as_ref().expect("a group");
-    let summed = core_runner_rs::outcome::aggregate_tests(&group.items);
+    let summed = preman_runner::outcome::aggregate_tests(&group.items);
     let counted: usize = group
         .items
         .iter()
@@ -825,10 +825,10 @@ fn givenGroupWithAssertions_whenAggregateTests_thenTotalsSummed() {
 
 fn http_body(result: &RunSelectionResult) -> Value {
     match result.outcome.as_ref().expect("a single-request outcome") {
-        core_runner_rs::RunOutcome::Http(http) => {
+        preman_runner::RunOutcome::Http(http) => {
             serde_json::from_str(&http.invoke.body).expect("a JSON body")
         }
-        core_runner_rs::RunOutcome::Grpc(_) => panic!("not an HTTP outcome"),
+        preman_runner::RunOutcome::Grpc(_) => panic!("not an HTTP outcome"),
     }
 }
 

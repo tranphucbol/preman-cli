@@ -5,27 +5,27 @@
 //! one reads `PREMAN_SHARED_PROTO_ROOT` as the TypeScript does. The twins exist so a caller (and
 //! a test) can pick the root without mutating the process environment.
 //!
-//! `resources.yaml` is written with `core_yaml_rs::edit_in::set_in`, which splices the specs
+//! `resources.yaml` is written with `preman_yaml::edit_in::set_in`, which splices the specs
 //! list into the text where the TypeScript re-prints the document (ADR-013): byte-identical
 //! whenever the `yaml` package's round trip leaves the rest alone, which on a file it wrote
 //! itself it does.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::atomic::{with_bundled_proto_root, write_file_atomic};
-use core_workspace_rs::port::discover::{Workspace, require_workspace};
-use core_workspace_rs::port::links::{
+use indexmap::{IndexMap, IndexSet};
+use preman_errors::PremanError;
+use preman_workspace::port::atomic::{with_bundled_proto_root, write_file_atomic};
+use preman_workspace::port::discover::{Workspace, require_workspace};
+use preman_workspace::port::links::{
     SharedLink, declared_shared_path, link_name_for, link_name_for_repo, list_shared_links,
     read_shared_link, repo_root_for, resolve_shared_path, shared_proto_root, write_shared_link,
 };
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::resources::{
+use preman_workspace::port::path;
+use preman_workspace::port::resources::{
     SpecVia, derive_include_dirs, load_resources, resolve_declared_spec,
 };
-use core_workspace_rs::port::text::{code_unit_compare, exists, read_utf8};
-use core_yaml_rs::Value;
-use core_yaml_rs::edit_in::{Step, set_in};
-use core_yaml_rs::parse::{Mode, parse};
-use indexmap::{IndexMap, IndexSet};
+use preman_workspace::port::text::{code_unit_compare, exists, read_utf8};
+use preman_yaml::Value;
+use preman_yaml::edit_in::{Step, set_in};
+use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Path separator used inside resources.yaml, which is a committed file and so is posix.
@@ -330,7 +330,7 @@ fn load_error_for(
     let own = derive_include_dirs(&[source.to_string()], repo_root, shared_root, None);
     let unique: IndexSet<String> = own.into_iter().chain(extra.iter().cloned()).collect();
     let include_dirs = with_bundled_proto_root(&unique.into_iter().collect::<Vec<_>>());
-    core_protobuf_rs::schema::load_proto_file(source, &include_dirs).err()
+    preman_protobuf::schema::load_proto_file(source, &include_dirs).err()
 }
 
 fn plan_for(

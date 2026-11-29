@@ -1277,7 +1277,7 @@
       "name": "setKeyedValues",
       "file": "packages/core/src/workspace/environments.ts",
       "line": 160,
-      "reason": "takes a `yaml` Document, which has methods and does not cross as JSON; ported as `core_yaml_rs::edit::set_keyed_values` and proven by its golden tests (ADR-013)"
+      "reason": "takes a `yaml` Document, which has methods and does not cross as JSON; ported as `preman_yaml::edit::set_keyed_values` and proven by its golden tests (ADR-013)"
     }
   ]
 }

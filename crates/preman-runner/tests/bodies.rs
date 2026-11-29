@@ -1,8 +1,8 @@
 //! `test/bodies.test.ts`, ported (ADR-028).
 #![allow(non_snake_case)]
 
-use core_errors_rs::PremanError;
-use core_runner_rs::BodyStore;
+use preman_errors::PremanError;
+use preman_runner::BodyStore;
 
 const PREVIEW_BYTES: usize = 256 * 1024;
 const FORMAT_LIMIT_BYTES: usize = 2 * 1024 * 1024;

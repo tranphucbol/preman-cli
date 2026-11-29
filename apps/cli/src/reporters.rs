@@ -1,7 +1,7 @@
 //! `packages/cli/src/reporters/`: cli, json and junit, and which of them writes to stdout.
 
-use core_errors_rs::PremanError;
-use core_report_rs::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
+use preman_errors::PremanError;
+use preman_report::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
 
 use crate::render::outcome::{render_group_outcome, render_outcome};
 
@@ -89,7 +89,7 @@ pub fn resolve_reporters(names: &[String]) -> Result<Vec<Reporter>, PremanError>
     let requested: Vec<String> = names
         .iter()
         .flat_map(|name| name.split(REPORTER_SEPARATOR))
-        .map(|name| core_protobuf_rs::jsval::js_trim(name).to_string())
+        .map(|name| preman_protobuf::jsval::js_trim(name).to_string())
         .collect();
     let requested = if requested.is_empty() {
         vec![DEFAULT_REPORTER.to_string()]

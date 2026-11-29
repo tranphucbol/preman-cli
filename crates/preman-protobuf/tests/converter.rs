@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use core_protobuf_rs::{Schema, base64, json, load_descriptor_set, load_proto_file};
+use preman_protobuf::{Schema, base64, json, load_descriptor_set, load_proto_file};
 use serde_json::Value;
 
 fn fixtures() -> PathBuf {

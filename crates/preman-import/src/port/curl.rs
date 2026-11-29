@@ -1,8 +1,8 @@
 //! `import/curl.ts`: a split `curl` command line to the fields of an HTTP request.
 
-use core_errors_rs::PremanError;
-use core_workspace_rs::port::paths::sanitise_segment;
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_workspace::port::paths::sanitise_segment;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{

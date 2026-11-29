@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
-use core_errors_rs::PremanError;
-use core_yaml_rs::{Map, Value as Yaml};
+use preman_errors::PremanError;
+use preman_yaml::{Map, Value as Yaml};
 use serde_json::{Value, json};
 
 use crate::js;
@@ -461,7 +461,7 @@ pub fn save_environment_values(
 }
 
 /// `setKeyedValues` takes a `yaml` Document, which crosses as its JS value (`toJSON`). The
-/// edit itself is `core_yaml_rs::edit::set_keyed_values` on text; across the bridge only its
+/// edit itself is `preman_yaml::edit::set_keyed_values` on text; across the bridge only its
 /// refusals can be observed, so this runs the edit on the value written out and reports those.
 pub fn set_keyed_values(
     doc: serde_json::Value,
@@ -472,9 +472,9 @@ pub fn set_keyed_values(
     let _ = file_path;
     let text = match yaml_of(&doc) {
         None | Some(Yaml::Null) => String::new(),
-        Some(value) => core_yaml_rs::emit::stringify(&value),
+        Some(value) => preman_yaml::emit::stringify(&value),
     };
-    core_yaml_rs::edit::set_keyed_values(&text, &field, &string_map(&updates)).map(|_| ())
+    preman_yaml::edit::set_keyed_values(&text, &field, &string_map(&updates)).map(|_| ())
 }
 
 pub fn resolve_auth(

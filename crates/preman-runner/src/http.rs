@@ -1,24 +1,24 @@
 //! `runHttpRequest`: build, run the pre-request scripts, resolve again, send, report.
 
-use core_errors_rs::{Exit, PremanError};
-use core_http_rs::port::body::BodyBytes;
-use core_http_rs::port::invoke::{
+use indexmap::IndexMap;
+use preman_errors::{Exit, PremanError};
+use preman_http::port::body::BodyBytes;
+use preman_http::port::invoke::{
     HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http,
 };
-use core_http_rs::port::request::{
+use preman_http::port::request::{
     BuildHttpRequestOptions, build_live_http_request, finalise_http_request,
 };
-use core_http_rs::port::sse::SseFrame;
-use core_http_rs::port::transport::{HttpStreamOpen, HttpStreamSink};
-use core_scripts_rs::chain::{
+use preman_http::port::sse::SseFrame;
+use preman_http::port::transport::{HttpStreamOpen, HttpStreamSink};
+use preman_scripts::chain::{
     POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of, resolve_script_chain,
 };
-use core_scripts_rs::live::{LiveBody, LiveRequest, Property};
-use core_scripts_rs::sandbox::ScriptResponse;
-use core_scripts_rs::send::HeaderValue;
-use core_workspace_rs::port::files::resolve_auth;
-use core_yaml_rs::Value as Yaml;
-use indexmap::IndexMap;
+use preman_scripts::live::{LiveBody, LiveRequest, Property};
+use preman_scripts::sandbox::ScriptResponse;
+use preman_scripts::send::HeaderValue;
+use preman_workspace::port::files::resolve_auth;
+use preman_yaml::Value as Yaml;
 use protocol::run::{FailureStage, SentRequest, Status};
 
 use crate::emit::{Emitter, RequestEvents, timings};

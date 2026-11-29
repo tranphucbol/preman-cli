@@ -10,10 +10,10 @@ pub mod junit;
 pub mod origin;
 pub mod xml;
 
-pub use core_protobuf_rs::json::{parse as parse_json, stringify};
 pub use json::{to_group_json_report, to_json_report};
 pub use junit::{RunReport, to_junit_report};
 pub use origin::origin_tag;
+pub use preman_protobuf::json::{parse as parse_json, stringify};
 pub use xml::{XmlElement, escape_xml, render_xml};
 
 /// `Number(x.toFixed(digits))`: the duration a report carries, three decimals at most.
@@ -24,7 +24,7 @@ pub fn fixed_number(x: f64, digits: usize) -> f64 {
 /// `x.toFixed(digits)`: the nearest decimal, a tie going away from zero as in JS.
 pub fn to_fixed(x: f64, digits: usize) -> String {
     if !x.is_finite() {
-        return core_protobuf_rs::jsval::number_to_string(x);
+        return preman_protobuf::jsval::number_to_string(x);
     }
     let formatted = format!("{x:.digits$}");
     // Rust rounds an exact tie to even; JS takes the larger magnitude. A tie is exact only when

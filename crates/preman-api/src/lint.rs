@@ -7,19 +7,19 @@
 //! is byte-identical to the TypeScript's. Anything needing a resolved variable is left out: a
 //! `{{token}}` may be set by a script in another request.
 
-use core_auth_rs::port::credentials::SUPPORTED_AUTH_TYPES;
-use core_errors_rs::PremanError;
-use core_http_rs::port::body::{
+use preman_auth::port::credentials::SUPPORTED_AUTH_TYPES;
+use preman_errors::PremanError;
+use preman_http::port::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
-use core_workspace_rs::port::collections::{RequestEntry, list_requests};
-use core_workspace_rs::port::discover::require_workspace;
-use core_workspace_rs::port::links::shared_proto_root;
-use core_workspace_rs::port::path;
-use core_workspace_rs::port::paths::node_id_for;
-use core_workspace_rs::port::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
-use core_workspace_rs::port::text::{exists, trim};
-use core_yaml_rs::Value;
+use preman_workspace::port::collections::{RequestEntry, list_requests};
+use preman_workspace::port::discover::require_workspace;
+use preman_workspace::port::links::shared_proto_root;
+use preman_workspace::port::path;
+use preman_workspace::port::paths::node_id_for;
+use preman_workspace::port::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
+use preman_workspace::port::text::{exists, trim};
+use preman_yaml::Value;
 use serde::Serialize;
 
 use crate::specs::describe_specs_in;

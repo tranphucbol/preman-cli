@@ -1,4 +1,4 @@
-use core_workspace_rs::port::files::{ScriptLevel, ScriptOrigin};
+use preman_workspace::port::files::{ScriptLevel, ScriptOrigin};
 
 /// `originTag`. Decision 8: only a non-request origin is named, so inheritance does not reformat
 /// the output of the request-level scripts that were the only kind preman used to run.

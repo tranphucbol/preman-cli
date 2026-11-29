@@ -3,7 +3,7 @@
 
 use std::sync::OnceLock;
 
-use core_errors_rs::{Exit, PremanError};
+use preman_errors::{Exit, PremanError};
 
 use super::path;
 use super::text::{exists, io_message};

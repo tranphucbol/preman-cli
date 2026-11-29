@@ -3,7 +3,7 @@
 // A recording crosses as JSON, which costs four things this module gives back and nothing else:
 //
 // - a `VariableStore` serializes to its fields without its prototype; it gets it back, as in
-//   core-http-rs's adapter;
+//   preman-http's adapter;
 // - `applyGrpcAuth` answers by mutating a `PropertyList`, which crosses as its rows. The adapter
 //   builds the list call.ts builds and returns the rows it was left with next to the warnings;
 // - `resolveMethod` and `resolveGrpcCall` take `includeDirsFor`, a function; the adapter takes

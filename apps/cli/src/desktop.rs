@@ -1,8 +1,8 @@
 //! `packages/cli/src/desktop.ts`: `preman open`, which hands the workspace to preman.app.
 
-use core_errors_rs::PremanError;
-use core_protobuf_rs::jsval::js_trim;
-use core_workspace_rs::port::discover::require_workspace;
+use preman_errors::PremanError;
+use preman_protobuf::jsval::js_trim;
+use preman_workspace::port::discover::require_workspace;
 
 const MACOS: &str = "darwin";
 const OPEN_COMMAND: &str = "open";

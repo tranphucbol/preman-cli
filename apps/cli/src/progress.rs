@@ -6,7 +6,7 @@
 use std::io::{IsTerminal, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use core_postman_rs::port::progress::{MigrationPhase, MigrationProgress, MigrationReporter};
+use preman_postman::port::progress::{MigrationPhase, MigrationProgress, MigrationReporter};
 
 use crate::render::migrate::render_progress;
 

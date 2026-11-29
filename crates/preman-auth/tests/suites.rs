@@ -2,13 +2,13 @@
 //! and every recorded failure replayed for its text: `rust-anything diff` compares only that a
 //! case threw.
 
-use core_errors_rs::Exit;
-use core_vars_rs::port::interpolate::NoGenerators;
-use core_vars_rs::port::store::{Scope, VariableStore};
-use core_yaml_rs::value::{Map, Value};
+use preman_errors::Exit;
+use preman_vars::port::interpolate::NoGenerators;
+use preman_vars::port::store::{Scope, VariableStore};
+use preman_yaml::value::{Map, Value};
 use serde_json::json;
 
-use core_auth_rs::port::credentials::{
+use preman_auth::port::credentials::{
     RenderedAuth, RenderedAuthResult, SUPPORTED_AUTH_TYPES, render_auth,
 };
 
@@ -267,7 +267,7 @@ fn given_recorded_failures_when_replayed_then_messages_details_and_exit_codes_ma
             );
         }
         // Every failure, the engine's included, through the bindings' surface.
-        let bridged = core_auth_rs::port::render_auth(args[0].clone(), args[1].clone());
+        let bridged = preman_auth::port::render_auth(args[0].clone(), args[1].clone());
         assert_eq!(
             bridged.err().map(|message| json!(message)),
             Some(expected["message"].clone()),

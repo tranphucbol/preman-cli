@@ -10,14 +10,14 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use core_errors_rs::PremanError;
-use core_grpc_rs::port::schema::split_method_path;
-use core_protobuf_rs::json::stringify;
-use core_protobuf_rs::schema::{Schema, field_key, load_proto_file};
-use core_workspace_rs::port::discover::require_workspace;
-use core_workspace_rs::port::resources::load_resources;
-use core_workspace_rs::port::text::{io_message, locale_compare};
 use indexmap::IndexMap;
+use preman_errors::PremanError;
+use preman_grpc::port::schema::split_method_path;
+use preman_protobuf::json::stringify;
+use preman_protobuf::schema::{Schema, field_key, load_proto_file};
+use preman_workspace::port::discover::require_workspace;
+use preman_workspace::port::resources::load_resources;
+use preman_workspace::port::text::{io_message, locale_compare};
 use prost_reflect::{EnumDescriptor, FieldDescriptor, FileDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value};
