@@ -14,7 +14,7 @@ use preman_tls::config::{NodeTlsError, client_config};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::status::{Status, UNAVAILABLE};
+use crate::client::status::{Status, UNAVAILABLE};
 
 /// One open HTTP/2 connection; clones share it.
 pub type Sender = SendRequest<Message>;

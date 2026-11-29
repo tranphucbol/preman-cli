@@ -2,9 +2,9 @@
 
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_grpc::port::client::InvokeResult;
-use preman_grpc::port::schema::SchemaSource;
-use preman_grpc::port::target::GrpcTarget;
+use preman_grpc::client::InvokeResult;
+use preman_grpc::schema::SchemaSource;
+use preman_grpc::target::GrpcTarget;
 use preman_http::invoke::HttpInvokeResult;
 use preman_http::target::HttpTarget;
 use preman_scripts::TestResult;

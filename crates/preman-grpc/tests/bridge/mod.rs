@@ -1,39 +1,29 @@
-//! The Rust port of `packages/core/src/grpc/`.
-//!
-//! Rust callers use the modules below (`core::grpc` in the glossary): [`call`] resolves a request,
-//! [`engine`] sends it over an injectable channel cache (the client itself is the plain crate
-//! preman-grpc-client, re-exported as [`client`]). The protobufjs half (loading `.proto`
-//! files and descriptors, JSON conversion both ways) is the plain crate preman-protobuf. This
-//! file is only the JS-facing surface the bindings call, in the shapes `record/original.mjs`
-//! hands the original: a store as its fields, a `PropertyList` as its rows, `includeDirs` as a
-//! list where the original takes a resolver, and a resolved method as a summary plus the bytes
-//! its serializers produce for the probes the case names.
+//! The JS-facing surface `cases.jsonl` was recorded through, kept for the replay in
+//! `tests/golden.rs`, in the shapes `record/original.mjs` hands the original: a store as its
+//! fields, a `PropertyList` as its rows, `includeDirs` as a list where the original takes a
+//! resolver, and a resolved method as a summary plus the bytes its serializers produce for the
+//! probes the case names.
 
-#![forbid(unsafe_code)]
-
-pub mod auth;
-pub mod call;
-pub mod engine;
-pub mod message;
-pub mod schema;
-pub mod target;
-
-pub use preman_grpc_client as client;
+mod errors;
+#[path = "../../../preman-http/tests/bridge/values.rs"]
+#[allow(dead_code)]
+mod values;
 
 use std::sync::Arc;
 
 use preman_errors::PremanError;
 use preman_http::headers::json_to_yaml;
-use preman_http::values::{js_string, store_from_js};
 use preman_protobuf::json::stringify;
 use preman_scripts::live::{Property, PropertyList};
 use preman_vars::interpolate::NoGenerators;
 use preman_workspace::collections::RequestEntry;
 use preman_workspace::definitions::{GroupDefinition, GroupKind};
 use serde_json::{Value, json};
+use values::{js_string, store_from_js};
 
-use crate::js;
-use schema::ResolvedMethod;
+use preman_golden as js;
+use preman_grpc::schema::ResolvedMethod;
+use preman_grpc::{auth, call, message, schema, target};
 
 fn message(error: PremanError) -> String {
     error.message

@@ -13,14 +13,14 @@ use std::task::{Context, Poll};
 
 use bytes::{Buf, BufMut};
 use preman_errors::PremanError;
-use preman_grpc::port::call::{ResolveGrpcCallOptions, ResolvedGrpcCall, resolve_grpc_call};
-use preman_grpc::port::client::{InvokeResult, SharedChannels};
-use preman_grpc::port::engine::GrpcEngine;
-use preman_grpc::port::entry_of;
+use preman_grpc::call::{ResolveGrpcCallOptions, ResolvedGrpcCall, resolve_grpc_call};
+use preman_grpc::client::{InvokeResult, SharedChannels};
+use preman_grpc::engine::GrpcEngine;
 use preman_http::transport::AbortSignal;
 use preman_protobuf::{Method, deserialize, serialize};
 use preman_tls::certs::TlsCertOptions;
 use preman_vars::store::{Scope, VariableStore};
+use preman_workspace::collections::RequestEntry;
 use serde_json::{Value, json};
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic::codegen::{BoxFuture, Service, http};
@@ -193,7 +193,18 @@ fn resolve(port: u16, mode: &str) -> Result<ResolvedGrpcCall, Failure> {
         &std::fs::read_to_string(&file)?,
         preman_yaml::parse::Mode::Strict,
     )?;
-    let entry = entry_of(&json!({ "filePath": text(&file), "ancestors": [] }));
+    let entry = RequestEntry {
+        file_path: text(&file),
+        file: String::new(),
+        name: String::new(),
+        kind: String::new(),
+        order: None,
+        collection: String::new(),
+        folders: Vec::new(),
+        path: String::new(),
+        ancestors: Vec::new(),
+        label: None,
+    };
     let include = text(&ws().join("src/main/proto"));
     let mut generated = |name: &str| -> Result<String, PremanError> { Ok(format!("gen-{name}")) };
     let resolved = resolve_grpc_call(ResolveGrpcCallOptions {

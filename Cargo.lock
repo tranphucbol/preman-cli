@@ -4761,34 +4761,6 @@ dependencies = [
 name = "preman-grpc"
 version = "0.1.0"
 dependencies = [
- "bytes",
- "futures",
- "indexmap 2.14.2",
- "napi",
- "napi-build",
- "napi-derive",
- "preman-auth",
- "preman-errors",
- "preman-grpc-client",
- "preman-http",
- "preman-json",
- "preman-protobuf",
- "preman-scripts",
- "preman-tls",
- "preman-vars",
- "preman-workspace",
- "preman-yaml",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tonic",
-]
-
-[[package]]
-name = "preman-grpc-client"
-version = "0.1.0"
-dependencies = [
  "base64 0.22.1",
  "bytes",
  "flate2",
@@ -4798,15 +4770,25 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap 2.14.2",
+ "preman-auth",
+ "preman-errors",
+ "preman-golden",
  "preman-http",
+ "preman-json",
  "preman-protobuf",
+ "preman-scripts",
  "preman-tls",
+ "preman-vars",
+ "preman-workspace",
  "preman-yaml",
  "rustls",
  "rustls-pki-types",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",
+ "tokio-stream",
+ "tonic",
  "url",
 ]
 
@@ -4820,11 +4802,9 @@ dependencies = [
  "getrandom 0.3.4",
  "httparse",
  "indexmap 2.14.2",
- "napi",
- "napi-build",
- "napi-derive",
  "preman-auth",
  "preman-errors",
+ "preman-golden",
  "preman-json",
  "preman-scripts",
  "preman-tls",

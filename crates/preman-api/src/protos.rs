@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_grpc::port::schema::split_method_path;
+use preman_grpc::schema::split_method_path;
 use preman_protobuf::json::stringify;
 use preman_protobuf::schema::{Schema, field_key, load_proto_file};
 use preman_workspace::discover::require_workspace;

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response};
-use preman_grpc_client::{FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
+use preman_grpc::client::{FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
 use preman_http::headers::KeyValue;
 use preman_http::transport::AbortSignal;
 use preman_protobuf::{Method, load_proto_file};

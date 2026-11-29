@@ -19,7 +19,7 @@ pub mod shell;
 use indexmap::{IndexMap, IndexSet};
 use preman_auth::port::credentials::{RenderedAuth, render_auth};
 use preman_errors::{Exit, PremanError};
-use preman_grpc::port::call::{ResolveGrpcCallOptions, resolve_grpc_call};
+use preman_grpc::call::{ResolveGrpcCallOptions, resolve_grpc_call};
 use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
 use preman_http::headers::{normalize_properties, yaml_to_json};
 use preman_http::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};

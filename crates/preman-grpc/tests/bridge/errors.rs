@@ -7,15 +7,15 @@
 //! reader there, prost's decoder here). Those are compared up to that prefix; their details,
 //! which preman writes, are compared whole.
 
+use super::values::{js_string, store_from_js};
 use preman_errors::PremanError;
 use preman_http::headers::json_to_yaml;
-use preman_http::values::{js_string, store_from_js};
 use preman_vars::interpolate::NoGenerators;
 use serde_json::Value;
 
-use preman_grpc::port::{self, auth, call, message, schema, target};
+use preman_grpc::{auth, call, message, schema, target};
 
-const ERRORS: &str = include_str!("errors.jsonl");
+const ERRORS: &str = include_str!("../errors.jsonl");
 const LIBRARY_TEXT: [&str; 2] = [
     "failed to load embedded methodDescriptor: ",
     "failed to load ",
@@ -39,25 +39,25 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
         "resolveTarget" => target::resolve_target(&target::ResolveTargetOptions {
             url: js_string(&options["url"]),
             workspace_root: js_string(&options["workspaceRoot"]),
-            override_url: port::optional_string(&options["override"]),
-            tls_override: port::optional(&options["tlsOverride"])
+            override_url: super::optional_string(&options["override"]),
+            tls_override: super::optional(&options["tlsOverride"])
                 .map(|v| v.as_bool() == Some(true)),
-            default_port: port::optional(&options["defaultPort"]).and_then(Value::as_f64),
+            default_port: super::optional(&options["defaultPort"]).and_then(Value::as_f64),
         })
         .map(drop),
         "applyGrpcAuth" => {
-            let mut metadata = port::property_list(&options["metadata"]);
+            let mut metadata = super::property_list(&options["metadata"]);
             let store = store_from_js(&options["store"]).unwrap_or_else(fail);
             let auth = json_to_yaml(&options["auth"]);
             auth::apply_grpc_auth(auth.as_ref(), &mut metadata, &store, &mut NoGenerators).map(drop)
         }
         "resolveMethod" => {
-            let dirs = port::include_dirs(&options["includeDirs"]);
-            let location = port::optional_string(&options["schemaLocation"]);
+            let dirs = super::include_dirs(&options["includeDirs"]);
+            let location = super::optional_string(&options["schemaLocation"]);
             schema::resolve_method(&schema::ResolveMethodOptions {
                 request_file_path: &js_string(&options["requestFilePath"]),
                 schema_location: location.as_deref(),
-                method_descriptor: port::optional(&options["methodDescriptor"]),
+                method_descriptor: super::optional(&options["methodDescriptor"]),
                 method_path: &js_string(&options["methodPath"]),
                 include_dirs_for: &|_| dirs.clone(),
                 prefer_descriptor: flag(options, "preferDescriptor"),
@@ -65,18 +65,18 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
             .map(drop)
         }
         "resolveGrpcCall" => {
-            let entry = port::entry_of(&options["entry"]);
+            let entry = super::entry_of(&options["entry"]);
             let request = json_to_yaml(&options["request"]).unwrap_or(preman_yaml::Value::Null);
             let store = store_from_js(&options["store"]).unwrap_or_else(fail);
-            let dirs = port::include_dirs(&options["includeDirs"]);
-            let url_override = port::optional_string(&options["urlOverride"]);
+            let dirs = super::include_dirs(&options["includeDirs"]);
+            let url_override = super::optional_string(&options["urlOverride"]);
             call::resolve_grpc_call(call::ResolveGrpcCallOptions {
                 entry: &entry,
                 request: &request,
                 store: &store,
                 workspace_root: &js_string(&options["workspaceRoot"]),
                 url_override: url_override.as_deref(),
-                tls_override: port::optional(&options["tlsOverride"])
+                tls_override: super::optional(&options["tlsOverride"])
                     .map(|v| v.as_bool() == Some(true)),
                 include_dirs_for: &|_| dirs.clone(),
                 prefer_descriptor: flag(options, "preferDescriptor"),
@@ -91,7 +91,8 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
 #[test]
 fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_match() {
     let mut checked = 0;
-    for line in ERRORS.lines().filter(|line| !line.trim().is_empty()) {
+    let errors = preman_golden::resolve(ERRORS);
+    for line in errors.lines().filter(|line| !line.trim().is_empty()) {
         let row: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
         let name = row["fn"].as_str().unwrap_or_default();
         let args = row["args"].as_array().cloned().unwrap_or_default();
@@ -99,7 +100,7 @@ fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_
         let want = expected["message"].as_str().unwrap_or_default();
         if expected["preman"] != Value::Bool(true) {
             // A TypeError the bridge raises as text; only shouldUseTls has one.
-            let got = port::should_use_tls(args[0].clone()).expect_err(line);
+            let got = super::should_use_tls(args[0].clone()).expect_err(line);
             assert_eq!(want, got, "{line}");
             checked += 1;
             continue;

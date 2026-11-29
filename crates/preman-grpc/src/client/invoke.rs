@@ -16,12 +16,12 @@ use preman_protobuf::Method;
 use preman_tls::certs::TlsCertOptions;
 use serde_json::Value;
 
-use crate::cache::ChannelCache;
-use crate::status::{
+use crate::client::cache::ChannelCache;
+use crate::client::status::{
     CANCELLED, DEADLINE_EXCEEDED, INTERNAL, Metadata, OK, PERMISSION_DENIED, RESOURCE_EXHAUSTED,
     Status, UNAVAILABLE, UNIMPLEMENTED, UNKNOWN, code_name, from_trailers, http_status,
 };
-use crate::transport::{Message, Sender, connect};
+use crate::client::transport::{Message, Sender, connect};
 
 pub const USER_AGENT: &str = "grpc-node-js/1.14.4";
 const ACCEPT_ENCODINGS: &str = "identity,deflate,gzip";

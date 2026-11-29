@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use preman_tls::certs::TlsCertOptions;
 
-use crate::transport::Sender;
+use crate::client::transport::Sender;
 
 /// Where a call finds an open connection, and leaves the one it opened.
 pub trait ChannelCache: Send + Sync {

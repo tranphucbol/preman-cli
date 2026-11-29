@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_grpc::port::client::SharedChannels;
-use preman_grpc::port::engine::GrpcEngine;
+use preman_grpc::client::SharedChannels;
+use preman_grpc::engine::GrpcEngine;
 use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
 use preman_http::invoke::ConnectionPool;
