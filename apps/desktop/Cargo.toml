@@ -1,0 +1,84 @@
+[package]
+name = "preman-desktop"
+description = "The preman desktop app: the Tauri 2 shell around the Dioxus page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "preman-desktop"
+path = "src/main.rs"
+
+[features]
+# The WebDriver server the WebdriverIO suite drives the app through (ADR-019). Never in a release:
+# it is an open port that can do anything the page can.
+e2e = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+# The real engine (ADR-016): `preman-api` is a plain rlib, so no napi reaches the app.
+preman-api.workspace = true
+# The e2e seam of the Postman migration builds a proxy without harvesting a token (`src/migration.rs`).
+preman-postman.workspace = true
+# A migration's own current-thread runtime, as the CLI builds it; already linked through core.
+tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
+# Runs (ADR-039): `run_selection` on a warm run thread, and the one `BodyStore` every run publishes into.
+preman-runner.workspace = true
+# The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
+preman-report.workspace = true
+# The candidates a `SelectionPort` is shown; without its napi bindings, as preman-runner uses it.
+preman-workspace.workspace = true
+# `{{$random…}}` values for the variables preview, from the same faker the runner will use.
+preman-scripts.workspace = true
+# A command aside's raw-YAML draft, parsed as the host parses it before `copySelection`.
+preman-yaml.workspace = true
+preman-appearance = { workspace = true, features = ["serde"] }
+preman-protocol = { workspace = true, features = ["sample"] }
+# The app replacing itself (ADR-017); `updates.rs` gives it the network and the app data.
+preman-update.workspace = true
+# The updater's two GETs. Over the rustls and `ring` the engine already links, with the same
+# bundled roots its HTTP client trusts.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde = { workspace = true, features = ["derive"] }
+# `raw_value`: an engine process's answer reaches the page as the bytes it wrote, never re-parsed.
+serde_json = { workspace = true, features = ["raw_value"] }
+# Electron's `userData` and `logs`, resolved before Tauri starts: the one-app-per-profile check
+# runs before there is an app to ask.
+dirs = "7"
+tauri = { version = "2.12", features = [] }
+tauri-plugin-wdio = { version = "1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+# The five native pickers Electron's main process shows (`src/dialogs.rs`): proto files, a proto
+# folder, a checkout, a data file, and where to save a report. Used from Rust only, so the page is
+# granted none of its JavaScript commands.
+tauri-plugin-dialog = "2.8"
+# The import dialog's paste, read by the shell (`read_clipboard`): WebKit gates a page's own read.
+tauri-plugin-clipboard-manager = "2"
+# The Resources tab's readings (`src/resources.rs`): every process of the app, by pid.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# ADR-029: the window buttons are moved through AppKit directly (`src/traffic_lights.rs`). The same
+# versions tao already links, so this adds no crate to the build.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSUserDefaults"] }
+
+# The workspace's lints, except that `unsafe_code` is `deny` rather than `forbid`: a `forbid` cannot
+# be lifted for one module, and ADR-029 needs exactly one. `main.rs` lifts it on `traffic_lights`
+# alone with `#[expect]`, so any other `unsafe` in this crate still fails to compile. Cargo does not
+# merge `workspace = true` with local keys, hence the copy.
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

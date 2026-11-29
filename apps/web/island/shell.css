@@ -1,0 +1,68 @@
+/*
+ * The page's stylesheet: the Electron renderer's own `app.css`, tokens and all, so both apps are
+ * one design system. Tailwind scans the Dioxus sources as text (`@source`), which is why every
+ * class string in `apps/web/src` is a whole literal.
+ *
+ * The island bundles the Electron renderer's own React (the find bar, `Controls`, the token
+ * overlay), whose classes are written in `renderer/ui` and nowhere this page's sources say them.
+ * Vite's root is `island/`, so Tailwind never sees that directory unless it is named here.
+ */
+@import "../../../packages/desktop/src/renderer/app.css";
+
+@source "../src";
+@source ".";
+@source "../../../packages/desktop/src/renderer/ui";
+
+/* Dioxus mounts into `#main`; `app.css` sizes `#app`. */
+#main {
+  height: 100%;
+}
+
+/*
+ * The checkbox Electron gets for free. Chromium draws `size-3 accent-accent` as a flat 12px box with
+ * a 2px corner, filled with the accent and ticked in a contrasting ink when checked; WebKit keeps
+ * its own glossy, rounded control and honours neither. So the page draws Chromium's box itself,
+ * in tokens: an unchecked box is a control with a non-text border, a checked one is the accent with
+ * the ink a primary button writes on it. Keyboard focus is `app.css`'s `:focus-visible` ring, which
+ * an `appearance: none` input still draws.
+ */
+@layer base {
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    flex-shrink: 0;
+    place-content: center;
+    border: 1px solid var(--color-ink-dim);
+    border-radius: 2px;
+    background-color: var(--color-control);
+  }
+
+  input[type="checkbox"]:hover {
+    border-color: var(--color-ink);
+  }
+
+  input[type="checkbox"]:checked {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+  }
+
+  input[type="checkbox"]:checked::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    background-color: var(--color-canvas);
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  }
+
+  input[type="checkbox"]:disabled {
+    border-color: var(--color-line-strong);
+  }
+
+  input[type="checkbox"]:checked:disabled {
+    background-color: var(--color-line-strong);
+  }
+
+  input[type="checkbox"]:checked:disabled::before {
+    background-color: var(--color-ink-faint);
+  }
+}

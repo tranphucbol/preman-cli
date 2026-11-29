@@ -112,8 +112,8 @@ export function readRequestHeader(filePath: string): RequestHeader {
   };
 }
 
-/** The crate under `rust/` that ports {@link readRequestHeader}, recorded against it. */
-const REQUEST_HEADER_CRATE = "read-request-header-rs";
+/** The crate under `crates/` that ports {@link readRequestHeader}, recorded against it. */
+const REQUEST_HEADER_CRATE = "preman-read-request-header";
 
 interface RequestHeaderPort {
   readRequestHeader(filePath: string): RequestHeader;

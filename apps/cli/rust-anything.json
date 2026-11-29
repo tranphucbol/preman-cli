@@ -1,0 +1,32 @@
+{
+  "schema": "rust-anything/front-door@1",
+  "name": "preman",
+  "commands": [
+    "copy",
+    "env",
+    "import",
+    "lint",
+    "list",
+    "protos",
+    "run"
+  ],
+  "units": [
+    {
+      "name": "cli",
+      "crate": "preman",
+      "path": ".",
+      "commands": [
+        "preman",
+        "copy",
+        "env",
+        "import",
+        "lint",
+        "list",
+        "protos",
+        "run"
+      ],
+      "switch": "RUST_ANYTHING_UNIT_CLI"
+    }
+  ],
+  "lifted": true
+}

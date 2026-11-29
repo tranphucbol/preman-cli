@@ -1,0 +1,120 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "/Users/lap16078/Documents/repos/preman",
+  "unit": "packages/core/src/import/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "preman-import",
+  "exports": [
+    {
+      "name": "nameForUrl",
+      "file": "packages/core/src/import/curl.ts",
+      "line": 287,
+      "params": [
+        {
+          "name": "url",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "looksLikeUrl",
+      "file": "packages/core/src/import/curl.ts",
+      "line": 303,
+      "params": [
+        {
+          "name": "word",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parseCurl",
+      "file": "packages/core/src/import/curl.ts",
+      "line": 579,
+      "params": [
+        {
+          "name": "words",
+          "ts_type": "readonly string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "ParsedCurl",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "nameForMethod",
+      "file": "packages/core/src/import/grpcurl.ts",
+      "line": 148,
+      "params": [
+        {
+          "name": "methodPath",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parseGrpcurl",
+      "file": "packages/core/src/import/grpcurl.ts",
+      "line": 296,
+      "params": [
+        {
+          "name": "words",
+          "ts_type": "readonly string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "ParsedGrpcurl",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "splitWords",
+      "file": "packages/core/src/import/shell.ts",
+      "line": 175,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

@@ -1,0 +1,22 @@
+[package]
+name = "preman-scripts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/scripts/`: the pm sandbox on rquickjs (ADR-009)"
+
+[dependencies]
+preman-errors.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+getrandom.workspace = true
+indexmap = { workspace = true, features = ["serde"] }
+rquickjs = { version = "0.14", features = ["classes", "loader", "properties"] }
+serde = { workspace = true, features = ["derive"] }
+url.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+
+[lints]
+workspace = true

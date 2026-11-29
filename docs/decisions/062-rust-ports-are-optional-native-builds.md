@@ -4,10 +4,10 @@ Status: Accepted
 
 ## Decision
 
-A hot core function may have a Rust port under `rust/<crate>/`, made and checked with
+A hot core function may have a Rust port under `crates/<crate>/` (`rust/<crate>/` until the move of ADR-066 in `rust/DECISIONS.md`), made and checked with
 `rust-anything`: its recorded cases (`cases.jsonl`, taken from the TypeScript) must all match and
 `rust-anything gate` must pass before the port is used. The first is `readRequestHeader`
-(`rust/read-request-header-rs`), which reads every request file when a workspace opens and when
+(`crates/preman-read-request-header`), which reads every request file when a workspace opens and when
 `lint` runs.
 
 The TypeScript stays, whole, as the reference the port is recorded against and as the fallback.
@@ -17,7 +17,7 @@ Callers read through a dispatcher (`readHeader` in `workspace/collections.ts`) t
 `PremanError`, which is what the TypeScript throws.
 
 The `.node` is a Node-API module, so one build per platform serves Node, Bun and Electron's utility
-process without a rebuild. `bun run native` builds `rust/<crate>/prebuilt/<platform>-<arch>/`
+process without a rebuild. `bun run native` builds `crates/<crate>/prebuilt/<platform>-<arch>/`
 (`index.cjs` and the `.node`); `vite.native.ts` copies every directory there beside the CLI bundle
 and the engine bundle, as `native/<crate>/<platform>-<arch>/`. `bun run build` never compiles Rust.
 The release workflow builds macOS arm64 and x64, Linux x64 and arm64 (on Ubuntu 22.04, for glibc),

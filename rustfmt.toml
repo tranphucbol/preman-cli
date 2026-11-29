@@ -1,0 +1,4 @@
+# rustfmt's defaults for most crates. The crates that came from the desktop workspace and three of
+# the core ports keep the `rustfmt.toml` beside their manifest (rustfmt reads the nearest one), so
+# the move reformatted nothing; one style for every crate is a reformat commit of its own.
+style_edition = "2024"

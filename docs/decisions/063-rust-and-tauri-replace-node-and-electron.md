@@ -4,9 +4,9 @@ Status: Accepted, takes effect when `rust/cutover.sh` runs; supersedes 001
 
 ## Decision
 
-preman becomes a Rust program. The CLI is one static binary built from `rust/app`, shipped through
+preman becomes a Rust program. The CLI is one static binary built from `apps/cli`, shipped through
 npm as a launcher plus one `@preman/cli-<os>-<cpu>` package per platform and as release archives.
-The desktop app is a Tauri 2 app built from `rust/desktop`: a Dioxus page in the system webview, the
+The desktop app is a Tauri 2 app built from `apps/desktop` and `apps/web` (`rust/desktop` before ADR-066 in `rust/DECISIONS.md`): a Dioxus page in the system webview, the
 engine as a process of the app's own binary per open workspace, and CodeMirror 6 kept as the one
 JavaScript island inside the page.
 
@@ -32,7 +32,7 @@ HTTP/2 client that keeps grpc-js's header order and `user-agent`, and by a hand 
 JSON conversion, both checked against what grpc-js and protobufjs put on the wire.
 
 Every port was recorded from the TypeScript and diffed against it before it was used: the CLI
-replays 741 recorded invocations byte for byte (`rust/app-cases`), and each core unit has its own
+replays 741 recorded invocations byte for byte (`tests/cases`), and each core unit has its own
 recorded cases and a gate. Where the output still differs, it is error text that comes from a
 library (YAML, `.proto` parsing, V8's `JSON.parse`, TLS), and each such case is listed.
 

@@ -1,0 +1,120 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "/Users/lap16078/Documents/repos/preman",
+  "unit": "packages/core/src/vars/dynamic/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "preman-vars-dynamic",
+  "exports": [
+    {
+      "name": "isDynamicVariable",
+      "file": "packages/core/src/vars/dynamic/index.ts",
+      "line": 37,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "isSupportedDynamicVariable",
+      "file": "packages/core/src/vars/dynamic/index.ts",
+      "line": 41,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "unsupportedDynamicVariableDetails",
+      "file": "packages/core/src/vars/dynamic/index.ts",
+      "line": 45,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "supportedDynamicVariables",
+      "file": "packages/core/src/vars/dynamic/index.ts",
+      "line": 62,
+      "params": [],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "nearestNames",
+      "file": "packages/core/src/vars/dynamic/suggest.ts",
+      "line": 23,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "candidates",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "assembleGeneratorTables",
+      "file": "packages/core/src/vars/dynamic/assemble.ts",
+      "line": 3,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "seededFaker",
+      "file": "packages/core/src/vars/dynamic/faker.ts",
+      "line": 20,
+      "reason": "returns the @faker-js/faker instance itself, a JS object of functions"
+    },
+    {
+      "name": "generateDynamicValue",
+      "file": "packages/core/src/vars/dynamic/index.ts",
+      "line": 52,
+      "reason": "faker-js v9 en generators (MT19937 + locale data + ~110 algorithms) have no byte-identical Rust crate; random output cannot be recorded"
+    }
+  ]
+}

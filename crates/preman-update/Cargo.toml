@@ -1,0 +1,26 @@
+[package]
+name = "preman-update"
+description = "The desktop app replacing itself (ADR-017, repo ADR 054): port of packages/desktop/src/main/update/"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "update"
+
+[dependencies]
+preman-protocol.workspace = true
+serde_json.workspace = true
+# Ed25519 and SHA-256, from the `ring` rustls already links for every TLS connection the engine makes.
+ring = "0.17"
+# The public key is a PEM block, as `manifest.ts` holds it and `openssl` writes it.
+base64.workspace = true
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

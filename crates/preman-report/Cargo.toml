@@ -1,0 +1,26 @@
+[package]
+name = "preman-report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/report/` (json, junit, xml, origin): the machine-readable reports of a finished run, shared by the CLI's reporters and the desktop's report export. A plain library, not bridged; its proof is the cargo tests ported from `test/junit.test.ts`, `test/xml.test.ts` and `test/render.test.ts`, and the CLI replay (ADR-028)."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+preman-errors.workspace = true
+preman-grpc.workspace = true
+preman-http.workspace = true
+preman-protobuf.workspace = true
+preman-runner.workspace = true
+preman-scripts.workspace = true
+preman-workspace.workspace = true
+indexmap.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+
+[lints]
+workspace = true

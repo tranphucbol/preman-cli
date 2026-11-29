@@ -93,17 +93,14 @@ jobs:
   # run is `test/native.test.ts`, which compares the port with the TypeScript over the fixtures.
   rust:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust/read-request-header-rs
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo fmt --check -p preman-read-request-header
+      - run: cargo clippy -p preman-read-request-header --all-targets -- -D warnings
+      - run: cargo test -p preman-read-request-header
 
   # The Rust CLI's gate (ADR-043): the pure binary against the 741 cases recorded from the
   # TypeScript. `app replay` starts the fixture servers (Node, with the repo's grpc-js) and copies
@@ -132,56 +129,47 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # One workspace at the root (ADR-066): the CLI is the `preman` package in `apps/cli`.
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust/app
-      - run: cargo fmt --check
-        working-directory: rust/app
-      - run: cargo clippy --locked --all-targets -- -D warnings
-        working-directory: rust/app
-      - run: cargo build --release --locked
-        working-directory: rust/app
-      # The cases that need no fixture server or folder (`tests/app_cases.rs`), with trycmd.
-      # `--release` reuses the build above.
-      - run: env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked
-        working-directory: rust/app
+      - run: cargo fmt --check -p preman
+      - run: cargo clippy --locked -p preman --all-targets -- -D warnings
+      - run: cargo build --release --locked -p preman
+      # The cases that need no fixture server or folder (`apps/cli/tests/app_cases.rs`), with
+      # trycmd. `--release` reuses the build above.
+      - run: env -u CI -u FORCE_COLOR -u NO_COLOR cargo test --release --locked -p preman
 
       # Cases were recorded with `CI`, `FORCE_COLOR` and `NO_COLOR` unset: picocolors, and the port
-      # after it, turns colour on for any `CI`, which the runner always sets.
+      # after it, turns colour on for any `CI`, which the runner always sets. `replay.sh` lends
+      # rust-anything the `rust/app-cases` path it reads the cases from (see the script).
       - name: Replay the cases against the binary
-        run: env -u CI -u FORCE_COLOR -u NO_COLOR rust-anything app replay . --build "$PWD/rust/app/target/release/preman"
+        run: env -u CI -u FORCE_COLOR -u NO_COLOR tests/cases/replay.sh "$PWD/target/release/preman"
 
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: cli-replay-report
-          path: rust/app-cases/replay-report.md
+          path: tests/cases/replay-report.md
           if-no-files-found: ignore
 
   # The Tauri app (ADR-063): without this the release's `desktop-tauri` would be the first build
   # on Linux. Ubuntu 24.04 because that is the WebKitGTK the app requires (ADR-018). The shell
-  # embeds the built page, so `build.sh web` runs before anything compiles the `app` crate. The
+  # embeds the built page, so `build.sh web` runs before anything compiles `apps/desktop`. The
   # WebdriverIO suite is not here: it drives a window, and runs on a desktop with
-  # `bun run tauri:test`.
+  # `bun run tauri:test`. Since the move to one workspace (ADR-066) its fmt and clippy also cover
+  # every crate under `crates/`; its tests stay the desktop's.
   rust-desktop:
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: rust/desktop
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-        working-directory: .
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust/desktop
       # RULES.md: the dx that builds the page is the Dioxus the page depends on.
       - uses: taiki-e/install-action@v2
         with:
@@ -191,13 +179,17 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev
       - run: cargo fmt --all --check
-      - run: scripts/build.sh web
+      - run: apps/desktop/scripts/build.sh web
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # The `e2e` build embeds the WebDriver plugin's page half, bundled from the suite's packages.
       - run: npm ci --no-audit --no-fund
-        working-directory: rust/desktop/e2e
-      - run: node_modules/.bin/vite build -c rust/desktop/e2e/vite.plugin.config.ts
-        working-directory: .
+        working-directory: tests/e2e
+      - run: node_modules/.bin/vite build -c tests/e2e/vite.plugin.config.ts
       - run: cargo clippy --locked -p preman-desktop --all-targets --features e2e -- -D warnings
-      - run: cargo clippy --locked -p preman-ui --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo test --locked --workspace
+      - run: cargo clippy --locked -p preman-web --target wasm32-unknown-unknown -- -D warnings
+      # The desktop's crates only, as before the move. `--workspace` would unify preman-data's
+      # default `napi` feature, and with it serde_json's `arbitrary_precision`, into every crate
+      # (until E2 drops the napi features); and two core tests read the main checkout's path.
+      - run: >-
+          cargo test --locked -p preman-protocol -p preman-appearance -p preman-update
+          -p preman-web -p preman-desktop

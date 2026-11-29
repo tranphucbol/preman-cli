@@ -464,7 +464,7 @@ override layer because it adds a scope. It also fills the collection scope from 
 definition, never written back by scripts. The cost is personal environments orphaned when a
 checkout moves.
 
-062 lets a hot core function have a Rust port under `rust/`, checked against cases recorded from the
+062 lets a hot core function have a Rust port under `crates/`, checked against cases recorded from the
 TypeScript, loaded as an optional Node-API build for the CLI and the desktop engine. The TypeScript
 stays as the reference and the fallback when no build loads. Per-platform npm packages were
 refused in favour of five builds in one package. The cost is about 1MB per platform in every

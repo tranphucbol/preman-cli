@@ -14,13 +14,13 @@ permissions:
 env:
   PREMAN_SKIP_PERF: "1"
   # Which CLI `npm i -g preman` installs: `typescript` publishes `packages/cli`'s bundle, `rust`
-  # publishes the launcher and one package per platform (rust/npm/, ADR-005) and attaches the
+  # publishes the launcher and one package per platform (npm/, ADR-005) and attaches the
   # binaries to the release. One release switches it, never back and forth (ADR-007); the Rust
   # binaries are built for every target either way, so the switch cannot be the first time a
   # target is compiled.
   PREMAN_CLI: typescript
   # Which desktop the release ships: `electron` the DMG and update ZIP `packages/desktop` builds,
-  # `tauri` the Rust desktop's bundles (rust/desktop, ADR-023/024) and nothing of Electron's. The
+  # `tauri` the Rust desktop's bundles (apps/desktop, ADR-023/024) and nothing of Electron's. The
   # Tauri bundles are built for every target either way, for the same reason as the CLI's binaries,
   # but their update manifests are signed only once they are what ships. Under `tauri`,
   # `update-manifest.json` names the Tauri arm64 zip, so existing Electron installs update onto the
@@ -144,7 +144,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.target }}
-          path: rust/read-request-header-rs/prebuilt/
+          path: crates/preman-read-request-header/prebuilt/
           if-no-files-found: error
 
   # The Rust CLI, one binary per target (ADR-027). Linux is static musl, so one binary runs on any
@@ -178,11 +178,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
           echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
-      - run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path rust/app/Cargo.toml
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p preman
       - name: Check the binary
         shell: bash
         env:
-          BIN: rust/app/target/${{ matrix.target }}/release/${{ matrix.exe }}
+          BIN: target/${{ matrix.target }}/release/${{ matrix.exe }}
           TARGET: ${{ matrix.target }}
         run: |
           case "$TARGET" in
@@ -202,7 +202,7 @@ jobs:
             echo "::error::$TARGET binary reports '$built', tag says '$PREMAN_VERSION'"
             exit 1
           fi
-      # One directory per target: `rust/npm/pack.mjs` reads this layout, and the release attaches
+      # One directory per target: `npm/pack.mjs` reads this layout, and the release attaches
       # an archive of each.
       - name: Stage the binary and its archive
         shell: bash
@@ -210,7 +210,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           mkdir -p "cli/$TARGET" archive
-          cp "rust/app/target/$TARGET/release/${{ matrix.exe }}" "cli/$TARGET/"
+          cp "target/$TARGET/release/${{ matrix.exe }}" "cli/$TARGET/"
           # The archive is the binary plus the `google/**` import root it looks for beside itself
           # (`bundled_proto_root`); `pack.mjs` adds the same tree to the npm packages.
           stage="$RUNNER_TEMP/stage"
@@ -260,14 +260,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-aarch64-apple-darwin
-          path: rust/read-request-header-rs/prebuilt
+          path: crates/preman-read-request-header/prebuilt
 
       # `desktop:package` is these two commands. They are spelled out so `--publish never` can
       # be: electron-builder publishes on its own when it sees a tag and a token, and the release
       # job below owns that.
       - run: bun run --filter '@preman/desktop' build
       # A missing port is not an error at runtime — the engine falls back — so it has to be one here.
-      - run: test -f packages/desktop/dist/engine/native/read-request-header-rs/darwin-arm64/read_request_header_rs.node
+      - run: test -f packages/desktop/dist/engine/native/preman-read-request-header/darwin-arm64/read_request_header_rs.node
       - run: bunx electron-builder --publish never
         working-directory: packages/desktop
 
@@ -326,13 +326,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev patchelf file
-      - run: rust/desktop/scripts/build.sh bundle --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
+      - run: apps/desktop/scripts/build.sh bundle --target "$TARGET" --config "{\"version\":\"$VERSION\"}"
 
       # The google protos are the one resource the bundle carries, and nothing fails without them
       # until a user's proto imports `google/api/annotations.proto`.
       - name: Check the bundle carries the bundled protos
         run: |
-          out="rust/desktop/target/$TARGET/release"
+          out="target/$TARGET/release"
           proto=vendor/google-protos/google/api/annotations.proto
           case "$TARGET" in
             *-apple-darwin) test -f "$out/bundle/macos/preman.app/Contents/Resources/$proto" ;;
@@ -342,7 +342,7 @@ jobs:
 
       - name: Stage the bundles
         run: |
-          out="rust/desktop/target/$TARGET/release/bundle"
+          out="target/$TARGET/release/bundle"
           name="preman-desktop-$VERSION-$TARGET"
           mkdir -p tauri
           case "$TARGET" in
@@ -364,7 +364,7 @@ jobs:
           if-no-files-found: error
       # What the app's own updater swaps in (ADR-048); `release` signs a manifest per directory.
       - name: Lay out the update payload
-        run: rust/desktop/scripts/update-payload.sh "rust/desktop/target/$TARGET/release" desktop-update "$VERSION"
+        run: apps/desktop/scripts/update-payload.sh "target/$TARGET/release" desktop-update "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-update-${{ matrix.target }}
@@ -420,7 +420,7 @@ jobs:
           path: tauri
 
       # The Tauri app's payloads, one directory per target, laid out by
-      # `rust/desktop/scripts/update-payload.sh` in `desktop-tauri`. Only once Tauri is what ships:
+      # `apps/desktop/scripts/update-payload.sh` in `desktop-tauri`. Only once Tauri is what ships:
       # a signed manifest is an instruction to every install that reads it.
       - if: needs.version.outputs.desktop == 'tauri'
         uses: actions/download-artifact@v4
@@ -564,15 +564,15 @@ jobs:
         with:
           pattern: native-*
           merge-multiple: true
-          path: rust/read-request-header-rs/prebuilt
+          path: crates/preman-read-request-header/prebuilt
 
       - run: bun run --filter preman build
 
       - name: Check every platform's port is in the package
         run: |
           for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64; do
-            if [ ! -f "packages/cli/dist/native/read-request-header-rs/$platform/read_request_header_rs.node" ]; then
-              echo "::error::no $platform build of read-request-header-rs in the package"
+            if [ ! -f "packages/cli/dist/native/preman-read-request-header/$platform/read_request_header_rs.node" ]; then
+              echo "::error::no $platform build of preman-read-request-header in the package"
               exit 1
             fi
           done
@@ -631,7 +631,7 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Lay out the packages
-        run: node rust/npm/pack.mjs "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
+        run: node npm/pack.mjs "$VERSION" built/cli npm-out > "$RUNNER_TEMP/order"
 
       # A version npm already has is skipped rather than failed, so a run that died between two
       # publishes can be re-run: npm never accepts the same version twice.

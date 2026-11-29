@@ -6,6 +6,13 @@ release/
 .DS_Store
 .idea/
 
+# The one Cargo workspace's output (ADR-066), and what the desktop build writes beside its sources:
+# the island's bundle that dx copies, Tauri's generated schemas, and the WebDriver plugin's page half.
+/target/
+/apps/web/public/
+/apps/desktop/gen/
+/apps/desktop/e2e/generated/
+
 # Copied from the root by `release.yml` so npm has a page to render and a licence to name; npm
 # looks for both beside the manifest and never a directory up. Never authored here.
 packages/cli/README.md

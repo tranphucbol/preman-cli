@@ -1,0 +1,25 @@
+[package]
+name = "preman-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Rust port of `packages/core/src/index.ts`: the declared public surface of the engine, re-exported from the ported `core-*-rs` crates. Re-exports only; its proof is `tests/surface.rs`, which names every item so dropping one from the surface fails to compile."
+
+[lib]
+name = "preman_core"
+crate-type = ["rlib"]
+
+[dependencies]
+preman-api.workspace = true
+preman-errors.workspace = true
+preman-import.workspace = true
+preman-postman.workspace = true
+preman-report.workspace = true
+preman-runner.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+
+[lints]
+workspace = true
