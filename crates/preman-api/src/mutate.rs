@@ -35,6 +35,9 @@ const FIRST_NUMBERED_COPY: u32 = 2;
 const COPY_LIMIT: u32 = 100;
 const ROOT_PATH: &str = "<root>";
 const GONE_OUTSIDE: &str = "it may have been deleted outside the app";
+const SCHEMA_KEY: &str = "schema";
+const LOCATION_KEY: &str = "location";
+const TEMPLATE_OPEN: &str = "{{";
 
 /// A request kind a new request is created as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,12 +583,79 @@ pub fn move_node(
     }
     let text = set_field(&read_document(&file)?, ORDER_KEY, Value::Num(order))?;
     if request {
+        let text = rebase_schema_location(&text, &path::dirname(target), target_dir, None)?;
         validate_request(&file, &text)?;
-    } else {
-        validate_definition(&file, &text)?;
+        write_file_atomic(&file, &text)?;
+        return Ok(next);
     }
+    validate_definition(&file, &text)?;
     write_file_atomic(&file, &text)?;
+    rebase_requests_under(target, target, &next)?;
     Ok(next)
+}
+
+/// A relative `schema.location` is read from the request file's own folder (ADR 038/042), so a
+/// request that changes folder names the same `.proto` from its new one. Only that value is
+/// spliced (069); an absolute or templated location means the same thing from anywhere, and a
+/// `.proto` inside `moved_group` moved with the request, so its path still holds.
+fn rebase_schema_location(
+    text: &str,
+    from_dir: &str,
+    to_dir: &str,
+    moved_group: Option<&str>,
+) -> Result<String, PremanError> {
+    let location = match to_js(text)
+        .get(SCHEMA_KEY)
+        .and_then(|schema| schema.get(LOCATION_KEY))
+    {
+        Some(Value::Str(location)) => location.clone(),
+        _ => return Ok(text.to_string()),
+    };
+    if trim(&location).is_empty()
+        || path::is_absolute(&location)
+        || location.contains(TEMPLATE_OPEN)
+    {
+        return Ok(text.to_string());
+    }
+    let proto = path::resolve(&[from_dir, &location]);
+    if moved_group.is_some_and(|group| is_within(group, &proto)) {
+        return Ok(text.to_string());
+    }
+    let rebased = path::relative(&path::resolve(&[to_dir]), &proto);
+    // Same file from here already (the folder did not change): keep the author's spelling.
+    if path::resolve(&[to_dir, &rebased]) == path::resolve(&[to_dir, &location]) {
+        return Ok(text.to_string());
+    }
+    set_in(
+        text,
+        &[Step::Key(SCHEMA_KEY.into()), Step::Key(LOCATION_KEY.into())],
+        &Value::Str(rebased),
+    )
+    .map_err(yaml_error)
+}
+
+/// A moved group takes every request under it a folder deeper or shallower. A request that does
+/// not parse or would not validate is left as it is: it could not run before the move either.
+fn rebase_requests_under(group: &str, from_dir: &str, to_dir: &str) -> Result<(), PremanError> {
+    for (name, kind) in read_dir(to_dir)? {
+        let moved = path::join(&[to_dir, &name]);
+        let was = path::join(&[from_dir, &name]);
+        if kind.is_dir() {
+            rebase_requests_under(group, &was, &moved)?;
+            continue;
+        }
+        if !is_request_file(&moved) {
+            continue;
+        }
+        let Ok(text) = read_document(&moved) else {
+            continue;
+        };
+        let rebased = rebase_schema_location(&text, from_dir, to_dir, Some(group))?;
+        if rebased != text && validate_request(&moved, &rebased).is_ok() {
+            write_file_atomic(&moved, &rebased)?;
+        }
+    }
+    Ok(())
 }
 
 /// `deleteNode`: a file, or a group directory and everything under it. Nothing asks first.
