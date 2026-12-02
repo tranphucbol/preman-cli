@@ -4,7 +4,7 @@
 mod support;
 
 use preman_api::lint::lint_workspace_in;
-use preman_api::protos::{ProtoCache, request_proto, request_skeleton};
+use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
 use preman_workspace::path;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
@@ -175,4 +175,84 @@ fn given_a_request_whose_proto_is_not_declared_when_linted_then_it_is_warned() {
         rules(&undeclared),
         ["payment/Ping", "payment/Echo", "payment/nested/Deep Echo"]
     );
+}
+
+#[test]
+fn given_a_request_whose_proto_loads_when_described_then_it_is_loaded_with_its_methods() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+    let mut cache = ProtoCache::new(ws.root.clone());
+
+    let report = cache.describe(&file, &request(&file), None).unwrap();
+
+    assert_eq!(report.state, SchemaState::Loaded);
+    assert!(report.declared);
+    assert!(!report.fallback);
+    assert!(report.failure.is_none());
+    assert_eq!(
+        report.methods,
+        ["test.echo.EchoService.Echo", "test.echo.EchoService.Ping"]
+    );
+}
+
+#[test]
+fn given_a_missing_location_and_a_descriptor_when_described_then_the_descriptor_is_the_fallback() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Descriptor Only.request.yaml"]);
+    let mut cache = ProtoCache::new(ws.root.clone());
+
+    let report = cache.describe(&file, &request(&file), None).unwrap();
+
+    assert_eq!(report.state, SchemaState::Missing);
+    assert!(report.fallback);
+    assert_eq!(report.methods, ["pe.aev2.ExchangeService.Exchange"]);
+    let failure = report.failure.unwrap();
+    assert!(
+        failure.message.starts_with("schema file not found: "),
+        "{}",
+        failure.message
+    );
+    assert!(failure.message.ends_with("does-not-exist.proto"));
+}
+
+#[test]
+fn given_a_proto_that_does_not_parse_when_described_then_it_is_broken_at_its_line() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+    let broken = path::join(&[&ws.root, "src", "main", "proto", "echo", "broken.proto"]);
+    std::fs::write(
+        &broken,
+        "syntax = \"proto3\";\npackage test.broken;\n\nmessage {\n",
+    )
+    .unwrap();
+    let mut cache = ProtoCache::new(ws.root.clone());
+
+    let report = cache
+        .describe(&file, &request(&file), Some(&broken))
+        .unwrap();
+
+    assert_eq!(report.state, SchemaState::Broken);
+    assert!(!report.declared);
+    assert!(report.methods.is_empty());
+    let failure = report.failure.unwrap();
+    assert_eq!(failure.location().and_then(|at| at.line), Some(4));
+}
+
+#[test]
+fn given_a_request_without_a_location_or_descriptor_when_described_then_nothing_names_its_schema() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+    let mut bare = request(&file);
+    let Yaml::Map(fields) = &mut bare else {
+        panic!("a request document is a map")
+    };
+    fields.remove("schema");
+
+    let report = ProtoCache::new(ws.root.clone())
+        .describe(&file, &bare, None)
+        .unwrap();
+
+    assert_eq!(report.state, SchemaState::Absent);
+    assert!(report.file.is_none());
+    assert!(report.methods.is_empty());
 }

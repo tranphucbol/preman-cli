@@ -14,9 +14,11 @@ use std::time::SystemTime;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_grpc::schema::{
-    ResolveMethodOptions, find_method, resolve_schema, schema_path_for, split_method_path,
+    ResolveMethodOptions, find_method, missing_schema_hint, proto_load_failure, resolve_schema,
+    schema_path_for, split_method_path,
 };
 use preman_http::headers::yaml_to_json;
+use preman_protobuf::ProtoLoadError;
 use preman_protobuf::json::stringify;
 use preman_protobuf::schema::{Schema, field_key, load_proto_file};
 use preman_workspace::discover::require_workspace;
@@ -35,6 +37,8 @@ const SKELETON_INDENT: usize = 2;
 const AVAILABLE_METHODS: &str = "available methods:";
 const NO_METHODS: &str =
     "no methods were found; check localResources.specs in .postman/resources.yaml";
+/// What Send warns before falling back, followed by the file.
+const SCHEMA_NOT_FOUND: &str = "schema file not found: ";
 
 /// One method a spec declares.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -115,6 +119,28 @@ pub fn request_skeleton<S: AsRef<str>>(
     })
 }
 
+/// The methods of a request's embedded `methodDescriptor`, when it has one that loads.
+fn descriptor_methods(request_file_path: &str, request: &Yaml) -> Option<Vec<String>> {
+    let descriptor = request.get("methodDescriptor").map(yaml_to_json)?;
+    let resolved = resolve_schema(&ResolveMethodOptions {
+        request_file_path,
+        schema_location: None,
+        method_descriptor: Some(&descriptor),
+        method_path: "",
+        include_dirs_for: &|_| Vec::new(),
+        prefer_descriptor: true,
+    })
+    .ok()?;
+    let package = Package::new(resolved.schema);
+    Some(
+        package
+            .methods("")
+            .into_iter()
+            .map(|method| method.method_path)
+            .collect(),
+    )
+}
+
 /// The `.proto` a request's `schema.location` reads from, when it names one: the file Send loads.
 pub fn request_proto(request_file_path: &str, request: &Yaml) -> Option<String> {
     schema_location(request)
@@ -154,6 +180,40 @@ struct CachedSpec {
     package: Option<Package>,
     methods: Vec<ProtoMethod>,
     warning: Option<String>,
+    /// Why the spec did not load, with the place it points at; `None` when it loaded or could
+    /// not be stat'd.
+    failure: Option<ProtoLoadError>,
+}
+
+/// Where a request's schema stands: what its `schema.location` names, and whether that loads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaState {
+    /// The `.proto` loads.
+    Loaded,
+    /// `schema.location` names a file that is not there.
+    Missing,
+    /// The `.proto` is there and does not load: a parse error, a missing import.
+    Broken,
+    /// No `schema.location`: the embedded `methodDescriptor` is the schema.
+    Descriptor,
+    /// Neither a `schema.location` nor a `methodDescriptor`.
+    Absent,
+}
+
+/// A request's schema as the method bar shows it, read through the same cache as the picker.
+#[derive(Debug, Clone)]
+pub struct SchemaReport {
+    pub state: SchemaState,
+    /// The `.proto` it names, as Send resolves it.
+    pub file: Option<String>,
+    /// `.postman/resources.yaml` declares `file`.
+    pub declared: bool,
+    /// A missing or broken `.proto` with a descriptor to fall back to: Send still works.
+    pub fallback: bool,
+    /// `pkg.Service.Method` of the schema Send would use.
+    pub methods: Vec<String>,
+    /// Why `file` cannot be used, as Send would say it.
+    pub failure: Option<PremanError>,
 }
 
 /// `ProtoCache`: one per open workspace, reloading a spec only when its mtime moves.
@@ -243,6 +303,83 @@ impl ProtoCache {
         Ok(stringify(&context.message(&input, &name), SKELETON_INDENT))
     }
 
+    /// What the method bar shows for `request`, which lives at `request_file_path`: the schema
+    /// Send would read, from its `schema.location`, or from `chosen` instead, a `.proto` picked
+    /// for it and not written yet. A file is read through the cache, so the bar redrawing costs a
+    /// stat.
+    pub fn describe(
+        &mut self,
+        request_file_path: &str,
+        request: &Yaml,
+        chosen: Option<&str>,
+    ) -> Result<SchemaReport, PremanError> {
+        let resources = load_resources(&require_workspace(&self.root)?)?;
+        let descriptor = descriptor_methods(request_file_path, request);
+        let written = schema_location(request).filter(|location| !location.is_empty());
+        let file = match chosen {
+            Some(chosen) => Some(chosen.to_owned()),
+            None => request_proto(request_file_path, request),
+        };
+        let (Some(file), Some(location)) = (file, chosen.or(written)) else {
+            let state = if descriptor.is_some() {
+                SchemaState::Descriptor
+            } else {
+                SchemaState::Absent
+            };
+            return Ok(SchemaReport {
+                state,
+                file: None,
+                declared: false,
+                fallback: false,
+                methods: descriptor.unwrap_or_default(),
+                failure: None,
+            });
+        };
+        let declared = resources.specs.contains(&file);
+        let (state, methods, failure) = if std::path::Path::new(&file).is_file() {
+            let include_dirs = resources.include_dirs_for(&file);
+            let cached = self.load(&file, &include_dirs);
+            match (&cached.package, &cached.failure) {
+                (Some(_), _) => (
+                    SchemaState::Loaded,
+                    cached
+                        .methods
+                        .iter()
+                        .map(|m| m.method_path.clone())
+                        .collect(),
+                    None,
+                ),
+                (None, Some(cause)) => (
+                    SchemaState::Broken,
+                    Vec::new(),
+                    Some(proto_load_failure(&file, &include_dirs, cause.clone())),
+                ),
+                (None, None) => (
+                    SchemaState::Broken,
+                    Vec::new(),
+                    cached.warning.clone().map(PremanError::new),
+                ),
+            }
+        } else {
+            let failure = PremanError::new(format!("{SCHEMA_NOT_FOUND}{file}"))
+                .with_details(missing_schema_hint(location, request_file_path));
+            (SchemaState::Missing, Vec::new(), Some(failure))
+        };
+        let fallback = state != SchemaState::Loaded && descriptor.is_some();
+        Ok(SchemaReport {
+            state,
+            file: Some(file),
+            declared,
+            fallback,
+            methods: if fallback {
+                descriptor.unwrap_or_default()
+            } else {
+                methods
+            },
+            failure,
+        })
+    }
+
     fn load(&mut self, spec: &str, include_dirs: &[String]) -> &CachedSpec {
         let mtime = match std::fs::metadata(spec).and_then(|m| m.modified()) {
             Ok(mtime) => mtime,
@@ -256,6 +393,7 @@ impl ProtoCache {
                         "cannot read {spec}: Error: {}",
                         io_message(&error, "stat", spec)
                     )),
+                    failure: None,
                 };
                 return self.store(spec, missing);
             }
@@ -275,14 +413,16 @@ impl ProtoCache {
                     methods: package.methods(spec),
                     package: Some(package),
                     warning: None,
+                    failure: None,
                 }
             }
             // One unloadable spec must not cost the others their methods.
-            Err(message) => CachedSpec {
+            Err(cause) => CachedSpec {
                 mtime: Some(mtime),
                 package: None,
                 methods: Vec::new(),
-                warning: Some(format!("cannot load {spec}: {message}")),
+                warning: Some(format!("cannot load {spec}: {cause}")),
+                failure: Some(cause),
             },
         };
         self.store(spec, fresh)

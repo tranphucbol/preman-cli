@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use std::rc::Rc;
 
 use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, WorkspaceHandle};
-use protocol::{Catalog, DocumentKind, EnginePush, MutateOp, RequestKind};
+use protocol::{Catalog, DocumentKind, EnginePush, MethodChoice, MutateOp, RequestKind};
 
 use crate::bridge;
 use crate::command_pane::CommandPane;
@@ -1271,13 +1271,13 @@ fn CreateButton() -> Element {
                     destinations: group_destinations(&tree.nodes),
                     initial_destination_id: default_destination(&tree.nodes, active.as_deref(), selected.as_deref()),
                     root_destination_id: ROOT_DESTINATION_ID.to_owned(),
-                    on_confirm: std::rc::Rc::new(move |name: String, destination: String, target: CreateTarget| {
+                    on_confirm: std::rc::Rc::new(move |name: String, destination: String, target: CreateTarget, method: Option<MethodChoice>| {
                         let op = match target {
                             CreateTarget::Request(kind) => MutateOp::CreateRequest { parent_id: destination, name, kind, order: None },
                             CreateTarget::Folder if destination == ROOT_DESTINATION_ID => MutateOp::CreateCollection { name, order: None },
                             CreateTarget::Folder => MutateOp::CreateFolder { parent_id: destination, name, order: None },
                         };
-                        session.mutate_and_open(workspace, op);
+                        session.create_and_open(workspace, op, method);
                     }),
                 });
             },

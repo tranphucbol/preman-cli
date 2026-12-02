@@ -207,6 +207,12 @@ impl Live {
                     .list_methods(host, node_id.as_deref(), draft.as_ref())
                     .map_err(engine_error),
             ),
+            EngineCall::DescribeSchema { node_id, draft, proto } => respond(
+                id,
+                self.protos
+                    .describe_schema(host, node_id, draft.as_ref(), proto.as_deref())
+                    .map_err(engine_error),
+            ),
             EngineCall::MessageSkeleton {
                 method_path,
                 environment,

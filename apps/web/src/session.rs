@@ -10,16 +10,17 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::{
-    EngineCall, EngineError, EnginePush, Intent, MutateOp, MutateResult, NodeDocument, RequestKind, RunEvent,
-    SnapshotEnvironment,
+    EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestKind,
+    RunEvent, SchemaDescription, SnapshotEnvironment,
 };
+use serde_json::Value;
 
 use crate::bridge;
 use crate::dom;
 use crate::editor;
 use crate::model::destination::Destination;
 use crate::model::order::plan_duplicate;
-use crate::model::request::project;
+use crate::model::request::{edit, field, lacks_method, node_lacks_method, project, steps};
 use crate::model::runs::Runs;
 use crate::workspace::WorkspaceStore;
 
@@ -59,7 +60,9 @@ pub enum Ask {
         destinations: Vec<Destination>,
         initial_destination_id: String,
         root_destination_id: String,
-        on_confirm: Rc<dyn Fn(String, String, CreateTarget)>,
+        /// The name, the destination, what to make, and for a gRPC request the method the form
+        /// chose, if any.
+        on_confirm: Rc<dyn Fn(String, String, CreateTarget, Option<MethodChoice>)>,
     },
 }
 
@@ -135,6 +138,9 @@ pub struct SessionStore {
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
     /// not a failure, so it neither replaces nor is replaced by the failure banner.
     pub degraded: Signal<Option<String>>,
+    /// The gRPC request a Send found without a method, so its bar says "Pick a method first"
+    /// rather than the engine's parse error for an empty `methodPath`.
+    pub pick_method: Signal<Option<String>>,
 }
 
 /// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
@@ -175,6 +181,7 @@ impl SessionStore {
             settings_on_updates: Signal::new(false),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
+            pick_method: Signal::new(None),
         }
     }
 
@@ -193,6 +200,7 @@ impl SessionStore {
         self.import.set(None);
         self.palette.set(false);
         self.degraded.set(None);
+        self.pick_method.set(None);
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
@@ -295,6 +303,14 @@ impl SessionStore {
                 self.runs.write().drop_send(&node_id);
                 return;
             }
+            if lacks_method_to_send(workspace, &node_id) {
+                self.runs.write().drop_send(&node_id);
+                // Sent from the tree, the request may not be open, and the bar that says what to
+                // do is the request's own.
+                open_node(workspace, &node_id);
+                self.pick_method.set(Some(node_id));
+                return;
+            }
             let sent = bridge::intent_answer::<()>(Intent::Send {
                 node_id: node_id.clone(),
                 environment,
@@ -339,6 +355,26 @@ impl SessionStore {
                 Ok(node_id) => open_created(workspace, node_id).await,
                 Err(error) => self.fail(error),
             }
+        });
+    }
+
+    /// `mutate_and_open` for the create form: a gRPC request made with a method is written with
+    /// it, and its `schema.location` relative to where it landed, before it opens (record 088).
+    pub fn create_and_open(self, workspace: WorkspaceStore, op: MutateOp, method: Option<MethodChoice>) {
+        spawn_forever(async move {
+            let node_id = match apply(vec![op]).await {
+                Ok(node_id) => node_id,
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            };
+            if let (Some(node_id), Some(method)) = (node_id.as_deref(), method)
+                && let Err(error) = write_method(node_id, method).await
+            {
+                self.fail(error);
+            }
+            open_created(workspace, node_id).await;
         });
     }
 
@@ -416,6 +452,29 @@ async fn apply(ops: Vec<MutateOp>) -> Result<Option<String>, EngineError> {
     Ok(applied.flatten().and_then(|result| result.node_id))
 }
 
+/// The method a new request was made with, saved as Save writes any edit: only the two values
+/// change (record 069). The location is asked of the engine because only it knows where the new
+/// file landed and how a link reaches the spec from there (record 084).
+async fn write_method(node_id: &str, method: MethodChoice) -> Result<(), EngineError> {
+    let described = bridge::engine::<SchemaDescription>(EngineCall::DescribeSchema {
+        node_id: node_id.to_owned(),
+        draft: None,
+        proto: Some(method.spec),
+    })
+    .await?;
+    let mut edits = vec![edit(steps(field::METHOD_PATH), Some(Value::String(method.method_path)))];
+    if let Some(location) = described.location {
+        edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location))));
+    }
+    bridge::intent_answer::<NodeDocument>(Intent::Save {
+        node_id: node_id.to_owned(),
+        edits,
+        text: None,
+    })
+    .await?;
+    Ok(())
+}
+
 /// Selects, opens and reads what a mutation made, once its catalog is in.
 async fn open_created(workspace: WorkspaceStore, node_id: Option<String>) {
     let Some(node_id) = node_id else {
@@ -488,6 +547,19 @@ pub(crate) fn load(workspace: WorkspaceStore, node_id: String) {
             Err(error) => tabs.write().failed(&node_id, error),
         }
     });
+}
+
+/// Read after the save, so a method typed and not yet committed counts. A request no tab holds is
+/// judged by its catalog row, whose label is the method's last segment.
+fn lacks_method_to_send(workspace: WorkspaceStore, node_id: &str) -> bool {
+    let tabs = workspace.tabs.peek();
+    match tabs
+        .get(node_id)
+        .and_then(|tab| tab.saved.as_ref().map(|saved| (tab, saved)))
+    {
+        Some((tab, saved)) => lacks_method(&project(&saved.data, &tab.edits)),
+        None => workspace.tree.peek().get(node_id).is_some_and(node_lacks_method),
+    }
 }
 
 /// The focused editor commits first, so what is written includes the last keystroke. Its commit

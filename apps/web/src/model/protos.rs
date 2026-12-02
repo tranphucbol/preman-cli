@@ -4,7 +4,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use protocol::{DeclaredSpec, LinkView, PlannedSpec, SpecPlan, SpecsView};
+use protocol::{
+    DeclaredSpec, LinkView, PlannedSpec, SchemaDescription, SchemaFailure, SchemaHealth, SpecPlan, SpecsView,
+};
 
 const FIRST_SUFFIX: u32 = 2;
 const OWN_CHECKOUT_VIA: &str = "own-checkout";
@@ -121,6 +123,130 @@ pub fn free_name(base: &str, taken: &HashSet<String>) -> String {
         .map(|suffix| format!("{base}-{suffix}"))
         .find(|name| !taken.contains(name))
         .unwrap_or_else(|| base.to_owned())
+}
+
+pub const DESCRIPTOR_ONLY_LABEL: &str = "descriptor only";
+pub const NO_PROTO_LABEL: &str = "choose a proto";
+const MISSING_SUFFIX: &str = "missing";
+const BROKEN_SUFFIX: &str = "does not load";
+const CHIP_SEPARATOR: &str = " · ";
+const DESCRIPTOR_HEADING: &str = "methodDescriptor";
+const NO_PROTO_HEADING: &str = "No proto file";
+
+/// The dot a request's proto chip wears: a broken file Send can still work around with the
+/// embedded descriptor warns rather than alarms, because Send still goes out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipTone {
+    Ok,
+    Warn,
+    Danger,
+    /// No schema at all: a glyph, not a dot, since there is no file whose health it could be.
+    Unset,
+}
+
+impl ChipTone {
+    /// What `data-health` says, so a spec reads the state rather than a colour.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Warn => "warn",
+            Self::Danger => "danger",
+            Self::Unset => "none",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChipFace {
+    pub text: String,
+    pub tone: ChipTone,
+}
+
+/// The last segment of a path either separator wrote.
+pub fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// What the chip says in the method bar: the file's name and, when it is not usable, why in as
+/// few words as fit there; the popover says the rest.
+pub fn chip_face(description: &SchemaDescription) -> ChipFace {
+    let named = description
+        .label
+        .as_deref()
+        .or(description.location.as_deref())
+        .map(file_name)
+        .unwrap_or_default();
+    let unusable = if description.fallback {
+        ChipTone::Warn
+    } else {
+        ChipTone::Danger
+    };
+    match description.health {
+        SchemaHealth::Ok => ChipFace {
+            text: named.to_owned(),
+            tone: ChipTone::Ok,
+        },
+        SchemaHealth::Descriptor => ChipFace {
+            text: DESCRIPTOR_ONLY_LABEL.to_owned(),
+            tone: ChipTone::Warn,
+        },
+        SchemaHealth::None => ChipFace {
+            text: NO_PROTO_LABEL.to_owned(),
+            tone: ChipTone::Unset,
+        },
+        SchemaHealth::Missing => ChipFace {
+            text: format!("{named}{CHIP_SEPARATOR}{MISSING_SUFFIX}"),
+            tone: unusable,
+        },
+        SchemaHealth::Broken => {
+            let line = description
+                .failure
+                .as_ref()
+                .and_then(|failure| failure.location.as_ref())
+                .and_then(|location| location.line);
+            let why = line.map_or_else(|| BROKEN_SUFFIX.to_owned(), |line| format!("line {line}"));
+            ChipFace {
+                text: format!("{named}{CHIP_SEPARATOR}{why}"),
+                tone: unusable,
+            }
+        }
+    }
+}
+
+/// `echo.proto · 2 methods`, the popover's heading.
+pub fn chip_heading(description: &SchemaDescription) -> String {
+    let named = match description.health {
+        SchemaHealth::Descriptor => DESCRIPTOR_HEADING,
+        SchemaHealth::None => return NO_PROTO_HEADING.to_owned(),
+        _ => description
+            .label
+            .as_deref()
+            .or(description.location.as_deref())
+            .map(file_name)
+            .unwrap_or_default(),
+    };
+    // A file that does not load has no methods of its own to count; with a fallback the count is
+    // the descriptor's, which is what Send would use.
+    let failed = matches!(description.health, SchemaHealth::Missing | SchemaHealth::Broken);
+    if failed && !description.fallback {
+        return named.to_owned();
+    }
+    let count = description.methods.len();
+    let noun = if count == 1 { "method" } else { "methods" };
+    format!("{named}{CHIP_SEPARATOR}{count} {noun}")
+}
+
+/// Where a failure points, as `line 4, column 9` of the file it names.
+pub fn failure_place(failure: &SchemaFailure) -> Option<String> {
+    let location = failure.location.as_ref()?;
+    let mut place = file_name(&location.file).to_owned();
+    if let Some(line) = location.line {
+        place.push_str(&format!(", line {line}"));
+        if let Some(column) = location.column {
+            place.push_str(&format!(", column {column}"));
+        }
+    }
+    Some(place)
 }
 
 #[cfg(test)]
@@ -400,5 +526,119 @@ mod tests {
         ]);
         assert_eq!(free_name("acquiring-core", &held), "acquiring-core-4");
         assert_eq!(free_name("acquiring-core", &HashSet::new()), "acquiring-core-2");
+    }
+
+    fn described(health: SchemaHealth) -> SchemaDescription {
+        SchemaDescription {
+            health,
+            location: Some("../../../src/main/proto/echo/echo.proto".to_owned()),
+            file: Some("/ws/src/main/proto/echo/echo.proto".to_owned()),
+            label: Some("src/main/proto/echo/echo.proto".to_owned()),
+            declared: true,
+            fallback: false,
+            methods: vec![
+                "test.echo.EchoService.Echo".to_owned(),
+                "test.echo.EchoService.Ping".to_owned(),
+            ],
+            failure: None,
+        }
+    }
+
+    fn failing_at(line: Option<u32>) -> SchemaFailure {
+        SchemaFailure {
+            message: "failed to load echo.proto".to_owned(),
+            details: Vec::new(),
+            location: Some(protocol::FailureLocation {
+                file: "/ws/src/main/proto/echo/echo.proto".to_owned(),
+                line,
+                column: line.map(|_| 9),
+            }),
+            suggestion: None,
+        }
+    }
+
+    #[test]
+    fn given_a_loading_proto_when_faced_then_the_chip_names_the_file_with_an_ok_dot() {
+        let face = chip_face(&described(SchemaHealth::Ok));
+        assert_eq!(face.text, "echo.proto");
+        assert_eq!(face.tone, ChipTone::Ok);
+        assert_eq!(chip_heading(&described(SchemaHealth::Ok)), "echo.proto · 2 methods");
+    }
+
+    #[test]
+    fn given_a_broken_proto_when_faced_then_the_chip_says_the_line_and_the_popover_the_column() {
+        let broken = SchemaDescription {
+            failure: Some(failing_at(Some(4))),
+            ..described(SchemaHealth::Broken)
+        };
+        assert_eq!(
+            chip_face(&broken),
+            ChipFace {
+                text: "echo.proto · line 4".to_owned(),
+                tone: ChipTone::Danger,
+            }
+        );
+        assert_eq!(
+            failure_place(broken.failure.as_ref().unwrap()).as_deref(),
+            Some("echo.proto, line 4, column 9")
+        );
+        let unplaced = SchemaDescription {
+            failure: Some(failing_at(None)),
+            ..described(SchemaHealth::Broken)
+        };
+        assert_eq!(chip_face(&unplaced).text, "echo.proto · does not load");
+    }
+
+    #[test]
+    fn given_a_missing_proto_when_a_descriptor_backs_it_then_the_dot_warns_rather_than_alarms() {
+        let missing = described(SchemaHealth::Missing);
+        assert_eq!(chip_face(&missing).text, "echo.proto · missing");
+        assert_eq!(chip_face(&missing).tone, ChipTone::Danger);
+        let backed = SchemaDescription {
+            fallback: true,
+            ..missing
+        };
+        assert_eq!(chip_face(&backed).tone, ChipTone::Warn);
+        assert_eq!(chip_heading(&missing_alone()), "echo.proto");
+        assert_eq!(chip_heading(&backed), "echo.proto · 2 methods");
+    }
+
+    fn missing_alone() -> SchemaDescription {
+        SchemaDescription {
+            methods: Vec::new(),
+            ..described(SchemaHealth::Missing)
+        }
+    }
+
+    #[test]
+    fn given_no_proto_when_faced_then_the_chip_says_what_there_is_instead() {
+        let descriptor = SchemaDescription {
+            location: None,
+            file: None,
+            label: None,
+            methods: vec!["pe.aev2.ExchangeService.Exchange".to_owned()],
+            ..described(SchemaHealth::Descriptor)
+        };
+        assert_eq!(chip_face(&descriptor).text, DESCRIPTOR_ONLY_LABEL);
+        assert_eq!(chip_face(&descriptor).tone, ChipTone::Warn);
+        assert_eq!(chip_heading(&descriptor), "methodDescriptor · 1 method");
+        let none = SchemaDescription {
+            methods: Vec::new(),
+            ..descriptor
+        };
+        let none = SchemaDescription {
+            health: SchemaHealth::None,
+            ..none
+        };
+        assert_eq!(chip_face(&none).text, NO_PROTO_LABEL);
+        assert_eq!(chip_face(&none).tone.name(), "none");
+        assert_eq!(chip_heading(&none), "No proto file");
+    }
+
+    #[test]
+    fn given_either_separator_when_naming_a_file_then_the_last_segment_is_its_name() {
+        assert_eq!(file_name("a/b/echo.proto"), "echo.proto");
+        assert_eq!(file_name("C:\\protos\\echo.proto"), "echo.proto");
+        assert_eq!(file_name("echo.proto"), "echo.proto");
     }
 }

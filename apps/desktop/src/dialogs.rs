@@ -21,6 +21,7 @@ const DATA_FILTER_NAME: &str = "Iteration data";
 /// What core's `loadIterationData` reads. Offering more would only produce a refusal later.
 const ITERATION_DATA_EXTENSIONS: [&str; 2] = ["json", "csv"];
 const PROTO_DIALOG_TITLE: &str = "Choose .proto files to declare";
+const REQUEST_PROTO_DIALOG_TITLE: &str = "Choose the request's .proto file";
 const PROTO_FILTER_NAME: &str = "Protocol buffers";
 const PROTO_EXTENSIONS: [&str; 1] = ["proto"];
 const PROTO_FOLDER_DIALOG_TITLE: &str = "Choose a directory to search for .proto files";
@@ -116,6 +117,14 @@ fn native<R: Runtime>(app: &AppHandle<R>, ask: &DialogAsk) -> DialogAnswer {
                 .blocking_pick_files()
                 .unwrap_or_default(),
         ),
+        DialogAsk::ProtoFile { start_in } => {
+            let builder = picker(app, REQUEST_PROTO_DIALOG_TITLE).add_filter(PROTO_FILTER_NAME, &PROTO_EXTENSIONS);
+            let builder = match start_in {
+                Some(dir) => builder.set_directory(dir),
+                None => builder,
+            };
+            paths(builder.blocking_pick_file())
+        }
         DialogAsk::ProtoFolder => paths(picker(app, PROTO_FOLDER_DIALOG_TITLE).blocking_pick_folder()),
         DialogAsk::Checkout { name, start_in } => {
             let title = format!("{CHECKOUT_DIALOG_TITLE_PREFIX}{name}{CHECKOUT_DIALOG_TITLE_SUFFIX}");

@@ -4,7 +4,7 @@
 
 use preman_errors::{PremanError, SourceLocation};
 use preman_http::headers::js_trim;
-use preman_protobuf::{Method, Schema, base64, jsval};
+use preman_protobuf::{Method, ProtoLoadError, Schema, base64, jsval};
 use preman_workspace::atomic::bundled_proto_root;
 use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;
@@ -150,29 +150,38 @@ pub fn load_from_proto_file(
     proto_path: &str,
     include_dirs: &[String],
 ) -> Result<Schema, PremanError> {
-    preman_protobuf::load_proto_file(proto_path, include_dirs).map_err(|cause| {
-        let mut details = Vec::new();
-        if cause.not_found {
-            details.push(INCLUDE_DIRS_TRIED.to_owned());
-            details.extend(
-                include_dirs
-                    .iter()
-                    .map(|d| format!("  {}", include_dir_label(d))),
-            );
-            if let Some(suggestion) = &cause.suggestion {
-                details.push(format!("did you mean \"{suggestion}\"?"));
-            }
+    preman_protobuf::load_proto_file(proto_path, include_dirs)
+        .map_err(|cause| proto_load_failure(proto_path, include_dirs, cause))
+}
+
+/// Why `proto_path` did not load, as Send reports it: also what the method bar's proto chip
+/// shows, so the two never disagree.
+pub fn proto_load_failure(
+    proto_path: &str,
+    include_dirs: &[String],
+    cause: ProtoLoadError,
+) -> PremanError {
+    let mut details = Vec::new();
+    if cause.not_found {
+        details.push(INCLUDE_DIRS_TRIED.to_owned());
+        details.extend(
+            include_dirs
+                .iter()
+                .map(|d| format!("  {}", include_dir_label(d))),
+        );
+        if let Some(suggestion) = &cause.suggestion {
+            details.push(format!("did you mean \"{suggestion}\"?"));
         }
-        let location = cause.file.clone().map(|file| SourceLocation {
-            file,
-            line: cause.line,
-            column: cause.column,
-        });
-        PremanError::new(format!("failed to load {proto_path}: {cause}"))
-            .with_details(details)
-            .with_location(location)
-            .with_suggestion(cause.suggestion)
-    })
+    }
+    let location = cause.file.clone().map(|file| SourceLocation {
+        file,
+        line: cause.line,
+        column: cause.column,
+    });
+    PremanError::new(format!("failed to load {proto_path}: {cause}"))
+        .with_details(details)
+        .with_location(location)
+        .with_suggestion(cause.suggestion)
 }
 
 /// The protos preman ships are where the binary is installed or built; that path means nothing
@@ -233,7 +242,7 @@ fn load_from_descriptor(descriptor: &Value, why_not: &[String]) -> Result<Schema
 
 /// What `run` adds when `schema.location` names a file that is not there (record 085): what a
 /// relative location is read from, and `preman lint`'s hint.
-fn missing_schema_hint(declared: &str, request_file_path: &str) -> Vec<String> {
+pub fn missing_schema_hint(declared: &str, request_file_path: &str) -> Vec<String> {
     let mut lines = Vec::new();
     if !path::is_absolute(declared) {
         lines.push(format!(

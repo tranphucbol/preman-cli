@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::run::{RunArgs, RunEvent, double_option};
+use crate::run::{FailureLocation, RunArgs, RunEvent, double_option};
 use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
 
@@ -157,6 +157,59 @@ pub struct MethodChoices {
     pub warnings: Vec<String>,
 }
 
+/// Where a request's `.proto` stands, as the method bar's proto chip paints it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SchemaHealth {
+    /// `schema.location` loads.
+    Ok,
+    /// `schema.location` names a file that is not there.
+    Missing,
+    /// The file is there and does not load: a parse error, a missing import.
+    Broken,
+    /// No `schema.location`: the embedded `methodDescriptor` is the schema.
+    Descriptor,
+    /// Neither a `schema.location` nor a `methodDescriptor`.
+    None,
+}
+
+/// Why a request's `.proto` cannot be used, as Send says it, with the place it points at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaFailure {
+    pub message: String,
+    pub details: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<FailureLocation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+/// A request's schema: the `.proto` it names, how that stands, and what it defines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaDescription {
+    pub health: SchemaHealth,
+    /// `schema.location` as written, or as it is to be written for a chosen file (record 084).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// The absolute path Send resolves it to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// That file relative to the workspace root, or absolute when it is outside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// `.postman/resources.yaml` declares the file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declared: bool,
+    /// The file is missing or broken and the embedded descriptor is what Send uses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fallback: bool,
+    /// `pkg.Service.Method` of the schema Send would use.
+    pub methods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<SchemaFailure>,
+}
+
 /// What the window asks the engine, with the id its answer carries back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineRequest {
@@ -198,6 +251,15 @@ pub enum EngineCall {
         node_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+    },
+    /// The request's `.proto` as the method bar shows it: read from `draft` when the tab has
+    /// unsaved edits, or `proto` instead, a file just chosen for it, with the location to write.
+    DescribeSchema {
+        node_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proto: Option<String>,
     },
     /// With `node_id`, a message for that request's method from the schema Send would use: the
     /// saved request, or `draft` when the tab has unsaved edits (record 084). Without it, a

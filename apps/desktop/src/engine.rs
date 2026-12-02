@@ -13,7 +13,8 @@ use protocol::run::EXIT_OK;
 use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID, LONG_STREAM_ID};
 use protocol::{
     Catalog, CatalogNode, CatalogProtocol, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse,
-    MethodChoice, MethodChoices, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings, sample,
+    MethodChoice, MethodChoices, ResponseHead, RunEvent, SchemaDescription, SchemaHealth, SentRequest, SseFrame,
+    Status, Timings, sample,
 };
 
 use preman_runner::BodyStore;
@@ -38,6 +39,8 @@ const STREAM_DONE: &str = "[DONE]";
 const STREAM_EVENT: &str = "delta";
 const STREAM_TYPE: &str = "text/event-stream";
 const JSON_TYPE: &str = "application/json";
+/// The one proto the sample's gRPC requests read.
+const SAMPLE_SPEC: &str = "src/main/proto/echo/echo.proto";
 const SAMPLE_ORIGIN: &str = "http://127.0.0.1:8080";
 const SAMPLE_AUTHORITY: &str = "127.0.0.1:50051";
 const UNSUPPORTED: &str = "the stub engine does not do this yet";
@@ -143,6 +146,7 @@ impl Engine {
                     }),
             ),
             EngineCall::ListMethods { .. } => EngineResponse::ok(id, &methods(catalog)),
+            EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
             EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle).map_err(engine_error)),
             EngineCall::BodyWindow { handle, offset, length } => answer(
@@ -448,6 +452,22 @@ fn kind(call: &EngineCall) -> String {
         .unwrap_or_default()
 }
 
+/// The sample's one proto, loading: the chip's healthy state, with the methods the picker lists.
+/// A chosen file is taken as it is, so a spec can choose one without a disk behind it.
+fn schema(catalog: Option<&Catalog>, proto: Option<&str>) -> SchemaDescription {
+    let spec = proto.unwrap_or(SAMPLE_SPEC);
+    SchemaDescription {
+        health: SchemaHealth::Ok,
+        location: Some(spec.to_owned()),
+        file: Some(spec.to_owned()),
+        label: Some(spec.to_owned()),
+        declared: proto.is_none(),
+        fallback: false,
+        methods: methods(catalog).methods.into_iter().map(|m| m.method_path).collect(),
+        failure: None,
+    }
+}
+
 /// Every method path the workspace's requests name, as the picker lists them.
 fn methods(catalog: Option<&Catalog>) -> MethodChoices {
     let mut methods: Vec<MethodChoice> = Vec::new();
@@ -466,7 +486,7 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
             method_path: path.to_owned(),
             service_name: service.to_owned(),
             method_name: method.to_owned(),
-            spec: "src/main/proto/echo/echo.proto".to_owned(),
+            spec: SAMPLE_SPEC.to_owned(),
             spec_label: "echo.proto".to_owned(),
             request_type: format!("{service}Request"),
             response_type: format!("{service}Response"),
@@ -607,5 +627,25 @@ mod tests {
             .into_result()
             .unwrap();
         assert!(methods.methods.iter().any(|method| method.method_name == "Echo"));
+        let schema: SchemaDescription = engine
+            .answer(
+                Some(&catalog),
+                None,
+                EngineRequest {
+                    id: 10,
+                    call: EngineCall::DescribeSchema {
+                        node_id: "n".to_owned(),
+                        draft: None,
+                        proto: None,
+                    },
+                },
+            )
+            .into_result()
+            .unwrap();
+        assert_eq!(schema.health, SchemaHealth::Ok);
+        assert_eq!(
+            schema.methods,
+            methods.methods.into_iter().map(|m| m.method_path).collect::<Vec<_>>()
+        );
     }
 }

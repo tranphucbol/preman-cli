@@ -6,10 +6,12 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use protocol::RequestKind;
+use protocol::{EngineCall, MethodChoice, MethodChoices, RequestKind};
 
+use crate::bridge;
 use crate::controls::{Choice, Labelled, Select, Tier, Variant, button_class};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::palette::method_choice_id;
 use crate::session::{Ask, CreateTarget, SessionStore};
 
 const OVERLAY: &str = "scrim-enter fixed inset-0 z-menu bg-black/50";
@@ -24,6 +26,12 @@ const TARGET_CHOICES: [(RequestKind, &str); 2] = [
 const GROUP_SUBMIT: &str = "New folder";
 const ROOT_GROUP_SUBMIT: &str = "New collection";
 const ROOT_HINT: &str = "A request has to live in a collection. Make one first, or pick one above.";
+/// The create form's Method is optional: a request made without one says "Pick a method first"
+/// on Send and offers the picker there.
+const NO_METHOD: &str = "";
+const NO_METHOD_LABEL: &str = "None yet";
+const METHOD_HINT: &str = "Optional. The methods of the workspace's declared protos.";
+const METHODS_LOADING: &str = "Reading the workspace's protos…";
 
 #[component]
 pub fn AskDialog() -> Element {
@@ -197,6 +205,27 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
     let mut target = use_signal(|| *initial_target);
     let mut name = use_signal(String::new);
     let mut destination = use_signal(|| initial_destination_id.clone());
+    let mut method = use_signal(|| NO_METHOD.to_owned());
+    let mut methods = use_signal(|| None::<Vec<MethodChoice>>);
+    let grpc = target() == RequestKind::GrpcRequest;
+    // Asked for once, the first time gRPC is chosen: a list nobody looks at costs a parse.
+    use_effect(use_reactive!(|grpc| {
+        if !grpc || methods.peek().is_some() {
+            return;
+        }
+        spawn(async move {
+            let call = EngineCall::ListMethods {
+                node_id: None,
+                draft: None,
+            };
+            // A workspace whose protos do not load still makes requests: the field offers None.
+            let found = bridge::engine::<MethodChoices>(call)
+                .await
+                .map(|found| found.methods)
+                .unwrap_or_default();
+            methods.set(Some(found));
+        });
+    }));
     let trimmed = name().trim().to_owned();
     let unnamed = trimmed.is_empty();
     let at_root = destination() == *root_destination_id;
@@ -206,10 +235,31 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
         move |chosen: CreateTarget| {
             let trimmed = name.peek().trim().to_owned();
             let destination = destination.peek().clone();
+            let picked = (chosen == CreateTarget::Request(RequestKind::GrpcRequest))
+                .then(|| {
+                    let wanted = method.peek().clone();
+                    methods.peek().as_ref().and_then(|methods| {
+                        methods
+                            .iter()
+                            .find(|choice| method_choice_id(choice) == wanted)
+                            .cloned()
+                    })
+                })
+                .flatten();
             asked.set(None);
-            on_confirm(trimmed, destination, chosen);
+            on_confirm(trimmed, destination, chosen, picked);
         }
     };
+    let method_choices: Option<Vec<Choice>> = methods.read().as_ref().map(|methods| {
+        std::iter::once(Choice::new(NO_METHOD, NO_METHOD_LABEL))
+            .chain(methods.iter().filter(|choice| !choice.streaming).map(|choice| {
+                Choice::new(
+                    method_choice_id(choice),
+                    format!("{} · {}", choice.method_path, choice.spec_label),
+                )
+            }))
+            .collect()
+    });
     let choices: Vec<Choice> = destinations
         .iter()
         .map(|destination| Choice::new(destination.id.clone(), destination.label.clone()))
@@ -271,6 +321,25 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
                         tier: Tier::Content,
                         full: true,
                         on_change: move |next| destination.set(next),
+                    }
+                }
+                if grpc {
+                    Labelled { label: "Method", id: "ask-create-method", hint: METHOD_HINT.to_owned(),
+                        match method_choices {
+                            Some(choices) => rsx! {
+                                Select {
+                                    id: "ask-create-method",
+                                    label: "Method",
+                                    value: method(),
+                                    choices,
+                                    tier: Tier::Content,
+                                    full: true,
+                                    mono: true,
+                                    on_change: move |next| method.set(next),
+                                }
+                            },
+                            None => rsx! { p { class: "text-2xs text-ink-faint", "{METHODS_LOADING}" } },
+                        }
                     }
                 }
             }
