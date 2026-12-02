@@ -456,17 +456,21 @@ pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
     let trailers = failure.trailers.len();
     let plural = if trailers == 1 { "trailer" } else { "trailers" };
     rsx! {
+        // The box shrinks to the pane and scrolls inside, so its bottom edge always shows and a long
+        // failure (an include dir list, the methods a service has) reads as cut, not as the end.
         div { id: "response-failure", class: "flex min-h-0 flex-1 flex-col overflow-auto p-gutter",
-            div { class: "m-auto flex w-full max-w-lg flex-col items-center py-6",
-                {glyph(icons::FAIL, MARK_SIZE, "text-danger/70")}
-                div { class: "mt-2 flex max-w-full items-center gap-2",
+            div { class: "m-auto flex min-h-0 w-full max-w-lg flex-col items-center py-6",
+                {glyph(icons::FAIL, MARK_SIZE, "shrink-0 text-danger/70")}
+                div { class: "mt-2 flex max-w-full shrink-0 items-center gap-2",
                     p { class: "min-w-0 truncate text-sm text-ink", "{copy.title}" }
                     if let Some(status) = &status {
                         {status_tag(status)}
                     }
                 }
-                p { class: "mt-1 text-center text-xs text-ink-dim", "{copy.hint}" }
-                div { class: "mt-3 w-full rounded-sm border border-danger/30 bg-danger/10",
+                p { class: "mt-1 shrink-0 text-center text-xs text-ink-dim", "{copy.hint}" }
+                div {
+                    id: "response-failure-box",
+                    class: "mt-3 min-h-0 w-full overflow-y-auto rounded-sm border border-danger/30 bg-danger/10",
                     p { class: "px-2 py-1.5 font-mono text-2xs break-words text-danger select-text", "{message}" }
                     if !failure.details.is_empty() {
                         div { class: "border-t border-danger/20 px-2 py-1.5",
@@ -477,7 +481,7 @@ pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
                     }
                 }
                 if trailers > 0 {
-                    details { class: "group mt-3 w-full border-t border-line pt-2",
+                    details { class: "group mt-3 w-full shrink-0 border-t border-line pt-2",
                         summary { class: "mx-auto flex w-fit cursor-default list-none items-center gap-1 text-2xs text-ink-faint hover:text-ink-dim [&::-webkit-details-marker]:hidden",
                             {glyph(icons::CARET_RIGHT, CARET_SIZE, "shrink-0 text-glyph group-open:rotate-90")}
                             "{trailers} {plural}"
