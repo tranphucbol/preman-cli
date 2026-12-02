@@ -30,8 +30,9 @@ pub mod update;
 pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
-    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, TextPreview,
-    VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
+    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, SchemaDescription,
+    SchemaFailure, SchemaHealth, TextPreview, VariableBinding, VariableLayer, VariableScope, VariableView,
+    VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
@@ -503,6 +504,50 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn given_a_schema_description_when_round_tripped_then_absent_parts_stay_out() {
+        let call = EngineRequest {
+            id: 5,
+            call: EngineCall::DescribeSchema {
+                node_id: "a".to_owned(),
+                draft: None,
+                proto: Some("/w/echo.proto".to_owned()),
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&call).unwrap(),
+            r#"{"id":5,"kind":"describe-schema","nodeId":"a","proto":"/w/echo.proto"}"#
+        );
+        let broken = SchemaDescription {
+            health: SchemaHealth::Broken,
+            location: Some("../echo.proto".to_owned()),
+            file: Some("/w/echo.proto".to_owned()),
+            label: Some("echo.proto".to_owned()),
+            declared: true,
+            fallback: false,
+            methods: Vec::new(),
+            failure: Some(SchemaFailure {
+                message: "failed to load /w/echo.proto: 4:9: expected a name".to_owned(),
+                details: Vec::new(),
+                location: Some(FailureLocation {
+                    file: "/w/echo.proto".to_owned(),
+                    line: Some(4),
+                    column: Some(9),
+                }),
+                suggestion: None,
+            }),
+        };
+        let text = serde_json::to_string(&broken).unwrap();
+        assert_eq!(
+            text,
+            r#"{"health":"broken","location":"../echo.proto","file":"/w/echo.proto","label":"echo.proto","declared":true,"methods":[],"failure":{"message":"failed to load /w/echo.proto: 4:9: expected a name","details":[],"location":{"file":"/w/echo.proto","line":4,"column":9}}}"#
+        );
+        assert_eq!(serde_json::from_str::<SchemaDescription>(&text).unwrap(), broken);
+        let none: SchemaDescription = serde_json::from_str(r#"{"health":"none","methods":[]}"#).unwrap();
+        assert_eq!(none.health, SchemaHealth::None);
+        assert!(!none.declared && none.file.is_none());
     }
 
     #[test]

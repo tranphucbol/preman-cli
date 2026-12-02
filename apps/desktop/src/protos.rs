@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use preman_api::PremanError;
 use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
-use preman_api::protos::{ProtoCache, request_proto, request_skeleton};
+use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
 use preman_workspace::links::{canonical_shared_path, repo_root_for, shared_proto_root};
@@ -19,7 +19,10 @@ use preman_workspace::paths::node_id_for;
 use preman_workspace::text::read_utf8;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
-use protocol::{LinkOverrides, MethodChoice, MethodChoices, RequestDraft};
+use protocol::{
+    FailureLocation, LinkOverrides, MethodChoice, MethodChoices, RequestDraft, SchemaDescription, SchemaFailure,
+    SchemaHealth,
+};
 
 use crate::run_live::{WindowSelection, environment, selector_for};
 
@@ -29,6 +32,8 @@ const COPY_WARNING_LABEL: &str = "preman: copy warning: ";
 const BAD_DRAFT: &str = "the draft is not valid YAML";
 const NO_SKELETON_TARGET: &str = "message-skeleton needs a nodeId or a methodPath";
 const LOCATION_SEPARATOR: &str = "/";
+const SCHEMA_FIELD: &str = "schema";
+const LOCATION_FIELD: &str = "location";
 
 #[derive(Default)]
 pub struct Protos {
@@ -108,6 +113,61 @@ impl Protos {
         Ok(MethodChoices {
             methods,
             warnings: index.warnings,
+        })
+    }
+
+    /// The request's `.proto` for the method bar's chip, read from `draft` when the tab has one.
+    /// With `proto`, a file just chosen for the request: that file is described instead, with the
+    /// `schema.location` the picker would write for it (record 084).
+    pub fn describe_schema(
+        &self,
+        host: &EngineHost,
+        node_id: &str,
+        draft: Option<&RequestDraft>,
+        proto: Option<&str>,
+    ) -> Result<SchemaDescription, PremanError> {
+        let root = host.root();
+        let file = resolve_within_root(root, node_id)?;
+        let request = request_document(&file, draft)?;
+        let report = self.with_cache(root, |cache| cache.describe(&file, &request, proto))?;
+        let location = match proto {
+            Some(proto) => Some(location_for(
+                proto,
+                &dirname(&file),
+                &shared_proto_root(),
+                repo_root_for(root).as_deref(),
+            )),
+            None => request
+                .get(SCHEMA_FIELD)
+                .and_then(|schema| schema.get(LOCATION_FIELD))
+                .and_then(Yaml::as_str)
+                .filter(|location| !location.is_empty())
+                .map(str::to_owned),
+        };
+        Ok(SchemaDescription {
+            health: match report.state {
+                SchemaState::Loaded => SchemaHealth::Ok,
+                SchemaState::Missing => SchemaHealth::Missing,
+                SchemaState::Broken => SchemaHealth::Broken,
+                SchemaState::Descriptor => SchemaHealth::Descriptor,
+                SchemaState::Absent => SchemaHealth::None,
+            },
+            location,
+            label: report.file.as_deref().map(|spec| node_id_for(root, spec)),
+            file: report.file,
+            declared: report.declared,
+            fallback: report.fallback,
+            methods: report.methods,
+            failure: report.failure.map(|failure| SchemaFailure {
+                location: failure.location().map(|at| FailureLocation {
+                    file: at.file.clone(),
+                    line: at.line,
+                    column: at.column,
+                }),
+                suggestion: failure.suggestion().map(str::to_owned),
+                message: failure.message,
+                details: failure.details,
+            }),
         })
     }
 

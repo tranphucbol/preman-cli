@@ -11,6 +11,8 @@ pub enum DialogAsk {
     DataFile,
     /// `.proto` files to declare, any number.
     ProtoFiles,
+    /// The one `.proto` a request reads its method from, opening in `start_in`.
+    ProtoFile { start_in: Option<String> },
     /// A directory the engine sweeps for `.proto` files.
     ProtoFolder,
     /// The checkout a shared link named `name` should point at, opening in `start_in`.
@@ -49,6 +51,14 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<DialogAsk>(r#"{"dialog":"proto-files"}"#).ok(),
             Some(DialogAsk::ProtoFiles)
+        );
+        assert_eq!(
+            serde_json::to_string(&DialogAsk::ProtoFile {
+                start_in: Some("/w/protos".to_owned()),
+            })
+            .ok()
+            .as_deref(),
+            Some(r#"{"dialog":"proto-file","startIn":"/w/protos"}"#)
         );
     }
 }
