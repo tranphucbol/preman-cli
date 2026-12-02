@@ -11,7 +11,7 @@ use preman_api::PremanError;
 use preman_api::catalog::{Catalog, NodeKind};
 use preman_api::host::EngineHost;
 use preman_api::selection::EnvironmentChoice;
-use preman_runner::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunThread, SelectionPort};
+use preman_runner::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, SelectionPort};
 use preman_workspace::collections::RunTarget;
 use preman_workspace::environments::EnvironmentEntry;
 use protocol::{EngineError, RunArgs};
@@ -78,12 +78,28 @@ impl Runner for LiveRunner {
             signal: Some(run.signal()),
         };
         let result = self.thread.run_selection(&selection, ports).map_err(engine_error)?;
-        for warning in &result.warnings {
+        let warnings = run_warnings(&result);
+        for warning in &warnings {
             eprintln!("{RUN_WARNING_LABEL}{warning}");
         }
         self.reports.remember(run.run_id(), &result);
-        Ok(result.warnings)
+        Ok(warnings)
     }
+}
+
+/// The run's own warnings, then a single request's. The CLI prints a request's warnings (the
+/// schema fallbacks among them) under its outcome; the recorded run events carry none, so a
+/// one-request run hands them to the page in `RunDone`, which is the one place it can show them.
+fn run_warnings(result: &RunSelectionResult) -> Vec<String> {
+    let mut warnings = result.warnings.clone();
+    if let Some(outcome) = &result.outcome {
+        for warning in &outcome.report().warnings {
+            if !warnings.contains(warning) {
+                warnings.push(warning.clone());
+            }
+        }
+    }
+    warnings
 }
 
 /// The page sends milliseconds as a JSON number; a negative or fractional one is read as JS's
@@ -160,6 +176,7 @@ mod tests {
 
     const ECHO: &str = "postman/collections/payment/Echo.request.yaml";
     const NESTED: &str = "postman/collections/payment/nested";
+    const DESCRIPTOR_ONLY: &str = "postman/collections/payment/Descriptor Only.request.yaml";
     const LOCAL: &str = "postman/environments/LOCAL.environment.yaml";
     const EXIT_TRANSPORT: u8 = 2;
 
@@ -340,6 +357,29 @@ mod tests {
             assert_eq!(report.text, "group payment/nested Junit");
             assert_eq!(report.suggested_name, format!("payment-nested-{run_id}.xml"));
         }
+    }
+
+    #[test]
+    fn given_a_request_whose_proto_is_missing_when_sent_then_done_carries_its_schema_warnings() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let harness = Harness::new(|root| sole_url(root, &format!("127.0.0.1:{port}")));
+        harness.send(RunArgs::new(DESCRIPTOR_ONLY));
+        let Some(EnginePush::RunDone { warnings, .. }) = harness.until_done().pop() else {
+            panic!("the run did not finish");
+        };
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.starts_with("schema file not found: ")
+                    && warning.ends_with("does-not-exist.proto")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.starts_with("using the descriptor embedded in the request")),
+            "{warnings:?}"
+        );
     }
 
     #[test]
