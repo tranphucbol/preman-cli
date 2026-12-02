@@ -297,15 +297,16 @@ Positional one is `url`, positional two is `methodPath` with `/` rewritten to `.
 would be read from standard input at run time and there is none.
 
 `-proto` is not a request field. It is fed to the same planner `preman protos` uses, so a proto on
-disk is declared through a shared link and the imported request runs on the first send. A relative
+disk is declared — relative when it is in the workspace's own checkout, through a shared link when it
+is outside it — and the imported request runs on the first send. A relative
 `-proto` is looked up from the workspace root, then under each `-import-path`; when every
 `-import-path` located a proto, the flag is not reported as dropped. Three cases:
 
-| The paste                  | What is written                                                                | Runs                      |
-| -------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
-| `-proto`, file on disk     | `schema: {source: file, location}` plus a link and a `resources.yaml` entry    | yes                       |
-| `-proto`, file not on disk | `schema.location` verbatim, and a warning naming `preman protos link`          | not until the link exists |
-| no `-proto`                | no `schema`, and a warning quoting the `no usable schema for` error a run hits | no                        |
+| The paste                  | What is written                                                                 | Runs                      |
+| -------------------------- | ------------------------------------------------------------------------------- | ------------------------- |
+| `-proto`, file on disk     | `schema: {source: file, location}`, a `resources.yaml` entry, a link if outside | yes                       |
+| `-proto`, file not on disk | `schema.location` verbatim, and a warning naming `preman protos link`           | not until the link exists |
+| no `-proto`                | no `schema`, and a warning quoting the `no usable schema for` error a run hits  | no                        |
 
 The third case relies on gRPC server reflection, which `preman` does not do. It is imported anyway,
 because the target, metadata, and message are worth keeping, and it names the method it cannot find
@@ -379,16 +380,17 @@ is listed as unexpressed and the command carries a warning that it will not run 
 
 ### What is not in the command, and why
 
-| Field                   | Reason                                                                |
-| ----------------------- | --------------------------------------------------------------------- |
-| each script, by name    | not run; a script that sets a header is not in this command           |
-| `pm.test assertions`    | a command has no test result                                          |
-| `variable writeback`    | `--save` writes the environment after a run; a command writes nothing |
-| `cookie jar`            | populated by earlier responses in a run                               |
-| `timeout`               | a `preman` run option, not a request field                            |
-| `iteration data`        | a command is one call                                                 |
-| `client key passphrase` | append it to `--cert` as `:<passphrase>` if you need it               |
-| `schema`                | only for a descriptor-resolved gRPC method, as above                  |
+| Field                   | Reason                                                                    |
+| ----------------------- | ------------------------------------------------------------------------- |
+| each script, by name    | not run; a script that sets a header is not in this command               |
+| an `onMessage` script   | not run; a command prints the response and runs no script on its messages |
+| `pm.test assertions`    | a command has no test result                                              |
+| `variable writeback`    | `--save` writes the environment after a run; a command writes nothing     |
+| `cookie jar`            | populated by earlier responses in a run                                   |
+| `timeout`               | a `preman` run option, not a request field                                |
+| `iteration data`        | a command is one call                                                     |
+| `client key passphrase` | append it to `--cert` as `:<passphrase>` if you need it                   |
+| `schema`                | only for a descriptor-resolved gRPC method, as above                      |
 
 ### What is in cleartext
 

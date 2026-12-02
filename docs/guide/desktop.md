@@ -42,24 +42,41 @@ one. There is no Send: a group is not an exchange, and running one is still **Ru
 has no definition file yet opens empty, and saving writes it
 ([ADR 049](../decisions/049-a-group-is-a-document-you-can-open.md)).
 
-## gRPC methods and messages
+## A gRPC request, end to end
 
-A gRPC request's method comes from the picker beside its URL. It lists every method the workspace's
-declared protos define, and the methods of the request's own proto, marked _not declared_ when the
-workspace does not list it. Choosing a method writes `methodPath` and `schema.location` to the tab;
-choosing one marked _not declared_ also opens **Protos** with that proto staged, so declaring it is
-one **Apply** away. The link button beside the picker opens the same pane empty. **Manage protos** in
-the popover of the proto chip opens it on that request's proto, its row unfolded.
+1. **Create it.** **New gRPC request** on a collection or folder, or the `+` form with gRPC chosen,
+   asks for a **Name** and a **Method**. The method is optional: leave it at _None yet_ to pick one
+   in the request.
+2. **Point it at a server.** The URL field takes a host and port; its placeholder is
+   `{{grpc_url}}`. With no scheme, TLS is decided by the target (`:443`, or a known TLS host);
+   the lock beside it pins `grpcs://`.
+3. **Give it a proto.** The chip at the start of the method bar names the request's `.proto` and
+   says whether it loads — `choose a proto` on a new request. **Choose a .proto file…** on its card
+   sets `schema.location` relative to the request file; a proto the workspace does not declare yet
+   opens **Protos** with the declaration staged. **Manage protos** on the card opens **Protos**
+   scrolled to that proto's row, unfolded; for a proto not declared yet the button is **Declare in
+   Protos**.
+4. **Pick the method.** The picker beside the method field (placeholder `package.Service.Method`)
+   lists methods grouped by proto, the protos that did not load last under **Not loaded**. Choosing
+   one writes `methodPath`, and `schema.location` when it comes from another proto. A **Not loaded**
+   row shows why: the error, the failing line with a caret under the column, and **Open <file> at
+   L:C** (`⌘↵`), **Reveal** (`⌥↵`) and **Retry** (`⇧↵`) — see [Protos](protos.md#picking-a-method).
+5. **Write the message.** **Generate example** in the **Message** tab writes a message for the
+   method from the schema Send would use for the tab as it stands, unsaved edits included: the
+   request's proto file, else the descriptor Postman embedded in it. A string field named after a
+   variable in scope is written as `{{name}}`. **Metadata** holds the call's headers.
+6. **Send.** A request with no method stops at _Pick a method first._ with a **Pick a method**
+   button. One stopped by its proto or method shows **Not sent** with a `proto` or `method` tag and
+   the error in place of the response — the file, line and column for a proto that does not compile.
+   One that ran from the embedded descriptor shows a warning strip above the response, _Ran from
+   the embedded descriptor: … is not on disk_.
+7. **Save.** `Cmd+S` writes the request file; until then the chip, the picker and Generate read the
+   draft.
 
-A proto that does not compile shows in the picker as a _Not loaded_ row. Its panel quotes the
-failing line with a caret under the column, and offers **Open <file> at L:C** (⌘↵) in the default
-editor, **Reveal** (⌥↵), and **Retry** (⇧↵), which recompiles once the file is fixed.
-
-**Generate example** in the **Message** tab writes a message for the method from the schema Send
-would use for the tab as it stands, unsaved edits included: the request's proto file, else the
-descriptor Postman embedded in it. A string field named after a variable in scope is written as
-`{{name}}`. See [Protos](protos.md) and [ADR
-084](../decisions/084-a-requests-proto-is-its-schema-location.md).
+**Manage protos**, the files icon after the picker, opens the **Protos** pane, which declares protos
+and shows each one's health: its method count or where it fails, the requests that use it, and the
+directories its imports resolve from. See [Protos](protos.md) for the chip's states, the picker's
+notices and the pane, and [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
 
 ## Environments
 

@@ -7,7 +7,7 @@ preman run [<collection/request>]   run one request
 preman run <collection|folder>      run every request in order
 preman env show
 preman env set <key> <value>
-preman protos                       list the declared .proto files, grouped by shared link
+preman protos                       list the declared .proto files and the links they need
 preman protos --check               compile each declared .proto and list its methods
 preman protos link <name> <dir>     point a shared link at a checkout on this machine
 preman protos unlink [<name>]       name protos in this workspace relative again, not via a link
@@ -71,6 +71,25 @@ preman run payment -r cli,junit --reporter-junit-export junit.xml
 
 A collection run exits with the worst outcome it saw: `0` ok, `1` usage or config, `2` transport,
 `3` a business `return_code`, `4` a failed `pm.test`. See [exit codes](../reference.md#exit-codes).
+
+## gRPC protos
+
+A gRPC request is sent with the `.proto` its `schema.location` names. These commands work on that:
+
+```sh
+preman protos                                  # what is declared, and which links are missing
+preman protos --check                          # compile each declared proto; exit 1 if one fails
+preman protos link zas-spec ~/repos/zas-spec   # point a link, then compile what it serves
+preman protos unlink                           # name this workspace's own protos relative, not via a link
+preman run "payment/Echo" --proto echo/echo.proto --import-path src/main/proto
+```
+
+`preman protos` itself exits `0` and names the `preman protos link` commands that would repair the
+missing links. `--check` and `protos link` print each failure with its `file:line:column`, and exit
+`1` when a proto does not compile — `protos link` after writing the link. `--proto` tries another
+`.proto` for one run and writes nothing; it cannot be combined with `--descriptor`. A run's target
+line ends in `schema proto-file` or, when it fell back to the embedded descriptor, `schema
+descriptor`. See [Protos](protos.md).
 
 ## What runs
 

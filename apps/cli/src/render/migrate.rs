@@ -17,12 +17,13 @@ const KIND_LABELS: [(&str, &str, &str); 5] = [
 const HEADLINE_KINDS: [&str; 3] = ["collection", "folder", "environment"];
 const REQUEST_KINDS: [&str; 2] = ["grpc-request", "http-request"];
 const GRPC_KIND: &str = "grpc-request";
-/// The cloud hands over no .proto, so a migrated gRPC request runs from its descriptor until it is
-/// given one; this says how, rather than leaving it to the help text (record 089).
+/// The cloud hands over a path to the .proto, not the file, and a descriptor cut short (ADR 033),
+/// so a migrated gRPC request sends only where that path is on this machine; this says what to do
+/// where it is not, rather than leaving it to the help text (record 089).
 const GRPC_GUIDANCE: [&str; 3] = [
-    "gRPC requests run from their embedded descriptor. To use a .proto instead,",
-    "try it with `preman run <request> --proto <file> [--import-path <dir>]`, then pick",
-    "the method in the app to keep it; `preman protos --check` compiles what is declared.",
+    "gRPC requests read the .proto Postman recorded; the cloud's descriptor is usually cut short.",
+    "Where that file is not here, try one with `preman run <request> --proto <file> [--import-path <dir>]`,",
+    "then pick the method in the app to keep it; `preman protos --check` compiles what is declared.",
 ];
 
 /// `PHASE_WIDTH`: the longest label, so the bar beside it does not jitter.
@@ -223,5 +224,18 @@ mod tests {
         assert!(grpc.contains("--proto <file>"), "{grpc}");
         assert!(grpc.contains("preman protos --check"), "{grpc}");
         assert!(!http.contains("--proto"), "{http}");
+    }
+
+    #[test]
+    fn given_migrated_grpc_requests_when_reported_then_the_recorded_proto_is_what_they_read() {
+        crate::color::set_enabled(false);
+
+        let grpc = render_migration(&migrated(&[("collection", 1), ("grpc-request", 2)]), false);
+
+        assert!(grpc.contains("the .proto Postman recorded"), "{grpc}");
+        assert!(
+            !grpc.contains("run from their embedded descriptor"),
+            "{grpc}"
+        );
     }
 }

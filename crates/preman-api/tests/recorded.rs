@@ -562,7 +562,10 @@ fn replay(module: &str, call: Call) {
         // A known difference may also name what the call writes now; without one, it writes
         // what the recording wrote.
         let mut expected_written = scenario["written"].clone();
-        if let Some(accepted) = known.get(&name) {
+        let accepted = known
+            .get(&known_key(&name, Some(fixture_of(&scenario))))
+            .or_else(|| known.get(&known_key(&name, None)));
+        if let Some(accepted) = accepted {
             let mut outcome = accepted.clone();
             if let Some(written) = outcome
                 .as_object_mut()
@@ -611,6 +614,9 @@ fn replay(module: &str, call: Call) {
 /// `tests/recorded/<module>.known-diffs.jsonl`: scenarios preman now answers differently on
 /// purpose, by name, with the outcome that replaces the recorded one (`{"error": ...}` or
 /// `{"result": ...}`). Each passes only with that outcome; a missing file is none.
+///
+/// Two recordings may share a name across fixtures; a row that adds `"fixture"` names only the
+/// one recorded on that fixture.
 fn known_diffs(module: &str) -> std::collections::HashMap<String, Value> {
     let file = format!(
         "{}/tests/recorded/{module}.known-diffs.jsonl",
@@ -623,7 +629,7 @@ fn known_diffs(module: &str) -> std::collections::HashMap<String, Value> {
         .filter(|l| !l.is_empty())
         .map(|line| {
             let row: Value = serde_json::from_str(line).unwrap();
-            let name = row["name"].as_str().unwrap().to_owned();
+            let name = known_key(row["name"].as_str().unwrap(), row["fixture"].as_str());
             let mut outcome = row.clone();
             if let Value::Object(map) = &mut outcome {
                 map.retain(|key, _| key == "error" || key == "result" || key == "written");
@@ -631,6 +637,25 @@ fn known_diffs(module: &str) -> std::collections::HashMap<String, Value> {
             (name, outcome)
         })
         .collect()
+}
+
+const DEFAULT_FIXTURE: &str = "ws";
+const NO_FIXTURE: &str = "none";
+
+/// The fixture a scenario was recorded on, as `set_up` reads it.
+fn fixture_of(scenario: &Value) -> &str {
+    match scenario.get("fixture") {
+        Some(Value::Null) => NO_FIXTURE,
+        Some(Value::String(name)) => name,
+        _ => DEFAULT_FIXTURE,
+    }
+}
+
+fn known_key(name: &str, fixture: Option<&str>) -> String {
+    match fixture {
+        Some(fixture) => format!("{name}\u{0}{fixture}"),
+        None => name.to_owned(),
+    }
 }
 
 fn shared() -> String {

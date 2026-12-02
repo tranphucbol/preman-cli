@@ -34,8 +34,10 @@ the name taken from the URL's last path segment. Chrome's macOS copy (`\`-contin
 quoting) and its Windows copy (`^`-continued, with `"…"`) are both accepted and produce the same
 file.
 
-A `grpcurl` paste is imported the same way. A `-proto` that exists on disk is declared through the
-[shared link](protos.md#the-shared-link), so the request runs on the first send:
+A `grpcurl` paste is imported the same way. A `-proto` that exists on disk becomes the request's
+`schema.location` and is declared, so the request runs on the first send: relative when the file is
+in the workspace's own checkout, through the [shared link](protos.md#the-shared-link) when it is
+outside it:
 
 ```sh
 preman import --into payment -- grpcurl -plaintext \
@@ -44,7 +46,9 @@ preman import --into payment -- grpcurl -plaintext \
 ```
 
 A relative `-proto` is looked up from the workspace root, then under each `-import-path` the paste
-names, the way `grpcurl` reads it; the file it finds is declared and becomes `schema.location`.
+names, the way `grpcurl` reads it; the file it finds is declared and becomes `schema.location`. The
+import's **Protos** section lists what it declares. A `-proto` that is not on this machine is
+written as given and not declared, with a warning that names `preman protos link`.
 
 A paste with no `-proto` relies on gRPC server reflection, which `preman` does not do. It is still
 imported — the target, metadata, and message are worth keeping — and it says so at import time and
@@ -89,7 +93,14 @@ so it reports what it resolved and leaves the judgement to you.
 A gRPC request comes out as a `grpcurl` with the `-proto` and `-import-path` flags it needs. Those
 are paths on this machine, which is warned; a request resolved from an embedded descriptor has no
 `.proto` to name at all, so the command is printed with the schema listed as missing and a warning
-that it will not run as written.
+that it will not run as written. A script that would read the response messages is listed for what
+it is:
+
+```text
+  Not in this command
+    collection payment grpc:beforeInvoke  not run; a script that sets a header is not in this command
+    onMessage                             not run; a command prints the response and runs no script on its messages
+```
 
 The app shows the same thing in a panel beside the request, opened with the **`</>`** button in the
 request bar, a request's context menu, **File ▸ Copy as cURL or grpcurl**, or the command palette.

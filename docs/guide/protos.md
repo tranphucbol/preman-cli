@@ -14,7 +14,20 @@ schema:
 
 Send loads that file and nothing else. When it is missing or does not load, a request saved by
 Postman still sends through the `methodDescriptor` Postman embedded in it, with a warning that says
-so. A request with neither cannot be sent, and the error names the path it tried.
+so ([Running from the embedded descriptor](#running-from-the-embedded-descriptor)). A request with
+neither cannot be sent, and the error names the path it tried. A relative `schema.location` is read
+from the request file's folder, so the error says that folder too:
+
+```text
+error: no usable schema for test.echo.OtherService.Echo
+schema.location resolved to /work/ws/postman/collections/proto/echo.proto
+and the request has no methodDescriptor to fall back to
+schema.location "../../proto/echo.proto" is relative to the request's folder /work/ws/postman/collections/payment/nested
+correct the path, or run `preman protos` to see which links are missing
+```
+
+In the app the same path is the **Proto file** field on the request's **Settings** tab, but you
+rarely type it: the proto chip and the method picker write it for you.
 
 To try another proto for one run, without writing anything, name it on the command line. A relative
 `--proto` is looked up from the current directory, then under each `--import-path`, and its imports
@@ -33,6 +46,78 @@ import: the proto it finds through `-import-path` becomes the request's `schema.
 use, the draft on screen included: the request's proto file, else its embedded descriptor. A request
 that sends can always generate, and one that cannot send fails to generate with the same error.
 
+## The proto chip
+
+In the app, a gRPC request's method bar starts with a chip that names its proto and says whether it
+loads, read from the tab as it stands, unsaved edits included:
+
+| Chip                         | Meaning                                                         |
+| ---------------------------- | --------------------------------------------------------------- |
+| `echo.proto`, green dot      | `schema.location` loads                                         |
+| `echo.proto · missing`       | the file is not on disk                                         |
+| `echo.proto · line 7`        | the file does not compile; the failure is on that line          |
+| `echo.proto · does not load` | the file does not compile and the failure has no line           |
+| `descriptor only`            | no `schema.location`; Send uses the embedded `methodDescriptor` |
+| `choose a proto`             | neither: the request cannot be sent yet                         |
+
+A missing or broken proto's dot is amber when the request embeds a descriptor to fall back to, and
+red when it does not. Clicking the chip opens a card with the proto's name and method count
+(`echo.proto · 2 methods`), its path, and either **Loads.** or what went wrong: the message, the
+file, line and column, and, when the request embeds a descriptor, that Send falls back to it. A
+proto the workspace does not declare says so: _Not declared in .postman/resources.yaml: the method
+picker offers its methods to this request only._
+
+**Choose a .proto file…** on the card sets the request's proto from a file dialog. It writes
+`schema.location` to the tab, relative to the request file, and nothing reaches disk until you save.
+When the chosen file is not declared, **Protos** opens with its declaration staged; when it is
+declared, loads and does not define the request's method, the method picker opens so you can pick
+one from it. **Manage protos** opens **Protos** scrolled to the proto's row, unfolded; for a proto
+the workspace does not declare, the button is **Declare in Protos** and opens the pane with the
+declaration staged. See [record 088](../decisions/088-the-requests-proto-is-shown-in-the-method-bar.md).
+
+## Picking a method
+
+The method picker beside the method field (**Pick a gRPC method**) lists methods grouped under the
+proto that defines them, so two services with the same name in different files read apart:
+
+- every declared proto that loads, under its path;
+- the request's own proto when the workspace does not declare it, under its path and _not declared_.
+  Choosing one of its methods also opens **Protos** with the declaration staged, so declaring it is
+  one **Apply** away;
+- streaming methods, listed with _streaming, not supported_: they are in the proto, and Send refuses
+  them;
+- last, under **Not loaded**, each declared proto that gave no methods, tagged the way the **Protos**
+  pane tags it (`missing`, `failed · 5:1`, `failed · common.proto:5:1`). Choosing one opens
+  **Protos**, where its row says why.
+
+Moving onto a **Not loaded** row shows why below the rows: the loader's message, the place, the
+failing line quoted with a caret under the column, and three buttons whose keys work from the
+filter:
+
+| Button                 | Keys | Does                                                                                                    |
+| ---------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
+| **Open <file> at L:C** | `⌘↵` | opens the failing file in its default app; the label names the place, the app opens the file at its top |
+| **Reveal**             | `⌥↵` | shows the file in the file manager                                                                      |
+| **Retry**              | `⇧↵` | compiles the protos again and lists the methods again, once the file is fixed                           |
+
+On Linux and Windows `⌘` is `Ctrl`. A proto that is missing offers **Retry** only.
+
+Choosing a method writes `methodPath` and `schema.location` to the tab. Typing in the picker matches
+method paths first, then proto paths. When the rows alone would be a dead end, a notice above them says
+what to do:
+
+- _This workspace declares no protos._ When the workspace's checkout has `.proto` files (the picker
+  looks at the first 20 it finds), their methods are listed below and choosing one declares its
+  file; **Declare the one found** or **Declare the N found** stages them all, and **Choose .proto
+  files…** opens a file dialog instead.
+- _None of the declared protos loads. Each row below says why; choose it to open Protos._ with
+  **Open Protos**.
+- _The declared protos define no service._ with **Open Protos**.
+
+Sending a request that names no method stops before anything is sent with _Pick a method first.
+This request names no gRPC method, so there is nothing to send._ and a **Pick a method** button that
+opens the picker.
+
 ## Declared protos
 
 The `.proto` files listed in `.postman/resources.yaml` are the workspace's catalogue:
@@ -47,14 +132,76 @@ Declaring a proto does two things. The method picker offers its methods to every
 directory seeds the import roots any proto is loaded with. It does not decide which proto a request
 is sent with; that is always its own `schema.location`.
 
-The picker also lists the methods of the request's own proto when the workspace does not declare
-it, marked _not declared_. Choosing one of those opens **Protos** with the declaration staged for
-review, so the next request finds it too. `preman lint` warns about the same gap as
-`grpc-schema-undeclared`. Nothing breaks if you leave it: the request still sends and generates.
+A request whose own proto is not declared still sends and generates; only the next request's picker
+misses it. `preman lint` warns about that gap as `grpc-schema-undeclared`, and the picker and the
+chip offer to declare it. See [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
 
-In the app, **Protos** in the command palette — or the link button beside a gRPC request's method
-picker — browses for protos to declare. See
-[ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
+## The Protos pane
+
+**Protos** in the command palette, or **Manage protos** (the files icon after the method picker),
+opens the pane that declares protos and says how each one is doing. **Add protos…** and **Add a
+folder…** stage a plan for review; **Reload** compiles everything again.
+
+Each declared proto is a row: its declared path, then a tag for what loading it gave —
+
+- `2 methods` (or `1 method`) when it compiles;
+- `failed · 7:1` when it does not, with the line and column, or `failed · common.proto:5:1` when the
+  failure is in a file it imports;
+- `missing` when the file is not on disk;
+- `checking…` while it compiles.
+
+Then `used by 3` (how many requests name it as their `schema.location`) or `unused`, and
+`in this workspace` or `not linked` where that applies. Opening a row shows the failure in full,
+**Used by (N)** with each request — click one to open it — and **Imports resolve from (N)**, the
+directories its imports are looked up in, in order, ending in `(bundled google protos)`.
+
+## When a proto does not load
+
+A proto that does not compile is reported the same way everywhere — Send, `preman run`, `preman
+protos --check`, `preman protos link`, and the app's chip, picker and pane — with where the problem
+is ([record 085](../decisions/085-proto-failures-say-where.md)):
+
+```text
+✗ ../src/main/proto/echo/other.proto
+    /work/ws/src/main/proto/echo/other.proto:7:1
+    failed to load /work/ws/src/main/proto/echo/other.proto: line 7, column 1: import 'echo/comon.proto' not found
+    include dirs tried:
+      /work/ws/src/main/proto
+      /work/ws
+      …
+      (bundled google protos)
+    did you mean "echo/common.proto"?
+
+1 of 3 protos failed to compile
+```
+
+The directories tried are listed only when an import was not found, and an import with a close
+name that does exist under them is offered as _did you mean_. A syntax error names its own line and column
+(`line 10, column 3: name 'strin' is not defined`). In the app, a send stopped by a proto shows
+**Not sent** with a `proto` tag and _The proto could not be loaded_ in place of the response.
+
+## Running from the embedded descriptor
+
+A request saved by Postman usually embeds a `methodDescriptor`. When its proto is missing or does
+not load, Send uses that instead and says so. `preman run` prints a warning and shows `schema
+descriptor` in its target line:
+
+```text
+target localhost:1 [plaintext] (request url) · schema descriptor
+warn: schema file not found: /work/ws/postman/collections/payment/does-not-exist.proto
+warn: using the descriptor embedded in the request; it may be stale or partial
+```
+
+The app puts a warning strip above the response — _Ran from the embedded descriptor:
+does-not-exist.proto is not on disk_, or _… did not load_ — whose details are those warnings, and
+the chip turns amber. The descriptor is Postman's snapshot of the schema, so a response that looks
+wrong is a reason to fix the proto rather than trust it. preman never rewrites the descriptor.
+
+## Moving requests
+
+Dragging a request or a folder to another folder in the sidebar rewrites a relative `schema.location` so it names the
+same `.proto` from the new folder; only that value changes in the file. An absolute or templated
+location, and a proto that moves along with the folder, are left as they are.
 
 ## Protos in this workspace
 
@@ -74,12 +221,28 @@ there for them if you want one: **Put on shared links…** in **Protos** stages 
 declared ones, and the review of a newly added proto offers **Use a shared link instead**. See
 [ADR 087](../decisions/087-protos-in-the-workspace-stay-relative.md).
 
+### On a link, though in this workspace
+
 A workspace converted before that may still name its own protos through a link. `preman protos`
-lists those links under _on a link, though in this workspace_, and `preman lint` warns about each
-declaration and request that does (`spec-linked-in-workspace`, `grpc-schema-linked-in-workspace`).
-`preman protos unlink [<name>]` — or **Unlink** on the spec's row in **Protos** — declares them
-relative again and points the requests that named them through the link at the same file, relative.
-The link itself stays, for other workspaces that declare through it.
+lists them under that link, then says so:
+
+```text
+ws2 -> /Users/you/repos/ws2
+  /Users/Shared/postman-protos/ws2/src/main/proto/echo/echo.proto
+  /Users/Shared/postman-protos/ws2/src/main/proto/echo/common.proto
+
+on a link, though in this workspace; name them relative with:
+  preman protos unlink ws2
+```
+
+`preman lint` warns about each declaration (`spec-linked-in-workspace`) and each request
+(`grpc-schema-linked-in-workspace`) that does, with the same command as the fix.
+`preman protos unlink [<name>]` declares them relative again and points the requests that named
+them through the link at the same file, relative to their own folder; `<name>` narrows it to one
+link or one declaration. It prints each value it rewrote, old then new, ends with
+`link ws2 kept, for other workspaces that declare through it`, and with nothing left to do says
+`nothing to unlink`. In the app, such a spec's row in **Protos** has an **Unlink** button, which does
+the same for that one declaration; its tooltip names the relative path it writes.
 
 ## The shared link
 
@@ -114,14 +277,16 @@ so an unresolvable `import` surfaces before anything is written. Nothing reaches
 apply it.
 
 `preman protos link` compiles every spec declared through the link it just wrote and says how many
-compile, each failure with its `file:line:column`; it exits `1` when one does not, so a link pointed
-at the wrong folder is caught where it is made.
+compile (`0 of 1 specs compile`), each failure with its `file:line:column`. The link is written
+either way, and the command exits `1` when a spec does not compile, so a link pointed at the wrong
+folder is caught where it is made. The app shows the same count on the link's row (`1 of 2
+compile`), and **Repoint…** points an existing link somewhere else.
 
 The link points at the checkout's root, so imports resolve exactly as they do inside the repository.
 A proto outside any repository is linked at the folder its imports resolve from, the deepest one
 above it that holds every file it imports; when no folder does, the plan says so and writes nothing.
-A workspace whose outside specs are still plain relative or absolute paths keeps working; **Move
-onto links…** converts them in one reviewed step. See
+A workspace whose outside specs are still plain relative or absolute paths keeps working; **Move N
+onto links…** at the foot of **Protos** converts them in one reviewed step. See
 [ADR 038](../decisions/038-a-proto-is-declared-through-a-shared-link.md).
 
 ## A workspace inside its own repository
