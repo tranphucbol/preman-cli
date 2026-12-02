@@ -1,6 +1,6 @@
 # 038: A proto is declared through a shared link
 
-Status: Accepted
+Status: Superseded in part by 087
 
 ## Decision
 

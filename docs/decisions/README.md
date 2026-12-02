@@ -51,14 +51,14 @@ code, each naming the ADRs it came from.
 | [035](035-the-log-contains-no-traffic.md)                                  | The log contains no traffic                                                                |
 | [036](036-the-log-says-how-bad-it-was.md)                                  | The log says how bad it was                                                                |
 | [037](037-the-sidebar-starts-open-again.md)                                | The sidebar starts open again                                                              |
-| [038](038-a-proto-is-declared-through-a-shared-link.md)                    | A proto is declared through a shared link                                                  |
+| [038](038-a-proto-is-declared-through-a-shared-link.md)                    | A proto is declared through a shared link (superseded in part by 087)                      |
 | [039](039-a-request-resolves-twice-around-the-scripts.md)                  | A request resolves twice, around the scripts                                               |
 | [040](040-the-app-measures-itself-only-while-watched.md)                   | The app measures itself, only while watched                                                |
 | [041](041-a-throw-after-the-response-is-a-failed-test.md)                  | A throw after the response is a failed test                                                |
 | [042](042-the-resolver-has-two-roots.md)                                   | The resolver has two roots, and the writer has one                                         |
 | [043](043-importing-a-pasted-command.md)                                   | Importing a pasted command, behind a fence                                                 |
 | [044](044-a-command-is-built-from-the-request.md)                          | A command is built from the request, not from the send                                     |
-| [045](045-preman-ships-the-google-common-protos.md)                        | preman ships the google common protos                                                      |
+| [045](045-preman-ships-the-google-common-protos.md)                        | preman ships the google common protos (reopened by 087)                                    |
 | [046](046-a-request-is-named-by-its-file.md)                               | A request is named by its file, and a run that never opened reports                        |
 | [047](047-a-parsed-body-may-carry-comments.md)                             | A body preman parses may carry comments                                                    |
 | [048](048-the-comment-shortcut-is-offered-wherever-a-token-is.md)          | The comment shortcut is offered wherever a `{{token}}` is                                  |
@@ -100,6 +100,7 @@ code, each naming the ADRs it came from.
 | [084](084-a-requests-proto-is-its-schema-location.md)                      | A request's proto is its `schema.location`; declarations are a catalogue                   |
 | [085](085-proto-failures-say-where.md)                                     | A `.proto` failure says where; `run` says how to fix a missing one                         |
 | [086](086-an-import-warning-quotes-the-error-a-send-raises.md)             | A grpcurl import with no `-proto` quotes the error a send raises                           |
+| [087](087-protos-in-the-workspace-stay-relative.md)                        | Protos in the workspace stay relative, links are opt-in, and a link is compiled when made  |
 | [088](088-the-requests-proto-is-shown-in-the-method-bar.md)                | A request's proto is shown in the method bar, and the engine describes it                  |
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
 
@@ -544,6 +545,11 @@ a missing import names the file it probably meant, and `run` gives a missing `sc
 
 086 came from the same review: a grpcurl paste with no `-proto` warned of an error a send never
 raises, and now quotes `no usable schema for`, kept as known differences the way 085 keeps its own.
+
+087 is that review's item 5. It supersedes 038's uniform rule in part: a proto in the workspace's
+own checkout is declared relative and needs no link, a link is opt-in for it, a link's root is
+derived from the file's imports, and `protos link` reports what compiles and fails when one does
+not. The cost is two path styles in one `resources.yaml`.
 
 088 came from the same review: the request's proto, invisible in Settings, is a chip in the method
 bar, described by one read-only engine call, and a request with no method says so before Send.

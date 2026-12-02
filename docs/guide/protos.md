@@ -56,10 +56,28 @@ In the app, **Protos** in the command palette — or the link button beside a gR
 picker — browses for protos to declare. See
 [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
 
+## Protos in this workspace
+
+A proto inside the workspace's own checkout — the repository the workspace is in, or the workspace
+folder when there is no `.git` — is declared relative to `.postman/`, and a request picks it relative
+to its own file:
+
+```yaml
+localResources:
+  specs:
+    - ../src/main/proto/echo/echo.proto
+```
+
+Every clone of the repository resolves those paths the same way, so they need no link. `preman
+protos` lists them under _in this workspace_, and the app marks them the same. A shared link is still
+there for them if you want one: **Put on shared links…** in **Protos** stages that plan for the
+declared ones, and the review of a newly added proto offers **Use a shared link instead**. See
+[ADR 087](../decisions/087-protos-in-the-workspace-stay-relative.md).
+
 ## The shared link
 
-Every declared path runs through a symlink farm at `/Users/Shared/postman-protos`, one link per
-repository, named after it:
+A proto outside the workspace's checkout runs through a symlink farm at
+`/Users/Shared/postman-protos`, one link per repository, named after it:
 
 ```yaml
 localResources:
@@ -88,9 +106,15 @@ plan first: it names the link it would create, shows the path it would write, an
 so an unresolvable `import` surfaces before anything is written. Nothing reaches disk until you
 apply it.
 
+`preman protos link` compiles every spec declared through the link it just wrote and says how many
+compile, each failure with its `file:line:column`; it exits `1` when one does not, so a link pointed
+at the wrong folder is caught where it is made.
+
 The link points at the checkout's root, so imports resolve exactly as they do inside the repository.
-A workspace whose specs are still plain relative or absolute paths keeps working; **Move onto
-links…** converts them in one reviewed step. See
+A proto outside any repository is linked at the folder its imports resolve from, the deepest one
+above it that holds every file it imports; when no folder does, the plan says so and writes nothing.
+A workspace whose outside specs are still plain relative or absolute paths keeps working; **Move
+onto links…** converts them in one reviewed step. See
 [ADR 038](../decisions/038-a-proto-is-declared-through-a-shared-link.md).
 
 ## A workspace inside its own repository
