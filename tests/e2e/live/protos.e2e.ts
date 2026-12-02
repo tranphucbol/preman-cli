@@ -53,6 +53,13 @@ const BROKEN_SPEC = "../src/main/proto/echo/broken.proto";
 // Undeclared in the fixture: the picker only meets it when it scans for protos.
 const STREAM_METHOD = "test.echo.StreamService.Chat";
 const CREATED_NAME = "Made With Ping";
+const IN_WORKSPACE = "in this workspace";
+// A proto next to the declared ones, importing one of them root-relative as the fixture does.
+// A new file, not the fixture's streaming.proto, which the picker's found-protos test counts.
+const ADDED_FILE = join(WORKSPACE, "src", "main", "proto", "echo", "chunk.proto");
+const ADDED_SPEC = "../src/main/proto/echo/chunk.proto";
+const ADDED_PROTO =
+  'syntax = "proto3";\npackage test.echo;\nimport "echo/common.proto";\nmessage Chunk {\n  string text = 1;\n}\n';
 const UNNAMED_METHOD = "No Method Yet";
 
 /** What the next native dialog answers: the shell takes it instead of showing one. */
@@ -198,10 +205,16 @@ describe("protos, the command and the runner in a real workspace", () => {
       [...document.querySelectorAll("[data-spec]")].map((row) => row.getAttribute("data-spec") ?? ""),
     );
     expect(specs).toEqual(DECLARED);
+    // Declared relative to the workspace's own checkout: nothing to link, and no warning (record 087).
     for (const declared of DECLARED) {
-      expect(await text(`[data-spec="${declared}"]`)).toContain("not linked");
+      expect(await attribute(`[data-spec="${declared}"] [data-spec-place]`, "data-spec-place")).toBe("workspace");
+      expect(await text(`[data-spec="${declared}"]`)).toContain(IN_WORKSPACE);
+      expect(await text(`[data-spec="${declared}"]`)).not.toContain("not linked");
     }
-    expect(await text("#protos-convert")).toBe(`Move ${DECLARED.length} onto links…`);
+    expect(await $("#protos-convert").isExisting()).toBe(false);
+    expect(await text("#protos-link-local")).toBe("Put on shared links…");
+    // No link yet, so the shared root has nothing to explain.
+    expect(await $("#protos-links-note").isExisting()).toBe(false);
   });
 
   it("givenTheProtosOverlay_whenHealthArrives_thenEachRowSaysItCompilesAndWhoReadsIt", async () => {
@@ -255,16 +268,94 @@ describe("protos, the command and the runner in a real workspace", () => {
     await waitForState(ECHO_SPEC, "ok");
   });
 
-  it("givenUnlinkedProtos_whenMovedOntoLinks_thenThePlanIsReviewedBeforeAnythingIsWritten", async () => {
+  it("givenProtosInTheWorkspace_whenPutOnSharedLinks_thenThePlanSaysWhyAndCancelKeepsThemRelative", async () => {
     const before = readFileSync(RESOURCES_FILE, "utf8");
-    await $("#protos-convert").click();
+    await $("#protos-link-local").click();
     await expect($("#protos-review")).toBeDisplayed();
     expect(await $$("#protos-review [data-planned]").length).toBe(DECLARED.length);
-    expect(await $$("#protos-review [data-planned-link]").length).toBeGreaterThan(0);
-    expect(await text("#protos-review-summary")).toMatch(/resources\.yaml|decide above/);
+    expect(await $$("#protos-review [data-planned-link]").length).toBe(1);
+    await expect($("#protos-link-reason")).toHaveText(expect.stringContaining("teammates' checkouts"));
+    // The conversion is the request for links; staying relative is Cancel.
+    await expect($("#protos-links-toggle")).not.toBeExisting();
     await $("#protos-cancel").click();
     await expect($("#protos-declared")).toBeDisplayed();
     expect(readFileSync(RESOURCES_FILE, "utf8")).toBe(before);
+  });
+
+  it("givenANewProtoInTheWorkspace_whenAdded_thenItIsDeclaredRelativeAndNotLinked", async () => {
+    const before = readFileSync(RESOURCES_FILE, "utf8");
+    writeFileSync(ADDED_FILE, ADDED_PROTO);
+    try {
+      await answerDialog([ADDED_FILE]);
+      await $("#protos-add-files").click();
+      await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      await expect($(`[data-planned="${ADDED_SPEC}"]`)).toHaveText(expect.stringContaining(IN_WORKSPACE));
+      expect(await attribute(`[data-planned="${ADDED_SPEC}"]`, "data-writes")).toBe("true");
+      expect(await $$("#protos-review [data-planned-link]").length).toBe(0);
+      expect(await text("#protos-links-toggle")).toBe("Use a shared link instead");
+
+      // The opt-in: the same file planned onto a link, then back to relative.
+      await $("#protos-links-toggle").click();
+      await browser.waitUntil(async () => (await attribute("[data-links]", "data-links")) === "true", {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the plan never put the proto on a link",
+      });
+      expect(await $$("#protos-review [data-planned-link]").length).toBe(1);
+      await expect($("#protos-link-reason")).toHaveText(expect.stringContaining("teammates' checkouts"));
+      expect(await text("#protos-links-toggle")).toBe("Keep them in this workspace");
+      await $("#protos-links-toggle").click();
+      await browser.waitUntil(async () => (await attribute("[data-links]", "data-links")) === "false", {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the plan never went back to relative",
+      });
+      expect(await $$("#protos-review [data-planned-link]").length).toBe(0);
+      await expect($(`[data-planned="${ADDED_SPEC}"]`)).toHaveText(expect.stringContaining(IN_WORKSPACE));
+      await $("#protos-apply").click();
+      await expect($("#protos-declared")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      await waitForState(ADDED_SPEC, "ok");
+      expect(readFileSync(RESOURCES_FILE, "utf8")).toContain(ADDED_SPEC);
+      expect(readFileSync(RESOURCES_FILE, "utf8")).not.toContain("postman-protos");
+      expect(await attribute(`[data-spec="${ADDED_SPEC}"] [data-spec-place]`, "data-spec-place")).toBe("workspace");
+    } finally {
+      writeFileSync(RESOURCES_FILE, before);
+      rmSync(ADDED_FILE, { force: true });
+    }
+    await $("#protos-reload").click();
+    await browser.waitUntil(async () => (await $$("[data-spec]").length) === DECLARED.length, {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the added proto stayed in the list",
+    });
+  });
+
+  it("givenProtosPutOnALink_whenApplied_thenTheLinkSaysHowManyCompile", async () => {
+    const before = readFileSync(RESOURCES_FILE, "utf8");
+    try {
+      await $("#protos-link-local").click();
+      await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      await $("#protos-apply").click();
+      await expect($("#protos-declared")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      // The link is at the workspace's checkout, so root-relative imports resolve through it.
+      await browser.waitUntil(
+        async () =>
+          (await attribute("[data-link-compiles]", "data-link-compiles")) === `${DECLARED.length}/${DECLARED.length}`,
+        { timeout: COLD_PROTOS_TIMEOUT_MS, timeoutMsg: "the link never said its protos compile" },
+      );
+      expect(await text("[data-link-compiles]")).toBe(`${DECLARED.length} of ${DECLARED.length} compile`);
+      await expect($("#protos-links-note")).toHaveText(
+        expect.stringContaining("resolve the same path on every machine"),
+      );
+      expect(readFileSync(RESOURCES_FILE, "utf8")).toContain("/Users/Shared/postman-protos/");
+    } finally {
+      writeFileSync(RESOURCES_FILE, before);
+    }
+    await $("#protos-reload").click();
+    await browser.waitUntil(
+      async () => (await attribute(`[data-spec="${ECHO_SPEC}"] [data-spec-place]`, "data-spec-place")) === "workspace",
+      {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the relative declarations never came back",
+      },
+    );
   });
 
   it("givenAFolderWithoutProtos_whenAdded_thenThePaneSaysSo", async () => {
@@ -481,7 +572,7 @@ describe("protos, the command and the runner in a real workspace", () => {
     }
   });
 
-  it("givenAWorkspaceDeclaringNoProtos_whenThePickerOpens_thenItOffersTheProtosFoundInItsCheckout", async () => {
+  it("givenAWorkspaceDeclaringNoProtos_whenThePickerOpens_thenItOffersTheProtosFoundAndTheirReviewCompilesThem", async () => {
     const before = readFileSync(RESOURCES_FILE, "utf8");
     writeFileSync(RESOURCES_FILE, before.replace(/localResources:\n {2}specs:\n( {4}- .*\n)+/, ""));
     try {
@@ -507,6 +598,21 @@ describe("protos, the command and the runner in a real workspace", () => {
       await expect($("#method-picker")).not.toBeExisting();
       await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
       expect(await $$("#protos-review [data-planned]").length).toBeGreaterThan(0);
+      // Declared relative, and compiled with the roots the plan sets up: echo.proto's
+      // root-relative import of echo/common.proto resolves before anything is written (record 087).
+      const planned = await browser.execute(() =>
+        [...document.querySelectorAll<HTMLElement>("#protos-review [data-planned]")].map((row) => ({
+          declared: row.dataset.planned ?? "",
+          loads: row.dataset.loads ?? "",
+          text: row.textContent ?? "",
+        })),
+      );
+      for (const row of planned) {
+        expect(row.declared.startsWith("../src/main/proto/")).toBe(true);
+        expect(row.loads).toBe("true");
+        expect(row.text).toContain(IN_WORKSPACE);
+      }
+      expect(await $$("#protos-review [data-planned-link]").length).toBe(0);
       await $("#protos-cancel").click();
       await $("#protos-close").click();
       await expect($("#protos-pane")).not.toBeExisting();

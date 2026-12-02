@@ -17,6 +17,7 @@ use preman_workspace::schemas::{GRPC_REQUEST, HTTP_REQUEST};
 use preman_workspace::text::{exists, trim};
 use preman_yaml::Value;
 use preman_yaml::check::{Schema, safe_parse};
+use preman_yaml::edit_in::{Step, set_in};
 use preman_yaml::emit::stringify;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -32,6 +33,10 @@ const EXE_SUFFIX: &str = ".exe";
 const ROOT_PATH: &str = "<root>";
 /// The only `schema.source` preman reads; the other one addresses Postman's servers (ADR 033).
 const FILE_SOURCE: &str = "file";
+const SCHEMA_KEY: &str = "schema";
+const LOCATION_KEY: &str = "location";
+/// `schema.location` is committed, so it is posix.
+const LOCATION_SEPARATOR: &str = "/";
 /// Shell words that end one command and begin another.
 const COMMAND_SEPARATORS: [&str; 5] = [";", "&&", "||", "|", "&"];
 const NOTHING_TO_IMPORT: &str = "there is nothing to import";
@@ -125,7 +130,40 @@ pub fn apply_import_plan(
         apply_spec_plan(root, specs)?;
     }
     let name = name.unwrap_or(&plan.name);
-    write_request_file(parent_dir, name, &renamed(plan, name), plan.kind, None)
+    let contents = located_from(&renamed(plan, name), plan, parent_dir)?;
+    write_request_file(parent_dir, name, &contents, plan.kind, None)
+}
+
+/// A proto declared relative to the workspace (record 087) is named relative to the request's
+/// own folder, which the plan only guessed at: the folder it is written to decides. Only that
+/// value is spliced (record 069).
+fn located_from(
+    contents: &str,
+    plan: &ImportPlan,
+    parent_dir: &str,
+) -> Result<String, PremanError> {
+    let Some(entry) = plan
+        .specs
+        .as_ref()
+        .and_then(|specs| specs.entries.first())
+        .filter(|entry| entry.in_workspace)
+    else {
+        return Ok(contents.to_owned());
+    };
+    set_in(
+        contents,
+        &[Step::Key(SCHEMA_KEY.into()), Step::Key(LOCATION_KEY.into())],
+        &Value::Str(request_location(parent_dir, &entry.source)),
+    )
+    .map_err(PremanError::new)
+}
+
+/// `schema.location` for `proto` read from a request in `dir`: posix, since it is committed.
+fn request_location(dir: &str, proto: &str) -> String {
+    path::relative(&path::resolve1(dir), proto)
+        .split(path::SEP)
+        .collect::<Vec<_>>()
+        .join(LOCATION_SEPARATOR)
 }
 
 /// `curl`, `/usr/bin/curl` and `curl.exe` are the same program.
@@ -300,6 +338,7 @@ struct GrpcSchema {
 /// `schemaFor`: the three ways a `grpcurl` names its schema, and what each one costs.
 fn schema_for(
     root: &str,
+    parent_dir: Option<&str>,
     parsed: &ParsedGrpcurl,
     warnings: &mut Vec<String>,
     shared_root: &str,
@@ -357,10 +396,18 @@ fn schema_for(
     for name in &plan.conflicts {
         warnings.push(format!("the link \"{name}\" already points somewhere else"));
     }
-    let location = plan
-        .entries
-        .first()
-        .map_or_else(|| present[0].clone(), |e| e.declared.clone());
+    // The declaration is relative to resources.yaml; the request names the file from its own
+    // folder, the root until the import says which.
+    let location = plan.entries.first().map_or_else(
+        || present[0].clone(),
+        |e| {
+            if e.in_workspace {
+                request_location(parent_dir.unwrap_or(root), &e.source)
+            } else {
+                e.declared.clone()
+            }
+        },
+    );
     Ok(GrpcSchema {
         plan: Some(plan),
         location: Some(location),
@@ -420,7 +467,13 @@ fn plan_grpcurl(
 ) -> Result<ImportPlan, PremanError> {
     let mut parsed = parse_grpcurl(words)?;
     warnings.extend(parsed.warnings.iter().cloned());
-    let schema = schema_for(&args.root, &parsed, &mut warnings, shared_root)?;
+    let schema = schema_for(
+        &args.root,
+        args.parent_dir.as_deref(),
+        &parsed,
+        &mut warnings,
+        shared_root,
+    )?;
     if schema.import_paths_used {
         parsed
             .dropped

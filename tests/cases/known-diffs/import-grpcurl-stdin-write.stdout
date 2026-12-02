@@ -4,4 +4,4 @@ Imported gRPC Echo (2) -> postman/collections/payment/Echo (2).request.yaml
     -plaintext  preman infers TLS from the target and layers certificates through --ssl-*
 
   Protos
-    /Users/Shared/postman-protos/echo/echo.proto
+    ../src/main/proto/echo/echo.proto

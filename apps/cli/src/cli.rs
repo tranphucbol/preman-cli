@@ -375,15 +375,23 @@ fn protos_command(
                 .with_details(["run `preman protos` to see which links are missing"]));
             };
             let link = link_checkout(name, target, values.flag("repoint"))?;
-            let view = match find_workspace(dir) {
+            // The link is written either way; what it is worth is whether the specs through it
+            // compile, so that is the count and the exit code (record 087).
+            let check = match find_workspace(dir) {
                 None => None,
-                Some(_) => Some(describe_specs(dir)?),
+                Some(_) => Some(check_specs(dir)?),
             };
             out(&format!(
                 "{}\n",
-                render_link_write(&link, view.as_ref(), json)
+                render_link_write(&link, check.as_ref(), json)
             ));
-            Ok(Exit::Ok)
+            let failed = check.as_ref().is_some_and(|check| {
+                check
+                    .specs
+                    .iter()
+                    .any(|s| s.link.as_deref() == Some(link.name.as_str()) && s.failure.is_some())
+            });
+            Ok(if failed { Exit::Cli } else { Exit::Ok })
         }
         _ => Err(
             PremanError::new(format!("unknown protos subcommand \"{sub}\""))

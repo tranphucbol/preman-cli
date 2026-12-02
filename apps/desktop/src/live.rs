@@ -248,15 +248,19 @@ impl Live {
                 respond(id, self.protos.proto_health(host, *fresh).map_err(engine_error))
             }
             EngineCall::CollectProtos { dir } => respond(id, Ok(specs::collect_proto_files(dir))),
-            EngineCall::PlanSpecs { files, overrides } => respond(
+            EngineCall::PlanSpecs {
+                files,
+                overrides,
+                links,
+            } => respond(
                 id,
-                plan_options(overrides.as_ref())
+                plan_options(overrides.as_ref(), *links)
                     .and_then(|options| specs::plan_specs(host.root(), files, &options))
                     .map_err(engine_error),
             ),
-            EngineCall::PlanConversion { overrides } => respond(
+            EngineCall::PlanConversion { overrides, links } => respond(
                 id,
-                plan_options(overrides.as_ref())
+                plan_options(overrides.as_ref(), *links)
                     .and_then(|options| specs::plan_spec_conversion(host.root(), &options))
                     .map_err(engine_error),
             ),

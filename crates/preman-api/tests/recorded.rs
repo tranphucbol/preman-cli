@@ -559,12 +559,22 @@ fn replay(module: &str, call: Call) {
             Some(error) => json!({ "error": error }),
             None => json!({ "result": scenario["result"] }),
         };
+        // A known difference may also name what the call writes now; without one, it writes
+        // what the recording wrote.
+        let mut expected_written = scenario["written"].clone();
         if let Some(accepted) = known.get(&name) {
-            assert_ne!(
-                &expected, accepted,
+            let mut outcome = accepted.clone();
+            if let Some(written) = outcome
+                .as_object_mut()
+                .and_then(|map| map.remove("written"))
+            {
+                expected_written = written;
+            }
+            assert!(
+                expected != outcome || expected_written != scenario["written"],
                 "{name}: a known difference that no longer differs from the recording"
             );
-            expected = accepted.clone();
+            expected = outcome;
             known_used += 1;
         }
         mask_library_text(&mut actual);
@@ -572,7 +582,7 @@ fn replay(module: &str, call: Call) {
         scheduler_free(&mut actual);
         scheduler_free(&mut expected);
         actual["written"] = written;
-        expected["written"] = scenario["written"].clone();
+        expected["written"] = expected_written;
         if PARSED_ONLY.contains(&name.as_str()) {
             parse_yaml_files(&mut actual["written"]);
             parse_yaml_files(&mut expected["written"]);
@@ -616,7 +626,7 @@ fn known_diffs(module: &str) -> std::collections::HashMap<String, Value> {
             let name = row["name"].as_str().unwrap().to_owned();
             let mut outcome = row.clone();
             if let Value::Object(map) = &mut outcome {
-                map.retain(|key, _| key == "error" || key == "result");
+                map.retain(|key, _| key == "error" || key == "result" || key == "written");
             }
             (name, outcome)
         })

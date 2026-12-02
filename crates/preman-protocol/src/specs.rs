@@ -42,6 +42,24 @@ pub struct SpecsView {
     pub own_checkout: Option<String>,
 }
 
+impl SpecsView {
+    /// Core's `SpecsView::checkout`: the repository the workspace is in, or the workspace.
+    pub fn checkout(&self) -> &str {
+        self.own_checkout.as_deref().unwrap_or(&self.root)
+    }
+
+    /// Core's `SpecsView::in_workspace`: declared without a link, and in the workspace's own
+    /// checkout, so a teammate's clone resolves it the same way (record 087).
+    pub fn in_workspace(&self, spec: &DeclaredSpec) -> bool {
+        let checkout = self.checkout().trim_end_matches(['/', '\\']);
+        spec.link.is_none()
+            && spec
+                .path
+                .strip_prefix(checkout)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\'))
+    }
+}
+
 /// How a declared spec stands: core's `proto_health::SpecState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +141,9 @@ pub struct PlannedSpec {
     pub duplicate: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_error: Option<String>,
+    /// Declared relative to the workspace's own checkout, with no link (record 087).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_workspace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,5 +265,21 @@ mod tests {
             repoint: true,
         };
         assert_eq!(serde_json::to_string(&repoint).unwrap(), r#"{"repoint":true}"#);
+    }
+
+    #[test]
+    fn given_an_in_workspace_entry_when_read_then_it_writes_back_the_same_bytes() {
+        let plan = r#"{"sharedRoot":"/s","links":[],"entries":[{"source":"/w/p/a.proto","declared":"../p/a.proto","duplicate":false,"inWorkspace":true}],"conflicts":[]}"#;
+        let read: SpecPlan = serde_json::from_str(plan).unwrap();
+        assert!(read.entries[0].in_workspace);
+        assert_eq!(serde_json::to_string(&read).unwrap(), plan);
+    }
+
+    #[test]
+    fn given_specs_with_and_without_links_when_asked_then_only_unlinked_ones_in_the_checkout_are_in_the_workspace() {
+        let view = r#"{"root":"/w","resourcesPath":"/w/.postman/resources.yaml","sharedRoot":"/s","specs":[{"declared":"../p/a.proto","path":"/w/p/a.proto","exists":true,"via":"link"},{"declared":"/s/x/b.proto","path":"/w/p/b.proto","exists":true,"link":"x","via":"link"},{"declared":"../../wx/c.proto","path":"/wx/c.proto","exists":true,"via":"link"}],"links":[],"unresolvedLinks":[]}"#;
+        let view: SpecsView = serde_json::from_str(view).unwrap();
+        let places: Vec<bool> = view.specs.iter().map(|s| view.in_workspace(s)).collect();
+        assert_eq!(places, [true, false, false]);
     }
 }

@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use indexmap::IndexMap;
-use preman_api::spec_check::{CheckFailure, SpecsCheck};
+use preman_api::spec_check::{CheckFailure, SpecCheck, SpecsCheck};
 use preman_api::specs::{DeclaredSpec, LinkView, SpecsView};
 use preman_protobuf::jsval::is_js_space;
 use serde_json::Value;
@@ -18,6 +18,8 @@ const OWN_CHECKOUT_HINT: &str =
     "the path above is this workspace's own checkout — check it is the one you meant";
 const OWN_CHECKOUT_VIA: &str = "own-checkout";
 const MISSING_TARGET: &str = "<path-to-checkout>";
+/// Specs declared relative to the workspace's own checkout: nothing to link (record 087).
+const IN_WORKSPACE_HEADING: &str = "in this workspace";
 
 /// `String.prototype.localeCompare` under ICU's root collation, for link names: punctuation, then
 /// digits, then letters, case-insensitively, a lower-case letter first on a tie.
@@ -71,9 +73,11 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
     }
 
     let mut grouped: IndexMap<&str, Vec<&DeclaredSpec>> = IndexMap::new();
+    let mut local = Vec::new();
     let mut unlinked = Vec::new();
     for spec in &view.specs {
         match &spec.link {
+            None if view.in_workspace(spec) => local.push(spec.declared.as_str()),
             None => unlinked.push(spec.declared.as_str()),
             Some(link) => grouped.entry(link.as_str()).or_default().push(spec),
         }
@@ -101,6 +105,12 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
         lines.push(String::new());
     }
 
+    if !local.is_empty() {
+        lines.push(green(IN_WORKSPACE_HEADING));
+        lines.extend(local.iter().map(|one| format!("  {}", dim(one))));
+        lines.push(String::new());
+    }
+
     if !unlinked.is_empty() {
         lines.push(yellow("not on a shared link"));
         lines.extend(unlinked.iter().map(|one| format!("  {}", dim(one))));
@@ -123,43 +133,74 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
     lines.join("\n").trim_end_matches(is_js_space).to_string()
 }
 
-pub fn render_link_write(link: &LinkView, view: Option<&SpecsView>, json: bool) -> String {
-    let counted = view.map(|view| {
-        let specs: Vec<&DeclaredSpec> = view
+/// `preman protos link`: the link written, then how many of the specs declared through it
+/// compile, each failure with where it breaks (record 087).
+pub fn render_link_write(link: &LinkView, check: Option<&SpecsCheck>, json: bool) -> String {
+    let through: Option<Vec<&SpecCheck>> = check.map(|check| {
+        check
             .specs
             .iter()
             .filter(|s| s.link.as_deref() == Some(link.name.as_str()))
-            .collect();
-        (specs.iter().filter(|s| s.exists).count(), specs.len())
+            .collect()
+    });
+    let counted = through.as_ref().map(|specs| {
+        (
+            specs.iter().filter(|s| s.failure.is_none()).count(),
+            specs.len(),
+        )
     });
     if json {
-        let Some((resolved, declared)) = counted else {
+        let (Some(specs), Some((compiled, declared))) = (&through, counted) else {
             return to_json(link);
         };
-        let mut value = js_ordered(serde_json::to_value(link).unwrap_or(Value::Null));
+        let mut value = serde_json::to_value(link).unwrap_or(Value::Null);
         if let Value::Object(map) = &mut value {
+            let failed: Vec<&SpecCheck> = specs
+                .iter()
+                .copied()
+                .filter(|s| s.failure.is_some())
+                .collect();
             map.insert(
                 "specs".to_string(),
-                serde_json::json!({ "resolved": resolved, "declared": declared }),
+                serde_json::json!({
+                    "compiled": compiled,
+                    "declared": declared,
+                    "failed": failed,
+                }),
             );
         }
-        return value_json(&value);
+        return value_json(&js_ordered(value));
     }
     let written = format!(
         "linked {} {}",
         cyan(&link.name),
         dim(&format!("-> {}", link.target.as_deref().unwrap_or("")))
     );
-    let Some((resolved, declared)) = counted else {
+    let (Some(specs), Some((compiled, declared))) = (through, counted) else {
         return written;
     };
-    let summary = format!("{resolved} of {declared} specs now resolve");
-    let painted = if resolved == declared {
+    let mut lines = vec![written];
+    for spec in specs {
+        if let Some(failure) = &spec.failure {
+            lines.extend(failure_lines(&spec.declared, failure));
+        }
+    }
+    let summary = format!("{compiled} of {declared} specs compile");
+    lines.push(if compiled == declared {
         dim(&summary)
     } else {
         yellow(&summary)
-    };
-    format!("{written}\n{painted}")
+    });
+    lines.join("\n")
+}
+
+/// One spec that did not compile: its declaration, where it breaks, why.
+fn failure_lines(declared: &str, failure: &CheckFailure) -> Vec<String> {
+    let mut lines = vec![red(&format!("✗ {declared}"))];
+    lines.extend(place(failure).map(|at| format!("    {}", cyan(&at))));
+    lines.push(format!("    {}", failure.message));
+    lines.extend(failure.details.iter().map(|d| format!("    {}", dim(d))));
+    lines
 }
 
 /// `file:line:column`, as an editor jumps to it; the parts it does not know are left off.
@@ -193,12 +234,7 @@ pub fn render_check(check: &SpecsCheck, json: bool) -> String {
                 ));
                 lines.extend(spec.methods.iter().map(|m| format!("    {m}")));
             }
-            Some(failure) => {
-                lines.push(red(&format!("✗ {}", spec.declared)));
-                lines.extend(place(failure).map(|at| format!("    {}", cyan(&at))));
-                lines.push(format!("    {}", failure.message));
-                lines.extend(failure.details.iter().map(|d| format!("    {}", dim(d))));
-            }
+            Some(failure) => lines.extend(failure_lines(&spec.declared, failure)),
         }
     }
     lines.push(String::new());
@@ -214,6 +250,7 @@ pub fn render_check(check: &SpecsCheck, json: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use preman_api::spec_check::CheckLocation;
 
     #[test]
     fn given_link_names_when_locale_compared_then_case_and_punctuation_follow_icu() {
@@ -222,6 +259,134 @@ mod tests {
         assert_eq!(
             names,
             ["10x", "a-b", "ab", "acme", "Payments", "refund-core"]
+        );
+    }
+
+    fn link() -> LinkView {
+        LinkView {
+            name: "echo".to_string(),
+            target: Some("/ws/src/main/proto/echo".to_string()),
+            resolves: true,
+        }
+    }
+
+    fn spec_check(declared: &str, failure: Option<CheckFailure>) -> SpecCheck {
+        SpecCheck {
+            declared: declared.to_string(),
+            path: declared.to_string(),
+            link: Some("echo".to_string()),
+            methods: Vec::new(),
+            failure,
+        }
+    }
+
+    fn check(specs: Vec<SpecCheck>) -> SpecsCheck {
+        let failed = specs.iter().filter(|s| s.failure.is_some()).count();
+        SpecsCheck {
+            root: "/ws".to_string(),
+            resources_path: "/ws/.postman/resources.yaml".to_string(),
+            specs,
+            failed,
+        }
+    }
+
+    fn import_failure() -> CheckFailure {
+        CheckFailure {
+            message: "import 'echo/common.proto' not found".to_string(),
+            details: vec!["include dirs: /shared/echo".to_string()],
+            location: Some(CheckLocation {
+                file: "/shared/echo/echo.proto".to_string(),
+                line: Some(7),
+                column: Some(1),
+            }),
+            suggestion: None,
+        }
+    }
+
+    #[test]
+    fn given_a_spec_that_fails_through_the_link_when_rendered_then_the_count_is_what_compiled() {
+        let check = check(vec![
+            spec_check(
+                "/Users/Shared/postman-protos/echo/echo.proto",
+                Some(import_failure()),
+            ),
+            spec_check("/Users/Shared/postman-protos/echo/common.proto", None),
+        ]);
+        let text = render_link_write(&link(), Some(&check), false);
+        assert_eq!(
+            text,
+            [
+                "linked echo -> /ws/src/main/proto/echo",
+                "✗ /Users/Shared/postman-protos/echo/echo.proto",
+                "    /shared/echo/echo.proto:7:1",
+                "    import 'echo/common.proto' not found",
+                "    include dirs: /shared/echo",
+                "1 of 2 specs compile",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn given_a_link_checked_when_rendered_as_json_then_the_failures_ride_along() {
+        let check = check(vec![spec_check(
+            "/Users/Shared/postman-protos/echo/echo.proto",
+            Some(import_failure()),
+        )]);
+        let json: Value =
+            serde_json::from_str(&render_link_write(&link(), Some(&check), true)).unwrap();
+        assert_eq!(json["specs"]["compiled"], 0);
+        assert_eq!(json["specs"]["declared"], 1);
+        assert_eq!(
+            json["specs"]["failed"][0]["failure"]["message"],
+            "import 'echo/common.proto' not found"
+        );
+    }
+
+    #[test]
+    fn given_no_workspace_when_a_link_is_rendered_then_only_the_link_is_said() {
+        assert_eq!(
+            render_link_write(&link(), None, false),
+            "linked echo -> /ws/src/main/proto/echo"
+        );
+    }
+
+    #[test]
+    fn given_specs_in_and_outside_the_workspace_when_rendered_then_each_has_its_heading() {
+        let spec = |declared: &str, path: &str| DeclaredSpec {
+            declared: declared.to_string(),
+            path: path.to_string(),
+            exists: true,
+            link: None,
+            via: preman_workspace::resources::SpecVia::Link,
+        };
+        let view = SpecsView {
+            root: "/ws".to_string(),
+            resources_path: "/ws/.postman/resources.yaml".to_string(),
+            shared_root: "/Users/Shared/postman-protos".to_string(),
+            specs: vec![
+                spec(
+                    "../src/main/proto/echo/echo.proto",
+                    "/ws/src/main/proto/echo/echo.proto",
+                ),
+                spec("../../other/api.proto", "/other/api.proto"),
+            ],
+            links: Vec::new(),
+            unresolved_links: Vec::new(),
+            own_checkout: None,
+        };
+        assert_eq!(
+            render_specs(&view, false),
+            [
+                "/ws/.postman/resources.yaml",
+                "",
+                "in this workspace",
+                "  ../src/main/proto/echo/echo.proto",
+                "",
+                "not on a shared link",
+                "  ../../other/api.proto",
+            ]
+            .join("\n")
         );
     }
 }

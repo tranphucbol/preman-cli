@@ -114,6 +114,11 @@ impl Resources {
 
 /// `loadResources`.
 pub fn load_resources(ws: &Workspace) -> Result<Resources, PremanError> {
+    load_resources_in(ws, &shared_proto_root())
+}
+
+/// [`load_resources`] against an explicit shared root, for a caller that picked one.
+pub fn load_resources_in(ws: &Workspace, shared_root: &str) -> Result<Resources, PremanError> {
     let Some(resources_path) = ws.resources_path.as_deref().filter(|p| exists(p)) else {
         return Ok(Resources::empty());
     };
@@ -128,7 +133,7 @@ pub fn load_resources(ws: &Workspace) -> Result<Resources, PremanError> {
     })?;
 
     let spec_base = path::dirname(resources_path);
-    let shared_root = shared_proto_root();
+    let shared_root = shared_root.to_owned();
     let repo_root = repo_root_for(&ws.root);
     let declared = match data.get("localResources").and_then(|l| l.get("specs")) {
         Some(Value::Seq(specs)) => specs.iter().filter_map(Value::as_str).collect(),
