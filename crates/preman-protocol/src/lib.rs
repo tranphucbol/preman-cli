@@ -536,6 +536,7 @@ mod tests {
                     file: "/w/echo.proto".to_owned(),
                     line: Some(4),
                     column: Some(9),
+                    excerpt: None,
                 }),
                 suggestion: None,
             }),

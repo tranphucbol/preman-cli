@@ -11,6 +11,7 @@ use preman_protobuf::Schema;
 use preman_workspace::discover::require_workspace;
 use preman_workspace::links::shared_proto_root;
 use preman_workspace::resources::{Resources, load_resources_in};
+use preman_workspace::text::read_utf8;
 use serde::Serialize;
 
 use crate::specs::{DeclaredSpec, describe_specs_in};
@@ -27,6 +28,27 @@ pub struct CheckLocation {
     pub line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
+    /// The text of `line` as it is on disk, for a window to show the place with a caret under
+    /// it. Only the Protos pane and the method picker read it, so `preman protos --check` leaves
+    /// it out and its output stays what it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
+}
+
+impl CheckLocation {
+    /// This place with the text of its line read from disk; unchanged when there is no line or
+    /// the file cannot be read.
+    pub fn with_excerpt(mut self) -> Self {
+        self.excerpt = self.line.and_then(|line| source_line(&self.file, line));
+        self
+    }
+}
+
+/// Line `line` (1-based) of `file`, without its line ending.
+pub fn source_line(file: &str, line: u32) -> Option<String> {
+    let index = usize::try_from(line.checked_sub(1)?).ok()?;
+    let text = read_utf8(file).ok()?;
+    text.lines().nth(index).map(str::to_owned)
 }
 
 /// Why one declared proto did not compile: the error Send would give for a request that names
@@ -48,6 +70,7 @@ impl From<PremanError> for CheckFailure {
                 file: at.file.clone(),
                 line: at.line,
                 column: at.column,
+                excerpt: None,
             }),
             suggestion: error.suggestion().map(str::to_owned),
             message: error.message,
@@ -178,9 +201,59 @@ mod tests {
                 file: "a.proto".into(),
                 line: Some(3),
                 column: Some(5),
+                excerpt: None,
             })
         );
         assert_eq!(failure.suggestion.as_deref(), Some("b.proto"));
         assert_eq!(failure.details, ["one"]);
+    }
+
+    fn place(file: &str, line: Option<u32>) -> CheckLocation {
+        CheckLocation {
+            file: file.into(),
+            line,
+            column: Some(1),
+            excerpt: None,
+        }
+    }
+
+    #[test]
+    fn given_a_place_on_a_line_when_excerpted_then_that_line_is_read_without_its_ending() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.proto");
+        std::fs::write(&file, "syntax = \"proto3\";\r\n\tmessage A {\r\nlast").unwrap();
+        let file = file.to_string_lossy();
+        assert_eq!(
+            place(&file, Some(2)).with_excerpt().excerpt.as_deref(),
+            Some("\tmessage A {")
+        );
+        assert_eq!(
+            place(&file, Some(3)).with_excerpt().excerpt.as_deref(),
+            Some("last")
+        );
+    }
+
+    #[test]
+    fn given_a_place_with_no_line_past_the_end_or_unreadable_when_excerpted_then_there_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.proto");
+        std::fs::write(&file, "one\n").unwrap();
+        let file = file.to_string_lossy();
+        assert_eq!(place(&file, None).with_excerpt().excerpt, None);
+        assert_eq!(place(&file, Some(0)).with_excerpt().excerpt, None);
+        assert_eq!(place(&file, Some(2)).with_excerpt().excerpt, None);
+        assert_eq!(
+            place("/no/such.proto", Some(1)).with_excerpt().excerpt,
+            None
+        );
+    }
+
+    #[test]
+    fn given_a_place_without_an_excerpt_when_serialized_then_the_field_is_left_out() {
+        let json = serde_json::to_value(place("a.proto", Some(1))).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"file": "a.proto", "line": 1, "column": 1})
+        );
     }
 }

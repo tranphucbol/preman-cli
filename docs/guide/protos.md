@@ -74,6 +74,13 @@ there for them if you want one: **Put on shared links…** in **Protos** stages 
 declared ones, and the review of a newly added proto offers **Use a shared link instead**. See
 [ADR 087](../decisions/087-protos-in-the-workspace-stay-relative.md).
 
+A workspace converted before that may still name its own protos through a link. `preman protos`
+lists those links under _on a link, though in this workspace_, and `preman lint` warns about each
+declaration and request that does (`spec-linked-in-workspace`, `grpc-schema-linked-in-workspace`).
+`preman protos unlink [<name>]` — or **Unlink** on the spec's row in **Protos** — declares them
+relative again and points the requests that named them through the link at the same file, relative.
+The link itself stays, for other workspaces that declare through it.
+
 ## The shared link
 
 A proto outside the workspace's checkout runs through a symlink farm at

@@ -369,6 +369,11 @@ pub enum EngineCall {
     RemoveSpec {
         declared: String,
     },
+    /// Declare a spec on a link into the workspace's own checkout relative again, and point the
+    /// requests that name it through the link at it from their own folder. Answers the view.
+    UnlinkSpec {
+        declared: String,
+    },
     /// What importing a pasted cURL or grpcurl command would write, without writing it.
     PlanImport {
         text: String,

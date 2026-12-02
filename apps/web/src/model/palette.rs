@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use protocol::engine::MethodChoice;
 use protocol::{CatalogNode, CatalogNodeKind, MethodChoices, MethodSource, ProtoOrigin, SpecState};
 
-use crate::model::protos::health_tag;
+use crate::model::protos::{file_name, health_tag, line_column, location_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PaletteKind {
@@ -378,6 +378,155 @@ pub fn picker_notice(choices: &MethodChoices) -> Option<PickerNotice> {
     }
 }
 
+/// What Enter does to the active row instead of choosing it, with a modifier held. Only a proto
+/// that gave no methods has any: the picker is a command palette, so its row's buttons are
+/// reachable without leaving the filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAction {
+    /// Open the file the failure is in.
+    Open,
+    /// Show that file in the file manager.
+    Reveal,
+    /// Compile the protos again and ask for the list again.
+    Retry,
+}
+
+impl RowAction {
+    /// The keys, as the row's buttons show them.
+    pub fn keys(self) -> &'static str {
+        match self {
+            Self::Open => "⌘↵",
+            Self::Reveal => "⌥↵",
+            Self::Retry => "⇧↵",
+        }
+    }
+}
+
+/// The modifiers held with Enter. `command` is ⌘ on macOS and Ctrl elsewhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub command: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+/// The action Enter with `held` takes on a row of `kind`; `None` chooses the row.
+pub fn row_action(kind: PaletteKind, held: Held) -> Option<RowAction> {
+    if kind != PaletteKind::Proto {
+        return None;
+    }
+    if held.command {
+        Some(RowAction::Open)
+    } else if held.alt {
+        Some(RowAction::Reveal)
+    } else if held.shift {
+        Some(RowAction::Retry)
+    } else {
+        None
+    }
+}
+
+/// Why a proto in the "Not loaded" group gave no methods, as the picker shows it under its rows
+/// while that row is active.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtoFailure {
+    pub message: String,
+    pub details: Vec<String>,
+    /// `file:line:column`, as an editor takes it.
+    pub place: Option<String>,
+    pub excerpt: Option<Excerpt>,
+    /// The file the failure is in, to open or reveal; `None` when it is not on disk.
+    pub file: Option<String>,
+    /// `Open <file> at L:C`: no app takes a line and column the same way, so the label says
+    /// where to look once the file is open.
+    pub open_label: String,
+}
+
+/// The failing line, its tabs expanded, with a caret under the column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Excerpt {
+    pub line: String,
+    pub text: String,
+    pub caret: Option<String>,
+}
+
+/// The failure of the proto `spec` among `choices`; `None` when it gave methods or is not there.
+pub fn proto_failure(choices: &MethodChoices, spec: &str) -> Option<ProtoFailure> {
+    let source = choices.protos.iter().find(|source| source.health.spec == spec)?;
+    let health = &source.health;
+    if health.state == SpecState::Ok {
+        return None;
+    }
+    let failure = health.failure.as_ref();
+    let at = failure.and_then(|failure| failure.location.as_ref());
+    let file = match (health.state, at) {
+        (SpecState::Missing, _) => None,
+        (_, Some(at)) => Some(at.file.clone()),
+        (_, None) => Some(health.spec.clone()),
+    };
+    let open_label = match &file {
+        Some(file) => open_label(file, at.and_then(line_column)),
+        None => open_label(&health.spec, None),
+    };
+    Some(ProtoFailure {
+        message: failure.map_or_else(|| health_tag(health).0, |failure| failure.message.clone()),
+        details: failure.map(|failure| failure.details.clone()).unwrap_or_default(),
+        place: at.map(location_text),
+        excerpt: at.and_then(|at| {
+            Some(Excerpt {
+                line: at.line?.to_string(),
+                text: expand_tabs(at.excerpt.as_deref()?),
+                caret: caret_line(at.excerpt.as_deref()?, at.column),
+            })
+        }),
+        file,
+        open_label,
+    })
+}
+
+/// `Open <file name> at L:C`, or without the place when there is none.
+pub fn open_label(file: &str, place: Option<String>) -> String {
+    match place {
+        Some(place) => format!("{OPEN_VERB} {} at {place}", file_name(file)),
+        None => format!("{OPEN_VERB} {}", file_name(file)),
+    }
+}
+
+/// `text` with each tab widened to the next stop, so the caret line below it lines up in any
+/// monospace font whatever the tab width it would otherwise get.
+pub fn expand_tabs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut width = 0;
+    for character in text.chars() {
+        if character == '\t' {
+            let pad = TAB_WIDTH - width % TAB_WIDTH;
+            out.extend(std::iter::repeat_n(' ', pad));
+            width += pad;
+        } else {
+            out.push(character);
+            width += 1;
+        }
+    }
+    out
+}
+
+/// Spaces then a caret under the 1-based `column` of `text` once its tabs are expanded. The
+/// loader counts the column in bytes (miette's span), so a multibyte character before the place
+/// is one cell here, as it is drawn; a column past the end points just after the text.
+pub fn caret_line(text: &str, column: Option<u32>) -> Option<String> {
+    let before = usize::try_from(column?.checked_sub(1)?).ok()?;
+    let mut end = before.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let width = expand_tabs(&text[..end]).chars().count();
+    Some(format!("{}{CARET}", " ".repeat(width)))
+}
+
+const OPEN_VERB: &str = "Open";
+const TAB_WIDTH: usize = 4;
+const CARET: char = '^';
+
 const DETAIL_SEPARATOR: &str = " · ";
 /// Said, not hidden: the method is in the proto, and Send refuses it (record 084).
 const STREAMING_NOTE: &str = "streaming, not supported";
@@ -584,6 +733,7 @@ mod tests {
                 file: "broken.proto".to_owned(),
                 line: Some(4),
                 column: Some(9),
+                excerpt: None,
             }),
             suggestion: None,
         });
@@ -604,6 +754,148 @@ mod tests {
         assert_eq!(items[1].group.as_deref(), Some(FAILED_GROUP));
         assert_eq!(items[2].detail.as_deref(), Some("missing"));
         assert_eq!(items[2].group.as_deref(), Some(FAILED_GROUP));
+    }
+
+    fn failing(spec: &str, file: &str, line: u32, column: u32, excerpt: &str) -> MethodSource {
+        let mut broken = source(spec, ProtoOrigin::Declared, 0, SpecState::Failed);
+        broken.health.failure = Some(protocol::SchemaFailure {
+            message: format!("failed to load {spec}: line {line}, column {column}: expected ';'"),
+            details: vec!["one".to_owned()],
+            location: Some(protocol::FailureLocation {
+                file: file.to_owned(),
+                line: Some(line),
+                column: Some(column),
+                excerpt: Some(excerpt.to_owned()),
+            }),
+            suggestion: None,
+        });
+        broken
+    }
+
+    #[test]
+    fn given_a_proto_row_when_enter_is_held_with_a_modifier_then_it_names_the_action() {
+        let command = Held {
+            command: true,
+            ..Held::default()
+        };
+        let alt = Held {
+            alt: true,
+            ..Held::default()
+        };
+        let shift = Held {
+            shift: true,
+            ..Held::default()
+        };
+        assert_eq!(row_action(PaletteKind::Proto, command), Some(RowAction::Open));
+        assert_eq!(row_action(PaletteKind::Proto, alt), Some(RowAction::Reveal));
+        assert_eq!(row_action(PaletteKind::Proto, shift), Some(RowAction::Retry));
+        assert_eq!(row_action(PaletteKind::Proto, Held::default()), None);
+        let all = Held {
+            command: true,
+            alt: true,
+            shift: true,
+        };
+        assert_eq!(row_action(PaletteKind::Proto, all), Some(RowAction::Open));
+    }
+
+    #[test]
+    fn given_a_method_row_when_enter_is_held_with_a_modifier_then_it_is_chosen_as_ever() {
+        let command = Held {
+            command: true,
+            ..Held::default()
+        };
+        assert_eq!(row_action(PaletteKind::Method, command), None);
+        assert_eq!(row_action(PaletteKind::Request, command), None);
+    }
+
+    #[test]
+    fn given_a_proto_failing_in_itself_when_its_failure_is_read_then_it_opens_there_with_the_line() {
+        let found = choices(
+            Vec::new(),
+            vec![failing("/ws/echo.proto", "/ws/echo.proto", 5, 3, "\tint32 x = 1")],
+        );
+        let failure = proto_failure(&found, "/ws/echo.proto").unwrap();
+        assert_eq!(failure.open_label, "Open echo.proto at 5:3");
+        assert_eq!(failure.file.as_deref(), Some("/ws/echo.proto"));
+        assert_eq!(failure.place.as_deref(), Some("/ws/echo.proto:5:3"));
+        assert_eq!(failure.details, ["one"]);
+        assert_eq!(
+            failure.excerpt,
+            Some(Excerpt {
+                line: "5".to_owned(),
+                text: "    int32 x = 1".to_owned(),
+                caret: Some("     ^".to_owned()),
+            })
+        );
+    }
+
+    #[test]
+    fn given_a_proto_failing_in_an_import_when_its_failure_is_read_then_the_import_is_opened() {
+        let found = choices(
+            Vec::new(),
+            vec![failing("/ws/echo.proto", "/ws/common.proto", 2, 1, "}")],
+        );
+        let failure = proto_failure(&found, "/ws/echo.proto").unwrap();
+        assert_eq!(failure.open_label, "Open common.proto at 2:1");
+        assert_eq!(failure.file.as_deref(), Some("/ws/common.proto"));
+    }
+
+    #[test]
+    fn given_a_missing_or_loading_proto_when_its_failure_is_read_then_nothing_opens_or_there_is_none() {
+        let found = choices(
+            Vec::new(),
+            vec![
+                source("/ws/gone.proto", ProtoOrigin::Declared, 0, SpecState::Missing),
+                source("/ws/ok.proto", ProtoOrigin::Declared, 1, SpecState::Ok),
+            ],
+        );
+        let gone = proto_failure(&found, "/ws/gone.proto").unwrap();
+        assert_eq!(gone.file, None);
+        assert_eq!(gone.message, "missing");
+        assert_eq!(gone.excerpt, None);
+        assert_eq!(proto_failure(&found, "/ws/ok.proto"), None);
+        assert_eq!(proto_failure(&found, "/ws/other.proto"), None);
+    }
+
+    #[test]
+    fn given_a_failure_without_a_place_when_its_failure_is_read_then_the_spec_opens_without_one() {
+        let mut broken = source("/ws/echo.proto", ProtoOrigin::Declared, 0, SpecState::Failed);
+        broken.health.failure = Some(protocol::SchemaFailure {
+            message: "boom".to_owned(),
+            details: Vec::new(),
+            location: None,
+            suggestion: None,
+        });
+        let failure = proto_failure(&choices(Vec::new(), vec![broken]), "/ws/echo.proto").unwrap();
+        assert_eq!(failure.open_label, "Open echo.proto");
+        assert_eq!(failure.file.as_deref(), Some("/ws/echo.proto"));
+        assert_eq!((failure.place, failure.excerpt), (None, None));
+    }
+
+    #[test]
+    fn given_tabs_mid_line_when_expanded_then_each_reaches_the_next_stop() {
+        assert_eq!(expand_tabs("a\tb"), "a   b");
+        assert_eq!(expand_tabs("abcd\te"), "abcd    e");
+        assert_eq!(expand_tabs("\t\tx"), "        x");
+        assert_eq!(expand_tabs("no tabs"), "no tabs");
+    }
+
+    #[test]
+    fn given_a_column_after_tabs_when_the_caret_is_placed_then_it_sits_under_the_expanded_cell() {
+        // `x` is byte 3 (column 4) of "\ta\tx": after expansion it is cell 8.
+        assert_eq!(caret_line("\ta\tx", Some(4)).as_deref(), Some("        ^"));
+        assert_eq!(caret_line("abc", Some(1)).as_deref(), Some("^"));
+        assert_eq!(caret_line("abc", Some(2)).as_deref(), Some(" ^"));
+    }
+
+    #[test]
+    fn given_a_column_past_the_end_or_inside_a_character_when_placed_then_it_stays_on_the_text() {
+        assert_eq!(caret_line("ab", Some(9)).as_deref(), Some("  ^"));
+        // "é" is two bytes: column 3 is the byte after it, column 2 is inside it.
+        assert_eq!(caret_line("éx", Some(3)).as_deref(), Some(" ^"));
+        assert_eq!(caret_line("éx", Some(2)).as_deref(), Some("^"));
+        assert_eq!(caret_line("ab", None), None);
+        assert_eq!(caret_line("ab", Some(0)), None);
     }
 
     #[test]

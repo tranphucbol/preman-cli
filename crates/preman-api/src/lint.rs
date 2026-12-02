@@ -27,7 +27,7 @@ use preman_yaml::Value;
 use serde::Serialize;
 
 use crate::spec_check::Compiled;
-use crate::specs::{SpecsView, describe_specs_in};
+use crate::specs::{SpecsView, describe_specs_in, linked_location};
 
 /// `LINT_RULES`: stable identifiers, so a finding can be grepped for and a report diffed.
 pub mod rules {
@@ -48,6 +48,8 @@ pub mod rules {
     pub const GRPC_SCHEMA_UNDECLARED: &str = "grpc-schema-undeclared";
     pub const GRPC_METHOD_UNKNOWN: &str = "grpc-method-unknown";
     pub const SPEC_ABSENT: &str = "spec-absent";
+    pub const SPEC_LINKED_IN_WORKSPACE: &str = "spec-linked-in-workspace";
+    pub const GRPC_SCHEMA_LINKED_IN_WORKSPACE: &str = "grpc-schema-linked-in-workspace";
 }
 
 /// `error` means the request cannot do what it says; `warning` means it will, but something the
@@ -472,6 +474,8 @@ fn lint_raw_body(content: Option<&Value>, mode: &str, findings: &mut Vec<LintFin
 /// for every request.
 struct DeclaredSpecs {
     shared_root: String,
+    /// The workspace's own checkout, which a request need not reach through a link.
+    checkout: String,
     paths: Vec<String>,
     /// The same paths with links followed, so a request that names a spec through its checkout
     /// matches the declaration that names it through the shared link, or the other way round.
@@ -489,6 +493,7 @@ impl DeclaredSpecs {
             .collect();
         Self {
             shared_root: shared_root.to_owned(),
+            checkout: view.checkout().to_owned(),
             paths,
             canonical,
             compiled,
@@ -526,6 +531,27 @@ fn lint_grpc_schema_declared(
     )]
 }
 
+/// A gRPC request that names a proto in the workspace's own checkout through a shared link: it
+/// sends here, but a teammate without that link cannot, and record 087 would have written the
+/// path relative.
+fn lint_grpc_schema_linked(
+    location: &str,
+    request_file: &str,
+    specs: &DeclaredSpecs,
+) -> Option<LintFinding> {
+    let linked = linked_location(location, request_file, &specs.shared_root, &specs.checkout)?;
+    Some(finding(
+        rules::GRPC_SCHEMA_LINKED_IN_WORKSPACE,
+        LintSeverity::Warning,
+        Some("schema.location"),
+        format!(
+            "schema.location names \"{location}\" through the shared link {}, though the file is in this workspace as \"{}\"",
+            linked.link, linked.relative
+        ),
+        format!("preman protos unlink {}", linked.link),
+    ))
+}
+
 /// A gRPC request whose declared .proto is not where it says it is. Fatal only when there is no
 /// embedded descriptor to fall back on, as `grpc/schema.ts` treats the two cases.
 fn lint_grpc_schema(
@@ -553,6 +579,7 @@ fn lint_grpc_schema(
     .path;
     if exists(&located) || exists(&proto) {
         let mut findings = lint_grpc_schema_declared(location, &located, &from, specs);
+        findings.extend(lint_grpc_schema_linked(location, request_file, specs));
         findings.extend(lint_grpc_method(request, location, &proto, specs));
         return findings;
     }
@@ -691,26 +718,37 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
 
 /// Only the protos this workspace declares; the machine-wide unresolved links are not read.
 fn lint_specs(view: &SpecsView) -> Vec<LintFinding> {
-    view.specs
-        .iter()
-        .filter(|spec| !spec.exists)
-        .map(|spec| {
-            let remedy = match &spec.link {
-                None => "correct the path in .postman/resources.yaml".to_string(),
-                Some(link) => format!("preman protos link {link} <dir>"),
-            };
-            finding(
-                rules::SPEC_ABSENT,
-                LintSeverity::Error,
-                None,
-                format!(
-                    "declared proto \"{}\" resolves to {}, which is not on disk",
-                    spec.declared, spec.path
-                ),
-                remedy,
-            )
-        })
-        .collect()
+    let absent = view.specs.iter().filter(|spec| !spec.exists).map(|spec| {
+        let remedy = match &spec.link {
+            None => "correct the path in .postman/resources.yaml".to_string(),
+            Some(link) => format!("preman protos link {link} <dir>"),
+        };
+        finding(
+            rules::SPEC_ABSENT,
+            LintSeverity::Error,
+            None,
+            format!(
+                "declared proto \"{}\" resolves to {}, which is not on disk",
+                spec.declared, spec.path
+            ),
+            remedy,
+        )
+    });
+    // On disk and compiling, but only on this machine: a teammate without the link cannot.
+    let linked = view.specs.iter().filter_map(|spec| {
+        let (link, relative) = (spec.link.as_ref()?, spec.relative.as_ref()?);
+        Some(finding(
+            rules::SPEC_LINKED_IN_WORKSPACE,
+            LintSeverity::Warning,
+            None,
+            format!(
+                "declared proto \"{}\" goes through the shared link {link}, though the file is in this workspace as \"{relative}\"",
+                spec.declared
+            ),
+            format!("preman protos unlink {link}"),
+        ))
+    });
+    absent.chain(linked).collect()
 }
 
 /// `lintWorkspace`: lint every request in the workspace. Fails only where the TypeScript throws:

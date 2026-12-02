@@ -11,7 +11,7 @@ use preman_api::lint::lint_workspace;
 use preman_api::migrate::{MigrateArgs, list_cloud_workspaces, migrate_cloud_workspace};
 use preman_api::selection::EnvironmentChoice;
 use preman_api::spec_check::check_specs;
-use preman_api::specs::{describe_specs, link_checkout};
+use preman_api::specs::{describe_specs, link_checkout, unlink_specs};
 use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::{js_trim, number_to_string};
 use preman_report::RunReport;
@@ -35,7 +35,7 @@ use crate::render::import::{ImportReport, render_import};
 use crate::render::lint::render_lint;
 use crate::render::list::render_list;
 use crate::render::migrate::{render_migration, render_workspace_list};
-use crate::render::protos::{render_check, render_link_write, render_specs};
+use crate::render::protos::{render_check, render_link_write, render_specs, render_unlink};
 use crate::reporters::{
     Reporter, has_human_reporter, render_reports, reporter_names, resolve_reporter_targets,
 };
@@ -393,9 +393,14 @@ fn protos_command(
             });
             Ok(if failed { Exit::Cli } else { Exit::Ok })
         }
+        "unlink" => {
+            let report = unlink_specs(dir, rest.get(1).map(String::as_str))?;
+            out(&format!("{}\n", render_unlink(&report, json)));
+            Ok(Exit::Ok)
+        }
         _ => Err(
             PremanError::new(format!("unknown protos subcommand \"{sub}\""))
-                .with_details(["expected `show` or `link`"]),
+                .with_details(["expected `show`, `link` or `unlink`"]),
         ),
     }
 }

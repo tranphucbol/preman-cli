@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::catalog::{Catalog, NodeKind, Protocol};
 use crate::protos::{CachedSpec, ProtoCache, request_proto};
-use crate::spec_check::CheckFailure;
+use crate::spec_check::{CheckFailure, CheckLocation};
 
 /// How a spec stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -142,10 +142,11 @@ pub(crate) fn spec_health(
         (Some(_), Some(_)) => SpecState::Failed,
         (Some(_), None) => SpecState::Ok,
     };
-    let failure = cached
-        .failure
-        .clone()
-        .map(|cause| CheckFailure::from(proto_load_failure(spec, &include_dirs, cause)));
+    let failure = cached.failure.clone().map(|cause| {
+        let mut failure = CheckFailure::from(proto_load_failure(spec, &include_dirs, cause));
+        failure.location = failure.location.map(CheckLocation::with_excerpt);
+        failure
+    });
     let bundled = bundled_proto_root();
     SpecHealth {
         spec: spec.to_owned(),

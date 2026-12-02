@@ -18,6 +18,10 @@ pub struct DeclaredSpec {
     pub link: Option<String>,
     /// Which root answered: `link`, `own-checkout` or `both`.
     pub via: String,
+    /// The declaration it gets without its link, when its file is in the workspace's own
+    /// checkout: what Unlink writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative: Option<String>,
 }
 
 /// A shared link: `target` absent for a real directory.

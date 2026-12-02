@@ -1,0 +1,2 @@
+error: unknown protos subcommand "frob"
+expected `show`, `link` or `unlink`

@@ -64,6 +64,11 @@ pub enum Ask {
         /// chose, if any.
         on_confirm: Rc<dyn Fn(String, String, CreateTarget, Option<MethodChoice>)>,
     },
+    /// The sidebar's "New gRPC request": the name, and the `+` form's Method field.
+    GrpcRequest {
+        title: String,
+        on_confirm: Rc<dyn Fn(String, Option<MethodChoice>)>,
+    },
 }
 
 /// A question is the same question only when it is the same ask: its callbacks cannot compare.
@@ -76,7 +81,10 @@ impl PartialEq for Ask {
 impl Ask {
     pub fn title(&self) -> &str {
         match self {
-            Self::Name { title, .. } | Self::Confirm { title, .. } | Self::Create { title, .. } => title,
+            Self::Name { title, .. }
+            | Self::Confirm { title, .. }
+            | Self::Create { title, .. }
+            | Self::GrpcRequest { title, .. } => title,
         }
     }
 }
@@ -155,8 +163,11 @@ pub enum Overlay {
     Variables,
     /// `declare` is protos to stage for review on opening: the ones a request reads that the
     /// workspace does not declare (record 084).
+    /// `focus` is the proto file a request reads, opened and scrolled to: the proto chip's
+    /// "Manage protos".
     Protos {
         declare: Vec<String>,
+        focus: Option<String>,
     },
     Runner {
         node_id: String,

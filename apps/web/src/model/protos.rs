@@ -30,6 +30,14 @@ pub const LINK_REASON: &str =
 pub const DANGLING_HINT: &str = "points at a directory that is not there";
 pub const NOT_A_LINK_HINT: &str = "a real directory, not a link";
 pub const OWN_CHECKOUT_LABEL: &str = "this workspace's own checkout";
+/// A spec on a link whose file is in the workspace's own checkout, made before record 087: the
+/// action that declares it relative again, as `preman protos unlink` does.
+pub const UNLINK_LABEL: &str = "Unlink";
+
+/// What Unlink writes, said before it is pressed: the link itself stays for other workspaces.
+pub fn unlink_title(relative: &str) -> String {
+    format!("Declare it as {relative}, and point the requests naming it through the link there too")
+}
 
 /// One shared link this workspace names, with what is wrong with it if anything.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,7 +184,8 @@ fn failed_label(health: &SpecHealth) -> String {
     }
 }
 
-fn line_column(at: &FailureLocation) -> Option<String> {
+/// `L:C`, or `L` without a column; `None` without a line.
+pub fn line_column(at: &FailureLocation) -> Option<String> {
     let line = at.line?;
     Some(match at.column {
         Some(column) => format!("{line}:{column}"),
@@ -388,6 +397,7 @@ mod tests {
             exists: true,
             link: None,
             via: "link".to_owned(),
+            relative: None,
         }
     }
 
@@ -435,6 +445,7 @@ mod tests {
             file: file.to_owned(),
             line,
             column,
+            excerpt: None,
         }
     }
 
@@ -834,6 +845,7 @@ mod tests {
                 file: "/ws/src/main/proto/echo/echo.proto".to_owned(),
                 line,
                 column: line.map(|_| 9),
+                excerpt: None,
             }),
             suggestion: None,
         }

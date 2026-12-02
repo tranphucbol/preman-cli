@@ -462,8 +462,33 @@ async fn migrate_postman_workspace(app: AppHandle, workspace_id: String) -> prot
 }
 
 #[tauri::command]
-fn reveal_in_file_manager(target: String) -> Result<(), String> {
+fn reveal_in_file_manager(
+    #[cfg_attr(not(feature = "e2e"), expect(unused_variables))] app: AppHandle,
+    target: String,
+) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    if let Some(launches) = app.try_state::<E2eLaunches>() {
+        launches.record(E2eLaunches::REVEAL, &target);
+        return Ok(());
+    }
     lifecycle::reveal_in_file_manager(Path::new(&target)).map_err(|error| error.to_string())
+}
+
+/// Async, so the wait for macOS `open` to find a handler is not on the main thread.
+#[tauri::command]
+async fn open_in_default_app(
+    #[cfg_attr(not(feature = "e2e"), expect(unused_variables))] app: AppHandle,
+    target: String,
+) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    if let Some(launches) = app.try_state::<E2eLaunches>() {
+        launches.record(E2eLaunches::OPEN, &target);
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || lifecycle::open_in_default_app(Path::new(&target)))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -612,6 +637,29 @@ fn e2e_record_gestures(gestures: State<'_, E2eGestures>, on: bool) {
 #[tauri::command]
 fn e2e_gestures(gestures: State<'_, E2eGestures>) -> Vec<String> {
     lock(&gestures.0).clone().unwrap_or_default()
+}
+
+/// The files the app handed to another app, as `open <path>` or `reveal <path>`, instead of
+/// handing them: a spec proves the page asked without a Finder or an editor coming up mid-run.
+#[cfg(feature = "e2e")]
+#[derive(Default)]
+struct E2eLaunches(Mutex<Vec<String>>);
+
+#[cfg(feature = "e2e")]
+impl E2eLaunches {
+    const OPEN: &str = "open";
+    const REVEAL: &str = "reveal";
+
+    fn record(&self, verb: &str, target: &str) {
+        lock(&self.0).push(format!("{verb} {target}"));
+    }
+}
+
+/// What the app would have opened or revealed since it started.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_launches(launches: State<'_, E2eLaunches>) -> Vec<String> {
+    lock(&launches.0).clone()
 }
 
 /// The answer the next dialog gives instead of showing: WebDriver cannot reach a native sheet.
@@ -906,6 +954,7 @@ fn main() {
             create_workspace,
             forget_workspace,
             reveal_in_file_manager,
+            open_in_default_app,
             list_postman_workspaces,
             migrate_postman_workspace,
             read_session,
@@ -936,7 +985,8 @@ fn main() {
             e2e_load_sample,
             e2e_traffic_light_frame,
             e2e_record_gestures,
-            e2e_gestures
+            e2e_gestures,
+            e2e_launches
         ]);
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -956,6 +1006,7 @@ fn main() {
         create_workspace,
         forget_workspace,
         reveal_in_file_manager,
+        open_in_default_app,
         list_postman_workspaces,
         migrate_postman_workspace,
         read_session,
@@ -986,6 +1037,8 @@ fn main() {
             app.add_capability(include_str!("../e2e/capability.json"))?;
             #[cfg(feature = "e2e")]
             app.manage(E2eGestures::default());
+            #[cfg(feature = "e2e")]
+            app.manage(E2eLaunches::default());
             let webview = tauri::webview_version().unwrap_or_default();
             log.write(
                 Level::Info,

@@ -11,7 +11,8 @@ use crate::bridge;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::palette::{
-    PALETTE_LIMIT, PaletteItem, PaletteKind, PaletteRow, commands, palette_items, rank_palette,
+    Held, PALETTE_LIMIT, PaletteItem, PaletteKind, PaletteRow, RowAction, commands, palette_items, rank_palette,
+    row_action,
 };
 use crate::search_pane::SearchStore;
 use crate::session::{ImportAsk, Overlay, SessionStore, open_node};
@@ -26,6 +27,7 @@ const ROW_CLASS: &str = "flex w-full items-center gap-2 px-3 text-left";
 /// A group's heading takes a row's height, so the list's height stays a count of lines.
 const HEADING_CLASS: &str = "flex items-end truncate px-3 pb-1 font-mono text-2xs text-ink-faint";
 const NOTICE_CLASS: &str = "flex flex-col gap-2 border-b border-line px-3 py-2.5 text-xs text-ink-dim";
+const FOOTER_CLASS: &str = "flex flex-col gap-2 border-t border-line px-3 py-2.5 text-xs text-ink-dim";
 const VISIBLE_ROWS: usize = 10;
 const PLACEHOLDER: &str = "Go to a request, switch environment, run a command";
 const LABEL: &str = "Command palette";
@@ -99,6 +101,10 @@ const COMMAND_PALETTE: PaletteIds = PaletteIds {
 ///
 /// `notice` sits between the box and the rows: why the list is short, with what to do about it.
 /// With one, an empty unfiltered list says nothing more.
+///
+/// `footer` sits under the rows and says more about the active one, when it has more to say.
+/// `on_action` takes Enter with a modifier on a row that has actions (`row_action`), which then
+/// stays open: the footer's buttons are its keys.
 #[component]
 pub fn PaletteDialog(
     ids: PaletteIds,
@@ -108,6 +114,8 @@ pub fn PaletteDialog(
     on_dismiss: EventHandler<()>,
     on_choose: EventHandler<PaletteItem>,
     #[props(default)] notice: Option<Element>,
+    #[props(default)] footer: Option<Callback<PaletteItem, Option<Element>>>,
+    #[props(default)] on_action: Option<EventHandler<(PaletteItem, RowAction)>>,
 ) -> Element {
     let appearance = use_context::<crate::shell::AppearanceStore>();
     let mut query = use_signal(String::new);
@@ -152,6 +160,9 @@ pub fn PaletteDialog(
     let headings = if grouped { group_starts(&current) } else { Vec::new() };
     let lines = count + headings.iter().filter(|start| start.is_some()).count();
     let quiet = count == 0 && grouped && notice.is_some();
+    let active_footer = footer
+        .zip(current.get(active()).map(|row| row.item.clone()))
+        .and_then(|(footer, item)| footer.call(item));
     rsx! {
         div { class: OVERLAY_CLASS, onclick: move |_| on_dismiss.call(()) }
         div {
@@ -192,7 +203,18 @@ pub fn PaletteDialog(
                     }
                     Key::Enter => {
                         event.prevent_default();
-                        choose(*active.peek());
+                        let modifiers = event.modifiers();
+                        let held = Held {
+                            command: modifiers.meta() || modifiers.ctrl(),
+                            alt: modifiers.alt(),
+                            shift: modifiers.shift(),
+                        };
+                        let item = rows.peek().get(*active.peek()).map(|row| row.item.clone());
+                        let action = item.as_ref().and_then(|item| row_action(item.kind, held));
+                        match (on_action, item, action) {
+                            (Some(on_action), Some(item), Some(action)) => on_action.call((item, action)),
+                            _ => choose(*active.peek()),
+                        }
                     }
                     Key::Escape => {
                         event.prevent_default();
@@ -228,6 +250,10 @@ pub fn PaletteDialog(
                         }
                     }
                 }
+            }
+            if let Some(more) = active_footer {
+                // A button there that took the focus on its click would take the keys with it.
+                div { class: FOOTER_CLASS, onclick: move |_| dom::focus(&format!("#{}", ids.input)), {more} }
             }
         }
     }
@@ -356,7 +382,10 @@ fn run_command(
             search.go_to();
         }
         "variables" => overlay.set(Some(Overlay::Variables)),
-        "protos" => overlay.set(Some(Overlay::Protos { declare: Vec::new() })),
+        "protos" => overlay.set(Some(Overlay::Protos {
+            declare: Vec::new(),
+            focus: None,
+        })),
         "sidebar" => sidebar_open.toggle(),
         "console" => {
             let mut console = session.console_open;

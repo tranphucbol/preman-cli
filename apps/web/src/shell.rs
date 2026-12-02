@@ -201,7 +201,13 @@ pub fn App() -> Element {
             web_sys::console::info_1(&format!("no workspace switches: {error}").into());
         }
         drop(sender);
-        while let Some(next) = shown.next().await {
+        let mut held = None;
+        while let Some(arrived) = match held.take() {
+            Some(held) => Some(held),
+            None => shown.next().await,
+        } {
+            let (next, after) = newest_catalog(arrived, || shown.try_recv().ok());
+            held = after;
             match next {
                 Shown::Workspace { root, launch } => {
                     host_failure.set(None);
@@ -621,11 +627,31 @@ fn use_sidebar_slide(open: Signal<bool>, share: Signal<f64>) -> SidebarSlide {
 }
 
 /// What the window is told to show next.
+#[derive(Debug, PartialEq)]
 enum Shown {
     /// A workspace to open, or `None` for none; `launch` for the one the window opened with.
     Workspace { root: Option<String>, launch: bool },
     /// A catalog the engine pushed, as JSON text.
     Catalog(String),
+}
+
+/// The newest of the catalogs already queued behind `arrived`, and what ended the run of them.
+/// Each catalog is a whole tree, so one with a newer behind it would only be painted over, and
+/// each paint waits on frames a hidden window runs four times a second: a burst of writes (a
+/// proto applied, a request rewritten) left the tree seconds behind the disk. A workspace stops
+/// the run and is handed back, so nothing is shown out of the order it was told.
+fn newest_catalog(arrived: Shown, mut ready: impl FnMut() -> Option<Shown>) -> (Shown, Option<Shown>) {
+    if !matches!(arrived, Shown::Catalog(_)) {
+        return (arrived, None);
+    }
+    let mut newest = arrived;
+    while let Some(next) = ready() {
+        match next {
+            Shown::Catalog(_) => newest = next,
+            other => return (newest, Some(other)),
+        }
+    }
+    (newest, None)
 }
 
 /// `resume` and `setClient` in `stores/session.ts`: a workspace other than the one on screen
@@ -1091,8 +1117,8 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     Overlay::Variables => rsx! {
                         VariablesPane { on_dismiss: move |_| overlay.set(None) }
                     },
-                    Overlay::Protos { declare } => rsx! {
-                        ProtosPane { declare, on_dismiss: move |_| overlay.set(None) }
+                    Overlay::Protos { declare, focus } => rsx! {
+                        ProtosPane { declare, focus, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::Runner { node_id } => rsx! {
                         // Keyed: another node's runner starts from its own options and no run.
@@ -1433,5 +1459,48 @@ fn StatusBar(sidebar_open: Signal<bool>) -> Element {
                 {glyph(icons::CONSOLE, ICON_SIZE, "")}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shown, newest_catalog};
+
+    fn catalog(text: &str) -> Shown {
+        Shown::Catalog(text.to_owned())
+    }
+
+    fn workspace(root: &str) -> Shown {
+        Shown::Workspace {
+            root: Some(root.to_owned()),
+            launch: false,
+        }
+    }
+
+    #[test]
+    fn given_catalogs_queued_behind_one_when_taken_then_only_the_newest_is_shown() {
+        let mut queued = vec![catalog("2"), catalog("3")].into_iter();
+        assert_eq!(newest_catalog(catalog("1"), || queued.next()), (catalog("3"), None));
+        assert!(queued.next().is_none());
+    }
+
+    #[test]
+    fn given_a_workspace_after_catalogs_when_taken_then_it_waits_for_the_newest_catalog_before_it() {
+        let mut queued = vec![catalog("2"), workspace("/b"), catalog("3")].into_iter();
+        assert_eq!(
+            newest_catalog(catalog("1"), || queued.next()),
+            (catalog("2"), Some(workspace("/b")))
+        );
+        assert_eq!(queued.next(), Some(catalog("3")));
+    }
+
+    #[test]
+    fn given_a_workspace_when_taken_then_the_catalogs_behind_it_stay_queued() {
+        let mut queued = vec![catalog("1")].into_iter();
+        assert_eq!(
+            newest_catalog(workspace("/a"), || queued.next()),
+            (workspace("/a"), None)
+        );
+        assert_eq!(queued.next(), Some(catalog("1")));
     }
 }

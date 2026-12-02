@@ -186,6 +186,7 @@ impl Emitter {
                     file: at.file.clone(),
                     line: at.line,
                     column: at.column,
+                    excerpt: None,
                 }),
                 suggestion: error.suggestion().map(str::to_owned),
             },
