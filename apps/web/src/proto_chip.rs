@@ -40,7 +40,8 @@ const FALLBACK_NOTE: &str = "Send falls back to the methodDescriptor embedded in
 const UNDECLARED_NOTE: &str =
     "Not declared in .postman/resources.yaml: the method picker offers its methods to this request only.";
 const CHOOSE_LABEL: &str = "Choose a .proto file…";
-const SHOW_LABEL: &str = "Show in Protos";
+/// Opens the Protos pane on this request's proto, its row unfolded.
+const SHOW_LABEL: &str = "Manage protos";
 const DECLARE_LABEL: &str = "Declare in Protos";
 
 /// The chip's dot, or the glyph that says there is no file to be healthy.
@@ -214,7 +215,10 @@ fn ProtoPopover(
                 if !chosen.declared {
                     if let Some(file) = chosen.file {
                         let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Protos { declare: vec![file] }));
+                        overlay.set(Some(Overlay::Protos {
+                            declare: vec![file],
+                            focus: None,
+                        }));
                     }
                 } else if chosen.health == SchemaHealth::Ok && !chosen.methods.contains(&method_path) {
                     // The method named is not in the new file: the next thing to do is pick one.
@@ -231,8 +235,9 @@ fn ProtoPopover(
         move |_| {
             on_dismiss.call(());
             let declare = file.clone().filter(|_| undeclared).into_iter().collect();
+            let focus = file.clone().filter(|_| !undeclared);
             let mut overlay = session.overlay;
-            overlay.set(Some(Overlay::Protos { declare }));
+            overlay.set(Some(Overlay::Protos { declare, focus }));
         }
     };
 

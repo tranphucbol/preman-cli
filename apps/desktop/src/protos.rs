@@ -222,6 +222,12 @@ impl Protos {
         view
     }
 
+    pub fn unlink_spec(&self, root: &str, declared: &str) -> Result<specs::SpecsView, PremanError> {
+        let view = specs::unlink_specs(root, Some(declared)).map(|report| report.view);
+        self.forget();
+        view
+    }
+
     /// `link-checkout` answers with the workspace's view, not the link's.
     pub fn link_checkout(
         &self,

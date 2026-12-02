@@ -29,6 +29,7 @@ mod palette;
 mod persist;
 mod popover;
 mod proto_chip;
+mod proto_failure;
 mod protos_pane;
 mod request_editor;
 mod response_pane;

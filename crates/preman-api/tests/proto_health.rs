@@ -17,6 +17,7 @@ const ECHO_READERS: [&str; 3] = ["Deep Echo", "Echo", "Ping"];
 const BROKEN: &str =
     "syntax = \"proto3\";\npackage test.echo;\nmessage Broken {\n  string text = 1\n}\n";
 const BROKEN_LINE: u32 = 5;
+const BROKEN_EXCERPT: &str = "}";
 
 fn spec(root: &str, relative: &str) -> String {
     path::join(&[root, relative])
@@ -113,6 +114,31 @@ fn given_a_spec_that_does_not_parse_when_health_is_asked_then_it_fails_where_run
     assert_eq!(location.line, Some(BROKEN_LINE));
     assert!(location.column.is_some(), "{location:?}");
     assert!(failure.details.is_empty(), "{failure:?}");
+}
+
+#[test]
+fn given_a_spec_that_does_not_parse_when_health_is_asked_then_its_place_carries_the_line_text() {
+    let ws = clone_ws();
+    let common = spec(&ws.root, COMMON);
+    std::fs::write(&common, BROKEN).unwrap();
+
+    let all = ProtoCache::new(&ws.root).health(None).unwrap();
+
+    for health in [
+        health_of(&all, &common),
+        health_of(&all, &spec(&ws.root, ECHO)),
+    ] {
+        let location = health
+            .failure
+            .as_ref()
+            .and_then(|f| f.location.as_ref())
+            .unwrap();
+        assert_eq!(
+            location.excerpt.as_deref(),
+            Some(BROKEN_EXCERPT),
+            "{location:?}"
+        );
+    }
 }
 
 #[test]

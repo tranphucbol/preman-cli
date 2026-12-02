@@ -1117,8 +1117,8 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     Overlay::Variables => rsx! {
                         VariablesPane { on_dismiss: move |_| overlay.set(None) }
                     },
-                    Overlay::Protos { declare } => rsx! {
-                        ProtosPane { declare, on_dismiss: move |_| overlay.set(None) }
+                    Overlay::Protos { declare, focus } => rsx! {
+                        ProtosPane { declare, focus, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::Runner { node_id } => rsx! {
                         // Keyed: another node's runner starts from its own options and no run.

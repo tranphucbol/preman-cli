@@ -10,6 +10,7 @@ ${pc.bold("usage")}
   preman protos                       the declared protos and the links they need
   preman protos --check               compile each declared proto and list its methods
   preman protos link <name> <dir>     point a shared link at a local checkout
+  preman protos unlink [<name>]       name protos in this workspace relative again, not via a link
   preman import [curl|grpcurl] [--into <group>] [-- <pasted command…>]
                                       import a pasted curl or grpcurl command
   preman copy <collection/request>     print it as a curl or grpcurl command

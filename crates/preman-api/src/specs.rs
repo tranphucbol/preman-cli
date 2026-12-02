@@ -13,12 +13,14 @@
 use indexmap::{IndexMap, IndexSet};
 use preman_errors::PremanError;
 use preman_workspace::atomic::{with_bundled_proto_root, write_file_atomic};
+use preman_workspace::collections::list_requests;
 use preman_workspace::discover::{Workspace, require_workspace};
 use preman_workspace::links::{
     SharedLink, declared_shared_path, link_name_for, link_name_for_repo, list_shared_links,
     read_shared_link, repo_root_for, resolve_shared_path, shared_proto_root, write_shared_link,
 };
 use preman_workspace::path;
+use preman_workspace::request_file::{Protocol, parse_request_file};
 use preman_workspace::resources::{
     SpecVia, derive_include_dirs, load_resources_in, resolve_declared_spec,
 };
@@ -36,6 +38,12 @@ const SPECS_PATH: [&str; 2] = ["localResources", "specs"];
 const SKIPPED_DIRECTORIES: [&str; 6] =
     [".git", "node_modules", "vendor", "target", "dist", "build"];
 pub const PROTO_EXTENSION: &str = ".proto";
+/// Where a gRPC request names its proto.
+const SCHEMA_LOCATION_PATH: [&str; 2] = ["schema", "location"];
+/// A location a variable decides is not one unlinking can read.
+const TEMPLATE_OPEN: &str = "{{";
+pub const NOTHING_LINKED: &str =
+    "no proto in this workspace is named through a shared link into its own checkout";
 
 fn via_name<S: Serializer>(via: &SpecVia, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(via.name())
@@ -54,6 +62,10 @@ pub struct DeclaredSpec {
     /// Which root answered: the link, the checkout the workspace itself is in, or both.
     #[serde(serialize_with = "via_name")]
     pub via: SpecVia,
+    /// What the declaration becomes without its link: set only for a spec on a link whose file
+    /// is in the workspace's own checkout, which record 087 would have declared relative.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative: Option<String>,
 }
 
 /// `SharedLink` as the TypeScript serialises it: `target` absent for a real directory.
@@ -240,6 +252,7 @@ pub fn describe_specs_in(dir: &str, shared_root: &str) -> Result<SpecsView, Prem
     let resources_path = resources_path_for(&ws);
     let base = path::dirname(&resources_path);
     let own_checkout = repo_root_for(&ws.root);
+    let checkout = own_checkout.clone().unwrap_or_else(|| ws.root.clone());
 
     let specs: Vec<DeclaredSpec> = declared_specs(&resources_path)?
         .into_iter()
@@ -252,12 +265,16 @@ pub fn describe_specs_in(dir: &str, shared_root: &str) -> Result<SpecsView, Prem
                 &resolve_shared_path(&declared_path, shared_root),
                 shared_root,
             );
+            let relative = link
+                .as_ref()
+                .and_then(|_| relative_declaration(&base, &resolved.path, &checkout));
             DeclaredSpec {
                 exists: exists(&resolved.path),
                 declared,
                 path: resolved.path,
                 link,
                 via: resolved.via,
+                relative,
             }
         })
         .collect();
@@ -803,6 +820,207 @@ pub fn link_checkout_in(
     shared_root: &str,
 ) -> Result<LinkView, PremanError> {
     write_shared_link(shared_root, name, target, repoint).map(LinkView::from)
+}
+
+/// `file` declared relative to the folder `from`, when its real file is in `checkout`. Both
+/// sides have their links followed: the file is reached through a shared link, and the
+/// workspace may be too (`/var` is `/private/var` on macOS).
+fn relative_declaration(from: &str, file: &str, checkout: &str) -> Option<String> {
+    let real = |p: &str| {
+        std::fs::canonicalize(p)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+    };
+    let file = real(file)?;
+    if !is_within(&real(checkout)?, &file) {
+        return None;
+    }
+    Some(posix(&path::relative(&real(from)?, &file)))
+}
+
+/// A request's `schema.location` spelled through the shared root to a file in the workspace's
+/// own checkout: the link it names and the location it gets relative to the request's folder.
+pub(crate) struct LinkedLocation {
+    pub link: String,
+    pub relative: String,
+    /// The real file, links followed, to match the request to a declared spec.
+    pub real: Option<std::path::PathBuf>,
+}
+
+pub(crate) fn linked_location(
+    location: &str,
+    request_file: &str,
+    shared_root: &str,
+    checkout: &str,
+) -> Option<LinkedLocation> {
+    if location.is_empty() || location.contains(TEMPLATE_OPEN) {
+        return None;
+    }
+    let from = path::dirname(request_file);
+    let located = path::resolve(&[&from, location]);
+    let link = link_name_for(&resolve_shared_path(&located, shared_root), shared_root)?;
+    let proto = resolve_declared_spec(&located, shared_root, repo_root_for(&from).as_deref()).path;
+    let relative = relative_declaration(&from, &proto, checkout)?;
+    Some(LinkedLocation {
+        link,
+        relative,
+        real: std::fs::canonicalize(&proto).ok(),
+    })
+}
+
+/// What `preman protos unlink` takes: everything, or one link name, or one declaration.
+fn unlink_selects(only: Option<&str>, link: Option<&str>, declared: Option<&str>) -> bool {
+    only.is_none_or(|one| link == Some(one) || declared == Some(one))
+}
+
+/// One value unlinking rewrote.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unlinked {
+    /// `resources.yaml` for a declaration, the request file for a `schema.location`.
+    pub file: String,
+    /// The request, as `preman run` selects it; absent for a declaration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    /// The link `from` went through. It stays: other workspaces may declare through it.
+    pub link: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnlinkReport {
+    pub view: SpecsView,
+    pub specs: Vec<Unlinked>,
+    pub requests: Vec<Unlinked>,
+}
+
+/// `preman protos unlink`: declares relative again the specs record 087 would not have put on a
+/// link, the ones whose file is in the workspace's own checkout, and points the gRPC requests that
+/// name them through the link at the file from their own folder. `only` narrows it to one link
+/// name or one declaration. Never removes the link: other workspaces may still declare through it.
+pub fn unlink_specs(dir: &str, only: Option<&str>) -> Result<UnlinkReport, PremanError> {
+    unlink_specs_in(dir, only, &shared_proto_root())
+}
+
+pub fn unlink_specs_in(
+    dir: &str,
+    only: Option<&str>,
+    shared_root: &str,
+) -> Result<UnlinkReport, PremanError> {
+    let ws = require_workspace(dir)?;
+    let view = describe_specs_in(dir, shared_root)?;
+    let checkout = view.checkout().to_string();
+
+    let candidates: Vec<(&DeclaredSpec, &str)> = view
+        .specs
+        .iter()
+        .filter_map(|spec| spec.relative.as_deref().map(|relative| (spec, relative)))
+        .collect();
+    let chosen: Vec<(&DeclaredSpec, &str)> = candidates
+        .iter()
+        .copied()
+        .filter(|(spec, _)| unlink_selects(only, spec.link.as_deref(), Some(&spec.declared)))
+        .collect();
+    let chosen_files: Vec<std::path::PathBuf> = chosen
+        .iter()
+        .filter_map(|(spec, _)| std::fs::canonicalize(&spec.path).ok())
+        .collect();
+
+    let mut requests: Vec<Unlinked> = Vec::new();
+    let mut request_links: IndexSet<String> = IndexSet::new();
+    for entry in list_requests(&ws)? {
+        let Ok(parsed) = parse_request_file(&entry) else {
+            continue;
+        };
+        if parsed.protocol != Protocol::Grpc {
+            continue;
+        }
+        let location = parsed
+            .request
+            .get("schema")
+            .and_then(|s| s.get("location"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let Some(linked) = linked_location(location, &entry.file_path, shared_root, &checkout)
+        else {
+            continue;
+        };
+        request_links.insert(linked.link.clone());
+        let named = linked
+            .real
+            .as_ref()
+            .is_some_and(|r| chosen_files.contains(r));
+        if !named && !unlink_selects(only, Some(&linked.link), None) {
+            continue;
+        }
+        requests.push(Unlinked {
+            file: entry.file_path.clone(),
+            request: Some(entry.path.clone()),
+            link: linked.link,
+            from: location.to_string(),
+            to: linked.relative,
+        });
+    }
+
+    if let Some(one) = only.filter(|_| chosen.is_empty() && requests.is_empty()) {
+        let mut offered: IndexSet<String> = IndexSet::new();
+        for (spec, _) in &candidates {
+            offered.extend(spec.link.clone());
+            offered.insert(spec.declared.clone());
+        }
+        offered.extend(request_links);
+        let details: Vec<String> = if offered.is_empty() {
+            vec![NOTHING_LINKED.to_string()]
+        } else {
+            std::iter::once("unlink one of:".to_string())
+                .chain(offered.into_iter().map(|o| format!("  {o}")))
+                .collect()
+        };
+        return Err(
+            PremanError::new(format!("\"{one}\" names no link into this workspace"))
+                .with_details(details),
+        );
+    }
+
+    let specs: Vec<Unlinked> = chosen
+        .iter()
+        .map(|(spec, relative)| Unlinked {
+            file: view.resources_path.clone(),
+            request: None,
+            link: spec.link.clone().unwrap_or_default(),
+            from: spec.declared.clone(),
+            to: relative.to_string(),
+        })
+        .collect();
+    if !specs.is_empty() {
+        let replaced: IndexMap<&str, &str> = specs
+            .iter()
+            .map(|s| (s.from.as_str(), s.to.as_str()))
+            .collect();
+        write_specs(&view.resources_path, |current| {
+            // A file declared both ways keeps one declaration, where the first of them was.
+            let mut seen = IndexSet::new();
+            current
+                .into_iter()
+                .map(|d| replaced.get(d.as_str()).map_or(d, |r| r.to_string()))
+                .filter(|d| seen.insert(d.clone()))
+                .collect()
+        })?;
+    }
+    for unlinked in &requests {
+        let text = read_utf8(&unlinked.file)
+            .map_err(|e| PremanError::new(format!("failed to read {}: {e}", unlinked.file)))?;
+        let steps = SCHEMA_LOCATION_PATH.map(|k| Step::Key(k.to_string()));
+        let written =
+            set_in(&text, &steps, &Value::Str(unlinked.to.clone())).map_err(PremanError::new)?;
+        write_file_atomic(&unlinked.file, &written)?;
+    }
+
+    Ok(UnlinkReport {
+        view: describe_specs_in(&ws.root, shared_root)?,
+        specs,
+        requests,
+    })
 }
 
 fn write_specs(

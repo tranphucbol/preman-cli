@@ -8,7 +8,7 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{CatalogNode, DialogAsk, EngineCall, FieldEdit, MethodChoices, PathStep, ProtoOrigin};
+use protocol::{CatalogNode, DialogAsk, EngineCall, FieldEdit, MethodChoices, PathStep, ProtoOrigin, SpecHealth};
 use serde_json::Value;
 
 use crate::body_preview::BodyPreview;
@@ -30,7 +30,9 @@ use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
 use crate::model::command::{HIDE_LABEL, command_title, draft_of, format_for};
 use crate::model::format::format_json_template;
-use crate::model::palette::{PaletteItem, PaletteKind, PickerNotice, method_choice_id, method_items, picker_notice};
+use crate::model::palette::{
+    PaletteItem, PaletteKind, PickerNotice, RowAction, method_choice_id, method_items, picker_notice, proto_failure,
+};
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
@@ -40,6 +42,7 @@ use crate::model::request::{
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::palette::{PaletteDialog, PaletteIds};
 use crate::proto_chip::ProtoChip;
+use crate::proto_failure::ProtoFailureView;
 use crate::session::{Ask, Failure, FailureSource, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
@@ -655,7 +658,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         label: MANAGE_PROTOS_LABEL,
                         onclick: move |_| {
                             let mut overlay = session.overlay;
-                            overlay.set(Some(Overlay::Protos { declare: Vec::new() }));
+                            overlay.set(Some(Overlay::Protos { declare: Vec::new(), focus: None }));
                         },
                         {glyph(icons::PROTOS, ICON_SIZE, "")}
                     }
@@ -744,23 +747,25 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
     let items = use_memo(move || choices.read().as_ref().map(method_items).unwrap_or_default());
     let notice = choices.read().as_ref().and_then(picker_notice);
     let picked = node_id.clone();
-    // Whoever opened it, the list is asked for on every open: the engine caches the parse by
-    // mtime, and a list held here would go stale the moment a proto changed.
-    let question = (node_id.clone(), open());
-    use_effect(use_reactive!(|question| {
-        let (node_id, opened) = question;
-        if !opened {
-            return;
-        }
+    let mut retrying = use_signal(|| false);
+    // `fresh` is Retry: the Protos pane's recompile first, which drops every compiled proto, so
+    // an import fixed on disk (the file named in the request did not move) is read again too.
+    let mut ask = move |node_id: String, fresh: bool| {
         // The draft, so a schema.location typed but not saved is what the picker reads.
         let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+        retrying.set(fresh);
         spawn(async move {
-            match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
-                node_id: Some(node_id),
-                draft,
-            })
-            .await
-            {
+            let answer = async {
+                if fresh {
+                    bridge::engine::<Vec<SpecHealth>>(EngineCall::ProtoHealth { fresh }).await?;
+                }
+                bridge::engine::<MethodChoices>(EngineCall::ListMethods {
+                    node_id: Some(node_id),
+                    draft,
+                })
+                .await
+            };
+            match answer.await {
                 Ok(found) => {
                     // A spec that would not load is a row in the list now, where its methods
                     // would be; a banner from before, raised by this list, no longer holds.
@@ -774,8 +779,59 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                     session.fail(failure);
                 }
             }
+            retrying.set(false);
         });
+    };
+    // Whoever opened it, the list is asked for on every open: the engine caches the parse by
+    // mtime, and a list held here would go stale the moment a proto changed.
+    let question = (node_id.clone(), open());
+    use_effect(use_reactive!(|question| {
+        let (node_id, opened) = question;
+        if opened {
+            ask(node_id, false);
+        }
     }));
+    let retry_id = node_id.clone();
+    let act = move |(item, action): (PaletteItem, RowAction)| {
+        if action == RowAction::Retry {
+            if !*retrying.peek() {
+                ask(retry_id.clone(), true);
+            }
+            return;
+        }
+        let Some(file) = choices
+            .peek()
+            .as_ref()
+            .and_then(|choices| proto_failure(choices, &item.id))
+            .and_then(|failure| failure.file)
+        else {
+            return;
+        };
+        spawn(async move {
+            let handed = if action == RowAction::Open {
+                bridge::open_in_default_app(&file).await
+            } else {
+                bridge::reveal_in_file_manager(&file).await
+            };
+            if let Err(error) = handed {
+                session.fail(error);
+            }
+        });
+    };
+    let footer_act = act.clone();
+    let footer = move |item: PaletteItem| {
+        if item.kind != PaletteKind::Proto {
+            return None;
+        }
+        let failure = choices
+            .read()
+            .as_ref()
+            .and_then(|choices| proto_failure(choices, &item.id))?;
+        let mut act = footer_act.clone();
+        Some(rsx! {
+            ProtoFailureView { failure, retrying: retrying(), on_action: move |action| act((item.clone(), action)) }
+        })
+    };
     rsx! {
         IconButton {
             id: "request-pick-method",
@@ -790,6 +846,8 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                 placeholder: METHOD_PICKER_PLACEHOLDER,
                 items,
                 notice: notice.map(|notice| rsx! { PickerNoticeView { notice, open } }),
+                footer: Callback::new(footer),
+                on_action: act.clone(),
                 on_dismiss: move |()| open.set(false),
                 on_choose: move |item: PaletteItem| {
                     if item.kind == PaletteKind::Proto {
@@ -803,7 +861,7 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                         });
                         let declare = if undeclared { vec![item.id] } else { Vec::new() };
                         let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Protos { declare }));
+                        overlay.set(Some(Overlay::Protos { declare, focus: None }));
                         return;
                     }
                     let Some(choice) = choices
@@ -826,7 +884,7 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                     // so the plan is put up for review rather than written behind the user's back.
                     if choice.undeclared {
                         let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Protos { declare: vec![choice.spec] }));
+                        overlay.set(Some(Overlay::Protos { declare: vec![choice.spec], focus: None }));
                     }
                 },
             }
@@ -866,14 +924,17 @@ fn PickerNoticeView(notice: PickerNotice, open: Signal<bool>) -> Element {
     let mut overlay = session.overlay;
     let mut protos = move |declare: Vec<String>| {
         open.set(false);
-        overlay.set(Some(Overlay::Protos { declare }));
+        overlay.set(Some(Overlay::Protos { declare, focus: None }));
     };
     let choose = move |_| {
         open.set(false);
         // The picker is gone by the time the sheet answers, so the task cannot be its.
         spawn_forever(async move {
             match bridge::dialog(&DialogAsk::ProtoFiles).await {
-                Ok(files) if !files.is_empty() => overlay.set(Some(Overlay::Protos { declare: files })),
+                Ok(files) if !files.is_empty() => overlay.set(Some(Overlay::Protos {
+                    declare: files,
+                    focus: None,
+                })),
                 Ok(_) => {}
                 Err(error) => session.fail(error),
             }

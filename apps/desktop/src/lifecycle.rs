@@ -157,6 +157,39 @@ pub fn reveal_in_file_manager(target: &Path) -> std::io::Result<()> {
     command.spawn().map(drop)
 }
 
+/// `shell.openPath`: `target` in the app the platform opens its kind of file with. No handler
+/// takes a line and column the same way, so the caller says where to look instead.
+pub fn open_in_default_app(target: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        // `open` fails at once when no app claims the extension, as nothing claims `.proto` on a
+        // fresh Mac; the default text editor is the one app that always reads it. Waiting for
+        // `open` costs nothing: it returns as soon as the app is asked, not when it closes.
+        let claimed = std::process::Command::new("open").arg(target).status()?;
+        if claimed.success() {
+            return Ok(());
+        }
+        std::process::Command::new("open")
+            .arg("-t")
+            .arg(target)
+            .spawn()
+            .map(drop)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // `start` is a cmd builtin; its first quoted argument is a window title, hence the "".
+        std::process::Command::new("cmd")
+            .args(["/c", "start", ""])
+            .arg(target)
+            .spawn()
+            .map(drop)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::process::Command::new("xdg-open").arg(target).spawn().map(drop)
+    }
+}
+
 /// What a second launch hands the running app: its command line and where it ran.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Forwarded {

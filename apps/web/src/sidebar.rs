@@ -359,22 +359,37 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             let mut overlay = session.overlay;
             overlay.set(Some(Overlay::Runner { node_id }));
         }
-        Action::NewHttp | Action::NewGrpc => {
-            let (title, kind) = if action == Action::NewGrpc {
-                ("New gRPC request", RequestKind::GrpcRequest)
-            } else {
-                ("New HTTP request", RequestKind::HttpRequest)
-            };
-            session.ask_name(title.to_owned(), CREATE_SUBMIT, String::new(), move |name| {
-                session.mutate_and_open(
-                    store,
-                    MutateOp::CreateRequest {
+        Action::NewHttp => {
+            session.ask_name(
+                "New HTTP request".to_owned(),
+                CREATE_SUBMIT,
+                String::new(),
+                move |name| {
+                    session.mutate_and_open(
+                        store,
+                        MutateOp::CreateRequest {
+                            parent_id: node_id.clone(),
+                            name,
+                            kind: RequestKind::HttpRequest,
+                            order: None,
+                        },
+                    );
+                },
+            );
+        }
+        // The `+` form's Method field too, so a request made here is sendable as made.
+        Action::NewGrpc => {
+            session.ask(Ask::GrpcRequest {
+                title: "New gRPC request".to_owned(),
+                on_confirm: Rc::new(move |name, method| {
+                    let op = MutateOp::CreateRequest {
                         parent_id: node_id.clone(),
                         name,
-                        kind,
+                        kind: RequestKind::GrpcRequest,
                         order: None,
-                    },
-                );
+                    };
+                    session.create_and_open(store, op, method);
+                }),
             });
         }
         Action::NewFolder => {

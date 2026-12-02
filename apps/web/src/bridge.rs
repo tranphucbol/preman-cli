@@ -346,6 +346,12 @@ pub async fn reveal_in_file_manager(target: &str) -> Result<(), EngineError> {
         .map(drop)
 }
 
+/// Opens `target` in the app the platform opens its kind of file with.
+pub async fn open_in_default_app(target: &str) -> Result<(), EngineError> {
+    let args = to_js(&Target { target }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("open_in_default_app", args).await.map(drop)
+}
+
 /// The text on the clipboard, read by the shell: the webview's own clipboard API asks the user
 /// for permission on every read, which Electron's `clipboard.readText` never does.
 pub async fn read_clipboard() -> Result<String, EngineError> {

@@ -267,6 +267,9 @@ impl Live {
             EngineCall::ApplySpecs { plan } => {
                 respond(id, self.protos.apply_specs(host.root(), plan).map_err(engine_error))
             }
+            EngineCall::UnlinkSpec { declared } => {
+                respond(id, self.protos.unlink_spec(host.root(), declared).map_err(engine_error))
+            }
             EngineCall::RemoveSpec { declared } => {
                 respond(id, self.protos.remove_spec(host.root(), declared).map_err(engine_error))
             }

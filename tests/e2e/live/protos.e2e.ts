@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,7 +53,13 @@ const BROKEN_SPEC = "../src/main/proto/echo/broken.proto";
 // Undeclared in the fixture: the picker only meets it when it scans for protos.
 const STREAM_METHOD = "test.echo.StreamService.Chat";
 const CREATED_NAME = "Made With Ping";
+const SIDEBAR_CREATED_NAME = "Made From The Sidebar";
 const IN_WORKSPACE = "in this workspace";
+const PING_FILE = join(WORKSPACE, "postman", "collections", "payment", "Ping.request.yaml");
+// echo.proto declared through the link the Protos pane puts the workspace's own protos on.
+const LINKED_ECHO = /\/Users\/Shared\/postman-protos\/\S+\/echo\.proto/;
+// Off unless asked for, as in screenshots.e2e.ts: a picture for review, not an assertion.
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 // A proto next to the declared ones, importing one of them root-relative as the fixture does.
 // A new file, not the fixture's streaming.proto, which the picker's found-protos test counts.
 const ADDED_FILE = join(WORKSPACE, "src", "main", "proto", "echo", "chunk.proto");
@@ -358,6 +364,52 @@ describe("protos, the command and the runner in a real workspace", () => {
     );
   });
 
+  it("givenProtosLinkedIntoTheWorkspace_whenOneIsUnlinked_thenItAndTheRequestsNamingItAreRelativeAgain", async () => {
+    const before = readFileSync(RESOURCES_FILE, "utf8");
+    const ping = readFileSync(PING_FILE, "utf8");
+    try {
+      // What a workspace converted before record 087 looks like: its own protos on a link, and a
+      // request the picker of then pointed through it.
+      await $("#protos-link-local").click();
+      await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      await $("#protos-apply").click();
+      await expect($("#protos-declared")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      const linked = LINKED_ECHO.exec(readFileSync(RESOURCES_FILE, "utf8"))?.[0] ?? "";
+      expect(linked).not.toBe("");
+      writeFileSync(PING_FILE, ping.replace(ECHO_LOCATION, `location: ${linked}`));
+
+      const unlink = `[data-spec-unlink="${linked}"]`;
+      await expect($(unlink)).toBeExisting({ wait: PLAN_TIMEOUT_MS });
+      expect(await $$("[data-spec-unlink]").length).toBe(DECLARED.length);
+      expect(await attribute(unlink, "title")).toContain(ECHO_SPEC);
+      if (SCREENSHOT_DIR) {
+        mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        await browser.saveScreenshot(join(SCREENSHOT_DIR, "protos-pane-unlink.png"));
+      }
+      await $(`${unlink} button`).click();
+      await browser.waitUntil(
+        async () =>
+          (await attribute(`[data-spec="${ECHO_SPEC}"] [data-spec-place]`, "data-spec-place")) === "workspace",
+        { timeout: PLAN_TIMEOUT_MS, timeoutMsg: "the unlinked proto never read as in this workspace" },
+      );
+      const resources = readFileSync(RESOURCES_FILE, "utf8");
+      expect(resources).toContain(`- ${ECHO_SPEC}\n`);
+      expect(resources).not.toContain(linked);
+      // The request names the file from its own folder, as the fixture always did.
+      expect(readFileSync(PING_FILE, "utf8")).toBe(ping);
+      // The other proto is still on the link, and still offers the same.
+      expect(await $$("[data-spec-unlink]").length).toBe(DECLARED.length - 1);
+    } finally {
+      writeFileSync(RESOURCES_FILE, before);
+      writeFileSync(PING_FILE, ping);
+    }
+    await $("#protos-reload").click();
+    await browser.waitUntil(async () => (await $$("[data-spec-unlink]").length) === 0, {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the relative declarations never came back",
+    });
+  });
+
   it("givenAFolderWithoutProtos_whenAdded_thenThePaneSaysSo", async () => {
     const empty = mkdtempSync(join(tmpdir(), "preman-no-protos-"));
     await answerDialog([empty]);
@@ -444,6 +496,24 @@ describe("protos, the command and the runner in a real workspace", () => {
     await expect($("#proto-popover")).not.toBeExisting();
   });
 
+  it("givenEchosChip_whenManageProtosIsPressed_thenThePaneOpensOnItsProtoUnfolded", async () => {
+    await $("#request-proto").click();
+    await expect($("#proto-show")).toHaveText("Manage protos");
+    await $("#proto-show").click();
+    await expect($("#proto-popover")).not.toBeExisting();
+    await expect($("#protos-pane")).toBeDisplayed();
+    await expect($(`[data-spec="${ECHO_SPEC}"]`)).toHaveAttribute("data-focused", "true");
+    expect(await $(`[data-spec="${COMMON_SPEC}"]`).getAttribute("data-focused")).toBeNull();
+    await expect($(`[data-spec="${ECHO_SPEC}"] [data-spec-detail]`)).toBeDisplayed({ wait: COLD_PROTOS_TIMEOUT_MS });
+    await expect($(`[data-spec-toggle="${ECHO_SPEC}"]`)).toHaveAttribute("aria-expanded", "true");
+    if (SCREENSHOT_DIR) {
+      mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      await browser.saveScreenshot(join(SCREENSHOT_DIR, "proto-chip-manage-protos.png"));
+    }
+    await $("#protos-close").click();
+    await expect($("#protos-pane")).not.toBeExisting();
+  });
+
   it("givenAMissingProtoWithADescriptor_whenOpened_thenTheChipWarnsOfTheFallback", async () => {
     await open("Descriptor Only");
     await expect($("#request-proto")).toHaveAttribute("data-health", "warn", { wait: PLAN_TIMEOUT_MS });
@@ -509,6 +579,33 @@ describe("protos, the command and the runner in a real workspace", () => {
     await browser.waitUntil(() => existsSync(created) && readFileSync(created, "utf8").includes(PING_METHOD), {
       timeout: PLAN_TIMEOUT_MS,
       timeoutMsg: "the created request never named its method",
+    });
+    expect(readFileSync(created, "utf8")).toContain(ECHO_LOCATION);
+    await expect($("#request-method-path")).toHaveValue(PING_METHOD);
+    await expect($("#request-proto")).toHaveAttribute("data-health", "ok", { wait: PLAN_TIMEOUT_MS });
+  });
+
+  it("givenTheSidebarsNewGrpcRequest_whenMadeWithAMethod_thenItsFileNamesTheMethodAndItsProto", async () => {
+    await rightClick("payment");
+    await pickItem("New gRPC request");
+    await expect($("#ask-method")).toBeDisplayed();
+    await $("#ask-method").click();
+    await expect($("#ask-method-list")).toBeDisplayed();
+    const values = await browser.execute(() =>
+      [...document.querySelectorAll<HTMLElement>("#ask-method-list [role=option]")].map(
+        (option) => option.dataset.value ?? "",
+      ),
+    );
+    const ping = values.find((value) => value.endsWith(`#${PING_METHOD}`)) ?? "";
+    expect(ping).not.toBe("");
+    await pick("#ask-method", ping);
+    await $("#ask-name").setValue(SIDEBAR_CREATED_NAME);
+    await $("#ask-submit").click();
+    await expect($("#ask-dialog")).not.toBeExisting();
+    const created = join(WORKSPACE, "postman", "collections", "payment", `${SIDEBAR_CREATED_NAME}.request.yaml`);
+    await browser.waitUntil(() => existsSync(created) && readFileSync(created, "utf8").includes(PING_METHOD), {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the request made from the sidebar never named its method",
     });
     expect(readFileSync(created, "utf8")).toContain(ECHO_LOCATION);
     await expect($("#request-method-path")).toHaveValue(PING_METHOD);

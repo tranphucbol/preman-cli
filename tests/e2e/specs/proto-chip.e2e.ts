@@ -1,14 +1,18 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
-import { closeAll, closeSettings, intents, invoke, open, pick, waitForTree } from "../support.js";
+import { closeAll, closeSettings, intents, invoke, open, pick, pickItem, rightClick, waitForTree } from "../support.js";
 
-// The method bar's proto chip, the "Pick a method first" banner and the create form's Method
-// field, against the stub engine: its one proto loads and lists the one method the sample's
-// gRPC requests name (`apps/desktop/src/engine.rs`).
+// The method bar's proto chip, the "Pick a method first" banner and the Method field of the create
+// form and the sidebar's "New gRPC request", against the stub engine: its one proto loads and
+// lists the one method the sample's gRPC requests name (`apps/desktop/src/engine.rs`).
 const FIXTURE_ROW_COUNT = 7;
 const COLLECTION_ID = "postman/collections/payment";
 const ECHO_ID = `${COLLECTION_ID}/Echo.request.yaml`;
 const SAMPLE_SPEC = "src/main/proto/echo/echo.proto";
 const CHOSEN = "/elsewhere/protos/other.proto";
+// Off unless asked for, as in screenshots.e2e.ts: a picture for review, not an assertion.
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 async function lastIntent(): Promise<Record<string, unknown> | undefined> {
   return (await intents()).at(-1);
@@ -38,7 +42,7 @@ describe("the proto chip", () => {
     await expect($("#proto-path")).toHaveText(SAMPLE_SPEC);
     await expect($("#proto-health")).toHaveText(expect.stringContaining("Loads."));
     await expect($("#proto-choose")).toBeDisplayed();
-    await expect($("#proto-show")).toHaveText("Show in Protos");
+    await expect($("#proto-show")).toHaveText("Manage protos");
 
     await browser.keys("Escape");
     await expect($("#proto-popover")).not.toBeExisting();
@@ -106,6 +110,34 @@ describe("the proto chip", () => {
     expect(await lastIntent()).toEqual({
       intent: "apply",
       ops: [{ op: "create-request", parentId: COLLECTION_ID, name: "Made With A Method", kind: "grpc-request" }],
+    });
+  });
+
+  it("givenTheSidebarsNewGrpcRequest_whenAMethodIsChosen_thenTheRequestIsMadeInThatRowWithIt", async () => {
+    await rightClick("payment");
+    await pickItem("New gRPC request");
+    await expect($("#ask-dialog")).toHaveAttribute("aria-label", "New gRPC request");
+    await expect($("#ask-method")).toBeDisplayed();
+    await expect($("#ask-method")).toHaveText(expect.stringContaining("None yet"));
+    await expect($("#ask-submit")).toBeDisabled();
+    await $("#ask-method").click();
+    await expect($("#ask-method-list")).toBeDisplayed();
+    if (SCREENSHOT_DIR) {
+      mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      await browser.saveScreenshot(join(SCREENSHOT_DIR, "sidebar-new-grpc-request-method.png"));
+    }
+    await pick("#ask-method", `${SAMPLE_SPEC}#test.echo.EchoService.Echo`);
+    await expect($("#ask-method")).toHaveText(expect.stringContaining("test.echo.EchoService.Echo"));
+    await $("#ask-name").setValue("Made From The Sidebar");
+    await $("#ask-submit").click();
+    await expect($("#ask-dialog")).not.toBeExisting();
+    await browser.waitUntil(async () => (await lastIntent())?.intent === "apply", {
+      timeoutMsg: "creating never reached the shell",
+    });
+    // The stub answers an apply with no node, so the method's save is the live suite's to see.
+    expect(await lastIntent()).toEqual({
+      intent: "apply",
+      ops: [{ op: "create-request", parentId: COLLECTION_ID, name: "Made From The Sidebar", kind: "grpc-request" }],
     });
   });
 });

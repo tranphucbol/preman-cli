@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use indexmap::IndexMap;
 use preman_api::spec_check::{CheckFailure, SpecCheck, SpecsCheck};
-use preman_api::specs::{DeclaredSpec, LinkView, SpecsView};
+use preman_api::specs::{DeclaredSpec, LinkView, NOTHING_LINKED, SpecsView, UnlinkReport};
 use preman_protobuf::jsval::is_js_space;
 use serde_json::Value;
 
@@ -20,6 +20,8 @@ const OWN_CHECKOUT_VIA: &str = "own-checkout";
 const MISSING_TARGET: &str = "<path-to-checkout>";
 /// Specs declared relative to the workspace's own checkout: nothing to link (record 087).
 const IN_WORKSPACE_HEADING: &str = "in this workspace";
+const UNLINK_HEADING: &str = "on a link, though in this workspace; name them relative with:";
+const UNLINK_KEEPS_LINK: &str = "kept, for other workspaces that declare through it";
 
 /// `String.prototype.localeCompare` under ICU's root collation, for link names: punctuation, then
 /// digits, then letters, case-insensitively, a lower-case letter first on a tie.
@@ -117,6 +119,26 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
         lines.push(String::new());
     }
 
+    // Links made before record 087 into this workspace's own checkout: they work here, and only
+    // here, so each is named with the command that takes it back.
+    let mut through: Vec<&str> = view
+        .specs
+        .iter()
+        .filter(|spec| spec.relative.is_some())
+        .filter_map(|spec| spec.link.as_deref())
+        .collect();
+    through.sort_by(|a, b| locale_cmp(a, b));
+    through.dedup();
+    if !through.is_empty() {
+        lines.push(yellow(UNLINK_HEADING));
+        lines.extend(
+            through
+                .iter()
+                .map(|name| format!("  preman protos unlink {name}")),
+        );
+        lines.push(String::new());
+    }
+
     let missing = &view.unresolved_links;
     if !missing.is_empty() {
         lines.push(red(&format!("{} link(s) to fix:", missing.len())));
@@ -131,6 +153,51 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
         }
     }
     lines.join("\n").trim_end_matches(is_js_space).to_string()
+}
+
+/// `preman protos unlink`: each declaration and request location rewritten, from and to, then
+/// the links it went through, which stay.
+pub fn render_unlink(report: &UnlinkReport, json: bool) -> String {
+    if json {
+        return to_json(report);
+    }
+    if report.specs.is_empty() && report.requests.is_empty() {
+        return yellow(&format!("nothing to unlink: {NOTHING_LINKED}"));
+    }
+    let mut lines = Vec::new();
+    if !report.specs.is_empty() {
+        lines.push(dim(&report.view.resources_path));
+        for one in &report.specs {
+            lines.push(format!("  {}", dim(&one.from)));
+            lines.push(format!("    {}", green(&format!("-> {}", one.to))));
+        }
+    }
+    for one in &report.requests {
+        let name = one.request.as_deref().unwrap_or(&one.file);
+        lines.push(format!("{} {}", cyan(name), dim("schema.location")));
+        lines.push(format!("  {}", dim(&one.from)));
+        lines.push(format!("    {}", green(&format!("-> {}", one.to))));
+    }
+    let mut links: Vec<&str> = report
+        .specs
+        .iter()
+        .chain(&report.requests)
+        .map(|one| one.link.as_str())
+        .collect();
+    links.sort_by(|a, b| locale_cmp(a, b));
+    links.dedup();
+    lines.push(String::new());
+    lines.push(format!(
+        "{} {}",
+        plural(report.specs.len(), "declaration"),
+        dim(&format!("and {}", plural(report.requests.len(), "request")))
+    ));
+    lines.extend(
+        links
+            .iter()
+            .map(|name| dim(&format!("link {name} {UNLINK_KEEPS_LINK}"))),
+    );
+    lines.join("\n")
 }
 
 /// `preman protos link`: the link written, then how many of the specs declared through it
@@ -251,6 +318,7 @@ pub fn render_check(check: &SpecsCheck, json: bool) -> String {
 mod tests {
     use super::*;
     use preman_api::spec_check::CheckLocation;
+    use preman_api::specs::Unlinked;
 
     #[test]
     fn given_link_names_when_locale_compared_then_case_and_punctuation_follow_icu() {
@@ -298,6 +366,7 @@ mod tests {
                 file: "/shared/echo/echo.proto".to_string(),
                 line: Some(7),
                 column: Some(1),
+                excerpt: None,
             }),
             suggestion: None,
         }
@@ -359,6 +428,7 @@ mod tests {
             exists: true,
             link: None,
             via: preman_workspace::resources::SpecVia::Link,
+            relative: None,
         };
         let view = SpecsView {
             root: "/ws".to_string(),
@@ -387,6 +457,100 @@ mod tests {
                 "  ../../other/api.proto",
             ]
             .join("\n")
+        );
+    }
+
+    fn linked_view() -> SpecsView {
+        SpecsView {
+            root: "/ws".to_string(),
+            resources_path: "/ws/.postman/resources.yaml".to_string(),
+            shared_root: "/Users/Shared/postman-protos".to_string(),
+            specs: vec![DeclaredSpec {
+                declared: "/Users/Shared/postman-protos/ws/echo.proto".to_string(),
+                path: "/ws/echo.proto".to_string(),
+                exists: true,
+                link: Some("ws".to_string()),
+                via: preman_workspace::resources::SpecVia::Both,
+                relative: Some("../echo.proto".to_string()),
+            }],
+            links: vec![LinkView {
+                name: "ws".to_string(),
+                target: Some("/ws".to_string()),
+                resolves: true,
+            }],
+            unresolved_links: Vec::new(),
+            own_checkout: Some("/ws".to_string()),
+        }
+    }
+
+    #[test]
+    fn given_a_link_into_the_workspace_when_rendered_then_the_unlink_command_is_named() {
+        assert_eq!(
+            render_specs(&linked_view(), false),
+            [
+                "/ws/.postman/resources.yaml",
+                "",
+                "ws -> /ws",
+                "  /Users/Shared/postman-protos/ws/echo.proto",
+                "",
+                "on a link, though in this workspace; name them relative with:",
+                "  preman protos unlink ws",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn given_an_unlink_report_when_rendered_then_each_rewrite_is_from_and_to_and_the_link_stays() {
+        let one = |request: Option<&str>, file: &str, from: &str, to: &str| Unlinked {
+            file: file.to_string(),
+            request: request.map(str::to_string),
+            link: "ws".to_string(),
+            from: from.to_string(),
+            to: to.to_string(),
+        };
+        let report = UnlinkReport {
+            view: linked_view(),
+            specs: vec![one(
+                None,
+                "/ws/.postman/resources.yaml",
+                "/Users/Shared/postman-protos/ws/echo.proto",
+                "../echo.proto",
+            )],
+            requests: vec![one(
+                Some("payment/Echo"),
+                "/ws/postman/collections/payment/Echo.request.yaml",
+                "/Users/Shared/postman-protos/ws/echo.proto",
+                "../../../echo.proto",
+            )],
+        };
+        assert_eq!(
+            render_unlink(&report, false),
+            [
+                "/ws/.postman/resources.yaml",
+                "  /Users/Shared/postman-protos/ws/echo.proto",
+                "    -> ../echo.proto",
+                "payment/Echo schema.location",
+                "  /Users/Shared/postman-protos/ws/echo.proto",
+                "    -> ../../../echo.proto",
+                "",
+                "1 declaration and 1 request",
+                "link ws kept, for other workspaces that declare through it",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn given_nothing_unlinked_when_rendered_then_it_says_why() {
+        let report = UnlinkReport {
+            view: linked_view(),
+            specs: Vec::new(),
+            requests: Vec::new(),
+        };
+        assert_eq!(
+            render_unlink(&report, false),
+            format!("nothing to unlink: {NOTHING_LINKED}")
         );
     }
 }

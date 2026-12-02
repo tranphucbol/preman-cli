@@ -14,10 +14,10 @@ use protocol::{
 use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant, tone_tag};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::model::protos::{
-    CHECKING_LABEL, IN_WORKSPACE_LABEL, LINK_REASON, LinkState, MISSING_LABEL, SpecFlags, UNLINKED_LABEL,
+    CHECKING_LABEL, IN_WORKSPACE_LABEL, LINK_REASON, LinkState, MISSING_LABEL, SpecFlags, UNLINK_LABEL, UNLINKED_LABEL,
     compiles_label, free_name, health_for, health_tag, import_root_label, in_workspace_count, link_compiles,
-    link_states, links_note, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlinked_count,
-    used_by_label, writes,
+    link_states, links_note, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlink_title,
+    unlinked_count, used_by_label, writes,
 };
 use crate::model::response::Tone;
 use crate::session::{FailureSource, SessionStore};
@@ -89,9 +89,14 @@ async fn plan(source: PlanSource, overrides: LinkOverrides, links: bool) -> Resu
 }
 
 /// `declare` is staged for review as soon as it arrives, as if those files had been picked: the
-/// method picker sends the proto a request reads but the workspace does not declare.
+/// method picker sends the proto a request reads but the workspace does not declare. `focus` is
+/// the file of a declared one, whose row opens unfolded and in view.
 #[component]
-pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandler<()>) -> Element {
+pub fn ProtosPane(
+    #[props(default)] declare: Vec<String>,
+    #[props(default)] focus: Option<String>,
+    on_dismiss: EventHandler<()>,
+) -> Element {
     let mut view = use_signal(|| None::<SpecsView>);
     let mut staged = use_signal(|| None::<Staged>);
     let mut failure = use_signal(|| None::<Failure>);
@@ -270,6 +275,16 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
         write(crate::bridge::engine::<SpecsView>(call).await);
         busy.set(false);
     };
+    // A link made before record 087 into this checkout: declared relative again, and the requests
+    // naming the file through the link point at it from their own folder. The link stays.
+    let unlink_spec = move |spec: DeclaredSpec| async move {
+        busy.set(true);
+        let call = EngineCall::UnlinkSpec {
+            declared: spec.declared,
+        };
+        write(crate::bridge::engine::<SpecsView>(call).await);
+        busy.set(false);
+    };
 
     let shown = view();
     let current = staged();
@@ -308,8 +323,10 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
                         view,
                         health: health(),
                         busy: busy(),
+                        focus: focus.clone(),
                         on_locate: locate,
                         on_drop: drop_spec,
+                        on_unlink: unlink_spec,
                         on_open: move |node_id: String| {
                             crate::session::open_node(workspace, &node_id);
                             on_dismiss.call(());
@@ -355,8 +372,10 @@ fn Declared(
     view: SpecsView,
     health: Option<Vec<SpecHealth>>,
     busy: bool,
+    focus: Option<String>,
     on_locate: EventHandler<LinkState>,
     on_drop: EventHandler<DeclaredSpec>,
+    on_unlink: EventHandler<DeclaredSpec>,
     on_open: EventHandler<String>,
 ) -> Element {
     let checked = health.is_some();
@@ -385,10 +404,12 @@ fn Declared(
                     key: "{spec.declared}",
                     health: health_for(&answers, &spec).cloned(),
                     flags: spec_flags(&view, &spec),
+                    focused: focus.as_deref() == Some(spec.path.as_str()),
                     spec,
                     checked,
                     busy,
                     on_drop,
+                    on_unlink,
                     on_open,
                 }
             }
@@ -440,10 +461,13 @@ fn SpecRow(
     health: Option<SpecHealth>,
     checked: bool,
     busy: bool,
+    #[props(default)] focused: bool,
     on_drop: EventHandler<DeclaredSpec>,
+    on_unlink: EventHandler<DeclaredSpec>,
     on_open: EventHandler<String>,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    // The proto chip's "Manage protos" opens the pane on this row: unfolded, once its health is in.
+    let mut open = use_signal(|| focused);
     let broken = flags.missing || health.as_ref().is_some_and(|health| health.state != SpecState::Ok);
     let tone = if broken { "text-danger" } else { "text-ink" };
     let state = health.as_ref().map_or("", |health| match health.state {
@@ -458,9 +482,21 @@ fn SpecRow(
     };
     let label = format!("Remove {}", spec.declared);
     let dropped = spec.clone();
+    let unlinked = spec.clone();
+    let row = if focused { "bg-selected" } else { "" };
     rsx! {
-        div { "data-spec": "{spec.declared}", "data-state": "{state}",
-            div { class: "group {ROW}",
+        div {
+            "data-spec": "{spec.declared}",
+            "data-state": "{state}",
+            "data-focused": focused.then_some("true"),
+            onmounted: move |event| {
+                if let Some(element) = crate::dom::element_of(&event.data()).filter(|_| focused) {
+                    let options = web_sys::ScrollIntoViewOptions::new();
+                    options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                    element.scroll_into_view_with_scroll_into_view_options(&options);
+                }
+            },
+            div { class: "group {ROW} {row}",
                 button {
                     class: "flex h-full min-w-0 flex-1 items-center gap-1 text-left",
                     "aria-expanded": "{open}",
@@ -492,6 +528,17 @@ fn SpecRow(
                 }
                 if flags.in_workspace {
                     span { class: "shrink-0 text-2xs text-ok", "data-spec-place": "workspace", "{IN_WORKSPACE_LABEL}" }
+                }
+                if let Some(relative) = spec.relative.clone() {
+                    span { class: "contents", title: "{unlink_title(&relative)}", "data-spec-unlink": "{spec.declared}",
+                        Button {
+                            variant: Variant::Quiet,
+                            tier: Tier::Chrome,
+                            disabled: busy,
+                            onclick: move |_| on_unlink.call(unlinked.clone()),
+                            "{UNLINK_LABEL}"
+                        }
+                    }
                 }
                 IconButton { label, disabled: busy, onclick: move |_| on_drop.call(dropped.clone()), {glyph(icons::DELETE, ICON_SIZE, "")} }
             }
