@@ -303,8 +303,10 @@ fn schema_for(
     shared_root: &str,
 ) -> Result<GrpcSchema, PremanError> {
     if parsed.protos.is_empty() {
+        // The runner's own words when a request has neither a location nor a descriptor (record
+        // 086): the TypeScript predicted a message that only the Protos pane says.
         warnings.push(format!(
-            "no .proto was named, so sending this will fail with \"no declared spec defines {}\"",
+            "no .proto was named, so sending this will fail with \"no usable schema for {}\"",
             parsed.method_path
         ));
         warnings.push(
