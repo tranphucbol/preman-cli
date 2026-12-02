@@ -460,7 +460,9 @@ A failure that fills a pane is centred in `max-w-lg`: a 24px mark, the headline 
 beside it, one line of guidance, then the server's own words verbatim in a
 `rounded-sm border-danger/30 bg-danger/10` block, with any `PremanError` details inside that same
 block below a hairline rather than floating under it. The block's own text stays left-aligned — it
-is parsed character by character, not read.
+is parsed character by character, not read. When the pane is shorter than the failure, the block is what gives:
+it shrinks to the room left under the guidance and scrolls inside, so the headline stays in view and
+the block's bottom edge says there is more, where a pane that scrolled as a whole was simply cut off.
 
 Centre it with `m-auto` on the child, never `items-center` on the scroll container. A
 cross-axis-centred flex child in `overflow-auto` has a top that cannot be scrolled back to, so a

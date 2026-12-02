@@ -804,3 +804,94 @@ fn given_missing_request_when_reorder_siblings_then_usage_error() {
     assert_eq!(error.message, format!("{target} does not exist"));
     assert_eq!(error.details, ["reorder was abandoned part-way"]);
 }
+
+const PING_LOCATION: &str = "location: ../../../src/main/proto/echo/echo.proto\n";
+const PING_ORDER: &str = "order: 10\n";
+
+#[test]
+fn given_request_with_relative_schema_location_when_moved_a_folder_deeper_then_only_location_and_order_change()
+ {
+    let clone = clone_ws();
+    let source = payment(&clone.root, &["Ping.request.yaml"]);
+    let before = read(&source);
+
+    let moved = move_node(&source, &payment(&clone.root, &["nested"]), Some(5.0)).unwrap();
+
+    let expected = before
+        .replace(
+            PING_LOCATION,
+            "location: ../../../../src/main/proto/echo/echo.proto\n",
+        )
+        .replace(PING_ORDER, "order: 5\n");
+    assert_eq!(read(&moved), expected);
+}
+
+#[test]
+fn given_moved_request_when_moved_back_then_location_reads_as_it_did() {
+    let clone = clone_ws();
+    let source = payment(&clone.root, &["Ping.request.yaml"]);
+    let before = read(&source);
+
+    let moved = move_node(&source, &payment(&clone.root, &["nested"]), Some(10.0)).unwrap();
+    let back = move_node(&moved, &payment(&clone.root, &[]), Some(10.0)).unwrap();
+
+    assert_eq!(read(&back), before);
+}
+
+#[test]
+fn given_group_when_moved_then_relative_locations_under_it_follow() {
+    let clone = clone_ws();
+    let deeper = create_folder(&payment(&clone.root, &[]), "Deeper", None).unwrap();
+
+    let moved = move_node(&payment(&clone.root, &["nested"]), &deeper, None).unwrap();
+
+    let deep_echo = read(&format!("{moved}/Deep Echo.request.yaml"));
+    assert!(deep_echo.contains("location: ../../../../../src/main/proto/echo/echo.proto\n"));
+}
+
+#[test]
+fn given_absolute_or_templated_location_when_moved_then_it_is_left_alone() {
+    let clone = clone_ws();
+    let source = payment(&clone.root, &["Ping.request.yaml"]);
+    let absolute = read(&source).replace(PING_LOCATION, "location: /protos/echo.proto\n");
+    std::fs::write(&source, &absolute).unwrap();
+    let echo = payment(&clone.root, &["Echo.request.yaml"]);
+    let templated = read(&echo).replace(PING_LOCATION, "location: \"{{proto_root}}/echo.proto\"\n");
+    std::fs::write(&echo, &templated).unwrap();
+    let nested = payment(&clone.root, &["nested"]);
+
+    let ping = move_node(&source, &nested, Some(10.0)).unwrap();
+    let echo = move_node(&echo, &nested, None).unwrap();
+
+    assert_eq!(read(&ping), absolute);
+    assert!(read(&echo).contains("location: \"{{proto_root}}/echo.proto\"\n"));
+}
+
+#[test]
+fn given_proto_inside_the_moved_group_when_moved_then_its_location_still_holds() {
+    let clone = clone_ws();
+    let nested = payment(&clone.root, &["nested"]);
+    let deep = format!("{nested}/Deep Echo.request.yaml");
+    let local = read(&deep).replace(
+        "location: ../../../../src/main/proto/echo/echo.proto\n",
+        "location: ./protos/echo.proto\n",
+    );
+    std::fs::write(&deep, &local).unwrap();
+    let deeper = create_folder(&payment(&clone.root, &[]), "Deeper", None).unwrap();
+
+    let moved = move_node(&nested, &deeper, None).unwrap();
+
+    assert!(
+        read(&format!("{moved}/Deep Echo.request.yaml"))
+            .contains("location: ./protos/echo.proto\n")
+    );
+}
+
+#[test]
+fn given_request_with_relative_location_when_duplicated_then_the_copy_names_the_same_proto() {
+    let clone = clone_ws();
+
+    let copy = duplicate_request_file(&payment(&clone.root, &["Ping.request.yaml"]), None).unwrap();
+
+    assert!(read(&copy).contains(PING_LOCATION));
+}

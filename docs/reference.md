@@ -294,11 +294,11 @@ would be read from standard input at run time and there is none.
 `-proto` is not a request field. It is fed to the same planner `preman protos` uses, so a proto on
 disk is declared through a shared link and the imported request runs on the first send. Three cases:
 
-| The paste                  | What is written                                                             | Runs                      |
-| -------------------------- | --------------------------------------------------------------------------- | ------------------------- |
-| `-proto`, file on disk     | `schema: {source: file, location}` plus a link and a `resources.yaml` entry | yes                       |
-| `-proto`, file not on disk | `schema.location` verbatim, and a warning naming `preman protos link`       | not until the link exists |
-| no `-proto`                | no `schema`, and a warning that no declared spec defines the method         | no                        |
+| The paste                  | What is written                                                                | Runs                      |
+| -------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| `-proto`, file on disk     | `schema: {source: file, location}` plus a link and a `resources.yaml` entry    | yes                       |
+| `-proto`, file not on disk | `schema.location` verbatim, and a warning naming `preman protos link`          | not until the link exists |
+| no `-proto`                | no `schema`, and a warning quoting the `no usable schema for` error a run hits | no                        |
 
 The third case relies on gRPC server reflection, which `preman` does not do. It is imported anyway,
 because the target, metadata, and message are worth keeping, and it names the method it cannot find

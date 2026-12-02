@@ -698,6 +698,39 @@ fn import_matches_the_typescript() {
 }
 
 #[test]
+fn given_grpcurl_without_proto_when_planned_then_the_warning_quotes_the_error_sending_raises() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_string_lossy().into_owned();
+    let plan = preman_api::import::plan_import(&preman_api::import::PlanImportArgs {
+        root: root.clone(),
+        text: "grpcurl -plaintext localhost:50051 pkg.S/M".to_owned(),
+        format: None,
+        parent_dir: None,
+    })
+    .unwrap();
+    let method_path = plan.request["methodPath"].as_str().unwrap();
+
+    let error = preman_grpc::schema::resolve_method(&preman_grpc::schema::ResolveMethodOptions {
+        request_file_path: &format!("{root}/M.request.yaml"),
+        schema_location: None,
+        method_descriptor: None,
+        method_path,
+        include_dirs_for: &|_| Vec::new(),
+        prefer_descriptor: false,
+    })
+    .err()
+    .unwrap();
+
+    let predicted = format!("sending this will fail with \"{}\"", error.message);
+    assert!(
+        plan.warnings.iter().any(|w| w.ends_with(&predicted)),
+        "{:?} does not predict {:?}",
+        plan.warnings,
+        error.message
+    );
+}
+
+#[test]
 fn command_matches_the_typescript() {
     replay("command", call_command);
 }

@@ -83,6 +83,15 @@ impl Ask {
 pub struct Failure {
     pub message: String,
     pub details: Vec<String>,
+    /// What raised it, when that source's next success makes it stale.
+    pub source: Option<FailureSource>,
+}
+
+/// A banner a later success of the same kind takes down: a proto that failed to load and was
+/// then fixed should not go on saying it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureSource {
+    Protos,
 }
 
 impl From<EngineError> for Failure {
@@ -90,6 +99,7 @@ impl From<EngineError> for Failure {
         Self {
             message: error.message,
             details: error.details,
+            source: None,
         }
     }
 }
@@ -187,6 +197,18 @@ impl SessionStore {
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
         self.failure.set(Some(failure.into()));
+    }
+
+    /// `source` succeeded: a banner it raised earlier no longer holds. Any other banner stays.
+    pub fn settle(mut self, source: FailureSource) {
+        let stale = self
+            .failure
+            .peek()
+            .as_ref()
+            .is_some_and(|failure| failure.source == Some(source));
+        if stale {
+            self.failure.set(None);
+        }
     }
 
     pub fn ask_name(self, title: String, submit: &str, initial: String, on_confirm: impl Fn(String) + 'static) {

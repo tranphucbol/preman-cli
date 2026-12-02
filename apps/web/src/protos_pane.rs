@@ -17,6 +17,7 @@ use crate::model::protos::{
     LinkState, MISSING_LABEL, UNLINKED_LABEL, free_name, link_states, plan_blocked, planned_writes, spec_flags,
     taken_names, unlinked_count, writes,
 };
+use crate::session::{FailureSource, SessionStore};
 
 const LOADING_HINT: &str = "Reading protos…";
 const NO_SPECS_HINT: &str = "This workspace declares no protos yet.";
@@ -80,6 +81,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
     let mut failure = use_signal(|| None::<Failure>);
     let mut busy = use_signal(|| false);
     let mut nonce = use_signal(|| 0_u32);
+    let session = use_context::<SessionStore>();
 
     use_effect(move || {
         let _ = nonce();
@@ -88,6 +90,9 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
                 Ok(answer) => {
                     view.set(Some(answer));
                     failure.set(None);
+                    // The protos were read again: what the method list said about the old ones
+                    // is stale, and the next list says it again if it still holds.
+                    session.settle(FailureSource::Protos);
                 }
                 Err(error) => failure.set(Some(failure_of(error))),
             }
@@ -112,6 +117,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             view.set(Some(answer));
             staged.set(None);
             failure.set(None);
+            session.settle(FailureSource::Protos);
         }
         Err(error) => failure.set(Some(failure_of(error))),
     };
