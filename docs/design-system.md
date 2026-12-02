@@ -141,6 +141,33 @@ pointer events in WebKit or in Chromium (WebView2), so a lead whose whole conten
 pressed is a lead whose tooltip never opens. If a lead has a state it cannot act in, that state is a
 labelled `text-glyph` span — the tier for a non-text affordance — and not a disabled button.
 
+## The proto chip
+
+The gRPC method field has a neighbour that is not a lead: `ProtoChip` in `proto_chip.rs`, the
+request's `.proto` (record 088). It sits **beside** the method field rather than inside it, by the
+rule above: a lead owns a segment of the field's value, and the chip owns a different value,
+`schema.location`. It wears the field's metrics — `h-control-lg`, `rounded-sm`, `border-line-strong`
+over `bg-control`, `font-mono text-xs` — so it reads as the start of the method, and it is capped at
+`max-w-48` and truncates, so a long file name never squeezes the method path.
+
+| Chip                   | Mark            | When                                                        |
+| ---------------------- | --------------- | ----------------------------------------------------------- |
+| `echo.proto`           | `bg-ok` dot     | `schema.location` loads                                     |
+| `descriptor only`      | `bg-warn` dot   | no `schema.location`; the embedded `methodDescriptor` is it |
+| `ech0.proto · missing` | `bg-danger` dot | the file is not there                                       |
+| `echo.proto · line 4`  | `bg-danger` dot | it does not parse or an import does not resolve             |
+| `choose a proto`       | `text-glyph`    | neither a file nor a descriptor                             |
+
+A missing or broken file that a `methodDescriptor` backs up wears `bg-warn` instead of `bg-danger`:
+Send still goes out, so the chip warns rather than alarms. The dot is `size-1.5 rounded-full`, the
+one place a status colour is a dot and not a tag, because the file name is the chip's text and a tag
+would be a second label. `data-health` (`ok`, `warn`, `danger`, `none`, and `loading` before the
+engine answers) says the state in words for a spec.
+
+Its popover is the popover rung, `TokenBox`'s surface (`CONTENT_CLASS` in `token_box.rs`) with its
+dismissal, and it counts the chip as inside, so pressing the chip again closes it rather than
+reopening it.
+
 ## Virtualized rows
 
 A list that can be long is virtualized, and its row height is read as a number rather than a
@@ -351,11 +378,11 @@ surface.
 They differ in one thing, how far they float, and that picks a rung of the ladder: a radius and a
 shadow, both tokens, never a Tailwind literal.
 
-| Rung    | Is                                                  | Radius            | Islands      | Classic | Shadow           |
-| ------- | --------------------------------------------------- | ----------------- | ------------ | ------- | ---------------- |
-| dialog  | a dialog, the import and migrate panes, the palette | `rounded-dialog`  | the island's | 8px     | `shadow-dialog`  |
-| popover | a list of choices: menu, select popup, `TokenBox`   | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
-| tooltip | text and nothing else, CodeMirror's included        | `rounded-tooltip` | 4px          | 4px     | `shadow-popover` |
+| Rung    | Is                                                                  | Radius            | Islands      | Classic | Shadow           |
+| ------- | ------------------------------------------------------------------- | ----------------- | ------------ | ------- | ---------------- |
+| dialog  | a dialog, the import and migrate panes, the palette                 | `rounded-dialog`  | the island's | 8px     | `shadow-dialog`  |
+| popover | a list of choices: menu, select popup, `TokenBox`, the proto chip's | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
+| tooltip | text and nothing else, CodeMirror's included                        | `rounded-tooltip` | 4px          | 4px     | `shadow-popover` |
 
 **Corners step down as the surfaces get smaller.** A dialog takes the island's radius so it never
 rounds more than what it floats over; a popover is 8px because its rows are `rounded-sm` inside `p-1`,
