@@ -140,6 +140,7 @@ fn ImportFlow(parent_id: Option<String>) -> Element {
                 Some(message) => failure.set(Some(Failure {
                     message,
                     details: Vec::new(),
+                    source: None,
                 })),
                 None => import.set(None),
             }

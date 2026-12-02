@@ -39,7 +39,7 @@ use crate::model::request::{
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::palette::{PaletteDialog, PaletteIds};
-use crate::session::{Ask, Failure, Overlay, SessionStore, open_node, take_theirs};
+use crate::session::{Ask, Failure, FailureSource, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
 use crate::workspace::WorkspaceStore;
@@ -51,8 +51,9 @@ const DELETED_ON_DISK: &str = "This file was deleted while you were editing it."
 const ORPHANED_MESSAGE: &str = "This file is gone from disk. Saving will write it back.";
 const NOTHING_LOADED: &str = "Nothing loaded.";
 const URL_PLACEHOLDER: &str = "{{base_url}}/path";
-const AUTHORITY_PLACEHOLDER: &str = "{{grpc_host}}";
-const METHOD_PATH_PLACEHOLDER: &str = "package.Service/Method";
+/// The names the fixtures and the docs use, so the empty field shows the form the parser reads.
+const AUTHORITY_PLACEHOLDER: &str = "{{grpc_url}}";
+const METHOD_PATH_PLACEHOLDER: &str = "package.Service.Method";
 const TLS_PINNED_LABEL: &str = "grpcs:// - TLS pinned on. Click to let the target decide.";
 const TLS_UNPINNED_LABEL: &str =
     "No scheme - TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
@@ -647,7 +648,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                             let mut overlay = session.overlay;
                             overlay.set(Some(Overlay::Protos { declare: Vec::new() }));
                         },
-                        {glyph(icons::LINK, ICON_SIZE, "")}
+                        {glyph(icons::PROTOS, ICON_SIZE, "")}
                     }
                 }
             }
@@ -735,11 +736,15 @@ fn MethodPicker(node_id: String) -> Element {
                     {
                         Ok(found) => {
                             choices.set(found.methods);
-                            // A spec that would not load is why an expected method is missing.
-                            if !found.warnings.is_empty() {
+                            // A spec that would not load is why an expected method is missing; a
+                            // list that loaded clean means the last such banner no longer holds.
+                            if found.warnings.is_empty() {
+                                session.settle(FailureSource::Protos);
+                            } else {
                                 session.fail(Failure {
                                     message: PROTO_WARNINGS.to_owned(),
                                     details: found.warnings,
+                                    source: Some(FailureSource::Protos),
                                 });
                             }
                         }
@@ -1153,6 +1158,7 @@ fn BeautifyButton(node_id: String, path: &'static [&'static str]) -> Element {
                         Err(reason) => session.fail(Failure {
                             message: BEAUTIFY_REFUSED.to_owned(),
                             details: vec![reason],
+                            source: None,
                         }),
                     }
                 }

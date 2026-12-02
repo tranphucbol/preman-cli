@@ -7,8 +7,8 @@
 
 use protocol::run::{EXIT_BUSINESS, EXIT_CLI, EXIT_OK, EXIT_TEST, EXIT_TRANSPORT};
 use protocol::{
-    ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseHead, SideRequestRecord, Status,
-    TestResult, TestStatus,
+    ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseFailure, ResponseHead, SideRequestRecord,
+    Status, TestResult, TestStatus,
 };
 
 use crate::model::comments::utf16_len;
@@ -189,15 +189,119 @@ const BUILD_FAILURE: FailureCopy = copy(
     "preman stopped before sending anything. The message below says what it could not resolve.",
 );
 
+const PROTO_FAILURE: FailureCopy = copy(
+    "The proto could not be loaded",
+    "Nothing was sent. Check the Proto file on the Settings tab, or declare the proto in the Protos pane.",
+);
+
+const METHOD_FAILURE: FailureCopy = copy(
+    "The method could not be resolved",
+    "Nothing was sent. The Method path reads package.Service.Method; pick one from the list beside it.",
+);
+
+/// The part of the request a build failure is about. The wire carries one stage for everything
+/// raised before sending, and the recorded run events pin that shape, so the page reads the part
+/// from the engine's own words rather than widening the event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildPart {
+    Proto,
+    Method,
+}
+
+const PROTO_MESSAGES: [&str; 3] = ["failed to load ", "no usable schema for ", "methodDescriptor "];
+const METHOD_MESSAGES: [&str; 3] = ["cannot parse methodPath ", "service \"", "method \""];
+const STREAMING_MESSAGE: &str = " is a streaming method, ";
+
+pub fn build_part(message: &str) -> Option<BuildPart> {
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|prefix| message.starts_with(prefix));
+    if starts(&PROTO_MESSAGES) {
+        Some(BuildPart::Proto)
+    } else if starts(&METHOD_MESSAGES) || message.contains(STREAMING_MESSAGE) {
+        Some(BuildPart::Method)
+    } else {
+        None
+    }
+}
+
+/// The tag the response header wears in place of the sections a request that was never sent
+/// does not have.
+pub fn build_part_label(part: BuildPart) -> &'static str {
+    match part {
+        BuildPart::Proto => "proto",
+        BuildPart::Method => "method",
+    }
+}
+
 /// A numeric status never reaches here (an HTTP 4xx/5xx has a body); if one does, this
 /// under-explains rather than failing.
-pub fn failure_copy(stage: FailureStage, status: Option<&Status>) -> FailureCopy {
-    match (stage, status) {
-        (FailureStage::Build, _) => BUILD_FAILURE,
+pub fn failure_copy(failure: &ResponseFailure, status: Option<&Status>) -> FailureCopy {
+    match (failure.stage, status) {
+        (FailureStage::Build, _) => match build_part(&failure.message) {
+            Some(BuildPart::Proto) => PROTO_FAILURE,
+            Some(BuildPart::Method) => METHOD_FAILURE,
+            None => BUILD_FAILURE,
+        },
         (_, None) => NO_RESPONSE_FAILURE,
         (_, Some(Status::Code(_))) => UNKNOWN_FAILURE,
         (_, Some(Status::Name(name))) => grpc_failure_copy(name).unwrap_or(UNKNOWN_FAILURE),
     }
+}
+
+/// The request's YAML keys as the editor labels them. The engine's text names the keys because
+/// the CLI's reader edits the file; the page's reader edits the fields.
+const UI_LABELS: [(&str, &str); 3] = [
+    ("schema.location", "Proto file"),
+    ("methodDescriptor", "embedded descriptor"),
+    ("methodPath", "Method path"),
+];
+
+/// grpc-js ends an unreachable call's text with a resolution note even when it has none; the CLI
+/// keeps that byte for byte (record 065), the page drops the empty label.
+const EMPTY_NOTE: &str = "Resolution note:";
+
+/// The engine's words for a run that fell back to the request's own descriptor, and the two
+/// reasons it gives for falling back. Read by prefix: the file name follows.
+const DESCRIPTOR_USED: &str = "using the descriptor embedded in the request";
+const PROTO_MISSING: &str = "schema file not found: ";
+const PROTO_UNLOADED: &str = "could not load ";
+const PROTO_UNLOADED_END: &str = ", falling back to the embedded descriptor";
+
+/// The one line above a response whose run warned. A call answered from the embedded descriptor
+/// looks like any other answer, so that case says which proto it did not use and why.
+pub fn warning_headline(warnings: &[String]) -> Option<String> {
+    if warnings.is_empty() {
+        return None;
+    }
+    if warnings.iter().any(|warning| warning.starts_with(DESCRIPTOR_USED)) {
+        let missing = warnings
+            .iter()
+            .find_map(|warning| warning.strip_prefix(PROTO_MISSING))
+            .map(|file| format!("Ran from the embedded descriptor: {file} is not on disk"));
+        let unloaded = || {
+            warnings
+                .iter()
+                .find_map(|warning| warning.strip_prefix(PROTO_UNLOADED)?.strip_suffix(PROTO_UNLOADED_END))
+                .map(|file| format!("Ran from the embedded descriptor: {file} did not load"))
+        };
+        return Some(
+            missing
+                .or_else(unloaded)
+                .unwrap_or_else(|| "Ran from the embedded descriptor; it may be stale or partial".to_owned()),
+        );
+    }
+    Some(match warnings.len() {
+        1 => "The run raised a warning".to_owned(),
+        count => format!("The run raised {count} warnings"),
+    })
+}
+
+/// One line of a failure as the page shows it.
+pub fn failure_text(text: &str) -> String {
+    let trimmed = text.trim_end();
+    let kept = trimmed.strip_suffix(EMPTY_NOTE).map_or(text, str::trim_end);
+    UI_LABELS
+        .iter()
+        .fold(kept.to_owned(), |line, (key, label)| line.replace(key, label))
 }
 
 /// An exit code core never emits. The TypeScript's `Record<ExitCode, …>` cannot be asked for one.
@@ -639,6 +743,17 @@ mod tests {
             .join("\n")
     }
 
+    fn failed(stage: FailureStage, message: &str) -> ResponseFailure {
+        ResponseFailure {
+            stage,
+            message: message.to_owned(),
+            details: Vec::new(),
+            trailers: Vec::new(),
+            location: None,
+            suggestion: None,
+        }
+    }
+
     fn name(status: &str) -> Status {
         Status::Name(status.to_owned())
     }
@@ -776,7 +891,7 @@ mod tests {
     #[test]
     fn given_known_grpc_status_when_failure_copy_then_title_and_hint_are_returned() {
         assert_eq!(
-            failure_copy(FailureStage::Transport, Some(&name("NOT_FOUND"))),
+            failure_copy(&failed(FailureStage::Transport, ""), Some(&name("NOT_FOUND"))),
             FailureCopy {
                 title: "Could not find the entity",
                 hint: "The server looked and found nothing. Check the identifiers in the message you sent.",
@@ -787,26 +902,120 @@ mod tests {
     #[test]
     fn given_unknown_status_name_when_failure_copy_then_the_generic_failure_is_returned() {
         assert_eq!(
-            failure_copy(FailureStage::Transport, Some(&name("SOMETHING_NEW"))).title,
+            failure_copy(&failed(FailureStage::Transport, ""), Some(&name("SOMETHING_NEW"))).title,
             "The call failed"
         );
         assert_eq!(
-            failure_copy(FailureStage::Transport, Some(&Status::Code(500))).title,
+            failure_copy(&failed(FailureStage::Transport, ""), Some(&Status::Code(500))).title,
             "The call failed"
         );
     }
 
     #[test]
     fn given_no_status_when_failure_copy_then_the_no_response_copy_is_returned() {
-        assert_eq!(failure_copy(FailureStage::Transport, None).title, "No response arrived");
+        assert_eq!(
+            failure_copy(&failed(FailureStage::Transport, ""), None).title,
+            "No response arrived"
+        );
     }
 
     #[test]
     fn given_build_stage_when_failure_copy_then_it_does_not_claim_a_response_was_awaited() {
         assert_eq!(
-            failure_copy(FailureStage::Build, None).title,
+            failure_copy(&failed(FailureStage::Build, "variable {{x}} is not defined"), None).title,
             "The request could not be built"
         );
+    }
+
+    #[test]
+    fn given_build_failures_about_the_proto_or_method_when_read_then_each_names_its_part() {
+        let proto = [
+            "failed to load /ws/echo.proto: no such type",
+            "failed to load embedded methodDescriptor: truncated",
+            "no usable schema for test.echo.EchoService.Ping",
+            "methodDescriptor decoded to zero bytes",
+        ];
+        let method = [
+            "cannot parse methodPath \"Ping\"",
+            "service \"test.Echo\" not found in the loaded schema",
+            "method \"Pong\" not found on test.echo.EchoService",
+            "test.echo.EchoService.Chat is a streaming method, which preman does not support yet",
+        ];
+        for message in proto {
+            assert_eq!(build_part(message), Some(BuildPart::Proto), "{message}");
+            assert_eq!(failure_copy(&failed(FailureStage::Build, message), None), PROTO_FAILURE);
+        }
+        for message in method {
+            assert_eq!(build_part(message), Some(BuildPart::Method), "{message}");
+            assert_eq!(
+                failure_copy(&failed(FailureStage::Build, message), None),
+                METHOD_FAILURE
+            );
+        }
+        assert_eq!(build_part("request file is not valid YAML"), None);
+    }
+
+    #[test]
+    fn given_a_failure_that_names_yaml_keys_when_shown_then_it_reads_the_editors_labels() {
+        assert_eq!(
+            failure_text("request has no schema.location"),
+            "request has no Proto file"
+        );
+        assert_eq!(
+            failure_text("and the request has no methodDescriptor to fall back to"),
+            "and the request has no embedded descriptor to fall back to"
+        );
+        assert_eq!(
+            failure_text("cannot parse methodPath \"Ping\""),
+            "cannot parse Method path \"Ping\""
+        );
+    }
+
+    #[test]
+    fn given_a_run_that_fell_back_to_the_descriptor_when_headlined_then_it_names_the_proto_it_skipped() {
+        let fallback = "using the descriptor embedded in the request; it may be stale or partial".to_owned();
+        let missing = vec!["schema file not found: /ws/echo.proto".to_owned(), fallback.clone()];
+        assert_eq!(
+            warning_headline(&missing).as_deref(),
+            Some("Ran from the embedded descriptor: /ws/echo.proto is not on disk")
+        );
+        let unloaded = vec![
+            "could not load /ws/echo.proto, falling back to the embedded descriptor".to_owned(),
+            "  no such type: Foo".to_owned(),
+            fallback.clone(),
+        ];
+        assert_eq!(
+            warning_headline(&unloaded).as_deref(),
+            Some("Ran from the embedded descriptor: /ws/echo.proto did not load")
+        );
+        assert_eq!(
+            warning_headline(&[fallback]).as_deref(),
+            Some("Ran from the embedded descriptor; it may be stale or partial")
+        );
+    }
+
+    #[test]
+    fn given_other_warnings_when_headlined_then_they_are_counted_and_none_is_silent() {
+        assert_eq!(warning_headline(&[]), None);
+        assert_eq!(
+            warning_headline(&["auth inherited from Payments".to_owned()]).as_deref(),
+            Some("The run raised a warning")
+        );
+        assert_eq!(
+            warning_headline(&["a".to_owned(), "b".to_owned()]).as_deref(),
+            Some("The run raised 2 warnings")
+        );
+    }
+
+    #[test]
+    fn given_an_unreachable_call_with_an_empty_resolution_note_when_shown_then_the_label_is_dropped() {
+        let recorded = "14 UNAVAILABLE: No connection established. Last error: connect ECONNREFUSED 127.0.0.1:1 (2026-01-01T00:00:00.000Z). Resolution note: ";
+        assert_eq!(
+            failure_text(recorded),
+            "14 UNAVAILABLE: No connection established. Last error: connect ECONNREFUSED 127.0.0.1:1 (2026-01-01T00:00:00.000Z)."
+        );
+        let noted = "14 UNAVAILABLE: refused. Resolution note: check the port";
+        assert_eq!(failure_text(noted), noted);
     }
 
     #[test]

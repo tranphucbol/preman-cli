@@ -2,19 +2,20 @@
 //! as body, headers, cookies, tests and timeline.
 
 use dioxus::prelude::*;
-use protocol::{HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
+use protocol::{FailureStage, HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
 use serde_json::{Map, Value};
 
 use crate::body_viewer::BodyViewer;
-use crate::controls::{TabTrigger, hint, status_tag};
+use crate::controls::{Banner, BannerTone, TabTrigger, hint, status_tag};
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::format::stringify_pretty;
 use crate::model::response::{
-    ELAPSED_TICK_MS, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy, format_duration, headers_ms_of,
-    is_clean_exit, parse_set_cookie, settled_ms, test_tone, test_totals, tone_class, waited_ms,
+    ELAPSED_TICK_MS, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy,
+    failure_text, format_duration, headers_ms_of, is_clean_exit, parse_set_cookie, settled_ms, test_tone, test_totals,
+    tone_class, tone_tag_class, waited_ms, warning_headline,
 };
 use crate::model::runs::{RequestRun, RequestStatus};
 use crate::model::stream::{frame_tally, stream_content_type};
@@ -46,6 +47,9 @@ const NO_COOKIES_HINT: &str = "The response set no cookies.";
 const NO_TESTS_HINT: &str = "This request ran no assertions.";
 const NO_BODY_HINT: &str = "This request returned no body.";
 const NOTHING_SENT: &str = "Nothing was sent.";
+const NOT_SENT: &str = "Not sent";
+const SOLE_REQUEST: usize = 1;
+const PART_TAG: &str = "shrink-0 rounded-sm px-1.5 py-px font-mono text-2xs";
 const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
 
 /// The response section a request tab shows, kept by whatever outlives one request's exchange:
@@ -63,9 +67,19 @@ impl ResponseTabMemory {
 #[component]
 pub fn ResponsePane(node_id: String) -> Element {
     let session = use_context::<SessionStore>();
-    let run = session.runs.read().latest_for(&node_id).cloned();
+    let runs = session.runs.read();
+    let run = runs.latest_for(&node_id).cloned();
+    // A run's warnings are the run's, not one request's: only a send of this request alone can
+    // lay them on its response.
+    let warnings = run
+        .as_ref()
+        .and_then(|latest| runs.run(&latest.run_id))
+        .filter(|whole| whole.done && whole.items.len() == SOLE_REQUEST)
+        .map(|whole| whole.warnings.clone())
+        .unwrap_or_default();
+    drop(runs);
     let remembered = try_use_context::<ResponseTabMemory>().map(|memory| memory.0);
-    rsx! { ResponseView { run, remembered, group: "response-sections" } }
+    rsx! { ResponseView { run, warnings, remembered, group: "response-sections" } }
 }
 
 /// One request's response, wherever it came from: a request tab's latest send, or the item the
@@ -74,6 +88,7 @@ pub fn ResponsePane(node_id: String) -> Element {
 #[component]
 pub fn ResponseView(
     run: Option<RequestRun>,
+    #[props(default)] warnings: Vec<String>,
     #[props(default)] remembered: Option<Signal<ResponseTab>>,
     #[props(default)] group: Option<&'static str>,
 ) -> Element {
@@ -87,6 +102,15 @@ pub fn ResponseView(
         };
     };
     let running = run.status == RequestStatus::Running;
+    if !running
+        && run.tests.is_empty()
+        && let Some(failure) = run
+            .failure
+            .clone()
+            .filter(|failure| failure.stage == FailureStage::Build)
+    {
+        return rsx! { NotSent { run_id: run.run_id.clone(), failure } };
+    }
     let current = tab();
     rsx! {
         div {
@@ -116,6 +140,11 @@ pub fn ResponseView(
                 }
                 Summary { run: run.clone() }
             }
+            if let Some(headline) = warning_headline(&warnings) {
+                div { id: "response-warnings", class: "flex shrink-0 flex-col",
+                    Banner { tone: BannerTone::Warn, message: headline, details: warnings.clone() }
+                }
+            }
             div { class: PANE, role: "tabpanel",
                 match current {
                     ResponseTab::Body => body(&run, running),
@@ -124,6 +153,33 @@ pub fn ResponseView(
                     ResponseTab::Tests => tests(&run),
                     ResponseTab::Timeline => rsx! { Timeline { run: run.clone() } },
                 }
+            }
+        }
+    }
+}
+
+/// A request that failed before it was sent has no body, headers, cookies or timeline to show,
+/// so the sections give way to what stopped it and the part of the request it was about.
+#[component]
+fn NotSent(run_id: String, failure: Failure) -> Element {
+    let part = build_part(&failure.message);
+    rsx! {
+        div {
+            id: "response-pane",
+            class: "relative flex min-h-0 flex-1 flex-col",
+            "data-run": "{run_id}",
+            "data-status": "done",
+            // The tab row's own height, so the failure sits where the body would and nothing jumps.
+            div { class: "shrink-0 border-b border-line",
+                div { id: "response-not-sent", class: "flex h-tab items-center gap-2 px-3.5 text-xs",
+                    span { class: "text-ink-dim", "{NOT_SENT}" }
+                    if let Some(part) = part {
+                        span { id: "response-build-part", class: "{PART_TAG} {tone_tag_class(Tone::Danger)}", "{build_part_label(part)}" }
+                    }
+                }
+            }
+            div { class: PANE,
+                ResponseFailure { status: None, failure }
             }
         }
     }
@@ -395,7 +451,8 @@ const MARK_SIZE: u32 = 24;
 /// `ResponseFailure.tsx`: what went wrong and where, centred where the body would be.
 #[component]
 pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
-    let copy = failure_copy(failure.stage, status.as_ref());
+    let copy = failure_copy(&failure, status.as_ref());
+    let message = failure_text(&failure.message);
     let trailers = failure.trailers.len();
     let plural = if trailers == 1 { "trailer" } else { "trailers" };
     rsx! {
@@ -410,11 +467,11 @@ pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
                 }
                 p { class: "mt-1 text-center text-xs text-ink-dim", "{copy.hint}" }
                 div { class: "mt-3 w-full rounded-sm border border-danger/30 bg-danger/10",
-                    p { class: "px-2 py-1.5 font-mono text-2xs break-words text-danger select-text", "{failure.message}" }
+                    p { class: "px-2 py-1.5 font-mono text-2xs break-words text-danger select-text", "{message}" }
                     if !failure.details.is_empty() {
                         div { class: "border-t border-danger/20 px-2 py-1.5",
                             for (at , line) in failure.details.iter().enumerate() {
-                                p { key: "{at}", class: "font-mono text-2xs break-all text-ink-dim select-text", "{line}" }
+                                p { key: "{at}", class: "font-mono text-2xs break-all text-ink-dim select-text", "{failure_text(line)}" }
                             }
                         }
                     }
