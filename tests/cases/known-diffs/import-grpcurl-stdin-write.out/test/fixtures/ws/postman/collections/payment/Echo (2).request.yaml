@@ -4,7 +4,7 @@ url: localhost:19099
 methodPath: test.echo.EchoService.Echo
 schema:
   source: file
-  location: /Users/Shared/postman-protos/echo/echo.proto
+  location: ../../../src/main/proto/echo/echo.proto
 message:
   content: '{"text":"hi"}'
 metadata:

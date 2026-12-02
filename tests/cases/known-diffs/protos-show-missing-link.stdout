@@ -1,0 +1,10 @@
+[CWD]/test/fixtures/ws/.postman/resources.yaml
+
+zas-spec (missing)
+  /Users/Shared/postman-protos/zas-spec/proto/a.proto
+
+in this workspace
+  ../src/main/proto/echo/echo.proto
+
+1 link(s) to fix:
+  preman protos link zas-spec <path-to-checkout>

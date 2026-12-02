@@ -351,10 +351,17 @@ pub enum EngineCall {
         files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         overrides: Option<LinkOverrides>,
+        /// Link protos in the workspace's own checkout too; off, they are declared relative
+        /// (record 087).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        links: bool,
     },
     PlanConversion {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         overrides: Option<LinkOverrides>,
+        /// Move the specs in the workspace's own checkout onto links too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        links: bool,
     },
     ApplySpecs {
         plan: SpecPlan,

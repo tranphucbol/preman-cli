@@ -20,7 +20,7 @@ use preman_workspace::links::{
 };
 use preman_workspace::path;
 use preman_workspace::resources::{
-    SpecVia, derive_include_dirs, load_resources, resolve_declared_spec,
+    SpecVia, derive_include_dirs, load_resources_in, resolve_declared_spec,
 };
 use preman_workspace::text::{code_unit_compare, exists, read_utf8};
 use preman_yaml::Value;
@@ -132,6 +132,10 @@ pub struct PlannedSpec {
     /// the path is protox's, not protobufjs's (ADR-003).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_error: Option<String>,
+    /// The file is in the workspace's own checkout and is declared relative to it, with no link
+    /// (record 087).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_workspace: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +165,35 @@ pub struct LinkOverride {
 pub struct PlanOptions {
     #[serde(default)]
     pub overrides: IndexMap<String, LinkOverride>,
+    /// Put protos in the workspace's own checkout on a shared link too, as record 038 did for
+    /// every proto. Off, they are declared relative to the workspace (record 087).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub links: bool,
+}
+
+impl SpecsView {
+    /// The checkout this workspace's relative declarations live in: its repository, or the
+    /// workspace itself when it is in none.
+    pub fn checkout(&self) -> &str {
+        self.own_checkout.as_deref().unwrap_or(&self.root)
+    }
+
+    /// A spec declared without a link whose file is in the workspace's own checkout: nothing to
+    /// fix, a teammate's clone resolves it the same way (record 087).
+    pub fn in_workspace(&self, spec: &DeclaredSpec) -> bool {
+        spec.link.is_none() && is_within(self.checkout(), &spec.path)
+    }
+}
+
+/// Whether `file` is `dir` or below it.
+fn is_within(dir: &str, file: &str) -> bool {
+    let rel = path::relative(dir, file);
+    rel.is_empty() || path::inside(&rel)
+}
+
+/// The checkout a workspace's relative declarations live in; see [`SpecsView::checkout`].
+fn checkout_for(ws: &Workspace) -> String {
+    repo_root_for(&ws.root).unwrap_or_else(|| ws.root.clone())
 }
 
 fn resources_path_for(ws: &Workspace) -> String {
@@ -337,11 +370,95 @@ pub fn find_proto_files(dir: &str, limit: usize) -> Vec<String> {
     found
 }
 
-/// The link a file would be declared through, before overrides: its checkout, or its own
-/// directory when nothing above it looks like one.
-fn derive_link(file: &str) -> (String, String) {
-    let target = repo_root_for(file).unwrap_or_else(|| path::dirname(&path::resolve1(file)));
-    (link_name_for_repo(&target), target)
+/// Where a planned file goes: declared relative to the workspace, through a link `(name,
+/// target)`, or nowhere, with the reason.
+enum Placement {
+    InWorkspace,
+    Link(String, String),
+    Refused(String),
+}
+
+/// Where `file` would be declared, before overrides. In the workspace's own checkout it is
+/// declared relative unless the caller asked for links (record 087). Otherwise it goes through a
+/// link at its repository; with no repository above it, at the folder its imports resolve from,
+/// because a link at the file's own folder breaks every root-relative import.
+fn place(file: &str, checkout: &str, links: bool) -> Placement {
+    let inside = is_within(checkout, file);
+    if inside && !links {
+        return Placement::InWorkspace;
+    }
+    let target = match repo_root_for(file) {
+        Some(repo) => repo,
+        None if inside => checkout.to_string(),
+        None => match import_root_for(file) {
+            Ok(root) => root,
+            Err(reason) => return Placement::Refused(reason),
+        },
+    };
+    Placement::Link(link_name_for_repo(&target), target)
+}
+
+/// The deepest folder above `file` that every one of its imports resolves from, the bundled
+/// google protos aside: the import root a link for a file outside any checkout must point at.
+fn import_root_for(file: &str) -> Result<String, String> {
+    let source = path::resolve1(file);
+    let folder = path::dirname(&source);
+    let imports = read_utf8(&source)
+        .map(|text| imports_of(&text))
+        .unwrap_or_default();
+    let bundled = with_bundled_proto_root(&[]);
+    let pending: Vec<&String> = imports
+        .iter()
+        .filter(|one| !bundled.iter().any(|root| exists(&path::join(&[root, one]))))
+        .collect();
+    let Some(first) = pending.first() else {
+        return Ok(folder);
+    };
+    let mut candidate = folder;
+    loop {
+        if pending
+            .iter()
+            .all(|one| exists(&path::join(&[&candidate, one])))
+        {
+            return Ok(candidate);
+        }
+        let parent = path::dirname(&candidate);
+        if parent == candidate {
+            return Err(format!(
+                "{source} imports \"{first}\", and no folder above it holds that file; \
+                 link its checkout with `preman protos link <name> <path-to-checkout>`"
+            ));
+        }
+        candidate = parent;
+    }
+}
+
+/// The paths a `.proto` file imports, in order. A scan rather than a parse: a file that does
+/// not parse is reported by the compile check that follows, not here.
+fn imports_of(text: &str) -> Vec<String> {
+    const IMPORT: &str = "import";
+    const MODIFIERS: [&str; 2] = ["public", "weak"];
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        let Some(rest) = code.strip_prefix(IMPORT) else {
+            continue;
+        };
+        let mut rest = rest.trim_start();
+        for modifier in MODIFIERS {
+            if let Some(after) = rest.strip_prefix(modifier) {
+                rest = after.trim_start();
+            }
+        }
+        let quote = match rest.chars().next() {
+            Some(q @ ('"' | '\'')) => q,
+            _ => continue,
+        };
+        if let Some(end) = rest[1..].find(quote) {
+            found.push(rest[1..1 + end].to_string());
+        }
+    }
+    found
 }
 
 fn plan_link(
@@ -397,11 +514,16 @@ fn plan_for(
     shared_root: &str,
 ) -> Result<SpecPlan, PremanError> {
     let resources_path = resources_path_for(ws);
+    let base = path::dirname(&resources_path);
     let already: IndexSet<String> = declared_specs(&resources_path)?.into_iter().collect();
-    let existing = load_resources(ws)?.include_dirs;
+    let existing = load_resources_in(ws, shared_root)?.include_dirs;
+    let checkout = checkout_for(ws);
 
     let mut links: IndexMap<String, PlannedLink> = IndexMap::new();
     let mut entries = Vec::new();
+    // Each entry to compile, with the folder its include dirs stop at: compiled once every
+    // planned root is known, because no planned link is on disk yet.
+    let mut compile: Vec<(usize, String)> = Vec::new();
 
     for file in files {
         let source = path::resolve1(file);
@@ -415,11 +537,41 @@ fn plan_for(
                 link: None,
                 replaces: None,
                 duplicate: false,
+                in_workspace: false,
             });
             continue;
         }
 
-        let derived = derive_link(&source);
+        let derived = match place(&source, &checkout, options.links) {
+            Placement::InWorkspace => {
+                let declared = posix(&path::relative(&base, &source));
+                let replaces = replacing.get(&source).cloned();
+                compile.push((entries.len(), checkout.clone()));
+                entries.push(PlannedSpec {
+                    duplicate: already.contains(&declared) && replaces.is_none(),
+                    load_error: None,
+                    source,
+                    declared,
+                    link: None,
+                    replaces,
+                    in_workspace: true,
+                });
+                continue;
+            }
+            Placement::Refused(reason) => {
+                entries.push(PlannedSpec {
+                    declared: source.clone(),
+                    load_error: Some(reason),
+                    source,
+                    link: None,
+                    replaces: None,
+                    duplicate: false,
+                    in_workspace: false,
+                });
+                continue;
+            }
+            Placement::Link(name, target) => (name, target),
+        };
         let key = derived.0.clone();
         let link = match links.get(&key) {
             Some(link) => link.clone(),
@@ -427,21 +579,42 @@ fn plan_for(
         };
         links.insert(key, link.clone());
 
-        let rest = path::relative(&link.target, &source)
-            .split(path::SEP)
-            .collect::<Vec<_>>()
-            .join(LOCATION_SEPARATOR);
+        let rest = posix(&path::relative(&link.target, &source));
         let declared = declared_shared_path(&link.name, &rest);
         let replaces = replacing.get(&source).cloned();
 
+        compile.push((entries.len(), link.target.clone()));
         entries.push(PlannedSpec {
             duplicate: already.contains(&declared) && replaces.is_none(),
-            load_error: load_error_for(&source, &link.target, shared_root, &existing),
+            load_error: None,
             source,
             declared,
             link: Some(link.name),
             replaces,
+            in_workspace: false,
         });
+    }
+
+    // Once applied, every declared spec's folders join the pool each spec compiles with
+    // (`Resources::include_dirs_for`), so the preview pools the planned ones with the declared.
+    let planned_roots = compile.iter().flat_map(|(index, boundary)| {
+        derive_include_dirs(
+            std::slice::from_ref(&entries[*index].source),
+            boundary,
+            shared_root,
+            None,
+        )
+    });
+    let pool: Vec<String> = existing
+        .iter()
+        .cloned()
+        .chain(planned_roots)
+        .collect::<IndexSet<_>>()
+        .into_iter()
+        .collect();
+    for (index, boundary) in &compile {
+        let entry = &mut entries[*index];
+        entry.load_error = load_error_for(&entry.source, boundary, shared_root, &pool);
     }
 
     let planned: Vec<PlannedLink> = links.into_values().collect();
@@ -455,6 +628,14 @@ fn plan_for(
         links: planned,
         entries,
     })
+}
+
+/// A relative path as `resources.yaml` writes it.
+fn posix(relative: &str) -> String {
+    relative
+        .split(path::SEP)
+        .collect::<Vec<_>>()
+        .join(LOCATION_SEPARATOR)
 }
 
 /// `planSpecs`: stages declaring `files`, without writing anything.
@@ -481,8 +662,9 @@ pub fn plan_specs_in(
     )
 }
 
-/// `planSpecConversion`: stages moving every already-declared spec that is not on a link onto
-/// one.
+/// `planSpecConversion`: stages moving already-declared specs that are not on a link onto one:
+/// those outside the workspace's own checkout, and with `options.links` those inside it too
+/// (record 087).
 pub fn plan_spec_conversion(dir: &str, options: &PlanOptions) -> Result<SpecPlan, PremanError> {
     plan_spec_conversion_in(dir, options, &shared_proto_root())
 }
@@ -494,13 +676,22 @@ pub fn plan_spec_conversion_in(
 ) -> Result<SpecPlan, PremanError> {
     let ws = require_workspace(dir)?;
     let view = describe_specs_in(dir, shared_root)?;
-    let stale: Vec<&DeclaredSpec> = view.specs.iter().filter(|s| s.link.is_none()).collect();
+    let stale: Vec<&DeclaredSpec> = view
+        .specs
+        .iter()
+        .filter(|s| s.link.is_none() && (options.links || !view.in_workspace(s)))
+        .collect();
     let replacing: IndexMap<String, String> = stale
         .iter()
         .map(|s| (s.path.clone(), s.declared.clone()))
         .collect();
     let files: Vec<String> = stale.iter().map(|s| s.path.clone()).collect();
-    plan_for(&ws, &files, &replacing, options, shared_root)
+    // A conversion is a request for links: what is left in it is moved onto one.
+    let linked = PlanOptions {
+        links: true,
+        ..options.clone()
+    };
+    plan_for(&ws, &files, &replacing, &linked, shared_root)
 }
 
 /// `applySpecPlan`: creates the plan's links and writes its declarations, keeping comments and
@@ -542,8 +733,9 @@ pub fn apply_spec_plan(dir: &str, plan: &SpecPlan) -> Result<SpecsView, PremanEr
     let mut replaced: IndexMap<&str, &str> = IndexMap::new();
     let mut added: Vec<&str> = Vec::new();
     for entry in &plan.entries {
-        // A linkless entry is a spec whose file is not on this machine: it keeps its declaration.
-        if entry.link.is_none() {
+        // A linkless entry outside the workspace is a file that is not on this machine, or one no
+        // link could be derived for: it keeps its declaration.
+        if entry.link.is_none() && !entry.in_workspace {
             continue;
         }
         match &entry.replaces {
@@ -632,4 +824,26 @@ fn write_specs(
 /// `isProtoFile`: whether a path is a `.proto` file, for a front end filtering a drop or a pick.
 pub fn is_proto_file(file: &str) -> bool {
     path::extname(file) == PROTO_EXTENSION && std::fs::metadata(file).is_ok_and(|m| m.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_imports_with_modifiers_and_comments_when_scanned_then_each_path_is_found_once() {
+        let text = "syntax = \"proto3\";\nimport \"a/b.proto\";\nimport public 'c.proto';\n\
+                    import weak \"d/e.proto\"; // trailing\n// import \"commented.proto\";\n\
+                    message Imported { string import_id = 1; }\n";
+
+        assert_eq!(imports_of(text), ["a/b.proto", "c.proto", "d/e.proto"]);
+    }
+
+    #[test]
+    fn given_a_file_and_folders_when_asking_within_then_only_the_folder_and_below_count() {
+        assert!(is_within("/ws", "/ws/a.proto"));
+        assert!(is_within("/ws", "/ws"));
+        assert!(!is_within("/ws", "/wsx/a.proto"));
+        assert!(!is_within("/ws", "/other/a.proto"));
+    }
 }

@@ -19,10 +19,10 @@
       ],
       "schema": {
         "source": "file",
-        "location": "/Users/Shared/postman-protos/echo/echo.proto"
+        "location": "../../../src/main/proto/echo/echo.proto"
       }
     },
-    "contents": "$kind: grpc-request\nname: Echo (2)\nurl: localhost:19099\nmethodPath: test.echo.EchoService.Echo\nschema:\n  source: file\n  location: /Users/Shared/postman-protos/echo/echo.proto\nmessage:\n  content: '{\"text\":\"hi\"}'\nmetadata:\n  - key: x-team\n    value: core\n",
+    "contents": "$kind: grpc-request\nname: Echo (2)\nurl: localhost:19099\nmethodPath: test.echo.EchoService.Echo\nschema:\n  source: file\n  location: ../../../src/main/proto/echo/echo.proto\nmessage:\n  content: '{\"text\":\"hi\"}'\nmetadata:\n  - key: x-team\n    value: core\n",
     "dropped": [
       {
         "flag": "-plaintext",
@@ -32,19 +32,13 @@
     "warnings": [],
     "specs": {
       "sharedRoot": "[CWD]/.protos",
-      "links": [
-        {
-          "name": "echo",
-          "target": "[CWD]/test/fixtures/ws/src/main/proto/echo",
-          "action": "create"
-        }
-      ],
+      "links": [],
       "entries": [
         {
           "source": "[CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto",
-          "declared": "/Users/Shared/postman-protos/echo/echo.proto",
-          "link": "echo",
-          "duplicate": false
+          "declared": "../src/main/proto/echo/echo.proto",
+          "duplicate": true,
+          "inWorkspace": true
         }
       ],
       "conflicts": []

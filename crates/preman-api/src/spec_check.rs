@@ -10,7 +10,7 @@ use preman_grpc::schema::load_from_proto_file;
 use preman_protobuf::Schema;
 use preman_workspace::discover::require_workspace;
 use preman_workspace::links::shared_proto_root;
-use preman_workspace::resources::{Resources, load_resources};
+use preman_workspace::resources::{Resources, load_resources_in};
 use serde::Serialize;
 
 use crate::specs::{DeclaredSpec, describe_specs_in};
@@ -86,7 +86,7 @@ pub fn check_specs(dir: &str) -> Result<SpecsCheck, PremanError> {
 
 pub fn check_specs_in(dir: &str, shared_root: &str) -> Result<SpecsCheck, PremanError> {
     let view = describe_specs_in(dir, shared_root)?;
-    let resources = load_resources(&require_workspace(dir)?)?;
+    let resources = load_resources_in(&require_workspace(dir)?, shared_root)?;
     let specs: Vec<SpecCheck> = view
         .specs
         .iter()
