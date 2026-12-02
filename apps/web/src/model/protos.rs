@@ -5,13 +5,21 @@
 use std::collections::{BTreeSet, HashSet};
 
 use protocol::{
-    DeclaredSpec, LinkView, PlannedSpec, SchemaDescription, SchemaFailure, SchemaHealth, SpecPlan, SpecsView,
+    DeclaredSpec, FailureLocation, ImportRoot, LinkView, PlannedSpec, SchemaDescription, SchemaFailure, SchemaHealth,
+    SpecHealth, SpecPlan, SpecState, SpecsView,
 };
+
+use crate::model::response::Tone;
 
 const FIRST_SUFFIX: u32 = 2;
 const OWN_CHECKOUT_VIA: &str = "own-checkout";
+const FAILED_LABEL: &str = "failed";
+const UNUSED_LABEL: &str = "unused";
 
 pub const MISSING_LABEL: &str = "missing";
+pub const CHECKING_LABEL: &str = "checking…";
+/// The CLI's name for the bundled root (`preman-grpc`'s `BUNDLED_PROTOS`).
+pub const BUNDLED_ROOT_LABEL: &str = "(bundled google protos)";
 pub const UNLINKED_LABEL: &str = "not linked";
 pub const DANGLING_HINT: &str = "points at a directory that is not there";
 pub const NOT_A_LINK_HINT: &str = "a real directory, not a link";
@@ -97,6 +105,76 @@ pub fn spec_flags(spec: &DeclaredSpec) -> SpecFlags {
         missing: !spec.exists,
         unlinked: spec.link.is_none(),
     }
+}
+
+/// The health the engine reported for `spec`, matched on the path both answers resolve it to. A
+/// declaration that is not a `.proto` has none.
+pub fn health_for<'a>(health: &'a [SpecHealth], spec: &DeclaredSpec) -> Option<&'a SpecHealth> {
+    health.iter().find(|candidate| candidate.spec == spec.path)
+}
+
+/// The tag a spec wears: its method count when it compiles, where it fails when it does not.
+pub fn health_tag(health: &SpecHealth) -> (String, Tone) {
+    match health.state {
+        SpecState::Ok => (methods_label(health.methods), Tone::Ok),
+        SpecState::Failed => (failed_label(health), Tone::Danger),
+        SpecState::Missing => (MISSING_LABEL.to_owned(), Tone::Danger),
+    }
+}
+
+pub fn methods_label(count: usize) -> String {
+    if count == 1 {
+        "1 method".to_owned()
+    } else {
+        format!("{count} methods")
+    }
+}
+
+/// `failed · L:C` when the failure is in the spec itself; the file's name leads when it is in an
+/// import, because that is the file the reader has to open.
+fn failed_label(health: &SpecHealth) -> String {
+    let Some(at) = health.failure.as_ref().and_then(|failure| failure.location.as_ref()) else {
+        return FAILED_LABEL.to_owned();
+    };
+    let Some(place) = line_column(at) else {
+        return FAILED_LABEL.to_owned();
+    };
+    if at.file == health.spec {
+        format!("{FAILED_LABEL} · {place}")
+    } else {
+        format!("{FAILED_LABEL} · {}:{place}", file_name(&at.file))
+    }
+}
+
+fn line_column(at: &FailureLocation) -> Option<String> {
+    let line = at.line?;
+    Some(match at.column {
+        Some(column) => format!("{line}:{column}"),
+        None => line.to_string(),
+    })
+}
+
+/// A failure's place as an editor takes it: `file:line:column`.
+pub fn location_text(at: &FailureLocation) -> String {
+    match line_column(at) {
+        Some(place) => format!("{}:{place}", at.file),
+        None => at.file.clone(),
+    }
+}
+
+/// How many requests read the spec, short enough for the row.
+pub fn used_by_label(count: usize) -> String {
+    if count == 0 {
+        UNUSED_LABEL.to_owned()
+    } else {
+        format!("used by {count}")
+    }
+}
+
+/// An import root as the CLI prints it: the bundled google protos by name, since their path is
+/// wherever this install happens to live.
+pub fn import_root_label(root: &ImportRoot) -> &str {
+    if root.bundled { BUNDLED_ROOT_LABEL } else { &root.path }
 }
 
 /// What applying the plan changes in `resources.yaml`.
@@ -231,9 +309,7 @@ pub fn chip_heading(description: &SchemaDescription) -> String {
     if failed && !description.fallback {
         return named.to_owned();
     }
-    let count = description.methods.len();
-    let noun = if count == 1 { "method" } else { "methods" };
-    format!("{named}{CHIP_SEPARATOR}{count} {noun}")
+    format!("{named}{CHIP_SEPARATOR}{}", methods_label(description.methods.len()))
 }
 
 /// Where a failure points, as `line 4, column 9` of the file it names.
@@ -287,6 +363,106 @@ mod tests {
             target: target.map(str::to_owned),
             resolves,
         }
+    }
+
+    fn health(spec: &str, state: SpecState, at: Option<FailureLocation>) -> SpecHealth {
+        SpecHealth {
+            spec: spec.to_owned(),
+            state,
+            methods: 2,
+            failure: at.map(|location| SchemaFailure {
+                message: format!("failed to load {spec}: line 4, column 22: expected a field"),
+                details: Vec::new(),
+                location: Some(location),
+                suggestion: None,
+            }),
+            import_roots: Vec::new(),
+            used_by: Vec::new(),
+        }
+    }
+
+    fn at(file: &str, line: Option<u32>, column: Option<u32>) -> FailureLocation {
+        FailureLocation {
+            file: file.to_owned(),
+            line,
+            column,
+        }
+    }
+
+    #[test]
+    fn given_a_compiling_spec_when_tagged_then_it_counts_its_methods() {
+        assert_eq!(
+            health_tag(&health("/p/a.proto", SpecState::Ok, None)),
+            ("2 methods".to_owned(), Tone::Ok)
+        );
+        assert_eq!(methods_label(1), "1 method");
+        assert_eq!(methods_label(0), "0 methods");
+    }
+
+    #[test]
+    fn given_a_failure_in_the_spec_itself_when_tagged_then_it_reads_line_and_column() {
+        let failed = health(
+            "/p/a.proto",
+            SpecState::Failed,
+            Some(at("/p/a.proto", Some(4), Some(22))),
+        );
+        assert_eq!(health_tag(&failed), ("failed · 4:22".to_owned(), Tone::Danger));
+    }
+
+    #[test]
+    fn given_a_failure_in_an_import_when_tagged_then_the_import_is_named() {
+        let failed = health(
+            "/p/a.proto",
+            SpecState::Failed,
+            Some(at("/p/sub/common.proto", Some(5), Some(3))),
+        );
+        assert_eq!(health_tag(&failed).0, "failed · common.proto:5:3");
+    }
+
+    #[test]
+    fn given_a_failure_with_no_line_when_tagged_then_it_only_says_failed() {
+        let failed = health("/p/a.proto", SpecState::Failed, Some(at("/p/a.proto", None, None)));
+        assert_eq!(health_tag(&failed).0, "failed");
+        assert_eq!(location_text(&at("/p/a.proto", None, None)), "/p/a.proto");
+        assert_eq!(location_text(&at("/p/a.proto", Some(4), None)), "/p/a.proto:4");
+        assert_eq!(location_text(&at("/p/a.proto", Some(4), Some(22))), "/p/a.proto:4:22");
+    }
+
+    #[test]
+    fn given_a_missing_spec_when_tagged_then_it_reads_missing() {
+        assert_eq!(
+            health_tag(&health("/p/a.proto", SpecState::Missing, None)),
+            (MISSING_LABEL.to_owned(), Tone::Danger)
+        );
+    }
+
+    #[test]
+    fn given_health_for_other_paths_when_matched_then_only_the_spec_path_answers() {
+        let answers = vec![
+            health("/p/b.proto", SpecState::Ok, None),
+            health("/p/a.proto", SpecState::Missing, None),
+        ];
+        assert_eq!(
+            health_for(&answers, &spec("/p/a.proto")).map(|found| found.state),
+            Some(SpecState::Missing)
+        );
+        assert!(health_for(&answers, &spec("/p/c.proto")).is_none());
+    }
+
+    #[test]
+    fn given_users_and_roots_when_labelled_then_unused_and_bundled_read_by_name() {
+        assert_eq!(used_by_label(0), "unused");
+        assert_eq!(used_by_label(3), "used by 3");
+        let bundled = ImportRoot {
+            path: "/opt/preman/protos".to_owned(),
+            bundled: true,
+        };
+        let own = ImportRoot {
+            path: "/ws/src/main/proto".to_owned(),
+            bundled: false,
+        };
+        assert_eq!(import_root_label(&bundled), BUNDLED_ROOT_LABEL);
+        assert_eq!(import_root_label(&own), "/ws/src/main/proto");
     }
 
     fn view(specs: Vec<DeclaredSpec>, links: Vec<LinkView>, unresolved: &[&str], own: Option<&str>) -> SpecsView {

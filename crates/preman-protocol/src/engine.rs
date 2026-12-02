@@ -309,6 +309,13 @@ pub enum EngineCall {
     },
     /// Which protos this workspace declares, and the shared links they need.
     Specs,
+    /// Whether each declared proto compiles, its method count, the requests that read it and its
+    /// import roots, in `Specs`' order. `fresh` compiles every spec again instead of trusting the
+    /// cache, for an import edited since.
+    ProtoHealth {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
+    },
     CollectProtos {
         dir: String,
     },

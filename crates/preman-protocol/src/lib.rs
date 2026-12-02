@@ -46,8 +46,9 @@ pub use run::{
     SseFrame, Status, TestResult, TestStatus, Timings,
 };
 pub use specs::{
-    CommandFormat, CommandPlan, DeclaredSpec, LinkAction, LinkOverride, LinkOverrides, LinkView, PlannedLink,
-    PlannedSpec, ReportFormat, Revealed, RunReportText, SpecPlan, SpecsView, Unexpressed,
+    CommandFormat, CommandPlan, DeclaredSpec, ImportRoot, LinkAction, LinkOverride, LinkOverrides, LinkView,
+    PlannedLink, PlannedSpec, ReportFormat, Revealed, RunReportText, SpecHealth, SpecPlan, SpecState, SpecUser,
+    SpecsView, Unexpressed,
 };
 
 /// The gap left between neighbours, so a drop between two of them writes one file.

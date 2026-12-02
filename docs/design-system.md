@@ -523,6 +523,22 @@ What the tag grades is the status. What surrounds it does not: the mark and the 
 `ResponseFailure` stay `danger` whatever the code, because that pane only renders when nothing came
 back, so its tone is a constant and carries no information.
 
+`tone_tag()` is the same tag for a fact that is not a response status, given its tone directly. Its
+one user is a proto's health in the Protos overlay (`protos_pane.rs`): `2 methods` in `ok`,
+`failed · 5:13` in `danger` (`failed · common.proto:5:13` when the line is in an import), `missing`
+in `danger`. A row with no answer yet says `checking…` as faint text, not as a tag: a grey tag
+would claim a state the engine has not reported. "Used by N" stays faint text beside it, because a
+proto no request reads is not a problem.
+
+The row is a disclosure: the caret and path are one button with `aria-expanded`, and its body is a
+`border-b` block under the row, not a popover, so several protos can be compared open. The body
+holds the failure in the same `rounded-sm border-danger/30 bg-danger/10` `select-text` block the
+response pane uses, with the location on its own line under the message, then the requests that
+read the proto as plain hover rows that open the request and close the overlay, then the import
+roots in order, the bundled one named `(bundled google protos)` rather than by its cache path. The
+failure block and the root list are `select-text` for the reason the three exceptions above are:
+a path or a message the reader wants in their clipboard.
+
 ## The sidebar column invariant
 
 `sidebar.rs` draws every row as the same three columns, and the invariant is that **every name

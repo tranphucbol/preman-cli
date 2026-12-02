@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use preman_api::catalog::{NodeKind, build_catalog};
 use preman_api::host::EngineHost;
+use preman_api::protos::ProtoCache;
 
 /// The workspace that drove the plan: 43 requests across nine collections.
 const REAL_WORKSPACE_REQUESTS: usize = 43;
@@ -18,6 +19,13 @@ const REAL_WORKSPACE_BUDGET: Duration = Duration::from_millis(50);
 const BIG_WORKSPACE_REQUESTS: usize = 1000;
 const BIG_WORKSPACE_BUDGET: Duration = Duration::from_millis(400);
 const WARM_SWITCH_BUDGET: Duration = Duration::from_millis(100);
+/// Opening the Protos pane again: every request stat'd, nothing compiled or parsed.
+const WARM_HEALTH_BUDGET: Duration = Duration::from_millis(50);
+/// Opening it first: the spec compiled and every gRPC request read once.
+const COLD_HEALTH_BUDGET: Duration = Duration::from_millis(400);
+const PERF_PROTO: &str = "src/main/proto/perf/perf.proto";
+const PERF_PROTO_TEXT: &str = "syntax = \"proto3\";\npackage perf.v1;\nmessage MeasureRequest {\n  string text = 1;\n  string trans_id = 2;\n  int64 amount = 3;\n}\nmessage MeasureReply {\n  string text = 1;\n}\nservice PerfService {\n  rpc Measure (MeasureRequest) returns (MeasureReply);\n}\n";
+const PERF_RESOURCES: &str = "workspace:\n  id: 99999999-8888-7777-6666-555555555555\nlocalResources:\n  specs:\n    - ../src/main/proto/perf/perf.proto\n";
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
@@ -31,7 +39,7 @@ mod big {
     const ORDER_STEP: usize = 1000;
     const WORKSPACE_ID: &str = "99999999-8888-7777-6666-555555555555";
     const ENVIRONMENT_NAME: &str = "PERF";
-    const HTTP_EVERY: usize = 2;
+    pub const HTTP_EVERY: usize = 2;
 
     pub struct Generated {
         pub dir: tempfile::TempDir,
@@ -284,5 +292,64 @@ fn given_warm_host_when_switching_workspace_then_under_one_hundred_ms() {
     assert!(
         elapsed <= WARM_SWITCH_BUDGET,
         "{elapsed:?} > {WARM_SWITCH_BUDGET:?}"
+    );
+}
+
+/// The big workspace with the proto its gRPC requests name, written and declared.
+fn with_perf_proto(root: &Path) {
+    let proto = root.join(PERF_PROTO);
+    std::fs::create_dir_all(proto.parent().unwrap()).unwrap();
+    std::fs::write(proto, PERF_PROTO_TEXT).unwrap();
+    std::fs::write(root.join(".postman/resources.yaml"), PERF_RESOURCES).unwrap();
+}
+
+/// What the Protos pane's first opening costs the engine: the declared spec compiled and every
+/// gRPC request read for the spec it names.
+#[test]
+fn given_thousand_request_workspace_when_proto_health_is_cold_then_under_four_hundred_ms() {
+    if clock_skipped() {
+        return;
+    }
+    let generated = big::workspace(BIG_WORKSPACE_REQUESTS);
+    with_perf_proto(generated.dir.path());
+    let root = root(generated.dir.path());
+    let catalog = build_catalog(&root).unwrap();
+    let health = ProtoCache::new(&root).health(Some(&catalog)).unwrap();
+    assert_eq!(
+        health[0].used_by.len(),
+        BIG_WORKSPACE_REQUESTS / big::HTTP_EVERY
+    );
+
+    let elapsed = best(|| {
+        ProtoCache::new(&root).health(Some(&catalog)).unwrap();
+    });
+    eprintln!("cold proto health({BIG_WORKSPACE_REQUESTS}): {elapsed:?}");
+    assert!(
+        elapsed <= COLD_HEALTH_BUDGET,
+        "{elapsed:?} > {COLD_HEALTH_BUDGET:?}"
+    );
+}
+
+/// Every later opening: a stat per spec and per request. Fails the moment an unchanged file is
+/// compiled or parsed again.
+#[test]
+fn given_warm_proto_cache_when_proto_health_is_asked_then_under_fifty_ms() {
+    if clock_skipped() {
+        return;
+    }
+    let generated = big::workspace(BIG_WORKSPACE_REQUESTS);
+    with_perf_proto(generated.dir.path());
+    let root = root(generated.dir.path());
+    let catalog = build_catalog(&root).unwrap();
+    let mut cache = ProtoCache::new(&root);
+    assert_eq!(cache.health(Some(&catalog)).unwrap()[0].methods, 1);
+
+    let elapsed = best(|| {
+        cache.health(Some(&catalog)).unwrap();
+    });
+    eprintln!("warm proto health({BIG_WORKSPACE_REQUESTS}): {elapsed:?}");
+    assert!(
+        elapsed <= WARM_HEALTH_BUDGET,
+        "{elapsed:?} > {WARM_HEALTH_BUDGET:?}"
     );
 }

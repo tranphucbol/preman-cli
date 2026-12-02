@@ -7,17 +7,19 @@
 
 use dioxus::prelude::*;
 use protocol::{
-    DeclaredSpec, DialogAsk, EngineCall, EngineError, LinkOverride, LinkOverrides, PlannedLink, PlannedSpec, SpecPlan,
-    SpecsView,
+    DeclaredSpec, DialogAsk, EngineCall, EngineError, LinkOverride, LinkOverrides, PlannedLink, PlannedSpec,
+    SpecHealth, SpecPlan, SpecState, SpecsView,
 };
 
-use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant};
-use crate::icons::{self, ICON_SIZE, glyph};
+use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant, tone_tag};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::model::protos::{
-    LinkState, MISSING_LABEL, UNLINKED_LABEL, free_name, link_states, plan_blocked, planned_writes, spec_flags,
-    taken_names, unlinked_count, writes,
+    CHECKING_LABEL, LinkState, MISSING_LABEL, UNLINKED_LABEL, free_name, health_for, health_tag, import_root_label,
+    link_states, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlinked_count, used_by_label,
+    writes,
 };
 use crate::session::{FailureSource, SessionStore};
+use crate::workspace::WorkspaceStore;
 
 const LOADING_HINT: &str = "Reading protos…";
 const NO_SPECS_HINT: &str = "This workspace declares no protos yet.";
@@ -30,6 +32,9 @@ const HINT_CLASS: &str = "p-gutter text-xs text-ink-faint";
 const SECTION_HEADING: &str = "sticky top-0 z-chrome flex h-row shrink-0 items-center border-b border-line bg-panel px-gutter text-2xs font-medium tracking-wide text-ink-faint uppercase";
 const FOOTER: &str = "flex shrink-0 items-center gap-2 border-t border-line px-gutter py-1.5";
 const ROW: &str = "flex h-row items-center gap-2 border-b border-line px-gutter hover:bg-hover";
+const DETAIL: &str = "flex flex-col gap-2 border-b border-line px-gutter py-2";
+const DETAIL_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-faint uppercase";
+const NO_USERS_HINT: &str = "No request reads this proto.";
 
 #[derive(Clone, Debug, PartialEq)]
 enum PlanSource {
@@ -82,6 +87,11 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
     let mut busy = use_signal(|| false);
     let mut nonce = use_signal(|| 0_u32);
     let session = use_context::<SessionStore>();
+    // Health is asked apart from the list, so the rows paint before a cold compile finishes.
+    // `fresh` compiles again rather than trusting the cache, which misses an edited import.
+    let mut health = use_signal(|| None::<Vec<SpecHealth>>);
+    let mut checks = use_signal(|| (0_u32, false));
+    let workspace = use_context::<WorkspaceStore>();
 
     use_effect(move || {
         let _ = nonce();
@@ -98,6 +108,30 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             }
         });
     });
+
+    use_effect(move || {
+        let (asked, fresh) = checks();
+        spawn(async move {
+            let answer = crate::bridge::engine::<Vec<SpecHealth>>(EngineCall::ProtoHealth { fresh }).await;
+            if checks.peek().0 != asked {
+                return;
+            }
+            match answer {
+                Ok(answer) => health.set(Some(answer)),
+                Err(error) => {
+                    health.set(Some(Vec::new()));
+                    failure.set(Some(failure_of(error)));
+                }
+            }
+        });
+    });
+    let mut recheck = move |fresh: bool| {
+        health.set(None);
+        checks.with_mut(|(asked, again)| {
+            *asked += 1;
+            *again = fresh;
+        });
+    };
 
     // The one door every write and every plan goes through, so Apply cannot be pressed twice.
     let mut stage = move |result: Result<Option<Staged>, Failure>| match result {
@@ -118,6 +152,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             staged.set(None);
             failure.set(None);
             session.settle(FailureSource::Protos);
+            recheck(false);
         }
         Err(error) => failure.set(Some(failure_of(error))),
     };
@@ -231,6 +266,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
                     onclick: move |_| {
                         staged.set(None);
                         nonce += 1;
+                        recheck(true);
                     },
                     {glyph(icons::REFRESH, ICON_SIZE, "")}
                 }
@@ -243,7 +279,17 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             match (shown, current) {
                 (None, _) => rsx! { p { class: HINT_CLASS, "{LOADING_HINT}" } },
                 (Some(view), None) => rsx! {
-                    Declared { view, busy: busy(), on_locate: locate, on_drop: drop_spec }
+                    Declared {
+                        view,
+                        health: health(),
+                        busy: busy(),
+                        on_locate: locate,
+                        on_drop: drop_spec,
+                        on_open: move |node_id: String| {
+                            crate::session::open_node(workspace, &node_id);
+                            on_dismiss.call(());
+                        },
+                    }
                     div { class: FOOTER,
                         Button { id: "protos-add-files", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: add_files, "Add protos…" }
                         Button { id: "protos-add-folder", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: add_folder, "Add a folder…" }
@@ -277,10 +323,14 @@ fn section(title: String) -> Element {
 #[component]
 fn Declared(
     view: SpecsView,
+    health: Option<Vec<SpecHealth>>,
     busy: bool,
     on_locate: EventHandler<LinkState>,
     on_drop: EventHandler<DeclaredSpec>,
+    on_open: EventHandler<String>,
 ) -> Element {
+    let checked = health.is_some();
+    let answers = health.unwrap_or_default();
     let links = link_states(&view);
     rsx! {
         div { id: "protos-declared", class: "min-h-0 flex-1 overflow-auto",
@@ -295,7 +345,15 @@ fn Declared(
                 p { class: HINT_CLASS, "{NO_SPECS_HINT}" }
             }
             for spec in view.specs.iter().cloned() {
-                SpecRow { key: "{spec.declared}", spec, busy, on_drop }
+                SpecRow {
+                    key: "{spec.declared}",
+                    health: health_for(&answers, &spec).cloned(),
+                    spec,
+                    checked,
+                    busy,
+                    on_drop,
+                    on_open,
+                }
             }
         }
     }
@@ -326,22 +384,116 @@ fn LinkRow(state: LinkState, busy: bool, on_locate: EventHandler<LinkState>) -> 
     }
 }
 
+/// A declared spec: its health as a tag, who reads it, and a disclosure with the failure, the
+/// requests and the import roots behind those.
 #[component]
-fn SpecRow(spec: DeclaredSpec, busy: bool, on_drop: EventHandler<DeclaredSpec>) -> Element {
+fn SpecRow(
+    spec: DeclaredSpec,
+    health: Option<SpecHealth>,
+    checked: bool,
+    busy: bool,
+    on_drop: EventHandler<DeclaredSpec>,
+    on_open: EventHandler<String>,
+) -> Element {
+    let mut open = use_signal(|| false);
     let flags = spec_flags(&spec);
-    let tone = if flags.missing { "text-danger" } else { "text-ink" };
+    let broken = flags.missing || health.as_ref().is_some_and(|health| health.state != SpecState::Ok);
+    let tone = if broken { "text-danger" } else { "text-ink" };
+    let state = health.as_ref().map_or("", |health| match health.state {
+        SpecState::Ok => "ok",
+        SpecState::Failed => "failed",
+        SpecState::Missing => "missing",
+    });
+    let caret = if open() {
+        "shrink-0 text-glyph rotate-90"
+    } else {
+        "shrink-0 text-glyph"
+    };
     let label = format!("Remove {}", spec.declared);
     let dropped = spec.clone();
     rsx! {
-        div { class: "group {ROW}", "data-spec": "{spec.declared}",
-            span { class: "min-w-0 flex-1 truncate font-mono text-xs {tone}", title: "{spec.path}", "{spec.declared}" }
-            if flags.missing {
-                span { class: "shrink-0 text-2xs text-danger", "{MISSING_LABEL}" }
+        div { "data-spec": "{spec.declared}", "data-state": "{state}",
+            div { class: "group {ROW}",
+                button {
+                    class: "flex h-full min-w-0 flex-1 items-center gap-1 text-left",
+                    "aria-expanded": "{open}",
+                    "data-spec-toggle": "{spec.declared}",
+                    disabled: health.is_none(),
+                    onclick: move |_| open.toggle(),
+                    {glyph(icons::CARET_RIGHT, CARET_SIZE, caret)}
+                    span { class: "min-w-0 flex-1 truncate font-mono text-xs {tone}", title: "{spec.path}", "{spec.declared}" }
+                }
+                match (&health, checked) {
+                    (Some(health), _) => {
+                        let (text, tag) = health_tag(health);
+                        let users = health.used_by.len();
+                        rsx! {
+                            span { "data-spec-health": "", class: "contents", {tone_tag(&text, tag)} }
+                            span { class: "shrink-0 text-2xs text-ink-faint", "data-spec-used": "{users}", "{used_by_label(users)}" }
+                        }
+                    }
+                    (None, false) => rsx! {
+                        span { class: "shrink-0 text-2xs text-ink-faint", "{CHECKING_LABEL}" }
+                    },
+                    (None, true) if flags.missing => rsx! {
+                        span { class: "shrink-0 text-2xs text-danger", "{MISSING_LABEL}" }
+                    },
+                    (None, true) => rsx! {},
+                }
+                if flags.unlinked {
+                    span { class: "shrink-0 text-2xs text-warn", "{UNLINKED_LABEL}" }
+                }
+                IconButton { label, disabled: busy, onclick: move |_| on_drop.call(dropped.clone()), {glyph(icons::DELETE, ICON_SIZE, "")} }
             }
-            if flags.unlinked {
-                span { class: "shrink-0 text-2xs text-warn", "{UNLINKED_LABEL}" }
+            if open() {
+                if let Some(health) = health.clone() {
+                    SpecDetail { health, on_open }
+                }
             }
-            IconButton { label, disabled: busy, onclick: move |_| on_drop.call(dropped.clone()), {glyph(icons::DELETE, ICON_SIZE, "")} }
+        }
+    }
+}
+
+#[component]
+fn SpecDetail(health: SpecHealth, on_open: EventHandler<String>) -> Element {
+    let roots = health.import_roots.len();
+    rsx! {
+        div { class: DETAIL, "data-spec-detail": "{health.spec}",
+            if let Some(failure) = health.failure.clone() {
+                div { class: "rounded-sm border border-danger/30 bg-danger/10 px-2 py-1.5 select-text", "data-spec-failure": "",
+                    p { class: "font-mono text-xs break-words whitespace-pre-wrap text-danger", "{failure.message}" }
+                    if let Some(at) = failure.location.as_ref() {
+                        p { class: "mt-1 font-mono text-2xs text-ink-dim", "data-spec-location": "", "{location_text(at)}" }
+                    }
+                    for (at , line) in failure.details.iter().enumerate() {
+                        p { key: "{at}", class: "font-mono text-2xs break-all whitespace-pre-wrap text-ink-dim", "{line}" }
+                    }
+                }
+            }
+            div { class: "flex flex-col gap-0.5",
+                span { class: DETAIL_HEADING, "Used by ({health.used_by.len()})" }
+                if health.used_by.is_empty() {
+                    span { class: "text-xs text-ink-faint", "{NO_USERS_HINT}" }
+                }
+                for user in health.used_by.iter().cloned() {
+                    button {
+                        key: "{user.node_id}",
+                        class: "flex w-fit items-center gap-1.5 rounded-sm px-1 text-left text-xs text-ink hover:bg-hover",
+                        "data-spec-user": "{user.node_id}",
+                        onclick: move |_| on_open.call(user.node_id.clone()),
+                        {glyph(icons::REQUEST, ICON_SIZE, "shrink-0 text-glyph")}
+                        "{user.name}"
+                    }
+                }
+            }
+            div { class: "flex flex-col gap-0.5",
+                span { class: DETAIL_HEADING, "Imports resolve from ({roots})" }
+                ol { class: "flex flex-col font-mono text-2xs text-ink-dim select-text", "data-spec-roots": "",
+                    for (at , root) in health.import_roots.iter().enumerate() {
+                        li { key: "{at}", class: "truncate", title: "{root.path}", "{import_root_label(root)}" }
+                    }
+                }
+            }
         }
     }
 }

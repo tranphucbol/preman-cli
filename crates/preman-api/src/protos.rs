@@ -174,15 +174,15 @@ enum Flat {
 }
 
 /// One spec's loaded state, kept until the file's mtime moves.
-struct CachedSpec {
+pub(crate) struct CachedSpec {
     /// `None` when the spec could not be stat'd, so the next call retries.
-    mtime: Option<SystemTime>,
+    pub(crate) mtime: Option<SystemTime>,
     package: Option<Package>,
-    methods: Vec<ProtoMethod>,
+    pub(crate) methods: Vec<ProtoMethod>,
     warning: Option<String>,
     /// Why the spec did not load, with the place it points at; `None` when it loaded or could
     /// not be stat'd.
-    failure: Option<ProtoLoadError>,
+    pub(crate) failure: Option<ProtoLoadError>,
 }
 
 /// Where a request's schema stands: what its `schema.location` names, and whether that loads.
@@ -218,8 +218,10 @@ pub struct SchemaReport {
 
 /// `ProtoCache`: one per open workspace, reloading a spec only when its mtime moves.
 pub struct ProtoCache {
-    root: String,
+    pub(crate) root: String,
     specs: IndexMap<String, CachedSpec>,
+    /// Each gRPC request file's `.proto`, by file, until the file's mtime moves.
+    pub(crate) requests: HashMap<String, (SystemTime, Option<String>)>,
 }
 
 impl ProtoCache {
@@ -227,6 +229,7 @@ impl ProtoCache {
         Self {
             root: root.into(),
             specs: IndexMap::new(),
+            requests: HashMap::new(),
         }
     }
 
@@ -380,7 +383,7 @@ impl ProtoCache {
         })
     }
 
-    fn load(&mut self, spec: &str, include_dirs: &[String]) -> &CachedSpec {
+    pub(crate) fn load(&mut self, spec: &str, include_dirs: &[String]) -> &CachedSpec {
         let mtime = match std::fs::metadata(spec).and_then(|m| m.modified()) {
             Ok(mtime) => mtime,
             Err(error) => {
