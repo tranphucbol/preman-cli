@@ -34,11 +34,12 @@ use crate::model::palette::{PaletteItem, method_choice_id, method_items};
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
-    edit_pair_value, edit_script, field, has_descriptor, is_grpc, project, read_body_type, read_grpc_url, read_method,
-    read_pairs, read_scripts, read_settings, read_text, steps,
+    edit_pair_value, edit_script, field, has_descriptor, is_grpc, lacks_method, project, read_body_type, read_grpc_url,
+    read_method, read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::palette::{PaletteDialog, PaletteIds};
+use crate::proto_chip::ProtoChip;
 use crate::session::{Ask, Failure, FailureSource, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
@@ -58,6 +59,10 @@ const TLS_PINNED_LABEL: &str = "grpcs:// - TLS pinned on. Click to let the targe
 const TLS_UNPINNED_LABEL: &str =
     "No scheme - TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
 const PICK_METHOD_LABEL: &str = "Pick a method";
+/// Said instead of `cannot parse methodPath ""`: there is nothing wrong to parse, only something
+/// not chosen yet.
+// One sentence in the message: a banner's detail line is set in mono for error text.
+const PICK_METHOD_FIRST: &str = "Pick a method first. This request names no gRPC method, so there is nothing to send.";
 const MANAGE_PROTOS_LABEL: &str = "Manage protos";
 const PROTO_WARNINGS: &str = "Some protos could not be loaded.";
 const SAVE_LABEL: &str = "Save (Cmd+S)";
@@ -174,7 +179,7 @@ fn script_label(r#type: &str) -> &str {
 }
 
 /// `apply` in `RequestEditor.tsx`: every edit lands on the tab, in order.
-fn apply(workspace: WorkspaceStore, node_id: &str, edits: Vec<FieldEdit>) {
+pub(crate) fn apply(workspace: WorkspaceStore, node_id: &str, edits: Vec<FieldEdit>) {
     let mut tabs = workspace.tabs;
     let mut tabs = tabs.write();
     for change in edits {
@@ -573,6 +578,10 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     let command_label = command_title(format_for(grpc));
     let command_open = (session.command_open)();
     let mut clicked = use_signal(|| None::<ClickedToken>);
+    // Held here, so the proto chip and "Pick a method first" open the same picker.
+    let mut picking = use_signal(|| false);
+    let asked_for_method =
+        grpc && lacks_method(&data) && session.pick_method.read().as_deref() == Some(node_id.as_str());
 
     rsx! {
         div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
@@ -622,6 +631,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
             }
             if grpc {
                 div { class: "flex min-w-0 flex-1 items-center gap-1",
+                    ProtoChip { node_id: node_id.clone(), data: data.clone(), picking }
                     div { class: "min-w-0 flex-1",
                         Field {
                             id: "request-method-path",
@@ -638,7 +648,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                             },
                         }
                     }
-                    MethodPicker { node_id: node_id.clone() }
+                    MethodPicker { node_id: node_id.clone(), open: picking }
                     // The other half of the same sentence: a method missing from the picker means
                     // its proto is not declared here, and this is the door to declaring it.
                     IconButton {
@@ -695,6 +705,23 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                 {glyph(icons::COMMAND, ICON_SIZE, "")}
             }
         }
+        BannerPresence {
+            shown: asked_for_method.then_some(()),
+            render: move |()| rsx! {
+                div { id: "pick-method-first", class: "contents",
+                    Banner {
+                        tone: BannerTone::Warn,
+                        message: PICK_METHOD_FIRST.to_owned(),
+                        Button {
+                            variant: Variant::Neutral,
+                            id: "pick-method-first-open",
+                            onclick: move |_| picking.set(true),
+                            "{PICK_METHOD_LABEL}"
+                        }
+                    }
+                }
+            },
+        }
         for token in clicked().into_iter() {
             TokenBox {
                 key: "{token.name}",
@@ -708,53 +735,57 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
 /// `useMethodPicker`: the methods the engine finds in the workspace's protos, offered in the
 /// command palette's dialog so they can be filtered as Electron's are.
 #[component]
-fn MethodPicker(node_id: String) -> Element {
+fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let mut open = use_signal(|| false);
+    let mut open = open;
     // Kept between openings and replaced by each one's answer, as Electron's state is.
     let mut choices = use_signal(Vec::<MethodChoice>::new);
     let items = use_memo(move || method_items(&choices.read()));
     let picked = node_id.clone();
+    // Whoever opened it, the list is asked for on every open: the engine caches the parse by
+    // mtime, and a list held here would go stale the moment a proto changed.
+    let question = (node_id.clone(), open());
+    use_effect(use_reactive!(|question| {
+        let (node_id, opened) = question;
+        if !opened {
+            return;
+        }
+        // The draft, so a schema.location typed but not saved is what the picker reads.
+        let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+        spawn(async move {
+            match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
+                node_id: Some(node_id),
+                draft,
+            })
+            .await
+            {
+                Ok(found) => {
+                    choices.set(found.methods);
+                    // A spec that would not load is why an expected method is missing; a list
+                    // that loaded clean means the last such banner no longer holds.
+                    if found.warnings.is_empty() {
+                        session.settle(FailureSource::Protos);
+                    } else {
+                        session.fail(Failure {
+                            message: PROTO_WARNINGS.to_owned(),
+                            details: found.warnings,
+                            source: Some(FailureSource::Protos),
+                        });
+                    }
+                }
+                Err(error) => {
+                    open.set(false);
+                    session.fail(error);
+                }
+            }
+        });
+    }));
     rsx! {
         IconButton {
             id: "request-pick-method",
             label: PICK_METHOD_LABEL,
-            onclick: move |_| {
-                open.set(true);
-                // Asked for on every open: the engine caches the parse by mtime, and a list held
-                // here would go stale the moment a proto changed.
-                let node_id = node_id.clone();
-                // The draft, so a schema.location typed but not saved is what the picker reads.
-                let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
-                spawn(async move {
-                    match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
-                        node_id: Some(node_id),
-                        draft,
-                    })
-                    .await
-                    {
-                        Ok(found) => {
-                            choices.set(found.methods);
-                            // A spec that would not load is why an expected method is missing; a
-                            // list that loaded clean means the last such banner no longer holds.
-                            if found.warnings.is_empty() {
-                                session.settle(FailureSource::Protos);
-                            } else {
-                                session.fail(Failure {
-                                    message: PROTO_WARNINGS.to_owned(),
-                                    details: found.warnings,
-                                    source: Some(FailureSource::Protos),
-                                });
-                            }
-                        }
-                        Err(error) => {
-                            open.set(false);
-                            session.fail(error);
-                        }
-                    }
-                });
-            },
+            onclick: move |_| open.set(true),
             {glyph(icons::PICKER, ICON_SIZE, "")}
         }
         if open() {
@@ -773,6 +804,10 @@ fn MethodPicker(node_id: String) -> Element {
                         edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location))));
                     }
                     apply(workspace, &picked, edits);
+                    let mut asked = session.pick_method;
+                    if asked.peek().as_deref() == Some(picked.as_str()) {
+                        asked.set(None);
+                    }
                     // It sends as it is; declaring it is what offers it to every other request,
                     // so the plan is put up for review rather than written behind the user's back.
                     if choice.undeclared {

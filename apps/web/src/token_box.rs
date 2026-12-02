@@ -22,8 +22,8 @@ use crate::session::SessionStore;
 use crate::workspace::WorkspaceStore;
 
 /// `Menu.tsx`'s surface: there is one kind of floating panel in this app.
-const CONTENT_CLASS: &str = "surface-enter fixed z-menu flex w-72 flex-col gap-2 rounded-popover border border-line-strong bg-panel p-2.5 shadow-popover";
-const NOTE_CLASS: &str = "text-2xs leading-snug text-ink-faint";
+pub(crate) const CONTENT_CLASS: &str = "surface-enter fixed z-menu flex w-72 flex-col gap-2 rounded-popover border border-line-strong bg-panel p-2.5 shadow-popover";
+pub(crate) const NOTE_CLASS: &str = "text-2xs leading-snug text-ink-faint";
 const LABEL_CLASS: &str = "text-2xs text-ink-dim";
 /// The gap between the token and the box, matching every other floating surface here.
 const SIDE_OFFSET: f64 = 6.0;
@@ -159,7 +159,7 @@ pub fn pills_changed(before: &str, after: &str) -> bool {
 
 /// Dismisses on a pointer press outside the box or on Escape, Radix's non-modal popover: the
 /// press still lands where it was aimed.
-fn use_dismiss(on_dismiss: EventHandler<()>) -> Signal<Option<web_sys::Element>> {
+pub(crate) fn use_dismiss(on_dismiss: EventHandler<()>) -> Signal<Option<web_sys::Element>> {
     let content = use_signal(|| None::<web_sys::Element>);
     let listeners = use_hook(|| {
         let press = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {

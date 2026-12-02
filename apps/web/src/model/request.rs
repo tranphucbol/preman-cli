@@ -6,7 +6,7 @@
 
 #![allow(dead_code, reason = "the panes that read it land in the same round")]
 
-use protocol::{FieldEdit, PathStep};
+use protocol::{CatalogNode, CatalogProtocol, FieldEdit, PathStep};
 use serde_json::{Map, Value};
 
 use crate::model::format::{js_trim, number_text};
@@ -322,6 +322,17 @@ pub fn read_body_type(data: &Value) -> BodyType {
 /// Decision 7: the app never regenerates `methodDescriptor`, it only reports whether one is there.
 pub fn has_descriptor(data: &Value) -> bool {
     !read_text(data, &["methodDescriptor"]).is_empty()
+}
+
+/// A gRPC request with no method yet: there is nothing to send, and the engine's answer to an
+/// empty `methodPath` is a parse error that does not say what to do.
+pub fn lacks_method(data: &Value) -> bool {
+    is_grpc(data) && js_trim(&read_text(data, field::METHOD_PATH)).is_empty()
+}
+
+/// [`lacks_method`] for a request no tab holds: its catalog label is the method's last segment.
+pub fn node_lacks_method(node: &CatalogNode) -> bool {
+    node.protocol == Some(CatalogProtocol::Grpc) && node.label.as_deref().is_none_or(|label| js_trim(label).is_empty())
 }
 
 /// Headers and params are a YAML map in some files and an array in others; the editor writes
@@ -671,6 +682,36 @@ mod tests {
 
     fn edits_json(edits: &[FieldEdit]) -> Value {
         serde_json::to_value(edits).unwrap()
+    }
+
+    #[test]
+    fn given_a_grpc_request_with_a_blank_method_path_when_checked_then_it_lacks_a_method() {
+        assert!(lacks_method(&json!({ "$kind": "grpc-request", "methodPath": "  " })));
+        assert!(lacks_method(&json!({ "$kind": "grpc-request" })));
+        assert!(!lacks_method(
+            &json!({ "$kind": "grpc-request", "methodPath": "test.echo.EchoService.Echo" })
+        ));
+        assert!(!lacks_method(&json!({ "$kind": "http-request", "url": "x" })));
+    }
+
+    #[test]
+    fn given_a_catalog_row_when_checked_then_only_a_grpc_one_without_a_label_lacks_a_method() {
+        let row = |speaks, label: Option<&str>| CatalogNode {
+            id: "a.request.yaml".to_owned(),
+            kind: protocol::CatalogNodeKind::Request,
+            name: "a".to_owned(),
+            file: "/w/a.request.yaml".to_owned(),
+            parent_id: None,
+            depth: 0,
+            order: 0.0,
+            protocol: Some(speaks),
+            label: label.map(str::to_owned),
+            auth: None,
+        };
+        assert!(node_lacks_method(&row(CatalogProtocol::Grpc, Some(""))));
+        assert!(node_lacks_method(&row(CatalogProtocol::Grpc, None)));
+        assert!(!node_lacks_method(&row(CatalogProtocol::Grpc, Some("Echo"))));
+        assert!(!node_lacks_method(&row(CatalogProtocol::Http, Some("GET"))));
     }
 
     #[test]
