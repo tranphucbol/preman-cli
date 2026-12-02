@@ -10,12 +10,13 @@ use std::sync::Mutex;
 use preman_api::PremanError;
 use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
-use preman_api::protos::ProtoCache;
+use preman_api::protos::{ProtoCache, request_proto, request_skeleton};
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
 use preman_workspace::links::{canonical_shared_path, repo_root_for, shared_proto_root};
 use preman_workspace::path::{dirname, relative};
 use preman_workspace::paths::node_id_for;
+use preman_workspace::text::read_utf8;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
 use protocol::{LinkOverrides, MethodChoice, MethodChoices, RequestDraft};
@@ -23,13 +24,24 @@ use protocol::{LinkOverrides, MethodChoice, MethodChoices, RequestDraft};
 use crate::run_live::{WindowSelection, environment, selector_for};
 
 const PROTO_WARNING_LABEL: &str = "preman: proto not loaded: ";
+const SKELETON_WARNING_LABEL: &str = "preman: message template: ";
 const COPY_WARNING_LABEL: &str = "preman: copy warning: ";
 const BAD_DRAFT: &str = "the draft is not valid YAML";
+const NO_SKELETON_TARGET: &str = "message-skeleton needs a nodeId or a methodPath";
 const LOCATION_SEPARATOR: &str = "/";
 
 #[derive(Default)]
 pub struct Protos {
     cache: Mutex<Option<ProtoCache>>,
+}
+
+/// What `message-skeleton` asks for, as the window sends it.
+pub struct SkeletonAsk<'a> {
+    pub method_path: Option<&'a str>,
+    pub environment: Option<&'a str>,
+    pub at: Option<&'a str>,
+    pub node_id: Option<&'a str>,
+    pub draft: Option<&'a RequestDraft>,
 }
 
 impl Protos {
@@ -54,13 +66,22 @@ impl Protos {
     }
 
     /// `listMethods`: every declared method, and with a node the `schema.location` that request
-    /// would write for each.
-    pub fn list_methods(&self, host: &EngineHost, node_id: Option<&str>) -> Result<MethodChoices, PremanError> {
+    /// would write for each, plus the methods of its own undeclared `schema.location` (record 084).
+    pub fn list_methods(
+        &self,
+        host: &EngineHost,
+        node_id: Option<&str>,
+        draft: Option<&RequestDraft>,
+    ) -> Result<MethodChoices, PremanError> {
         let root = host.root();
-        let from = node_id
-            .map(|node_id| resolve_within_root(root, node_id).map(|file| dirname(&file)))
-            .transpose()?;
-        let index = self.with_cache(root, ProtoCache::index)?;
+        let file = node_id.map(|node_id| resolve_within_root(root, node_id)).transpose()?;
+        let from = file.as_deref().map(dirname);
+        // A request that cannot be read offers the declared methods alone; Send reports it.
+        let own = file.as_deref().and_then(|file| {
+            let request = request_document(file, draft).ok()?;
+            request_proto(file, &request)
+        });
+        let index = self.with_cache(root, |cache| cache.index_with(own.as_deref()))?;
         for warning in &index.warnings {
             eprintln!("{PROTO_WARNING_LABEL}{warning}");
         }
@@ -81,6 +102,7 @@ impl Protos {
                 request_type: method.request_type,
                 response_type: method.response_type,
                 streaming: method.streaming,
+                undeclared: method.undeclared,
             })
             .collect();
         Ok(MethodChoices {
@@ -90,18 +112,26 @@ impl Protos {
     }
 
     /// `messageSkeleton`: the tokens are the variable names in play for that environment and node.
-    pub fn message_skeleton(
-        &self,
-        host: &EngineHost,
-        method_path: &str,
-        environment: Option<&str>,
-        at: Option<&str>,
-    ) -> Result<String, PremanError> {
-        let view = host.variables(environment, at)?;
+    /// With a node the message comes from the schema that request sends with, read from `draft`
+    /// when the tab has one; without, from the declared specs by `method_path`, as Electron did.
+    pub fn message_skeleton(&self, host: &EngineHost, ask: SkeletonAsk<'_>) -> Result<String, PremanError> {
+        let root = host.root();
+        let at = ask.node_id.or(ask.at);
+        let view = host.variables(ask.environment, at)?;
         let mut tokens: Vec<&str> = view.bindings.iter().map(|binding| binding.key.as_str()).collect();
         tokens.sort_unstable();
         tokens.dedup();
-        self.with_cache(host.root(), |cache| cache.skeleton(method_path, &tokens))
+        let Some(node_id) = ask.node_id else {
+            let method_path = ask.method_path.ok_or_else(|| PremanError::new(NO_SKELETON_TARGET))?;
+            return self.with_cache(root, |cache| cache.skeleton(method_path, &tokens));
+        };
+        let file = resolve_within_root(root, node_id)?;
+        let request = request_document(&file, ask.draft)?;
+        let template = request_skeleton(root, &file, &request, &tokens)?;
+        for warning in &template.warnings {
+            eprintln!("{SKELETON_WARNING_LABEL}{warning}");
+        }
+        Ok(template.text)
     }
 
     pub fn apply_specs(&self, root: &str, plan: &protocol::SpecPlan) -> Result<specs::SpecsView, PremanError> {
@@ -183,6 +213,20 @@ fn draft_document(draft: &RequestDraft) -> Result<Yaml, PremanError> {
             Ok(document) => Ok(document),
             Err(cause) => Err(PremanError::new(BAD_DRAFT).with_details([cause])),
         },
+    }
+}
+
+/// The request as the editor has it: the draft when the tab has one, else the saved file.
+fn request_document(file: &str, draft: Option<&RequestDraft>) -> Result<Yaml, PremanError> {
+    match draft {
+        Some(draft) => draft_document(draft),
+        None => {
+            let text = read_utf8(file).map_err(PremanError::new)?;
+            match parse(&text, Mode::Strict).map_err(PremanError::new)? {
+                Yaml::Null => Ok(Yaml::Map(Default::default())),
+                document => Ok(document),
+            }
+        }
     }
 }
 

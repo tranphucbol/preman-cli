@@ -294,7 +294,7 @@ fn run_command(
             search.go_to();
         }
         "variables" => overlay.set(Some(Overlay::Variables)),
-        "protos" => overlay.set(Some(Overlay::Protos)),
+        "protos" => overlay.set(Some(Overlay::Protos { declare: Vec::new() })),
         "sidebar" => sidebar_open.toggle(),
         "console" => {
             let mut console = session.console_open;

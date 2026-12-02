@@ -65,6 +65,12 @@ impl Schema {
         &self.pool
     }
 
+    /// Whether it was parsed from a `.proto` rather than built from a descriptor set: the two
+    /// name bundled google fields differently (see [`field_key`]).
+    pub fn is_proto_file(&self) -> bool {
+        self.proto_file
+    }
+
     /// `pkg[serviceName]` when it is a service.
     pub fn service(&self, name: &str) -> Option<ServiceDescriptor> {
         if name.starts_with('.') {

@@ -137,8 +137,14 @@ pub struct ImportAsk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Overlay {
     Variables,
-    Protos,
-    Runner { node_id: String },
+    /// `declare` is protos to stage for review on opening: the ones a request reads that the
+    /// workspace does not declare (record 084).
+    Protos {
+        declare: Vec<String>,
+    },
+    Runner {
+        node_id: String,
+    },
     Settings,
 }
 

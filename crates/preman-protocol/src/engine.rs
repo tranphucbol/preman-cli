@@ -145,6 +145,10 @@ pub struct MethodChoice {
     pub streaming: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_location: Option<String>,
+    /// From the request's own `schema.location`, which `.postman/resources.yaml` does not
+    /// declare: choosing it offers to declare the file (record 084).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undeclared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,14 +191,28 @@ pub enum EngineCall {
     Cancel {
         run_id: String,
     },
+    /// The declared methods; with a node, also those of its own `schema.location` when it is
+    /// undeclared, read from `draft` when the tab has unsaved edits.
     ListMethods {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         node_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
     },
+    /// With `node_id`, a message for that request's method from the schema Send would use: the
+    /// saved request, or `draft` when the tab has unsaved edits (record 084). Without it, a
+    /// message for `method_path` from the declared specs, looked at from `at`: the form Electron
+    /// answered, kept for its recording.
     MessageSkeleton {
-        method_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        method_path: Option<String>,
         environment: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
     },
     GitStatus,
     /// `at` is the node looked from: its collection's variables are a layer.

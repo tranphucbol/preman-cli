@@ -71,8 +71,10 @@ async fn plan(source: PlanSource, overrides: LinkOverrides) -> Result<Option<Sta
     }))
 }
 
+/// `declare` is staged for review as soon as it arrives, as if those files had been picked: the
+/// method picker sends the proto a request reads but the workspace does not declare.
 #[component]
-pub fn ProtosPane(on_dismiss: EventHandler<()>) -> Element {
+pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandler<()>) -> Element {
     let mut view = use_signal(|| None::<SpecsView>);
     let mut staged = use_signal(|| None::<Staged>);
     let mut failure = use_signal(|| None::<Failure>);
@@ -113,6 +115,17 @@ pub fn ProtosPane(on_dismiss: EventHandler<()>) -> Element {
         }
         Err(error) => failure.set(Some(failure_of(error))),
     };
+
+    use_effect(use_reactive!(|declare| {
+        if declare.is_empty() {
+            return;
+        }
+        spawn(async move {
+            busy.set(true);
+            stage(plan(PlanSource::Files(declare), LinkOverrides::new()).await);
+            busy.set(false);
+        });
+    }));
 
     let add_files = move |_| async move {
         let Ok(files) = crate::bridge::dialog(&DialogAsk::ProtoFiles).await else {

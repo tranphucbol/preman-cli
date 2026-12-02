@@ -1127,8 +1127,8 @@ is worse than the CLI.
 | `preview`                                                | `TextPreview`               | What a text becomes on the next run, and the tokens it misses     |
 | `plan-command`                                           | `CommandPlan`               | A request as a cURL or grpcurl command                            |
 | `run-report`                                             | `RunReportText`             | A finished run as `json` or `junit` text                          |
-| `list-methods`                                           | `MethodChoices`             | Every method the declared protos offer, with `schema.location`    |
-| `message-skeleton`                                       | `string`                    | A request body for a method, with `{{token}}` where one exists    |
+| `list-methods`                                           | `MethodChoices`             | The declared protos' methods, plus the request's own proto        |
+| `message-skeleton`                                       | `string`                    | A request's body from the schema Send uses, `{{token}}` filled in |
 | `specs`, `collect-protos`                                | see `specs.rs`              | The declared protos and their links; the protos under a directory |
 | `plan-specs`, `plan-conversion`                          | see `specs.rs`              | What declaring protos would write, without writing it             |
 | `apply-specs`, `remove-spec`, `link-checkout`            | see `specs.rs`              | Write a plan, remove a declaration, point a shared link           |

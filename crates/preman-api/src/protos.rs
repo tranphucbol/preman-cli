@@ -1,5 +1,6 @@
 //! Port of `api/protos.ts`: every method a workspace's declared specs define, and a request
-//! skeleton for any of them.
+//! skeleton for any of them. The declared specs are the picker's catalogue; a request's own
+//! skeleton comes from the schema Send uses, declared or not (record 084).
 //!
 //! The TypeScript walks the descriptors `@grpc/proto-loader` hands back: a flat map holding only
 //! package-level types, and field `typeName`s that protobufjs writes relative to the field's
@@ -12,12 +13,16 @@ use std::time::SystemTime;
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_grpc::schema::split_method_path;
+use preman_grpc::schema::{
+    ResolveMethodOptions, find_method, resolve_schema, schema_path_for, split_method_path,
+};
+use preman_http::headers::yaml_to_json;
 use preman_protobuf::json::stringify;
 use preman_protobuf::schema::{Schema, field_key, load_proto_file};
 use preman_workspace::discover::require_workspace;
 use preman_workspace::resources::load_resources;
 use preman_workspace::text::{io_message, locale_compare};
+use preman_yaml::Value as Yaml;
 use prost_reflect::{EnumDescriptor, FieldDescriptor, FileDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -45,6 +50,76 @@ pub struct ProtoMethod {
     pub response_type: String,
     /// Offered rather than hidden; the refusal belongs to the send.
     pub streaming: bool,
+    /// From the request's own `schema.location`, which `.postman/resources.yaml` does not
+    /// declare: it sends, but no other request is offered it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub undeclared: bool,
+}
+
+/// A request's message template, and what the schema it was built from warned about.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MessageTemplate {
+    pub text: String,
+    pub warnings: Vec<String>,
+}
+
+/// The fields of a request document that name its schema: what Send reads them from.
+fn request_text<'a>(request: &'a Yaml, name: &str) -> Option<&'a str> {
+    request.get(name).and_then(Yaml::as_str)
+}
+
+fn schema_location(request: &Yaml) -> Option<&str> {
+    request
+        .get("schema")
+        .and_then(|schema| schema.get("location"))
+        .and_then(Yaml::as_str)
+}
+
+/// A JSON request body for the method `request` names, built from the schema Send would call it
+/// with: its `schema.location`, else its embedded `methodDescriptor`. `request` is the request
+/// document, saved or a draft; `request_file_path` is where it lives, which `schema.location` is
+/// relative to. A string field named after one of `tokens` is written as `{{token}}`.
+///
+/// Whether the spec is declared does not matter here: declaring is what offers a proto to the
+/// picker, and a request that sends must also generate.
+pub fn request_skeleton<S: AsRef<str>>(
+    root: &str,
+    request_file_path: &str,
+    request: &Yaml,
+    tokens: &[S],
+) -> Result<MessageTemplate, PremanError> {
+    let method_path = request_text(request, "methodPath").unwrap_or_default();
+    let (service_name, method_name) = split_method_path(method_path)?;
+    let resources = load_resources(&require_workspace(root)?)?;
+    let descriptor = request.get("methodDescriptor").map(yaml_to_json);
+    let include_dirs_for = |spec: &str| resources.include_dirs_for(spec);
+    let resolved = resolve_schema(&ResolveMethodOptions {
+        request_file_path,
+        schema_location: schema_location(request),
+        method_descriptor: descriptor.as_ref(),
+        method_path,
+        include_dirs_for: &include_dirs_for,
+        prefer_descriptor: false,
+    })?;
+    let input = find_method(&resolved.schema, &service_name, &method_name)?.input;
+    let package = Package::new(resolved.schema);
+    let mut context = Skeleton {
+        package: &package,
+        tokens: tokens.iter().map(|t| t.as_ref().to_owned()).collect(),
+        visiting: HashSet::new(),
+    };
+    let name = qualify(&package, &input, &service_name);
+    Ok(MessageTemplate {
+        text: stringify(&context.message(&input, &name), SKELETON_INDENT),
+        warnings: resolved.warnings,
+    })
+}
+
+/// The `.proto` a request's `schema.location` reads from, when it names one: the file Send loads.
+pub fn request_proto(request_file_path: &str, request: &Yaml) -> Option<String> {
+    schema_location(request)
+        .filter(|location| !location.is_empty())
+        .map(|location| schema_path_for(location, request_file_path))
 }
 
 /// Every method every loadable spec declares, sorted by `method_path`, and why any spec is
@@ -97,14 +172,33 @@ impl ProtoCache {
 
     /// `index()`: the spec list is re-read every call; each spec reloads only when it changed.
     pub fn index(&mut self) -> Result<ProtoIndex, PremanError> {
+        self.index_with(None)
+    }
+
+    /// [`index`](Self::index), plus the methods of `own`, a request's own `.proto`, when the
+    /// workspace does not declare it: the picker then offers what that request already sends
+    /// through, marked `undeclared`. A missing `own` adds nothing; Send reports it.
+    pub fn index_with(&mut self, own: Option<&str>) -> Result<ProtoIndex, PremanError> {
         let resources = load_resources(&require_workspace(&self.root)?)?;
-        self.specs.retain(|spec, _| resources.specs.contains(spec));
+        let own = own.filter(|own| {
+            !resources.specs.iter().any(|spec| spec == own) && std::path::Path::new(own).is_file()
+        });
+        self.specs
+            .retain(|spec, _| resources.specs.contains(spec) || own == Some(spec.as_str()));
 
         let mut methods = Vec::new();
         let mut warnings = Vec::new();
         for spec in &resources.specs {
             let cached = self.load(spec, &resources.include_dirs_for(spec));
             methods.extend(cached.methods.iter().cloned());
+            warnings.extend(cached.warning.clone());
+        }
+        if let Some(own) = own {
+            let cached = self.load(own, &resources.include_dirs_for(own));
+            methods.extend(cached.methods.iter().map(|method| ProtoMethod {
+                undeclared: true,
+                ..method.clone()
+            }));
             warnings.extend(cached.warning.clone());
         }
         methods.sort_by(|a, b| locale_compare(&a.method_path, &b.method_path));
@@ -285,6 +379,7 @@ impl Package {
                     request_type: qualify(self, &method.input(), service_name),
                     response_type: qualify(self, &method.output(), service_name),
                     streaming: method.is_client_streaming() || method.is_server_streaming(),
+                    undeclared: false,
                 });
             }
         }
@@ -400,6 +495,11 @@ struct Skeleton<'a> {
 }
 
 impl Skeleton<'_> {
+    /// The key Send reads a field by: a descriptor names bundled google fields as declared.
+    fn key(&self, field: &FieldDescriptor) -> String {
+        field_key(field, self.package.schema.is_proto_file())
+    }
+
     fn message(&mut self, message: &MessageDescriptor, name: &str) -> Value {
         // A message that contains itself would otherwise recurse forever.
         if !self.visiting.insert(name.to_owned()) {
@@ -408,7 +508,7 @@ impl Skeleton<'_> {
         let mut out = Map::new();
         for field in message.fields() {
             let value = self.field(message, name, &field);
-            out.insert(field_key(&field, true), value);
+            out.insert(self.key(&field), value);
         }
         self.visiting.remove(name);
         Value::Object(out)
@@ -438,7 +538,7 @@ impl Skeleton<'_> {
         name: &str,
         field: &FieldDescriptor,
     ) -> Value {
-        let key = field_key(field, true);
+        let key = self.key(field);
         if field.is_group() {
             return Value::Null;
         }

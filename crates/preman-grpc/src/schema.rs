@@ -122,7 +122,7 @@ pub fn list_methods(pkg: &Value) -> Vec<String> {
 }
 
 /// `schemaPathFor`: where a request's `schema.location` reads from on this machine (ADR 038/042).
-fn schema_path_for(schema_location: &str, request_file_path: &str) -> String {
+pub fn schema_path_for(schema_location: &str, request_file_path: &str) -> String {
     let from = path::dirname(request_file_path);
     let located = if path::is_absolute(schema_location) {
         schema_location.to_owned()
@@ -197,10 +197,50 @@ fn available(methods: impl IntoIterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
+/// The schema a request reads its method from, before the method is looked up in it.
+#[derive(Debug, Clone)]
+pub struct ResolvedSchema {
+    pub schema: Schema,
+    pub source: SchemaSource,
+    /// The `.proto` the schema was loaded from; `None` when it came from the descriptor.
+    pub proto_path: Option<String>,
+    pub warnings: Vec<String>,
+}
+
 /// `resolveMethod`: the `.proto` on disk first, the embedded descriptor when the file is missing
 /// or does not load.
 pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMethod, PremanError> {
     let (service_name, method_name) = split_method_path(options.method_path)?;
+    let ResolvedSchema {
+        schema,
+        source,
+        proto_path,
+        warnings,
+    } = resolve_schema(options)?;
+    let definition = find_method(&schema, &service_name, &method_name)?;
+    if definition.request_stream || definition.response_stream {
+        return Err(PremanError::new(format!(
+            "{} is a streaming method, which preman does not support yet",
+            options.method_path
+        ))
+        .with_details([format!(
+            "requestStream={} responseStream={}",
+            definition.request_stream, definition.response_stream
+        )]));
+    }
+    Ok(ResolvedMethod {
+        service_name,
+        method_name,
+        definition,
+        proto_path,
+        source,
+        warnings,
+    })
+}
+
+/// The schema [`resolve_method`] reads from, with the same fallback and the same errors. Send and
+/// Generate both start here, so a request that sends is a request whose message can be generated.
+pub fn resolve_schema(options: &ResolveMethodOptions<'_>) -> Result<ResolvedSchema, PremanError> {
     let mut warnings = Vec::new();
     let descriptor = options.method_descriptor.filter(|d| jsval::truthy(d));
     let proto_path = options
@@ -257,9 +297,24 @@ pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMeth
             (loaded, SchemaSource::Descriptor)
         }
     };
+    Ok(ResolvedSchema {
+        schema,
+        proto_path: (source == SchemaSource::ProtoFile)
+            .then_some(proto_path)
+            .flatten(),
+        source,
+        warnings,
+    })
+}
 
+/// A method of a loaded schema, or the error that lists what the schema does define.
+pub fn find_method(
+    schema: &Schema,
+    service_name: &str,
+    method_name: &str,
+) -> Result<Method, PremanError> {
     let service = schema
-        .service(&service_name)
+        .service(service_name)
         .filter(|s| s.methods().len() > 0);
     let Some(service) = service else {
         return Err(PremanError::new(format!(
@@ -267,34 +322,14 @@ pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMeth
         ))
         .with_details(available(schema.list_methods())));
     };
-    let Some(definition) = schema.method(&service, &method_name) else {
-        return Err(PremanError::new(format!(
+    schema.method(&service, method_name).ok_or_else(|| {
+        PremanError::new(format!(
             "method \"{method_name}\" not found on {service_name}"
         ))
         .with_details(available(
             Schema::method_names(&service)
                 .into_iter()
                 .map(|m| format!("{service_name}.{m}")),
-        )));
-    };
-    if definition.request_stream || definition.response_stream {
-        return Err(PremanError::new(format!(
-            "{} is a streaming method, which preman does not support yet",
-            options.method_path
         ))
-        .with_details([format!(
-            "requestStream={} responseStream={}",
-            definition.request_stream, definition.response_stream
-        )]));
-    }
-    Ok(ResolvedMethod {
-        service_name,
-        method_name,
-        definition,
-        proto_path: (source == SchemaSource::ProtoFile)
-            .then_some(proto_path)
-            .flatten(),
-        source,
-        warnings,
     })
 }

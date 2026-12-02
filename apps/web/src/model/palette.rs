@@ -241,22 +241,34 @@ pub fn method_choice_id(choice: &MethodChoice) -> String {
 }
 
 /// `useMethodPicker`'s items: the method path to match, and the proto it is in as the detail.
-/// Streaming is offered and refused on send, so it is named rather than left out.
+/// Streaming is offered and refused on send, so it is named rather than left out; so is a proto
+/// only this request reads, which choosing offers to declare (record 084).
 pub fn method_items(choices: &[MethodChoice]) -> Vec<PaletteItem> {
     choices
         .iter()
-        .map(|choice| PaletteItem {
-            kind: PaletteKind::Method,
-            id: method_choice_id(choice),
-            label: choice.method_path.clone(),
-            detail: Some(if choice.streaming {
-                format!("{} · streaming", choice.spec_label)
+        .map(|choice| {
+            // First, because a long path is cut at the end and this is what the row must say.
+            let mut detail = if choice.undeclared {
+                UNDECLARED_DETAIL.to_string()
             } else {
-                choice.spec_label.clone()
-            }),
+                String::new()
+            };
+            detail.push_str(&choice.spec_label);
+            if choice.streaming {
+                detail.push_str(STREAMING_DETAIL);
+            }
+            PaletteItem {
+                kind: PaletteKind::Method,
+                id: method_choice_id(choice),
+                label: choice.method_path.clone(),
+                detail: Some(detail),
+            }
         })
         .collect()
 }
+
+const STREAMING_DETAIL: &str = " · streaming";
+const UNDECLARED_DETAIL: &str = "not declared · ";
 
 #[cfg(test)]
 mod tests {
@@ -353,6 +365,7 @@ mod tests {
             response_type: String::new(),
             streaming,
             schema_location: None,
+            undeclared: false,
         }
     }
 
@@ -369,6 +382,18 @@ mod tests {
         assert_eq!(
             items[1].detail.as_deref(),
             Some("src/main/proto/copy.proto · streaming")
+        );
+    }
+
+    #[test]
+    fn given_a_method_from_an_undeclared_proto_when_made_an_item_then_the_detail_says_so() {
+        let items = method_items(&[MethodChoice {
+            undeclared: true,
+            ..choice("test.echo.StreamingService.Watch", "streaming.proto", true)
+        }]);
+        assert_eq!(
+            items[0].detail.as_deref(),
+            Some("not declared · src/main/proto/streaming.proto · streaming")
         );
     }
 
