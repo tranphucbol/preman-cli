@@ -8,7 +8,7 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{CatalogNode, EngineCall, FieldEdit, MethodChoice, MethodChoices, PathStep};
+use protocol::{CatalogNode, DialogAsk, EngineCall, FieldEdit, MethodChoices, PathStep, ProtoOrigin};
 use serde_json::Value;
 
 use crate::body_preview::BodyPreview;
@@ -30,7 +30,7 @@ use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
 use crate::model::command::{HIDE_LABEL, command_title, draft_of, format_for};
 use crate::model::format::format_json_template;
-use crate::model::palette::{PaletteItem, method_choice_id, method_items};
+use crate::model::palette::{PaletteItem, PaletteKind, PickerNotice, method_choice_id, method_items, picker_notice};
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
@@ -64,7 +64,6 @@ const PICK_METHOD_LABEL: &str = "Pick a method";
 // One sentence in the message: a banner's detail line is set in mono for error text.
 const PICK_METHOD_FIRST: &str = "Pick a method first. This request names no gRPC method, so there is nothing to send.";
 const MANAGE_PROTOS_LABEL: &str = "Manage protos";
-const PROTO_WARNINGS: &str = "Some protos could not be loaded.";
 const SAVE_LABEL: &str = "Save (Cmd+S)";
 const SAVED_LABEL: &str = "Saved";
 const SECTION_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-dim uppercase";
@@ -739,9 +738,11 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let mut open = open;
-    // Kept between openings and replaced by each one's answer, as Electron's state is.
-    let mut choices = use_signal(Vec::<MethodChoice>::new);
-    let items = use_memo(move || method_items(&choices.read()));
+    // Kept between openings and replaced by each one's answer, as Electron's state is. `None`
+    // until the first answer, so the picker does not say "no protos" while it asks.
+    let mut choices = use_signal(|| None::<MethodChoices>);
+    let items = use_memo(move || choices.read().as_ref().map(method_items).unwrap_or_default());
+    let notice = choices.read().as_ref().and_then(picker_notice);
     let picked = node_id.clone();
     // Whoever opened it, the list is asked for on every open: the engine caches the parse by
     // mtime, and a list held here would go stale the moment a proto changed.
@@ -761,22 +762,16 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
             .await
             {
                 Ok(found) => {
-                    choices.set(found.methods);
-                    // A spec that would not load is why an expected method is missing; a list
-                    // that loaded clean means the last such banner no longer holds.
-                    if found.warnings.is_empty() {
-                        session.settle(FailureSource::Protos);
-                    } else {
-                        session.fail(Failure {
-                            message: PROTO_WARNINGS.to_owned(),
-                            details: found.warnings,
-                            source: Some(FailureSource::Protos),
-                        });
-                    }
+                    // A spec that would not load is a row in the list now, where its methods
+                    // would be; a banner from before, raised by this list, no longer holds.
+                    choices.set(Some(found));
+                    session.settle(FailureSource::Protos);
                 }
                 Err(error) => {
                     open.set(false);
-                    session.fail(error);
+                    let mut failure = Failure::from(error);
+                    failure.source = Some(FailureSource::Protos);
+                    session.fail(failure);
                 }
             }
         });
@@ -794,9 +789,28 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                 label: METHOD_PICKER_LABEL,
                 placeholder: METHOD_PICKER_PLACEHOLDER,
                 items,
+                notice: notice.map(|notice| rsx! { PickerNoticeView { notice, open } }),
                 on_dismiss: move |()| open.set(false),
                 on_choose: move |item: PaletteItem| {
-                    let Some(choice) = choices.peek().iter().find(|choice| method_choice_id(choice) == item.id).cloned() else {
+                    if item.kind == PaletteKind::Proto {
+                        // Where a proto that gave nothing is mended: the Protos pane, with an
+                        // undeclared one staged to declare, as the chip's action does.
+                        let undeclared = choices.peek().as_ref().is_some_and(|choices| {
+                            choices
+                                .protos
+                                .iter()
+                                .any(|source| source.health.spec == item.id && source.origin != ProtoOrigin::Declared)
+                        });
+                        let declare = if undeclared { vec![item.id] } else { Vec::new() };
+                        let mut overlay = session.overlay;
+                        overlay.set(Some(Overlay::Protos { declare }));
+                        return;
+                    }
+                    let Some(choice) = choices
+                        .peek()
+                        .as_ref()
+                        .and_then(|choices| choices.methods.iter().find(|choice| method_choice_id(choice) == item.id).cloned())
+                    else {
                         return;
                     };
                     let mut edits = vec![edit(steps(field::METHOD_PATH), Some(Value::String(choice.method_path)))];
@@ -827,6 +841,93 @@ const METHOD_PICKER: PaletteIds = PaletteIds {
 };
 const METHOD_PICKER_LABEL: &str = "Pick a gRPC method";
 const METHOD_PICKER_PLACEHOLDER: &str = "Filter methods";
+const NO_PROTOS: &str = "This workspace declares no protos.";
+const FOUND_HINT: &str = "The methods below are in protos found in its checkout; choosing one declares its file.";
+const NONE_LOADS: &str = "None of the declared protos loads. Each row below says why; choose it to open Protos.";
+const NO_SERVICES: &str = "The declared protos define no service.";
+const CHOOSE_PROTOS_LABEL: &str = "Choose .proto files…";
+const OPEN_PROTOS_LABEL: &str = "Open Protos";
+
+fn declare_found_label(count: usize) -> String {
+    if count == 1 {
+        "Declare the one found".to_owned()
+    } else {
+        format!("Declare the {count} found")
+    }
+}
+
+/// Why the method picker's list is short, and the way out of it: a workspace that declares no
+/// protos is offered the ones found in its checkout, or a file sheet, and both land in the Protos
+/// pane with the declaration staged for review.
+#[component]
+fn PickerNoticeView(notice: PickerNotice, open: Signal<bool>) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut open = open;
+    let mut overlay = session.overlay;
+    let mut protos = move |declare: Vec<String>| {
+        open.set(false);
+        overlay.set(Some(Overlay::Protos { declare }));
+    };
+    let choose = move |_| {
+        open.set(false);
+        // The picker is gone by the time the sheet answers, so the task cannot be its.
+        spawn_forever(async move {
+            match bridge::dialog(&DialogAsk::ProtoFiles).await {
+                Ok(files) if !files.is_empty() => overlay.set(Some(Overlay::Protos { declare: files })),
+                Ok(_) => {}
+                Err(error) => session.fail(error),
+            }
+        });
+    };
+    match notice {
+        PickerNotice::NoProtos { found } => {
+            let count = found.len();
+            rsx! {
+                p { id: "method-picker-notice", "data-notice": "no-protos",
+                    "{NO_PROTOS}"
+                    if count > 0 { " {FOUND_HINT}" }
+                }
+                div { class: "flex flex-wrap gap-2",
+                    if count > 0 {
+                        Button {
+                            id: "method-picker-declare-found",
+                            variant: Variant::Neutral,
+                            tier: Tier::Chrome,
+                            onclick: move |_| protos(found.clone()),
+                            "{declare_found_label(count)}"
+                        }
+                    }
+                    Button {
+                        id: "method-picker-choose",
+                        variant: Variant::Quiet,
+                        tier: Tier::Chrome,
+                        onclick: choose,
+                        "{CHOOSE_PROTOS_LABEL}"
+                    }
+                }
+            }
+        }
+        PickerNotice::NoneLoads | PickerNotice::NoServices => {
+            let (kind, text) = if notice == PickerNotice::NoneLoads {
+                ("none-loads", NONE_LOADS)
+            } else {
+                ("no-services", NO_SERVICES)
+            };
+            rsx! {
+                p { id: "method-picker-notice", "data-notice": kind, "{text}" }
+                div { class: "flex flex-wrap gap-2",
+                    Button {
+                        id: "method-picker-open-protos",
+                        variant: Variant::Quiet,
+                        tier: Tier::Chrome,
+                        onclick: move |_| protos(Vec::new()),
+                        "{OPEN_PROTOS_LABEL}"
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// `PairPane`: a list field as a key-value grid. `nested` puts it under `body`, for the
 /// url-encoded and form-data bodies whose lists live there.
