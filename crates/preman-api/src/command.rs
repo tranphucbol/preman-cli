@@ -67,7 +67,8 @@ const COPY_ONE_DETAIL: &str = "copy one request at a time";
 const SCRIPT_REASON: &str = "not run; a script that sets a header is not in this command";
 // An onMessage script reads response messages; it never sets a header, so the request-side
 // reason would mislead (proto UX review item 11).
-const MESSAGE_SCRIPT_REASON: &str = "not run; a command prints the response and runs no script on its messages";
+const MESSAGE_SCRIPT_REASON: &str =
+    "not run; a command prints the response and runs no script on its messages";
 const TEST_REASON: &str = "a command has no test result";
 const WRITEBACK_REASON: &str =
     "--save writes the environment after a run; a command writes nothing";

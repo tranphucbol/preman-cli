@@ -233,6 +233,9 @@ mod tests {
         let grpc = render_migration(&migrated(&[("collection", 1), ("grpc-request", 2)]), false);
 
         assert!(grpc.contains("the .proto Postman recorded"), "{grpc}");
-        assert!(!grpc.contains("run from their embedded descriptor"), "{grpc}");
+        assert!(
+            !grpc.contains("run from their embedded descriptor"),
+            "{grpc}"
+        );
     }
 }
