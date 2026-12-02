@@ -103,6 +103,7 @@ code, each naming the ADRs it came from.
 | [087](087-protos-in-the-workspace-stay-relative.md)                        | Protos in the workspace stay relative, links are opt-in, and a link is compiled when made  |
 | [088](088-the-requests-proto-is-shown-in-the-method-bar.md)                | A request's proto is shown in the method bar, and the engine describes it                  |
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
+| [091](091-copy-says-why-an-onmessage-script-is-left-out.md)                | `preman copy` says why an `onMessage` script is left out                                   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -555,5 +556,8 @@ not. The cost is two path styles in one `resources.yaml`.
 bar, described by one read-only engine call, and a request with no method says so before Send.
 089 is that review's CLI item: `run --proto` and `--import-path` for one run, `import grpcurl`
 keeping `-import-path`, `protos --check`, and lint's `grpc-method-unknown`.
+
+091 closes that review's item 11: `preman copy` gave an `onMessage` script the reason meant for a
+script that sets a header, and now gives it its own, kept as known differences like 085's.
 
 `TEMPLATE.md` is the shape of a new one.

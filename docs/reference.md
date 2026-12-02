@@ -382,6 +382,7 @@ is listed as unexpressed and the command carries a warning that it will not run 
 | Field                   | Reason                                                                |
 | ----------------------- | --------------------------------------------------------------------- |
 | each script, by name    | not run; a script that sets a header is not in this command           |
+| an `onMessage` script   | not run; a command prints the response and runs no script on its messages |
 | `pm.test assertions`    | a command has no test result                                          |
 | `variable writeback`    | `--save` writes the environment after a run; a command writes nothing |
 | `cookie jar`            | populated by earlier responses in a run                               |

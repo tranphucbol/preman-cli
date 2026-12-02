@@ -23,7 +23,9 @@ use preman_grpc::call::{ResolveGrpcCallOptions, resolve_grpc_call};
 use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
 use preman_http::headers::{normalize_properties, yaml_to_json};
 use preman_http::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
-use preman_scripts::chain::{Protocol, RequestScript, ScriptGroup, resolve_script_chain};
+use preman_scripts::chain::{
+    MESSAGE_SCRIPT_TYPES, Protocol, RequestScript, ScriptGroup, resolve_script_chain,
+};
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_vars::interpolate::{DynamicSource, interpolate_strict, next_token};
 use preman_vars::store::{Scope, VariableStore};
@@ -63,6 +65,9 @@ const METADATA_LABEL: &str = "metadata";
 const COPY_ONE_DETAIL: &str = "copy one request at a time";
 
 const SCRIPT_REASON: &str = "not run; a script that sets a header is not in this command";
+// An onMessage script reads response messages; it never sets a header, so the request-side
+// reason would mislead (proto UX review item 11).
+const MESSAGE_SCRIPT_REASON: &str = "not run; a command prints the response and runs no script on its messages";
 const TEST_REASON: &str = "a command has no test result";
 const WRITEBACK_REASON: &str =
     "--save writes the environment after a run; a command writes nothing";
@@ -250,7 +255,12 @@ fn scripts_unexpressed(
             } else {
                 format!("{} {}", script.origin.label, script.raw_type)
             };
-            Unexpressed::new(field, SCRIPT_REASON)
+            let reason = if MESSAGE_SCRIPT_TYPES.contains(&script.event.as_str()) {
+                MESSAGE_SCRIPT_REASON
+            } else {
+                SCRIPT_REASON
+            };
+            Unexpressed::new(field, reason)
         })
         .collect();
     (entries, !chain.scripts.is_empty())

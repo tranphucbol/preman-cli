@@ -146,10 +146,12 @@ copy
 migrate
   Reads a Postman *cloud* workspace, gRPC included, and writes it as a Postman
   filesystem workspace. Postman Desktop must be running and signed in: preman
-  borrows that window's own session and never asks for a password. gRPC requests
-  arrive descriptor-only — they run. To use a .proto, try it first with
-  preman run <request> --proto <file>, then pick the method in the app to
-  keep it; preman protos --check compiles every declared proto.
+  borrows that window's own session and never asks for a password. A gRPC
+  request keeps the .proto path Postman recorded, declared; the cloud's own
+  descriptor is usually cut short and does not load. Where that file is not on
+  this machine, try one with preman run <request> --proto <file>, then
+  pick the method in the app to keep it; preman protos --check compiles
+  every declared proto.
 
 open
   Hands the workspace to preman.app: it starts the app if it is not running, and
