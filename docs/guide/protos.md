@@ -224,11 +224,25 @@ declared ones, and the review of a newly added proto offers **Use a shared link 
 ### On a link, though in this workspace
 
 A workspace converted before that may still name its own protos through a link. `preman protos`
-lists those links under _on a link, though in this workspace_, and `preman lint` warns about each
-declaration and request that does (`spec-linked-in-workspace`, `grpc-schema-linked-in-workspace`).
-`preman protos unlink [<name>]` — or **Unlink** on the spec's row in **Protos** — declares them
-relative again and points the requests that named them through the link at the same file, relative.
-The link itself stays, for other workspaces that declare through it.
+lists them under that link, then says so:
+
+```text
+ws2 -> /Users/you/repos/ws2
+  /Users/Shared/postman-protos/ws2/src/main/proto/echo/echo.proto
+  /Users/Shared/postman-protos/ws2/src/main/proto/echo/common.proto
+
+on a link, though in this workspace; name them relative with:
+  preman protos unlink ws2
+```
+
+`preman lint` warns about each declaration (`spec-linked-in-workspace`) and each request
+(`grpc-schema-linked-in-workspace`) that does, with the same command as the fix.
+`preman protos unlink [<name>]` declares them relative again and points the requests that named
+them through the link at the same file, relative to their own folder; `<name>` narrows it to one
+link or one declaration. It prints each value it rewrote, old then new, ends with
+`link ws2 kept, for other workspaces that declare through it`, and with nothing left to do says
+`nothing to unlink`. In the app, such a spec's row in **Protos** has an **Unlink** button, which does
+the same for that one declaration; its tooltip names the relative path it writes.
 
 ## The shared link
 

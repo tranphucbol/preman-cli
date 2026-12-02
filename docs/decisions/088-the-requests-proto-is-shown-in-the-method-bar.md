@@ -60,3 +60,7 @@ without a method is a request whose next step is choosing one, and the CLI still
   the warnings, the recordings and 085's text are untouched.
 - Only the create form gained the Method field. The sidebar's "New gRPC request" asks for a name
   alone, as it did; that request says "Pick a method first" on Send.
+
+Note, 2026-12-03: #41 changed the last point. The sidebar's "New gRPC request" now asks for a
+name and the same optional Method as the create form. It also renamed the popover's show action
+to "Manage protos", which opens the Protos pane scrolled to that proto's row.

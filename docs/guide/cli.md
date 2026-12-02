@@ -74,12 +74,13 @@ A collection run exits with the worst outcome it saw: `0` ok, `1` usage or confi
 
 ## gRPC protos
 
-A gRPC request is sent with the `.proto` its `schema.location` names. Four commands work on that:
+A gRPC request is sent with the `.proto` its `schema.location` names. These commands work on that:
 
 ```sh
 preman protos                                  # what is declared, and which links are missing
 preman protos --check                          # compile each declared proto; exit 1 if one fails
 preman protos link zas-spec ~/repos/zas-spec   # point a link, then compile what it serves
+preman protos unlink                           # name this workspace's own protos relative, not via a link
 preman run "payment/Echo" --proto echo/echo.proto --import-path src/main/proto
 ```
 
