@@ -12,6 +12,7 @@ use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
 use preman_api::proto_health::SpecHealth;
 use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
+use preman_api::spec_check::CheckFailure;
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
 use preman_workspace::links::{canonical_shared_path, repo_root_for, shared_proto_root};
@@ -21,7 +22,7 @@ use preman_workspace::text::read_utf8;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
 use protocol::{
-    FailureLocation, LinkOverrides, MethodChoice, MethodChoices, RequestDraft, SchemaDescription, SchemaFailure,
+    LinkOverrides, MethodChoice, MethodChoices, MethodSource, RequestDraft, SchemaDescription, SchemaFailure,
     SchemaHealth,
 };
 
@@ -87,12 +88,23 @@ impl Protos {
             let request = request_document(file, draft).ok()?;
             request_proto(file, &request)
         });
-        let index = self.with_cache(root, |cache| cache.index_with(own.as_deref()))?;
+        let index = self.with_cache(root, |cache| cache.picker_index(own.as_deref()))?;
         for warning in &index.warnings {
             eprintln!("{PROTO_WARNING_LABEL}{warning}");
         }
         let shared_root = shared_proto_root();
         let repo_root = repo_root_for(root);
+        let protos = index
+            .sources
+            .into_iter()
+            .map(|source| {
+                Ok(MethodSource {
+                    spec_label: node_id_for(root, &source.health.spec),
+                    origin: convert(&source.origin)?,
+                    health: convert(&source.health)?,
+                })
+            })
+            .collect::<Result<_, PremanError>>()?;
         let methods = index
             .methods
             .into_iter()
@@ -114,6 +126,7 @@ impl Protos {
         Ok(MethodChoices {
             methods,
             warnings: index.warnings,
+            protos,
         })
     }
 
@@ -146,29 +159,14 @@ impl Protos {
                 .map(str::to_owned),
         };
         Ok(SchemaDescription {
-            health: match report.state {
-                SchemaState::Loaded => SchemaHealth::Ok,
-                SchemaState::Missing => SchemaHealth::Missing,
-                SchemaState::Broken => SchemaHealth::Broken,
-                SchemaState::Descriptor => SchemaHealth::Descriptor,
-                SchemaState::Absent => SchemaHealth::None,
-            },
+            health: health_of(report.state),
             location,
             label: report.file.as_deref().map(|spec| node_id_for(root, spec)),
             file: report.file,
             declared: report.declared,
             fallback: report.fallback,
             methods: report.methods,
-            failure: report.failure.map(|failure| SchemaFailure {
-                location: failure.location().map(|at| FailureLocation {
-                    file: at.file.clone(),
-                    line: at.line,
-                    column: at.column,
-                }),
-                suggestion: failure.suggestion().map(str::to_owned),
-                message: failure.message,
-                details: failure.details,
-            }),
+            failure: report.failure.map(schema_failure).transpose()?,
         })
     }
 
@@ -231,6 +229,22 @@ impl Protos {
         linked?;
         specs::describe_specs(root)
     }
+}
+
+fn health_of(state: SchemaState) -> SchemaHealth {
+    match state {
+        SchemaState::Loaded => SchemaHealth::Ok,
+        SchemaState::Missing => SchemaHealth::Missing,
+        SchemaState::Broken => SchemaHealth::Broken,
+        SchemaState::Descriptor => SchemaHealth::Descriptor,
+        SchemaState::Absent => SchemaHealth::None,
+    }
+}
+
+/// A proto's failure as the page shows it: `preman protos --check`'s, which the Protos pane and
+/// the method picker show too.
+fn schema_failure(failure: PremanError) -> Result<SchemaFailure, PremanError> {
+    convert(&CheckFailure::from(failure))
 }
 
 /// `locationFor`: the canonical shared path when the spec is on a link or in the workspace's own

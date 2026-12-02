@@ -145,8 +145,9 @@ pub struct MethodChoice {
     pub streaming: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_location: Option<String>,
-    /// From the request's own `schema.location`, which `.postman/resources.yaml` does not
-    /// declare: choosing it offers to declare the file (record 084).
+    /// From a `.proto` that `.postman/resources.yaml` does not declare: the request's own
+    /// `schema.location`, or one found in a workspace that declares none. Choosing it offers to
+    /// declare the file (record 084).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undeclared: bool,
 }
@@ -155,6 +156,32 @@ pub struct MethodChoice {
 pub struct MethodChoices {
     pub methods: Vec<MethodChoice>,
     pub warnings: Vec<String>,
+    /// Every proto the methods were read from, in the order read, with how each stood: the
+    /// picker groups by it and shows a failure in its own row rather than a window banner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protos: Vec<MethodSource>,
+}
+
+/// Why a proto is in the picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProtoOrigin {
+    /// `.postman/resources.yaml` declares it.
+    Declared,
+    /// The request's own `schema.location`, undeclared.
+    Request,
+    /// The workspace declares no proto, and a bounded walk of its checkout found this one.
+    Found,
+}
+
+/// One proto the picker read: how many methods it gave, or why it gave none, in the Protos pane's
+/// own words for a spec, so a failure reads the same in both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MethodSource {
+    pub spec_label: String,
+    pub origin: ProtoOrigin,
+    pub health: crate::SpecHealth,
 }
 
 /// Where a request's `.proto` stands, as the method bar's proto chip paints it.

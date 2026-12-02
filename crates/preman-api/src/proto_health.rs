@@ -14,7 +14,7 @@ use preman_yaml::parse::{Mode, parse};
 use serde::Serialize;
 
 use crate::catalog::{Catalog, NodeKind, Protocol};
-use crate::protos::{ProtoCache, request_proto};
+use crate::protos::{CachedSpec, ProtoCache, request_proto};
 use crate::spec_check::CheckFailure;
 
 /// How a spec stands.
@@ -87,30 +87,7 @@ impl ProtoCache {
     /// One spec's health with `include_dirs`, loaded through the cache; `used_by` is empty.
     pub fn check(&mut self, spec: &str, include_dirs: Vec<String>) -> SpecHealth {
         let cached = self.load(spec, &include_dirs);
-        let state = match (cached.mtime, &cached.failure) {
-            (None, _) => SpecState::Missing,
-            (Some(_), Some(_)) => SpecState::Failed,
-            (Some(_), None) => SpecState::Ok,
-        };
-        let failure = cached
-            .failure
-            .clone()
-            .map(|cause| CheckFailure::from(proto_load_failure(spec, &include_dirs, cause)));
-        let bundled = bundled_proto_root();
-        SpecHealth {
-            spec: spec.to_owned(),
-            state,
-            methods: cached.methods.len(),
-            failure,
-            import_roots: include_dirs
-                .into_iter()
-                .map(|path| ImportRoot {
-                    bundled: bundled == Some(path.as_str()),
-                    path,
-                })
-                .collect(),
-            used_by: Vec::new(),
-        }
+        spec_health(spec, cached, include_dirs)
     }
 
     /// Each gRPC request in the catalog with the `.proto` it reads, in catalog order. A file is
@@ -150,6 +127,39 @@ impl ProtoCache {
             }
         }
         users
+    }
+}
+
+/// How a spec the cache has loaded stands: the one place a proto's state and failure are built,
+/// for the Protos pane's rows and the method picker's alike.
+pub(crate) fn spec_health(
+    spec: &str,
+    cached: &CachedSpec,
+    include_dirs: Vec<String>,
+) -> SpecHealth {
+    let state = match (cached.mtime, &cached.failure) {
+        (None, _) => SpecState::Missing,
+        (Some(_), Some(_)) => SpecState::Failed,
+        (Some(_), None) => SpecState::Ok,
+    };
+    let failure = cached
+        .failure
+        .clone()
+        .map(|cause| CheckFailure::from(proto_load_failure(spec, &include_dirs, cause)));
+    let bundled = bundled_proto_root();
+    SpecHealth {
+        spec: spec.to_owned(),
+        state,
+        methods: cached.methods.len(),
+        failure,
+        import_roots: include_dirs
+            .into_iter()
+            .map(|path| ImportRoot {
+                bundled: bundled == Some(path.as_str()),
+                path,
+            })
+            .collect(),
+        used_by: Vec::new(),
     }
 }
 

@@ -495,9 +495,22 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
             undeclared: false,
         });
     }
+    let protos = vec![protocol::MethodSource {
+        spec_label: "echo.proto".to_owned(),
+        origin: protocol::ProtoOrigin::Declared,
+        health: protocol::SpecHealth {
+            spec: SAMPLE_SPEC.to_owned(),
+            state: protocol::SpecState::Ok,
+            methods: methods.len(),
+            failure: None,
+            import_roots: Vec::new(),
+            used_by: Vec::new(),
+        },
+    }];
     MethodChoices {
         methods,
         warnings: Vec::new(),
+        protos,
     }
 }
 

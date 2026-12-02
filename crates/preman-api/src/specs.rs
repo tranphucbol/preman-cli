@@ -283,6 +283,60 @@ pub fn collect_proto_files(dir: &str) -> Vec<String> {
     found
 }
 
+/// How deep [`find_proto_files`] descends, and how many entries it reads before it stops: the
+/// bounds record 085's did-you-mean walk holds, for the same reason. It runs when a picker opens.
+const FIND_DEPTH: usize = 8;
+const FIND_ENTRIES: usize = 5_000;
+
+/// The first `limit` `.proto` files under `dir`, shallower first, then by name: what a workspace
+/// that declares nothing could declare. Bounded where [`collect_proto_files`] is not, because no
+/// one picked `dir`; hidden directories are skipped with the ones nobody declares out of.
+pub fn find_proto_files(dir: &str, limit: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut level = vec![path::resolve1(dir)];
+    let mut read = 0_usize;
+    for _ in 0..=FIND_DEPTH {
+        let mut next = Vec::new();
+        for current in &level {
+            let Ok(entries) = std::fs::read_dir(current) else {
+                continue;
+            };
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by(|a, b| {
+                code_unit_compare(
+                    &a.file_name().to_string_lossy(),
+                    &b.file_name().to_string_lossy(),
+                )
+            });
+            for entry in entries {
+                read += 1;
+                if read > FIND_ENTRIES {
+                    return found;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    if !name.starts_with('.') && !SKIPPED_DIRECTORIES.contains(&name.as_str()) {
+                        next.push(path::join(&[current, &name]));
+                    }
+                } else if kind.is_file() && path::extname(&name) == PROTO_EXTENSION {
+                    found.push(path::join(&[current, &name]));
+                    if found.len() == limit {
+                        return found;
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        level = next;
+    }
+    found
+}
+
 /// The link a file would be declared through, before overrides: its checkout, or its own
 /// directory when nothing above it looks like one.
 fn derive_link(file: &str) -> (String, String) {
