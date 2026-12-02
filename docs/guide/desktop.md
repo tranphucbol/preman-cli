@@ -28,6 +28,10 @@ protocol, a name, and which collection or folder it goes in, with **New folder**
 **Create**. That form's destination list starts at the workspace root, which is where a collection
 lives, so the first one can be made from there too.
 
+Both ends ask a new gRPC request for its **Method** as well: the methods of the protos the workspace
+declares, or _None yet_. The request is written naming the method and its proto, so it sends as
+made.
+
 The context menu on a request itself offers **Duplicate**, which copies the file — comments, scripts
 and examples included — to `Foo copy` directly below the original and opens it. Duplicate copies
 what is on disk, so save an edited tab first.
@@ -44,7 +48,12 @@ A gRPC request's method comes from the picker beside its URL. It lists every met
 declared protos define, and the methods of the request's own proto, marked _not declared_ when the
 workspace does not list it. Choosing a method writes `methodPath` and `schema.location` to the tab;
 choosing one marked _not declared_ also opens **Protos** with that proto staged, so declaring it is
-one **Apply** away. The link button beside the picker opens the same pane empty.
+one **Apply** away. The link button beside the picker opens the same pane empty. **Manage protos** in
+the popover of the proto chip opens it on that request's proto, its row unfolded.
+
+A proto that does not compile shows in the picker as a _Not loaded_ row. Its panel quotes the
+failing line with a caret under the column, and offers **Open <file> at L:C** (⌘↵) in the default
+editor, **Reveal** (⌥↵), and **Retry** (⇧↵), which recompiles once the file is fixed.
 
 **Generate example** in the **Message** tab writes a message for the method from the schema Send
 would use for the tab as it stands, unsaved edits included: the request's proto file, else the

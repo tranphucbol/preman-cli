@@ -10,6 +10,7 @@ preman env set <key> <value>
 preman protos                       list the declared .proto files, grouped by shared link
 preman protos --check               compile each declared .proto and list its methods
 preman protos link <name> <dir>     point a shared link at a checkout on this machine
+preman protos unlink [<name>]       name protos in this workspace relative again, not via a link
 preman import --into <collection>   turn a pasted curl or grpcurl into a request
 preman import --into <collection> -- <pasted command>
 preman copy <collection/request>    print that request as a curl or grpcurl command
