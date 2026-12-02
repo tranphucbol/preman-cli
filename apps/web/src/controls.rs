@@ -456,6 +456,13 @@ pub fn status_tag(status: &Status) -> Element {
     }
 }
 
+/// The status tag's shape for a status that is not a response's: a proto's health.
+pub fn tone_tag(text: &str, tone: crate::model::response::Tone) -> Element {
+    rsx! {
+        span { class: "{STATUS_TAG} {tone_tag_class(tone)}", "{text}" }
+    }
+}
+
 const LABEL: &str = "text-2xs text-ink-dim";
 
 #[component]

@@ -244,6 +244,9 @@ impl Live {
             ),
             EngineCall::RunReport { run_id, format } => respond(id, self.reports.report(run_id, *format)),
             EngineCall::Specs => respond(id, specs::describe_specs(host.root()).map_err(engine_error)),
+            EngineCall::ProtoHealth { fresh } => {
+                respond(id, self.protos.proto_health(host, *fresh).map_err(engine_error))
+            }
             EngineCall::CollectProtos { dir } => respond(id, Ok(specs::collect_proto_files(dir))),
             EngineCall::PlanSpecs { files, overrides } => respond(
                 id,

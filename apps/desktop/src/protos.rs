@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use preman_api::PremanError;
 use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
+use preman_api::proto_health::SpecHealth;
 use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
@@ -192,6 +193,16 @@ impl Protos {
             eprintln!("{SKELETON_WARNING_LABEL}{warning}");
         }
         Ok(template.text)
+    }
+
+    /// `proto-health`: the Protos pane's rows. `fresh` drops the cache first, because it only
+    /// notices a spec's own edits and not an import's.
+    pub fn proto_health(&self, host: &EngineHost, fresh: bool) -> Result<Vec<SpecHealth>, PremanError> {
+        if fresh {
+            self.forget();
+        }
+        let catalog = host.shared_catalog()?;
+        self.with_cache(host.root(), |cache| cache.health(Some(catalog.as_ref())))
     }
 
     pub fn apply_specs(&self, root: &str, plan: &protocol::SpecPlan) -> Result<specs::SpecsView, PremanError> {

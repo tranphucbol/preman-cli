@@ -42,6 +42,44 @@ pub struct SpecsView {
     pub own_checkout: Option<String>,
 }
 
+/// How a declared spec stands: core's `proto_health::SpecState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpecState {
+    Ok,
+    Failed,
+    Missing,
+}
+
+/// One directory a spec's imports resolve from; `bundled` for the google protos preman ships.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportRoot {
+    pub path: String,
+    pub bundled: bool,
+}
+
+/// A request whose `schema.location` reads the spec.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecUser {
+    pub node_id: String,
+    pub name: String,
+}
+
+/// One declared spec's health: whether it compiles, what it gives and who reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecHealth {
+    pub spec: String,
+    pub state: SpecState,
+    pub methods: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The proto chip's failure: the same error, in the same shape, wherever a proto fails.
+    pub failure: Option<crate::SchemaFailure>,
+    pub import_roots: Vec<ImportRoot>,
+    pub used_by: Vec<SpecUser>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LinkAction {
@@ -184,6 +222,14 @@ mod tests {
         let view = r#"{"root":"/w","resourcesPath":"/w/.postman/resources.yaml","sharedRoot":"/s","specs":[{"declared":"a.proto","path":"/w/a.proto","exists":true,"via":"own-checkout"}],"links":[{"name":"a","resolves":false}],"unresolvedLinks":["a"]}"#;
         let read: SpecsView = serde_json::from_str(view).unwrap();
         assert_eq!(serde_json::to_string(&read).unwrap(), view);
+    }
+
+    #[test]
+    fn given_core_shaped_health_when_read_then_it_writes_back_the_same_bytes() {
+        let health = r#"[{"spec":"/w/a.proto","state":"failed","methods":0,"failure":{"message":"failed to load /w/a.proto: line 4, column 22: expected a field","details":[],"location":{"file":"/w/a.proto","line":4,"column":22}},"importRoots":[{"path":"/w","bundled":false},{"path":"/b","bundled":true}],"usedBy":[{"nodeId":"n1","name":"Echo"}]},{"spec":"/w/b.proto","state":"ok","methods":2,"importRoots":[],"usedBy":[]}]"#;
+        let read: Vec<SpecHealth> = serde_json::from_str(health).unwrap();
+        assert_eq!(read[0].state, SpecState::Failed);
+        assert_eq!(serde_json::to_string(&read).unwrap(), health);
     }
 
     #[test]

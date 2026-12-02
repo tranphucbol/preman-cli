@@ -27,6 +27,7 @@ pub mod inspect;
 pub mod lint;
 pub mod migrate;
 pub mod mutate;
+pub mod proto_health;
 pub mod protos;
 pub mod select;
 pub mod selection;

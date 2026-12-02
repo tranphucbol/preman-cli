@@ -3,7 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
-import { closeAll, closeSettings, invoke, open, pick, pickItem, rightClick, waitForTree } from "../support.js";
+import {
+  closeAll,
+  closeSettings,
+  invoke,
+  open,
+  pick,
+  pickItem,
+  rightClick,
+  tabState,
+  waitForTree,
+} from "../support.js";
 
 // The proto calls, the three surfaces built on them and the runner, against the real workspace.
 // The spec file has its own copy of the workspace (wdio.live.conf.ts).
@@ -15,6 +25,14 @@ const ECHO_METHOD = "test.echo.EchoService.Echo";
 const PING_METHOD = "test.echo.EchoService.Ping";
 const DECLARED = ["../src/main/proto/echo/echo.proto", "../src/main/proto/echo/common.proto"];
 const REMOVED = DECLARED[1] ?? "";
+const ECHO_SPEC = DECLARED[0] ?? "";
+const COMMON_SPEC = REMOVED;
+const COMMON_FILE = join(WORKSPACE, "src", "main", "proto", "echo", "common.proto");
+// The requests whose schema.location is echo.proto, in the sidebar's order.
+const ECHO_USERS = ["Ping", "Echo", "Deep Echo"];
+// A field without its semicolon: the compile fails on the closing brace, line 5.
+const BROKEN_COMMON = 'syntax = "proto3";\npackage test.echo;\nmessage Broken {\n  string text = 1\n}\n';
+const BROKEN_LINE = 5;
 // The debounce before a re-plan, the round trip and the paint: generous, a slow box only delays.
 const PLAN_TIMEOUT_MS = 10_000;
 // Every request in the collection fails to connect; the slowest is a refused gRPC channel.
@@ -39,6 +57,20 @@ async function answerDialog(paths: string[]): Promise<void> {
 
 function text(selector: string): Promise<string> {
   return browser.execute((target: string) => document.querySelector(target)?.textContent ?? "", selector);
+}
+
+/** Waits for a row's health, which the engine answers apart from the list. */
+async function waitForState(declared: string, state: string): Promise<void> {
+  await browser.waitUntil(async () => (await attribute(`[data-spec="${declared}"]`, "data-state")) === state, {
+    timeout: COLD_PROTOS_TIMEOUT_MS,
+    timeoutMsg: `${declared} never read ${state}`,
+  });
+}
+
+async function expand(declared: string): Promise<void> {
+  const toggle = $(`[data-spec-toggle="${declared}"]`);
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect($(`[data-spec="${declared}"] [data-spec-detail]`)).toBeDisplayed();
 }
 
 /** The method paths the picker offers, in order: each row's id is `spec#methodPath`. */
@@ -158,6 +190,57 @@ describe("protos, the command and the runner in a real workspace", () => {
     expect(await text("#protos-convert")).toBe(`Move ${DECLARED.length} onto links…`);
   });
 
+  it("givenTheProtosOverlay_whenHealthArrives_thenEachRowSaysItCompilesAndWhoReadsIt", async () => {
+    await waitForState(ECHO_SPEC, "ok");
+    await waitForState(COMMON_SPEC, "ok");
+    expect(await text(`[data-spec="${ECHO_SPEC}"] [data-spec-health]`)).toBe("2 methods");
+    expect(await text(`[data-spec="${ECHO_SPEC}"] [data-spec-used]`)).toBe(`used by ${ECHO_USERS.length}`);
+    expect(await text(`[data-spec="${COMMON_SPEC}"] [data-spec-health]`)).toBe("0 methods");
+    expect(await text(`[data-spec="${COMMON_SPEC}"] [data-spec-used]`)).toBe("unused");
+
+    await expand(ECHO_SPEC);
+    const users = await browser.execute(() =>
+      [...document.querySelectorAll("[data-spec-user]")].map((user) => user.textContent ?? ""),
+    );
+    expect(users).toEqual(ECHO_USERS);
+    const roots = await browser.execute(() =>
+      [...document.querySelectorAll("[data-spec-roots] li")].map((root) => root.textContent ?? ""),
+    );
+    expect(roots.at(-1)).toBe("(bundled google protos)");
+    expect(roots).toContain(join(WORKSPACE, "src", "main", "proto"));
+    expect(await $(`[data-spec="${ECHO_SPEC}"] [data-spec-failure]`).isExisting()).toBe(false);
+  });
+
+  it("givenAnImportThatStopsCompiling_whenReloaded_thenBothRowsSayWhereItFails", async () => {
+    const original = readFileSync(COMMON_FILE, "utf8");
+    writeFileSync(COMMON_FILE, BROKEN_COMMON);
+    try {
+      await $("#protos-reload").click();
+      await waitForState(COMMON_SPEC, "failed");
+      await waitForState(ECHO_SPEC, "failed");
+      expect(await text(`[data-spec="${COMMON_SPEC}"] [data-spec-health]`)).toMatch(
+        new RegExp(`^failed · ${BROKEN_LINE}:\\d+$`),
+      );
+      // echo.proto compiles; the failure is in what it imports, so the import is named.
+      expect(await text(`[data-spec="${ECHO_SPEC}"] [data-spec-health]`)).toMatch(
+        new RegExp(`^failed · common\\.proto:${BROKEN_LINE}:\\d+$`),
+      );
+
+      await expand(COMMON_SPEC);
+      const failure = await text(`[data-spec="${COMMON_SPEC}"] [data-spec-failure]`);
+      expect(failure).toContain("failed to load");
+      expect(failure).toContain(`line ${BROKEN_LINE}, column`);
+      expect(await text(`[data-spec="${COMMON_SPEC}"] [data-spec-location]`)).toMatch(
+        new RegExp(`common\\.proto:${BROKEN_LINE}:\\d+$`),
+      );
+    } finally {
+      writeFileSync(COMMON_FILE, original);
+    }
+    await $("#protos-reload").click();
+    await waitForState(COMMON_SPEC, "ok");
+    await waitForState(ECHO_SPEC, "ok");
+  });
+
   it("givenUnlinkedProtos_whenMovedOntoLinks_thenThePlanIsReviewedBeforeAnythingIsWritten", async () => {
     const before = readFileSync(RESOURCES_FILE, "utf8");
     await $("#protos-convert").click();
@@ -196,6 +279,17 @@ describe("protos, the command and the runner in a real workspace", () => {
     await $("#protos-close").click();
     await expect($("#protos-pane")).not.toBeExisting();
     await expect($("#request-editor")).toBeDisplayed();
+  });
+
+  it("givenAProtosUser_whenClicked_thenItsRequestOpensAndTheOverlayCloses", async () => {
+    await $("#request-manage-protos").click();
+    await waitForState(ECHO_SPEC, "ok");
+    await expand(ECHO_SPEC);
+    await $(`[data-spec="${ECHO_SPEC}"] [data-spec-user]:last-child`).click();
+    await expect($("#protos-pane")).not.toBeExisting();
+    await browser.waitUntil(async () => (await tabState()).active === ECHO_USERS.at(-1), {
+      timeoutMsg: "the clicked request never became the active tab",
+    });
   });
 
   it("givenACollection_whenRunFromTheRunner_thenEveryRequestIsListedAndTheReportIsSaved", async () => {
