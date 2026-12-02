@@ -83,6 +83,12 @@ sampler in `apps/desktop/src/resources.rs` holds a thread only between `watch(tr
 `watch(false)` ([decision 040](decisions/040-the-app-measures-itself-only-while-watched.md)), but
 no test counts its reads. Send to first paint was never asserted.
 
+The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
+only when the workspace declares none, once per proto cache (a write to the specs drops it), and
+`find_proto_files` in `crates/preman-api/src/specs.rs` stops at 20 files, eight levels or 5000
+directory entries, whichever comes first. Its cost is bounded by those constants, not by the size
+of the checkout.
+
 ## How each number is read
 
 **Launch.** `launch.e2e.ts` starts the release binary itself, discards the first launch and times
