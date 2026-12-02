@@ -38,6 +38,20 @@ one. There is no Send: a group is not an exchange, and running one is still **Ru
 has no definition file yet opens empty, and saving writes it
 ([ADR 049](../decisions/049-a-group-is-a-document-you-can-open.md)).
 
+## gRPC methods and messages
+
+A gRPC request's method comes from the picker beside its URL. It lists every method the workspace's
+declared protos define, and the methods of the request's own proto, marked _not declared_ when the
+workspace does not list it. Choosing a method writes `methodPath` and `schema.location` to the tab;
+choosing one marked _not declared_ also opens **Protos** with that proto staged, so declaring it is
+one **Apply** away. The link button beside the picker opens the same pane empty.
+
+**Generate example** in the **Message** tab writes a message for the method from the schema Send
+would use for the tab as it stands, unsaved edits included: the request's proto file, else the
+descriptor Postman embedded in it. A string field named after a variable in scope is written as
+`{{name}}`. See [Protos](protos.md) and [ADR
+084](../decisions/084-a-requests-proto-is-its-schema-location.md).
+
 ## Environments
 
 An environment is made from the last row of the environment picker itself — **New environment…**,

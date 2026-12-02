@@ -28,7 +28,7 @@ use crate::model::auth::{
 };
 use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
-use crate::model::command::{HIDE_LABEL, command_title, format_for};
+use crate::model::command::{HIDE_LABEL, command_title, draft_of, format_for};
 use crate::model::format::format_json_template;
 use crate::model::palette::{PaletteItem, method_choice_id, method_items};
 use crate::model::request::{
@@ -645,7 +645,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         label: MANAGE_PROTOS_LABEL,
                         onclick: move |_| {
                             let mut overlay = session.overlay;
-                            overlay.set(Some(Overlay::Protos));
+                            overlay.set(Some(Overlay::Protos { declare: Vec::new() }));
                         },
                         {glyph(icons::LINK, ICON_SIZE, "")}
                     }
@@ -724,9 +724,12 @@ fn MethodPicker(node_id: String) -> Element {
                 // Asked for on every open: the engine caches the parse by mtime, and a list held
                 // here would go stale the moment a proto changed.
                 let node_id = node_id.clone();
+                // The draft, so a schema.location typed but not saved is what the picker reads.
+                let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
                 spawn(async move {
                     match bridge::engine::<MethodChoices>(EngineCall::ListMethods {
                         node_id: Some(node_id),
+                        draft,
                     })
                     .await
                     {
@@ -765,6 +768,12 @@ fn MethodPicker(node_id: String) -> Element {
                         edits.push(edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location))));
                     }
                     apply(workspace, &picked, edits);
+                    // It sends as it is; declaring it is what offers it to every other request,
+                    // so the plan is put up for review rather than written behind the user's back.
+                    if choice.undeclared {
+                        let mut overlay = session.overlay;
+                        overlay.set(Some(Overlay::Protos { declare: vec![choice.spec] }));
+                    }
                 },
             }
         }
@@ -1235,18 +1244,19 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     let environment = session.environment.read().clone().flatten();
     let generate = {
         let node_id = node_id.clone();
-        let method_path = method_path.clone();
         move || {
             let node_id = node_id.clone();
-            let method_path = method_path.clone();
             let environment = environment.clone();
+            // The request as the tab has it: the message comes from the schema Send would use
+            // (record 084), and the collection's variables are tokens it may use too.
+            let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
             spawn_forever(async move {
-                // `at` is the request itself, as Electron's `activeNodeId()`: its collection's
-                // variables are tokens the skeleton may use too.
                 match bridge::engine::<String>(EngineCall::MessageSkeleton {
-                    method_path,
+                    method_path: None,
                     environment,
-                    at: Some(node_id.clone()),
+                    at: None,
+                    node_id: Some(node_id.clone()),
+                    draft,
                 })
                 .await
                 {

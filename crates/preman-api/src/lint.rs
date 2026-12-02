@@ -7,6 +7,8 @@
 //! is byte-identical to the TypeScript's. Anything needing a resolved variable is left out: a
 //! `{{token}}` may be set by a script in another request.
 
+use std::path::PathBuf;
+
 use preman_auth::credentials::SUPPORTED_AUTH_TYPES;
 use preman_errors::PremanError;
 use preman_http::body::{
@@ -14,15 +16,16 @@ use preman_http::body::{
 };
 use preman_workspace::collections::{RequestEntry, list_requests};
 use preman_workspace::discover::require_workspace;
-use preman_workspace::links::shared_proto_root;
+use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;
 use preman_workspace::paths::node_id_for;
 use preman_workspace::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
+use preman_workspace::resources::resolve_declared_spec;
 use preman_workspace::text::{exists, trim};
 use preman_yaml::Value;
 use serde::Serialize;
 
-use crate::specs::describe_specs_in;
+use crate::specs::{SpecsView, describe_specs_in};
 
 /// `LINT_RULES`: stable identifiers, so a finding can be grepped for and a report diffed.
 pub mod rules {
@@ -40,6 +43,7 @@ pub mod rules {
     pub const KIND_UNSUPPORTED: &str = "kind-unsupported";
     pub const GRPC_SCHEMA_ABSENT: &str = "grpc-schema-absent";
     pub const GRPC_SCHEMA_DESCRIPTOR_ONLY: &str = "grpc-schema-descriptor-only";
+    pub const GRPC_SCHEMA_UNDECLARED: &str = "grpc-schema-undeclared";
     pub const SPEC_ABSENT: &str = "spec-absent";
 }
 
@@ -459,19 +463,80 @@ fn lint_raw_body(content: Option<&Value>, mode: &str, findings: &mut Vec<LintFin
     }
 }
 
+/// The protos `.postman/resources.yaml` declares, where they resolve on this machine, read once
+/// for every request.
+struct DeclaredSpecs {
+    shared_root: String,
+    paths: Vec<String>,
+    /// The same paths with links followed, so a request that names a spec through its checkout
+    /// matches the declaration that names it through the shared link, or the other way round.
+    canonical: Vec<PathBuf>,
+}
+
+impl DeclaredSpecs {
+    fn new(view: &SpecsView, shared_root: &str) -> Self {
+        let paths: Vec<String> = view.specs.iter().map(|spec| spec.path.clone()).collect();
+        let canonical = paths
+            .iter()
+            .filter_map(|spec| std::fs::canonicalize(spec).ok())
+            .collect();
+        Self {
+            shared_root: shared_root.to_owned(),
+            paths,
+            canonical,
+        }
+    }
+
+    fn declares(&self, spec: &str) -> bool {
+        self.paths.iter().any(|declared| declared == spec)
+            || std::fs::canonicalize(spec).is_ok_and(|spec| self.canonical.contains(&spec))
+    }
+}
+
+/// A gRPC request whose .proto is on disk but not declared: it sends, because Send reads
+/// `schema.location` alone, but the picker does not offer the file and its tree does not seed
+/// the import roots of the others (record 084).
+fn lint_grpc_schema_declared(
+    location: &str,
+    located: &str,
+    from: &str,
+    specs: &DeclaredSpecs,
+) -> Vec<LintFinding> {
+    let spec =
+        resolve_declared_spec(located, &specs.shared_root, repo_root_for(from).as_deref()).path;
+    if specs.declares(&spec) {
+        return Vec::new();
+    }
+    vec![finding(
+        rules::GRPC_SCHEMA_UNDECLARED,
+        LintSeverity::Warning,
+        Some("schema.location"),
+        format!(
+            "schema.location names \"{location}\", which .postman/resources.yaml does not declare; the request sends, but the method picker does not offer it"
+        ),
+        "declare it in the Protos pane, or list it under localResources.specs in .postman/resources.yaml",
+    )]
+}
+
 /// A gRPC request whose declared .proto is not where it says it is. Fatal only when there is no
 /// embedded descriptor to fall back on, as `grpc/schema.ts` treats the two cases.
-fn lint_grpc_schema(request: &Value, request_file: &str) -> Vec<LintFinding> {
+fn lint_grpc_schema(
+    request: &Value,
+    request_file: &str,
+    specs: &DeclaredSpecs,
+) -> Vec<LintFinding> {
     let location = request
         .get("schema")
         .and_then(|s| s.get("location"))
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if location.is_empty()
-        || is_templated(location)
-        || exists(&resolve_against(&path::dirname(request_file), location))
-    {
+    if location.is_empty() || is_templated(location) {
         return Vec::new();
+    }
+    let from = path::dirname(request_file);
+    let located = resolve_against(&from, location);
+    if exists(&located) {
+        return lint_grpc_schema_declared(location, &located, &from, specs);
     }
 
     let has_descriptor = request
@@ -501,7 +566,7 @@ fn lint_grpc_schema(request: &Value, request_file: &str) -> Vec<LintFinding> {
     }]
 }
 
-fn lint_request(entry: &RequestEntry, root: &str) -> Vec<LintFinding> {
+fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<LintFinding> {
     // A kind preman has not implemented is not a malformed file.
     if !RUNNABLE_KINDS.contains(&entry.kind.as_str()) {
         return vec![finding(
@@ -541,7 +606,7 @@ fn lint_request(entry: &RequestEntry, root: &str) -> Vec<LintFinding> {
     match parsed.protocol {
         Protocol::Grpc => {
             let mut findings = lint_auth(auth, request.get("metadata"));
-            findings.extend(lint_grpc_schema(request, &entry.file_path));
+            findings.extend(lint_grpc_schema(request, &entry.file_path, specs));
             findings
         }
         Protocol::Http => {
@@ -553,11 +618,9 @@ fn lint_request(entry: &RequestEntry, root: &str) -> Vec<LintFinding> {
 }
 
 /// Only the protos this workspace declares; the machine-wide unresolved links are not read.
-fn lint_specs(dir: &str, shared_root: &str) -> Result<Vec<LintFinding>, PremanError> {
-    let view = describe_specs_in(dir, shared_root)?;
-    Ok(view
-        .specs
-        .into_iter()
+fn lint_specs(view: &SpecsView) -> Vec<LintFinding> {
+    view.specs
+        .iter()
         .filter(|spec| !spec.exists)
         .map(|spec| {
             let remedy = match &spec.link {
@@ -575,7 +638,7 @@ fn lint_specs(dir: &str, shared_root: &str) -> Result<Vec<LintFinding>, PremanEr
                 remedy,
             )
         })
-        .collect())
+        .collect()
 }
 
 /// `lintWorkspace`: lint every request in the workspace. Fails only where the TypeScript throws:
@@ -587,11 +650,13 @@ pub fn lint_workspace(dir: &str) -> Result<LintReport, PremanError> {
 pub fn lint_workspace_in(dir: &str, shared_root: &str) -> Result<LintReport, PremanError> {
     let ws = require_workspace(dir)?;
     let entries = list_requests(&ws)?;
+    let view = describe_specs_in(dir, shared_root)?;
+    let specs = DeclaredSpecs::new(&view, shared_root);
 
     let requests: Vec<LintedRequest> = entries
         .iter()
         .filter_map(|entry| {
-            let findings = lint_request(entry, &ws.root);
+            let findings = lint_request(entry, &ws.root, &specs);
             (!findings.is_empty()).then(|| LintedRequest {
                 path: entry.path.clone(),
                 file: node_id_for(&ws.root, &entry.file_path),
@@ -600,7 +665,7 @@ pub fn lint_workspace_in(dir: &str, shared_root: &str) -> Result<LintReport, Pre
         })
         .collect();
 
-    let workspace = lint_specs(dir, shared_root)?;
+    let workspace = lint_specs(&view);
     let all = || {
         workspace
             .iter()

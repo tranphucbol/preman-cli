@@ -1,8 +1,47 @@
 # Protos
 
-A gRPC request finds its method through the `.proto` files the workspace declares in
-`.postman/resources.yaml`. In the app, **Protos** in the command palette — or the link button beside
-a gRPC request's method picker — browses for them.
+## A request's proto file
+
+A gRPC request names its own proto. `schema.location` in the request file is the `.proto` it is
+sent with, relative to the request file or under a shared link; `methodPath` is the method in it:
+
+```yaml
+methodPath: test.echo.EchoService.Ping
+schema:
+  source: file
+  location: ../../../src/main/proto/echo/echo.proto
+```
+
+Send loads that file and nothing else. When it is missing or does not load, a request saved by
+Postman still sends through the `methodDescriptor` Postman embedded in it, with a warning that says
+so. A request with neither cannot be sent, and the error names the path it tried.
+
+**Generate example** in the app's **Message** tab builds the message from the same schema Send would
+use, the draft on screen included: the request's proto file, else its embedded descriptor. A request
+that sends can always generate, and one that cannot send fails to generate with the same error.
+
+## Declared protos
+
+The `.proto` files listed in `.postman/resources.yaml` are the workspace's catalogue:
+
+```yaml
+localResources:
+  specs:
+    - /Users/Shared/postman-protos/zas-spec/api/zas/admin/admin.proto
+```
+
+Declaring a proto does two things. The method picker offers its methods to every request, and its
+directory seeds the import roots any proto is loaded with. It does not decide which proto a request
+is sent with; that is always its own `schema.location`.
+
+The picker also lists the methods of the request's own proto when the workspace does not declare
+it, marked _not declared_. Choosing one of those opens **Protos** with the declaration staged for
+review, so the next request finds it too. `preman lint` warns about the same gap as
+`grpc-schema-undeclared`. Nothing breaks if you leave it: the request still sends and generates.
+
+In the app, **Protos** in the command palette — or the link button beside a gRPC request's method
+picker — browses for protos to declare. See
+[ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
 
 ## The shared link
 

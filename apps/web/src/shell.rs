@@ -1026,7 +1026,7 @@ fn drag_press(event: &MouseEvent) -> Option<DragPress> {
 fn overlay_kind(overlay: &Overlay) -> &'static str {
     match overlay {
         Overlay::Variables => "variables",
-        Overlay::Protos => "protos",
+        Overlay::Protos { .. } => "protos",
         Overlay::Runner { .. } => "runner",
         Overlay::Settings => "settings",
     }
@@ -1091,8 +1091,8 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     Overlay::Variables => rsx! {
                         VariablesPane { on_dismiss: move |_| overlay.set(None) }
                     },
-                    Overlay::Protos => rsx! {
-                        ProtosPane { on_dismiss: move |_| overlay.set(None) }
+                    Overlay::Protos { declare } => rsx! {
+                        ProtosPane { declare, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::Runner { node_id } => rsx! {
                         // Keyed: another node's runner starts from its own options and no run.

@@ -16,7 +16,7 @@ use preman_scripts::faker::FakerSource;
 use protocol::{CatalogNode, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, PathStep};
 use serde::Serialize;
 
-use crate::protos::{Protos, plan_command, plan_options};
+use crate::protos::{Protos, SkeletonAsk, plan_command, plan_options};
 use crate::reports::{CoreWriter, Reports};
 
 /// An intent has no request id; its answer carries this one.
@@ -201,18 +201,31 @@ impl Live {
                 host.grep(query, limit.and_then(|limit| usize::try_from(limit).ok()))
                     .map_err(engine_error),
             ),
-            EngineCall::ListMethods { node_id } => respond(
+            EngineCall::ListMethods { node_id, draft } => respond(
                 id,
-                self.protos.list_methods(host, node_id.as_deref()).map_err(engine_error),
+                self.protos
+                    .list_methods(host, node_id.as_deref(), draft.as_ref())
+                    .map_err(engine_error),
             ),
             EngineCall::MessageSkeleton {
                 method_path,
                 environment,
                 at,
+                node_id,
+                draft,
             } => respond(
                 id,
                 self.protos
-                    .message_skeleton(host, method_path, environment.as_deref(), at.as_deref())
+                    .message_skeleton(
+                        host,
+                        SkeletonAsk {
+                            method_path: method_path.as_deref(),
+                            environment: environment.as_deref(),
+                            at: at.as_deref(),
+                            node_id: node_id.as_deref(),
+                            draft: draft.as_ref(),
+                        },
+                    )
                     .map_err(engine_error),
             ),
             EngineCall::PlanCommand {

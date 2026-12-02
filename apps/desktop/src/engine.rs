@@ -472,6 +472,7 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
             response_type: format!("{service}Response"),
             streaming: false,
             schema_location: None,
+            undeclared: false,
         });
     }
     MethodChoices {
@@ -597,7 +598,10 @@ mod tests {
                 None,
                 EngineRequest {
                     id: 9,
-                    call: EngineCall::ListMethods { node_id: None },
+                    call: EngineCall::ListMethods {
+                        node_id: None,
+                        draft: None,
+                    },
                 },
             )
             .into_result()
