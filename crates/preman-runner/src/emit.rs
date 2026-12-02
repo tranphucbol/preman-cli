@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use crate::wire::{
-    FailureStage, HeaderPairs, ResponseFailure, ResponseHead, RunEvent, SentRequest, SseFrame,
-    Status, Timings,
+    FailureLocation, FailureStage, HeaderPairs, ResponseFailure, ResponseHead, RunEvent,
+    SentRequest, SseFrame, Status, Timings,
 };
-use preman_errors::Exit;
+use preman_errors::{Exit, PremanError};
 use preman_scripts::TestResult;
 use preman_scripts::sandbox::{ConsoleLine, ScriptObserver, SideRequestRecord};
 use preman_workspace::collections::RequestEntry;
@@ -165,6 +165,29 @@ impl Emitter {
                 message: message.to_owned(),
                 details: details.to_vec(),
                 trailers,
+                location: None,
+                suggestion: None,
+            },
+        });
+    }
+
+    /// A failure preman raised before anything was sent, with the place it points at.
+    pub(crate) fn build_failure(&self, error: &PremanError) {
+        let (run_id, node_id) = self.ids();
+        self.emit(RunEvent::ResponseFailure {
+            run_id,
+            node_id,
+            failure: ResponseFailure {
+                stage: FailureStage::Build,
+                message: error.message.clone(),
+                details: error.details.clone(),
+                trailers: HeaderPairs::new(),
+                location: error.location().map(|at| FailureLocation {
+                    file: at.file.clone(),
+                    line: at.line,
+                    column: at.column,
+                }),
+                suggestion: error.suggestion().map(str::to_owned),
             },
         });
     }

@@ -3,6 +3,9 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use crate::load_error::{ProtoLoadError, describe};
 
 use prost_reflect::{
     DescriptorPool, FieldDescriptor, MessageDescriptor, MethodDescriptor, ServiceDescriptor,
@@ -120,8 +123,12 @@ impl Schema {
     }
 }
 
-/// `protoLoader.loadSync(protoPath, { includeDirs })`; `Err` is the library's message.
-pub fn load_proto_file(proto_path: &str, include_dirs: &[String]) -> Result<Schema, String> {
+/// `protoLoader.loadSync(protoPath, { includeDirs })`; `Err` carries the library's message, led
+/// by the line and column it points at, and the file when that is an import.
+pub fn load_proto_file(
+    proto_path: &str,
+    include_dirs: &[String],
+) -> Result<Schema, ProtoLoadError> {
     let main = PathBuf::from(proto_path);
     let main_name = include_dirs
         .iter()
@@ -135,18 +142,42 @@ pub fn load_proto_file(proto_path: &str, include_dirs: &[String]) -> Result<Sche
             (!name.is_empty()).then_some(name)
         })
         .unwrap_or_else(|| proto_path.to_string());
+    let trail = Rc::new(RefCell::new(Trail {
+        opened: vec![main.parent().map(Path::to_path_buf).unwrap_or_default()],
+        read: vec![(main_name.clone(), main.clone())],
+        missing: None,
+    }));
     let resolver = Resolver {
         main: main.clone(),
         main_name,
         include_dirs: include_dirs.to_vec(),
         google: GoogleFileResolver::new(),
-        opened: RefCell::new(vec![
-            main.parent().map(Path::to_path_buf).unwrap_or_default(),
-        ]),
+        trail: Rc::clone(&trail),
     };
     let mut compiler = protox::Compiler::with_file_resolver(resolver);
     compiler.include_imports(true);
-    compiler.open_file(&main).map_err(|e| e.to_string())?;
+    if let Err(error) = compiler.open_file(&main) {
+        let trail = trail.borrow();
+        let roots: Vec<PathBuf> = include_dirs
+            .iter()
+            .map(PathBuf::from)
+            .chain(trail.opened.iter().cloned())
+            .collect();
+        let on_disk = |name: &str| {
+            trail
+                .read
+                .iter()
+                .find(|(read, _)| read == name)
+                .map(|(_, path)| path.clone())
+        };
+        return Err(describe(
+            &error,
+            &main,
+            on_disk,
+            trail.missing.clone(),
+            &roots,
+        ));
+    }
     Ok(Schema {
         pool: compiler.descriptor_pool(),
         proto_file: true,
@@ -286,7 +317,19 @@ struct Resolver {
     main_name: String,
     include_dirs: Vec<String>,
     google: GoogleFileResolver,
-    opened: RefCell<Vec<PathBuf>>,
+    /// Shared with `load_proto_file`, which keeps it after the compiler takes the resolver, to
+    /// say where a failure is on disk.
+    trail: Rc<RefCell<Trail>>,
+}
+
+/// What the resolver did so far.
+struct Trail {
+    /// The directories of the files opened so far, main's first.
+    opened: Vec<PathBuf>,
+    /// Each protoc name read from disk, with the path it was read from.
+    read: Vec<(String, PathBuf)>,
+    /// The last name no root held.
+    missing: Option<String>,
 }
 
 impl FileResolver for Resolver {
@@ -302,8 +345,9 @@ impl FileResolver for Resolver {
             return self.google.open_file(name);
         }
         let opened: Vec<PathBuf> = self
-            .opened
+            .trail
             .borrow()
+            .opened
             .iter()
             .map(|dir| dir.join(name))
             .collect();
@@ -318,12 +362,17 @@ impl FileResolver for Resolver {
             .find(|p| std::fs::File::open(p).is_ok());
         match found {
             Some(path) => {
+                let mut trail = self.trail.borrow_mut();
                 if let Some(dir) = path.parent() {
-                    self.opened.borrow_mut().push(dir.to_path_buf());
+                    trail.opened.push(dir.to_path_buf());
                 }
+                trail.read.push((name.to_owned(), path.clone()));
                 File::open(name, &path)
             }
-            None => Err(protox::Error::file_not_found(name)),
+            None => {
+                self.trail.borrow_mut().missing = Some(name.to_owned());
+                Err(protox::Error::file_not_found(name))
+            }
         }
     }
 }

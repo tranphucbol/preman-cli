@@ -4748,6 +4748,7 @@ dependencies = [
 name = "preman-protobuf"
 version = "0.1.0"
 dependencies = [
+ "miette",
  "preman-yaml",
  "prost-reflect",
  "protox",

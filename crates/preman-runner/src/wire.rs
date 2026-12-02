@@ -153,6 +153,23 @@ pub struct ResponseFailure {
     pub details: Vec<String>,
     /// gRPC trailing metadata; empty for HTTP and for a build failure.
     pub trailers: HeaderPairs,
+    /// The place in a source file the failure points at (a `.proto` that did not parse, the
+    /// import that is missing), for a window to show as more than the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<FailureLocation>,
+    /// What was most likely meant (the file a missing import was probably after).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+/// A place in a file; `line` and `column` are 1-based and absent when unknown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailureLocation {
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
 }
 
 /// One dispatched `text/event-stream` event.

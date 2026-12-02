@@ -98,6 +98,7 @@ code, each naming the ADRs it came from.
 | [082](082-where-the-tauri-app-departs-from-electron.md)                    | Where the Tauri app departs from the Electron one                                          |
 | [083](083-npm-ships-one-unscoped-package.md)                               | npm ships one unscoped package with every binary                                           |
 | [084](084-a-requests-proto-is-its-schema-location.md)                      | A request's proto is its `schema.location`; declarations are a catalogue                   |
+| [085](085-proto-failures-say-where.md)                                     | A `.proto` failure says where; `run` says how to fix a missing one                         |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -533,5 +534,9 @@ npm ships one unscoped `preman` again, as it did before the port, with all five 
 084 came from a review of the proto workflow: Send and Generate read different protos, so it
 makes the request's own `schema.location` the one schema both use, and turns 038's declared
 specs into the picker's catalogue.
+
+085 came from the same review. It changes preman's own words on purpose, against 065: a `.proto` that does not load says where,
+a missing import names the file it probably meant, and `run` gives a missing `schema.location`
+`lint`'s hint. The recordings stay; the new text is kept as known differences beside them.
 
 `TEMPLATE.md` is the shape of a new one.

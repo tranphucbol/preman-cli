@@ -186,6 +186,8 @@ impl State {
                     message: error.message.clone(),
                     details: error.details.clone(),
                     trailers: Vec::new(),
+                    location: None,
+                    suggestion: None,
                 },
             });
             self.post_event(RunEvent::RequestEnd {

@@ -16,6 +16,10 @@ use serde_json::Value;
 use preman_grpc::{auth, call, message, schema, target};
 
 const ERRORS: &str = include_str!("../errors.jsonl");
+/// Rows preman now answers differently on purpose: each names its line in `errors.jsonl` and the
+/// fields of `error` it replaces, and passes only with those.
+const KNOWN_DIFFS: &str = include_str!("../errors-known-diffs.jsonl");
+const KNOWN_DIFF_COUNT: usize = 2;
 const LIBRARY_TEXT: [&str; 2] = [
     "failed to load embedded methodDescriptor: ",
     "failed to load ",
@@ -91,12 +95,33 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
 #[test]
 fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_match() {
     let mut checked = 0;
+    let mut known_used = 0;
+    let known = known_diffs();
     let errors = preman_golden::resolve(ERRORS);
-    for line in errors.lines().filter(|line| !line.trim().is_empty()) {
+    for (index, line) in errors.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
         let row: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
         let name = row["fn"].as_str().unwrap_or_default();
         let args = row["args"].as_array().cloned().unwrap_or_default();
-        let expected = &row["error"];
+        let mut expected = row["error"].clone();
+        if let Some(Value::Object(accepted)) = known.get(&(index + 1)) {
+            assert_ne!(
+                accepted
+                    .iter()
+                    .map(|(k, _)| &expected[k])
+                    .collect::<Vec<_>>(),
+                accepted.values().collect::<Vec<_>>(),
+                "a known difference that no longer differs from the recording: line {}",
+                index + 1
+            );
+            for (key, value) in accepted {
+                expected[key] = value.clone();
+            }
+            known_used += 1;
+        }
+        let expected = &expected;
         let want = expected["message"].as_str().unwrap_or_default();
         if expected["preman"] != Value::Bool(true) {
             // A TypeError the bridge raises as text; only shouldUseTls has one.
@@ -129,4 +154,21 @@ fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_
         checked += 1;
     }
     assert_eq!(checked, 96);
+    assert_eq!(known_used, KNOWN_DIFF_COUNT);
+}
+
+/// `errors-known-diffs.jsonl` by recorded line, tokens resolved as in the recording.
+fn known_diffs() -> std::collections::HashMap<usize, Value> {
+    preman_golden::resolve(KNOWN_DIFFS)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let row: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            let at = row["line"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or_else(|| panic!("a known difference names no line: {line}"));
+            (at, row["error"].clone())
+        })
+        .collect()
 }

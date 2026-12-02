@@ -2,9 +2,10 @@
 //! or the descriptor embedded in the request. The protobufjs side (loading, conversion) is
 //! preman-protobuf.
 
-use preman_errors::PremanError;
+use preman_errors::{PremanError, SourceLocation};
 use preman_http::headers::js_trim;
 use preman_protobuf::{Method, Schema, base64, jsval};
+use preman_workspace::atomic::bundled_proto_root;
 use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;
 use preman_workspace::resources::resolve_declared_spec;
@@ -14,6 +15,11 @@ const METHOD_PATH_DETAIL: &str = "expected <package>.<Service>.<Method>";
 const DESCRIPTOR_WARNING: &str =
     "using the descriptor embedded in the request; it may be stale or partial";
 const AVAILABLE: &str = "available methods:";
+const INCLUDE_DIRS_TRIED: &str = "include dirs tried:";
+const BUNDLED_PROTOS: &str = "(bundled google protos)";
+/// `preman lint`'s hint for the same broken link, so `run` and `lint` say one thing.
+const MISSING_SCHEMA_HINT: &str =
+    "correct the path, or run `preman protos` to see which links are missing";
 const NODE_BUFFER_ERROR: &str = "The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received";
 
 /// `SchemaSource`.
@@ -137,12 +143,42 @@ pub fn schema_path_for(schema_location: &str, request_file_path: &str) -> String
     .path
 }
 
+/// The include dirs are an answer only when a file was not found: under a parse or check error
+/// they bury the line and column the cause leads with (record 085).
 fn load_from_proto_file(proto_path: &str, include_dirs: &[String]) -> Result<Schema, PremanError> {
     preman_protobuf::load_proto_file(proto_path, include_dirs).map_err(|cause| {
-        let mut details = vec!["include dirs tried:".to_owned()];
-        details.extend(include_dirs.iter().map(|d| format!("  {d}")));
-        PremanError::new(format!("failed to load {proto_path}: {cause}")).with_details(details)
+        let mut details = Vec::new();
+        if cause.not_found {
+            details.push(INCLUDE_DIRS_TRIED.to_owned());
+            details.extend(
+                include_dirs
+                    .iter()
+                    .map(|d| format!("  {}", include_dir_label(d))),
+            );
+            if let Some(suggestion) = &cause.suggestion {
+                details.push(format!("did you mean \"{suggestion}\"?"));
+            }
+        }
+        let location = cause.file.clone().map(|file| SourceLocation {
+            file,
+            line: cause.line,
+            column: cause.column,
+        });
+        PremanError::new(format!("failed to load {proto_path}: {cause}"))
+            .with_details(details)
+            .with_location(location)
+            .with_suggestion(cause.suggestion)
     })
+}
+
+/// The protos preman ships are where the binary is installed or built; that path means nothing
+/// to the reader and differs per machine.
+fn include_dir_label(dir: &str) -> &str {
+    if bundled_proto_root() == Some(dir) {
+        BUNDLED_PROTOS
+    } else {
+        dir
+    }
 }
 
 /// Node's `ERR_INVALID_ARG_TYPE` for `Buffer.from` of a value it cannot read.
@@ -189,6 +225,20 @@ fn load_from_descriptor(descriptor: &Value, why_not: &[String]) -> Result<Schema
         PremanError::new(format!("failed to load embedded methodDescriptor: {cause}"))
             .with_details(details)
     })
+}
+
+/// What `run` adds when `schema.location` names a file that is not there (record 085): what a
+/// relative location is read from, and `preman lint`'s hint.
+fn missing_schema_hint(declared: &str, request_file_path: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !path::is_absolute(declared) {
+        lines.push(format!(
+            "schema.location \"{declared}\" is relative to the request's folder {}",
+            path::dirname(request_file_path)
+        ));
+    }
+    lines.push(MISSING_SCHEMA_HINT.to_owned());
+    lines
 }
 
 fn available(methods: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -275,12 +325,18 @@ pub fn resolve_schema(options: &ResolveMethodOptions<'_>) -> Result<ResolvedSche
                 Some(file) => format!("schema.location resolved to {file}"),
                 None => "request has no schema.location".to_owned(),
             };
+            let mut details = vec![
+                location,
+                "and the request has no methodDescriptor to fall back to".to_owned(),
+            ];
+            if let (Some(file), Some(declared)) = (&proto_path, options.schema_location)
+                && !std::path::Path::new(file).exists()
+            {
+                details.extend(missing_schema_hint(declared, options.request_file_path));
+            }
             return Err(
                 PremanError::new(format!("no usable schema for {}", options.method_path))
-                    .with_details([
-                        location,
-                        "and the request has no methodDescriptor to fall back to".to_owned(),
-                    ]),
+                    .with_details(details),
             );
         }
         (None, Some(descriptor)) => {
@@ -332,4 +388,55 @@ pub fn find_method(
                 .map(|m| format!("{service_name}.{m}")),
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REQUEST: &str = "/ws/postman/collections/payment/Echo.request.yaml";
+
+    fn resolve(location: &str) -> PremanError {
+        resolve_method(&ResolveMethodOptions {
+            request_file_path: REQUEST,
+            schema_location: Some(location),
+            method_descriptor: None,
+            method_path: "test.echo.EchoService.Echo",
+            include_dirs_for: &|_| Vec::new(),
+            prefer_descriptor: false,
+        })
+        .expect_err("no schema to use")
+    }
+
+    #[test]
+    fn given_a_relative_location_that_is_not_there_when_resolved_then_says_what_it_is_relative_to()
+    {
+        let error = resolve("./nope.proto");
+        assert_eq!(
+            error.details[2..],
+            [
+                "schema.location \"./nope.proto\" is relative to the request's folder /ws/postman/collections/payment"
+                    .to_owned(),
+                MISSING_SCHEMA_HINT.to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn given_an_absolute_location_that_is_not_there_when_resolved_then_gives_only_the_hint() {
+        let error = resolve("/nowhere/nope.proto");
+        assert_eq!(error.details.len(), 3);
+        assert_eq!(error.details[2], MISSING_SCHEMA_HINT);
+    }
+
+    #[test]
+    fn given_the_bundled_root_when_listed_then_names_it_instead_of_its_path() {
+        if let Some(root) = bundled_proto_root() {
+            assert_eq!(include_dir_label(root), BUNDLED_PROTOS);
+        }
+        assert_eq!(
+            include_dir_label("/ws/src/main/proto"),
+            "/ws/src/main/proto"
+        );
+    }
 }

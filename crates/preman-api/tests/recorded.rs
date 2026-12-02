@@ -528,6 +528,8 @@ fn replay(module: &str, call: Call) {
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&file).unwrap();
+    let known = known_diffs(module);
+    let mut known_used = 0;
     let mut failures = Vec::new();
     let mut count = 0;
     for line in text.lines().filter(|l| !l.is_empty()) {
@@ -557,6 +559,14 @@ fn replay(module: &str, call: Call) {
             Some(error) => json!({ "error": error }),
             None => json!({ "result": scenario["result"] }),
         };
+        if let Some(accepted) = known.get(&name) {
+            assert_ne!(
+                &expected, accepted,
+                "{name}: a known difference that no longer differs from the recording"
+            );
+            expected = accepted.clone();
+            known_used += 1;
+        }
         mask_library_text(&mut actual);
         mask_library_text(&mut expected);
         scheduler_free(&mut actual);
@@ -581,6 +591,36 @@ fn replay(module: &str, call: Call) {
         failures.len(),
         failures.join("\n")
     );
+    assert_eq!(
+        known_used,
+        known.len(),
+        "{module}: a known difference names no recorded scenario"
+    );
+}
+
+/// `tests/recorded/<module>.known-diffs.jsonl`: scenarios preman now answers differently on
+/// purpose, by name, with the outcome that replaces the recorded one (`{"error": ...}` or
+/// `{"result": ...}`). Each passes only with that outcome; a missing file is none.
+fn known_diffs(module: &str) -> std::collections::HashMap<String, Value> {
+    let file = format!(
+        "{}/tests/recorded/{module}.known-diffs.jsonl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return std::collections::HashMap::new();
+    };
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .map(|line| {
+            let row: Value = serde_json::from_str(line).unwrap();
+            let name = row["name"].as_str().unwrap().to_owned();
+            let mut outcome = row.clone();
+            if let Value::Object(map) = &mut outcome {
+                map.retain(|key, _| key == "error" || key == "result");
+            }
+            (name, outcome)
+        })
+        .collect()
 }
 
 fn shared() -> String {

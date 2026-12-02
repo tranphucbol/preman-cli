@@ -40,6 +40,27 @@ pub struct PremanError {
     /// Set when the failure is a broken shared precondition (a collection- or folder-level
     /// script), so a group run stops instead of reporting the same failure once per request.
     pub aborts_group: bool,
+    /// Where in a source file the failure points, for a front end to show as more than text.
+    /// Boxed because almost no error has one, and every `Result` carrying a `PremanError`
+    /// would otherwise pay for it.
+    pub pointer: Option<Box<SourcePointer>>,
+}
+
+/// What a failure in a source file (a `.proto` that did not parse or import) can say beyond its
+/// text: the place, and what was most likely meant.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourcePointer {
+    pub location: Option<SourceLocation>,
+    /// A missing import's near namesake.
+    pub suggestion: Option<String>,
+}
+
+/// A place in a file. `line` and `column` are 1-based; either is absent when unknown.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceLocation {
+    pub file: String,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
 }
 
 impl PremanError {
@@ -63,6 +84,35 @@ impl PremanError {
 
     pub fn aborting_group(mut self) -> Self {
         self.aborts_group = true;
+        self
+    }
+
+    pub fn with_location(mut self, location: Option<SourceLocation>) -> Self {
+        self.pointer_mut().location = location;
+        self.drop_empty_pointer()
+    }
+
+    pub fn with_suggestion(mut self, suggestion: Option<String>) -> Self {
+        self.pointer_mut().suggestion = suggestion;
+        self.drop_empty_pointer()
+    }
+
+    pub fn location(&self) -> Option<&SourceLocation> {
+        self.pointer.as_ref()?.location.as_ref()
+    }
+
+    pub fn suggestion(&self) -> Option<&str> {
+        self.pointer.as_ref()?.suggestion.as_deref()
+    }
+
+    fn pointer_mut(&mut self) -> &mut SourcePointer {
+        self.pointer.get_or_insert_with(Box::default)
+    }
+
+    fn drop_empty_pointer(mut self) -> Self {
+        if self.pointer.as_deref() == Some(&SourcePointer::default()) {
+            self.pointer = None;
+        }
         self
     }
 }
@@ -116,5 +166,25 @@ mod tests {
         assert_eq!(error.exit_code, Exit::Transport);
         assert!(error.aborts_group);
         assert_eq!(String::from(error), "boom");
+    }
+
+    #[test]
+    fn given_a_place_and_a_suggestion_when_constructed_then_kept_beside_the_message() {
+        let at = SourceLocation {
+            file: "/ws/a.proto".into(),
+            line: Some(3),
+            column: Some(9),
+        };
+        let error = PremanError::new("boom")
+            .with_location(Some(at.clone()))
+            .with_suggestion(Some("b.proto".into()));
+        assert_eq!(error.location(), Some(&at));
+        assert_eq!(error.suggestion(), Some("b.proto"));
+        assert_eq!(error.to_string(), "boom");
+        let plain = PremanError::new("boom")
+            .with_location(None)
+            .with_suggestion(None);
+        assert_eq!(plain.location(), None);
+        assert_eq!(plain, PremanError::new("boom"));
     }
 }
