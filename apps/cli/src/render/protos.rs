@@ -3,12 +3,14 @@
 use std::cmp::Ordering;
 
 use indexmap::IndexMap;
+use preman_api::spec_check::{CheckFailure, SpecsCheck};
 use preman_api::specs::{DeclaredSpec, LinkView, SpecsView};
 use preman_protobuf::jsval::is_js_space;
 use serde_json::Value;
 
 use super::{js_ordered, to_json, value_json};
-use crate::color::{cyan, dim, red, yellow};
+use crate::color::{cyan, dim, green, red, yellow};
+use crate::text::plural;
 
 const OWN_CHECKOUT_NOTE: &str = "read from this workspace's own checkout";
 const OWN_CHECKOUT_LABEL: &str = "(own checkout)";
@@ -158,6 +160,55 @@ pub fn render_link_write(link: &LinkView, view: Option<&SpecsView>, json: bool) 
         yellow(&summary)
     };
     format!("{written}\n{painted}")
+}
+
+/// `file:line:column`, as an editor jumps to it; the parts it does not know are left off.
+fn place(failure: &CheckFailure) -> Option<String> {
+    let at = failure.location.as_ref()?;
+    let mut place = at.file.clone();
+    for part in [at.line, at.column].into_iter().map_while(|n| n) {
+        place.push_str(&format!(":{part}"));
+    }
+    Some(place)
+}
+
+/// `preman protos --check`: each declared proto with the methods it compiles to, or where it
+/// breaks.
+pub fn render_check(check: &SpecsCheck, json: bool) -> String {
+    if json {
+        return to_json(check);
+    }
+    let mut lines = vec![dim(&check.resources_path), String::new()];
+    if check.specs.is_empty() {
+        lines.push(yellow("(no protos declared)"));
+        return lines.join("\n");
+    }
+    for spec in &check.specs {
+        match &spec.failure {
+            None => {
+                lines.push(format!(
+                    "{} {}",
+                    green(&format!("✓ {}", spec.declared)),
+                    dim(&plural(spec.methods.len(), "method"))
+                ));
+                lines.extend(spec.methods.iter().map(|m| format!("    {m}")));
+            }
+            Some(failure) => {
+                lines.push(red(&format!("✗ {}", spec.declared)));
+                lines.extend(place(failure).map(|at| format!("    {}", cyan(&at))));
+                lines.push(format!("    {}", failure.message));
+                lines.extend(failure.details.iter().map(|d| format!("    {}", dim(d))));
+            }
+        }
+    }
+    lines.push(String::new());
+    let total = plural(check.specs.len(), "proto");
+    lines.push(if check.failed == 0 {
+        green(&format!("{total} compiled"))
+    } else {
+        red(&format!("{} of {total} failed to compile", check.failed))
+    });
+    lines.join("\n")
 }
 
 #[cfg(test)]

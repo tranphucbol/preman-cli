@@ -24,6 +24,10 @@ disk, an auth type throws before the socket opens — and exits `1`. A **warning
 something you wrote is being dropped, and exits `0` unless you pass `--strict`, which is what a CI
 job wants.
 
+For a gRPC request, lint also compiles the `.proto` its `schema.location` names and reports a
+`methodPath` that proto does not define as `grpc-method-unknown`, with the methods it does define.
+A proto that does not compile is left to `preman protos --check`, which says where it fails.
+
 It says nothing about `{{tokens}}`. A variable a script sets on one request and reads on the next
 is unresolved at rest for good reason, and a linter that flagged it would be wrong far more often
 than right. See [ADR 057](../decisions/057-lint-restates-the-runner-rather-than-running-it.md).

@@ -16,6 +16,19 @@ Send loads that file and nothing else. When it is missing or does not load, a re
 Postman still sends through the `methodDescriptor` Postman embedded in it, with a warning that says
 so. A request with neither cannot be sent, and the error names the path it tried.
 
+To try another proto for one run, without writing anything, name it on the command line. A relative
+`--proto` is looked up from the current directory, then under each `--import-path`, and its imports
+resolve from those directories first:
+
+```sh
+preman run "payment/Echo" --proto echo/echo.proto --import-path src/main/proto
+```
+
+`--proto` replaces the request's schema for that run, the embedded descriptor included, so it cannot
+be combined with `--descriptor`. Keep the choice by picking the method in the app, which writes
+`schema.location` and declares the proto. A pasted `grpcurl -proto … -import-path …` does the same on
+import: the proto it finds through `-import-path` becomes the request's `schema.location`, declared.
+
 **Generate example** in the app's **Message** tab builds the message from the same schema Send would
 use, the draft on screen included: the request's proto file, else its embedded descriptor. A request
 that sends can always generate, and one that cannot send fails to generate with the same error.
@@ -62,7 +75,13 @@ are missing by name. On a fresh checkout:
 ```sh
 preman protos                                    # what is declared, and which links are absent
 preman protos link zas-spec ~/repos/zas-spec     # one link covers every proto in that repository
+preman protos --check                            # compile each one and list its methods
 ```
+
+`--check` loads every declared proto the way Send would. A proto that does not compile is reported
+with its `file:line:column` and the reason, a missing one with the link to repair, and the command
+exits `1` if any failed, so CI can hold a workspace to protos that load. See
+[ADR 089](../decisions/089-the-cli-names-a-proto-for-one-run.md).
 
 In the app the same repair is a **Locate…** button beside each missing link. Adding a proto stages a
 plan first: it names the link it would create, shows the path it would write, and loads each `.proto`

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use preman_auth::credentials::SUPPORTED_AUTH_TYPES;
 use preman_errors::PremanError;
+use preman_grpc::schema::{find_method, split_method_path};
 use preman_http::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
@@ -20,11 +21,12 @@ use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;
 use preman_workspace::paths::node_id_for;
 use preman_workspace::request_file::{Protocol, RUNNABLE_KINDS, parse_request_file};
-use preman_workspace::resources::resolve_declared_spec;
+use preman_workspace::resources::{load_resources, resolve_declared_spec};
 use preman_workspace::text::{exists, trim};
 use preman_yaml::Value;
 use serde::Serialize;
 
+use crate::spec_check::Compiled;
 use crate::specs::{SpecsView, describe_specs_in};
 
 /// `LINT_RULES`: stable identifiers, so a finding can be grepped for and a report diffed.
@@ -44,6 +46,7 @@ pub mod rules {
     pub const GRPC_SCHEMA_ABSENT: &str = "grpc-schema-absent";
     pub const GRPC_SCHEMA_DESCRIPTOR_ONLY: &str = "grpc-schema-descriptor-only";
     pub const GRPC_SCHEMA_UNDECLARED: &str = "grpc-schema-undeclared";
+    pub const GRPC_METHOD_UNKNOWN: &str = "grpc-method-unknown";
     pub const SPEC_ABSENT: &str = "spec-absent";
 }
 
@@ -92,6 +95,8 @@ pub struct LintReport {
 }
 
 const NO_AUTH: &str = "noauth";
+/// How many of a proto's methods a `grpc-method-unknown` remedy names before it stops.
+const METHODS_SHOWN: usize = 5;
 const AUTH_HEADER: &str = "authorization";
 const AUTH_HEADER_SHOWN: &str = "Authorization";
 const API_KEY_IN_QUERY: &str = "query";
@@ -471,10 +476,12 @@ struct DeclaredSpecs {
     /// The same paths with links followed, so a request that names a spec through its checkout
     /// matches the declaration that names it through the shared link, or the other way round.
     canonical: Vec<PathBuf>,
+    /// The protos requests name, compiled once each, for `grpc-method-unknown`.
+    compiled: Compiled,
 }
 
 impl DeclaredSpecs {
-    fn new(view: &SpecsView, shared_root: &str) -> Self {
+    fn new(view: &SpecsView, shared_root: &str, compiled: Compiled) -> Self {
         let paths: Vec<String> = view.specs.iter().map(|spec| spec.path.clone()).collect();
         let canonical = paths
             .iter()
@@ -484,6 +491,7 @@ impl DeclaredSpecs {
             shared_root: shared_root.to_owned(),
             paths,
             canonical,
+            compiled,
         }
     }
 
@@ -535,8 +543,18 @@ fn lint_grpc_schema(
     }
     let from = path::dirname(request_file);
     let located = resolve_against(&from, location);
-    if exists(&located) {
-        return lint_grpc_schema_declared(location, &located, &from, specs);
+    // The file Send compiles: a location spelled through the shared root is read through the
+    // root this machine has, as `schema_path_for` reads it.
+    let proto = resolve_declared_spec(
+        &located,
+        &specs.shared_root,
+        repo_root_for(&from).as_deref(),
+    )
+    .path;
+    if exists(&located) || exists(&proto) {
+        let mut findings = lint_grpc_schema_declared(location, &located, &from, specs);
+        findings.extend(lint_grpc_method(request, location, &proto, specs));
+        return findings;
     }
 
     let has_descriptor = request
@@ -564,6 +582,60 @@ fn lint_grpc_schema(
             "correct the path, or run `preman protos` to see which links are missing",
         )
     }]
+}
+
+/// A method its compiled proto does not define: Send would fail before it dialled (record
+/// 089). Silent when the proto does not compile, which `preman protos --check` reports, and
+/// when the method path is templated.
+fn lint_grpc_method(
+    request: &Value,
+    location: &str,
+    proto: &str,
+    specs: &DeclaredSpecs,
+) -> Option<LintFinding> {
+    let method_path = request
+        .get("methodPath")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if trim(method_path).is_empty() || is_templated(method_path) {
+        return None;
+    }
+    let (service, method) = split_method_path(method_path).ok()?;
+    let (error, methods) = specs.compiled.with(proto, |schema| {
+        find_method(schema, &service, &method)
+            .err()
+            .map(|error| (error, schema.list_methods()))
+    })??;
+    Some(finding(
+        rules::GRPC_METHOD_UNKNOWN,
+        LintSeverity::Error,
+        Some("methodPath"),
+        format!(
+            "methodPath \"{method_path}\" is not in \"{location}\": {}",
+            error.message
+        ),
+        method_remedy(&methods),
+    ))
+}
+
+/// The methods a proto does define, as many as fit on a line, then the picker.
+fn method_remedy(methods: &[String]) -> String {
+    if methods.is_empty() {
+        return "the proto defines no methods; point schema.location at the one that does"
+            .to_owned();
+    }
+    let shown = methods
+        .iter()
+        .take(METHODS_SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = methods.len().saturating_sub(METHODS_SHOWN);
+    if more == 0 {
+        format!("use one of: {shown}")
+    } else {
+        format!("use one of: {shown} and {more} more, or pick one in the method picker")
+    }
 }
 
 fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<LintFinding> {
@@ -651,7 +723,9 @@ pub fn lint_workspace_in(dir: &str, shared_root: &str) -> Result<LintReport, Pre
     let ws = require_workspace(dir)?;
     let entries = list_requests(&ws)?;
     let view = describe_specs_in(dir, shared_root)?;
-    let specs = DeclaredSpecs::new(&view, shared_root);
+    // Unreadable resources leave the method rule silent; `lint_specs` and `shape` say why.
+    let compiled = Compiled::new(load_resources(&ws).ok());
+    let specs = DeclaredSpecs::new(&view, shared_root, compiled);
 
     let requests: Vec<LintedRequest> = entries
         .iter()

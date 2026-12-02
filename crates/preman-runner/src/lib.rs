@@ -28,6 +28,8 @@ pub mod run;
 #[cfg(feature = "engine")]
 pub mod runner;
 #[cfg(feature = "engine")]
+pub mod schema_override;
+#[cfg(feature = "engine")]
 mod scripts;
 pub mod wire;
 
@@ -50,3 +52,5 @@ pub use preman_api::selection::EnvironmentChoice;
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
 pub use run::{RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};
+#[cfg(feature = "engine")]
+pub use schema_override::SchemaOverride;

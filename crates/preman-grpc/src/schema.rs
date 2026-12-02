@@ -144,8 +144,12 @@ pub fn schema_path_for(schema_location: &str, request_file_path: &str) -> String
 }
 
 /// The include dirs are an answer only when a file was not found: under a parse or check error
-/// they bury the line and column the cause leads with (record 085).
-fn load_from_proto_file(proto_path: &str, include_dirs: &[String]) -> Result<Schema, PremanError> {
+/// they bury the line and column the cause leads with (record 085). Public so `preman protos
+/// --check` and `preman lint` compile a proto into the error Send gives (record 089).
+pub fn load_from_proto_file(
+    proto_path: &str,
+    include_dirs: &[String],
+) -> Result<Schema, PremanError> {
     preman_protobuf::load_proto_file(proto_path, include_dirs).map_err(|cause| {
         let mut details = Vec::new();
         if cause.not_found {

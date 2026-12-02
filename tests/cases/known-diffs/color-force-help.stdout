@@ -1,0 +1,167 @@
+[1mpreman[22m — run Postman-format gRPC and HTTP requests from the CLI
+
+[1musage[22m
+  preman list
+  preman lint [--strict]              report authored fields preman will not honour
+  preman run [<collection/request>]   run one request
+  preman run <collection|folder>      run every request in it, in order
+  preman env show
+  preman env set <key> <value>
+  preman protos                       the declared protos and the links they need
+  preman protos --check               compile each declared proto and list its methods
+  preman protos link <name> <dir>     point a shared link at a local checkout
+  preman import [curl|grpcurl] [--into <group>] [-- <pasted command…>]
+                                      import a pasted curl or grpcurl command
+  preman copy <collection/request>     print it as a curl or grpcurl command
+  preman migrate --list               list the cloud workspaces Postman can see
+  preman migrate --workspace <id|name> --out <dir> [--dry-run]
+                                      copy a Postman cloud workspace to disk
+  preman open [<dir>]                 open the workspace in the desktop app (macOS)
+
+[1moptions[22m
+  -d, --dir <path>      workspace to use (default: search upwards from cwd)
+  -e, --env <name>      environment to load (auto-selected if only one exists)
+      --url <target>    override the target: host:port for gRPC, an origin for
+                        HTTP (the request's own path and query are kept)
+      --tls             force TLS (https for HTTP requests)
+      --plaintext       force cleartext (http for HTTP requests)
+      --ssl-extra-ca-certs <path>
+                        PEM file of CA certificates to trust in addition to the
+                        public roots
+      --ssl-client-cert <path>
+                        PEM client certificate (mTLS); may also hold the key
+      --ssl-client-key <path>
+                        PEM private key for --ssl-client-cert
+      --ssl-client-passphrase <text>
+                        passphrase for an encrypted --ssl-client-key
+  -k, --insecure        skip server certificate verification
+      --working-dir <path>
+                        base directory for request file paths (default: workspace root)
+      --insecure-file-read
+                        allow request files outside --working-dir
+  -n, --iteration-count <n>
+                        number of collection or folder passes (default: data rows or 1)
+      --iteration-data <path>
+                        JSON or CSV rows used by collection iterations
+      --delay-request <ms>
+                        delay between collection requests (default: 0)
+      --timeout <ms>    whole-run budget; 0 means unbounded (default: 0)
+      --timeout-request <ms>
+                        per-call deadline (default: 600000)
+      --timeout-script <ms>
+                        per-script deadline (default: 5000)
+      --var <k=v>       set a variable, highest precedence; repeatable
+      --no-save         do not write script-modified variables back to the env file
+      --safe-eval       expose eval to scripts, for eval(pm.environment.get("lib_code"))
+                        (also settable as safeEval: true in .postman/preman.yaml)
+      --descriptor      gRPC only: use the request's embedded descriptor
+                        instead of the .proto
+      --proto <file>    gRPC only: read this .proto for the run instead of the
+                        request's schema; nothing is written
+      --import-path <dir>
+                        gRPC only: where --proto and its imports are looked up;
+                        repeatable
+      --bail            in a collection run, stop at the first request that fails
+  -r, --reporter <name> reporter to use; repeat or comma-separate (cli, json, junit)
+      --reporter-json-export <path>
+                        write the JSON report to a file
+      --reporter-junit-export <path>
+                        write the JUnit report to a file
+      --json            alias for --reporter json
+  -v, --verbose         show request body, script logs, headers, metadata and
+                        trailers
+      --format <name>   import only: curl or grpcurl, when the paste does not say
+      --into <group>    import only: the collection or folder to import into
+                        (adopted automatically when the workspace has one)
+      --name <text>     import only: the request's name, instead of the proposal
+      --from <path>     import only: read the pasted command from a file
+      --workspace <id|name>
+                        migrate only: which Postman cloud workspace to read
+      --out <dir>       migrate only: the directory to write; it must not exist
+                        or must be empty
+      --list            migrate only: list workspaces instead of migrating
+      --dry-run         migrate and import: print what would be written, write
+                        nothing
+      --repoint         protos link only: move a link that already points elsewhere
+      --strict          lint only: exit 1 on warnings too, not only on errors
+      --check           protos only: compile each declared proto; exit 1 if any fails
+  -h, --help            show this help
+      --version         print the version
+
+[1mexit codes[22m
+  0  success
+  1  usage or configuration error
+  2  transport failure: a gRPC status other than OK, or no HTTP response
+  3  a response arrived but return_code is not OK (gRPC), or the HTTP status
+     is not 2xx
+  4  the call succeeded but a pm.test assertion failed
+
+A collection run reports the worst outcome it saw, in that same order.
+
+[1mlint[22m
+  Reads every request without sending one, and reports the fields preman will
+  not honour. Two kinds of finding: an [1merror[22m means the request cannot do what
+  it says — a body that will arrive empty, a file that is not on disk, an auth
+  type that throws; a [1mwarning[22m means it will run, but something authored is
+  being dropped, usually because it sits under a key the declared type never
+  reads. Errors exit 1; warnings exit 0 unless --strict. A gRPC request's
+  methodPath is checked against the .proto its schema.location names.
+
+    preman lint
+    preman lint --strict --verbose
+
+  It deliberately says nothing about {{tokens}}. A script in one request may set
+  a variable another request reads, so an unresolved token is not evidence of a
+  mistake and reporting it would make the clean case unreachable.
+
+[1mimport[22m
+  Turns a pasted curl or grpcurl command into a request file. The paste comes
+  from stdin, from --from <file>, or from the words after a [1m--[22m fence — and the
+  fence is not optional for that last form, because preman owns -d, -k, -o and
+  -v and would otherwise take them for itself and drop them from the paste
+  without saying so.
+
+    pbpaste | preman import --into acme
+    preman import curl --into acme -- curl -k -H 'accept: text/plain' https://x
+
+  Flags with nowhere to land are named in the report rather than ignored: TLS
+  goes through --ssl-* and --insecure, redirects and timeouts are run options,
+  and -o, -s and -v only ever affected curl's own output. A grpcurl -proto
+  becomes the request's schema.location and is declared; -import-path says
+  where to find it.
+
+[1mcopy[22m
+  The reverse of import: resolves one request against the chosen environment and
+  prints it as a curl (HTTP) or grpcurl (gRPC) command. The format is not a
+  choice — the request's kind decides it.
+
+    preman copy admin/Profile --env QC
+
+  Two things the command cannot carry, both named in the report rather than
+  dropped in silence: scripts do not run, so a header a beforeRequest would have
+  set is absent; and every {{token}} is resolved, so a credential that lives in
+  an environment file is in the output in cleartext.
+
+[1mmigrate[22m
+  Reads a Postman *cloud* workspace, gRPC included, and writes it as a Postman
+  filesystem workspace. Postman Desktop must be running and signed in: preman
+  borrows that window's own session and never asks for a password. gRPC requests
+  arrive descriptor-only — they run. To use a .proto, try it first with
+  [1mpreman run <request> --proto <file>[22m, then pick the method in the app to
+  keep it; [1mpreman protos --check[22m compiles every declared proto.
+
+[1mopen[22m
+  Hands the workspace to preman.app: it starts the app if it is not running, and
+  switches the open window to the workspace if it is. Searches upwards from
+  <dir>, or --dir, or the current directory, like every other command.
+
+    preman open
+    preman open ~/src/payments
+
+[1mscripts[22m
+  beforeInvoke and prerequest run before the call; onMessage (gRPC) and
+  afterResponse run after it, with pm.response, pm.expect, pm.test, pm.cookies
+  and pm.sendRequest available. gRPC also gets pm.message. A gRPC call that
+  fails at the transport level skips its post-response scripts; an HTTP request
+  runs them for any status that produced a response.
+

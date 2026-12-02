@@ -8,6 +8,7 @@ preman run <collection|folder>      run every request in order
 preman env show
 preman env set <key> <value>
 preman protos                       list the declared .proto files, grouped by shared link
+preman protos --check               compile each declared .proto and list its methods
 preman protos link <name> <dir>     point a shared link at a checkout on this machine
 preman import --into <collection>   turn a pasted curl or grpcurl into a request
 preman import --into <collection> -- <pasted command>
@@ -48,7 +49,10 @@ preman open [<dir>]                 open the workspace in the desktop app (macOS
 | `--reporter-json-export <path>`  | Write the JSON report to a file                                                |
 | `--reporter-junit-export <path>` | Write the JUnit report to a file                                               |
 | `--json`                         | Alias for `--reporter json`                                                    |
+| `--proto <file>`                 | gRPC only: send with this `.proto` for one run; nothing is written             |
+| `--import-path <dir>`            | gRPC only: where `--proto` and its imports are looked up; repeatable           |
 | `--repoint`                      | `protos link` only: move a link that already points elsewhere                  |
+| `--check`                        | `protos` only: compile each declared proto; exit `1` if any fails              |
 | `--into <group>`                 | `import` only: which collection or folder to write the request into            |
 | `--name <name>`                  | `import` only: name the request instead of taking the proposed one             |
 | `--from <path>`                  | `import` only: read the pasted command from a file instead of the fence        |
