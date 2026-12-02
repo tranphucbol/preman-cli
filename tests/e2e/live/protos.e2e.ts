@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
-import { closeAll, closeSettings, invoke, open, pickItem, rightClick, waitForTree } from "../support.js";
+import { closeAll, closeSettings, invoke, open, pick, pickItem, rightClick, waitForTree } from "../support.js";
 
 // The proto calls, the three surfaces built on them and the runner, against the real workspace.
 // The spec file has its own copy of the workspace (wdio.live.conf.ts).
@@ -23,6 +23,14 @@ const RUN_TIMEOUT_MS = 30_000;
 // workspace's protos on first use, which a debug build on a loaded machine stretches past the
 // default wait. Only those two calls wait this long; a hung engine still fails them.
 const COLD_PROTOS_TIMEOUT_MS = 30_000;
+const ECHO_FILE = join(WORKSPACE, ECHO_ID);
+const ECHO_PROTO = "src/main/proto/echo/echo.proto";
+const ECHO_LOCATION = "location: ../../../src/main/proto/echo/echo.proto";
+const BROKEN_LOCATION = "location: ../../../src/main/proto/echo/broken.proto";
+// Line 4 names a message without a name: the chip says the line, the popover the column.
+const BROKEN_PROTO = 'syntax = "proto3";\npackage test.broken;\n\nmessage {\n';
+const CREATED_NAME = "Made With Ping";
+const UNNAMED_METHOD = "No Method Yet";
 
 /** What the next native dialog answers: the shell takes it instead of showing one. */
 async function answerDialog(paths: string[]): Promise<void> {
@@ -221,5 +229,114 @@ describe("protos, the command and the runner in a real workspace", () => {
     await expect($("#runner-pane [role=alert]")).not.toBeExisting();
     await $("#runner-close").click();
     await expect($("#runner-pane")).not.toBeExisting();
+  });
+
+  it("givenEcho_whenOpened_thenTheChipNamesItsProtoAndSaysItLoads", async () => {
+    await closeAll();
+    await open("Echo");
+    await expect($("#request-proto")).toHaveAttribute("data-health", "ok", { wait: COLD_PROTOS_TIMEOUT_MS });
+    await expect($("#request-proto")).toHaveText("echo.proto");
+    await $("#request-proto").click();
+    await expect($("#proto-popover")).toBeDisplayed();
+    await expect($("#proto-heading")).toHaveText("echo.proto · 2 methods");
+    await expect($("#proto-path")).toHaveText(ECHO_PROTO);
+    await expect($("#proto-health")).toHaveText(expect.stringContaining("Loads."));
+    await browser.keys("Escape");
+    await expect($("#proto-popover")).not.toBeExisting();
+  });
+
+  it("givenAMissingProtoWithADescriptor_whenOpened_thenTheChipWarnsOfTheFallback", async () => {
+    await open("Descriptor Only");
+    await expect($("#request-proto")).toHaveAttribute("data-health", "warn", { wait: PLAN_TIMEOUT_MS });
+    await expect($("#request-proto")).toHaveText(expect.stringContaining("· missing"));
+    await $("#request-proto").click();
+    await expect($("#proto-health")).toHaveText(expect.stringContaining("schema file not found"));
+    await expect($("#proto-health")).toHaveText(expect.stringContaining("falls back to the methodDescriptor"));
+    await browser.keys("Escape");
+    await closeAll();
+  });
+
+  it("givenABrokenProto_whenChosenFromTheChip_thenItSaysWhereAndSaveWritesOnlyTheLocation", async () => {
+    const broken = join(WORKSPACE, "src", "main", "proto", "echo", "broken.proto");
+    writeFileSync(broken, BROKEN_PROTO);
+    const before = readFileSync(ECHO_FILE, "utf8");
+    await open("Echo");
+    await expect($("#request-proto")).toHaveAttribute("data-health", "ok", { wait: PLAN_TIMEOUT_MS });
+    await answerDialog([broken]);
+    await $("#request-proto").click();
+    await $("#proto-choose").click();
+    // broken.proto is not declared, so the Protos overlay opens with it staged for review.
+    await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+    await $("#protos-cancel").click();
+    await $("#protos-close").click();
+    await expect($("#protos-pane")).not.toBeExisting();
+
+    await expect($("#request-proto")).toHaveAttribute("data-health", "danger", { wait: PLAN_TIMEOUT_MS });
+    await expect($("#request-proto")).toHaveText("broken.proto · line 4");
+    await $("#request-proto").click();
+    await expect($("#proto-place")).toHaveText(expect.stringContaining("broken.proto, line 4"));
+    await browser.keys("Escape");
+
+    await $("#request-save").click();
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "false");
+    await browser.waitUntil(() => readFileSync(ECHO_FILE, "utf8") !== before, {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the location was never written",
+    });
+    expect(readFileSync(ECHO_FILE, "utf8")).toBe(before.replace(ECHO_LOCATION, BROKEN_LOCATION));
+    writeFileSync(ECHO_FILE, before);
+    await closeAll();
+  });
+
+  it("givenTheCreateDialog_whenAGrpcRequestIsMadeWithAMethod_thenItsFileNamesTheMethodAndItsProto", async () => {
+    await open("Echo");
+    await $("#create-node").click();
+    await $("label=gRPC request").click();
+    await expect($("#ask-create-method")).toBeDisplayed();
+    await $("#ask-create-method").click();
+    await expect($("#ask-create-method-list")).toBeDisplayed();
+    const values = await browser.execute(() =>
+      [...document.querySelectorAll<HTMLElement>("#ask-create-method-list [role=option]")].map(
+        (option) => option.dataset.value ?? "",
+      ),
+    );
+    const ping = values.find((value) => value.endsWith(`#${PING_METHOD}`)) ?? "";
+    expect(ping).not.toBe("");
+    await pick("#ask-create-method", ping);
+    await $("#ask-create-name").setValue(CREATED_NAME);
+    await $("#ask-submit").click();
+    await expect($("#ask-dialog")).not.toBeExisting();
+    const created = join(WORKSPACE, "postman", "collections", "payment", `${CREATED_NAME}.request.yaml`);
+    await browser.waitUntil(() => existsSync(created) && readFileSync(created, "utf8").includes(PING_METHOD), {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the created request never named its method",
+    });
+    expect(readFileSync(created, "utf8")).toContain(ECHO_LOCATION);
+    await expect($("#request-method-path")).toHaveValue(PING_METHOD);
+    await expect($("#request-proto")).toHaveAttribute("data-health", "ok", { wait: PLAN_TIMEOUT_MS });
+  });
+
+  it("givenARequestWithoutAMethod_whenSent_thenItAsksForOneAndOffersThePicker", async () => {
+    await $("#create-node").click();
+    await $("label=gRPC request").click();
+    await $("#ask-create-name").setValue(UNNAMED_METHOD);
+    await $("#ask-submit").click();
+    await expect($("#ask-dialog")).not.toBeExisting();
+    await expect($("#request-editor")).toHaveAttribute("data-node", expect.stringContaining(UNNAMED_METHOD));
+    await expect($("#request-proto")).toHaveAttribute("data-health", "none", { wait: PLAN_TIMEOUT_MS });
+    await expect($("#request-proto")).toHaveText("choose a proto");
+
+    await $("#request-send").click();
+    await expect($("#pick-method-first")).toBeDisplayed();
+    await expect($("#pick-method-first")).toHaveText(expect.stringContaining("Pick a method first."));
+    await expect($("#response-failure")).not.toBeExisting();
+    await $("#pick-method-first-open").click();
+    await expect($("#method-picker")).toBeDisplayed();
+    await browser.waitUntil(async () => (await methodRows()).length === 2, {
+      timeout: PLAN_TIMEOUT_MS,
+      timeoutMsg: "the methods never arrived",
+    });
+    await browser.keys("Escape");
+    await expect($("#method-picker")).not.toBeExisting();
   });
 });
