@@ -24,12 +24,27 @@ disk, an auth type throws before the socket opens — and exits `1`. A **warning
 something you wrote is being dropped, and exits `0` unless you pass `--strict`, which is what a CI
 job wants.
 
-For a gRPC request, lint also compiles the `.proto` its `schema.location` names and reports a
-`methodPath` that proto does not define as `grpc-method-unknown`, with the methods it does define.
-A proto that does not compile is left to `preman protos --check`, which says where it fails. A
-proto in the workspace's own checkout that is named through a shared link is a warning,
-`spec-linked-in-workspace` or `grpc-schema-linked-in-workspace`, whose fix is
-`preman protos unlink <name>`.
+For a gRPC request, lint checks the proto it is sent with, and the protos the workspace declares:
+
+| Rule                              | Level | When                                                                                        |
+| --------------------------------- | ----- | ------------------------------------------------------------------------------------------- |
+| `grpc-method-unknown`             | error | the `.proto` its `schema.location` names compiles and does not define its `methodPath`      |
+| `grpc-schema-undeclared`          | warn  | `.postman/resources.yaml` does not declare that `.proto`, so the method picker misses it    |
+| `grpc-schema-linked-in-workspace` | warn  | `schema.location` reaches a `.proto` in this workspace's own checkout through a shared link |
+| `spec-linked-in-workspace`        | warn  | a declaration in `.postman/resources.yaml` reaches one the same way                         |
+
+```text
+  payment/nested/Deep Echo  postman/collections/payment/nested/Deep Echo.request.yaml
+    warn  schema.location  schema.location names "../../../../src/main/proto/echo/other.proto", which .postman/resources.yaml does not declare; the request sends, but the method picker does not offer it
+           declare it in the Protos pane, or list it under localResources.specs in .postman/resources.yaml
+    error methodPath  methodPath "test.echo.OtherService.Echoo" is not in "../../../../src/main/proto/echo/other.proto": method "Echoo" not found on test.echo.OtherService
+           use one of: test.echo.OtherService.Echo, test.echo.OtherService.Ping
+```
+
+A proto that does not compile is left to `preman protos --check`, which says where it fails, so
+`grpc-method-unknown` says nothing about its request. The two `linked-in-workspace` warnings name
+their fix, `preman protos unlink <name>`; see
+[Protos](protos.md#on-a-link-though-in-this-workspace).
 
 It says nothing about `{{tokens}}`. A variable a script sets on one request and reads on the next
 is unresolved at rest for good reason, and a linter that flagged it would be wrong far more often

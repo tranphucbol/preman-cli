@@ -56,8 +56,9 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
   writeback, and exit codes that tell a transport failure from a failed test.
 - [A linter for silent mistakes](docs/guide/lint.md): fields that parse but are never read, found
   without sending a request.
-- [Protos that resolve on every machine](docs/guide/protos.md): declared through one shared link per
-  repository, with the missing ones named and a one-command repair.
+- [Protos that resolve on every machine](docs/guide/protos.md): each request names its own `.proto`,
+  shown and chosen from the method bar; protos in the workspace stay relative, ones outside it go
+  through one shared link per repository, and `preman protos --check` compiles them all.
 - [Paste a curl or grpcurl](docs/guide/import-and-copy.md#importing-a-pasted-command): it becomes a
   request file, and every flag that could not be kept is named.
 - [Copy a request as a command](docs/guide/import-and-copy.md#copying-a-request-as-a-command): the
@@ -169,7 +170,7 @@ the record of the port.
   updates, and building from source.
 - [Running from the terminal](docs/guide/cli.md): commands, options, CI reports, and what runs.
 - [Linting](docs/guide/lint.md): finding fields preman will not honour, without sending a request.
-- [Protos](docs/guide/protos.md): declaring `.proto` files through a shared link.
+- [Protos](docs/guide/protos.md): a request's `.proto`, the method picker, declaring protos, links.
 - [Importing and copying commands](docs/guide/import-and-copy.md): `curl` and `grpcurl`, in and out.
 - [Migrating from Postman cloud](docs/guide/migrate.md): a cloud workspace onto disk.
 

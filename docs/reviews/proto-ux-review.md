@@ -1,5 +1,28 @@
 # Proto UX review: desktop app and on-disk/CLI organization
 
+## Status
+
+Every pain point below has been worked on. The review itself is left as it was written, so the
+flows and screenshots it describes are the ones before these changes.
+
+| #   | Pain point                                          | Fixed in                                                                                   |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1   | Send and the picker read different schemas          | #32 (plan C, record 084)                                                                   |
+| 2   | The request's proto is invisible and hard to set    | #36 (plan D, record 088)                                                                   |
+| 3   | Compile errors give no line, column or did-you-mean | #34 (plan B, record 085), #38 (plan G: the picker's failed-file rows)                      |
+| 4   | The picker and Generate hit dead ends               | #32 (Generate), #38 (plan G: grouped rows, **Not loaded**, notices)                        |
+| 5   | The shared link is forced onto in-repo protos       | #39 (plan H, record 087)                                                                   |
+| 6   | Falling back to the descriptor is silent            | #33 (plan A: the warning strip), #36 (the chip's amber dot)                                |
+| 7   | Error surfaces contradict each other                | #33 (plan A: **Not sent** and its part tag), #34 (the `run` hint), #38 (the banner clears) |
+| 8   | The Protos pane shows no health                     | #37 (plan F)                                                                               |
+| 9   | Moving a request breaks its proto path              | #33 (plan A)                                                                               |
+| 10  | CLI gaps                                            | #35 (plan E, record 089), #33 (the import warning, record 086)                             |
+| 11  | Copy and labels are inconsistent                    | #33 (plan A); plan I (this change, record 091): `preman copy`'s `onMessage` reason         |
+| 12  | Docs drift                                          | #32, #35, #39 in part; plan I (this change): the guides rewritten around a request's proto |
+
+The "proto leftovers" change finishes what these left open: **Manage protos** on the proto chip, the
+method in the sidebar, opening a proto failure at its line and column, and removing a link.
+
 Date: 2026-12-02. Scope: everything a user touches to make a unary gRPC request work in preman,
 in the desktop app (`apps/web`, `apps/desktop`, `crates/preman-api`) and on disk / in the CLI.
 Nothing in product code was changed for this review.
