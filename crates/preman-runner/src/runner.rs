@@ -39,6 +39,7 @@ use crate::outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, ItemStatus, RunOutcome, aggregate_exit,
     aggregate_tests,
 };
+use crate::schema_override::SchemaOverride;
 use crate::{grpc, http};
 
 /// `RUNNABLE_KINDS`.
@@ -70,6 +71,8 @@ pub struct RunOptions<'a> {
     /// Expose `eval` to scripts so they can rehydrate a shared library.
     pub safe_eval: bool,
     pub prefer_descriptor: bool,
+    /// `--proto` and `--import-path`, settled.
+    pub schema_override: &'a SchemaOverride,
     /// Persist script-mutated environment variables back to the YAML file.
     pub save: bool,
     /// Report progress as it happens. When it is `None` not one event is constructed.

@@ -8,6 +8,7 @@ ${pc.bold("usage")}
   preman env show
   preman env set <key> <value>
   preman protos                       the declared protos and the links they need
+  preman protos --check               compile each declared proto and list its methods
   preman protos link <name> <dir>     point a shared link at a local checkout
   preman import [curl|grpcurl] [--into <group>] [-- <pasted command…>]
                                       import a pasted curl or grpcurl command
@@ -55,6 +56,11 @@ ${pc.bold("options")}
                         (also settable as safeEval: true in .postman/preman.yaml)
       --descriptor      gRPC only: use the request's embedded descriptor
                         instead of the .proto
+      --proto <file>    gRPC only: read this .proto for the run instead of the
+                        request's schema; nothing is written
+      --import-path <dir>
+                        gRPC only: where --proto and its imports are looked up;
+                        repeatable
       --bail            in a collection run, stop at the first request that fails
   -r, --reporter <name> reporter to use; repeat or comma-separate (${reporterNames().join(", ")})
       --reporter-json-export <path>
@@ -78,6 +84,7 @@ ${pc.bold("options")}
                         nothing
       --repoint         protos link only: move a link that already points elsewhere
       --strict          lint only: exit 1 on warnings too, not only on errors
+      --check           protos only: compile each declared proto; exit 1 if any fails
   -h, --help            show this help
       --version         print the version
 
@@ -97,7 +104,8 @@ ${pc.bold("lint")}
   it says — a body that will arrive empty, a file that is not on disk, an auth
   type that throws; a ${pc.bold("warning")} means it will run, but something authored is
   being dropped, usually because it sits under a key the declared type never
-  reads. Errors exit 1; warnings exit 0 unless --strict.
+  reads. Errors exit 1; warnings exit 0 unless --strict. A gRPC request's
+  methodPath is checked against the .proto its schema.location names.
 
     preman lint
     preman lint --strict --verbose
@@ -118,7 +126,9 @@ ${pc.bold("import")}
 
   Flags with nowhere to land are named in the report rather than ignored: TLS
   goes through --ssl-* and --insecure, redirects and timeouts are run options,
-  and -o, -s and -v only ever affected curl's own output.
+  and -o, -s and -v only ever affected curl's own output. A grpcurl -proto
+  becomes the request's schema.location and is declared; -import-path says
+  where to find it.
 
 ${pc.bold("copy")}
   The reverse of import: resolves one request against the chosen environment and
@@ -136,8 +146,9 @@ ${pc.bold("migrate")}
   Reads a Postman *cloud* workspace, gRPC included, and writes it as a Postman
   filesystem workspace. Postman Desktop must be running and signed in: preman
   borrows that window's own session and never asks for a password. gRPC requests
-  arrive descriptor-only — they run, but editing one against a .proto means
-  adding the file and a localResources.specs entry by hand.
+  arrive descriptor-only — they run. To use a .proto, try it first with
+  ${pc.bold("preman run <request> --proto <file>")}, then pick the method in the app to
+  keep it; ${pc.bold("preman protos --check")} compiles every declared proto.
 
 ${pc.bold("open")}
   Hands the workspace to preman.app: it starts the app if it is not running, and

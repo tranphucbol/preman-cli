@@ -6,7 +6,7 @@
 
 use preman_errors::PremanError;
 use preman_import::curl::{ParsedCurl, name_for_url, parse_curl};
-use preman_import::grpcurl::{ParsedGrpcurl, name_for_method, parse_grpcurl};
+use preman_import::grpcurl::{IMPORT_PATH_FLAG, ParsedGrpcurl, name_for_method, parse_grpcurl};
 use preman_import::plan::DroppedFlag;
 use preman_import::shell::split_words;
 use preman_postman::convert::{GRPC_KEY_ORDER, HTTP_KEY_ORDER, shape};
@@ -293,6 +293,8 @@ fn name_line(text: &str) -> Option<(usize, usize)> {
 struct GrpcSchema {
     plan: Option<SpecPlan>,
     location: Option<String>,
+    /// Every `-import-path` found a `-proto`, so none of them is dropped.
+    import_paths_used: bool,
 }
 
 /// `schemaFor`: the three ways a `grpcurl` names its schema, and what each one costs.
@@ -316,20 +318,16 @@ fn schema_for(
         return Ok(GrpcSchema {
             plan: None,
             location: None,
+            import_paths_used: false,
         });
     }
 
-    // A relative `-proto` is anchored at the workspace root, the one directory both front ends
-    // agree on; an absolute path is untouched.
     let mut present = Vec::new();
+    let mut used = Vec::new();
     for proto in &parsed.protos {
-        let located = if path::is_absolute(proto) {
-            proto.clone()
-        } else {
-            path::resolve(&[root, proto])
-        };
-        if exists(&located) {
+        if let Some((located, import_path)) = locate_proto(root, proto, &parsed.import_paths) {
             present.push(located);
+            used.extend(import_path.filter(|dir| !used.contains(dir)));
         } else {
             warnings.push(format!(
                 "{proto} is not on this machine, so it is named but not declared"
@@ -344,8 +342,11 @@ fn schema_for(
         return Ok(GrpcSchema {
             plan: None,
             location: parsed.protos.first().cloned(),
+            import_paths_used: false,
         });
     }
+    let import_paths_used =
+        !parsed.import_paths.is_empty() && parsed.import_paths.iter().all(|dir| used.contains(dir));
 
     let plan = plan_specs_in(root, &present, &PlanOptions::default(), shared_root)?;
     for entry in &plan.entries {
@@ -363,6 +364,29 @@ fn schema_for(
     Ok(GrpcSchema {
         plan: Some(plan),
         location: Some(location),
+        import_paths_used,
+    })
+}
+
+/// Where a `-proto` is on this machine, and the `-import-path` it was found under. A relative
+/// path is tried at the workspace root first, the one directory both front ends agree on, then
+/// under each import path in order, as grpcurl reads it; a relative import path is anchored at
+/// the root too. An absolute path is untouched.
+fn locate_proto(
+    root: &str,
+    proto: &str,
+    import_paths: &[String],
+) -> Option<(String, Option<String>)> {
+    if path::is_absolute(proto) {
+        return exists(proto).then(|| (proto.to_owned(), None));
+    }
+    let at_root = path::resolve(&[root, proto]);
+    if exists(&at_root) {
+        return Some((at_root, None));
+    }
+    import_paths.iter().find_map(|dir| {
+        let located = path::resolve(&[root, dir, proto]);
+        exists(&located).then(|| (located, Some(dir.clone())))
     })
 }
 
@@ -394,9 +418,14 @@ fn plan_grpcurl(
     mut warnings: Vec<String>,
     shared_root: &str,
 ) -> Result<ImportPlan, PremanError> {
-    let parsed = parse_grpcurl(words)?;
+    let mut parsed = parse_grpcurl(words)?;
     warnings.extend(parsed.warnings.iter().cloned());
     let schema = schema_for(&args.root, &parsed, &mut warnings, shared_root)?;
+    if schema.import_paths_used {
+        parsed
+            .dropped
+            .retain(|d| d.flag.trim_start_matches('-') != IMPORT_PATH_FLAG);
+    }
     let name = free_name(
         args.parent_dir.as_deref(),
         &name_for_method(&parsed.method_path),

@@ -1,0 +1,56 @@
+{
+  "plan": {
+    "format": "grpcurl",
+    "kind": "grpc-request",
+    "name": "Echo (2)",
+    "request": {
+      "$kind": "grpc-request",
+      "name": "Echo (2)",
+      "url": "localhost:19099",
+      "methodPath": "test.echo.EchoService.Echo",
+      "message": {
+        "content": "{\"text\":\"hi\"}"
+      },
+      "metadata": [
+        {
+          "key": "x-team",
+          "value": "core"
+        }
+      ],
+      "schema": {
+        "source": "file",
+        "location": "/Users/Shared/postman-protos/echo/echo.proto"
+      }
+    },
+    "contents": "$kind: grpc-request\nname: Echo (2)\nurl: localhost:19099\nmethodPath: test.echo.EchoService.Echo\nschema:\n  source: file\n  location: /Users/Shared/postman-protos/echo/echo.proto\nmessage:\n  content: '{\"text\":\"hi\"}'\nmetadata:\n  - key: x-team\n    value: core\n",
+    "dropped": [
+      {
+        "flag": "-plaintext",
+        "reason": "preman infers TLS from the target and layers certificates through --ssl-*"
+      }
+    ],
+    "warnings": [],
+    "specs": {
+      "sharedRoot": "[CWD]/.protos",
+      "links": [
+        {
+          "name": "echo",
+          "target": "[CWD]/test/fixtures/ws/src/main/proto/echo",
+          "action": "create"
+        }
+      ],
+      "entries": [
+        {
+          "source": "[CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto",
+          "declared": "/Users/Shared/postman-protos/echo/echo.proto",
+          "link": "echo",
+          "duplicate": false
+        }
+      ],
+      "conflicts": []
+    }
+  },
+  "name": "Echo (2)",
+  "destination": "payment",
+  "file": null
+}

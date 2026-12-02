@@ -21,6 +21,9 @@ preman run [<collection/request>]
 preman run <collection|folder>
 preman env show
 preman env set <key> <value>
+preman protos [--check]
+preman protos link <name> <dir> [--repoint]
+preman lint [--strict]
 preman import [curl|grpcurl] --into <group> [--name <name>] [--from <path>] [--dry-run]
 preman import [curl|grpcurl] --into <group> -- <pasted command…>
 preman copy <collection/request>
@@ -53,6 +56,8 @@ preman open [<dir>]
 | `--safe-eval`                    | Expose `eval` to scripts, for the `eval(pm.environment.get("lib_code"))` library idiom. Also settable as `safeEval: true` in `.postman/preman.yaml`.                 |
 | `--no-save`                      | Do not write script-modified variables back to the environment file.                                                                                                 |
 | `--descriptor`                   | For gRPC, use the embedded descriptor instead of the `.proto` file.                                                                                                  |
+| `--proto <file>`                 | For gRPC, send with this `.proto` for one run instead of the request's schema. Nothing is written. Cannot be combined with `--descriptor`.                           |
+| `--import-path <dir>`            | Where a relative `--proto` and its imports are looked up, after the current directory. Repeatable.                                                                   |
 | `--bail`                         | Stop a collection or folder run at the first failure.                                                                                                                |
 | `-r, --reporter <name>`          | Select a reporter. Repeat the flag or comma-separate names.                                                                                                          |
 | `--reporter-json-export <path>`  | Write the JSON reporter output to a file.                                                                                                                            |
@@ -292,7 +297,9 @@ Positional one is `url`, positional two is `methodPath` with `/` rewritten to `.
 would be read from standard input at run time and there is none.
 
 `-proto` is not a request field. It is fed to the same planner `preman protos` uses, so a proto on
-disk is declared through a shared link and the imported request runs on the first send. Three cases:
+disk is declared through a shared link and the imported request runs on the first send. A relative
+`-proto` is looked up from the workspace root, then under each `-import-path`; when every
+`-import-path` located a proto, the flag is not reported as dropped. Three cases:
 
 | The paste                  | What is written                                                                | Runs                      |
 | -------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
@@ -518,6 +525,12 @@ import "asset/asset-exchange-v2-common.proto";
 If the file is missing or cannot be loaded, `preman` falls back to the base64 `methodDescriptor`
 stored in the request and prints a warning. The descriptor is a snapshot from when the request was
 saved and may be stale or contain only one method. `--descriptor` forces this path.
+
+`--proto <file>` replaces both for one run: the file is loaded with no descriptor fallback, its
+`--import-path` directories come first among the include directories, and nothing is written.
+`preman protos --check` compiles every declared spec the same way and exits `1` if any fails; `preman
+lint` reports a `methodPath` its compiled proto lacks as `grpc-method-unknown`
+([ADR 089](decisions/089-the-cli-names-a-proto-for-one-run.md)).
 
 A path under `/Users/Shared/postman-protos` — in `localResources.specs` or in a request's
 `schema.location` — is a declaration rather than a literal location, and it is read against two

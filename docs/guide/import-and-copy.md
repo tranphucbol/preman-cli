@@ -43,9 +43,13 @@ preman import --into payment -- grpcurl -plaintext \
   -d '{"id":"r-1"}' localhost:9090 refund.v1.RefundService/Get
 ```
 
+A relative `-proto` is looked up from the workspace root, then under each `-import-path` the paste
+names, the way `grpcurl` reads it; the file it finds is declared and becomes `schema.location`.
+
 A paste with no `-proto` relies on gRPC server reflection, which `preman` does not do. It is still
 imported — the target, metadata, and message are worth keeping — and it says so at import time and
-again when the run reaches schema resolution.
+again when the run reaches schema resolution. `preman run <request> --proto <file>` sends it against
+a local `.proto` without writing anything.
 
 The desktop app does the same from the sidebar header's import button, **File ▸ Import from cURL or
 grpcurl…**, a group's context menu, or the command palette. The dialog pre-fills itself from the

@@ -100,6 +100,7 @@ code, each naming the ADRs it came from.
 | [084](084-a-requests-proto-is-its-schema-location.md)                      | A request's proto is its `schema.location`; declarations are a catalogue                   |
 | [085](085-proto-failures-say-where.md)                                     | A `.proto` failure says where; `run` says how to fix a missing one                         |
 | [086](086-an-import-warning-quotes-the-error-a-send-raises.md)             | A grpcurl import with no `-proto` quotes the error a send raises                           |
+| [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -542,5 +543,8 @@ a missing import names the file it probably meant, and `run` gives a missing `sc
 
 086 came from the same review: a grpcurl paste with no `-proto` warned of an error a send never
 raises, and now quotes `no usable schema for`, kept as known differences the way 085 keeps its own.
+
+089 is that review's CLI item: `run --proto` and `--import-path` for one run, `import grpcurl`
+keeping `-import-path`, `protos --check`, and lint's `grpc-method-unknown`.
 
 `TEMPLATE.md` is the shape of a new one.

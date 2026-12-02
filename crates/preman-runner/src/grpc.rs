@@ -268,11 +268,21 @@ pub(crate) fn run_grpc_request(
     let sent_message = parse_message_body(live.body().raw(), AFTER_SCRIPTS_BODY_LABEL)?;
 
     // 2. Resolve schema and target from the possibly changed route.
-    let descriptor = field(request, "methodDescriptor").map(yaml_to_json);
-    let include_dirs_for = |spec: &str| options.resources.include_dirs_for(spec);
+    // `--proto` replaces the request's schema outright: falling back to its descriptor would send
+    // with a schema the user just said not to use.
+    let overridden = options.schema_override;
+    let descriptor = match overridden.proto {
+        Some(_) => None,
+        None => field(request, "methodDescriptor").map(yaml_to_json),
+    };
+    let include_dirs_for =
+        |spec: &str| overridden.include_dirs(options.resources.include_dirs_for(spec));
     let method = resolve_method(&ResolveMethodOptions {
         request_file_path: &entry.file_path,
-        schema_location: field(request, "schema").and_then(|schema| text(schema, "location")),
+        schema_location: overridden
+            .proto
+            .as_deref()
+            .or_else(|| field(request, "schema").and_then(|schema| text(schema, "location"))),
         method_descriptor: descriptor.as_ref(),
         method_path: live.method(),
         include_dirs_for: &include_dirs_for,

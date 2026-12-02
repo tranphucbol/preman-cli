@@ -10,6 +10,7 @@ use preman_api::inspect::describe_workspace;
 use preman_api::lint::lint_workspace;
 use preman_api::migrate::{MigrateArgs, list_cloud_workspaces, migrate_cloud_workspace};
 use preman_api::selection::EnvironmentChoice;
+use preman_api::spec_check::check_specs;
 use preman_api::specs::{describe_specs, link_checkout};
 use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::{js_trim, number_to_string};
@@ -34,7 +35,7 @@ use crate::render::import::{ImportReport, render_import};
 use crate::render::lint::render_lint;
 use crate::render::list::render_list;
 use crate::render::migrate::{render_migration, render_workspace_list};
-use crate::render::protos::{render_link_write, render_specs};
+use crate::render::protos::{render_check, render_link_write, render_specs};
 use crate::reporters::{
     Reporter, has_human_reporter, render_reports, reporter_names, resolve_reporter_targets,
 };
@@ -353,6 +354,15 @@ fn protos_command(
 ) -> Result<Exit, PremanError> {
     let sub = rest.first().map_or("show", String::as_str);
     match sub {
+        "show" if values.flag("check") => {
+            let check = check_specs(dir)?;
+            out(&format!("{}\n", render_check(&check, json)));
+            Ok(if check.failed == 0 {
+                Exit::Ok
+            } else {
+                Exit::Cli
+            })
+        }
         "show" => {
             out(&format!("{}\n", render_specs(&describe_specs(dir)?, json)));
             Ok(Exit::Ok)
@@ -511,6 +521,8 @@ fn run_command(
         vars: parse_vars(values.strings("var"))?,
         save: !values.flag("no-save"),
         prefer_descriptor: values.flag("descriptor"),
+        proto: owned(values.string("proto")),
+        import_paths: values.strings("import-path").to_vec(),
         bail: values.flag("bail"),
         working_dir: owned(values.string("working-dir")),
         insecure_file_read: values.flag("insecure-file-read"),

@@ -21,6 +21,11 @@ pub struct ParsedGrpcurl {
     pub metadata: Vec<KeyValueEntry>,
     /// The `-proto` paths as written, in order.
     pub protos: Vec<String>,
+    /// The `-import-path` values as written, in order. They are also in `dropped`: a request
+    /// file has no field for them, so the planner only uses them to find a relative `-proto`
+    /// (record 089). Not serialised, so the recorded parse results read as they were.
+    #[serde(skip)]
+    pub import_paths: Vec<String>,
     pub dropped: Vec<DroppedFlag>,
     pub warnings: Vec<String>,
 }
@@ -59,6 +64,8 @@ const REFLECTION_REASON: &str = "preman reads .proto files rather than server re
 const PROTOSET_REASON: &str = "preman declares .proto sources; pass -proto instead";
 const INCLUDE_REASON: &str =
     "preman derives include dirs by climbing from the .proto to its checkout";
+/// `-import-path`'s name without its dashes, as `dropped` may spell it with one or two.
+pub const IMPORT_PATH_FLAG: &str = "import-path";
 const NO_REPRESENTATION_REASON: &str = "a request file has no field for it";
 const STDIN_BODY_REASON: &str = "reads the message from stdin";
 
@@ -137,6 +144,7 @@ struct GrpcurlState {
     message: Option<String>,
     metadata: Vec<KeyValueEntry>,
     protos: Vec<String>,
+    import_paths: Vec<String>,
     dropped: Vec<DroppedFlag>,
     warnings: Vec<String>,
 }
@@ -184,7 +192,10 @@ fn apply_flag(state: &mut GrpcurlState, flag: &Flag) -> Result<(), PremanError> 
 
     if let Some(reason) = drop_reason(&flag.name) {
         if FLAGS_WITH_VALUE.contains(&flag.name.as_str()) {
-            require_value(flag)?;
+            let value = require_value(flag)?;
+            if flag.name == IMPORT_PATH_FLAG {
+                state.import_paths.push(value);
+            }
         }
         drop_flag(&mut state.dropped, &flag.spelling, reason);
         return Ok(());
@@ -257,6 +268,7 @@ pub fn parse_grpcurl(words: &[String]) -> Result<ParsedGrpcurl, PremanError> {
         message: state.message,
         metadata: state.metadata,
         protos: state.protos,
+        import_paths: state.import_paths,
         dropped: state.dropped,
         warnings: state.warnings,
     })

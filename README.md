@@ -139,7 +139,9 @@ target localhost:9095 [plaintext] (request url) · schema proto-file
    `postman/collections` directory; `-d <path>` points it at another repository.
 2. `preman run <collection>` runs every request in a collection or folder in Postman order;
    `-e <name>` picks the environment.
-3. If a gRPC request cannot find its schema, `preman protos` names the link that is missing.
+3. If a gRPC request cannot find its schema, `preman protos` names the link that is missing,
+   `preman protos --check` compiles every declared proto, and
+   `preman run <request> --proto <file> --import-path <dir>` tries one for a single run.
 4. In the app, **Open workspace…** on the same repository shows the same requests; on macOS,
    `preman open` opens it there from the terminal.
 

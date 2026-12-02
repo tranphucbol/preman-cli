@@ -48,6 +48,10 @@ where the file is not on this machine, the request is still written and says whi
 when you run it. Request kinds `preman` cannot run, websockets among them, are skipped and named one
 line each, so it is clear what stayed behind.
 
+When gRPC requests were migrated, the report ends with the way to a `.proto`: try one with
+`preman run <request> --proto <file> [--import-path <dir>]`, keep it by picking the method in the
+app, and compile what is declared with `preman protos --check`.
+
 ## In the app
 
 The desktop app does the same thing from **File ▸ Migrate from Postman…**, or the command palette:

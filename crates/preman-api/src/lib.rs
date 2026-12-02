@@ -6,6 +6,7 @@
 //! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
 //! - [`lint`], [`specs`], [`inspect`], [`environments`]: what the CLI `lint`, `protos`, `list`
 //!   and `env` commands read and write.
+//! - [`spec_check`]: `preman protos --check`, every declared proto compiled the way Send would.
 //! - [`protos`]: the method index and request skeletons over the declared specs.
 //! - [`import`]: a pasted `curl` or `grpcurl`, planned as a request file, then written.
 //! - [`command`]: a request copied back out as a `curl` or `grpcurl` command, scripts unrun.
@@ -29,6 +30,7 @@ pub mod mutate;
 pub mod protos;
 pub mod select;
 pub mod selection;
+pub mod spec_check;
 pub mod specs;
 pub mod variables;
 pub mod watch;

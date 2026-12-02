@@ -28,6 +28,7 @@ use crate::runner::{
     GroupRun, Machine, RequestRun, RunOptions, SINGLE, Warm, collection_variables, new_store,
     run_group, run_request,
 };
+use crate::schema_override::{SchemaOverride, resolve_schema_override};
 
 /// A single-request run has exactly one request to report progress against.
 const SINGLE_REQUEST_TOTAL: u64 = 1;
@@ -59,6 +60,12 @@ pub struct RunSelectionArgs {
     pub vars: IndexMap<String, String>,
     pub save: bool,
     pub prefer_descriptor: bool,
+    /// `--proto`: read this `.proto` for every gRPC request instead of its `schema.location`.
+    /// Relative to `cert_base_dir`, then to each import path. Nothing is written back.
+    pub proto: Option<String>,
+    /// `--import-path`: searched for imports before the derived roots. Relative to
+    /// `cert_base_dir`.
+    pub import_paths: Vec<String>,
     /// Stop a collection run at the first request that does not fully succeed.
     pub bail: bool,
     pub working_dir: Option<String>,
@@ -167,6 +174,7 @@ struct Prepared {
     script_timeout_ms: u64,
     safe_eval: bool,
     prefer_descriptor: bool,
+    schema_override: SchemaOverride,
     save: bool,
     sink: Option<Arc<dyn RunEventSink>>,
     bodies: Option<Arc<Mutex<BodyStore>>>,
@@ -196,6 +204,7 @@ impl Prepared {
             script_timeout_ms: self.script_timeout_ms,
             safe_eval: self.safe_eval,
             prefer_descriptor: self.prefer_descriptor,
+            schema_override: &self.schema_override,
             save: self.save,
             sink: self.sink.clone(),
             bodies: self.bodies.clone(),
@@ -208,6 +217,12 @@ impl Prepared {
 /// environment, before any thread is involved. Every error here is one nothing was emitted for.
 fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, PremanError> {
     let port = ports.select.unwrap_or(&FAIL_ON_AMBIGUITY);
+    let schema_override = resolve_schema_override(
+        args.proto.as_deref(),
+        &args.import_paths,
+        args.prefer_descriptor,
+        &args.cert_base_dir,
+    )?;
     let ws = require_workspace(&args.dir)?;
     let files = FileReader::new(
         args.working_dir.as_deref().unwrap_or(&ws.root),
@@ -271,6 +286,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         timeout_ms: args.timeout_ms,
         script_timeout_ms: args.script_timeout_ms,
         prefer_descriptor: args.prefer_descriptor,
+        schema_override,
         save: args.save,
         sink: ports.sink,
         bodies: ports.bodies,

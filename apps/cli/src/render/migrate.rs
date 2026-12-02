@@ -16,6 +16,14 @@ const KIND_LABELS: [(&str, &str, &str); 5] = [
 ];
 const HEADLINE_KINDS: [&str; 3] = ["collection", "folder", "environment"];
 const REQUEST_KINDS: [&str; 2] = ["grpc-request", "http-request"];
+const GRPC_KIND: &str = "grpc-request";
+/// The cloud hands over no .proto, so a migrated gRPC request runs from its descriptor until it is
+/// given one; this says how, rather than leaving it to the help text (record 089).
+const GRPC_GUIDANCE: [&str; 3] = [
+    "gRPC requests run from their embedded descriptor. To use a .proto instead,",
+    "try it with `preman run <request> --proto <file> [--import-path <dir>]`, then pick",
+    "the method in the app to keep it; `preman protos --check` compiles what is declared.",
+];
 
 /// `PHASE_WIDTH`: the longest label, so the bar beside it does not jitter.
 const PHASE_WIDTH: usize = 20;
@@ -151,6 +159,10 @@ pub fn render_migration(outcome: &MigrationOutcome, json: bool) -> String {
             .map(|k| format!("  {}", labelled(k, count(k)))),
     );
     lines.extend(skipped_lines(outcome));
+    if count(GRPC_KIND) > 0 {
+        lines.push(String::new());
+        lines.extend(GRPC_GUIDANCE.iter().map(|line| format!("  {}", dim(line))));
+    }
     if outcome.dry_run {
         lines.push(String::new());
         lines.extend(outcome.files.iter().map(|f| format!("  {}", dim(f))));
@@ -187,5 +199,29 @@ mod tests {
             "  reading collections   █████░░░░░░░░░░░░░░░  25%  1/4  1 read"
         );
         assert!(render_progress(&progress(Some(0), 0), 80).contains("████████████████████ 100%"));
+    }
+
+    fn migrated(kinds: &[(&str, usize)]) -> MigrationOutcome {
+        MigrationOutcome {
+            root: "/tmp/out".to_owned(),
+            workspace_id: "ws-1".to_owned(),
+            workspace_name: "Payments".to_owned(),
+            dry_run: false,
+            counts: kinds.iter().map(|(k, n)| ((*k).to_owned(), *n)).collect(),
+            skipped: Vec::new(),
+            files: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn given_migrated_grpc_requests_when_reported_then_the_way_to_a_proto_is_named() {
+        crate::color::set_enabled(false);
+
+        let grpc = render_migration(&migrated(&[("collection", 1), ("grpc-request", 2)]), false);
+        let http = render_migration(&migrated(&[("collection", 1), ("http-request", 2)]), false);
+
+        assert!(grpc.contains("--proto <file>"), "{grpc}");
+        assert!(grpc.contains("preman protos --check"), "{grpc}");
+        assert!(!http.contains("--proto"), "{http}");
     }
 }

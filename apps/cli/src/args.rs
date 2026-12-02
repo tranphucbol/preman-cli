@@ -72,6 +72,8 @@ pub const OPTIONS: &[OptionSpec] = &[
     many("var", None),
     flag("no-save", None),
     flag("descriptor", None),
+    text("proto", None),
+    many("import-path", None),
     flag("bail", None),
     many("reporter", Some('r')),
     text("reporter-json-export", None),
@@ -88,6 +90,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     flag("dry-run", None),
     flag("repoint", None),
     flag("strict", None),
+    flag("check", None),
     flag("help", Some('h')),
     flag("version", None),
 ];

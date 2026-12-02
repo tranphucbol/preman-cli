@@ -37,21 +37,24 @@ if [ -d "$known" ] && [ -n "$(ls -A "$known")" ]; then
   rm -rf "$overlay"
   mkdir -p "$overlay"
   trap 'rm -f "$link"; rm -rf "$overlay"' EXIT
-  for diff in "$known"/*; do
-    recorded="$cases/$(basename "$diff")"
+  # A known difference may also be one file under a case's .out folder (record 089): it replaces
+  # that file, and the rest of the folder stays as recorded.
+  while IFS= read -r -d '' diff; do
+    name="${diff#"$known"/}"
+    recorded="$cases/$name"
     if [ ! -e "$recorded" ]; then
-      echo "known-diffs/$(basename "$diff") replaces no recorded file" >&2
+      echo "known-diffs/$name replaces no recorded file" >&2
       exit 1
     fi
     if cmp -s "$diff" "$recorded"; then
-      echo "known-diffs/$(basename "$diff") no longer differs from the recording" >&2
+      echo "known-diffs/$name no longer differs from the recording" >&2
       exit 1
     fi
-  done
+  done < <(find "$known" -type f -print0)
   # cp, not tar: macOS tar decomposes non-ASCII names (trap-111-import writes `héllo wörld`).
   cp -R "$cases"/. "$overlay"/
   rm -rf "$overlay/known-diffs"
-  cp "$known"/* "$overlay"/
+  cp -R "$known"/. "$overlay"/
   ln -s "$overlay" "$link"
   status=0
   (cd "$root" && rust-anything app replay . --build "$build" "$@") || status=$?
