@@ -25,7 +25,7 @@ reason that is wrong for its event.
 
 The recordings are not re-recorded (066). The new text is kept as known differences beside them:
 `crates/preman-api/tests/recorded/command.known-diffs.jsonl` (the four scenarios with an
-`onMessage` script) and `tests/cases/known-diffs/` (`copy-grpc`, `copy-grpc-tls`). Two of the
-command recordings share the name `tls override on`, one per fixture, so a known-difference row may
-now carry `"fixture"` to name only the one recorded on that fixture. `crates/preman-api/tests/copy.rs`
-asserts both reasons.
+`onMessage` script) and `tests/cases/known-diffs/` (`copy-grpc`, `copy-grpc-tls`,
+`copy-grpc-json`). Two of the command recordings share the name `tls override on`, one per fixture,
+so a known-difference row may now carry `"fixture"` to name only the one recorded on that fixture.
+`crates/preman-api/tests/copy.rs` asserts both reasons.

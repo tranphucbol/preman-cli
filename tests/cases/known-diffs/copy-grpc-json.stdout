@@ -1,0 +1,66 @@
+{
+  "format": "grpcurl",
+  "kind": "grpc-request",
+  "words": [
+    "grpcurl",
+    "-d",
+    "{\"text\":\"ping\"}",
+    "-plaintext",
+    "-proto",
+    "[CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto",
+    "-import-path",
+    "[CWD]/test/fixtures/ws/src/main/proto",
+    "-import-path",
+    "[CWD]/test/fixtures/ws",
+    "-import-path",
+    "[CWD]/test/fixtures/ws/src",
+    "-import-path",
+    "[CWD]/test/fixtures/ws/src/main",
+    "-import-path",
+    "[CWD]/test/fixtures/ws/src/main/proto/echo",
+    "-import-path",
+    "[..]",
+    "localhost:47101",
+    "test.echo.EchoService/Ping"
+  ],
+  "command": "grpcurl -d '{\"text\":\"ping\"}' -plaintext -proto [CWD]/test/fixtures/ws/src/main/proto/echo/echo.proto -import-path [CWD]/test/fixtures/ws/src/main/proto -import-path [CWD]/test/fixtures/ws -import-path [CWD]/test/fixtures/ws/src -import-path [CWD]/test/fixtures/ws/src/main -import-path [CWD]/test/fixtures/ws/src/main/proto/echo -import-path [..] localhost:47101 test.echo.EchoService/Ping",
+  "unexpressed": [
+    {
+      "field": "collection payment grpc:beforeInvoke",
+      "reason": "not run; a script that sets a header is not in this command"
+    },
+    {
+      "field": "onMessage",
+      "reason": "not run; a command prints the response and runs no script on its messages"
+    },
+    {
+      "field": "pm.test assertions",
+      "reason": "a command has no test result"
+    },
+    {
+      "field": "variable writeback",
+      "reason": "--save writes the environment after a run; a command writes nothing"
+    },
+    {
+      "field": "cookie jar",
+      "reason": "populated by earlier responses in a run"
+    },
+    {
+      "field": "timeout",
+      "reason": "a preman run option, not a request field"
+    },
+    {
+      "field": "iteration data",
+      "reason": "a command is one call"
+    }
+  ],
+  "revealed": [
+    {
+      "name": "grpc_url",
+      "scope": "environment"
+    }
+  ],
+  "warnings": [
+    "-proto and -import-path are paths on this machine"
+  ]
+}
