@@ -30,9 +30,9 @@ pub mod update;
 pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
-    EngineResponse, FieldEdit, MethodChoice, MethodChoices, NodeDocument, PathStep, RequestDraft, SchemaDescription,
-    SchemaFailure, SchemaHealth, TextPreview, VariableBinding, VariableLayer, VariableScope, VariableView,
-    VariableWrite,
+    EngineResponse, FieldEdit, MethodChoice, MethodChoices, MethodSource, NodeDocument, PathStep, ProtoOrigin,
+    RequestDraft, SchemaDescription, SchemaFailure, SchemaHealth, TextPreview, VariableBinding, VariableLayer,
+    VariableScope, VariableView, VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{

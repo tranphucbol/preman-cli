@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,6 +47,11 @@ const ECHO_LOCATION = "location: ../../../src/main/proto/echo/echo.proto";
 const BROKEN_LOCATION = "location: ../../../src/main/proto/echo/broken.proto";
 // Line 4 names a message without a name: the chip says the line, the popover the column.
 const BROKEN_PROTO = 'syntax = "proto3";\npackage test.broken;\n\nmessage {\n';
+const BROKEN_FILE = join(WORKSPACE, "src", "main", "proto", "echo", "broken.proto");
+const NOT_LOADED = "Not loaded";
+const BROKEN_SPEC = "../src/main/proto/echo/broken.proto";
+// Undeclared in the fixture: the picker only meets it when it scans for protos.
+const STREAM_METHOD = "test.echo.StreamService.Chat";
 const CREATED_NAME = "Made With Ping";
 const UNNAMED_METHOD = "No Method Yet";
 
@@ -78,6 +83,15 @@ function methodRows(): Promise<string[]> {
   return browser.execute(() =>
     [...document.querySelectorAll("#method-picker-rows [role=option]")].map(
       (row) => row.getAttribute("data-id")?.split("#").pop() ?? "",
+    ),
+  );
+}
+
+/** The file headings the unfiltered picker groups its methods under, in order. */
+function groupHeadings(): Promise<string[]> {
+  return browser.execute(() =>
+    [...document.querySelectorAll("#method-picker-rows [data-group]")].map(
+      (heading) => heading.getAttribute("data-group") ?? "",
     ),
   );
 }
@@ -351,7 +365,7 @@ describe("protos, the command and the runner in a real workspace", () => {
   });
 
   it("givenABrokenProto_whenChosenFromTheChip_thenItSaysWhereAndSaveWritesOnlyTheLocation", async () => {
-    const broken = join(WORKSPACE, "src", "main", "proto", "echo", "broken.proto");
+    const broken = BROKEN_FILE;
     writeFileSync(broken, BROKEN_PROTO);
     const before = readFileSync(ECHO_FILE, "utf8");
     await open("Echo");
@@ -432,5 +446,72 @@ describe("protos, the command and the runner in a real workspace", () => {
     });
     await browser.keys("Escape");
     await expect($("#method-picker")).not.toBeExisting();
+  });
+
+  it("givenADeclaredProtoThatDoesNotLoad_whenThePickerOpens_thenItsRowSaysWhereAndOpensProtos", async () => {
+    const before = readFileSync(RESOURCES_FILE, "utf8");
+    writeFileSync(BROKEN_FILE, BROKEN_PROTO);
+    writeFileSync(RESOURCES_FILE, before.replace(`    - ${REMOVED}\n`, `    - ${REMOVED}\n    - ${BROKEN_SPEC}\n`));
+    try {
+      await open("Echo");
+      await expect($("#request-method-path")).toHaveValue(ECHO_METHOD);
+      await $("#request-pick-method").click();
+      await browser.waitUntil(async () => (await methodRows()).length === 3, {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the broken proto never got its row",
+      });
+      // Methods under their file's heading, the file that does not load after them under its own.
+      expect(await methodRows()).toEqual([ECHO_METHOD, PING_METHOD, BROKEN_FILE]);
+      expect(await groupHeadings()).toEqual([ECHO_PROTO, NOT_LOADED]);
+      const row = `#method-picker-rows [data-kind=proto][data-id="${BROKEN_FILE}"]`;
+      await expect($(row)).toHaveText(expect.stringContaining("failed · 4:"));
+      // The failure is the row's, not the window's.
+      await expect($("#failure-banner [role=alert]")).not.toBeExisting();
+      expect(await text("#failure-banner")).not.toContain("broken.proto");
+
+      await $(row).click();
+      await expect($("#method-picker")).not.toBeExisting();
+      await expect($("#protos-pane")).toBeDisplayed();
+      await $("#protos-close").click();
+      await expect($("#protos-pane")).not.toBeExisting();
+    } finally {
+      writeFileSync(RESOURCES_FILE, before);
+      // The checkout scan would find it and list it beside what the next test reads.
+      rmSync(BROKEN_FILE, { force: true });
+    }
+  });
+
+  it("givenAWorkspaceDeclaringNoProtos_whenThePickerOpens_thenItOffersTheProtosFoundInItsCheckout", async () => {
+    const before = readFileSync(RESOURCES_FILE, "utf8");
+    writeFileSync(RESOURCES_FILE, before.replace(/localResources:\n {2}specs:\n( {4}- .*\n)+/, ""));
+    try {
+      await $("#request-pick-method").click();
+      await expect($("#method-picker-notice")).toHaveAttribute("data-notice", "no-protos", { wait: PLAN_TIMEOUT_MS });
+      await expect($("#method-picker-notice")).toHaveText(
+        expect.stringContaining("This workspace declares no protos."),
+      );
+      await browser.waitUntil(async () => (await methodRows()).includes(ECHO_METHOD), {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the found protos' methods never arrived",
+      });
+      // Found, not declared: each file's heading says so, and streaming methods are marked.
+      expect((await groupHeadings()).every((heading) => heading.endsWith("· not declared"))).toBe(true);
+      await expect($(`#method-picker-rows [data-id$="#${STREAM_METHOD}"]`)).toHaveText(
+        expect.stringContaining("streaming, not supported"),
+      );
+      await expect($("#method-picker")).not.toHaveText(expect.stringContaining("Nothing matches."));
+
+      // The request's own echo.proto is offered with the two the walk found, not left behind.
+      await expect($("#method-picker-declare-found")).toHaveText("Declare the 3 found");
+      await $("#method-picker-declare-found").click();
+      await expect($("#method-picker")).not.toBeExisting();
+      await expect($("#protos-review")).toBeDisplayed({ wait: PLAN_TIMEOUT_MS });
+      expect(await $$("#protos-review [data-planned]").length).toBeGreaterThan(0);
+      await $("#protos-cancel").click();
+      await $("#protos-close").click();
+      await expect($("#protos-pane")).not.toBeExisting();
+    } finally {
+      writeFileSync(RESOURCES_FILE, before);
+    }
   });
 });

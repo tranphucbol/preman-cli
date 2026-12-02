@@ -4,7 +4,9 @@
 mod support;
 
 use preman_api::lint::lint_workspace_in;
-use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
+use preman_api::proto_health::SpecState;
+use preman_api::protos::{ProtoCache, ProtoOrigin, SchemaState, request_proto, request_skeleton};
+use preman_api::specs::find_proto_files;
 use preman_workspace::path;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
@@ -131,6 +133,132 @@ fn given_no_declared_specs_when_the_picker_lists_for_a_request_then_its_own_prot
         ["test.echo.EchoService.Echo", "test.echo.EchoService.Ping"]
     );
     assert!(index.methods.iter().all(|m| m.undeclared));
+}
+
+#[test]
+fn given_no_declared_specs_when_the_picker_indexes_then_the_checkouts_protos_are_offered_undeclared()
+ {
+    let ws = clone_ws();
+    without_declared_specs(&ws.root);
+    let mut cache = ProtoCache::new(ws.root.clone());
+
+    let index = cache.picker_index(None).unwrap();
+
+    let found: Vec<(String, ProtoOrigin, SpecState)> = index
+        .sources
+        .iter()
+        .map(|source| {
+            (
+                path::basename(&source.health.spec),
+                source.origin,
+                source.health.state,
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("common.proto".to_owned(), ProtoOrigin::Found, SpecState::Ok),
+            ("echo.proto".to_owned(), ProtoOrigin::Found, SpecState::Ok),
+            (
+                "streaming.proto".to_owned(),
+                ProtoOrigin::Found,
+                SpecState::Ok
+            ),
+        ]
+    );
+    assert!(index.methods.iter().all(|m| m.undeclared));
+    assert!(
+        index
+            .methods
+            .iter()
+            .any(|m| m.method_path == "test.echo.StreamService.Chat" && m.streaming)
+    );
+    // The plain index is what the CLI and the recordings read: it never walks the checkout.
+    assert!(cache.index().unwrap().sources.is_empty());
+}
+
+#[test]
+fn given_declared_specs_when_the_picker_indexes_then_nothing_is_walked_and_each_spec_says_how_it_stood()
+ {
+    let ws = clone_ws();
+    let echo = path::join(&[&ws.root, "src", "main", "proto", "echo", "echo.proto"]);
+    let mut cache = ProtoCache::new(ws.root.clone());
+
+    let index = cache.picker_index(None).unwrap();
+
+    assert_eq!(index.sources.len(), 2, "{:?}", index.sources);
+    assert!(
+        index
+            .sources
+            .iter()
+            .all(|source| source.origin == ProtoOrigin::Declared && source.health.failure.is_none())
+    );
+    assert_eq!(
+        index
+            .sources
+            .iter()
+            .find(|source| source.health.spec == echo)
+            .map(|source| source.health.methods),
+        Some(2)
+    );
+
+    std::fs::write(
+        &echo,
+        "syntax = \"proto3\";\npackage test.echo;\n\nmessage {\n",
+    )
+    .unwrap();
+    let index = cache.picker_index(None).unwrap();
+    let broken = index
+        .sources
+        .iter()
+        .find(|source| source.health.spec == echo)
+        .unwrap();
+    assert_eq!(broken.health.state, SpecState::Failed);
+    let failure = broken.health.failure.as_ref().unwrap();
+    assert!(
+        failure.message.starts_with("failed to load "),
+        "{}",
+        failure.message
+    );
+    assert_eq!(failure.location.as_ref().and_then(|at| at.line), Some(4));
+
+    std::fs::remove_file(&echo).unwrap();
+    let index = cache.picker_index(None).unwrap();
+    let missing = index
+        .sources
+        .iter()
+        .find(|source| source.health.spec == echo)
+        .unwrap();
+    assert_eq!(missing.health.state, SpecState::Missing);
+    assert_eq!(missing.health.failure, None);
+}
+
+#[test]
+fn given_a_tree_when_protos_are_found_then_hidden_and_skipped_directories_are_left_and_the_limit_holds()
+ {
+    let ws = clone_ws();
+    for dir in [".hidden", "node_modules", "a/b"] {
+        let dir = path::join(&[&ws.root, dir]);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(path::join(&[&dir, "x.proto"]), "syntax = \"proto3\";\n").unwrap();
+    }
+
+    let found = find_proto_files(&ws.root, 20);
+    let relative: Vec<String> = found
+        .iter()
+        .map(|file| path::relative(&ws.root, file))
+        .collect();
+    assert_eq!(
+        relative,
+        [
+            "a/b/x.proto",
+            "src/main/proto/echo/common.proto",
+            "src/main/proto/echo/echo.proto",
+            "src/main/proto/echo/streaming.proto",
+        ]
+    );
+    assert_eq!(find_proto_files(&ws.root, 1), found[..1]);
 }
 
 #[test]

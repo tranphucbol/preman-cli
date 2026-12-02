@@ -22,12 +22,16 @@ use preman_protobuf::ProtoLoadError;
 use preman_protobuf::json::stringify;
 use preman_protobuf::schema::{Schema, field_key, load_proto_file};
 use preman_workspace::discover::require_workspace;
+use preman_workspace::links::repo_root_for;
 use preman_workspace::resources::load_resources;
 use preman_workspace::text::{io_message, locale_compare};
 use preman_yaml::Value as Yaml;
 use prost_reflect::{EnumDescriptor, FieldDescriptor, FileDescriptor, Kind, MessageDescriptor};
 use serde::Serialize;
 use serde_json::{Map, Value};
+
+use crate::proto_health::{SpecHealth, spec_health};
+use crate::specs::find_proto_files;
 
 const NAME_SEPARATOR: char = '.';
 /// The number every proto3 enum's first value must carry, and the one a skeleton emits.
@@ -154,6 +158,29 @@ pub fn request_proto(request_file_path: &str, request: &Yaml) -> Option<String> 
 pub struct ProtoIndex {
     pub methods: Vec<ProtoMethod>,
     pub warnings: Vec<String>,
+    /// Each proto read, in the order read, and how it stood: what the picker groups its methods
+    /// under and shows a failure on. Not recorded: the TypeScript had only `warnings`.
+    #[serde(skip)]
+    pub sources: Vec<ProtoSource>,
+}
+
+/// Why a proto is in the index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProtoOrigin {
+    /// `.postman/resources.yaml` declares it.
+    Declared,
+    /// The request's own `schema.location`, undeclared (record 084).
+    Request,
+    /// A walk of the checkout found it, because the workspace declares nothing.
+    Found,
+}
+
+/// One proto the index read: its methods, or why it has none, as the Protos pane's row says it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProtoSource {
+    pub origin: ProtoOrigin,
+    pub health: SpecHealth,
 }
 
 /// One loaded spec as proto-loader's package definition would list it.
@@ -222,7 +249,14 @@ pub struct ProtoCache {
     specs: IndexMap<String, CachedSpec>,
     /// Each gRPC request file's `.proto`, by file, until the file's mtime moves.
     pub(crate) requests: HashMap<String, (SystemTime, Option<String>)>,
+    /// What [`find_proto_files`] found in the checkout, walked once per cache: a picker opened
+    /// again must not walk the tree again. Dropped with the cache when a declaration is written.
+    found: Option<Vec<String>>,
 }
+
+/// How many undeclared protos a workspace that declares none is offered: each is compiled for
+/// its methods, so the count bounds the first open's cost too.
+const FOUND_LIMIT: usize = 20;
 
 impl ProtoCache {
     pub fn new(root: impl Into<String>) -> Self {
@@ -230,6 +264,7 @@ impl ProtoCache {
             root: root.into(),
             specs: IndexMap::new(),
             requests: HashMap::new(),
+            found: None,
         }
     }
 
@@ -242,30 +277,75 @@ impl ProtoCache {
     /// workspace does not declare it: the picker then offers what that request already sends
     /// through, marked `undeclared`. A missing `own` adds nothing; Send reports it.
     pub fn index_with(&mut self, own: Option<&str>) -> Result<ProtoIndex, PremanError> {
+        self.index_from(own, false)
+    }
+
+    /// The method picker's index: [`index_with`](Self::index_with), and when the workspace
+    /// declares no proto, the methods of the first protos found in its checkout, marked
+    /// `undeclared` as `own`'s are, so choosing one offers to declare it.
+    pub fn picker_index(&mut self, own: Option<&str>) -> Result<ProtoIndex, PremanError> {
+        self.index_from(own, true)
+    }
+
+    fn index_from(&mut self, own: Option<&str>, scan: bool) -> Result<ProtoIndex, PremanError> {
         let resources = load_resources(&require_workspace(&self.root)?)?;
         let own = own.filter(|own| {
             !resources.specs.iter().any(|spec| spec == own) && std::path::Path::new(own).is_file()
         });
-        self.specs
-            .retain(|spec, _| resources.specs.contains(spec) || own == Some(spec.as_str()));
+        let found: Vec<String> = if scan && resources.specs.is_empty() {
+            self.found()
+                .into_iter()
+                .filter(|file| own != Some(file.as_str()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.specs.retain(|spec, _| {
+            resources.specs.contains(spec) || own == Some(spec.as_str()) || found.contains(spec)
+        });
 
+        let read: Vec<(String, ProtoOrigin)> = resources
+            .specs
+            .iter()
+            .map(|spec| (spec.clone(), ProtoOrigin::Declared))
+            .chain(own.map(|own| (own.to_owned(), ProtoOrigin::Request)))
+            .chain(found.into_iter().map(|file| (file, ProtoOrigin::Found)))
+            .collect();
         let mut methods = Vec::new();
         let mut warnings = Vec::new();
-        for spec in &resources.specs {
-            let cached = self.load(spec, &resources.include_dirs_for(spec));
-            methods.extend(cached.methods.iter().cloned());
-            warnings.extend(cached.warning.clone());
-        }
-        if let Some(own) = own {
-            let cached = self.load(own, &resources.include_dirs_for(own));
+        let mut sources = Vec::with_capacity(read.len());
+        for (spec, origin) in read {
+            let include_dirs = resources.include_dirs_for(&spec);
+            let cached = self.load(&spec, &include_dirs);
+            let undeclared = origin != ProtoOrigin::Declared;
             methods.extend(cached.methods.iter().map(|method| ProtoMethod {
-                undeclared: true,
+                undeclared,
                 ..method.clone()
             }));
             warnings.extend(cached.warning.clone());
+            sources.push(ProtoSource {
+                health: spec_health(&spec, cached, include_dirs),
+                origin,
+            });
         }
         methods.sort_by(|a, b| locale_compare(&a.method_path, &b.method_path));
-        Ok(ProtoIndex { methods, warnings })
+        Ok(ProtoIndex {
+            methods,
+            warnings,
+            sources,
+        })
+    }
+
+    /// The checkout's protos, or the workspace's when it is not in one: where a spec declared
+    /// from this workspace would most likely live.
+    fn found(&mut self) -> Vec<String> {
+        let root = &self.root;
+        self.found
+            .get_or_insert_with(|| {
+                let dir = repo_root_for(root).unwrap_or_else(|| root.clone());
+                find_proto_files(&dir, FOUND_LIMIT)
+            })
+            .clone()
     }
 
     /// `skeleton(methodPath, tokens)`: a JSON request body, with a string field named after a

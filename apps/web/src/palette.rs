@@ -23,6 +23,9 @@ const OVERLAY_CLASS: &str = "fixed inset-0 z-menu bg-black/50";
 const CONTENT_CLASS: &str = "fixed left-1/2 top-24 z-menu w-[36rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-dialog border border-line-strong bg-panel shadow-dialog";
 const INPUT_CLASS: &str = "w-full border-b border-line bg-transparent px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:outline-none";
 const ROW_CLASS: &str = "flex w-full items-center gap-2 px-3 text-left";
+/// A group's heading takes a row's height, so the list's height stays a count of lines.
+const HEADING_CLASS: &str = "flex items-end truncate px-3 pb-1 font-mono text-2xs text-ink-faint";
+const NOTICE_CLASS: &str = "flex flex-col gap-2 border-b border-line px-3 py-2.5 text-xs text-ink-dim";
 const VISIBLE_ROWS: usize = 10;
 const PLACEHOLDER: &str = "Go to a request, switch environment, run a command";
 const LABEL: &str = "Command palette";
@@ -34,6 +37,7 @@ fn kind_icon(kind: PaletteKind) -> &'static str {
         PaletteKind::Environment => icons::ENVIRONMENT,
         PaletteKind::Command => icons::PALETTE,
         PaletteKind::Method => icons::COLLECTION,
+        PaletteKind::Proto => icons::WARNING,
     }
 }
 
@@ -92,6 +96,9 @@ const COMMAND_PALETTE: PaletteIds = PaletteIds {
 /// `CommandPalette` itself, for whichever items it is handed: the Cmd+K box and the request
 /// editor's method picker are the same dialog, as they are in Electron. Mount it only while open,
 /// so the query and the highlight start fresh every time.
+///
+/// `notice` sits between the box and the rows: why the list is short, with what to do about it.
+/// With one, an empty unfiltered list says nothing more.
 #[component]
 pub fn PaletteDialog(
     ids: PaletteIds,
@@ -100,6 +107,7 @@ pub fn PaletteDialog(
     items: ReadSignal<Vec<PaletteItem>>,
     on_dismiss: EventHandler<()>,
     on_choose: EventHandler<PaletteItem>,
+    #[props(default)] notice: Option<Element>,
 ) -> Element {
     let appearance = use_context::<crate::shell::AppearanceStore>();
     let mut query = use_signal(String::new);
@@ -138,6 +146,12 @@ pub fn PaletteDialog(
 
     let current = rows();
     let count = current.len();
+    // Headings only while unfiltered: a ranked list interleaves the groups, and each row's detail
+    // then names its own.
+    let grouped = query.read().trim().is_empty();
+    let headings = if grouped { group_starts(&current) } else { Vec::new() };
+    let lines = count + headings.iter().filter(|start| start.is_some()).count();
+    let quiet = count == 0 && grouped && notice.is_some();
     rsx! {
         div { class: OVERLAY_CLASS, onclick: move |_| on_dismiss.call(()) }
         div {
@@ -188,18 +202,25 @@ pub fn PaletteDialog(
                     _ => {}
                 },
             }
+            if let Some(notice) = notice {
+                div { class: NOTICE_CLASS, {notice} }
+            }
             if count == 0 {
-                p { class: "px-3 py-6 text-center text-xs text-ink-faint", {NOTHING} }
+                if !quiet {
+                    p { class: "px-3 py-6 text-center text-xs text-ink-faint", {NOTHING} }
+                }
             } else {
                 div {
                     id: ids.rows,
                     role: "listbox",
                     class: "overflow-y-auto overscroll-contain",
-                    style: "height: {count.min(VISIBLE_ROWS) as f64 * row_height}px",
+                    style: "height: {lines.min(VISIBLE_ROWS) as f64 * row_height}px",
                     for (index, row) in current.into_iter().enumerate() {
                         RowView {
                             key: "{row.item.kind.name()}:{row.item.id}",
                             index,
+                            heading: headings.get(index).cloned().flatten(),
+                            grouped: grouped && row.item.group.is_some(),
                             row,
                             height: row_height,
                             active: index == active(),
@@ -212,10 +233,51 @@ pub fn PaletteDialog(
     }
 }
 
+/// For each row, the heading to draw above it: its group, where the row before had another.
+fn group_starts(rows: &[PaletteRow]) -> Vec<Option<String>> {
+    let mut previous: Option<&str> = None;
+    rows.iter()
+        .map(|row| {
+            let group = row.item.group.as_deref();
+            let starts = group.is_some() && group != previous;
+            previous = group;
+            starts.then(|| group.unwrap_or_default().to_owned())
+        })
+        .collect()
+}
+
 #[component]
-fn RowView(index: usize, row: PaletteRow, height: f64, active: bool, on_choose: EventHandler<usize>) -> Element {
+fn RowView(
+    index: usize,
+    heading: Option<String>,
+    row: PaletteRow,
+    grouped: bool,
+    height: f64,
+    active: bool,
+    on_choose: EventHandler<usize>,
+) -> Element {
     let state = if active { "bg-selected" } else { "hover:bg-hover" };
+    // Under a heading the detail would repeat it; the note is what is left to say.
+    let detail = if grouped {
+        row.item.note.clone()
+    } else {
+        row.item.detail.clone()
+    };
+    let glyph_tone = if row.item.kind == PaletteKind::Proto {
+        "shrink-0 text-danger"
+    } else {
+        "shrink-0 text-ink-faint"
+    };
     rsx! {
+        if let Some(heading) = heading {
+            div {
+                role: "presentation",
+                "data-group": "{heading}",
+                class: HEADING_CLASS,
+                style: "height: {height}px",
+                "{heading}"
+            }
+        }
         button {
             r#type: "button",
             role: "option",
@@ -233,11 +295,11 @@ fn RowView(index: usize, row: PaletteRow, height: f64, active: bool, on_choose: 
             // A press the mouse-down already chose unmounts the row first; a click that arrives
             // without one (the keyboard, assistive tech, WebDriver) still chooses.
             onclick: move |_| on_choose.call(index),
-            {glyph(kind_icon(row.item.kind), ICON_SIZE, "shrink-0 text-ink-faint")}
+            {glyph(kind_icon(row.item.kind), ICON_SIZE, glyph_tone)}
             span { class: "min-w-0 flex-1 truncate text-xs text-ink",
                 Highlighted { label: row.item.label.clone(), hits: row.hits.clone() }
             }
-            if let Some(detail) = row.item.detail.clone() {
+            if let Some(detail) = detail {
                 span { class: "max-w-56 shrink-0 truncate font-mono text-2xs text-ink-faint",
                     Highlighted { label: detail, hits: row.detail_hits.clone() }
                 }
@@ -275,7 +337,7 @@ fn choose_item(
         PaletteKind::Environment => session.choose_environment(Some(item.id)),
         PaletteKind::Request => open_node(workspace, &item.id),
         // The method picker chooses its own items; none reach the Cmd+K palette.
-        PaletteKind::Method => {}
+        PaletteKind::Method | PaletteKind::Proto => {}
     }
 }
 

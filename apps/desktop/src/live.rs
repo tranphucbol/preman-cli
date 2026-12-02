@@ -551,6 +551,10 @@ pub(crate) mod tests {
                     *links = serde_json::json!([]);
                 }
             }
+            // Electron's picker had no per-file state; the next test holds what the host adds.
+            if let Some(data) = actual.get_mut("data").and_then(|data| data.as_object_mut()) {
+                data.remove("protos");
+            }
             // ADR-003: the YAML parser's own text of why a draft does not parse.
             if expected["error"]["message"] == "the draft is not valid YAML" {
                 for value in [&mut actual, &mut expected] {
@@ -559,6 +563,51 @@ pub(crate) mod tests {
             }
             assert_eq!(actual, expected, "{}", case["request"]);
         }
+        live.dispose();
+    }
+
+    #[test]
+    fn given_the_fixtures_declared_protos_when_methods_are_listed_then_each_file_says_what_it_gave() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let choices: protocol::MethodChoices = live
+            .answer(&request(EngineCall::ListMethods {
+                node_id: Some("postman/collections/payment/Echo.request.yaml".to_owned()),
+                draft: None,
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        let protos: Vec<_> = choices
+            .protos
+            .iter()
+            .map(|source| {
+                (
+                    source.spec_label.as_str(),
+                    source.origin,
+                    source.health.methods,
+                    source.health.state,
+                )
+            })
+            .collect();
+        assert_eq!(
+            protos,
+            [
+                (
+                    "src/main/proto/echo/echo.proto",
+                    protocol::ProtoOrigin::Declared,
+                    2,
+                    protocol::SpecState::Ok
+                ),
+                (
+                    "src/main/proto/echo/common.proto",
+                    protocol::ProtoOrigin::Declared,
+                    0,
+                    protocol::SpecState::Ok
+                ),
+            ]
+        );
+        assert!(choices.protos.iter().all(|source| source.health.failure.is_none()));
         live.dispose();
     }
 

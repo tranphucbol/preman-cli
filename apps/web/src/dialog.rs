@@ -219,9 +219,11 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
                 draft: None,
             };
             // A workspace whose protos do not load still makes requests: the field offers None.
+            // Only declared methods: an undeclared proto, found because the workspace declares
+            // none, has no request yet to write its location into.
             let found = bridge::engine::<MethodChoices>(call)
                 .await
-                .map(|found| found.methods)
+                .map(|found| found.methods.into_iter().filter(|method| !method.undeclared).collect())
                 .unwrap_or_default();
             methods.set(Some(found));
         });
