@@ -8,6 +8,7 @@ license.workspace = true
 description = "protobufjs and @grpc/proto-loader as preman uses them, on protox descriptors (plain crate, wave 4)"
 
 [dependencies]
+miette = { version = "7.2", default-features = false }
 preman-yaml.workspace = true
 prost-reflect.workspace = true
 protox = "0.10"

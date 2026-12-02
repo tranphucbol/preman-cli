@@ -330,7 +330,9 @@ fn load_error_for(
     let own = derive_include_dirs(&[source.to_string()], repo_root, shared_root, None);
     let unique: IndexSet<String> = own.into_iter().chain(extra.iter().cloned()).collect();
     let include_dirs = with_bundled_proto_root(&unique.into_iter().collect::<Vec<_>>());
-    preman_protobuf::schema::load_proto_file(source, &include_dirs).err()
+    preman_protobuf::schema::load_proto_file(source, &include_dirs)
+        .err()
+        .map(String::from)
 }
 
 fn plan_for(

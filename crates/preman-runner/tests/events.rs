@@ -385,6 +385,78 @@ fn givenRequestCannotBeBuilt_whenRun_thenResponseFailureCarriesThePremanError() 
     );
     assert!(!types_of(&observed.events).contains(&"response-head"));
     assert_eq!(failure["trailers"], Value::Array(Vec::new()));
+    assert!(failure.get("location").is_none());
+    assert!(failure.get("suggestion").is_none());
+}
+
+#[test]
+fn givenProtoThatDoesNotParse_whenRun_thenResponseFailureCarriesItsLineAndColumn()
+-> Result<(), Failure> {
+    let ws = Clone::of(&support::fixture_ws())?;
+    let proto = ws.path("src/main/proto/echo/echo.proto");
+    std::fs::write(
+        &proto,
+        "syntax = \"proto3\";\npackage test.echo;\nmessage {\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let observed = observe(
+        &RunSelectionArgs {
+            dir: ws.root(),
+            ..dead_grpc("payment/Echo")
+        },
+        false,
+    );
+    assert!(observed.result.is_err());
+    let failure = first_of(&observed.events, "response-failure").expect("response-failure");
+    let file = text(&proto);
+    assert_eq!(failure["stage"], "build");
+    assert_eq!(
+        failure["location"],
+        serde_json::json!({ "file": file, "line": 3, "column": 9 })
+    );
+    let message = failure["message"].as_str().unwrap_or_default();
+    assert!(
+        message.ends_with(&format!(
+            "{file}: line 3, column 9: expected an identifier, but found '{{'"
+        )),
+        "{message}"
+    );
+    assert_eq!(failure["details"], Value::Array(Vec::new()));
+    Ok(())
+}
+
+#[test]
+fn givenImportWithATypo_whenRun_thenResponseFailureSuggestsTheFileThatExists() -> Result<(), Failure>
+{
+    let ws = Clone::of(&support::fixture_ws())?;
+    let proto = ws.path("src/main/proto/echo/echo.proto");
+    let source = std::fs::read_to_string(&proto).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &proto,
+        source.replace("\"echo/common.proto\"", "\"echo/commons.proto\""),
+    )
+    .map_err(|e| e.to_string())?;
+    let observed = observe(
+        &RunSelectionArgs {
+            dir: ws.root(),
+            ..dead_grpc("payment/Echo")
+        },
+        false,
+    );
+    let failure = first_of(&observed.events, "response-failure").expect("response-failure");
+    assert_eq!(failure["suggestion"], "echo/common.proto");
+    assert_eq!(failure["location"]["file"], text(&proto));
+    let details: Vec<&str> = failure["details"]
+        .as_array()
+        .map(|d| d.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    assert_eq!(details.first(), Some(&"include dirs tried:"));
+    assert_eq!(details.last(), Some(&"did you mean \"echo/common.proto\"?"));
+    assert!(
+        details.contains(&"  (bundled google protos)"),
+        "{details:?}"
+    );
+    Ok(())
 }
 
 // run events, scripts

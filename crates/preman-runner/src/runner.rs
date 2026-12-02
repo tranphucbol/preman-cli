@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::wire::{FailureStage, RunEvent};
+use crate::wire::RunEvent;
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::client::SharedChannels;
@@ -50,7 +50,6 @@ const RETURN_CODE_ONE: &str = "1";
 const FIRST_ITERATION: u32 = 0;
 const SINGLE_ITERATION: u32 = 1;
 const NO_RUN_BUDGET: u64 = 0;
-const NO_TRAILERS: Vec<(String, String)> = Vec::new();
 
 /// `RunOptions`, less what changes per request: what every request of one run shares.
 pub struct RunOptions<'a> {
@@ -360,12 +359,7 @@ pub fn run_request(
             // The error still propagates and the CLI prints it on the way out. A window has no
             // such exit path: without the failure event it would show an exit code and no reason.
             if let Some(events) = &events {
-                events.failure(
-                    FailureStage::Build,
-                    &error.message,
-                    &error.details,
-                    NO_TRAILERS,
-                );
+                events.build_failure(&error);
                 events.end(Exit::Cli, None);
             }
             Err(error)

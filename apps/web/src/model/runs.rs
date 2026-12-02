@@ -685,6 +685,8 @@ mod tests {
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
                 .collect(),
+            location: None,
+            suggestion: None,
         }
     }
 

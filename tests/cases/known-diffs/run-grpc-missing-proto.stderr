@@ -1,0 +1,5 @@
+error: no usable schema for test.echo.EchoService.Echo
+schema.location resolved to [CWD]/test/fixtures/ws/postman/collections/payment/nope.proto
+and the request has no methodDescriptor to fall back to
+schema.location "./nope.proto" is relative to the request's folder [CWD]/test/fixtures/ws/postman/collections/payment
+correct the path, or run `preman protos` to see which links are missing

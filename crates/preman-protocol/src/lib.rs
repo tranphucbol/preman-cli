@@ -40,9 +40,9 @@ pub use import::{
 };
 pub use intent::Intent;
 pub use run::{
-    ConsoleLevel, ConsoleLine, ExitCode, FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead,
-    RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord, SseFrame, Status,
-    TestResult, TestStatus, Timings,
+    ConsoleLevel, ConsoleLine, ExitCode, FailureLocation, FailureStage, HeaderPairs, ResponseBody, ResponseFailure,
+    ResponseHead, RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord,
+    SseFrame, Status, TestResult, TestStatus, Timings,
 };
 pub use specs::{
     CommandFormat, CommandPlan, DeclaredSpec, LinkAction, LinkOverride, LinkOverrides, LinkView, PlannedLink,

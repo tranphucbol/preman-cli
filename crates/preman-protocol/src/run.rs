@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::optional;
 
 pub use preman_runner::wire::{
-    ConsoleLevel, ConsoleLine, EXIT_BUSINESS, EXIT_CLI, EXIT_OK, EXIT_TEST, EXIT_TRANSPORT, ExitCode, FailureStage,
-    HeaderPairs, ResponseBody, ResponseFailure, ResponseHead, RunEvent, ScriptLevel, ScriptOrigin, SentRequest,
-    SideRequestRecord, SseFrame, Status, TestResult, TestStatus, Timings,
+    ConsoleLevel, ConsoleLine, EXIT_BUSINESS, EXIT_CLI, EXIT_OK, EXIT_TEST, EXIT_TRANSPORT, ExitCode, FailureLocation,
+    FailureStage, HeaderPairs, ResponseBody, ResponseFailure, ResponseHead, RunEvent, ScriptLevel, ScriptOrigin,
+    SentRequest, SideRequestRecord, SseFrame, Status, TestResult, TestStatus, Timings,
 };
 
 /// What `run` takes. `environment` absent leaves the choice to the engine; `null` runs with none.
