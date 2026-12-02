@@ -21,6 +21,12 @@ pub const CHECKING_LABEL: &str = "checking…";
 /// The CLI's name for the bundled root (`preman-grpc`'s `BUNDLED_PROTOS`).
 pub const BUNDLED_ROOT_LABEL: &str = "(bundled google protos)";
 pub const UNLINKED_LABEL: &str = "not linked";
+/// A spec declared relative to the workspace's own checkout: a clone resolves it the same way, so
+/// there is nothing to link (record 087).
+pub const IN_WORKSPACE_LABEL: &str = "in this workspace";
+/// Why a plan puts a file on a link, shown when it does.
+pub const LINK_REASON: &str =
+    "Protos outside this workspace go through a shared link, so teammates' checkouts resolve the same path.";
 pub const DANGLING_HINT: &str = "points at a directory that is not there";
 pub const NOT_A_LINK_HINT: &str = "a real directory, not a link";
 pub const OWN_CHECKOUT_LABEL: &str = "this workspace's own checkout";
@@ -90,20 +96,44 @@ fn link_detail(link: Option<&LinkView>) -> String {
 }
 
 /// The specs a conversion could move onto links.
+/// Specs off a link and outside the workspace's own checkout: the ones a link would fix.
 pub fn unlinked_count(view: &SpecsView) -> usize {
-    view.specs.iter().filter(|spec| spec.link.is_none()).count()
+    view.specs
+        .iter()
+        .filter(|spec| spec.link.is_none() && !view.in_workspace(spec))
+        .count()
+}
+
+/// Specs declared relative to the workspace: a link for them is a choice, never a fix.
+pub fn in_workspace_count(view: &SpecsView) -> usize {
+    view.specs.iter().filter(|spec| view.in_workspace(spec)).count()
+}
+
+/// One line on what the shared links are for, shown only when this workspace has some: a
+/// workspace with none has no reason to read about them.
+pub fn links_note(view: &SpecsView) -> Option<String> {
+    let linked = view.specs.iter().any(|spec| spec.link.is_some());
+    linked.then(|| {
+        format!(
+            "Links under {} resolve the same path on every machine.",
+            view.shared_root
+        )
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecFlags {
     pub missing: bool,
     pub unlinked: bool,
+    pub in_workspace: bool,
 }
 
-pub fn spec_flags(spec: &DeclaredSpec) -> SpecFlags {
+pub fn spec_flags(view: &SpecsView, spec: &DeclaredSpec) -> SpecFlags {
+    let in_workspace = view.in_workspace(spec);
     SpecFlags {
         missing: !spec.exists,
-        unlinked: spec.link.is_none(),
+        unlinked: spec.link.is_none() && !in_workspace,
+        in_workspace,
     }
 }
 
@@ -182,9 +212,28 @@ pub fn planned_writes(plan: &SpecPlan) -> usize {
     plan.entries.iter().filter(|entry| writes(entry)).count()
 }
 
-/// A duplicate changes nothing, and a spec with no link is not on this machine to declare.
+/// How many of the specs declared through `link` compiled, of how many: what linking it bought.
+pub fn link_compiles(view: &SpecsView, health: &[SpecHealth], link: &str) -> (usize, usize) {
+    let through: Vec<&DeclaredSpec> = view
+        .specs
+        .iter()
+        .filter(|spec| spec.link.as_deref() == Some(link))
+        .collect();
+    let compiled = through
+        .iter()
+        .filter(|spec| health_for(health, spec).is_some_and(|answer| answer.state == SpecState::Ok))
+        .count();
+    (compiled, through.len())
+}
+
+pub fn compiles_label(compiled: usize, declared: usize) -> String {
+    format!("{compiled} of {declared} compile")
+}
+
+/// A duplicate changes nothing, and a spec with no link outside the workspace is not on this
+/// machine, or no link could be found for it.
 pub fn writes(entry: &PlannedSpec) -> bool {
-    !entry.duplicate && entry.link.is_some()
+    !entry.duplicate && (entry.link.is_some() || entry.in_workspace)
 }
 
 pub fn plan_blocked(plan: &SpecPlan) -> bool {
@@ -485,6 +534,7 @@ mod tests {
             replaces: None,
             duplicate,
             load_error: None,
+            in_workspace: false,
         }
     }
 
@@ -495,6 +545,11 @@ mod tests {
             entries,
             conflicts: conflicts.iter().map(|name| (*name).to_owned()).collect(),
         }
+    }
+
+    /// A workspace none of the test specs' paths are in.
+    fn outside_view() -> SpecsView {
+        view(vec![], vec![], &[], None)
     }
 
     fn first(view: &SpecsView) -> LinkState {
@@ -638,13 +693,57 @@ mod tests {
     }
 
     #[test]
+    fn given_a_spec_in_the_workspace_when_counting_then_it_is_in_the_workspace_and_not_offered_a_link() {
+        let local = DeclaredSpec {
+            path: "/ws/src/main/proto/a.proto".to_owned(),
+            ..spec("../src/main/proto/a.proto")
+        };
+        let outside = spec("/repos/c.proto");
+        let shown = view(vec![local.clone(), outside.clone()], vec![], &[], None);
+        assert_eq!(unlinked_count(&shown), 1);
+        assert_eq!(in_workspace_count(&shown), 1);
+        assert_eq!(
+            spec_flags(&shown, &local),
+            SpecFlags {
+                missing: false,
+                unlinked: false,
+                in_workspace: true
+            }
+        );
+        assert!(spec_flags(&shown, &outside).unlinked);
+    }
+
+    #[test]
+    fn given_a_workspace_inside_a_repository_when_counting_then_the_repository_is_the_workspace() {
+        let sibling = DeclaredSpec {
+            path: format!("{CHECKOUT}/proto/a.proto"),
+            ..spec("../../proto/a.proto")
+        };
+        let shown = view(vec![sibling], vec![], &[], Some(CHECKOUT));
+        assert_eq!(in_workspace_count(&shown), 1);
+        assert_eq!(unlinked_count(&shown), 0);
+    }
+
+    #[test]
+    fn given_specs_with_and_without_links_when_noting_then_the_shared_root_is_explained_only_with_links() {
+        let local = DeclaredSpec {
+            path: "/ws/a.proto".to_owned(),
+            ..spec("../a.proto")
+        };
+        assert_eq!(links_note(&view(vec![local.clone()], vec![], &[], None)), None);
+        let note = links_note(&view(vec![local, shared("r", "a.proto")], vec![], &[], None));
+        assert!(note.is_some_and(|note| note.contains(SHARED)));
+    }
+
+    #[test]
     fn given_a_converted_spec_whose_link_nobody_made_when_flagging_then_it_is_missing_and_linked() {
         let linked = shared("zas-spec", "api/c.proto");
         assert_eq!(
-            spec_flags(&linked),
+            spec_flags(&outside_view(), &linked),
             SpecFlags {
                 missing: false,
-                unlinked: false
+                unlinked: false,
+                in_workspace: false
             }
         );
         let gone = DeclaredSpec {
@@ -652,10 +751,11 @@ mod tests {
             ..linked
         };
         assert_eq!(
-            spec_flags(&gone),
+            spec_flags(&outside_view(), &gone),
             SpecFlags {
                 missing: true,
-                unlinked: false
+                unlinked: false,
+                in_workspace: false
             }
         );
         let loose = DeclaredSpec {
@@ -663,10 +763,11 @@ mod tests {
             ..spec("../api/b.proto")
         };
         assert_eq!(
-            spec_flags(&loose),
+            spec_flags(&outside_view(), &loose),
             SpecFlags {
                 missing: true,
-                unlinked: true
+                unlinked: true,
+                in_workspace: false
             }
         );
     }
@@ -678,11 +779,16 @@ mod tests {
                 planned("/s/r/a.proto", Some("r"), false),
                 planned("/s/r/b.proto", Some("r"), true),
                 planned("/Users/nobody/b.proto", None, false),
+                PlannedSpec {
+                    in_workspace: true,
+                    ..planned("../proto/c.proto", None, false)
+                },
             ],
             &[],
         );
-        assert_eq!(planned_writes(&staged), 1);
+        assert_eq!(planned_writes(&staged), 2);
         assert!(!writes(&staged.entries[2]));
+        assert!(writes(&staged.entries[3]));
     }
 
     #[test]

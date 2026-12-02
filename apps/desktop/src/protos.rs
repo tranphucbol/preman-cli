@@ -105,6 +105,7 @@ impl Protos {
                 })
             })
             .collect::<Result<_, PremanError>>()?;
+        let checkout = repo_root.clone().unwrap_or_else(|| root.to_owned());
         let methods = index
             .methods
             .into_iter()
@@ -112,7 +113,7 @@ impl Protos {
                 spec_label: node_id_for(root, &method.spec),
                 schema_location: from
                     .as_deref()
-                    .map(|from| location_for(&method.spec, from, &shared_root, repo_root.as_deref())),
+                    .map(|from| location_for(&method.spec, from, &shared_root, &checkout, repo_root.as_deref())),
                 method_path: method.method_path,
                 service_name: method.service_name,
                 method_name: method.method_name,
@@ -145,12 +146,17 @@ impl Protos {
         let request = request_document(&file, draft)?;
         let report = self.with_cache(root, |cache| cache.describe(&file, &request, proto))?;
         let location = match proto {
-            Some(proto) => Some(location_for(
-                proto,
-                &dirname(&file),
-                &shared_proto_root(),
-                repo_root_for(root).as_deref(),
-            )),
+            Some(proto) => {
+                let repo_root = repo_root_for(root);
+                let checkout = repo_root.clone().unwrap_or_else(|| root.to_owned());
+                Some(location_for(
+                    proto,
+                    &dirname(&file),
+                    &shared_proto_root(),
+                    &checkout,
+                    repo_root.as_deref(),
+                ))
+            }
             None => request
                 .get(SCHEMA_FIELD)
                 .and_then(|schema| schema.get(LOCATION_FIELD))
@@ -247,19 +253,30 @@ fn schema_failure(failure: PremanError) -> Result<SchemaFailure, PremanError> {
     convert(&CheckFailure::from(failure))
 }
 
-/// `locationFor`: the canonical shared path when the spec is on a link or in the workspace's own
-/// checkout, else a path relative to the request's directory. Always posix: it is committed.
-fn location_for(spec: &str, from: &str, shared_root: &str, repo_root: Option<&str>) -> String {
-    canonical_shared_path(spec, shared_root, repo_root)
-        .unwrap_or_else(|| relative(from, spec).replace(std::path::MAIN_SEPARATOR_STR, LOCATION_SEPARATOR))
+/// `locationFor`: a path relative to the request's directory when the spec is in the workspace's
+/// own checkout (record 087), else the canonical shared path when it is on a link, else relative
+/// anyway. Always posix: it is committed.
+fn location_for(spec: &str, from: &str, shared_root: &str, checkout: &str, repo_root: Option<&str>) -> String {
+    let relative_to_request = || relative(from, spec).replace(std::path::MAIN_SEPARATOR_STR, LOCATION_SEPARATOR);
+    if is_within(checkout, spec) {
+        return relative_to_request();
+    }
+    canonical_shared_path(spec, shared_root, repo_root).unwrap_or_else(relative_to_request)
 }
 
-pub fn plan_options(overrides: Option<&LinkOverrides>) -> Result<PlanOptions, PremanError> {
+/// Whether `file` is `dir` or below it.
+fn is_within(dir: &str, file: &str) -> bool {
+    let rel = relative(dir, file);
+    rel.is_empty() || !(rel.starts_with("..") || std::path::Path::new(&rel).is_absolute())
+}
+
+pub fn plan_options(overrides: Option<&LinkOverrides>, links: bool) -> Result<PlanOptions, PremanError> {
     Ok(PlanOptions {
         overrides: match overrides {
             Some(overrides) => convert(overrides)?,
             None => Default::default(),
         },
+        links,
     })
 }
 

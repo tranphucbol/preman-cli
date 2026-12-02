@@ -14,17 +14,20 @@ use protocol::{
 use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant, tone_tag};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::model::protos::{
-    CHECKING_LABEL, LinkState, MISSING_LABEL, UNLINKED_LABEL, free_name, health_for, health_tag, import_root_label,
-    link_states, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlinked_count, used_by_label,
-    writes,
+    CHECKING_LABEL, IN_WORKSPACE_LABEL, LINK_REASON, LinkState, MISSING_LABEL, SpecFlags, UNLINKED_LABEL,
+    compiles_label, free_name, health_for, health_tag, import_root_label, in_workspace_count, link_compiles,
+    link_states, links_note, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlinked_count,
+    used_by_label, writes,
 };
+use crate::model::response::Tone;
 use crate::session::{FailureSource, SessionStore};
 use crate::workspace::WorkspaceStore;
 
 const LOADING_HINT: &str = "Reading protos…";
 const NO_SPECS_HINT: &str = "This workspace declares no protos yet.";
 const NO_PLAN_HINT: &str = "Every proto picked is already declared.";
-const LEFT_ALONE: &str = "not on this machine";
+/// A file the plan keeps out: not on this machine, or with no folder its imports resolve from.
+const LEFT_ALONE: &str = "left alone";
 const LOCATE_LABEL: &str = "Locate…";
 const REPOINT_LABEL: &str = "Repoint…";
 const DUPLICATE_LABEL: &str = "already declared";
@@ -35,6 +38,9 @@ const ROW: &str = "flex h-row items-center gap-2 border-b border-line px-gutter 
 const DETAIL: &str = "flex flex-col gap-2 border-b border-line px-gutter py-2";
 const DETAIL_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-faint uppercase";
 const NO_USERS_HINT: &str = "No request reads this proto.";
+const USE_LINKS_LABEL: &str = "Use a shared link instead";
+const KEEP_RELATIVE_LABEL: &str = "Keep them in this workspace";
+const LINK_LOCAL_LABEL: &str = "Put on shared links…";
 
 #[derive(Clone, Debug, PartialEq)]
 enum PlanSource {
@@ -47,6 +53,8 @@ struct Staged {
     source: PlanSource,
     plan: SpecPlan,
     overrides: LinkOverrides,
+    /// Protos in the workspace go on a link too: the opt-in of record 087.
+    links: bool,
 }
 
 type Failure = (String, Vec<String>);
@@ -56,14 +64,16 @@ fn failure_of(error: EngineError) -> Failure {
 }
 
 /// Asks for a plan and stages it; an empty one is an answer, not a review with nothing in it.
-async fn plan(source: PlanSource, overrides: LinkOverrides) -> Result<Option<Staged>, Failure> {
+async fn plan(source: PlanSource, overrides: LinkOverrides, links: bool) -> Result<Option<Staged>, Failure> {
     let call = match &source {
         PlanSource::Files(files) => EngineCall::PlanSpecs {
             files: files.clone(),
             overrides: Some(overrides.clone()),
+            links,
         },
         PlanSource::Conversion => EngineCall::PlanConversion {
             overrides: Some(overrides.clone()),
+            links,
         },
     };
     let plan = crate::bridge::engine::<SpecPlan>(call).await.map_err(failure_of)?;
@@ -74,6 +84,7 @@ async fn plan(source: PlanSource, overrides: LinkOverrides) -> Result<Option<Sta
         source,
         plan,
         overrides,
+        links,
     }))
 }
 
@@ -163,7 +174,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
         }
         spawn(async move {
             busy.set(true);
-            stage(plan(PlanSource::Files(declare), LinkOverrides::new()).await);
+            stage(plan(PlanSource::Files(declare), LinkOverrides::new(), false).await);
             busy.set(false);
         });
     }));
@@ -176,7 +187,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             return;
         }
         busy.set(true);
-        stage(plan(PlanSource::Files(files), LinkOverrides::new()).await);
+        stage(plan(PlanSource::Files(files), LinkOverrides::new(), false).await);
         busy.set(false);
     };
     let add_folder = move |_| async move {
@@ -190,13 +201,23 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
         match crate::bridge::engine::<Vec<String>>(EngineCall::CollectProtos { dir: dir.clone() }).await {
             Err(error) => failure.set(Some(failure_of(error))),
             Ok(found) if found.is_empty() => failure.set(Some((format!("No .proto files under {dir}."), Vec::new()))),
-            Ok(found) => stage(plan(PlanSource::Files(found), LinkOverrides::new()).await),
+            Ok(found) => stage(plan(PlanSource::Files(found), LinkOverrides::new(), false).await),
         }
         busy.set(false);
     };
-    let convert = move |_| async move {
+    let convert = move |links: bool| async move {
         busy.set(true);
-        stage(plan(PlanSource::Conversion, LinkOverrides::new()).await);
+        stage(plan(PlanSource::Conversion, LinkOverrides::new(), links).await);
+        busy.set(false);
+    };
+    // The opt-in: the same pick planned again with the workspace's own protos on a link, or
+    // back off it. Overrides are keyed by derived link names, which change, so they start over.
+    let toggle_links = move |_| async move {
+        let Some(current) = staged.peek().clone() else {
+            return;
+        };
+        busy.set(true);
+        stage(plan(current.source, LinkOverrides::new(), !current.links).await);
         busy.set(false);
     };
     let decide = move |(name, decision): (String, LinkOverride)| async move {
@@ -206,7 +227,7 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
         let mut overrides = current.overrides.clone();
         overrides.insert(name, decision);
         busy.set(true);
-        stage(plan(current.source, overrides).await);
+        stage(plan(current.source, overrides, current.links).await);
         busy.set(false);
     };
     let apply = move |_| async move {
@@ -236,6 +257,9 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
             repoint: Some(true),
         };
         write(crate::bridge::engine::<SpecsView>(call).await);
+        // The link moved under the same paths: compile again rather than trust the cache, so the
+        // count on its row is what the specs through it do now (record 087).
+        recheck(true);
         busy.set(false);
     };
     let drop_spec = move |spec: DeclaredSpec| async move {
@@ -249,15 +273,16 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
 
     let shown = view();
     let current = staged();
-    let shared_root = shown.as_ref().map(|view| view.shared_root.clone());
+    let note = shown.as_ref().and_then(links_note);
     let unlinked = shown.as_ref().map(unlinked_count).unwrap_or_default();
+    let local = shown.as_ref().map(in_workspace_count).unwrap_or_default();
 
     rsx! {
         div { id: "protos-pane", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
                 span { class: "text-xs font-medium text-ink", "Protos" }
-                if let Some(root) = shared_root {
-                    span { id: "protos-shared-root", class: "truncate font-mono text-2xs text-ink-faint", title: "{root}", "{root}" }
+                if let Some(note) = note {
+                    span { id: "protos-links-note", class: "truncate text-2xs text-ink-faint", title: "{note}", "{note}" }
                 }
                 div { class: "flex-1" }
                 IconButton {
@@ -295,13 +320,18 @@ pub fn ProtosPane(#[props(default)] declare: Vec<String>, on_dismiss: EventHandl
                         Button { id: "protos-add-folder", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: add_folder, "Add a folder…" }
                         div { class: "flex-1" }
                         if unlinked > 0 {
-                            Button { id: "protos-convert", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: convert, "Move {unlinked} onto links…" }
+                            Button { id: "protos-convert", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: move |_| convert(false), "Move {unlinked} onto links…" }
+                        } else if local > 0 {
+                            Button { id: "protos-link-local", variant: Variant::Quiet, tier: Tier::Chrome, disabled: busy(), onclick: move |_| convert(true), "{LINK_LOCAL_LABEL}" }
                         }
                     }
                 },
                 (Some(view), Some(staged_plan)) => rsx! {
                     Review {
                         plan: staged_plan.plan,
+                        links: staged_plan.links,
+                        toggles: matches!(staged_plan.source, PlanSource::Files(_)),
+                        on_toggle_links: toggle_links,
                         taken: view.links.iter().map(|link| link.name.clone()).collect::<Vec<_>>(),
                         busy: busy(),
                         on_decide: decide,
@@ -337,7 +367,13 @@ fn Declared(
             if !links.is_empty() {
                 {section("Links".to_owned())}
                 for state in links {
-                    LinkRow { key: "{state.name}", state: state.clone(), busy, on_locate }
+                    LinkRow {
+                        key: "{state.name}",
+                        compiles: checked.then(|| link_compiles(&view, &answers, &state.name)),
+                        state: state.clone(),
+                        busy,
+                        on_locate,
+                    }
                 }
             }
             {section(format!("Protos ({})", view.specs.len()))}
@@ -348,6 +384,7 @@ fn Declared(
                 SpecRow {
                     key: "{spec.declared}",
                     health: health_for(&answers, &spec).cloned(),
+                    flags: spec_flags(&view, &spec),
                     spec,
                     checked,
                     busy,
@@ -360,7 +397,12 @@ fn Declared(
 }
 
 #[component]
-fn LinkRow(state: LinkState, busy: bool, on_locate: EventHandler<LinkState>) -> Element {
+fn LinkRow(
+    state: LinkState,
+    compiles: Option<(usize, usize)>,
+    busy: bool,
+    on_locate: EventHandler<LinkState>,
+) -> Element {
     let icon = if state.missing { "text-danger" } else { "text-glyph" };
     let detail = if state.missing { "text-danger" } else { "text-ink-faint" };
     let label = if state.link.resolves {
@@ -379,6 +421,11 @@ fn LinkRow(state: LinkState, busy: bool, on_locate: EventHandler<LinkState>) -> 
             {glyph(icons::LINK, ICON_SIZE, icon)}
             span { class: "w-48 shrink-0 truncate font-mono text-xs text-ink", title: "{state.name}", "{state.name}" }
             span { class: "min-w-0 flex-1 truncate font-mono text-2xs {detail}", title: "{state.detail}", "{state.detail}" }
+            if let Some((compiled, declared)) = compiles.filter(|(_, declared)| *declared > 0) {
+                span { "data-link-compiles": "{compiled}/{declared}", class: "contents",
+                    {tone_tag(&compiles_label(compiled, declared), if compiled == declared { Tone::Ok } else { Tone::Danger })}
+                }
+            }
             Button { variant, tier: Tier::Chrome, disabled: busy, onclick: move |_| on_locate.call(picked.clone()), "{label}" }
         }
     }
@@ -389,6 +436,7 @@ fn LinkRow(state: LinkState, busy: bool, on_locate: EventHandler<LinkState>) -> 
 #[component]
 fn SpecRow(
     spec: DeclaredSpec,
+    flags: SpecFlags,
     health: Option<SpecHealth>,
     checked: bool,
     busy: bool,
@@ -396,7 +444,6 @@ fn SpecRow(
     on_open: EventHandler<String>,
 ) -> Element {
     let mut open = use_signal(|| false);
-    let flags = spec_flags(&spec);
     let broken = flags.missing || health.as_ref().is_some_and(|health| health.state != SpecState::Ok);
     let tone = if broken { "text-danger" } else { "text-ink" };
     let state = health.as_ref().map_or("", |health| match health.state {
@@ -441,7 +488,10 @@ fn SpecRow(
                     (None, true) => rsx! {},
                 }
                 if flags.unlinked {
-                    span { class: "shrink-0 text-2xs text-warn", "{UNLINKED_LABEL}" }
+                    span { class: "shrink-0 text-2xs text-warn", "data-spec-place": "unlinked", "{UNLINKED_LABEL}" }
+                }
+                if flags.in_workspace {
+                    span { class: "shrink-0 text-2xs text-ok", "data-spec-place": "workspace", "{IN_WORKSPACE_LABEL}" }
                 }
                 IconButton { label, disabled: busy, onclick: move |_| on_drop.call(dropped.clone()), {glyph(icons::DELETE, ICON_SIZE, "")} }
             }
@@ -501,6 +551,10 @@ fn SpecDetail(health: SpecHealth, on_open: EventHandler<String>) -> Element {
 #[component]
 fn Review(
     plan: SpecPlan,
+    links: bool,
+    // A conversion is the request for links; Cancel is how it stays relative.
+    toggles: bool,
+    on_toggle_links: EventHandler<()>,
     taken: Vec<String>,
     busy: bool,
     on_decide: EventHandler<(String, LinkOverride)>,
@@ -524,10 +578,21 @@ fn Review(
     } else {
         format!("Writes {count} into resources.yaml")
     };
+    let local = plan.entries.iter().any(|entry| entry.in_workspace);
+    let toggle = if !toggles {
+        None
+    } else if links {
+        Some(KEEP_RELATIVE_LABEL)
+    } else if local {
+        Some(USE_LINKS_LABEL)
+    } else {
+        None
+    };
     rsx! {
         div { id: "protos-review", class: "min-h-0 flex-1 overflow-auto",
             if !plan.links.is_empty() {
                 {section("Links".to_owned())}
+                p { id: "protos-link-reason", class: HINT_CLASS, "{LINK_REASON}" }
                 for link in plan.links.iter().cloned() {
                     PlannedLinkRow { key: "{link.name}", free: free_name(&link.name, &held), link, busy, on_decide }
                 }
@@ -539,6 +604,18 @@ fn Review(
         }
         div { class: FOOTER,
             span { id: "protos-review-summary", class: "min-w-0 flex-1 truncate text-2xs text-ink-faint", "{summary}" }
+            if let Some(label) = toggle {
+                span { class: "contents", "data-links": "{links}",
+                    Button {
+                        id: "protos-links-toggle",
+                        variant: Variant::Quiet,
+                        tier: Tier::Chrome,
+                        disabled: busy,
+                        onclick: move |_| on_toggle_links.call(()),
+                        "{label}"
+                    }
+                }
+            }
             Button { id: "protos-cancel", variant: Variant::Neutral, tier: Tier::Chrome, onclick: move |_| on_cancel.call(()), "Cancel" }
             Button {
                 id: "protos-apply",
@@ -596,7 +673,7 @@ fn PlannedLinkRow(
 
 #[component]
 fn PlannedRow(entry: PlannedSpec) -> Element {
-    let linked = entry.link.is_some();
+    let linked = entry.link.is_some() || entry.in_workspace;
     let icon = if !linked {
         glyph(icons::WARNING_FILL, ICON_SIZE, "shrink-0 text-warn")
     } else if entry.replaces.is_none() {
@@ -610,11 +687,15 @@ fn PlannedRow(entry: PlannedSpec) -> Element {
             class: "flex min-h-row flex-col justify-center gap-0.5 border-b border-line px-gutter py-1",
             "data-planned": "{entry.declared}",
             "data-writes": "{writes(&entry)}",
+            "data-loads": "{entry.load_error.is_none()}",
             div { class: "flex min-w-0 items-center gap-2",
                 {icon}
                 span { class: "min-w-0 flex-1 truncate font-mono text-xs {tone}", title: "{entry.source}", "{entry.declared}" }
                 if entry.duplicate {
                     span { class: "shrink-0 text-2xs text-ink-faint", "{DUPLICATE_LABEL}" }
+                }
+                if entry.in_workspace {
+                    span { class: "shrink-0", {tone_tag(IN_WORKSPACE_LABEL, Tone::Ok)} }
                 }
                 if !linked {
                     span { class: "shrink-0 text-2xs text-warn", "{LEFT_ALONE}" }
