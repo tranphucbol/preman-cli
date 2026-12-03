@@ -349,7 +349,6 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::time::Instant;
 
     use protocol::run::EXIT_OK;
 
@@ -537,21 +536,22 @@ mod tests {
 
     #[test]
     fn given_a_slow_stream_when_frames_wait_then_the_timer_hands_them_over() {
-        let (runs, receiver) = runs(|run| {
+        // The runner stays inside the run until the test has the frames, so only the timer can
+        // have handed them over; racing a clock against the run's end flaked on a loaded runner.
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let (runs, receiver) = runs(move |run| {
             run.emit(frames(run, "n", 1, 1));
-            run.wait(Duration::from_millis(200));
+            let _ = lock(&held).recv();
             Ok(Vec::new())
         });
-        let started = Instant::now();
         runs.start(RunArgs::new("n"), None);
-        let first = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        let first = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the timer hands the frames over while the run is still going");
         assert_eq!(label(&first), "response-frames");
-        assert!(
-            started.elapsed() < Duration::from_millis(150),
-            "{:?}",
-            started.elapsed()
-        );
-        assert_eq!(label(until_done(&receiver).last().unwrap()), "done");
+        release.send(()).unwrap();
+        assert_eq!(until_done(&receiver).iter().map(label).collect::<Vec<_>>(), ["done"]);
     }
 
     #[test]
