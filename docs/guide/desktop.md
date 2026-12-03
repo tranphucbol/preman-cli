@@ -60,14 +60,17 @@ has no definition file yet opens empty, and saving writes it
    lists methods grouped by proto, the protos that did not load last under **Not loaded**. Choosing
    one writes `methodPath`, and `schema.location` when it comes from another proto. A **Not loaded**
    row shows why: the error, the failing line with a caret under the column, and **Open <file> at
-   L:C** (`⌘↵`), **Reveal** (`⌥↵`) and **Retry** (`⇧↵`) — see [Protos](protos.md#picking-a-method).
+   L:C** (`⌘↵`), which opens it at that line in your editor, **Reveal** (`⌥↵`) and **Retry**
+   (`⇧↵`) — see [Protos](protos.md#picking-a-method) and
+   [Opening a failure at its line](protos.md#opening-a-failure-at-its-line).
 5. **Write the message.** **Generate example** in the **Message** tab writes a message for the
    method from the schema Send would use for the tab as it stands, unsaved edits included: the
    request's proto file, else the descriptor Postman embedded in it. A string field named after a
    variable in scope is written as `{{name}}`. **Metadata** holds the call's headers.
 6. **Send.** A request with no method stops at _Pick a method first._ with a **Pick a method**
    button. One stopped by its proto or method shows **Not sent** with a `proto` or `method` tag and
-   the error in place of the response — the file, line and column for a proto that does not compile.
+   the error in place of the response — the file, line and column for a proto that does not compile,
+   with **Open <file> at L:C** to go there.
    One that ran from the embedded descriptor shows a warning strip above the response, _Ran from
    the embedded descriptor: … is not on disk_.
 7. **Save.** `Cmd+S` writes the request file; until then the chip, the picker and Generate read the

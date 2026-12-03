@@ -106,9 +106,9 @@ describe("the method picker's Not loaded row", () => {
     expect(line).toBe("    message {");
     expect(caret.trimEnd()).toBe(`${" ".repeat(line.indexOf("{"))}^`);
 
-    await expect($("#method-picker-open-file")).toHaveText(
-      expect.stringMatching(new RegExp(`^Open broken\\.proto at ${BROKEN_LINE}:\\d+`)),
-    );
+    // No editor that takes a line stands in yet: the file would open at its top, and the label
+    // promises no more than that (record 093).
+    await expect($("#method-picker-open-file")).toHaveText(expect.stringMatching(/^Open broken\.proto\s*⌘↵$/));
     await expect($("#method-picker-reveal-file")).toBeDisplayed();
     await expect($("#method-picker-retry")).toBeDisplayed();
     // The filter keeps the focus: the picker is a command palette and its keys still apply.
@@ -129,12 +129,33 @@ describe("the method picker's Not loaded row", () => {
     });
     expect((await launches()).at(-1)).toBe(`open ${BROKEN_FILE}`);
 
+    // With an editor that takes a line, the label names the place and the open goes there. The
+    // picker asks the shell when its failure shows, so the row is shown afresh.
+    await invoke("e2e_line_editor", { name: "VS Code" });
+    await $("#method-picker-input").click();
+    await browser.keys("ArrowUp");
+    await browser.keys("ArrowDown");
+    await expect($("#method-picker-rows [data-kind=proto][aria-selected=true]")).toBeExisting();
+    const label = new RegExp(`^Open broken\\.proto at ${BROKEN_LINE}:(\\d+)\\s*⌘↵$`);
+    await expect($("#method-picker-open-file")).toHaveText(expect.stringMatching(label));
+    const column = label.exec(await $("#method-picker-open-file").getText())?.[1];
+    expect(column).toBeDefined();
+    if (SCREENSHOT_DIR) {
+      await browser.saveScreenshot(join(SCREENSHOT_DIR, "method-picker-open-at-line.png"));
+    }
+    await $("#method-picker-open-file").click();
+    await browser.waitUntil(async () => (await launches()).length === before + 2, {
+      timeoutMsg: "the open at the line was never asked for",
+    });
+    expect((await launches()).at(-1)).toBe(`open ${BROKEN_FILE}:${BROKEN_LINE}:${column}`);
+    await invoke("e2e_line_editor", { name: null });
+
     // WebDriver's click focuses the button after the page's mousedown has kept the filter focused,
     // which a mouse never does: give the keys back to the filter, where a person's would be.
     await $("#method-picker-input").click();
     await expect($("#method-picker-rows [data-kind=proto][aria-selected=true]")).toBeExisting();
     await browser.keys(["Alt", "Enter"]);
-    await browser.waitUntil(async () => (await launches()).length === before + 2, {
+    await browser.waitUntil(async () => (await launches()).length === before + 3, {
       timeoutMsg: "Alt+Enter never revealed the file",
     });
     expect((await launches()).at(-1)).toBe(`reveal ${BROKEN_FILE}`);

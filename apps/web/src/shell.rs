@@ -151,6 +151,7 @@ pub fn App() -> Element {
     let feed = use_context_provider(|| MigrationFeed(Signal::new(None)));
     let log = use_context_provider(LogStore::new);
     let resources = use_context_provider(ResourcesStore::new);
+    use_context_provider(crate::open_file::LineEditor::default);
     use_diagnostics_listeners(log, resources);
     let mut overlay = session.overlay;
     let layout = use_context_provider(|| LayoutStore::new(&boot.layout));

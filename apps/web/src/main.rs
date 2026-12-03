@@ -25,6 +25,7 @@ mod method;
 mod migrate_pane;
 mod model;
 mod motion;
+mod open_file;
 mod palette;
 mod persist;
 mod popover;

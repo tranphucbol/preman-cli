@@ -201,6 +201,65 @@ pub fn location_text(at: &FailureLocation) -> String {
     }
 }
 
+/// A file a failure points at, and the place in it when the loader gave one: what the page asks
+/// the shell to open (record 093).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenAt {
+    pub file: String,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
+}
+
+impl OpenAt {
+    /// The file, at its top.
+    pub fn file(file: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            line: None,
+            column: None,
+        }
+    }
+
+    /// The file a location names, at its line and column. A column without a line is no place.
+    pub fn at(at: &FailureLocation) -> Self {
+        Self {
+            file: at.file.clone(),
+            line: at.line,
+            column: at.line.and(at.column),
+        }
+    }
+
+    /// `Open <file name> at L:C` when an editor will take the file there, and `Open <file name>`
+    /// when it opens in its default app, at its top: the label promises only what the click does.
+    pub fn label(&self, line_editor: bool) -> String {
+        match self.place().filter(|_| line_editor) {
+            Some(place) => format!("{OPEN_VERB} {} at {place}", file_name(&self.file)),
+            None => format!("{OPEN_VERB} {}", file_name(&self.file)),
+        }
+    }
+
+    /// Who opens the file, and where: the button's tooltip.
+    pub fn hint(&self, line_editor: Option<&str>) -> String {
+        match (line_editor, self.line, self.column) {
+            (Some(editor), Some(line), Some(column)) => {
+                format!("Opens {} in {editor} at line {line}, column {column}", self.file)
+            }
+            (Some(editor), Some(line), None) => format!("Opens {} in {editor} at line {line}", self.file),
+            _ => format!("Opens {} in its default app", self.file),
+        }
+    }
+
+    fn place(&self) -> Option<String> {
+        let line = self.line?;
+        Some(match self.column {
+            Some(column) => format!("{line}:{column}"),
+            None => line.to_string(),
+        })
+    }
+}
+
+const OPEN_VERB: &str = "Open";
+
 /// How many requests read the spec, short enough for the row.
 pub fn used_by_label(count: usize) -> String {
     if count == 0 {
@@ -447,6 +506,38 @@ mod tests {
             column,
             excerpt: None,
         }
+    }
+
+    #[test]
+    fn given_a_location_and_a_line_editor_when_the_open_label_is_read_then_it_names_the_place() {
+        let open = OpenAt::at(&at("/ws/src/echo.proto", Some(4), Some(9)));
+        assert_eq!(open.label(true), "Open echo.proto at 4:9");
+        assert_eq!(
+            open.hint(Some("VS Code")),
+            "Opens /ws/src/echo.proto in VS Code at line 4, column 9"
+        );
+    }
+
+    #[test]
+    fn given_no_line_editor_when_the_open_label_is_read_then_it_promises_no_place() {
+        let open = OpenAt::at(&at("/ws/src/echo.proto", Some(4), Some(9)));
+        assert_eq!(open.label(false), "Open echo.proto");
+        assert_eq!(open.hint(None), "Opens /ws/src/echo.proto in its default app");
+    }
+
+    #[test]
+    fn given_a_line_without_a_column_when_opened_then_the_line_alone_is_the_place() {
+        let open = OpenAt::at(&at("/ws/echo.proto", Some(4), None));
+        assert_eq!(open.label(true), "Open echo.proto at 4");
+        assert_eq!(open.hint(Some("Zed")), "Opens /ws/echo.proto in Zed at line 4");
+    }
+
+    #[test]
+    fn given_a_column_without_a_line_when_opened_then_there_is_no_place() {
+        let open = OpenAt::at(&at("/ws/echo.proto", None, Some(9)));
+        assert_eq!((open.line, open.column), (None, None));
+        assert_eq!(open.label(true), "Open echo.proto");
+        assert_eq!(open.hint(Some("Zed")), "Opens /ws/echo.proto in its default app");
     }
 
     #[test]

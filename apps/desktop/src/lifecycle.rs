@@ -157,8 +157,8 @@ pub fn reveal_in_file_manager(target: &Path) -> std::io::Result<()> {
     command.spawn().map(drop)
 }
 
-/// `shell.openPath`: `target` in the app the platform opens its kind of file with. No handler
-/// takes a line and column the same way, so the caller says where to look instead.
+/// `shell.openPath`: `target` in the app the platform opens its kind of file with, at its top: no
+/// handler takes a line and column, so a place in the file goes to an editor (`editor.rs`).
 pub fn open_in_default_app(target: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {

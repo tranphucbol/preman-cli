@@ -12,6 +12,7 @@ use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::format::stringify_pretty;
+use crate::model::protos::OpenAt;
 use crate::model::response::{
     ELAPSED_TICK_MS, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy,
     failure_text, format_duration, headers_ms_of, is_clean_exit, parse_set_cookie, settled_ms, test_tone, test_totals,
@@ -19,6 +20,7 @@ use crate::model::response::{
 };
 use crate::model::runs::{RequestRun, RequestStatus};
 use crate::model::stream::{frame_tally, stream_content_type};
+use crate::open_file::OpenFileButton;
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 use crate::stream_viewer::StreamViewer;
@@ -478,6 +480,11 @@ pub fn ResponseFailure(status: Option<Status>, failure: Failure) -> Element {
                                 p { key: "{at}", class: "font-mono text-2xs break-all text-ink-dim select-text", "{failure_text(line)}" }
                             }
                         }
+                    }
+                }
+                if let Some(at) = failure.location.as_ref() {
+                    div { class: "mt-3 flex shrink-0",
+                        OpenFileButton { id: "response-failure-open", open: OpenAt::at(at) }
                     }
                 }
                 if trailers > 0 {

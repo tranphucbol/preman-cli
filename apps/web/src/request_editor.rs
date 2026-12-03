@@ -40,6 +40,7 @@ use crate::model::request::{
     read_method, read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
+use crate::open_file::open_file;
 use crate::palette::{PaletteDialog, PaletteIds};
 use crate::proto_chip::ProtoChip;
 use crate::proto_failure::ProtoFailureView;
@@ -799,21 +800,20 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
             }
             return;
         }
-        let Some(file) = choices
+        let Some(open) = choices
             .peek()
             .as_ref()
             .and_then(|choices| proto_failure(choices, &item.id))
-            .and_then(|failure| failure.file)
+            .and_then(|failure| failure.open)
         else {
             return;
         };
+        if action == RowAction::Open {
+            open_file(session, open);
+            return;
+        }
         spawn(async move {
-            let handed = if action == RowAction::Open {
-                bridge::open_in_default_app(&file).await
-            } else {
-                bridge::reveal_in_file_manager(&file).await
-            };
-            if let Err(error) = handed {
+            if let Err(error) = bridge::reveal_in_file_manager(&open.file).await {
                 session.fail(error);
             }
         });

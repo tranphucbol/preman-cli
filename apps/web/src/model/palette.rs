@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use protocol::engine::MethodChoice;
 use protocol::{CatalogNode, CatalogNodeKind, MethodChoices, MethodSource, ProtoOrigin, SpecState};
 
-use crate::model::protos::{file_name, health_tag, line_column, location_text};
+use crate::model::protos::{OpenAt, health_tag, location_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PaletteKind {
@@ -435,11 +435,20 @@ pub struct ProtoFailure {
     /// `file:line:column`, as an editor takes it.
     pub place: Option<String>,
     pub excerpt: Option<Excerpt>,
-    /// The file the failure is in, to open or reveal; `None` when it is not on disk.
-    pub file: Option<String>,
-    /// `Open <file> at L:C`: no app takes a line and column the same way, so the label says
-    /// where to look once the file is open.
-    pub open_label: String,
+    /// The file the failure is in, at its place, to open or reveal; `None` when it is not on disk.
+    pub open: Option<OpenAt>,
+    /// The proto the row is, named on the Open button when there is nothing to open.
+    pub spec: String,
+}
+
+impl ProtoFailure {
+    /// The Open button's label: the place only when `line_editor` will open the file there.
+    pub fn open_label(&self, line_editor: bool) -> String {
+        match &self.open {
+            Some(open) => open.label(line_editor),
+            None => OpenAt::file(self.spec.as_str()).label(false),
+        }
+    }
 }
 
 /// The failing line, its tabs expanded, with a caret under the column.
@@ -459,14 +468,10 @@ pub fn proto_failure(choices: &MethodChoices, spec: &str) -> Option<ProtoFailure
     }
     let failure = health.failure.as_ref();
     let at = failure.and_then(|failure| failure.location.as_ref());
-    let file = match (health.state, at) {
+    let open = match (health.state, at) {
         (SpecState::Missing, _) => None,
-        (_, Some(at)) => Some(at.file.clone()),
-        (_, None) => Some(health.spec.clone()),
-    };
-    let open_label = match &file {
-        Some(file) => open_label(file, at.and_then(line_column)),
-        None => open_label(&health.spec, None),
+        (_, Some(at)) => Some(OpenAt::at(at)),
+        (_, None) => Some(OpenAt::file(health.spec.as_str())),
     };
     Some(ProtoFailure {
         message: failure.map_or_else(|| health_tag(health).0, |failure| failure.message.clone()),
@@ -479,17 +484,9 @@ pub fn proto_failure(choices: &MethodChoices, spec: &str) -> Option<ProtoFailure
                 caret: caret_line(at.excerpt.as_deref()?, at.column),
             })
         }),
-        file,
-        open_label,
+        open,
+        spec: health.spec.clone(),
     })
-}
-
-/// `Open <file name> at L:C`, or without the place when there is none.
-pub fn open_label(file: &str, place: Option<String>) -> String {
-    match place {
-        Some(place) => format!("{OPEN_VERB} {} at {place}", file_name(file)),
-        None => format!("{OPEN_VERB} {}", file_name(file)),
-    }
 }
 
 /// `text` with each tab widened to the next stop, so the caret line below it lines up in any
@@ -523,7 +520,6 @@ pub fn caret_line(text: &str, column: Option<u32>) -> Option<String> {
     Some(format!("{}{CARET}", " ".repeat(width)))
 }
 
-const OPEN_VERB: &str = "Open";
 const TAB_WIDTH: usize = 4;
 const CARET: char = '^';
 
@@ -815,8 +811,15 @@ mod tests {
             vec![failing("/ws/echo.proto", "/ws/echo.proto", 5, 3, "\tint32 x = 1")],
         );
         let failure = proto_failure(&found, "/ws/echo.proto").unwrap();
-        assert_eq!(failure.open_label, "Open echo.proto at 5:3");
-        assert_eq!(failure.file.as_deref(), Some("/ws/echo.proto"));
+        assert_eq!(failure.open_label(true), "Open echo.proto at 5:3");
+        assert_eq!(
+            failure.open,
+            Some(OpenAt {
+                file: "/ws/echo.proto".to_owned(),
+                line: Some(5),
+                column: Some(3),
+            })
+        );
         assert_eq!(failure.place.as_deref(), Some("/ws/echo.proto:5:3"));
         assert_eq!(failure.details, ["one"]);
         assert_eq!(
@@ -836,8 +839,18 @@ mod tests {
             vec![failing("/ws/echo.proto", "/ws/common.proto", 2, 1, "}")],
         );
         let failure = proto_failure(&found, "/ws/echo.proto").unwrap();
-        assert_eq!(failure.open_label, "Open common.proto at 2:1");
-        assert_eq!(failure.file.as_deref(), Some("/ws/common.proto"));
+        assert_eq!(failure.open_label(true), "Open common.proto at 2:1");
+        assert_eq!(failure.open.map(|open| open.file).as_deref(), Some("/ws/common.proto"));
+    }
+
+    #[test]
+    fn given_no_editor_takes_a_line_when_the_open_label_is_read_then_it_promises_no_place() {
+        let found = choices(
+            Vec::new(),
+            vec![failing("/ws/echo.proto", "/ws/echo.proto", 5, 3, "\tint32 x = 1")],
+        );
+        let failure = proto_failure(&found, "/ws/echo.proto").unwrap();
+        assert_eq!(failure.open_label(false), "Open echo.proto");
     }
 
     #[test]
@@ -850,7 +863,8 @@ mod tests {
             ],
         );
         let gone = proto_failure(&found, "/ws/gone.proto").unwrap();
-        assert_eq!(gone.file, None);
+        assert_eq!(gone.open, None);
+        assert_eq!(gone.open_label(true), "Open gone.proto");
         assert_eq!(gone.message, "missing");
         assert_eq!(gone.excerpt, None);
         assert_eq!(proto_failure(&found, "/ws/ok.proto"), None);
@@ -867,8 +881,8 @@ mod tests {
             suggestion: None,
         });
         let failure = proto_failure(&choices(Vec::new(), vec![broken]), "/ws/echo.proto").unwrap();
-        assert_eq!(failure.open_label, "Open echo.proto");
-        assert_eq!(failure.file.as_deref(), Some("/ws/echo.proto"));
+        assert_eq!(failure.open_label(true), "Open echo.proto");
+        assert_eq!(failure.open, Some(OpenAt::file("/ws/echo.proto")));
         assert_eq!((failure.place, failure.excerpt), (None, None));
     }
 
