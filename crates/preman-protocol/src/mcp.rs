@@ -57,7 +57,15 @@ pub struct McpStatus {
     pub token: String,
     /// The app's own executable, which [`MCP_BRIDGE_FLAG`] turns into the stdio bridge.
     pub bridge_program: String,
+    /// The latest tool calls, newest first (record 095).
+    #[serde(default)]
+    pub activity: Vec<McpActivity>,
 }
+
+/// The header the stdio bridge names the agent's client in, read from its `initialize`.
+pub const MCP_CLIENT_HEADER: &str = "x-preman-client";
+
+pub use preman_history::model::{McpActivity, McpOutcome};
 
 #[cfg(test)]
 mod tests {

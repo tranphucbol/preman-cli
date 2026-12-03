@@ -9,6 +9,7 @@ pub mod comments;
 pub mod destination;
 pub mod format;
 pub mod git;
+pub mod history;
 pub mod import;
 pub mod log;
 pub mod mcp;

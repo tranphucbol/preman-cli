@@ -16,6 +16,11 @@ if [ $# -lt 1 ]; then
 fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# `preman run` writes the app's request history into the profile (record 095); the cases get a
+# throwaway one, so a replay never writes the developer's own.
+PREMAN_PROFILE_DIR="$(mktemp -d)"
+export PREMAN_PROFILE_DIR
 link="$root/rust/app-cases"
 build="$1"
 shift
@@ -36,7 +41,7 @@ if [ -d "$known" ] && [ -n "$(ls -A "$known")" ]; then
   overlay="$root/target/app-cases-overlay"
   rm -rf "$overlay"
   mkdir -p "$overlay"
-  trap 'rm -f "$link"; rm -rf "$overlay"' EXIT
+  trap 'rm -f "$link"; rm -rf "$overlay" "$PREMAN_PROFILE_DIR"' EXIT
   # A known difference may also be one file under a case's .out folder (record 089): it replaces
   # that file, and the rest of the folder stays as recorded.
   while IFS= read -r -d '' diff; do
@@ -65,7 +70,7 @@ if [ -d "$known" ] && [ -n "$(ls -A "$known")" ]; then
 fi
 
 ln -s ../tests/cases "$link"
-trap 'rm -f "$link"' EXIT
+trap 'rm -f "$link"; rm -rf "$PREMAN_PROFILE_DIR"' EXIT
 
 cd "$root"
 rust-anything app replay . --build "$build" "$@"

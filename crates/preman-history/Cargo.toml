@@ -1,0 +1,29 @@
+[package]
+name = "preman-history"
+description = "What preman sent and what came back, the app's and the command line's, the user's and the agents': its types, and the SQLite file in the profile they are kept in (record 095)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = ["store"]
+# The file itself and the recorder that fills it. Without it the crate is its types alone, which
+# is what `preman-protocol` (and through it the wasm page) builds.
+store = ["dep:rusqlite", "dep:dirs", "preman-runner/engine"]
+
+[dependencies]
+preman-runner = { path = "../preman-runner", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+dirs = { version = "7", optional = true }
+# Bundled: the desktop builds and the static musl CLI carry their own SQLite, so neither depends
+# on the system's library (record 095).
+rusqlite = { version = "0.43", features = ["bundled"], optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

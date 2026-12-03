@@ -9,11 +9,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::http::request::Parts;
+use protocol::history::{HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource};
 use protocol::mcp::McpSettings;
+use protocol::mcp::{McpActivity, McpOutcome};
 use protocol::{
     Catalog, CatalogNode, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp, RunArgs, VariableScope,
     VariableWrite,
 };
+use rmcp::handler::server::common::Extension;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -51,6 +55,27 @@ const SECRET_KEYS: [&str; 9] = [
 ];
 /// The engine's request id; nothing here has two calls in flight on one request.
 const REQUEST_ID: u64 = 1;
+const LIST_WORKSPACES: &str = "list_workspaces";
+const RUN_TOOL: &str = "run";
+const DEFAULT_HISTORY_LIMIT: u64 = 20;
+const MAX_HISTORY_LIMIT: u64 = 200;
+
+/// Who called a tool and on what, for the activity record.
+struct Called {
+    client: Option<String>,
+    workspace: Option<String>,
+    target: Option<String>,
+}
+
+impl Called {
+    fn new(parts: &Parts, workspace: Option<String>, target: Option<String>) -> Self {
+        Self {
+            client: super::client(&parts.headers),
+            workspace,
+            target,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Server {
@@ -186,6 +211,57 @@ pub struct Run {
     /// at most 600. A run still going is waited on again with `wait_run`.
     #[serde(default)]
     wait_seconds: Option<u64>,
+    /// One line on why you are sending it; the user sees it beside the run in preman's history.
+    #[serde(default)]
+    purpose: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ListHistory {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// Only this request's entries: its id, path of names, or unique name.
+    #[serde(default)]
+    request: Option<String>,
+    /// Matched, ignoring case, against the name, URL, status and agent.
+    #[serde(default)]
+    text: Option<String>,
+    /// `all` (the default), `you` (the user's sends) or `agents`.
+    #[serde(default)]
+    source: Option<Source>,
+    /// `any` (the default), `ok` or `failed`.
+    #[serde(default)]
+    outcome: Option<Outcome>,
+    /// At most this many, newest first; 20 when absent, at most 200.
+    #[serde(default)]
+    limit: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    All,
+    You,
+    Agents,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Any,
+    Ok,
+    Failed,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ReadHistory {
+    /// `id` from `list_history`.
+    id: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -270,17 +346,37 @@ impl Server {
     async fn serve(
         &self,
         tool: &'static str,
+        called: Called,
         work: impl FnOnce(&Shared) -> Answer + Send + 'static,
     ) -> Result<CallToolResult, ErrorData> {
         let shared = Arc::clone(&self.shared);
         let started = Instant::now();
+        let at = crate::store::now_ms() as u64;
         let answer = tokio::task::spawn_blocking(move || {
             let answer = work(&shared);
-            let outcome = if answer.is_ok() { "ok" } else { "refused" };
-            shared.backend.note(&format!(
-                "mcp: {tool} {outcome} in {} ms",
-                started.elapsed().as_millis()
-            ));
+            let outcome = if answer.is_ok() {
+                McpOutcome::Ok
+            } else {
+                McpOutcome::Refused
+            };
+            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            shared
+                .backend
+                .note(&format!("mcp: {tool} {} in {duration_ms} ms", outcome.as_str()));
+            // The workspace it was called on, when there is one an agent may name; never the
+            // arguments or the answer beyond the request it named.
+            let root = (tool != LIST_WORKSPACES)
+                .then(|| workspace(&shared, called.workspace.as_deref()).ok())
+                .flatten();
+            shared.backend.activity(McpActivity {
+                at,
+                tool: tool.to_owned(),
+                outcome,
+                duration_ms,
+                client: called.client,
+                root,
+                target: called.target,
+            });
             answer
         })
         .await
@@ -320,8 +416,9 @@ impl Server {
         description = "The workspaces opened in preman, the one open in the window first. Other tools take one's name or root as `workspace`.",
         annotations(read_only_hint = true)
     )]
-    async fn list_workspaces(&self) -> Result<CallToolResult, ErrorData> {
-        self.serve("list_workspaces", |shared| {
+    async fn list_workspaces(&self, Extension(parts): Extension<Parts>) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, None, None);
+        self.serve("list_workspaces", called, |shared| {
             let known = shared.backend.workspaces();
             Ok(json!(
                 known
@@ -338,8 +435,13 @@ impl Server {
         description = "The workspace's collections, folders and requests in order, each with its id and path of names, and the environments it has.",
         annotations(read_only_hint = true)
     )]
-    async fn list_requests(&self, Parameters(args): Parameters<ListRequests>) -> Result<CallToolResult, ErrorData> {
-        self.serve("list_requests", move |shared| {
+    async fn list_requests(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ListRequests>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), args.under.clone());
+        self.serve("list_requests", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
             let under = args
@@ -377,8 +479,13 @@ impl Server {
         description = "A request's file: its path and its whole YAML text, as `write_request` takes it back.",
         annotations(read_only_hint = true)
     )]
-    async fn read_request(&self, Parameters(args): Parameters<OneRequest>) -> Result<CallToolResult, ErrorData> {
-        self.serve("read_request", move |shared| {
+    async fn read_request(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<OneRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        self.serve("read_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
             let document = engine(
@@ -398,8 +505,13 @@ impl Server {
         description = "Finds text across the workspace's requests and variables: names, URLs, headers, bodies, scripts.",
         annotations(read_only_hint = true)
     )]
-    async fn search(&self, Parameters(args): Parameters<Search>) -> Result<CallToolResult, ErrorData> {
-        self.serve("search", move |shared| {
+    async fn search(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<Search>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.query.clone()));
+        self.serve("search", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             engine(
                 shared,
@@ -418,8 +530,13 @@ impl Server {
         description = "The variables a run would use, each scope's layer and which value wins. Values of keys that look like secrets are masked.",
         annotations(read_only_hint = true)
     )]
-    async fn get_variables(&self, Parameters(args): Parameters<Variables>) -> Result<CallToolResult, ErrorData> {
-        self.serve("get_variables", move |shared| {
+    async fn get_variables(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<Variables>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), args.request.clone());
+        self.serve("get_variables", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let at = match args.request.as_deref() {
                 Some(request) => Some(resolve(&catalog(shared, &root)?, request)?.id),
@@ -438,8 +555,13 @@ impl Server {
         description = "A gRPC request's services and methods, and its .proto schema.",
         annotations(read_only_hint = true)
     )]
-    async fn describe_grpc(&self, Parameters(args): Parameters<OneRequest>) -> Result<CallToolResult, ErrorData> {
-        self.serve("describe_grpc", move |shared| {
+    async fn describe_grpc(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<OneRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        self.serve("describe_grpc", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
             let methods = engine(
@@ -469,8 +591,13 @@ impl Server {
         description = "The request as a curl or grpcurl command line, with variables resolved.",
         annotations(read_only_hint = true)
     )]
-    async fn as_command(&self, Parameters(args): Parameters<AsCommand>) -> Result<CallToolResult, ErrorData> {
-        self.serve("as_command", move |shared| {
+    async fn as_command(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<AsCommand>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        self.serve("as_command", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
             let environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
@@ -492,8 +619,13 @@ impl Server {
         description = "More of a response body than a run's answer carries: up to 32 KiB from `offset`. `nextOffset` reads on; `eof` says it was the end.",
         annotations(read_only_hint = true)
     )]
-    async fn read_body(&self, Parameters(args): Parameters<ReadBody>) -> Result<CallToolResult, ErrorData> {
-        self.serve("read_body", move |shared| {
+    async fn read_body(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ReadBody>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.handle.clone()));
+        self.serve("read_body", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let limit = BODY_TEXT_BYTES as u64;
             engine(
@@ -510,15 +642,101 @@ impl Server {
     }
 
     #[tool(
+        name = "list_history",
+        description = "What preman sent in a workspace and what came back, newest first: the user's sends and agents' runs, with each one's status, duration and size, and the agents' edits and refused calls. `read_history` reads one whole.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_history(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ListHistory>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), args.request.clone());
+        self.serve("list_history", called, move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node_id = match &args.request {
+                Some(request) => Some(resolve(&catalog(shared, &root)?, request)?.id),
+                None => None,
+            };
+            let query = HistoryQuery {
+                root,
+                text: args.text.unwrap_or_default(),
+                source: match args.source {
+                    None | Some(Source::All) => HistorySource::All,
+                    Some(Source::You) => HistorySource::You,
+                    Some(Source::Agents) => HistorySource::Agents,
+                },
+                outcome: match args.outcome {
+                    None | Some(Outcome::Any) => HistoryOutcome::Any,
+                    Some(Outcome::Ok) => HistoryOutcome::Ok,
+                    Some(Outcome::Failed) => HistoryOutcome::Failed,
+                },
+                requests_only: node_id.is_some(),
+                node_id,
+            };
+            let limit = args.limit.unwrap_or(DEFAULT_HISTORY_LIMIT).min(MAX_HISTORY_LIMIT);
+            let rows = shared.backend.history(&query).map_err(Refusal::new)?;
+            let rows: Vec<_> = rows
+                .into_iter()
+                .take(usize::try_from(limit).unwrap_or(usize::MAX))
+                .collect();
+            Ok(json!(rows))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "read_history",
+        description = "One entry of `list_history` whole: the request exactly as it was sent (secrets masked), the response's status, headers and body (cut at 32 KiB), test results and console.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_history(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ReadHistory>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, None, Some(args.id.to_string()));
+        self.serve("read_history", called, move |shared| {
+            let entry = shared
+                .backend
+                .history_entry(args.id)
+                .map_err(Refusal::new)?
+                .ok_or_else(|| Refusal::new(format!("no history entry {} is kept", args.id)))?;
+            let known = shared.backend.workspaces();
+            if !known.iter().any(|known| known.root == entry.root) {
+                return Err(Refusal::new(format!("no history entry {} is kept", args.id)));
+            }
+            let body = entry
+                .body
+                .as_ref()
+                .and_then(|_| shared.backend.history_body(args.id, BODY_TEXT_BYTES as u64));
+            let mut answer = serde_json::to_value(&entry).unwrap_or_default();
+            mask_sent(&mut answer);
+            if let Some(text) = body {
+                answer["body"]["text"] = json!(text);
+            }
+            Ok(answer)
+        })
+        .await
+    }
+
+    #[tool(
         name = "run",
         description = "Sends a request, or every request in a folder or collection, with its scripts and tests, as the window's Send does; the run shows in the window. Answers each request's status, headers, timings, body (cut at 32 KiB; read the rest with `read_body`), test results and console.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
-    async fn run(&self, Parameters(args): Parameters<Run>) -> Result<CallToolResult, ErrorData> {
-        self.serve("run", move |shared| {
+    async fn run(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<Run>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let client = called.client.clone();
+        self.serve("run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
             let mut run = RunArgs::new(node.id);
+            let named_environment = args.environment.clone();
             run.environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
             run.iteration_count = args.iterations;
             let pending = shared.runs.begin();
@@ -528,6 +746,19 @@ impl Server {
                 .ok_or_else(|| Refusal::new("the engine started no run"))?;
             shared.runs.claim(&root, run_id);
             drop(pending);
+            shared.backend.attribute(
+                &root,
+                run_id,
+                HistoryAgent {
+                    client,
+                    tool: RUN_TOOL.to_owned(),
+                    purpose: args
+                        .purpose
+                        .map(|purpose| purpose.trim().to_owned())
+                        .filter(|p| !p.is_empty()),
+                },
+                named_environment,
+            );
             waited(shared, &root, run_id, args.wait_seconds)
         })
         .await
@@ -538,8 +769,13 @@ impl Server {
         description = "Waits for a run `run` answered before it finished, and answers it as `run` does.",
         annotations(read_only_hint = true)
     )]
-    async fn wait_run(&self, Parameters(args): Parameters<RunId>) -> Result<CallToolResult, ErrorData> {
-        self.serve("wait_run", move |shared| {
+    async fn wait_run(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<RunId>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.run_id.clone()));
+        self.serve("wait_run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             waited(shared, &root, &args.run_id, args.wait_seconds)
         })
@@ -551,8 +787,13 @@ impl Server {
         description = "Stops a run in flight.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
-    async fn cancel_run(&self, Parameters(args): Parameters<RunId>) -> Result<CallToolResult, ErrorData> {
-        self.serve("cancel_run", move |shared| {
+    async fn cancel_run(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<RunId>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.run_id.clone()));
+        self.serve("cancel_run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             engine(shared, &root, EngineCall::Cancel { run_id: args.run_id })?;
             Ok(json!({ "cancelled": true }))
@@ -565,8 +806,13 @@ impl Server {
         description = "Replaces a request file's text with `text`: read it with `read_request`, edit, write it back. A text that would not load is refused and the file is left as it was. A tab open on it in the window reloads, or says it conflicts when it has unsaved edits.",
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
     )]
-    async fn write_request(&self, Parameters(args): Parameters<WriteRequest>) -> Result<CallToolResult, ErrorData> {
-        self.serve("write_request", move |shared| {
+    async fn write_request(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<WriteRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        self.serve("write_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
             let document = engine(
@@ -588,8 +834,13 @@ impl Server {
         description = "Adds a request made from a curl or grpcurl command line to a collection or folder. Answers the new request's id and what the command had that a request cannot hold.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
-    async fn import_request(&self, Parameters(args): Parameters<ImportRequest>) -> Result<CallToolResult, ErrorData> {
-        self.serve("import_request", move |shared| {
+    async fn import_request(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ImportRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.into.clone()));
+        self.serve("import_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let into = resolve(&catalog(shared, &root)?, &args.into)?;
             if !into.kind.is_group() {
@@ -630,8 +881,13 @@ impl Server {
         description = "Sets a variable in an environment file, or in a request's collection. Changes the file on disk, as the window's variable editor does.",
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
     )]
-    async fn set_variable(&self, Parameters(args): Parameters<SetVariable>) -> Result<CallToolResult, ErrorData> {
-        self.serve("set_variable", move |shared| {
+    async fn set_variable(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<SetVariable>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&parts, args.workspace.clone(), Some(args.key.clone()));
+        self.serve("set_variable", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let at = match args.request.as_deref() {
                 Some(request) => Some(resolve(&catalog(shared, &root)?, request)?.id),
@@ -810,6 +1066,23 @@ fn within(catalog: &Catalog, node: &CatalogNode, ancestor: &str) -> bool {
 fn secret(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     SECRET_KEYS.iter().any(|fragment| key.contains(fragment))
+}
+
+/// Masks secret-looking headers and metadata in a history entry's request as sent.
+fn mask_sent(entry: &mut Value) {
+    let Some(sent) = entry.get_mut("sent") else {
+        return;
+    };
+    for field in ["headers", "metadata"] {
+        let Some(pairs) = sent.get_mut(field).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for pair in pairs {
+            if pair.get(0).and_then(Value::as_str).is_some_and(secret) {
+                pair[1] = json!(MASK);
+            }
+        }
+    }
 }
 
 /// Masks secret-looking values in a variable view, in each layer and in the bindings.

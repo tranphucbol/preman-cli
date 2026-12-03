@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 mod dialog;
 pub mod engine;
 mod grep;
+pub mod history;
 mod import;
 mod intent;
 pub mod mcp;

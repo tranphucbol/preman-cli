@@ -119,7 +119,7 @@ fn console_row(session: SessionStore, row: ConsoleRow) -> Element {
 }
 
 #[component]
-fn LineRow(line: ConsoleLine) -> Element {
+pub(crate) fn LineRow(line: ConsoleLine) -> Element {
     let tone = tone_class(level_tone(line.level));
     rsx! {
         div { class: "flex items-baseline gap-2 {CAUSED_INDENT}", "data-console": "line",

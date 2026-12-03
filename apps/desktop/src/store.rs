@@ -22,11 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub const STATE_FILE: &str = "state.json";
-/// A throwaway profile for a test run, in place of the platform's app data directory: the
-/// WebdriverIO suite's equivalent of the Electron harness's `--user-data-dir`.
-pub const PROFILE_ENV: &str = "PREMAN_PROFILE_DIR";
-/// `main.ts`'s `APP_NAME`: Electron's `userData` is the platform's app data directory joined with it.
-pub const APP_DIR: &str = "preman";
 const STATE_VERSION: u64 = 1;
 const PARTIAL_EXTENSION: &str = "json.partial";
 const JSON_INDENT: &[u8] = b"  ";

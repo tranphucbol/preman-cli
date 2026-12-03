@@ -72,6 +72,9 @@ preman run payment -r cli,junit --reporter-junit-export junit.xml
 A collection run exits with the worst outcome it saw: `0` ok, `1` usage or config, `2` transport,
 `3` a business `return_code`, `4` a failed `pm.test`. See [exit codes](../reference.md#exit-codes).
 
+`preman run` keeps each request it sends in the history the desktop app shows. A CI job has no use
+for it; set `PREMAN_HISTORY=off` to send without writing it. See [History](history.md#runs-from-the-command-line).
+
 ## gRPC protos
 
 A gRPC request is sent with the `.proto` its `schema.location` names. These commands work on that:

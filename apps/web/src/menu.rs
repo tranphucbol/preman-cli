@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use dioxus::prelude::*;
 
 use crate::dom;
+use crate::icons::{self, ICON_SIZE, glyph};
 use crate::popover::{self, Anchor, MENU_PADDING_PX, PROBE_CLASS};
 
 const CONTENT_CLASS: &str = "surface-enter fixed z-menu w-max min-w-44 rounded-popover border border-line-strong bg-panel p-1 shadow-popover outline-none";
@@ -15,6 +16,9 @@ const DANGER_ITEM_CLASS: &str = "flex h-control cursor-default select-none items
 const SEPARATOR_CLASS: &str = "-mx-1 my-1 h-px bg-line";
 const LABEL_CLASS: &str = "flex h-control items-center px-2 text-2xs tracking-wide text-ink-faint";
 const SHORTCUT_CLASS: &str = "ml-auto font-mono text-2xs text-ink-faint";
+/// The tick `select.rs` draws on its chosen choice, at the start of the row so every row keeps
+/// its slot.
+const CHECK_SLOT_CLASS: &str = "flex size-4 shrink-0 items-center justify-center text-accent";
 
 #[derive(Clone, PartialEq)]
 pub enum Entry<A: Clone + PartialEq + 'static> {
@@ -23,11 +27,13 @@ pub enum Entry<A: Clone + PartialEq + 'static> {
         icon: Element,
         shortcut: Option<&'static str>,
         danger: bool,
+        /// `Some` in a menu that picks one of its items: the tick, or the empty slot it takes.
+        checked: Option<bool>,
         action: A,
     },
     Separator,
     /// A heading over the items after it, which the highlight passes over: `DropdownLabel`.
-    Label(&'static str),
+    Label(Cow<'static, str>),
 }
 
 impl<A: Clone + PartialEq + 'static> Entry<A> {
@@ -37,46 +43,34 @@ impl<A: Clone + PartialEq + 'static> Entry<A> {
             icon,
             shortcut: None,
             danger: false,
+            checked: None,
             action,
         }
     }
 
-    pub fn shortcut(self, keys: &'static str) -> Self {
-        match self {
-            Self::Item {
-                label,
-                icon,
-                danger,
-                action,
-                ..
-            } => Self::Item {
-                label,
-                icon,
-                shortcut: Some(keys),
-                danger,
-                action,
-            },
-            other => other,
-        }
+    pub fn label(text: impl Into<Cow<'static, str>>) -> Self {
+        Self::Label(text.into())
     }
 
-    pub fn danger(self) -> Self {
-        match self {
-            Self::Item {
-                label,
-                icon,
-                shortcut,
-                action,
-                ..
-            } => Self::Item {
-                label,
-                icon,
-                shortcut,
-                danger: true,
-                action,
-            },
-            other => other,
+    pub fn shortcut(mut self, keys: &'static str) -> Self {
+        if let Self::Item { shortcut, .. } = &mut self {
+            *shortcut = Some(keys);
         }
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        if let Self::Item { danger, .. } = &mut self {
+            *danger = true;
+        }
+        self
+    }
+
+    pub fn checked(mut self, on: bool) -> Self {
+        if let Self::Item { checked, .. } = &mut self {
+            *checked = Some(on);
+        }
+        self
     }
 }
 
@@ -180,7 +174,7 @@ pub fn ContextMenu<A: Clone + PartialEq + 'static>(
                     Entry::Label(text) => rsx! {
                         div { key: "{index}", class: LABEL_CLASS, role: "presentation", "{text}" }
                     },
-                    Entry::Item { label, icon, shortcut, danger, .. } => {
+                    Entry::Item { label, icon, shortcut, danger, checked, .. } => {
                         let click_pick = pick.clone();
                         rsx! {
                             div {
@@ -195,6 +189,13 @@ pub fn ContextMenu<A: Clone + PartialEq + 'static>(
                                 },
                                 onpointerleave: move |_| highlighted.set(None),
                                 onclick: move |_| click_pick(index),
+                                if let Some(on) = checked {
+                                    span { class: CHECK_SLOT_CLASS, "aria-hidden": "true",
+                                        if on {
+                                            {glyph(icons::CHECK, ICON_SIZE, "")}
+                                        }
+                                    }
+                                }
                                 {icon}
                                 "{label}"
                                 if let Some(keys) = shortcut {

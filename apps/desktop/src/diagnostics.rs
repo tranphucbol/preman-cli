@@ -167,7 +167,7 @@ pub fn log_directory(profile: &Path, throwaway: bool, home: Option<&Path>) -> Pa
         return MACOS_LOGS
             .iter()
             .fold(home.to_path_buf(), |dir, part| dir.join(part))
-            .join(crate::store::APP_DIR);
+            .join(preman_history::store::APP_DIR);
     }
     let _ = (throwaway, home);
     profile.join(LOGS_DIR)

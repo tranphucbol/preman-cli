@@ -69,6 +69,8 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
   CLI sees every change, and `git status` stays clean.
 - [Agents over MCP](docs/guide/mcp.md): turn it on in the app, and a coding agent can list, run and
   edit requests, with its runs showing in the window.
+- [History](docs/guide/history.md): every request preman sent, from the app, MCP or the CLI, yours and your agents', kept as sent
+  with what came back, to read again, compare or send again.
 - [Mutual TLS and private CAs](docs/reference.md#tls-and-certificates): from flags or
   `.postman/preman.yaml`.
 
@@ -181,6 +183,7 @@ the record of the port.
 - [The desktop app](docs/guide/desktop.md): workspaces, requests, environments, auth, bodies and
   responses.
 - [Agents over MCP](docs/guide/mcp.md): letting a coding agent list, run and edit requests.
+- [History](docs/guide/history.md): what preman sent, from the app or the CLI, yours and your agents', and where it is kept.
 - [The log and debugging](docs/guide/diagnostics.md): what the log holds, and where to find it.
 
 **Reference**

@@ -2,16 +2,18 @@
 //! as body, headers, cookies, tests and timeline.
 
 use dioxus::prelude::*;
-use protocol::{FailureStage, HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
+use protocol::{ConsoleLine, FailureStage, HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
 use serde_json::{Map, Value};
 
 use crate::body_viewer::BodyViewer;
+use crate::console_drawer::LineRow;
 use crate::controls::{Banner, BannerTone, TabTrigger, hint, status_tag};
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::format::stringify_pretty;
+use crate::model::history::{cut_note, entry_run};
 use crate::model::protos::OpenAt;
 use crate::model::response::{
     ELAPSED_TICK_MS, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy,
@@ -21,6 +23,7 @@ use crate::model::response::{
 use crate::model::runs::{RequestRun, RequestStatus};
 use crate::model::stream::{frame_tally, stream_content_type};
 use crate::open_file::OpenFileButton;
+use crate::past_responses::{PastPicker, use_past_responses};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 use crate::stream_viewer::StreamViewer;
@@ -32,14 +35,16 @@ pub enum ResponseTab {
     Cookies,
     Tests,
     Timeline,
+    Console,
 }
 
-const TABS: [(ResponseTab, &str); 5] = [
+const TABS: [(ResponseTab, &str); 6] = [
     (ResponseTab::Body, "Body"),
     (ResponseTab::Headers, "Headers"),
     (ResponseTab::Cookies, "Cookies"),
     (ResponseTab::Tests, "Tests"),
     (ResponseTab::Timeline, "Timeline"),
+    (ResponseTab::Console, "Console"),
 ];
 
 const IDLE_HINT: &str = "Send this request to see the response.";
@@ -50,6 +55,7 @@ const NO_TESTS_HINT: &str = "This request ran no assertions.";
 const NO_BODY_HINT: &str = "This request returned no body.";
 const NOTHING_SENT: &str = "Nothing was sent.";
 const NOT_SENT: &str = "Not sent";
+const NO_CONSOLE_HINT: &str = "The scripts logged nothing.";
 const SOLE_REQUEST: usize = 1;
 const PART_TAG: &str = "shrink-0 rounded-sm px-1.5 py-px font-mono text-2xs";
 const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
@@ -81,18 +87,61 @@ pub fn ResponsePane(node_id: String) -> Element {
         .unwrap_or_default();
     drop(runs);
     let remembered = try_use_context::<ResponseTabMemory>().map(|memory| memory.0);
-    rsx! { ResponseView { run, warnings, remembered, group: "response-sections" } }
+    let past = use_past_responses(&node_id);
+    let live = run.as_ref().map(|run| run.run_id.clone());
+    if let Some(entry) = past.shown(&node_id, live.as_deref()) {
+        let id = entry.row.id;
+        let note = entry
+            .body
+            .as_ref()
+            .and_then(|body| cut_note(body.stored, body.byte_length));
+        return rsx! {
+            ResponseView {
+                run: Some(entry_run(&entry)),
+                remembered,
+                group: "response-sections",
+                history: Some(id),
+                console: entry.console,
+                note,
+                PastPicker { node_id, live, past }
+            }
+        };
+    }
+    if run.is_none() && past.any(&node_id) {
+        // Not sent since the app opened, but sent before: the earlier responses are a pick away.
+        return rsx! {
+            div { id: "response-pane", class: "relative flex min-h-0 flex-1 flex-col",
+                div { class: "flex h-tab shrink-0 items-center justify-end gap-2 border-b border-line pr-2",
+                    PastPicker { node_id, live, past }
+                }
+                {hint(IDLE_HINT)}
+            }
+        };
+    }
+    rsx! {
+        ResponseView { run, warnings, remembered, group: "response-sections",
+            PastPicker { node_id, live, past }
+        }
+    }
 }
 
-/// One request's response, wherever it came from: a request tab's latest send, or the item the
-/// runner has focused. The runner's detail is this same view, so the eleventh iteration of a
-/// request gets the same headers, cookies and assertions as any other.
+/// One request's response, wherever it came from: a request tab's latest send, the item the
+/// runner has focused, or an entry of request history. The runner's detail is this same view, so
+/// the eleventh iteration of a request gets the same headers, cookies and assertions as any other.
+///
+/// `history` names the history entry the run was read from, so its body is read from history;
+/// `console` is the lines a history entry kept, the only place the view shows them; `note` is a
+/// quiet fact for the summary; `children` sit after the summary.
 #[component]
 pub fn ResponseView(
     run: Option<RequestRun>,
     #[props(default)] warnings: Vec<String>,
     #[props(default)] remembered: Option<Signal<ResponseTab>>,
     #[props(default)] group: Option<&'static str>,
+    #[props(default)] history: Option<i64>,
+    #[props(default)] console: Vec<ConsoleLine>,
+    #[props(default)] note: Option<String>,
+    children: Element,
 ) -> Element {
     let local = use_signal(|| ResponseTab::Body);
     let mut tab = remembered.unwrap_or(local);
@@ -113,7 +162,11 @@ pub fn ResponseView(
     {
         return rsx! { NotSent { run_id: run.run_id.clone(), failure } };
     }
-    let current = tab();
+    let has_console = !console.is_empty();
+    let current = match tab() {
+        ResponseTab::Console if !has_console => ResponseTab::Body,
+        picked => picked,
+    };
     rsx! {
         div {
             id: "response-pane",
@@ -123,24 +176,30 @@ pub fn ResponseView(
             if running {
                 div { class: "inflight-bar" }
             }
-            div { class: "flex shrink-0 items-center border-b border-line pr-2",
+            div { class: "flex shrink-0 items-center gap-2 border-b border-line pr-2",
                 div {
                     role: "tablist",
                     "aria-label": "Response sections",
                     class: "flex min-w-0 flex-1 items-center overflow-x-auto px-1",
-                    for (each , label) in TABS {
+                    for (each , label) in TABS.into_iter().filter(|(each, _)| has_console || *each != ResponseTab::Console) {
                         TabTrigger {
                             key: "{label}",
                             id: format!("response-tab-{}", label.to_lowercase()),
                             group,
                             label,
                             active: each == current,
-                            count: (each == ResponseTab::Tests && !run.tests.is_empty()).then_some(run.tests.len()),
+                            count: match each {
+                                ResponseTab::Tests if !run.tests.is_empty() => Some(run.tests.len()),
+                                ResponseTab::Console => Some(console.len()),
+                                _ => None,
+                            },
                             onclick: move |_| tab.set(each),
                         }
                     }
                 }
-                Summary { run: run.clone() }
+                // The picker before the facts, so going back to the latest never moves it.
+                {children}
+                Summary { run: run.clone(), note }
             }
             if let Some(headline) = warning_headline(&warnings) {
                 div { id: "response-warnings", class: "flex shrink-0 flex-col",
@@ -149,11 +208,12 @@ pub fn ResponseView(
             }
             div { class: PANE, role: "tabpanel",
                 match current {
-                    ResponseTab::Body => body(&run, running),
+                    ResponseTab::Body => body(&run, running, history),
                     ResponseTab::Headers => headers(run.head.as_ref()),
                     ResponseTab::Cookies => cookies(run.head.as_ref()),
                     ResponseTab::Tests => tests(&run),
                     ResponseTab::Timeline => rsx! { Timeline { run: run.clone() } },
+                    ResponseTab::Console => console_lines(&console),
                 }
             }
         }
@@ -187,7 +247,7 @@ fn NotSent(run_id: String, failure: Failure) -> Element {
     }
 }
 
-fn body(run: &RequestRun, running: bool) -> Element {
+fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
     if let Some(failure) = &run.failure {
         let status = run.head.as_ref().map(|head| head.status.clone());
         return rsx! { ResponseFailure { status, failure: failure.clone() } };
@@ -206,7 +266,7 @@ fn body(run: &RequestRun, running: bool) -> Element {
         Some(body) => rsx! {
             for handle in std::iter::once(body.handle.clone()) {
                 div { key: "{handle}", class: "body-enter flex min-h-0 flex-1 flex-col",
-                    BodyViewer { body: body.clone() }
+                    BodyViewer { body: body.clone(), history }
                 }
             }
         },
@@ -214,7 +274,7 @@ fn body(run: &RequestRun, running: bool) -> Element {
 }
 
 #[component]
-fn Summary(run: RequestRun) -> Element {
+fn Summary(run: RequestRun, note: Option<String>) -> Element {
     let running = run.status == RequestStatus::Running;
     rsx! {
         div { id: "response-summary", class: "flex shrink-0 items-center gap-2.5 text-2xs",
@@ -244,6 +304,9 @@ fn Summary(run: RequestRun) -> Element {
             if let Some(code) = run.exit_code.filter(|code| !is_clean_exit(*code)) {
                 span { class: tone_class(exit_tone(code)), "{exit_label(code)}" }
             }
+            if let Some(note) = note {
+                span { id: "response-note", class: "text-ink-faint", "{note}" }
+            }
         }
     }
 }
@@ -265,13 +328,34 @@ fn Ticking(started_at: f64) -> Element {
     }
 }
 
+fn console_lines(lines: &[ConsoleLine]) -> Element {
+    if lines.is_empty() {
+        return hint(NO_CONSOLE_HINT);
+    }
+    rsx! {
+        div { class: "min-h-0 flex-1 overflow-auto py-1 select-text",
+            for (at , line) in lines.iter().enumerate() {
+                LineRow { key: "{at}", line: line.clone() }
+            }
+        }
+    }
+}
+
 fn headers(head: Option<&ResponseHead>) -> Element {
-    let Some(head) = head.filter(|head| !head.headers.is_empty()) else {
-        return hint(NO_HEADERS_HINT);
-    };
+    match head {
+        Some(head) => pairs(&head.headers, NO_HEADERS_HINT),
+        None => hint(NO_HEADERS_HINT),
+    }
+}
+
+/// Name and value rows, as response headers show; `empty` when there are none.
+pub(crate) fn pairs(pairs: &HeaderPairs, empty: &str) -> Element {
+    if pairs.is_empty() {
+        return hint(empty);
+    }
     rsx! {
         div { class: "min-h-0 flex-1 overflow-auto",
-            for (at , (name , value)) in head.headers.iter().enumerate() {
+            for (at , (name , value)) in pairs.iter().enumerate() {
                 div {
                     key: "{at}",
                     class: "flex items-start gap-3 border-b border-line px-2 py-1.5 select-text hover:bg-hover",

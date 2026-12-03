@@ -424,6 +424,7 @@ fn run_command(
         "create-environment" => ask_create_environment(workspace, session, false),
         "create-personal-environment" => ask_create_environment(workspace, session, true),
         "settings" => overlay.set(Some(Overlay::Settings)),
+        "history" => overlay.set(Some(Overlay::History { focus: None })),
         _ => {}
     }
 }

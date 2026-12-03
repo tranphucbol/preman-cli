@@ -1,0 +1,219 @@
+//! `preman run` writes what it sent into the app's history (record 095), the same file the
+//! desktop app keeps in its profile, so a request an agent ran from a terminal shows in the app's
+//! History beside the ones sent from the window or through MCP.
+//!
+//! Nothing here prints or changes an exit code: a file that cannot be opened or written leaves
+//! the run exactly as it would have been, and says why only under `--verbose`.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use preman_history::{History, HistoryAgent, HistoryVia, Origin, Ports};
+use preman_runner::wire::BodyWindow;
+use preman_runner::{BodyStore, RunEvent, RunEventSink};
+
+/// Set to `off` to keep one run, or a whole CI job, out of the history.
+pub const HISTORY_ENV: &str = "PREMAN_HISTORY";
+const HISTORY_OFF: &str = "off";
+/// Names the agent running the command line, over what [`AGENT_MARKERS`] guess.
+pub const AGENT_ENV: &str = "PREMAN_AGENT";
+/// Why the agent ran it, shown with the entry as an MCP run's `purpose` is.
+pub const PURPOSE_ENV: &str = "PREMAN_PURPOSE";
+/// The variable several agents set to their own name for the commands they run.
+const AI_AGENT_ENV: &str = "AI_AGENT";
+/// Variables an agent sets in the shell it runs commands in, and the name it goes by.
+const AGENT_MARKERS: [(&str, &str); 5] = [
+    ("CLAUDECODE", "Claude Code"),
+    ("OPENCODE", "OpenCode"),
+    ("CURSOR_AGENT", "Cursor"),
+    ("GEMINI_CLI", "Gemini CLI"),
+    ("CODEX_SANDBOX", "Codex"),
+];
+/// `AI_AGENT`'s values, lower case, and the names they go by.
+const AGENT_NAMES: [(&str, &str); 7] = [
+    ("claude-code", "Claude Code"),
+    ("claude_code", "Claude Code"),
+    ("opencode", "OpenCode"),
+    ("cursor", "Cursor"),
+    ("gemini-cli", "Gemini CLI"),
+    ("codex", "Codex"),
+    ("copilot", "GitHub Copilot"),
+];
+/// The tool an agent's command-line run is recorded under.
+const RUN_TOOL: &str = "run";
+const RUN_ID_PREFIX: &str = "cli-";
+
+/// The agent running this process, when one says so or its marker is set; `None` for a person.
+pub fn caller(var: impl Fn(&str) -> Option<String>) -> Option<HistoryAgent> {
+    let set = |name: &str| {
+        var(name)
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let client = set(AGENT_ENV)
+        .or_else(|| {
+            set(AI_AGENT_ENV).map(|name| {
+                AGENT_NAMES
+                    .iter()
+                    .find(|(id, _)| name.eq_ignore_ascii_case(id))
+                    .map_or(name, |(_, known)| (*known).to_owned())
+            })
+        })
+        .or_else(|| {
+            AGENT_MARKERS
+                .iter()
+                .find(|(marker, _)| set(marker).is_some())
+                .map(|(_, name)| (*name).to_owned())
+        })?;
+    Some(HistoryAgent {
+        client: Some(client),
+        tool: RUN_TOOL.to_owned(),
+        purpose: set(PURPOSE_ENV),
+    })
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// What a command-line run lends history: its own bodies and the environment it was given.
+struct CliPorts {
+    bodies: Arc<Mutex<BodyStore>>,
+    environment: Option<String>,
+    verbose: bool,
+}
+
+impl Ports for CliPorts {
+    fn body(&self, _root: &str, handle: &str, offset: u64, length: u64) -> Option<BodyWindow> {
+        let mut bodies = self.bodies.lock().unwrap_or_else(PoisonError::into_inner);
+        bodies.window(handle, offset, length).ok()
+    }
+
+    fn environment(&self, _root: &str) -> Option<String> {
+        self.environment.clone()
+    }
+
+    fn changed(&self, _root: Option<&str>) {}
+
+    fn note(&self, line: &str) {
+        if self.verbose {
+            eprintln!("{line}");
+        }
+    }
+}
+
+/// One `preman run`'s recording: the sink and the bodies it lends the run, and the file.
+pub struct Recording {
+    history: Arc<History>,
+    root: String,
+    run_id: String,
+    pub bodies: Arc<Mutex<BodyStore>>,
+}
+
+struct Sink {
+    history: Arc<History>,
+    root: String,
+    run_id: String,
+}
+
+impl RunEventSink for Sink {
+    fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    fn emit(&self, event: RunEvent) {
+        self.history.observe(&self.root, &event);
+    }
+}
+
+impl Recording {
+    /// The app's history, opened for a run in the workspace at `root`; `None` when it is turned
+    /// off, here or in the app's Settings → History.
+    pub fn open(root: &str, environment: Option<String>, verbose: bool) -> Option<Self> {
+        if env(HISTORY_ENV).is_some_and(|value| value.eq_ignore_ascii_case(HISTORY_OFF)) {
+            return None;
+        }
+        let bodies = Arc::new(Mutex::new(BodyStore::new()));
+        let ports = CliPorts {
+            bodies: Arc::clone(&bodies),
+            environment,
+            verbose,
+        };
+        let origin = Origin {
+            via: HistoryVia::Cli,
+            agent: caller(env),
+        };
+        let (profile, _) = preman_history::profile_dir();
+        let history = History::open(&profile, origin, Arc::new(ports));
+        if !history.enabled() {
+            history.close();
+            return None;
+        }
+        let started = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
+        Some(Self {
+            history: Arc::new(history),
+            root: root.to_owned(),
+            run_id: format!("{RUN_ID_PREFIX}{started}"),
+            bodies,
+        })
+    }
+
+    pub fn sink(&self) -> Arc<dyn RunEventSink> {
+        Arc::new(Sink {
+            history: Arc::clone(&self.history),
+            root: self.root.clone(),
+            run_id: self.run_id.clone(),
+        })
+    }
+
+    /// Waits until every entry of the run is written, so the process can exit.
+    pub fn finish(self) {
+        self.history.run_done(&self.root, &self.run_id);
+        self.history.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn caller_of(vars: &[(&str, &str)]) -> Option<HistoryAgent> {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        caller(|name| vars.get(name).cloned())
+    }
+
+    #[test]
+    fn given_no_agent_variable_when_run_then_the_person_ran_it() {
+        assert_eq!(caller_of(&[("HOME", "/home/me")]), None);
+        assert_eq!(caller_of(&[(PURPOSE_ENV, "why")]), None);
+    }
+
+    #[test]
+    fn given_an_agent_marker_when_run_then_the_agent_is_named_by_it() {
+        let agent = caller_of(&[("CLAUDECODE", "1"), (PURPOSE_ENV, " check login ")]).unwrap();
+        assert_eq!(agent.client.as_deref(), Some("Claude Code"));
+        assert_eq!(agent.tool, RUN_TOOL);
+        assert_eq!(agent.purpose.as_deref(), Some("check login"));
+    }
+
+    #[test]
+    fn given_ai_agent_when_run_then_a_known_name_is_spelled_as_the_agent_spells_it() {
+        let agent = caller_of(&[("AI_AGENT", "opencode"), ("CLAUDECODE", "1")]).unwrap();
+        assert_eq!(agent.client.as_deref(), Some("OpenCode"));
+        let unknown = caller_of(&[("AI_AGENT", "my-bot")]).unwrap();
+        assert_eq!(unknown.client.as_deref(), Some("my-bot"));
+    }
+
+    #[test]
+    fn given_preman_agent_when_run_then_it_wins_over_every_guess() {
+        let agent = caller_of(&[(AGENT_ENV, "Nightly checks"), ("OPENCODE", "1")]).unwrap();
+        assert_eq!(agent.client.as_deref(), Some("Nightly checks"));
+    }
+}

@@ -26,6 +26,7 @@ preman-import = { path = "crates/preman-import" }
 preman-json = { path = "crates/preman-json" }
 preman-postman = { path = "crates/preman-postman" }
 preman-protobuf = { path = "crates/preman-protobuf" }
+preman-history = { path = "crates/preman-history" }
 preman-protocol = { path = "crates/preman-protocol" }
 preman-report = { path = "crates/preman-report" }
 preman-runner = { path = "crates/preman-runner" }

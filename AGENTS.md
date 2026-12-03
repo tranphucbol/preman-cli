@@ -70,6 +70,8 @@ crates/                          the engine; no crate here depends on preman-pro
   preman-postman/, preman-import/  Postman cloud migration; pasted curl and grpcurl commands
   preman-appearance/             themes, density, fonts; palettes/ are vendored upstream (NOTICE)
                                  and the generate-themes binary turns them into themes
+  preman-history/                what preman sent, from the app, MCP or the CLI: types, and with
+                                 `store` the history.sqlite file in the profile (record 095)
   preman-protocol/               the front ends' contract: engine-to-window messages
   preman-golden/                 test support only: replays recorded cases; tests/layering.rs
 apps/cli/                        `preman`; render/ paints outcomes, lists and envs; tests/app_cases.rs
