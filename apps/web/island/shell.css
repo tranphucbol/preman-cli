@@ -63,4 +63,51 @@
   input[type="checkbox"]:checked:disabled::before {
     background-color: var(--color-ink-faint);
   }
+
+  /*
+   * `controls::Switch`: the same input with `role="switch"`, for a setting that applies the moment
+   * it flips. On is `ok` and not the accent, because the accent is the one fill a pane gives the
+   * thing to press, and a column of switches would spend it six times over.
+   */
+  input[type="checkbox"][role="switch"] {
+    position: relative;
+    display: inline-block;
+    width: 1.75rem;
+    height: 1rem;
+    border-radius: 9999px;
+  }
+
+  input[type="checkbox"][role="switch"]::before,
+  input[type="checkbox"][role="switch"]:checked::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 9999px;
+    clip-path: none;
+    background-color: var(--color-ink-dim);
+    transition: transform var(--duration-press) ease-out;
+  }
+
+  input[type="checkbox"][role="switch"]:checked {
+    border-color: var(--color-ok);
+    background-color: var(--color-ok);
+  }
+
+  input[type="checkbox"][role="switch"]:checked::before {
+    background-color: var(--color-canvas);
+    transform: translateX(0.75rem);
+  }
+
+  input[type="checkbox"][role="switch"]:disabled::before {
+    background-color: var(--color-line-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    input[type="checkbox"][role="switch"]::before {
+      transition: none;
+    }
+  }
 }

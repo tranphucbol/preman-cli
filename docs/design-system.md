@@ -220,6 +220,34 @@ with `sr-only` on the input and `has-[:focus-visible]:ring-1 has-[:focus-visible
 label, because that is what buys arrow keys and the roving tab stop for free. Share the mechanism,
 not the markup: one component with a layout prop puts "which one" back in the caller's hands.
 
+A radio group in a **row** of two to four words is `Segmented` in `controls.rs`: one control-tier
+frame, the current segment in `bg-selected`. It is for a mode that changes how the content under it
+is shown (MCP's transport); a choice of which document or section is open is a `TabTrigger`, and a
+choice that is a value worth a picture is a `Choice`.
+
+A choice among more values than a grid can show at once is a `Select`, and a value worth a picture
+there carries it on its row: `swatches` on a `select::Choice` draws them at the row's end, and
+`detail` adds a faint word that tells two same-named rows apart. The theme picker is the case: 43
+cards were a wall to scroll past on the way to the rows below, and the list gives the same preview
+with typeahead and one separator between the dark themes and the light ones.
+
+An on/off setting that applies the moment it flips is `Switch` in `controls.rs`: a title, a line
+on what turning it on does, and the switch at the right on the title's line. `shell.css` draws it on
+the same checkbox, 28x16, and on is `ok`, because a column of switches in the accent would spend the
+pane's one accent fill on every row. A checkbox stays a checkbox where it selects rows in a table.
+
+## Settings
+
+Settings is a side list of views and one view at a time (record 096). A view is a `--text-lg`
+heading, an optional line, and `SettingRow`s: the name and one line on the left, the controls on the
+right, grouped in `PANEL` when there is more than one and bare at `min-h-control-lg` when there is
+one value. A table is a group too: it goes in a `PANEL`, so its rules stop at the frame. `on_top` puts the title on the controls' top edge when they open on a drawing, as cards
+do. Add a setting as a row in the view it belongs to; a new view is an entry in
+`model/settings.rs`'s `GROUPS`. An action is a labelled `Button`, not an `IconButton`: the reader came
+to this pane to act. The last row of a view is where an action that cannot be undone goes, with a
+`Danger` button and a confirmation; the row's title stays in ink. A typed value committed on blur
+calls `Saved::mark`, so the heading says `Saved` for a moment.
+
 ## Ink and surfaces
 
 Five surfaces, darkest to lightest, and each has one job.
@@ -681,7 +709,7 @@ What actually animates:
 - **The disclosure caret**, in the sidebar and the console drawer.
 - **The active tab's underline**, which travels rather than blinking. `TabTrigger` in `controls.rs` owns
   the trigger and the underline for all four tab groups — the request editor's sections, its Edit/Preview
-  switch, the response tabs, and Settings' Appearance/Diagnostics switch; reach for
+  switch, the response tabs, and Settings' MCP agent picker; reach for
   `TabTrigger`, never for a bottom border on a trigger, or the underline will look right and not
   move.
 - **The console's call detail**, opening and shutting by height. The one height animation in the app,
@@ -740,7 +768,7 @@ underline, the banner, and reduced motion for each — and nothing scans the cla
   the run list beside it already _is_ the progress, and `--bail` leaves a bar parked at 30% with no
   way to say why. Reach for `Progress` when the wait is long, opaque, and has a denominator that
   cannot be revised; two of those three is a count.
-- **A charting library.** `Sparkline` in `diagnostics_pane.rs` is drawn in Settings' Resources tab and nowhere else.
+- **A charting library.** `Sparkline` in `diagnostics_pane.rs` is drawn in Settings' Resources view and nowhere else.
   It is the second indicator, and the first one that is not a proportion — a CPU history has no
   denominator, which is the whole reason it is a separate primitive rather than a `Progress` whose
   total is revised every second. What keeps it affordable is that it never tweens: a fixed
@@ -751,8 +779,9 @@ underline, the banner, and reduced motion for each — and nothing scans the cla
 
   It also holds **no colour of its own, not even a default**. The stroke and the wash beneath it are
   both `currentColor`, so one `text-*` class on the element paints the pair, and the pane hands it
-  the row's CPU band — `text-ok`, `text-warn` or `text-danger`, through `tone_class()` in
-  `model/response.rs` rather than through a second map. That is the whole answer to how a data
+  the row's CPU band — `text-ink-dim` below a quarter of a core, then `text-warn` or `text-danger`
+  through `tone_class()` in `model/response.rs` rather than through a second map. Idle is not
+  green: a table of idle processes in `ok` is a wall of colour that says nothing. That is the whole answer to how a data
   visualisation follows forty-three themes: it never learns a value, exactly as the rest of the
   page never does. A component that takes a colour from its caller must not also carry one:
   a class string is a plain join and does not merge, so both classes survive onto the element and the

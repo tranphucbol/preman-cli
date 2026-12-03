@@ -26,6 +26,7 @@ pub mod resources;
 pub mod response;
 pub mod runs;
 pub mod search;
+pub mod settings;
 pub mod stream;
 pub mod tabs;
 pub mod tokens;

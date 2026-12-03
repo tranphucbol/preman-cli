@@ -6,15 +6,16 @@ use dioxus::prelude::*;
 use protocol::update::UpdateStatus;
 
 use crate::bridge;
-use crate::controls::{Button, IconButton, Tier, Variant};
-use crate::diagnostics_pane::{Row, UNKNOWN_VALUE};
+use crate::controls::{Button, Switch, Tier, Variant};
+use crate::diagnostics_pane::UNKNOWN_VALUE;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::update::{ChipAction, LOCAL_NETWORK_CAVEAT, update_chip, update_headline};
+use crate::settings::{PANEL, SettingRow};
 
 const CHIP_CLASS: &str = "flex h-control shrink-0 items-center gap-1.5 rounded-sm border px-1.5 text-xs font-medium transition-[color,background-color,transform] duration-(--duration-press) ease-out";
 const CHIP_ACTION_CLASS: &str = "border-accent/40 bg-accent/10 text-accent hover:bg-accent/15 active:scale-[0.97]";
 const CHIP_WAITING_CLASS: &str = "border-line-strong bg-control text-ink-dim";
-const SECTION_HINT: &str = "Whether there is a newer preman, and the two clicks that install one.";
+const AUTO_CHECK_DETAIL: &str = "Shortly after the app starts, then every two hours while it runs.";
 /// Before the shell has said which machine this is: the words Electron used.
 const DEFAULT_PLATFORM: &str = "darwin";
 
@@ -145,37 +146,32 @@ pub fn UpdatesSection() -> Element {
         "text-ink-dim"
     };
     let ready = matches!(status, UpdateStatus::Ready { .. });
+    // One panel: what is running, what the updater found and the button that acts on it, then
+    // whether it looks on its own. Each alone was a box around one line.
     rsx! {
-        // `Section`'s markup with an id: the e2e suite waits for this one by it.
-        section { id: "updates", class: "flex flex-col gap-2",
-            div { class: "flex flex-col gap-0.5",
-                h2 { class: "text-xs font-medium text-ink", "Updates" }
-                p { class: "text-2xs text-ink-faint", "{SECTION_HINT}" }
-            }
-            dl { class: "flex flex-col gap-2",
-                Row { term: "Running",
-                    span { id: "update-running", class: "font-mono text-2xs text-ink-dim",
+        // An id on the view's first row: the e2e suite waits for this one by it.
+        SettingRow { id: "updates", title: "Version",
+            div { class: PANEL,
+                div { class: "flex flex-col gap-1",
+                    span { id: "update-running", class: "text-xs text-ink",
                         "preman {running.as_deref().unwrap_or(UNKNOWN_VALUE)}"
                     }
+                    div { class: "flex min-h-control flex-wrap items-center gap-2",
+                        // Not `flex-1`: the action sits right after the headline rather than stranded
+                        // at the far edge.
+                        span { id: "update-status", class: "min-w-0 text-xs {tone}", "data-phase": phase(&status), "{headline}" }
+                        UpdateActions { status: status.clone() }
+                    }
+                    if ready {
+                        p { class: "text-2xs text-ink-faint", "{LOCAL_NETWORK_CAVEAT}" }
+                    }
                 }
-                Row { term: "Status",
-                    // Not `flex-1`: the action sits right after the headline, as Reveal does in
-                    // the Log row below, rather than stranded at the far edge.
-                    span { id: "update-status", class: "min-w-0 text-2xs {tone}", "data-phase": phase(&status), "{headline}" }
-                    UpdateActions { status: status.clone() }
-                }
-            }
-            if ready {
-                p { class: "text-2xs text-ink-faint", "{LOCAL_NETWORK_CAVEAT}" }
-            }
-            label { class: "flex items-center gap-1.5 text-2xs text-ink-dim",
-                input {
+                Switch {
                     id: "update-auto-check",
-                    r#type: "checkbox",
-                    class: "size-3 accent-accent",
+                    title: "Check for updates",
+                    detail: AUTO_CHECK_DETAIL,
                     checked: auto_check(),
-                    onchange: move |event| {
-                        let enabled = event.checked();
+                    on_change: move |enabled: bool| {
                         auto_check.set(enabled);
                         spawn(async move {
                             if let Err(error) = bridge::set_auto_check(enabled).await {
@@ -184,7 +180,6 @@ pub fn UpdatesSection() -> Element {
                         });
                     },
                 }
-                "Check for updates automatically"
             }
         }
     }
@@ -237,12 +232,14 @@ fn UpdateActions(status: UpdateStatus) -> Element {
             }
         },
         UpdateStatus::Checking | UpdateStatus::Downloading { .. } => rsx! {},
+        // Named, not a bare refresh glyph: checking is what this view is opened for.
         _ => rsx! {
-            IconButton {
+            Button {
                 id: "update-check".to_owned(),
-                label: "Check for updates now".to_owned(),
+                variant: Variant::Neutral,
+                tier: Some(Tier::Chrome),
                 onclick: move |_| send("check_for_update"),
-                {glyph(icons::REFRESH, ICON_SIZE, "")}
+                "Check now"
             }
         },
     }

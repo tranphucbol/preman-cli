@@ -13,6 +13,8 @@ const ELECTRON = {
   replacePadding: "8px",
   counterMinWidth: "56px",
 } as const;
+// `controls::Switch` as `shell.css` draws it: 1.75rem by 1rem.
+const SWITCH = { width: 28, height: 16 } as const;
 const HTTP_NODES = 10;
 const FIXTURE_ROW_COUNT = 7;
 const BAR = "[role=search][aria-label=Find]";
@@ -139,16 +141,20 @@ describe("the Electron look, in WebKit", () => {
     expect(await style(PARAM_BOX, "border-top-color")).toBe(await token("--color-ink-dim"));
   });
 
-  it("givenSettings_whenTheUpdateSectionRenders_thenItsCheckboxIsTheSameBox", async () => {
+  it("givenSettings_whenTheUpdatesViewRenders_thenItsOnOffSettingIsTheTokenDrawnSwitch", async () => {
     await $("#open-settings").click();
-    await $("#settings-tab-diagnostics").click();
+    await $("#settings-tab-updates").click();
     const auto = "#update-auto-check";
     await expect($(auto)).toExist();
+    await expect($(auto)).toHaveAttribute("role", "switch");
     await browser.execute((query: string) => document.querySelector(query)?.scrollIntoView(), auto);
     const rect = await box(auto);
-    expect(rect?.width).toBe(ELECTRON.checkboxSize);
-    expect(rect?.height).toBe(ELECTRON.checkboxSize);
+    expect(rect?.width).toBe(SWITCH.width);
+    expect(rect?.height).toBe(SWITCH.height);
     expect(await style(auto, "appearance")).toBe("none");
+    // On is `ok`, never the accent: the accent is the one fill a pane gives the thing to press.
+    if (!(await $(auto).isSelected())) await $(auto).click();
+    expect(await style(auto, "background-color")).toBe(await token("--color-ok"));
     await closeSettings();
   });
 });

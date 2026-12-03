@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use futures_util::FutureExt;
 use protocol::session::{DiagnosticsInfo, LogBatch, LogLine, ResourceSample};
 
 use crate::bridge;
-use crate::controls::IconButton;
+use crate::controls::{Button, CopyButton, CopyRead, IconButton, Tier, Variant, button_class};
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::log::{
@@ -20,6 +21,7 @@ use crate::model::resources::{
     sparkline_points, total_of,
 };
 use crate::session::SessionStore;
+use crate::settings::{PANEL, SettingRow};
 use crate::workspace::WorkspaceStore;
 
 const LOG_BOX: &str = "overflow-y-auto overscroll-contain rounded-sm border border-line bg-canvas p-1.5 font-mono text-2xs select-text focus-visible:outline-1 focus-visible:outline-accent";
@@ -34,20 +36,23 @@ const SEARCH_BOX: &str = "relative block w-full min-w-0 rounded-sm bg-control";
 const SEARCH_FIELD: &str = "h-control-lg w-full min-w-0 border pl-8 pr-2 font-mono text-xs rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint text-ink bg-transparent";
 const SEARCH_LEAD: &str = "absolute inset-y-0 left-0 flex items-center pl-0.5";
 const NO_WORKSPACE: &str = "No workspace open";
+/// A row's single value, unboxed, at the height of a content control so it sits as a panel's
+/// first line would.
+const BARE: &str = "flex min-h-control-lg min-w-0 items-center gap-2";
 /// What a value not read yet shows, as Electron's `UNKNOWN_VALUE`.
 pub const UNKNOWN_VALUE: &str = "…";
 const TOOLBAR: &str =
     "absolute top-1 right-2.5 z-chrome flex items-center gap-0.5 rounded-sm border border-line bg-panel p-0.5";
 const STOPPED_CAPTION: &str = "Stopped. These are the lines that were collected while it was on.";
-const EMPTY_CAPTION: &str = "Streaming. The file was empty, and nothing has been written since.";
-const STREAMING_CAPTION: &str = "Streaming. The tail of the file, then whatever is written next, newest at the bottom.";
+const EMPTY_CAPTION: &str = "Streaming. Nothing written yet.";
+const STREAMING_CAPTION: &str = "Streaming. Newest at the bottom.";
 
 const FIRST_READING: &str = "Taking the first reading…";
-const RESOURCES_HINT: &str = "Sampled once a second, and only while this tab is open.";
-const MEMORY_CAVEAT: &str = "Resident memory, as the system reports it for each process: memory shared between processes is counted once in every process that maps it, so the total is larger than the memory the app holds. Activity Monitor adds it up the same way. CPU is a percentage of one core, as Activity Monitor also reports it, so a process using two cores reads 200% and the total is a sum across processes.";
+const RESOURCES_HINT: &str = "Each process the app runs, the window's included.";
+const MEMORY_CAVEAT: &str = "Memory is resident memory per process. Shared memory counts in every process that maps it, so the total runs high, as in Activity Monitor. CPU is a percentage of one core: two busy cores read 200%.";
 /// What a WebKit process is matched by on macOS, where the system and not the shell starts it.
-const WEBKIT_CAVEAT: &str = "On macOS the window's WebKit processes are started by the system, not by the app: they are counted when they started after it, so another WebKit app opened later is counted too.";
-const LOAD_LEGEND: &str = "The line and the CPU figure are green, amber or red by size, not by health: amber is a quarter of a core, red is most of one, and a run looks like red.";
+const WEBKIT_CAVEAT: &str = "On macOS the system starts the window's WebKit processes. Any that started after the app are counted, so a WebKit app opened later is counted too.";
+const LOAD_LEGEND: &str = "Colour shows size, not health. Amber is a quarter of a core, red most of one.";
 const NUMBER_CELL: &str = "text-right font-mono text-2xs tabular-nums";
 const HEAD_CELL: &str = "text-2xs font-normal text-ink-faint";
 const QUIET_CELL: &str = "text-ink-faint";
@@ -153,32 +158,6 @@ fn clock(at: f64) -> String {
     format_clock(when.get_hours(), when.get_minutes(), when.get_seconds())
 }
 
-#[component]
-pub fn Section(title: &'static str, hint: &'static str, children: Element) -> Element {
-    rsx! {
-        section { class: "flex flex-col gap-2",
-            div { class: "flex flex-col gap-0.5",
-                h2 { class: "text-xs font-medium text-ink", {title} }
-                if !hint.is_empty() {
-                    p { class: "text-2xs text-ink-faint", {hint} }
-                }
-            }
-            {children}
-        }
-    }
-}
-
-/// `DiagnosticsRow`: a term and what it names, the shape of every row in Updates and Diagnostics.
-#[component]
-pub fn Row(term: &'static str, children: Element) -> Element {
-    rsx! {
-        div { class: "flex min-w-0 items-center gap-2",
-            dt { class: "w-24 shrink-0 text-2xs text-ink-faint", {term} }
-            dd { class: "flex min-w-0 flex-1 items-center gap-2", {children} }
-        }
-    }
-}
-
 fn versions(info: Option<&DiagnosticsInfo>) -> String {
     let known = |value: Option<&str>| value.filter(|value| !value.is_empty()).unwrap_or("…").to_owned();
     format!(
@@ -200,13 +179,25 @@ pub fn DiagnosticsSection() -> Element {
     let failed = (session.host_failure)().is_some();
     let watching = (log.watching)();
     let directory = info.as_ref().map(|info| info.directory.clone()).unwrap_or_default();
+    let versions_line = versions(info.as_ref());
+    let copy_versions: CopyRead = {
+        let line = versions_line.clone();
+        Callback::new(move |()| {
+            let line = line.clone();
+            async move { Some(line) }.boxed_local()
+        })
+    };
     rsx! {
-        Section { title: "Diagnostics", hint: "What a bug report needs, and where the app writes things down.",
-            dl { id: "diagnostics", class: "flex flex-col gap-2",
-                Row { term: "Versions",
-                    span { id: "diagnostics-versions", class: "text-2xs text-ink-dim", "{versions(info.as_ref())}" }
-                }
-                Row { term: "Engine",
+        // One value is not boxed: a panel groups controls, and these rows hold a line each.
+        SettingRow { id: "diagnostics", title: "Versions", hint: "The first thing a bug report needs.",
+            div { class: BARE,
+                span { id: "diagnostics-versions", class: "min-w-0 text-xs text-ink", "{versions_line}" }
+                CopyButton { label: "Copy versions", read: copy_versions }
+            }
+        }
+        SettingRow { title: "Engine", hint: "The workspace this window's engine process serves.",
+            div { class: BARE,
+                div { class: "flex min-w-0 items-center gap-2",
                     span {
                         id: "diagnostics-engine-root",
                         class: "min-w-0 truncate font-mono text-2xs text-ink-dim",
@@ -215,24 +206,32 @@ pub fn DiagnosticsSection() -> Element {
                     }
                     span {
                         id: "diagnostics-engine-state",
-                        class: if failed { "shrink-0 text-2xs text-danger" } else { "shrink-0 text-2xs text-ink-faint" },
-                        if failed { "Stopped" } else { "Running" }
+                        class: "flex shrink-0 items-center gap-1.5 text-2xs text-ink-dim",
+                        span { aria_hidden: "true", class: if failed { "size-1.5 rounded-full bg-danger" } else { "size-1.5 rounded-full bg-ok" } }
+                        span { class: if failed { "text-danger" } else { "" }, if failed { "Stopped" } else { "Running" } }
                     }
                 }
-                Row { term: "Log",
-                    span { id: "diagnostics-log-file", class: "min-w-0 truncate font-mono text-2xs text-ink-dim",
+            }
+        }
+        SettingRow { title: "Log", hint: "Where the app writes its log.",
+            div { class: PANEL,
+                div { class: "flex min-w-0 items-center gap-2",
+                    span { id: "diagnostics-log-file", class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim",
                         {info.as_ref().map_or_else(|| UNKNOWN_VALUE.to_owned(), |info| info.log_file.clone())}
                     }
-                    IconButton {
+                    // Words, not glyphs: neither action has an icon a reader would know.
+                    button {
+                        r#type: "button",
                         id: "diagnostics-stream",
-                        label: if watching { "Stop streaming the log" } else { "Stream the log" },
-                        active: watching,
+                        class: button_class(Variant::Neutral, Some(Tier::Chrome)),
+                        aria_pressed: "{watching}",
                         onclick: move |_| log.set_watching(!watching),
-                        {glyph(icons::STREAM, ICON_SIZE, "")}
+                        if watching { "Stop" } else { "Stream" }
                     }
-                    IconButton {
+                    Button {
                         id: "diagnostics-reveal",
-                        label: "Reveal the log folder",
+                        variant: Variant::Neutral,
+                        tier: Some(Tier::Chrome),
                         disabled: directory.is_empty(),
                         onclick: move |_| {
                             let directory = directory.clone();
@@ -242,11 +241,11 @@ pub fn DiagnosticsSection() -> Element {
                                 }
                             });
                         },
-                        {glyph(icons::REVEAL, ICON_SIZE, "")}
+                        "Show folder"
                     }
                 }
+                LogStream {}
             }
-            LogStream {}
         }
     }
 }
@@ -493,14 +492,17 @@ pub fn ResourcesSection() -> Element {
     let history = resources.history.read();
     let Some(sample) = sample else {
         return rsx! {
-            Section { title: "Resources", hint: RESOURCES_HINT,
-                p { id: "resources-first", class: "text-2xs text-ink-faint", {FIRST_READING} }
+            SettingRow { title: "Processes", hint: RESOURCES_HINT,
+                div { class: PANEL,
+                    p { id: "resources-first", class: "text-xs text-ink-faint", {FIRST_READING} }
+                }
             }
         };
     };
     let (cpu, memory) = total_of(&sample.processes);
     rsx! {
-        Section { title: "Resources", hint: RESOURCES_HINT,
+        SettingRow { title: "Processes", hint: RESOURCES_HINT,
+            div { class: PANEL,
             table { id: "resources", class: "w-full table-fixed", "data-taken-at": "{sample.taken_at}",
                 thead {
                     tr { class: "h-row border-b border-line",
@@ -539,10 +541,14 @@ pub fn ResourcesSection() -> Element {
                     }
                 }
             }
-            p { class: "text-2xs text-ink-faint", {LOAD_LEGEND} }
-            p { class: "text-2xs text-ink-faint", {MEMORY_CAVEAT} }
-            if is_mac() {
-                p { class: "text-2xs text-ink-faint", {WEBKIT_CAVEAT} }
+            // Under the table they explain, small: a row of their own read as a setting.
+            div { id: "resources-notes", class: "flex max-w-prose flex-col gap-1 text-2xs text-ink-faint",
+                p { {LOAD_LEGEND} }
+                p { {MEMORY_CAVEAT} }
+                if is_mac() {
+                    p { {WEBKIT_CAVEAT} }
+                }
+            }
             }
         }
     }

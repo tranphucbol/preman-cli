@@ -18,6 +18,7 @@ const KB_PER_MB: f64 = 1024.0;
 const DECIMALS: usize = 1;
 const LOAD_WARN_PERCENT: f64 = 25.0;
 const LOAD_DANGER_PERCENT: f64 = 90.0;
+const QUIET_LOAD: &str = "text-ink-dim";
 
 pub fn format_memory(kilobytes: f64) -> String {
     format!("{} MB", to_fixed(kilobytes / KB_PER_MB, DECIMALS))
@@ -87,15 +88,16 @@ pub fn sparkline_area(series: &[f64]) -> String {
     format!("{} {last},{floor} 0,{floor}", sparkline_points(series))
 }
 
-/// Green, amber or red by size, as htop bands it: a busy process is not a broken one.
+/// Amber or red by size, as htop bands it: a busy process is not a broken one. Below amber it is
+/// not coloured at all, so a table of idle processes is not a wall of green that says nothing.
 pub fn load_class(cpu_percent: f64) -> &'static str {
-    tone_class(if cpu_percent >= LOAD_DANGER_PERCENT {
-        Tone::Danger
+    if cpu_percent >= LOAD_DANGER_PERCENT {
+        tone_class(Tone::Danger)
     } else if cpu_percent >= LOAD_WARN_PERCENT {
-        Tone::Warn
+        tone_class(Tone::Warn)
     } else {
-        Tone::Ok
-    })
+        QUIET_LOAD
+    }
 }
 
 #[cfg(test)]
@@ -149,7 +151,7 @@ mod tests {
         assert_eq!(sparkline_points(&[5.0]), "0,50 1,50");
         assert_eq!(sparkline_points(&[0.0, 20.0]), "0,100 1,0");
         assert_eq!(sparkline_area(&[0.0, 20.0]), "0,100 1,0 1,100 0,100");
-        assert_eq!(load_class(1.0), "text-ok");
+        assert_eq!(load_class(1.0), "text-ink-dim");
         assert_eq!(load_class(30.0), "text-warn");
         assert_eq!(load_class(95.0), "text-danger");
     }

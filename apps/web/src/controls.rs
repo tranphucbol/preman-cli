@@ -716,6 +716,90 @@ pub fn skeleton_block(width: Option<u32>, class: &str) -> Element {
     }
 }
 
+const SEGMENTED: &str =
+    "inline-flex h-control-lg shrink-0 items-center gap-0.5 rounded-sm border border-line-strong bg-control p-0.5";
+const SEGMENT: &str = "relative flex h-full cursor-default items-center rounded-xs px-2.5 text-xs select-none transition-[color,background-color] duration-(--duration-press) ease-out has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
+const SEGMENT_ON: &str = "bg-selected text-ink";
+const SEGMENT_OFF: &str = "text-ink-dim hover:bg-hover hover:text-ink";
+
+/// One option of a `Segmented`: `id` goes on the segment the pointer presses.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Segment {
+    pub id: String,
+    pub value: String,
+    pub label: String,
+}
+
+/// A mode picked from two to four words: a radio group drawn as one control, for a choice that
+/// changes how the content below it is shown rather than which document is open (that is a
+/// `TabTrigger`). The radios are real and `sr-only`, as in `Choice`, for the arrow keys.
+#[component]
+pub fn Segmented(
+    name: &'static str,
+    label: &'static str,
+    segments: Vec<Segment>,
+    selected: String,
+    on_pick: EventHandler<String>,
+) -> Element {
+    rsx! {
+        div { role: "radiogroup", aria_label: label, class: SEGMENTED,
+            for segment in segments {
+                label {
+                    key: "{segment.value}",
+                    id: segment.id.clone(),
+                    class: format!("{SEGMENT} {}", if segment.value == selected { SEGMENT_ON } else { SEGMENT_OFF }),
+                    input {
+                        r#type: "radio",
+                        class: "sr-only",
+                        name,
+                        value: segment.value.clone(),
+                        checked: segment.value == selected,
+                        onchange: {
+                            let value = segment.value.clone();
+                            move |_| on_pick.call(value.clone())
+                        },
+                    }
+                    "{segment.label}"
+                }
+            }
+        }
+    }
+}
+
+const SWITCH_ROW: &str = "flex cursor-default items-start gap-3 select-none";
+
+/// An on/off setting that applies the moment it flips: a title, what turning it on does, and the
+/// switch at the right edge on the title's line. `shell.css` draws the switch.
+#[component]
+pub fn Switch(
+    id: &'static str,
+    title: &'static str,
+    #[props(default)] detail: Option<&'static str>,
+    checked: bool,
+    #[props(default)] disabled: bool,
+    on_change: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        label { class: SWITCH_ROW,
+            span { class: "flex min-w-0 flex-1 flex-col gap-0.5",
+                span { class: "text-xs text-ink", {title} }
+                if let Some(detail) = detail {
+                    span { class: "text-2xs text-ink-faint", {detail} }
+                }
+            }
+            input {
+                id,
+                r#type: "checkbox",
+                role: "switch",
+                class: "mt-px",
+                checked,
+                disabled,
+                onchange: move |event| on_change.call(event.checked()),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::banner_text;
