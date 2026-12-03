@@ -63,6 +63,12 @@ tauri-plugin-dialog = "2.8"
 tauri-plugin-clipboard-manager = "2"
 # The Resources tab's readings (`src/resources.rs`): every process of the app, by pid.
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# The MCP server an agent drives the open app through (record 092, `src/mcp/`): rmcp speaks the
+# protocol over Streamable HTTP in stateless mode, axum serves it on loopback behind the token
+# check, and the token cancels it when the user turns it off.
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio-util = "0.7"
 
 [dev-dependencies]
 tempfile.workspace = true

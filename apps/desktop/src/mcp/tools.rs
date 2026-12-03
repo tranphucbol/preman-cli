@@ -1,0 +1,855 @@
+//! The tools an agent sees (record 092). Each is engine calls to the workspace's engine host, the
+//! calls the window makes for the same thing. Reading is always offered; running and editing only
+//! when the MCP tab allows them, and a tool not allowed is not listed at all.
+//!
+//! A tool that fails answers with the engine's message and details as the tool's result, marked
+//! an error, so the agent reads why. Nothing here deletes: an agent edits and adds, and the user
+//! removes.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use protocol::mcp::McpSettings;
+use protocol::{
+    Catalog, CatalogNode, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp, RunArgs, VariableScope,
+    VariableWrite,
+};
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::schemars::JsonSchema;
+use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::runs::BODY_TEXT_BYTES;
+use super::{Known, Shared};
+use crate::engine_host::HostCall;
+use crate::hosts::{self, Reply};
+
+const RUN_TOOLS: [&str; 3] = ["run", "wait_run", "cancel_run"];
+const EDIT_TOOLS: [&str; 3] = ["write_request", "import_request", "set_variable"];
+/// How long `run` waits for the run before answering with what it has so far.
+const DEFAULT_WAIT_SECONDS: u64 = 60;
+/// The longest an agent may hold a call open; a longer run is waited on again with `wait_run`.
+const MAX_WAIT_SECONDS: u64 = 600;
+const DEFAULT_SEARCH_LIMIT: u64 = 50;
+/// Shown instead of a value whose key names a secret.
+const MASK: &str = "••••••";
+/// Key fragments that mark a variable as a secret. A heuristic: Postman's own `secret` type is
+/// not in the files, and an agent never needs a token's value to run the request that uses it.
+const SECRET_KEYS: [&str; 9] = [
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "api_key",
+    "authorization",
+    "credential",
+    "private",
+];
+/// The engine's request id; nothing here has two calls in flight on one request.
+const REQUEST_ID: u64 = 1;
+
+#[derive(Clone)]
+pub struct Server {
+    shared: Arc<Shared>,
+    tool_router: ToolRouter<Self>,
+}
+
+/// Why a tool could not do what was asked, in the engine's words.
+struct Refusal {
+    message: String,
+    details: Vec<String>,
+}
+
+impl Refusal {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            details: Vec::new(),
+        }
+    }
+
+    fn with_details(mut self, details: Vec<String>) -> Self {
+        self.details = details;
+        self
+    }
+}
+
+impl From<EngineError> for Refusal {
+    fn from(error: EngineError) -> Self {
+        Self {
+            message: error.message,
+            details: error.details,
+        }
+    }
+}
+
+type Answer = Result<Value, Refusal>;
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ListRequests {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// Only what is under this collection or folder: its id, its path of names, or its name.
+    #[serde(default)]
+    under: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct OneRequest {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// The request's id from `list_requests`, its path of names (`Collection/Folder/Request`), or
+    /// its name when only one request has it.
+    request: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct Search {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// Text to find in request names, URLs, headers, bodies, scripts and variables.
+    query: String,
+    /// At most this many matches; 50 when absent.
+    #[serde(default)]
+    limit: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct Variables {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// The environment's name. Defaults to the one chosen in the window.
+    #[serde(default)]
+    environment: Option<String>,
+    /// A request, to include its collection's variables.
+    #[serde(default)]
+    request: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct AsCommand {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// The request's id, path of names, or unique name.
+    request: String,
+    /// The environment's name. Defaults to the one chosen in the window.
+    #[serde(default)]
+    environment: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ReadBody {
+    /// The workspace the run was in. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// `body.handle` from a run's answer.
+    handle: String,
+    /// The byte to start at; 0 when absent.
+    #[serde(default)]
+    offset: Option<u64>,
+    /// At most this many bytes, and never more than 32 KiB.
+    #[serde(default)]
+    length: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct Run {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// A request, or a folder or collection to run every request in it, in order: its id, path
+    /// of names, or unique name.
+    request: String,
+    /// The environment's name. Defaults to the one chosen in the window.
+    #[serde(default)]
+    environment: Option<String>,
+    /// How many times to run it; once when absent.
+    #[serde(default)]
+    iterations: Option<u64>,
+    /// How long to wait for the run before answering with what it has so far; 60 when absent,
+    /// at most 600. A run still going is waited on again with `wait_run`.
+    #[serde(default)]
+    wait_seconds: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct RunId {
+    /// The workspace the run is in. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// `runId` from `run`'s answer.
+    run_id: String,
+    /// For `wait_run`: how long to wait; 60 when absent, at most 600.
+    #[serde(default)]
+    wait_seconds: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct WriteRequest {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// The request's id, path of names, or unique name.
+    request: String,
+    /// The request file's whole new text: `read_request`'s `text`, edited. Checked before it is
+    /// written; a file that would not load is refused and left as it was.
+    text: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ImportRequest {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// A `curl` or `grpcurl` command line.
+    command: String,
+    /// The collection or folder to add the request to: its id, path of names, or unique name.
+    into: String,
+    /// The new request's name. Derived from the command when absent.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Environment,
+    Collection,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct SetVariable {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// Write into an environment file, or into a request's collection.
+    scope: Scope,
+    /// For `environment`: the environment's name. Defaults to the one chosen in the window.
+    #[serde(default)]
+    environment: Option<String>,
+    /// For `collection`: a request in the collection.
+    #[serde(default)]
+    request: Option<String>,
+    key: String,
+    value: String,
+}
+
+impl Server {
+    pub fn new(shared: Arc<Shared>) -> Self {
+        let settings = shared.settings();
+        Self {
+            tool_router: allowed(Self::tool_router(), &settings),
+            shared,
+        }
+    }
+
+    /// Runs `work` off the async runtime (engine calls block), notes the tool and how long it
+    /// took — never its arguments or answer (record 035) — and turns a refusal into the tool's
+    /// error result.
+    async fn serve(
+        &self,
+        tool: &'static str,
+        work: impl FnOnce(&Shared) -> Answer + Send + 'static,
+    ) -> Result<CallToolResult, ErrorData> {
+        let shared = Arc::clone(&self.shared);
+        let started = Instant::now();
+        let answer = tokio::task::spawn_blocking(move || {
+            let answer = work(&shared);
+            let outcome = if answer.is_ok() { "ok" } else { "refused" };
+            shared.backend.note(&format!(
+                "mcp: {tool} {outcome} in {} ms",
+                started.elapsed().as_millis()
+            ));
+            answer
+        })
+        .await
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+        Ok(match answer {
+            Ok(value) => CallToolResult::success(vec![ContentBlock::text(pretty(&value))]),
+            Err(refusal) => {
+                let mut text = refusal.message;
+                for detail in refusal.details {
+                    text.push('\n');
+                    text.push_str(&detail);
+                }
+                CallToolResult::error(vec![ContentBlock::text(text)])
+            }
+        })
+    }
+}
+
+fn allowed(mut router: ToolRouter<Server>, settings: &McpSettings) -> ToolRouter<Server> {
+    if !settings.allow_run {
+        RUN_TOOLS.iter().for_each(|name| router.remove_route(name));
+    }
+    if !settings.allow_edit {
+        EDIT_TOOLS.iter().for_each(|name| router.remove_route(name));
+    }
+    router
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+#[tool_router(router = tool_router)]
+impl Server {
+    #[tool(
+        name = "list_workspaces",
+        description = "The workspaces opened in preman, the one open in the window first. Other tools take one's name or root as `workspace`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_workspaces(&self) -> Result<CallToolResult, ErrorData> {
+        self.serve("list_workspaces", |shared| {
+            let known = shared.backend.workspaces();
+            Ok(json!(
+                known
+                    .iter()
+                    .map(|known| json!({ "name": known.name, "root": known.root, "open": known.open }))
+                    .collect::<Vec<_>>()
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_requests",
+        description = "The workspace's collections, folders and requests in order, each with its id and path of names, and the environments it has.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_requests(&self, Parameters(args): Parameters<ListRequests>) -> Result<CallToolResult, ErrorData> {
+        self.serve("list_requests", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let catalog = catalog(shared, &root)?;
+            let under = args
+                .under
+                .as_deref()
+                .map(|under| resolve(&catalog, under))
+                .transpose()?;
+            let nodes: Vec<Value> = catalog
+                .nodes
+                .iter()
+                .filter(|node| {
+                    under
+                        .as_ref()
+                        .is_none_or(|under| node.id != under.id && within(&catalog, node, &under.id))
+                })
+                .map(|node| {
+                    let mut entry = json!({ "id": node.id, "path": path(&catalog, node), "kind": node.kind });
+                    if let Some(protocol) = &node.protocol {
+                        entry["protocol"] = json!(protocol);
+                    }
+                    if let Some(label) = &node.label {
+                        entry["method"] = json!(label);
+                    }
+                    entry
+                })
+                .collect();
+            let environments: Vec<&str> = catalog.environments.iter().map(|env| env.name.as_str()).collect();
+            Ok(json!({ "workspace": root, "environments": environments, "nodes": nodes }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "read_request",
+        description = "A request's file: its path and its whole YAML text, as `write_request` takes it back.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_request(&self, Parameters(args): Parameters<OneRequest>) -> Result<CallToolResult, ErrorData> {
+        self.serve("read_request", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let document = engine(
+                shared,
+                &root,
+                EngineCall::ReadNode {
+                    node_id: node.id.clone(),
+                },
+            )?;
+            Ok(json!({ "id": node.id, "file": document["file"], "kind": document["kind"], "text": document["text"] }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "search",
+        description = "Finds text across the workspace's requests and variables: names, URLs, headers, bodies, scripts.",
+        annotations(read_only_hint = true)
+    )]
+    async fn search(&self, Parameters(args): Parameters<Search>) -> Result<CallToolResult, ErrorData> {
+        self.serve("search", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            engine(
+                shared,
+                &root,
+                EngineCall::Grep {
+                    query: args.query,
+                    limit: Some(args.limit.unwrap_or(DEFAULT_SEARCH_LIMIT)),
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_variables",
+        description = "The variables a run would use, each scope's layer and which value wins. Values of keys that look like secrets are masked.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_variables(&self, Parameters(args): Parameters<Variables>) -> Result<CallToolResult, ErrorData> {
+        self.serve("get_variables", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let at = match args.request.as_deref() {
+                Some(request) => Some(resolve(&catalog(shared, &root)?, request)?.id),
+                None => None,
+            };
+            let environment = args.environment.or_else(|| shared.backend.environment(&root).flatten());
+            let mut view = engine(shared, &root, EngineCall::Variables { environment, at })?;
+            mask(&mut view);
+            Ok(view)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "describe_grpc",
+        description = "A gRPC request's services and methods, and its .proto schema.",
+        annotations(read_only_hint = true)
+    )]
+    async fn describe_grpc(&self, Parameters(args): Parameters<OneRequest>) -> Result<CallToolResult, ErrorData> {
+        self.serve("describe_grpc", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let methods = engine(
+                shared,
+                &root,
+                EngineCall::ListMethods {
+                    node_id: Some(node.id.clone()),
+                    draft: None,
+                },
+            )?;
+            let schema = engine(
+                shared,
+                &root,
+                EngineCall::DescribeSchema {
+                    node_id: node.id,
+                    draft: None,
+                    proto: None,
+                },
+            )?;
+            Ok(json!({ "methods": methods, "schema": schema }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "as_command",
+        description = "The request as a curl or grpcurl command line, with variables resolved.",
+        annotations(read_only_hint = true)
+    )]
+    async fn as_command(&self, Parameters(args): Parameters<AsCommand>) -> Result<CallToolResult, ErrorData> {
+        self.serve("as_command", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
+            engine(
+                shared,
+                &root,
+                EngineCall::PlanCommand {
+                    node_id: node.id,
+                    environment,
+                    draft: None,
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        name = "read_body",
+        description = "More of a response body than a run's answer carries: up to 32 KiB from `offset`. `nextOffset` reads on; `eof` says it was the end.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_body(&self, Parameters(args): Parameters<ReadBody>) -> Result<CallToolResult, ErrorData> {
+        self.serve("read_body", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let limit = BODY_TEXT_BYTES as u64;
+            engine(
+                shared,
+                &root,
+                EngineCall::BodyWindow {
+                    handle: args.handle,
+                    offset: args.offset.unwrap_or(0),
+                    length: Some(args.length.unwrap_or(limit).min(limit)),
+                },
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        name = "run",
+        description = "Sends a request, or every request in a folder or collection, with its scripts and tests, as the window's Send does; the run shows in the window. Answers each request's status, headers, timings, body (cut at 32 KiB; read the rest with `read_body`), test results and console.",
+        annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
+    )]
+    async fn run(&self, Parameters(args): Parameters<Run>) -> Result<CallToolResult, ErrorData> {
+        self.serve("run", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let mut run = RunArgs::new(node.id);
+            run.environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
+            run.iteration_count = args.iterations;
+            let pending = shared.runs.begin();
+            let acknowledged = engine(shared, &root, EngineCall::Run { args: run })?;
+            let run_id = acknowledged["runId"]
+                .as_str()
+                .ok_or_else(|| Refusal::new("the engine started no run"))?;
+            shared.runs.claim(&root, run_id);
+            drop(pending);
+            waited(shared, &root, run_id, args.wait_seconds)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "wait_run",
+        description = "Waits for a run `run` answered before it finished, and answers it as `run` does.",
+        annotations(read_only_hint = true)
+    )]
+    async fn wait_run(&self, Parameters(args): Parameters<RunId>) -> Result<CallToolResult, ErrorData> {
+        self.serve("wait_run", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            waited(shared, &root, &args.run_id, args.wait_seconds)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "cancel_run",
+        description = "Stops a run in flight.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn cancel_run(&self, Parameters(args): Parameters<RunId>) -> Result<CallToolResult, ErrorData> {
+        self.serve("cancel_run", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            engine(shared, &root, EngineCall::Cancel { run_id: args.run_id })?;
+            Ok(json!({ "cancelled": true }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "write_request",
+        description = "Replaces a request file's text with `text`: read it with `read_request`, edit, write it back. A text that would not load is refused and the file is left as it was. A tab open on it in the window reloads, or says it conflicts when it has unsaved edits.",
+        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
+    )]
+    async fn write_request(&self, Parameters(args): Parameters<WriteRequest>) -> Result<CallToolResult, ErrorData> {
+        self.serve("write_request", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let document = engine(
+                shared,
+                &root,
+                EngineCall::WriteText {
+                    node_id: node.id.clone(),
+                    text: args.text,
+                },
+            )?;
+            shared.backend.changed(&root, vec![node.id.clone()]);
+            Ok(json!({ "id": node.id, "file": document["file"], "text": document["text"] }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "import_request",
+        description = "Adds a request made from a curl or grpcurl command line to a collection or folder. Answers the new request's id and what the command had that a request cannot hold.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
+    async fn import_request(&self, Parameters(args): Parameters<ImportRequest>) -> Result<CallToolResult, ErrorData> {
+        self.serve("import_request", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let into = resolve(&catalog(shared, &root)?, &args.into)?;
+            if !into.kind.is_group() {
+                return Err(Refusal::new(format!(
+                    "\"{}\" is a request; name a collection or folder to add to",
+                    into.id
+                )));
+            }
+            let plan = engine(
+                shared,
+                &root,
+                EngineCall::PlanImport {
+                    text: args.command,
+                    format: None,
+                    parent_id: Some(into.id.clone()),
+                },
+            )?;
+            let warnings = json!({ "dropped": plan["dropped"], "warnings": plan["warnings"] });
+            let plan = serde_json::from_value(plan).map_err(|error| Refusal::new(error.to_string()))?;
+            let created = engine(
+                shared,
+                &root,
+                EngineCall::Mutate {
+                    op: MutateOp::ImportRequest {
+                        parent_id: into.id,
+                        plan: Box::new(plan),
+                        name: args.name,
+                    },
+                },
+            )?;
+            Ok(json!({ "id": created["nodeId"], "dropped": warnings["dropped"], "warnings": warnings["warnings"] }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "set_variable",
+        description = "Sets a variable in an environment file, or in a request's collection. Changes the file on disk, as the window's variable editor does.",
+        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
+    )]
+    async fn set_variable(&self, Parameters(args): Parameters<SetVariable>) -> Result<CallToolResult, ErrorData> {
+        self.serve("set_variable", move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let at = match args.request.as_deref() {
+                Some(request) => Some(resolve(&catalog(shared, &root)?, request)?.id),
+                None => None,
+            };
+            let scope = match args.scope {
+                Scope::Environment => VariableScope::Environment,
+                Scope::Collection => VariableScope::Collection,
+            };
+            let environment = args.environment.or_else(|| shared.backend.environment(&root).flatten());
+            engine(
+                shared,
+                &root,
+                EngineCall::WriteVariable {
+                    write: VariableWrite {
+                        scope,
+                        environment,
+                        at,
+                        key: args.key,
+                        value: args.value,
+                    },
+                },
+            )?;
+            Ok(json!({ "written": true }))
+        })
+        .await
+    }
+}
+
+#[tool_handler(
+    router = self.tool_router,
+    name = "preman",
+    instructions = "preman runs the HTTP and gRPC requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
+)]
+impl ServerHandler for Server {}
+
+fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Option<u64>) -> Answer {
+    let wait = Duration::from_secs(wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).min(MAX_WAIT_SECONDS));
+    let run = shared.runs.wait(root, run_id, wait).ok_or_else(|| {
+        Refusal::new(format!(
+            "no run \"{run_id}\" started by an agent in this workspace is remembered"
+        ))
+    })?;
+    let mut summary = run.summary();
+    if run.done.is_none() {
+        summary["hint"] = json!("still running: call wait_run with this runId, or cancel_run");
+    }
+    Ok(summary)
+}
+
+fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
+    let request = EngineRequest { id: REQUEST_ID, call };
+    match shared.backend.call(root, HostCall::Engine { request }) {
+        Some(Reply::Json(json)) => match serde_json::from_str::<EngineResponse>(&json) {
+            Ok(EngineResponse::Ok { data, .. }) => Ok(data),
+            Ok(EngineResponse::Err { error, .. }) => Err(error.into()),
+            Err(error) => Err(Refusal::new(format!("the engine's answer could not be read: {error}"))),
+        },
+        Some(Reply::CatalogError(error)) => Err(error.into()),
+        Some(Reply::Catalog(_)) | None => Err(hosts::stopped().into()),
+    }
+}
+
+fn catalog(shared: &Shared, root: &str) -> Result<Catalog, Refusal> {
+    match shared.backend.call(root, HostCall::Catalog) {
+        Some(Reply::Catalog(bytes)) => serde_json::from_slice(&bytes)
+            .map_err(|error| Refusal::new(format!("the catalog could not be read: {error}"))),
+        Some(Reply::CatalogError(error)) => Err(error.into()),
+        Some(Reply::Json(_)) | None => Err(hosts::stopped().into()),
+    }
+}
+
+/// The root `named` means: the window's when nothing is named, or the only one there is. An
+/// agent reaches only a workspace the user opened in the app.
+fn workspace(shared: &Shared, named: Option<&str>) -> Result<String, Refusal> {
+    let known = shared.backend.workspaces();
+    let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) else {
+        let chosen = known.iter().find(|known| known.open).or(match known.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        });
+        return chosen
+            .map(|known| known.root.clone())
+            .ok_or_else(|| Refusal::new("no workspace is open in preman; name one").with_details(listed(&known)));
+    };
+    if let Some(found) = known.iter().find(|known| known.root == named) {
+        return Ok(found.root.clone());
+    }
+    let matches: Vec<&Known> = known
+        .iter()
+        .filter(|known| known.name.eq_ignore_ascii_case(named))
+        .collect();
+    match matches.as_slice() {
+        [found] => Ok(found.root.clone()),
+        [] => Err(
+            Refusal::new(format!("no workspace \"{named}\" is open or known to preman")).with_details(listed(&known)),
+        ),
+        _ => Err(
+            Refusal::new(format!("\"{named}\" names more than one workspace; give its root"))
+                .with_details(matches.iter().map(|known| format!("  {}", known.root)).collect()),
+        ),
+    }
+}
+
+fn listed(known: &[Known]) -> Vec<String> {
+    if known.is_empty() {
+        return vec!["open a workspace in preman first".to_owned()];
+    }
+    std::iter::once("known:".to_owned())
+        .chain(known.iter().map(|known| format!("  {} ({})", known.name, known.root)))
+        .collect()
+}
+
+/// The node `given` names: its id, its path of names, or its name when no other node has it.
+/// More than one is an error that lists them.
+fn resolve(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
+    let given = given.trim().trim_matches('/');
+    if let Some(node) = catalog.nodes.iter().find(|node| node.id == given) {
+        return Ok(node.clone());
+    }
+    let by_path: Vec<&CatalogNode> = catalog
+        .nodes
+        .iter()
+        .filter(|node| path(catalog, node) == given)
+        .collect();
+    let candidates = if by_path.is_empty() {
+        catalog.nodes.iter().filter(|node| node.name == given).collect()
+    } else {
+        by_path
+    };
+    match candidates.as_slice() {
+        [node] => Ok((*node).clone()),
+        [] => Err(Refusal::new(format!("no request, folder or collection \"{given}\""))
+            .with_details(vec!["list_requests lists them".to_owned()])),
+        _ => Err(
+            Refusal::new(format!("\"{given}\" names more than one; give its id")).with_details(
+                candidates
+                    .iter()
+                    .map(|node| format!("  {} ({})", node.id, path(catalog, node)))
+                    .collect(),
+            ),
+        ),
+    }
+}
+
+/// `Collection/Folder/Request`, the names down from the collection.
+fn path(catalog: &Catalog, node: &CatalogNode) -> String {
+    let mut names = vec![node.name.as_str()];
+    let mut parent = node.parent_id.as_deref();
+    while let Some(id) = parent {
+        let Some(up) = catalog.nodes.iter().find(|node| node.id == id) else {
+            break;
+        };
+        names.push(&up.name);
+        parent = up.parent_id.as_deref();
+    }
+    names.reverse();
+    names.join("/")
+}
+
+fn within(catalog: &Catalog, node: &CatalogNode, ancestor: &str) -> bool {
+    let mut parent = node.parent_id.as_deref();
+    while let Some(id) = parent {
+        if id == ancestor {
+            return true;
+        }
+        parent = catalog
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .and_then(|node| node.parent_id.as_deref());
+    }
+    false
+}
+
+fn secret(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    SECRET_KEYS.iter().any(|fragment| key.contains(fragment))
+}
+
+/// Masks secret-looking values in a variable view, in each layer and in the bindings.
+fn mask(view: &mut Value) {
+    if let Some(layers) = view.get_mut("layers").and_then(Value::as_array_mut) {
+        for values in layers
+            .iter_mut()
+            .filter_map(|layer| layer.get_mut("values"))
+            .filter_map(Value::as_object_mut)
+        {
+            for (key, value) in values.iter_mut() {
+                if secret(key) {
+                    *value = json!(MASK);
+                }
+            }
+        }
+    }
+    if let Some(bindings) = view.get_mut("bindings").and_then(Value::as_array_mut) {
+        for binding in bindings {
+            if binding["key"].as_str().is_some_and(secret) {
+                binding["value"] = json!(MASK);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_secret_looking_keys_when_masked_then_only_they_are_hidden() {
+        let mut view = json!({
+            "layers": [{ "values": { "baseUrl": "http://x", "accessToken": "abc" } }],
+            "bindings": [{ "key": "API_KEY", "value": "k" }, { "key": "host", "value": "h" }],
+        });
+        mask(&mut view);
+        assert_eq!(view["layers"][0]["values"]["baseUrl"], "http://x");
+        assert_eq!(view["layers"][0]["values"]["accessToken"], MASK);
+        assert_eq!(view["bindings"][0]["value"], MASK);
+        assert_eq!(view["bindings"][1]["value"], "h");
+    }
+}

@@ -15,6 +15,7 @@ mod engine_host;
 mod hosts;
 mod lifecycle;
 mod live;
+mod mcp;
 mod menu;
 mod migration;
 mod protos;
@@ -41,6 +42,7 @@ use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use preman_runner::BodyStore;
+use protocol::mcp::{MCP_BRIDGE_FLAG, McpSettings, McpStatus};
 use protocol::session::{
     CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
 };
@@ -603,6 +605,44 @@ fn save_shared_proto_root(shell: State<'_, Shell>, root: Option<String>) -> Resu
     Ok(())
 }
 
+/// The MCP tab's view (record 092).
+#[tauri::command]
+fn mcp_status(mcp: State<'_, mcp::Mcp>) -> McpStatus {
+    McpStatus {
+        settings: mcp.settings(),
+        state: mcp.state(),
+        token: mcp.token(),
+        bridge_program: std::env::current_exe()
+            .map(|exe| exe.display().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+/// Saved first, so the choice survives a port that cannot be opened; the tab reads the state
+/// it ended in from [`mcp_status`].
+#[tauri::command]
+fn save_mcp_settings(
+    shell: State<'_, Shell>,
+    mcp: State<'_, mcp::Mcp>,
+    settings: McpSettings,
+) -> Result<McpStatus, String> {
+    shell
+        .store
+        .save_mcp_settings(&settings)
+        .map_err(|error| error.to_string())?;
+    mcp.apply(settings);
+    Ok(mcp_status(mcp))
+}
+
+/// A new token; every agent holding the old one is refused from its next request.
+#[tauri::command]
+fn regenerate_mcp_token(shell: State<'_, Shell>, mcp: State<'_, mcp::Mcp>) -> Result<McpStatus, String> {
+    let token = mcp::new_token();
+    shell.store.save_mcp_token(&token).map_err(|error| error.to_string())?;
+    mcp.set_token(token);
+    Ok(mcp_status(mcp))
+}
+
 /// `watchResources`: the Resources tab's sampler, on only while the tab is showing (repo ADR 040).
 #[tauri::command]
 fn watch_resources(sampler: State<'_, resources::Sampler>, watching: bool) {
@@ -839,6 +879,10 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
     let Some(shell) = app.try_state::<Shell>() else {
         return;
     };
+    // Every workspace's runs, the window's or not: an agent may run in any it knows.
+    if let (HostEvent::Push { root, push }, Some(mcp)) = (&event, app.try_state::<mcp::Mcp>()) {
+        mcp.observe(root, push);
+    }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);
     let _ = match event {
@@ -933,6 +977,9 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
             if let Some(updater) = app.try_state::<AppUpdater>() {
                 updater.stop();
             }
+            if let Some(mcp) = app.try_state::<mcp::Mcp>() {
+                mcp.stop();
+            }
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => focus(app),
@@ -953,6 +1000,10 @@ fn main() {
     let argv: Vec<String> = std::env::args().collect();
     if argv.get(1).map(String::as_str) == Some(ENGINE_HOST_FLAG) {
         std::process::exit(engine_host::serve(&argv[2..]));
+    }
+    // Before the single-instance claim: the bridge runs beside the app, never instead of it.
+    if argv.get(1).map(String::as_str) == Some(MCP_BRIDGE_FLAG) {
+        std::process::exit(mcp::serve_bridge(&profile_dir().0));
     }
     let started = Instant::now();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -1031,6 +1082,9 @@ fn main() {
             watch_resources,
             shared_proto_root,
             save_shared_proto_root,
+            mcp_status,
+            save_mcp_settings,
+            regenerate_mcp_token,
             read_clipboard,
             control_window,
             updates::update_view,
@@ -1085,6 +1139,9 @@ fn main() {
         watch_resources,
         shared_proto_root,
         save_shared_proto_root,
+        mcp_status,
+        save_mcp_settings,
+        regenerate_mcp_token,
         read_clipboard,
         control_window,
         updates::update_view,
@@ -1155,6 +1212,16 @@ fn main() {
             });
             let shell = app.state::<Shell>();
             app.manage(updates::create(app.handle(), &shell.diagnostics));
+            let token = shell.store.mcp_token().unwrap_or_else(|| {
+                let token = mcp::new_token();
+                if let Err(error) = shell.store.save_mcp_token(&token) {
+                    shell.note(Level::Error, &format!("the MCP token could not be saved: {error}"));
+                }
+                token
+            });
+            let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
+            server.apply(shell.store.mcp_settings());
+            app.manage(server);
             if let Some(root) = &reopened {
                 shell.open_workspace(root);
             }

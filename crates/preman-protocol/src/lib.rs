@@ -20,6 +20,7 @@ pub mod engine;
 mod grep;
 mod import;
 mod intent;
+pub mod mcp;
 pub mod run;
 #[cfg(feature = "sample")]
 pub mod sample;

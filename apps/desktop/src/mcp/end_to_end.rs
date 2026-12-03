@@ -1,0 +1,261 @@
+//! The server as an agent meets it: HTTP on loopback, a real engine host in this process.
+
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+
+use protocol::mcp::{McpSettings, McpState};
+use serde_json::{Value, json};
+
+use super::{Backend, Known, Mcp, Shared};
+use crate::engine_host::{HostCall, InProcess};
+use crate::hosts::Reply;
+use crate::live::tests::fixture;
+
+const TOKEN: &str = "test-token";
+
+struct Fixture {
+    root: String,
+    host: OnceLock<InProcess>,
+    shared: Arc<OnceLock<Weak<Shared>>>,
+    changed: Mutex<Vec<String>>,
+}
+
+impl Backend for Arc<Fixture> {
+    fn call(&self, root: &str, call: HostCall) -> Option<Reply> {
+        assert_eq!(root, self.root);
+        let host = self.host.get_or_init(|| {
+            let shared = Arc::clone(&self.shared);
+            let root = self.root.clone();
+            let post = Arc::new(move |push| {
+                if let Some(shared) = shared.get().and_then(Weak::upgrade) {
+                    shared.runs.observe(&root, &push);
+                }
+            });
+            InProcess::new(&self.root, post).unwrap()
+        });
+        host.call(call)
+    }
+
+    fn workspaces(&self) -> Vec<Known> {
+        vec![Known {
+            root: self.root.clone(),
+            name: "ws".to_owned(),
+            open: true,
+        }]
+    }
+
+    fn environment(&self, _root: &str) -> Option<Option<String>> {
+        None
+    }
+
+    fn changed(&self, _root: &str, node_ids: Vec<String>) {
+        self.changed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(node_ids);
+    }
+
+    fn note(&self, _line: &str) {}
+}
+
+struct Serving {
+    _dir: tempfile::TempDir,
+    fixture: Arc<Fixture>,
+    mcp: Mcp,
+    url: String,
+    agent: ureq::Agent,
+}
+
+fn serving(allow_edit: bool) -> Serving {
+    let (dir, root) = fixture();
+    let fixture = Arc::new(Fixture {
+        root,
+        host: OnceLock::new(),
+        shared: Arc::new(OnceLock::new()),
+        changed: Mutex::new(Vec::new()),
+    });
+    let mcp = Mcp::new(Box::new(Arc::clone(&fixture)), TOKEN.to_owned());
+    let _ = fixture.shared.set(Arc::downgrade(&mcp.shared));
+    mcp.apply(McpSettings {
+        enabled: true,
+        port: 0,
+        allow_run: true,
+        allow_edit,
+    });
+    let McpState::Listening { url } = mcp.state() else {
+        panic!("not listening: {:?}", mcp.state());
+    };
+    let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    Serving {
+        _dir: dir,
+        fixture,
+        mcp,
+        url,
+        agent,
+    }
+}
+
+impl Serving {
+    fn post(&self, body: &Value, headers: &[(&str, &str)]) -> (u16, String) {
+        let mut request = self
+            .agent
+            .post(&self.url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let mut response = request.send(body.to_string()).unwrap();
+        let status = response.status().as_u16();
+        (status, response.body_mut().read_to_string().unwrap_or_default())
+    }
+
+    fn rpc(&self, method: &str, params: Value) -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let bearer = format!("Bearer {TOKEN}");
+        let (status, text) = self.post(&body, &[("Authorization", &bearer)]);
+        assert_eq!(status, 200, "{text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// A tool's answer: its text parsed, and whether it was an error.
+    fn tool(&self, name: &str, arguments: Value) -> (Value, bool) {
+        let answer = self.rpc("tools/call", json!({ "name": name, "arguments": arguments }));
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        let value = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()));
+        (value, result["isError"].as_bool().unwrap_or(false))
+    }
+
+    fn tools(&self) -> Vec<String> {
+        self.rpc("tools/list", json!({}))["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.mcp.stop();
+    }
+}
+
+#[test]
+fn given_no_token_when_an_agent_calls_then_it_is_refused() {
+    let serving = serving(false);
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+
+    assert_eq!(serving.post(&body, &[]).0, 401);
+    assert_eq!(serving.post(&body, &[("Authorization", "Bearer wrong")]).0, 401);
+}
+
+#[test]
+fn given_a_browser_origin_when_a_page_calls_then_it_is_refused() {
+    let serving = serving(false);
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let bearer = format!("Bearer {TOKEN}");
+
+    let (status, _) = serving.post(&body, &[("Authorization", &bearer), ("Origin", "https://example.com")]);
+
+    assert_eq!(status, 403);
+}
+
+#[test]
+fn given_an_agent_when_it_initializes_then_the_server_names_itself() {
+    let serving = serving(false);
+
+    let answer = serving.rpc(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0" },
+        }),
+    );
+
+    assert_eq!(answer["result"]["serverInfo"]["name"], "preman");
+}
+
+#[test]
+fn given_edits_not_allowed_when_tools_are_listed_then_only_reading_and_running_are() {
+    let serving = serving(false);
+
+    let tools = serving.tools();
+
+    assert!(tools.contains(&"list_requests".to_owned()));
+    assert!(tools.contains(&"run".to_owned()));
+    assert!(!tools.contains(&"write_request".to_owned()));
+}
+
+#[test]
+fn given_edits_allowed_later_when_tools_are_listed_then_they_appear_without_a_restart() {
+    let serving = serving(false);
+    let url = serving.url.clone();
+
+    serving.mcp.apply(McpSettings {
+        allow_edit: true,
+        ..serving.mcp.settings()
+    });
+
+    assert_eq!(serving.mcp.state(), McpState::Listening { url });
+    assert!(serving.tools().contains(&"write_request".to_owned()));
+}
+
+#[test]
+fn given_a_workspace_when_requests_are_listed_then_each_has_an_id_and_a_path() {
+    let serving = serving(false);
+
+    let (listed, error) = serving.tool("list_requests", json!({}));
+
+    assert!(!error, "{listed}");
+    let echo = listed["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["path"] == "payment/Echo")
+        .unwrap_or_else(|| panic!("no payment/Echo in {listed}"));
+    assert_eq!(echo["kind"], "request");
+    assert_eq!(listed["environments"], json!(["LOCAL"]));
+}
+
+#[test]
+fn given_a_name_when_read_then_a_unique_one_resolves_and_an_unknown_one_is_refused() {
+    let serving = serving(false);
+
+    let (read, error) = serving.tool("read_request", json!({ "request": "Echo" }));
+    let (refused, refusal) = serving.tool("read_request", json!({ "request": "nowhere" }));
+
+    assert!(!error, "{read}");
+    assert!(read["text"].as_str().is_some_and(|text| !text.is_empty()));
+    assert!(refusal);
+    assert!(refused.as_str().unwrap().contains("no request"), "{refused}");
+}
+
+#[test]
+fn given_a_request_when_written_back_then_the_window_hears_of_it() {
+    let serving = serving(true);
+    let (read, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
+    let text = read["text"].as_str().unwrap().to_owned();
+
+    let (written, error) = serving.tool(
+        "write_request",
+        json!({ "request": "payment/Echo", "text": format!("{text}\n") }),
+    );
+
+    assert!(!error, "{written}");
+    let changed = serving.fixture.changed.lock().unwrap().clone();
+    assert_eq!(changed, vec![read["id"].as_str().unwrap().to_owned()]);
+}
+
+#[test]
+fn given_a_request_when_run_then_the_answer_is_the_finished_run() {
+    let serving = serving(false);
+
+    let (run, error) = serving.tool("run", json!({ "request": "payment/Echo", "wait_seconds": 30 }));
+
+    assert!(!error, "{run}");
+    assert_eq!(run["done"], true, "{run}");
+    assert_eq!(run["requests"][0]["name"], "Echo", "{run}");
+}
