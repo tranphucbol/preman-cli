@@ -1,6 +1,6 @@
 # 054: The app signs its own updates
 
-Status: Accepted, amended by 075
+Status: Accepted, amended by 075 and 094
 
 ## Decision
 

@@ -12,8 +12,12 @@ use serde_json::Value;
 
 use crate::update::Target;
 
-/// The key `.github/sign-manifest.mjs` signs with, as `manifest.ts` holds it.
-pub const UPDATE_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvX34Yx+ZWU3OBa32XAusbw9kGup4tRqqCoBDGC+LJu4=\n-----END PUBLIC KEY-----\n";
+/// The keys a manifest may be signed with; `.github/sign-manifest.mjs` signs with one of them.
+/// A list so the next rotation can ship its new key in an update signed by the old one, before the
+/// release job switches over (record 054). The first key, used until 0.11.0, was lost and dropped.
+pub const UPDATE_PUBLIC_KEYS: &[&str] = &[
+    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEADTyVJAM0RckmgaZgX6MQJrQTFp0Jf2+BqUiLMWTiW0M=\n-----END PUBLIC KEY-----\n",
+];
 pub const MANIFEST_SCHEMA: u64 = 1;
 /// What a manifest without a `platform` field is for: every one Electron's release wrote.
 const DEFAULT_PLATFORM: &str = "darwin";
@@ -48,10 +52,13 @@ impl PublicKey {
         Ok(PublicKey(bytes))
     }
 
-    /// The key every release build trusts.
-    pub fn release() -> PublicKey {
-        // A constant this file holds: a test proves it parses, so this never falls through.
-        PublicKey::from_pem(UPDATE_PUBLIC_KEY).unwrap_or(PublicKey([0; ED25519_KEY_LENGTH]))
+    /// The keys every release build trusts.
+    pub fn release() -> Vec<PublicKey> {
+        // Constants this file holds: a test proves each parses, so none is ever dropped here.
+        UPDATE_PUBLIC_KEYS
+            .iter()
+            .filter_map(|pem| PublicKey::from_pem(pem).ok())
+            .collect()
     }
 
     fn verifies(&self, body: &[u8], signature: &[u8]) -> bool {
@@ -114,14 +121,14 @@ fn reject(reason: Rejection, detail: impl Into<String>) -> Rejected {
 /// build adds the loopback server its spec starts.
 #[derive(Clone, Debug)]
 pub struct Trust {
-    pub key: PublicKey,
+    pub keys: Vec<PublicKey>,
     pub asset_url_prefixes: Vec<String>,
 }
 
 impl Trust {
     pub fn release() -> Trust {
         Trust {
-            key: PublicKey::release(),
+            keys: PublicKey::release(),
             asset_url_prefixes: vec![ASSET_URL_PREFIX.to_owned()],
         }
     }
@@ -136,7 +143,7 @@ pub fn verify_manifest(
     target: Target,
     trust: &Trust,
 ) -> Result<Manifest, Rejected> {
-    if !trust.key.verifies(body, signature) {
+    if !trust.keys.iter().any(|key| key.verifies(body, signature)) {
         return Err(reject(
             Rejection::Signature,
             "the update manifest was not signed by preman",
@@ -309,7 +316,7 @@ pub(crate) mod tests {
                 STANDARD.encode(der)
             );
             Trust {
-                key: PublicKey::from_pem(&pem).expect("pem"),
+                keys: vec![PublicKey::from_pem(&pem).expect("pem")],
                 asset_url_prefixes: vec![ASSET_URL_PREFIX.to_owned()],
             }
         }
@@ -334,8 +341,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn given_the_release_key_when_parsed_then_it_is_a_32_byte_ed25519_key() {
-        assert!(PublicKey::from_pem(UPDATE_PUBLIC_KEY).is_ok());
+    fn given_the_release_keys_when_parsed_then_each_is_a_32_byte_ed25519_key() {
+        assert!(!UPDATE_PUBLIC_KEYS.is_empty());
+        for pem in UPDATE_PUBLIC_KEYS {
+            assert!(PublicKey::from_pem(pem).is_ok());
+        }
+        assert_eq!(PublicKey::release().len(), UPDATE_PUBLIC_KEYS.len());
         assert!(PublicKey::from_pem("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n").is_err());
     }
 
@@ -366,6 +377,23 @@ pub(crate) mod tests {
         );
         assert_eq!(
             rejection(verify_manifest(&body, &signature, "1.2.3", MAC, &Trust::release())),
+            Some(Rejection::Signature)
+        );
+    }
+
+    #[test]
+    fn given_two_trusted_keys_when_either_signs_then_the_manifest_is_offered() {
+        let (old, new) = (Signer::new(), Signer::new());
+        let trust = Trust {
+            keys: [old.trust().keys, new.trust().keys].concat(),
+            asset_url_prefixes: vec![ASSET_URL_PREFIX.to_owned()],
+        };
+        let body = manifest_json("1.3.0", &[]);
+        for signer in [&old, &new] {
+            assert!(verify_manifest(&body, &signer.sign(&body), "1.2.3", MAC, &trust).is_ok());
+        }
+        assert_eq!(
+            rejection(verify_manifest(&body, &Signer::new().sign(&body), "1.2.3", MAC, &trust)),
             Some(Rejection::Signature)
         );
     }
