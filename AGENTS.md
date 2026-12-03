@@ -70,6 +70,8 @@ crates/                          the engine; no crate here depends on preman-pro
   preman-postman/, preman-import/  Postman cloud migration; pasted curl and grpcurl commands
   preman-appearance/             themes, density, fonts; palettes/ are vendored upstream (NOTICE)
                                  and the generate-themes binary turns them into themes
+  preman-history/                what preman sent, from the app, MCP or the CLI: types, and with
+                                 `store` the history.sqlite file in the profile (record 095)
   preman-protocol/               the front ends' contract: engine-to-window messages
   preman-golden/                 test support only: replays recorded cases; tests/layering.rs
 apps/cli/                        `preman`; render/ paints outcomes, lists and envs; tests/app_cases.rs
@@ -79,8 +81,6 @@ apps/desktop/                    `preman-desktop`, the Tauri shell; holds no wor
   src/store.rs                   app data: workspaces, tabs, drafts, window bounds (record 074)
   src/diagnostics.rs             the one log file and the engine output tail (record 077)
   src/mcp/                       the MCP server agents call, and its `--mcp` stdio bridge (record 092)
-  src/history/                   what the app sent, the user's and the agents', in history.sqlite
-                                 in the profile (record 095)
   src/update/                    the app replacing itself: a signed manifest per target, the
                                  eligibility guards and the swap (record 075)
   src/traffic_lights.rs          the one module allowed `unsafe` (record 073)

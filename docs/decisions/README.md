@@ -108,7 +108,7 @@ code, each naming the ADRs it came from.
 | [092](092-the-app-serves-agents-over-mcp.md)                               | The app serves agents over MCP, off until turned on                                        |
 | [093](093-a-proto-failure-opens-at-its-line-in-an-editor.md)               | A proto failure opens at its line in the user's editor, when there is one                  |
 | [094](094-the-update-key-is-rotated-and-the-app-trusts-a-list.md)          | The update key is rotated, and the app trusts a list of keys                               |
-| [095](095-the-app-keeps-a-request-history-in-sqlite.md)                    | The app keeps a history of what it sent, the user's and the agents', in one SQLite file    |
+| [095](095-the-app-keeps-a-request-history-in-sqlite.md)                    | The app and the CLI keep a history of what they sent, in one SQLite file                   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -588,6 +588,7 @@ shipped ahead of the switch instead of stranding anyone.
 095 builds the response history 015 deferred, now that 092 lets agents send requests too: the
 shell records every request a run sent from the events it already sees, marks an agent's runs with
 the client and the reason it gave, and keeps it all in one SQLite file in the profile, beside
-`state.json` and readable by the user alone.
+`state.json` and readable by the user alone. `preman run` writes the same file, so a request an
+agent sends from a terminal shows in the app too.
 
 `TEMPLATE.md` is the shape of a new one.
