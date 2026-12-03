@@ -26,6 +26,9 @@ const ITEM: &str = "flex h-control cursor-default select-none items-center gap-4
 const COMMAND: &str = "flex h-control cursor-default select-none items-center gap-2 rounded-sm px-2 text-xs text-ink outline-none data-highlighted:bg-hover";
 const SEPARATOR: &str = "-mx-1 my-1 h-px bg-line";
 const MONO: &str = "font-mono";
+const DETAIL: &str = "pointer-events-none text-2xs text-ink-faint";
+const SWATCHES: &str = "ml-auto flex w-24 shrink-0 gap-px overflow-hidden rounded-xs";
+const SWATCH: &str = "h-3 flex-1";
 /// Radix's typeahead forgets what was typed after this long without a key.
 const TYPEAHEAD_RESET_MS: f64 = 1000.0;
 
@@ -38,6 +41,10 @@ pub struct Choice {
     pub class: &'static str,
     pub disabled: bool,
     pub icon: Option<&'static str>,
+    /// A faint word after the label, on the trigger too: what tells two same-named rows apart.
+    pub detail: Option<&'static str>,
+    /// Colours drawn at the row's end, so a row previews what picking it paints.
+    pub swatches: Vec<String>,
 }
 
 impl Choice {
@@ -48,6 +55,8 @@ impl Choice {
             class: "",
             disabled: false,
             icon: None,
+            detail: None,
+            swatches: Vec::new(),
         }
     }
 
@@ -209,6 +218,7 @@ pub fn Select(
     let shown = chosen.map(|at| choices[at].clone());
     let mono_class = if mono { MONO } else { "" };
     let width = if full { "w-full" } else { "w-fit" };
+    let grow = if full { "flex-1" } else { "" };
     let expanded = open.read().is_some();
     let list_id = id.as_ref().map(|id| format!("{id}-list"));
 
@@ -290,10 +300,24 @@ pub fn Select(
                     }
                 }
             },
-            span { class: "pointer-events-none {shown.as_ref().map_or(\"\", |choice| choice.class)}",
-                {shown.as_ref().map(|choice| choice.label.clone()).unwrap_or_default()}
+            // A full-width trigger keeps the chevron at its end, where the list's tick and
+            // swatches sit, rather than straight after a short value.
+            span { class: "pointer-events-none flex min-w-0 items-baseline gap-1.5 {grow}",
+                span { class: "truncate {shown.as_ref().map_or(\"\", |choice| choice.class)}",
+                    {shown.as_ref().map(|choice| choice.label.clone()).unwrap_or_default()}
+                }
+                if let Some(detail) = shown.as_ref().and_then(|choice| choice.detail) {
+                    span { class: DETAIL, {detail} }
+                }
             }
-            {glyph(icons::PICKER, ICON_SIZE, "text-glyph")}
+            if let Some(choice) = shown.as_ref().filter(|choice| !choice.swatches.is_empty()) {
+                span { aria_hidden: "true", class: "{SWATCHES} mr-1",
+                    for (index , colour) in choice.swatches.iter().enumerate() {
+                        span { key: "{index}", class: SWATCH, style: "background-color: {colour}" }
+                    }
+                }
+            }
+            {glyph(icons::PICKER, ICON_SIZE, "shrink-0 text-glyph")}
         }
         // A list, so each opening mounts afresh: placed, focused and highlighted anew.
         for rect in open() {
@@ -457,9 +481,27 @@ fn SelectList(
                         if let Some(icon) = choice.icon {
                             {glyph(icon, ICON_SIZE, "")}
                         }
-                        span { class: choice.class, "{choice.label}" }
-                        if chosen == Some(at) && choice.icon.is_none() {
-                            span { class: "ml-auto text-accent", {glyph(icons::CHECK, ICON_SIZE, "")} }
+                        span { class: "flex items-baseline gap-1.5",
+                            span { class: choice.class, "{choice.label}" }
+                            if let Some(detail) = choice.detail {
+                                span { class: DETAIL, {detail} }
+                            }
+                        }
+                        if !choice.swatches.is_empty() {
+                            span { aria_hidden: "true", class: SWATCHES,
+                                for (index , colour) in choice.swatches.iter().enumerate() {
+                                    span { key: "{index}", class: SWATCH, style: "background-color: {colour}" }
+                                }
+                            }
+                        }
+                        // A row with swatches keeps the tick's room when unticked, so every
+                        // strip ends at one edge.
+                        if choice.icon.is_none() && (chosen == Some(at) || !choice.swatches.is_empty()) {
+                            span {
+                                class: if choice.swatches.is_empty() { "ml-auto text-accent" } else { "text-accent" },
+                                class: if chosen != Some(at) { "invisible" },
+                                {glyph(icons::CHECK, ICON_SIZE, "")}
+                            }
                         }
                     }
                 }

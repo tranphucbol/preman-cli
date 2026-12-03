@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
-import { TAB_SELECTOR, closeAll, closeSettings, loadSample, open, row, waitForTree } from "../support.js";
+import { TAB_SELECTOR, closeAll, closeSettings, loadSample, open, pick, row, waitForTree } from "../support.js";
 
 // Off unless asked for: the pictures are for the handoff next to Electron's, not an assertion.
 const OUTPUT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
@@ -15,7 +15,7 @@ const STREAM_FRAMES = 12;
 
 async function useDefaults(density: string): Promise<void> {
   await $("#open-settings").click();
-  await $("#theme-preman-dark").click();
+  await pick("#settings-theme", "preman-dark");
   await $("#window-style-islands").click();
   await $(`#density-${density}`).click();
   await closeSettings();

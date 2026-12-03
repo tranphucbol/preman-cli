@@ -1,82 +1,108 @@
-//! `panes/SettingsPane.tsx`: Appearance (window style, density, type and theme, each applied the
-//! moment it changes), Protos (the shared proto root), MCP (record 092; no TypeScript original),
-//! History (no TypeScript original either), Diagnostics and Resources.
+//! `panes/SettingsPane.tsx`, drawn as record 096 lays it out: a side list of views grouped by what
+//! they are for, and each view a title over rows of a label column beside its controls.
+//! Appearance (window style, density, type and theme, each applied the moment it changes), Protos
+//! (the shared proto root), MCP (record 092; no TypeScript original), History (record 095),
+//! Updates, Diagnostics and Resources.
 
 use appearance::density::Density;
 use appearance::fonts::{MONO_SUGGESTIONS, SANS_SUGGESTIONS, sanitise_family};
 use appearance::islands::WindowStyle;
 use appearance::preferences::{MAX_EDITOR_FONT_PX, MIN_EDITOR_FONT_PX, Preferences, clamp_editor_font_size};
-use appearance::theme::Variant;
 use appearance::themes::themes;
 use dioxus::prelude::*;
+use protocol::DialogAsk;
+use protocol::update::UpdateStatus;
 
 use crate::bridge;
-use crate::controls::{Button, IconButton, Labelled, TabTrigger, Variant as ButtonVariant};
-use crate::diagnostics_pane::{DiagnosticsSection, ResourcesSection, Section};
+use crate::controls::{
+    Button, Choice as SelectChoice, IconButton, Labelled, Select, Variant as ButtonVariant, tone_tag,
+};
+use crate::diagnostics_pane::{DiagnosticsSection, ResourcesSection};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::response::Tone;
+use crate::model::settings::{GROUPS, SettingsView, dark_then_light, variant_note};
 use crate::session::SessionStore;
-use crate::shell::{AppearanceStore, FIELD};
+use crate::shell::AppearanceStore;
 use crate::style::is_font_available;
+use crate::update::UpdateStore;
 use crate::variables_pane::use_escape;
 use crate::workspace::WorkspaceStore;
 
-/// `SETTINGS_TABS`. Which one shows is not remembered: Settings opens on Appearance.
-const TABS: [(SettingsTab, &str); 6] = [
-    (SettingsTab::Appearance, "Appearance"),
-    (SettingsTab::Protos, "Protos"),
-    (SettingsTab::Mcp, "MCP"),
-    (SettingsTab::History, "History"),
-    (SettingsTab::Diagnostics, "Diagnostics"),
-    (SettingsTab::Resources, "Resources"),
-];
-const PANE: &str = "min-h-0 flex-1 overflow-y-auto overscroll-contain p-gutter focus:outline-none";
-const PROTO_ROOT_FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink placeholder:text-ink-faint";
+const NAV: &str = "flex w-44 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain border-r border-line px-2 py-3";
+const NAV_GROUP: &str = "px-2.5 pb-1 text-2xs text-ink-faint";
+const NAV_ITEM: &str = "flex h-row w-full shrink-0 items-center gap-2 rounded-sm px-2.5 text-left text-xs text-ink-dim transition-[color,background-color] duration-(--duration-press) ease-out hover:bg-hover hover:text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-accent data-[state=active]:bg-selected data-[state=active]:text-ink";
+const VIEW: &str = "@container min-h-0 flex-1 overflow-y-auto overscroll-contain focus:outline-none";
+const VIEW_BODY: &str = "flex max-w-5xl flex-col gap-8 px-8 pt-6 pb-10";
+/// A row: its label column beside its controls, stacked once the view is too narrow for both.
+const ROW: &str = "grid grid-cols-1 gap-x-10 gap-y-3 @3xl:grid-cols-[15rem_minmax(0,1fr)]";
+/// Side by side, the title shares a baseline with the first line of text in its controls, so it
+/// sits on the line it names whether that is inside a panel or bare.
+const ROW_ON_TEXT: &str = "@3xl:items-baseline";
+/// Cards open on a drawing, not a line of text: their title sits on their top edge.
+const ROW_ON_TOP: &str = "items-start";
+/// How long "Saved" stays after a change that shows nowhere else.
+const SAVED_FOR_MS: u32 = 2000;
+/// The controls of one row, grouped: a frame and no fill, so it reads on canvas and on panel, in
+/// either window style, and the fields inside keep their own fill.
+pub const PANEL: &str = "flex min-w-0 flex-col gap-4 rounded-lg border border-line p-4";
+const PROTO_ROOT_FIELD: &str = "h-control-lg w-full min-w-0 flex-1 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink placeholder:text-ink-faint";
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum SettingsTab {
-    Appearance,
-    Protos,
-    Mcp,
-    History,
-    Diagnostics,
-    Resources,
-}
+/// Settings saves every change as it is made, so a typed value committed on blur or Enter has no
+/// button to say it worked. This counts those commits; the view's heading prints "Saved" for a
+/// moment after each.
+#[derive(Clone, Copy)]
+pub struct Saved(Signal<u64>);
 
-impl SettingsTab {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Appearance => "appearance",
-            Self::Protos => "protos",
-            Self::Mcp => "mcp",
-            Self::History => "history",
-            Self::Diagnostics => "diagnostics",
-            Self::Resources => "resources",
-        }
+impl Saved {
+    pub fn mark(mut self) {
+        *self.0.write() += 1;
     }
 }
 
+/// Which view shows is not remembered: Settings opens on Appearance.
 #[component]
 pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
     let session = use_context::<SessionStore>();
-    let mut tab = use_signal(|| SettingsTab::Appearance);
+    let mut view = use_signal(|| SettingsView::Appearance);
+    let saved = use_context_provider(|| Saved(Signal::new(0)));
+    let mut saved_shown = use_signal(|| false);
+    // Here, not where the commit happened: a view switched away from would drop the timer.
+    use_effect(move || {
+        let count = (saved.0)();
+        if count == 0 {
+            return;
+        }
+        saved_shown.set(true);
+        spawn(async move {
+            crate::dom::sleep(SAVED_FOR_MS).await;
+            if *saved.0.peek() == count {
+                saved_shown.set(false);
+            }
+        });
+    });
     // Also while open: the menu item moves an open pane to Updates too.
     use_effect(move || {
         let mut on_updates = session.settings_on_updates;
         if on_updates() {
             on_updates.set(false);
-            tab.set(SettingsTab::Diagnostics);
+            view.set(SettingsView::Updates);
         }
     });
+    // History's "Settings" link lands here.
     use_effect(move || {
         let mut on_history = session.settings_on_history;
         if on_history() {
             on_history.set(false);
-            tab.set(SettingsTab::History);
+            view.set(SettingsView::History);
         }
     });
     // Unclaimed Escape only: the log's search claims its own.
     use_escape(on_dismiss);
-    let current = tab();
+    let current = view();
+    let mut pick = move |next: SettingsView| {
+        view.set(next);
+        crate::dom::focus(&format!("#settings-tab-{}", next.id()));
+    };
     rsx! {
         div { id: "settings", class: "flex min-h-0 flex-1 flex-col", "data-tab": current.id(),
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
@@ -86,33 +112,116 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                     {glyph(icons::CLOSE, ICON_SIZE, "")}
                 }
             }
-            div { role: "tablist", aria_label: "Settings sections", class: "flex shrink-0 items-center border-b border-line px-gutter",
-                for (each , label) in TABS {
-                    TabTrigger {
-                        key: "{each.id()}",
-                        id: format!("settings-tab-{}", each.id()),
-                        label,
-                        active: each == current,
-                        onclick: move |_| tab.set(each),
+            div { class: "flex min-h-0 flex-1",
+                nav {
+                    role: "tablist",
+                    aria_label: "Settings sections",
+                    aria_orientation: "vertical",
+                    class: NAV,
+                    onkeydown: move |event: KeyboardEvent| {
+                        let next = match event.key() {
+                            Key::ArrowDown => current.step(1),
+                            Key::ArrowUp => current.step(-1),
+                            Key::Home => crate::model::settings::ORDER[0],
+                            Key::End => crate::model::settings::ORDER[crate::model::settings::ORDER.len() - 1],
+                            _ => return,
+                        };
+                        event.prevent_default();
+                        pick(next);
+                    },
+                    for (group , views) in GROUPS {
+                        div { key: "{group}", role: "presentation", class: "flex flex-col gap-px",
+                            p { role: "presentation", class: NAV_GROUP, {group} }
+                            for each in views.iter().copied() {
+                                NavItem { key: "{each.id()}", view: each, active: each == current, on_pick: pick }
+                            }
+                        }
+                    }
+                }
+                div {
+                    id: "settings-view",
+                    class: VIEW,
+                    role: "tabpanel",
+                    tabindex: "-1",
+                    aria_labelledby: "settings-tab-{current.id()}",
+                    div { class: VIEW_BODY,
+                        header { class: "flex flex-col gap-1",
+                            div { class: "flex items-baseline gap-3",
+                                h1 { id: "settings-title", class: "text-lg font-medium text-ink", {current.title()} }
+                                span { id: "settings-saved", role: "status", class: "text-2xs text-ink-faint",
+                                    if saved_shown() { "Saved" }
+                                }
+                            }
+                            if let Some(summary) = current.summary() {
+                                p { class: "text-xs text-ink-faint", {summary} }
+                            }
+                        }
+                        match current {
+                            SettingsView::Appearance => rsx! { AppearanceSection {} },
+                            SettingsView::Protos => rsx! { ProtosSection {} },
+                            SettingsView::Mcp => rsx! { crate::mcp_pane::McpSection {} },
+                            SettingsView::History => rsx! { crate::history_settings::HistorySettingsSection {} },
+                            SettingsView::Updates => rsx! { crate::update::UpdatesSection {} },
+                            SettingsView::Diagnostics => rsx! { DiagnosticsSection {} },
+                            SettingsView::Resources => rsx! { ResourcesSection {} },
+                        }
                     }
                 }
             }
-            div { class: PANE, role: "tabpanel", tabindex: "-1",
-                div { class: "flex max-w-4xl flex-col gap-6",
-                    match current {
-                        SettingsTab::Appearance => rsx! { AppearanceSection {} },
-                        SettingsTab::Protos => rsx! { ProtosSection {} },
-                        SettingsTab::Mcp => rsx! { crate::mcp_pane::McpSection {} },
-                        SettingsTab::History => rsx! { crate::history_settings::HistorySettingsSection {} },
-                        // Above Diagnostics, as in Electron: both answer "which build is this".
-                        SettingsTab::Diagnostics => rsx! {
-                            crate::update::UpdatesSection {}
-                            DiagnosticsSection {}
-                        },
-                        SettingsTab::Resources => rsx! { ResourcesSection {} },
-                    }
+        }
+    }
+}
+
+/// One entry of the side list. Updates carries a word when there is something to act on, so a
+/// new version is seen without opening the view.
+#[component]
+fn NavItem(view: SettingsView, active: bool, on_pick: EventHandler<SettingsView>) -> Element {
+    let updates = use_context::<UpdateStore>();
+    let waiting = view == SettingsView::Updates
+        && matches!(
+            *updates.status.read(),
+            UpdateStatus::Available { .. } | UpdateStatus::Released { .. } | UpdateStatus::Ready { .. }
+        );
+    rsx! {
+        button {
+            r#type: "button",
+            role: "tab",
+            id: "settings-tab-{view.id()}",
+            class: NAV_ITEM,
+            aria_selected: "{active}",
+            aria_controls: "settings-view",
+            "data-state": if active { "active" } else { "inactive" },
+            tabindex: if active { "0" } else { "-1" },
+            onclick: move |_| on_pick.call(view),
+            span { class: "min-w-0 flex-1 truncate", {view.label()} }
+            if waiting {
+                {tone_tag("new", Tone::Ok)}
+            }
+        }
+    }
+}
+
+/// `SettingRow`: what the setting is and what it does on the left, its controls on the right. A
+/// row is the one shape every view is drawn in, so the eye finds every setting on one edge.
+///
+/// `on_top` is for controls that open on a drawing rather than a line of text.
+#[component]
+pub fn SettingRow(
+    title: &'static str,
+    #[props(default)] hint: Option<&'static str>,
+    #[props(default)] id: Option<String>,
+    #[props(default)] on_top: bool,
+    children: Element,
+) -> Element {
+    rsx! {
+        section { id, class: format!("{ROW} {}", if on_top { ROW_ON_TOP } else { ROW_ON_TEXT }),
+            div { class: "flex min-w-0 flex-col gap-1",
+                h2 { class: "text-sm font-medium text-ink", {title} }
+                if let Some(hint) = hint {
+                    p { class: "text-xs text-ink-faint", {hint} }
                 }
             }
+            div { class: "flex min-w-0 flex-col gap-3", {children} }
         }
     }
 }
@@ -121,11 +230,14 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
 fn ProtosSection() -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
+    let saved = use_context::<Saved>();
+    // Set by Enter, read by the blur Enter causes: leaving the field alone does not apply it.
+    let mut applying = use_signal(|| false);
     let mut root = use_resource(|| async { bridge::shared_proto_root().await.ok() });
     let current = root.read().clone().flatten();
     let Some(current) = current else {
         return rsx! {
-            Section { title: "Protos", hint: PROTOS_HINT }
+            SettingRow { title: "Shared proto root", hint: PROTOS_ROW_HINT }
         };
     };
     let commit = move |next: Option<String>| {
@@ -137,6 +249,7 @@ fn ProtosSection() -> Element {
             match bridge::save_shared_proto_root(next.as_deref()).await {
                 // The shell stopped every engine on the change; this one starts again on the new root.
                 Ok(()) => {
+                    saved.mark();
                     root.restart();
                     // Bound first: a peek guard held across the await meets the catalog's write.
                     let open = workspace.root.peek().clone();
@@ -150,48 +263,92 @@ fn ProtosSection() -> Element {
             }
         });
     };
+    let start_in = current
+        .configured
+        .clone()
+        .unwrap_or_else(|| current.default_root.clone());
+    let choose = move |_| {
+        let start_in = Some(start_in.clone());
+        async move {
+            let Ok(picked) = bridge::dialog(&DialogAsk::IncludeDir { start_in }).await else {
+                return;
+            };
+            if let Some(dir) = picked.into_iter().next() {
+                commit(Some(dir));
+            }
+        }
+    };
+    let overridden = current.configured.is_some();
     rsx! {
-        Section { title: "Protos", hint: PROTOS_HINT,
-            Labelled {
-                label: "Shared proto root",
-                id: "settings-shared-proto-root",
-                hint: "Workspaces always record the default. Overriding it only moves where this machine looks, and re-opens the workspace.".to_owned(),
-                div { class: "flex items-center gap-2",
-                for initial in std::iter::once(current.configured.clone().unwrap_or_default()) {
-                    input {
-                        key: "{initial}",
-                        id: "settings-shared-proto-root",
-                        class: PROTO_ROOT_FIELD,
-                        spellcheck: "false",
-                        autocomplete: "off",
-                        placeholder: "{current.default_root}",
-                        initial_value: "{initial}",
-                        onblur: move |event| {
-                            let typed = crate::dom::event_value(&event).unwrap_or_default();
-                            let next = Some(typed.trim().to_owned()).filter(|typed| !typed.is_empty());
-                            commit(next);
-                        },
+        SettingRow { title: "Shared proto root", hint: PROTOS_ROW_HINT,
+            div { class: PANEL,
+                div { class: "flex flex-col gap-1.5",
+                    label { r#for: "settings-shared-proto-root", class: "text-2xs text-ink-dim", "Folder" }
+                    div { class: "flex items-center gap-2",
+                        for initial in std::iter::once(current.configured.clone().unwrap_or_default()) {
+                            input {
+                                key: "{initial}",
+                                id: "settings-shared-proto-root",
+                                class: PROTO_ROOT_FIELD,
+                                spellcheck: "false",
+                                autocomplete: "off",
+                                placeholder: "{current.default_root}",
+                                initial_value: "{initial}",
+                                // Enter, not blur: a change re-opens the workspace, which is too much
+                                // to happen because focus moved on.
+                                onkeydown: move |event: KeyboardEvent| {
+                                    if event.key() == Key::Enter {
+                                        event.prevent_default();
+                                        applying.set(true);
+                                        crate::dom::blur_active();
+                                    }
+                                },
+                                onblur: move |event| {
+                                    if !applying() {
+                                        return;
+                                    }
+                                    applying.set(false);
+                                    let typed = crate::dom::event_value(&event).unwrap_or_default();
+                                    let next = Some(typed.trim().to_owned()).filter(|typed| !typed.is_empty());
+                                    commit(next);
+                                },
+                            }
+                        }
+                        // Beside the field they change and in its content tier, so the three line up.
+                        Button { id: "settings-choose-proto-root", variant: ButtonVariant::Neutral, onclick: choose, "Choose…" }
+                        Button { id: "settings-default-proto-root", variant: ButtonVariant::Neutral, disabled: !overridden, onclick: move |_| commit(None), "Use the default" }
                     }
                 }
-                // Beside the field it resets and in its content tier, so the two line up.
-                Button { id: "settings-default-proto-root", variant: ButtonVariant::Neutral, disabled: current.configured.is_none(), onclick: move |_| commit(None), "Use the default" }
+                div { class: "flex flex-col gap-1",
+                    // The field's placeholder already shows the default while it is the one in use.
+                    p { id: "settings-proto-root-source", class: "flex min-w-0 items-baseline gap-1.5 text-2xs text-ink-faint",
+                        if overridden {
+                            "Overriding the default,"
+                            span { class: "min-w-0 truncate font-mono text-ink-dim", title: "{current.default_root}", "{current.default_root}" }
+                        } else {
+                            "Using the default."
+                        }
+                    }
+                    p { class: "text-2xs text-ink-faint", {PROTOS_REOPEN} }
                 }
             }
         }
     }
 }
 
-const PROTOS_HINT: &str = "Where a declared proto path is resolved to a checkout on this machine.";
+const PROTOS_ROW_HINT: &str = "Applies to this machine only. Workspaces still record the default.";
+const PROTOS_REOPEN: &str = "Press Enter to apply. Changing it re-opens the workspace.";
 
 /// `Choice`'s radio groups: one name each, so the arrow keys move within a group and Tab leaves it.
-const THEME_GROUP: &str = "preman-theme";
 const DENSITY_GROUP: &str = "preman-density";
 const WINDOW_STYLE_GROUP: &str = "preman-window-style";
-const CHOICE: &str = "flex cursor-default flex-col gap-2 rounded-md border p-2 select-none has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
+// `relative` anchors the sr-only radio: unanchored, focusing a card low in the list scrolled the
+// whole shell to where the radio landed.
+const CHOICE: &str = "relative flex cursor-default flex-col gap-2 rounded-md border p-2 select-none has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
 const CHOICE_ON: &str = "border-accent bg-selected";
 const CHOICE_OFF: &str = "border-line-strong bg-control hover:bg-hover";
-/// The tokens a theme card previews, in `SWATCHES` order: the two surfaces, the accent, and every
-/// method colour, so two palettes that share a background still look different here.
+/// The tokens a theme's row previews: the two surfaces, the accent, and every method colour, so
+/// two palettes that share a background still look different in the list.
 const SWATCHES: [&str; 9] = [
     "canvas",
     "panel",
@@ -205,22 +362,41 @@ const SWATCHES: [&str; 9] = [
 ];
 const FONT_FIELD: &str =
     "h-control-lg w-full min-w-0 rounded-sm border bg-control px-2 text-xs text-ink placeholder:text-ink-faint";
-const MISSING_FONT_HINT: &str = "Not installed on this machine — the shipped stack is being used instead.";
+const MISSING_FONT_HINT: &str = "Not installed. Using the shipped stack.";
+/// `FIELD` at the width of three digits: a size is a short number, not a line.
+const EDITOR_SIZE_FIELD: &str = "h-control-lg w-20 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink tabular-nums outline-none focus:border-accent";
+/// A density's sketch draws its rows at this fraction of their height, three of them.
+const SKETCH_SCALE: f64 = 0.5;
+const SKETCH_ROWS: usize = 3;
+/// Wide enough for the longest theme name beside its swatches.
+const THEME_FIELD: &str = "w-full max-w-sm";
 
 #[component]
 fn AppearanceSection() -> Element {
     let store = use_context::<AppearanceStore>();
+    let saved = use_context::<Saved>();
     let preferences = (store.preferences)();
     let change = move |edit: &dyn Fn(&mut Preferences)| {
         let mut next = (store.preferences)();
         edit(&mut next);
         store.commit(next);
     };
-    let current_theme = preferences.theme().id.clone();
+    let (ordered, first_light) = dark_then_light(themes(), |theme| theme.variant);
+    let theme_choices: Vec<SelectChoice> = ordered
+        .into_iter()
+        .map(|theme| SelectChoice {
+            detail: variant_note(&theme.name, theme.variant),
+            swatches: SWATCHES
+                .iter()
+                .map(|token| theme.color(token).unwrap_or_default().to_string())
+                .collect(),
+            ..SelectChoice::new(theme.id.to_string(), theme.name.to_string())
+        })
+        .collect();
 
     rsx! {
-        Section { title: "Window style", hint: "Whether the panes sit as rounded islands on a frame, or meet edge to edge.",
-            div { role: "radiogroup", aria_label: "Window style", class: "grid grid-cols-3 gap-2",
+        SettingRow { title: "Window style", on_top: true,
+            div { role: "radiogroup", aria_label: "Window style", class: "grid grid-cols-2 gap-2",
                 for style in WindowStyle::ALL {
                     Choice {
                         key: "{style.as_str()}",
@@ -229,13 +405,16 @@ fn AppearanceSection() -> Element {
                         value: style.as_str().to_owned(),
                         checked: style == preferences.window_style,
                         on_pick: move |()| change(&|next| next.window_style = style),
-                        span { class: "text-xs text-ink", "{title_case(style.as_str())}" }
-                        span { class: "text-2xs text-ink-faint", "{window_style_detail(style)}" }
+                        {window_style_sketch(style)}
+                        span { class: "flex items-baseline gap-1.5",
+                            span { class: "text-xs text-ink", "{title_case(style.as_str())}" }
+                            span { class: "text-2xs text-ink-faint", "{window_style_detail(style)}" }
+                        }
                     }
                 }
             }
         }
-        Section { title: "Density", hint: "How tall a row, a control and a toolbar are, and the type that fits in them.",
+        SettingRow { title: "Density", hint: "Height of rows, controls and toolbars.", on_top: true,
             div { role: "radiogroup", aria_label: "Density", class: "grid grid-cols-3 gap-2",
                 for density in Density::ALL {
                     Choice {
@@ -245,74 +424,111 @@ fn AppearanceSection() -> Element {
                         value: density.as_str().to_owned(),
                         checked: density == preferences.density,
                         on_pick: move |()| change(&|next| next.density = density),
-                        span { class: "text-xs text-ink", "{title_case(density.as_str())}" }
-                        span { class: "font-mono text-2xs text-ink-faint", "{density.tokens().row}px row" }
+                        {density_sketch(density)}
+                        // The sketches differ in height on purpose; the names still share a line.
+                        span { class: "mt-auto flex items-baseline gap-1.5",
+                            span { class: "text-xs text-ink", "{title_case(density.as_str())}" }
+                            span { class: "text-2xs whitespace-nowrap text-ink-faint tabular-nums", "{density.tokens().row}px row" }
+                        }
                     }
                 }
             }
         }
-        Section { title: "Type", hint: "A family named here goes in front of the stack the app ships with, so a missing one still resolves.",
-            div { class: "grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-4",
-                FontField {
-                    id: "settings-font-mono",
-                    label: "Monospace",
-                    family: preferences.font_mono.clone(),
-                    suggestions: &MONO_SUGGESTIONS,
-                    on_commit: move |family: Option<String>| change(&|next| next.font_mono = family.clone()),
-                }
-                FontField {
-                    id: "settings-font-sans",
-                    label: "Interface",
-                    family: preferences.font_sans.clone(),
-                    suggestions: &SANS_SUGGESTIONS,
-                    on_commit: move |family: Option<String>| change(&|next| next.font_sans = family.clone()),
-                }
-                Labelled {
-                    label: "Editor size",
-                    id: "settings-editor-size",
-                    hint: "The document only; the find bar follows the density.".to_owned(),
-                    input {
+        SettingRow { title: "Type", hint: "A missing font falls back to the shipped stack.",
+            div { class: PANEL,
+                div { class: "grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4",
+                    FontField {
+                        id: "settings-font-mono",
+                        label: "Monospace",
+                        family: preferences.font_mono.clone(),
+                        suggestions: &MONO_SUGGESTIONS,
+                        on_commit: move |family: Option<String>| {
+                            change(&|next| next.font_mono = family.clone());
+                            saved.mark();
+                        },
+                    }
+                    FontField {
+                        id: "settings-font-sans",
+                        label: "Interface",
+                        family: preferences.font_sans.clone(),
+                        suggestions: &SANS_SUGGESTIONS,
+                        on_commit: move |family: Option<String>| {
+                            change(&|next| next.font_sans = family.clone());
+                            saved.mark();
+                        },
+                    }
+                    Labelled {
+                        label: "Editor size",
                         id: "settings-editor-size",
-                        class: FIELD,
-                        r#type: "number",
-                        min: MIN_EDITOR_FONT_PX,
-                        max: MAX_EDITOR_FONT_PX,
-                        step: 1,
-                        value: preferences.editor_font_size,
-                        // Per keystroke, as React's `onChange`; a half-typed number that does not
-                        // parse is ignored rather than clamped.
-                        oninput: move |event| {
-                            if let Ok(px) = event.value().parse::<f64>() {
-                                change(&|next| next.editor_font_size = clamp_editor_font_size(px));
-                            }
-                        },
+                        hint: "Editor text only. The find bar follows density.".to_owned(),
+                        input {
+                            id: "settings-editor-size",
+                            class: EDITOR_SIZE_FIELD,
+                            r#type: "number",
+                            min: MIN_EDITOR_FONT_PX,
+                            max: MAX_EDITOR_FONT_PX,
+                            step: 1,
+                            value: preferences.editor_font_size,
+                            // Per keystroke, as React's `onChange`; a half-typed number that does not
+                            // parse is ignored rather than clamped.
+                            oninput: move |event| {
+                                if let Ok(px) = event.value().parse::<f64>() {
+                                    change(&|next| next.editor_font_size = clamp_editor_font_size(px));
+                                    saved.mark();
+                                }
+                            },
+                        }
                     }
                 }
             }
         }
-        Section { title: "Theme", hint: "Every palette here is contrast-audited. None of them follow the system.",
-            div { role: "radiogroup", aria_label: "Theme", class: "grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2",
-                for theme in themes() {
-                    Choice {
-                        key: "{theme.id}",
-                        id: format!("theme-{}", theme.id),
-                        group: THEME_GROUP,
-                        value: theme.id.to_string(),
-                        checked: theme.id == current_theme,
-                        on_pick: {
-                            let id = theme.id.to_string();
-                            move |()| change(&|next| next.theme_id = id.clone())
-                        },
-                        span { class: "flex min-w-0 items-baseline gap-1.5",
-                            span { class: "truncate text-xs text-ink", "{theme.name}" }
-                            span { class: "shrink-0 text-2xs text-ink-faint", "{variant_label(theme.variant)}" }
-                        }
-                        span { aria_hidden: "true", class: "flex gap-0.5 overflow-hidden rounded-xs",
-                            for token in SWATCHES {
-                                span { key: "{token}", class: "h-4 flex-1", style: "background-color: {theme.color(token).unwrap_or_default()}" }
-                            }
-                        }
-                    }
+        SettingRow { title: "Theme", hint: "None follow the system's light or dark mode.",
+            div { class: THEME_FIELD,
+                Select {
+                    id: "settings-theme",
+                    label: "Theme",
+                    value: preferences.theme_id.clone(),
+                    choices: theme_choices,
+                    full: true,
+                    separator_before: first_light,
+                    on_change: move |id: String| change(&|next| next.theme_id = id.clone()),
+                }
+            }
+        }
+    }
+}
+
+/// What each window style does to the panes, drawn rather than described: two panes on a frame,
+/// or two panes meeting at a line.
+fn window_style_sketch(style: WindowStyle) -> Element {
+    match style {
+        WindowStyle::Islands => rsx! {
+            span { aria_hidden: "true", class: "flex h-12 gap-1 rounded-sm bg-canvas p-1",
+                span { class: "w-1/3 rounded-xs bg-hover" }
+                span { class: "flex-1 rounded-xs bg-hover" }
+            }
+        },
+        WindowStyle::Classic => rsx! {
+            span { aria_hidden: "true", class: "flex h-12 overflow-hidden rounded-sm bg-hover",
+                span { class: "w-1/3 border-r border-line-strong" }
+                span { class: "flex-1" }
+            }
+        },
+    }
+}
+
+/// Three rows at half the height a density gives them, so the three cards compare at a glance.
+fn density_sketch(density: Density) -> Element {
+    let height = density.tokens().row * SKETCH_SCALE;
+    rsx! {
+        span { aria_hidden: "true", class: "flex flex-col overflow-hidden rounded-sm bg-canvas",
+            for index in 0..SKETCH_ROWS {
+                span {
+                    key: "{index}",
+                    class: if index == 0 { "flex items-center gap-1 bg-hover px-1.5" } else { "flex items-center gap-1 px-1.5" },
+                    style: "height: {height}px",
+                    span { class: "h-1 w-4 rounded-full bg-line-strong" }
+                    span { class: "h-1 w-10 rounded-full bg-line" }
                 }
             }
         }
@@ -352,13 +568,6 @@ fn window_style_detail(style: WindowStyle) -> &'static str {
     }
 }
 
-fn variant_label(variant: Variant) -> &'static str {
-    match variant {
-        Variant::Dark => "Dark",
-        Variant::Light => "Light",
-    }
-}
-
 /// Uncontrolled while being typed, committed on blur: a family is not a preference until it is
 /// finished, or "J", "Je", "Jet" would each repaint the app. The warning is live, though, because
 /// a typo is what it exists to catch.
@@ -386,7 +595,11 @@ fn FontField(
                 oninput: move |event| draft.set(event.value()),
                 onblur: move |_| {
                     let clean = sanitise_family(&draft.peek());
-                    on_commit.call((!clean.is_empty()).then_some(clean));
+                    let next = (!clean.is_empty()).then_some(clean);
+                    // Passing through the field is not a change, so it is not saved again.
+                    if next != family {
+                        on_commit.call(next);
+                    }
                 },
             }
             datalist { id: "{list}",

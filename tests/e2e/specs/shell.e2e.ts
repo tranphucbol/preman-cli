@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
 import { held, only } from "../held.js";
-import { row, waitForTree } from "../support.js";
+import { pick, row, waitForTree } from "../support.js";
 
 // The values the Rust appearance crate must reach, copied from the TypeScript themes it is
 // proven against (`crates/preman-appearance/tests/parity.rs`).
@@ -60,7 +60,7 @@ describe("the Tauri shell", () => {
 
   it("givenSettings_whenAnotherThemeAndDensityArePicked_thenTheTokensChangeAndPersist", async () => {
     await $("#open-settings").click();
-    await $(`#theme-${NEXT_THEME.id}`).click();
+    await pick("#settings-theme", NEXT_THEME.id);
 
     await browser.waitUntil(async () => (await rootStyle("--color-canvas")) === NEXT_THEME.canvas, {
       timeoutMsg: `--color-canvas never became ${NEXT_THEME.canvas}`,
@@ -78,16 +78,33 @@ describe("the Tauri shell", () => {
     expect(savedPreferences()).toMatchObject({ themeId: NEXT_THEME.id, density: "compact" });
   });
 
-  it("givenAppearance_whenItRenders_thenThemesAreSwatchCardsAndDensitiesNameTheirRow", async () => {
+  it("givenAppearance_whenTheThemeListOpens_thenEachThemeIsASwatchRowAndDensitiesNameTheirRow", async () => {
     if (!(await $("#settings").isExisting())) await $("#open-settings").click();
-    const cards = await browser.execute(() =>
-      [...document.querySelectorAll("[role=radiogroup][aria-label=Theme] > label")].map(
-        (card) => card.querySelectorAll("[aria-hidden=true] > span").length,
+    await expect($("#settings-theme")).toHaveAttribute("value", NEXT_THEME.id);
+    await expect($$("#settings-theme [aria-hidden=true] > span")).toBeElementsArrayOfSize(SWATCH_COUNT);
+    const trigger = await $("#settings-theme").getSize("width");
+    const chevronEnd = await browser.execute(() => {
+      const button = document.querySelector("#settings-theme")!.getBoundingClientRect();
+      const chevron = document.querySelector("#settings-theme > svg")!.getBoundingClientRect();
+      return button.right - chevron.right;
+    });
+    // The chevron ends the full-width trigger, not the short value.
+    expect(chevronEnd).toBeLessThan(trigger / 10);
+    await $("#settings-theme").click();
+    await expect($("#settings-theme-list")).toBeDisplayed();
+    const rows = await browser.execute(() =>
+      [...document.querySelectorAll("#settings-theme-list [role=option]")].map(
+        (option) => option.querySelectorAll("[aria-hidden=true] > span").length,
       ),
     );
-    expect(cards).toHaveLength(THEME_COUNT);
-    expect(new Set(cards)).toEqual(new Set([SWATCH_COUNT]));
-    await expect($(`#theme-${NEXT_THEME.id} input`)).toBeSelected();
+    expect(rows).toHaveLength(THEME_COUNT);
+    expect(new Set(rows)).toEqual(new Set([SWATCH_COUNT]));
+    await expect($(`#settings-theme-list [role=option][data-value=${NEXT_THEME.id}]`)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await browser.keys("Escape");
+    await expect($("#settings-theme-list")).not.toBeExisting();
     await expect($("#density-compact")).toHaveText(expect.stringContaining(COMPACT_ROW_LABEL));
   });
 
@@ -95,7 +112,7 @@ describe("the Tauri shell", () => {
     if (!(await $("#settings").isExisting())) await $("#open-settings").click();
     const field = $("#settings-font-mono");
     await field.setValue(MISSING_FAMILY);
-    await expect($("p*=Not installed on this machine")).toBeDisplayed();
+    await expect($("p*=Not installed. Using the shipped stack.")).toBeDisplayed();
     expect(savedPreferences().fontMono ?? null).toBeNull();
 
     await $("#settings-font-sans").click();

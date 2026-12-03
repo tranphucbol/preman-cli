@@ -1,25 +1,25 @@
 //! Settings → MCP (record 092): the server the app serves agents on, what they may do through it,
 //! and what an agent's config needs to reach it. Every change is saved and applied at once.
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::mcp::{McpActivity, McpSettings, McpState, McpStatus};
 
 use crate::bridge;
-use crate::controls::{Button, CopyButton, CopyRead, TabTrigger, Variant as ButtonVariant, tone_tag};
-use crate::diagnostics_pane::{Row, Section};
+use crate::controls::{
+    Button, CopyButton, CopyRead, Segment, Segmented, Switch, TabTrigger, Variant as ButtonVariant, tone_tag,
+};
 use crate::history_pane::{HistoryFeed, stamp};
 use crate::model::history::{agent_name, outcome_tag, workspace_name};
 use crate::model::mcp::{Client, Transport, snippet};
 use crate::model::response::format_duration;
-use crate::session::SessionStore;
+use crate::session::{Ask, SessionStore};
+use crate::settings::{PANEL, Saved, SettingRow};
 
-const CHECK_LABEL: &str = "flex items-center gap-1.5 text-2xs text-ink-dim";
-const CHECK: &str = "size-3 accent-accent";
 const PORT_FIELD: &str =
     "h-control-lg w-28 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink";
-const SNIPPET: &str =
-    "overflow-x-auto rounded-sm border border-line bg-canvas p-1.5 font-mono text-2xs text-ink-dim select-text";
+const SNIPPET: &str = "rounded-sm border border-line bg-canvas p-1.5 font-mono text-2xs break-words whitespace-pre-wrap text-ink-dim select-text";
 /// Below this the OS asks for privilege; 0 would move the server on every start.
 const MIN_PORT: u16 = 1024;
 const TOKEN_MASK: &str = "••••••••••••";
@@ -27,20 +27,24 @@ const TOKEN_MASK: &str = "••••••••••••";
 const CLIENT_TABS: &str = "mcp-clients";
 const COPY_FEEDBACK_MS: u32 = 1500;
 const COPIED_LABEL: &str = "Copied";
-const SERVER_HINT: &str = "Lets an agent on this machine list, read and run this app's requests. Off until turned on here, and only ever on 127.0.0.1.";
-const ACCESS_HINT: &str = "Reading is what turning the server on allows. Running and editing are asked for separately, because they can change something.";
-const CONNECT_HINT: &str = "Pick the agent and how it connects, then paste what you copy into its MCP config.";
-const ACTIVITY_HINT: &str = "From every workspace.";
+const SERVE_DETAIL: &str = "Listens on 127.0.0.1 only.";
+const ACCESS_HINT: &str = "Agents can always read. Running and editing each need a switch.";
+const ACCESS_WHILE_OFF: &str = "Takes effect when the server is on.";
+const TOKEN_HINT: &str = "Agents send it with every call.";
+const ACTIVITY_HINT: &str = "The last tool calls, from every workspace.";
 /// A table, so each column lines up whatever the tool, workspace or client is called.
-const ACTIVITY_TABLE: &str = "w-full max-w-[760px] border-collapse text-2xs";
+const ACTIVITY_TABLE: &str = "w-full border-collapse text-2xs";
 const ACTIVITY_CELL: &str = "px-2 whitespace-nowrap first:pl-0 last:pr-0";
 const NO_ACTIVITY_HINT: &str = "No agent has called a tool yet.";
 /// The shell keeps this many; the list shows them all.
 const ACTIVITY_SHOWN: usize = 20;
+const REGENERATE_WARNING: &str =
+    "Every agent configured with the current token stops reaching preman until its config has the new one.";
 
 #[component]
 pub fn McpSection() -> Element {
     let session = use_context::<SessionStore>();
+    let saved = use_context::<Saved>();
     let mut status = use_signal(|| None::<McpStatus>);
     let mut chosen_client = use_signal(|| Client::ClaudeCode);
     let mut chosen_transport = use_signal(|| Transport::Http);
@@ -68,26 +72,56 @@ pub fn McpSection() -> Element {
             }
         });
     };
+    // Asked first: it cannot be undone, and what it breaks is in another program's config.
     let regenerate = move |_| {
-        spawn(async move {
-            match bridge::regenerate_mcp_token().await {
-                Ok(known) => status.set(Some(known)),
-                Err(error) => session.fail(error),
-            }
+        session.ask(Ask::Confirm {
+            title: "Regenerate the token?".to_owned(),
+            body: REGENERATE_WARNING.to_owned(),
+            submit: "Regenerate".to_owned(),
+            on_confirm: std::rc::Rc::new(move || {
+                // Forever, not `spawn`: this runs in the dialog's scope, which unmounts as it
+                // calls us and would drop the task before the shell answers. The pane may have
+                // closed by then too, so its signal is written only if it is still there.
+                spawn_forever(async move {
+                    match bridge::regenerate_mcp_token().await {
+                        Ok(known) => {
+                            if let Ok(mut shown) = status.try_write() {
+                                *shown = Some(known);
+                            }
+                        }
+                        Err(error) => session.fail(error),
+                    }
+                });
+            }),
         });
     };
 
     let Some(current) = status() else {
         return rsx! {
-            Section { title: "MCP server", hint: SERVER_HINT }
+            SettingRow { title: "Server" }
         };
     };
     let settings = current.settings.clone();
+    // Off says nothing the switch beside it does not; only a server that is up or failed is told.
     let (state, failed) = match &current.state {
-        McpState::Off => ("Off".to_owned(), false),
-        McpState::Listening { url } => (format!("Listening on {url}"), false),
-        McpState::Failed { message } => (message.clone(), true),
+        McpState::Off => (None, false),
+        McpState::Listening { url } => (Some(format!("Listening on {url}")), false),
+        McpState::Failed { message } => (Some(message.clone()), true),
     };
+    let listening = matches!(current.state, McpState::Listening { .. });
+    let (state_id, dot) = match current.state {
+        McpState::Off => ("off", "bg-line-strong"),
+        McpState::Listening { .. } => ("listening", "bg-ok"),
+        McpState::Failed { .. } => ("failed", "bg-danger"),
+    };
+    let transports: Vec<Segment> = Transport::ALL
+        .into_iter()
+        .map(|each| Segment {
+            id: format!("mcp-transport-{}", each.id()),
+            value: each.id().to_owned(),
+            label: each.label().to_owned(),
+        })
+        .collect();
     let copy_token: CopyRead = {
         let token = current.token.clone();
         Callback::new(move |()| {
@@ -121,24 +155,17 @@ pub fn McpSection() -> Element {
     };
 
     rsx! {
-        Section { title: "MCP server", hint: SERVER_HINT,
-            dl { class: "flex flex-col gap-1.5",
-                Row { term: "Server",
-                    label { class: CHECK_LABEL,
-                        input {
-                            id: "mcp-enabled",
-                            r#type: "checkbox",
-                            class: CHECK,
-                            checked: settings.enabled,
-                            onchange: move |event| {
-                                let enabled = event.checked();
-                                save(&|next| next.enabled = enabled);
-                            },
-                        }
-                        "Serve agents"
-                    }
+        SettingRow { title: "Server",
+            div { class: PANEL,
+                Switch {
+                    id: "mcp-enabled",
+                    title: "Serve agents",
+                    detail: SERVE_DETAIL,
+                    checked: settings.enabled,
+                    on_change: move |enabled: bool| save(&|next| next.enabled = enabled),
                 }
-                Row { term: "Port",
+                div { class: "flex flex-wrap items-center gap-x-4 gap-y-2",
+                    label { r#for: "mcp-port", class: "text-xs text-ink", "Port" }
                     for initial in std::iter::once(settings.port) {
                         input {
                             key: "{initial}",
@@ -153,61 +180,47 @@ pub fn McpSection() -> Element {
                                 let port = typed.trim().parse::<u16>().ok().filter(|port| *port >= MIN_PORT);
                                 if let Some(port) = port.filter(|port| *port != initial) {
                                     save(&|next| next.port = port);
+                                    saved.mark();
                                 }
                             },
                         }
                     }
-                }
-                Row { term: "Status",
                     span {
                         id: "mcp-state",
-                        "data-state": match current.state { McpState::Off => "off", McpState::Listening { .. } => "listening", McpState::Failed { .. } => "failed" },
-                        class: if failed { "min-w-0 text-2xs text-danger" } else { "min-w-0 truncate font-mono text-2xs text-ink-dim" },
-                        "{state}"
+                        "data-state": state_id,
+                        class: if failed { "flex min-w-0 items-center gap-1.5 text-2xs text-danger" } else { "flex min-w-0 items-center gap-1.5 text-2xs text-ink-dim" },
+                        if let Some(state) = state {
+                            span { aria_hidden: "true", class: "size-1.5 shrink-0 rounded-full {dot}" }
+                            span { class: if listening { "min-w-0 truncate font-mono" } else { "min-w-0" }, "{state}" }
+                        }
                     }
                 }
             }
         }
-        Section { title: "Access", hint: ACCESS_HINT,
-            div { class: "flex flex-col gap-1.5",
-                label { class: CHECK_LABEL,
-                    input {
-                        id: "mcp-allow-run",
-                        r#type: "checkbox",
-                        class: CHECK,
-                        checked: settings.allow_run,
-                        onchange: move |event| {
-                            let allowed = event.checked();
-                            save(&|next| next.allow_run = allowed);
-                        },
-                    }
-                    "Run requests, and cancel the runs it started"
+        SettingRow { title: "Access", hint: ACCESS_HINT,
+            div { class: PANEL,
+                Switch {
+                    id: "mcp-allow-run",
+                    title: "Run requests",
+                    detail: "And cancel the runs it started.",
+                    checked: settings.allow_run,
+                    on_change: move |allowed: bool| save(&|next| next.allow_run = allowed),
                 }
-                label { class: CHECK_LABEL,
-                    input {
-                        id: "mcp-allow-edit",
-                        r#type: "checkbox",
-                        class: CHECK,
-                        checked: settings.allow_edit,
-                        onchange: move |event| {
-                            let allowed = event.checked();
-                            save(&|next| next.allow_edit = allowed);
-                        },
-                    }
-                    "Edit requests, import commands and set variables"
+                Switch {
+                    id: "mcp-allow-edit",
+                    title: "Edit requests",
+                    detail: "Import commands and set variables too.",
+                    checked: settings.allow_edit,
+                    on_change: move |allowed: bool| save(&|next| next.allow_edit = allowed),
+                }
+                if !settings.enabled {
+                    p { id: "mcp-access-while-off", class: "text-2xs text-ink-faint", {ACCESS_WHILE_OFF} }
                 }
             }
         }
-        Section { title: "Connect an agent", hint: CONNECT_HINT,
-            dl { class: "flex flex-col gap-1.5",
-                Row { term: "Token",
-                    span { id: "mcp-token", class: "font-mono text-2xs text-ink-dim", {TOKEN_MASK} }
-                    CopyButton { label: "Copy token", read: copy_token }
-                    Button { id: "mcp-regenerate-token", variant: ButtonVariant::Neutral, onclick: regenerate, "Regenerate" }
-                }
-            }
-            div { id: "mcp-connect", class: "flex flex-col gap-2", "data-client": client.id(), "data-transport": transport.id(),
-                div { role: "tablist", aria_label: "Agent", class: "flex items-center border-b border-line",
+        SettingRow { title: "Connect an agent",
+            div { id: "mcp-connect", class: PANEL, "data-client": client.id(), "data-transport": transport.id(),
+                div { role: "tablist", aria_label: "Agent", class: "-mt-2 flex items-center border-b border-line",
                     for each in Client::ALL {
                         TabTrigger {
                             key: "{each.id()}",
@@ -219,39 +232,49 @@ pub fn McpSection() -> Element {
                         }
                     }
                 }
-                div { role: "radiogroup", aria_label: "Connect over", class: "flex items-center gap-4",
-                    for each in Transport::ALL {
-                        label { key: "{each.id()}", class: CHECK_LABEL,
-                            input {
-                                id: "mcp-transport-{each.id()}",
-                                r#type: "radio",
-                                name: "mcp-transport",
-                                class: CHECK,
-                                checked: each == transport,
-                                onchange: move |_| chosen_transport.set(each),
+                div { class: "flex flex-wrap items-center gap-x-3 gap-y-2",
+                    Segmented {
+                        name: "mcp-transport",
+                        label: "Connect over",
+                        segments: transports,
+                        selected: transport.id().to_owned(),
+                        on_pick: move |value: String| {
+                            if let Some(picked) = Transport::ALL.into_iter().find(|each| each.id() == value) {
+                                chosen_transport.set(picked);
                             }
-                            "{each.label()}"
-                        }
+                        },
                     }
-                    span { class: "min-w-0 flex-1 truncate text-2xs text-ink-faint", title: transport.hint(), {transport.hint()} }
+                    span { class: "min-w-0 flex-1 text-2xs text-ink-faint", {transport.hint()} }
                 }
                 pre { id: "mcp-snippet", class: SNIPPET, "{snippet(client, transport, &current, false)}" }
-                div { class: "flex items-center gap-2",
+                div { class: "flex items-center gap-3",
                     Button { id: "mcp-copy-snippet", variant: ButtonVariant::Primary, onclick: copy_snippet, "{copy_label}" }
                     span { id: "mcp-client-hint", class: "min-w-0 text-2xs text-ink-faint", {client.hint()} }
                 }
             }
         }
-        Section { title: "Recent activity", hint: ACTIVITY_HINT,
-            if current.activity.is_empty() {
-                p { id: "mcp-activity-empty", class: "text-2xs text-ink-faint", {NO_ACTIVITY_HINT} }
-            } else {
-                table { id: "mcp-activity", class: ACTIVITY_TABLE,
-                    tbody {
-                        for (at , each) in current.activity.iter().take(ACTIVITY_SHOWN).enumerate() {
-                            ActivityRow { key: "{at}", activity: each.clone() }
+        SettingRow { title: "Recent activity", hint: ACTIVITY_HINT,
+            div { class: PANEL,
+                if current.activity.is_empty() {
+                    p { id: "mcp-activity-empty", class: "text-xs text-ink-faint", {NO_ACTIVITY_HINT} }
+                } else {
+                    table { id: "mcp-activity", class: ACTIVITY_TABLE,
+                        tbody {
+                            for (at , each) in current.activity.iter().take(ACTIVITY_SHOWN).enumerate() {
+                                ActivityRow { key: "{at}", activity: each.clone() }
+                            }
                         }
                     }
+                }
+            }
+        }
+        SettingRow { title: "Token", hint: TOKEN_HINT,
+            div { class: PANEL,
+                div { class: "flex flex-wrap items-center gap-2",
+                    span { id: "mcp-token", class: "font-mono text-2xs text-ink-dim", {TOKEN_MASK} }
+                    CopyButton { label: "Copy token", read: copy_token }
+                    div { class: "flex-1" }
+                    Button { id: "mcp-regenerate-token", variant: ButtonVariant::Danger, onclick: regenerate, "Regenerate…" }
                 }
             }
         }
@@ -271,7 +294,7 @@ fn ActivityRow(activity: McpActivity) -> Element {
         .to_owned();
     let (label, tone) = outcome_tag(&activity.tool, activity.outcome.as_str());
     rsx! {
-        tr { class: "h-row border-b border-line",
+        tr { class: "h-row border-b border-line last:border-b-0",
             td { class: "{ACTIVITY_CELL} font-mono tabular-nums text-ink-faint", "{time}" }
             td { class: "{ACTIVITY_CELL} font-mono text-ink", "{activity.tool}" }
             td { class: "w-full max-w-0 truncate px-2 text-ink-dim", title: activity.target.clone(), {activity.target.clone().unwrap_or_default()} }

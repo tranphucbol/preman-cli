@@ -39,6 +39,10 @@
   --text-xs--line-height: 1.125rem;
   --text-sm: 0.84375rem; /* 13.5px — the body size */
   --text-sm--line-height: 1.25rem;
+  /* 16px, and only for the heading of a view that fills a pane (Settings): the one place a reader
+   * lands on a page of settings rather than on a document, and needs to know which page. */
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
 
   /* The shipped stacks, with a slot in front of each for a family the user named.
    *

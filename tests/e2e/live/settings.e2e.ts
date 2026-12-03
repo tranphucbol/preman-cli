@@ -5,10 +5,11 @@ import { basename, join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { invoke, open, waitForTree } from "../support.js";
+import { invoke, open, pick, waitForTree } from "../support.js";
 
-// Settings' four sections against a real workspace and the app's own log and processes: what
-// Electron's Diagnostics, Resources and Protos tabs show, read from the Tauri shell instead.
+// Settings' views against a real workspace and the app's own log and processes: what Electron's
+// Diagnostics, Resources and Protos tabs showed, read from the Tauri shell and laid out as
+// record 095 draws them, a side list of views and rows of a label beside its controls.
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const FIXTURE_ROW_COUNT = 7;
 const MARKER = "e2e diagnostics marker";
@@ -16,6 +17,7 @@ const MARKER = "e2e diagnostics marker";
 const SAMPLE_TIMEOUT_MS = 5_000;
 // `gap-2` in the row: a button beside the text and not across the pane from it.
 const GAP_BESIDE_PX = 8;
+const THEME_COUNT = 43;
 
 // Out of the default (47825) and below the OS's ephemeral range.
 const MCP_PORT_FLOOR = 20_000;
@@ -61,11 +63,48 @@ describe("settings", () => {
       "Protos",
       "MCP",
       "History",
+      "Updates",
       "Diagnostics",
       "Resources",
     ]);
+    await expect($("#settings-title")).toHaveText("Appearance");
     await browser.keys(Key.Escape);
     await expect($("#settings")).not.toExist();
+  });
+
+  it("givenTheSideList_whenTheArrowKeysArePressed_thenTheViewFollowsAndWraps", async () => {
+    await openSettings("appearance");
+    await $("#settings-tab-appearance").click();
+    await browser.keys(Key.ArrowDown);
+    await expect($("#settings")).toHaveAttribute("data-tab", "protos");
+    await expect($("#settings-tab-protos")).toBeFocused();
+    await browser.keys(Key.ArrowUp);
+    await browser.keys(Key.ArrowUp);
+    await expect($("#settings")).toHaveAttribute("data-tab", "resources");
+    await expect($("#settings-title")).toHaveText("Resources");
+    await browser.keys(Key.Home);
+    await expect($("#settings")).toHaveAttribute("data-tab", "appearance");
+    await browser.keys(Key.Escape);
+  });
+
+  it("givenTheThemeList_whenTypedInto_thenTheMatchIsPickedFromTheKeyboard", async () => {
+    await openSettings("appearance");
+    const trigger = $("#settings-theme");
+    const before = await trigger.getAttribute("value");
+    await trigger.click();
+    const options = "#settings-theme-list [role=option]";
+    await expect($$(options)).toBeElementsArrayOfSize(THEME_COUNT);
+    // Dark themes, one separator, light themes: the split is the one grouping the list needs.
+    await expect($$("#settings-theme-list [role=separator]")).toBeElementsArrayOfSize(1);
+    await browser.keys(["s", "o", "l"]);
+    await browser.keys(Key.Enter);
+    await expect($("#settings-theme-list")).not.toBeExisting();
+    await expect(trigger).toBeFocused();
+    const picked = await trigger.getAttribute("value");
+    expect(picked).not.toBe(before);
+    expect(picked).toMatch(/^solarized-/);
+    await pick("#settings-theme", before ?? "preman-dark");
+    await browser.keys(Key.Escape);
   });
 
   it("givenTheDiagnosticsTab_whenRead_thenItNamesTheVersionsTheEngineAndTheLog", async () => {
@@ -105,16 +144,26 @@ describe("settings", () => {
   });
 
   it("givenTheDiagnosticsTab_whenLaidOut_thenItsRowsAreElectrons", async () => {
+    // Every view is drawn in one row shape: the value column starts on the same edge in Updates
+    // and in Diagnostics, and the check sits beside the headline rather than at the far edge.
+    // The column, not the value: a group of controls sits inset in a panel, a lone value bare.
+    const columnEdge = (selector: string) =>
+      browser.execute(
+        (sel) => document.querySelector(sel)?.closest("section > div:last-child")?.getBoundingClientRect().left,
+        selector,
+      );
+    await openSettings("updates");
+    const running = await columnEdge("#update-running");
     await openSettings("diagnostics");
-    // Updates is drawn with Diagnostics' rows: one term column for both sections, and the check
-    // beside the headline rather than at the far edge.
-    const running = await $("#update-running").getLocation("x");
-    expect(running).toBe(await $("#diagnostics-versions").getLocation("x"));
+    expect(running).toBeDefined();
+    expect(running).toBe(await columnEdge("#diagnostics-versions"));
+    await openSettings("updates");
     const status = await $("#update-status");
     const headlineEnd = (await status.getLocation("x")) + (await status.getSize("width"));
     const gap = (await $("#update-check").getLocation("x")) - headlineEnd;
     expect(gap).toBeLessThanOrEqual(GAP_BESIDE_PX);
 
+    await openSettings("diagnostics");
     await $("#diagnostics-stream").click();
     await browser.waitUntil(async () => Number(await $("#diagnostics-log").getAttribute("data-lines")) > 0, {
       timeoutMsg: "the tail never arrived",
@@ -171,11 +220,17 @@ describe("settings", () => {
   it("givenTheProtosTab_whenTheRootIsMoved_thenTheWorkspaceReopensAndTheDefaultComesBack", async () => {
     await openSettings("protos");
     const field = $("#settings-shared-proto-root");
-    // The button that resets the field sits on its row, as Electron's does.
+    // The buttons that change the field sit on its row, as Electron's reset does.
     expect(await $("#settings-default-proto-root").getLocation("y")).toBe(await field.getLocation("y"));
+    expect(await $("#settings-choose-proto-root").getLocation("y")).toBe(await field.getLocation("y"));
+    await expect($("#settings-proto-root-source")).toHaveText(expect.stringContaining("Using the default"));
     const moved = mkdtempSync(join(tmpdir(), "preman-live-root-"));
     await field.setValue(moved);
+    // Leaving the field does not apply it: re-opening the workspace waits for Enter.
     await $("#settings-tab-protos").click();
+    expect((await invoke<SharedProtoRoot>("shared_proto_root"))?.configured).toBeNull();
+    await field.click();
+    await browser.keys(Key.Enter);
     await browser.waitUntil(async () => (await invoke<SharedProtoRoot>("shared_proto_root"))?.configured === moved, {
       timeoutMsg: "the moved root was never saved",
     });
@@ -208,8 +263,12 @@ describe("settings", () => {
     await browser.waitUntil(async () => (await invoke<McpStatus>("mcp_status"))?.settings.port === port, {
       timeoutMsg: "the port was never saved",
     });
+    // A typed value has no button to say it worked; the heading says it for a moment.
+    await expect($("#settings-saved")).toHaveText("Saved");
+    await expect($("#mcp-access-while-off")).toBeDisplayed();
     await $("#mcp-enabled").click();
     await expect($("#mcp-state")).toHaveAttribute("data-state", "listening");
+    await expect($("#mcp-access-while-off")).not.toExist();
     await expect($("#mcp-snippet")).toHaveText(expect.stringContaining(`http://127.0.0.1:${port}/mcp`));
     // The page never shows the token; only Copy reveals it.
     const status = await invoke<McpStatus>("mcp_status");
@@ -233,6 +292,22 @@ describe("settings", () => {
 
     await $("#mcp-enabled").click();
     await expect($("#mcp-state")).toHaveAttribute("data-state", "off");
+    await browser.keys(Key.Escape);
+  });
+
+  it("givenTheMcpToken_whenRegenerateIsPressed_thenItAsksFirstAndCancelKeepsIt", async () => {
+    await openSettings("mcp");
+    await expect($("#mcp-enabled")).toHaveAttribute("role", "switch");
+    const before = (await invoke<McpStatus>("mcp_status"))?.token;
+    await $("#mcp-regenerate-token").click();
+    await expect($("#ask-submit")).toHaveText("Regenerate");
+    await $("#ask-cancel").click();
+    expect((await invoke<McpStatus>("mcp_status"))?.token).toBe(before);
+    await $("#mcp-regenerate-token").click();
+    await $("#ask-submit").click();
+    await browser.waitUntil(async () => (await invoke<McpStatus>("mcp_status"))?.token !== before, {
+      timeoutMsg: "the token was never regenerated",
+    });
     await browser.keys(Key.Escape);
   });
 

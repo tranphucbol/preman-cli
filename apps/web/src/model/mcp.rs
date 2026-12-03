@@ -78,8 +78,8 @@ impl Transport {
 
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Http => "The config carries the token; regenerating it means pasting again.",
-            Self::Stdio => "The agent starts this app as a bridge that reads the token; nothing secret is pasted.",
+            Self::Http => "The token is in the config. Copy again after regenerating it.",
+            Self::Stdio => "The agent starts this app as a bridge that reads the token. Nothing secret is pasted.",
         }
     }
 
