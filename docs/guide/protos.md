@@ -160,6 +160,34 @@ A request whose own proto is not declared still sends and generates; only the ne
 misses it. `preman lint` warns about that gap as `grpc-schema-undeclared`, and the picker and the
 chip offer to declare it. See [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
 
+## Include directories
+
+Imports resolve from directories derived from the declared protos. When an import lives under a
+root no declared proto sits in, such as a vendored `third_party/` tree, name that root in
+`.postman/preman.yaml`:
+
+```yaml
+protos:
+  includeDirs:
+    - ../third_party/proto
+    - /Users/Shared/postman-protos/money-api/proto
+```
+
+A relative path resolves against `.postman/`, like every path in that file; a path under the shared
+proto root goes through its link, as a declared proto does. The file is committed with the
+workspace, so one person adds a directory and everyone who clones it compiles with it. Send,
+Generate, `preman run`, `preman protos --check`, `preman copy`'s `-import-path` flags, `lint` and
+the app all use the list.
+
+The directories come after the derived ones and before the bundled google protos, so they only
+fill gaps: an import that already resolves never changes file because a directory was added.
+`preman run --import-path` still comes first, for one run.
+
+A declared directory that is not on disk is kept in the list and reported: `preman protos` and
+`preman protos --check` mark it (and `--check` exits `1`), `preman lint` warns with
+`include-dir-absent`, and a failed import lists it as `(does not exist)` among the directories
+tried. See [record 090](../decisions/090-a-workspace-declares-its-include-dirs.md).
+
 ## The Protos pane
 
 **Protos** in the command palette, or **Manage protos** (the files icon after the method picker),
@@ -177,7 +205,13 @@ Each declared proto is a row: its declared path, then a tag for what loading it 
 Then `used by 3` (how many requests name it as their `schema.location`) or `unused`, and
 `in this workspace` or `not linked` where that applies. Opening a row shows the failure in full,
 **Used by (N)** with each request — click one to open it — and **Imports resolve from (N)**, the
-directories its imports are looked up in, in order, ending in `(bundled google protos)`.
+directories its imports are looked up in, in order, ending in `(bundled google protos)`; a
+directory that is not on disk reads _not on disk_.
+
+**Add include dir…** picks a directory and writes it to `protos.includeDirs` in
+`.postman/preman.yaml` at once, leaving the rest of the file as it was. The declared directories
+are listed under **Include dirs (N)**, each with a remove button; one that is not on disk is marked
+_not on disk_, and one behind a missing link gets that link's row to locate it.
 
 ## When a proto does not load
 

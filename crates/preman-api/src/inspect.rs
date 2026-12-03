@@ -73,6 +73,14 @@ pub fn describe_workspace(dir: &str) -> Result<WorkspaceSnapshot, PremanError> {
         requests,
         environments,
         specs: resources.specs,
-        include_dirs: resources.include_dirs,
+        // The derived dirs, then the declared ones that are not among them, in the order a
+        // proto is compiled with them.
+        include_dirs: resources
+            .include_dirs
+            .into_iter()
+            .chain(resources.declared_include_dirs)
+            .collect::<indexmap::IndexSet<_>>()
+            .into_iter()
+            .collect(),
     })
 }

@@ -14,7 +14,7 @@ use preman_workspace::resources::{Resources, load_resources_in};
 use preman_workspace::text::read_utf8;
 use serde::Serialize;
 
-use crate::specs::{DeclaredSpec, describe_specs_in};
+use crate::specs::{DeclaredSpec, IncludeDir, describe_specs_in};
 
 const NOT_ON_DISK: &str = "is not on disk";
 const RELINK_HINT: &str = "point the link at its checkout with `preman protos link";
@@ -101,6 +101,23 @@ pub struct SpecsCheck {
     pub specs: Vec<SpecCheck>,
     /// How many of `specs` did not compile; the command fails when this is not zero.
     pub failed: usize,
+    /// The include dirs `.postman/preman.yaml` declares (record 090). One that is not on disk
+    /// fails the command too: every proto compiled, but a teammate's may only because their
+    /// tree happens to hold what the dir would have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub include_dirs: Vec<IncludeDir>,
+}
+
+impl SpecsCheck {
+    /// The declared include dirs this machine does not have.
+    pub fn missing_include_dirs(&self) -> impl Iterator<Item = &IncludeDir> {
+        self.include_dirs.iter().filter(|dir| !dir.exists)
+    }
+
+    /// Whether the command fails: a proto that does not compile, or an include dir not there.
+    pub fn fails(&self) -> bool {
+        self.failed > 0 || self.missing_include_dirs().next().is_some()
+    }
 }
 
 pub fn check_specs(dir: &str) -> Result<SpecsCheck, PremanError> {
@@ -120,6 +137,7 @@ pub fn check_specs_in(dir: &str, shared_root: &str) -> Result<SpecsCheck, Preman
         root: view.root,
         resources_path: view.resources_path,
         specs,
+        include_dirs: view.include_dirs,
     })
 }
 

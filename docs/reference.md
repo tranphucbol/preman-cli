@@ -792,11 +792,21 @@ tls:
   clientPassphrase: hunter2
   insecure: false
 safeEval: true
+protos:
+  includeDirs:
+    - ../third_party/proto
 ```
 
 Relative paths resolve against `.postman/`, not the current directory. Every key is optional, and a
 missing file is not an error. An explicit flag replaces the corresponding value from the file
 outright. Run with `--verbose` to see which layer supplied each option.
+
+`protos.includeDirs` adds directories every proto's imports are looked up in, after those derived
+from the declared specs and before the bundled google protos; `--import-path` still comes first. A
+path under the shared proto root resolves through its link. A directory that is not on disk is
+reported by `preman protos`, failed by `preman protos --check` and warned by `preman lint` as
+`include-dir-absent`. The app's Protos pane writes this list (**Add include dir…**), changing only
+that key (record 090).
 
 ## Variables
 

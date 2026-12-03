@@ -17,7 +17,7 @@ use preman_workspace::collections::{RunTarget, list_requests};
 use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
 use preman_workspace::environments::{EnvironmentEntry, load_globals};
 use preman_workspace::files::FileReader;
-use preman_workspace::resources::{Resources, load_resources};
+use preman_workspace::resources::{Resources, load_resources_file};
 use serde_json::Value;
 
 use crate::bodies::BodyStore;
@@ -228,7 +228,9 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         args.working_dir.as_deref().unwrap_or(&ws.root),
         args.insecure_file_read,
     )?;
-    let resources = load_resources(&ws)?;
+    // `preman.yaml` is read below, after the selection, so its include dirs join there: a file
+    // that does not parse must not hide a selector that matches nothing.
+    let mut resources = load_resources_file(&ws)?;
     let requests = list_requests(&ws)?;
     let rows = match &args.iteration_data {
         Some(path) => Some(rows_of(&preman_data::load(path)?)),
@@ -244,6 +246,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
 
     // Highest precedence first: an explicit flag always beats the workspace file.
     let config = load_preman_config(&ws)?;
+    resources.declare_include_dirs(&ws)?;
     let mut layers = vec![TlsCertLayer {
         label: CLI_CERT_LABEL.to_owned(),
         base_dir: args.cert_base_dir.clone(),

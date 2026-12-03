@@ -4,7 +4,9 @@ use std::cmp::Ordering;
 
 use indexmap::IndexMap;
 use preman_api::spec_check::{CheckFailure, SpecCheck, SpecsCheck};
-use preman_api::specs::{DeclaredSpec, LinkView, NOTHING_LINKED, SpecsView, UnlinkReport};
+use preman_api::specs::{
+    DeclaredSpec, IncludeDir, LinkView, NOTHING_LINKED, SpecsView, UnlinkReport,
+};
 use preman_protobuf::jsval::is_js_space;
 use serde_json::Value;
 
@@ -22,6 +24,10 @@ const MISSING_TARGET: &str = "<path-to-checkout>";
 const IN_WORKSPACE_HEADING: &str = "in this workspace";
 const UNLINK_HEADING: &str = "on a link, though in this workspace; name them relative with:";
 const UNLINK_KEEPS_LINK: &str = "kept, for other workspaces that declare through it";
+/// The include dirs `.postman/preman.yaml` declares (record 090).
+const INCLUDE_DIRS_HEADING: &str = "include dirs, from .postman/preman.yaml";
+const INCLUDE_DIR_UNLINKED_HINT: &str = "correct the path in .postman/preman.yaml";
+const RELINK_HINT: &str = "point the link at its checkout with `preman protos link";
 
 /// `String.prototype.localeCompare` under ICU's root collation, for link names: punctuation, then
 /// digits, then letters, case-insensitively, a lower-case letter first on a tie.
@@ -71,7 +77,10 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
     let mut lines = vec![dim(&view.resources_path), String::new()];
     if view.specs.is_empty() {
         lines.push(yellow("(no protos declared)"));
-        return lines.join("\n");
+        if view.include_dirs.is_empty() {
+            return lines.join("\n");
+        }
+        lines.push(String::new());
     }
 
     let mut grouped: IndexMap<&str, Vec<&DeclaredSpec>> = IndexMap::new();
@@ -136,6 +145,22 @@ pub fn render_specs(view: &SpecsView, json: bool) -> String {
                 .iter()
                 .map(|name| format!("  preman protos unlink {name}")),
         );
+        lines.push(String::new());
+    }
+
+    if !view.include_dirs.is_empty() {
+        lines.push(green(INCLUDE_DIRS_HEADING));
+        lines.extend(view.include_dirs.iter().map(|dir| {
+            if dir.exists {
+                format!("  {}", dim(&dir.declared))
+            } else {
+                format!(
+                    "  {} {}",
+                    dim(&dir.declared),
+                    red(&format!("({} is not on disk)", dir.path))
+                )
+            }
+        }));
         lines.push(String::new());
     }
 
@@ -289,7 +314,9 @@ pub fn render_check(check: &SpecsCheck, json: bool) -> String {
     let mut lines = vec![dim(&check.resources_path), String::new()];
     if check.specs.is_empty() {
         lines.push(yellow("(no protos declared)"));
-        return lines.join("\n");
+        if check.include_dirs.is_empty() {
+            return lines.join("\n");
+        }
     }
     for spec in &check.specs {
         match &spec.failure {
@@ -304,14 +331,40 @@ pub fn render_check(check: &SpecsCheck, json: bool) -> String {
             Some(failure) => lines.extend(failure_lines(&spec.declared, failure)),
         }
     }
+    let missing: Vec<&IncludeDir> = check.missing_include_dirs().collect();
+    for dir in &missing {
+        lines.extend(missing_include_dir_lines(dir));
+    }
     lines.push(String::new());
-    let total = plural(check.specs.len(), "proto");
-    lines.push(if check.failed == 0 {
-        green(&format!("{total} compiled"))
-    } else {
-        red(&format!("{} of {total} failed to compile", check.failed))
-    });
+    if !check.specs.is_empty() {
+        let total = plural(check.specs.len(), "proto");
+        lines.push(if check.failed == 0 {
+            green(&format!("{total} compiled"))
+        } else {
+            red(&format!("{} of {total} failed to compile", check.failed))
+        });
+    }
+    if !missing.is_empty() {
+        lines.push(red(&format!(
+            "{} of {} not on disk",
+            missing.len(),
+            plural(check.include_dirs.len(), "include dir")
+        )));
+    }
     lines.join("\n")
+}
+
+/// A declared include dir this machine does not have, with the repair: its link, or its path.
+fn missing_include_dir_lines(dir: &IncludeDir) -> Vec<String> {
+    let hint = match &dir.link {
+        Some(link) => format!("{RELINK_HINT} {link} {MISSING_TARGET}`"),
+        None => INCLUDE_DIR_UNLINKED_HINT.to_owned(),
+    };
+    vec![
+        red(&format!("✗ include dir {}", dir.declared)),
+        format!("    {} is not on disk", dir.path),
+        format!("    {}", dim(&hint)),
+    ]
 }
 
 #[cfg(test)]
@@ -355,6 +408,7 @@ mod tests {
             resources_path: "/ws/.postman/resources.yaml".to_string(),
             specs,
             failed,
+            include_dirs: Vec::new(),
         }
     }
 
@@ -444,6 +498,7 @@ mod tests {
             links: Vec::new(),
             unresolved_links: Vec::new(),
             own_checkout: None,
+            include_dirs: Vec::new(),
         };
         assert_eq!(
             render_specs(&view, false),
@@ -480,6 +535,7 @@ mod tests {
             }],
             unresolved_links: Vec::new(),
             own_checkout: Some("/ws".to_string()),
+            include_dirs: Vec::new(),
         }
     }
 
@@ -552,5 +608,81 @@ mod tests {
             render_unlink(&report, false),
             format!("nothing to unlink: {NOTHING_LINKED}")
         );
+    }
+
+    fn include_dir(declared: &str, path: &str, exists: bool, link: Option<&str>) -> IncludeDir {
+        IncludeDir {
+            declared: declared.to_string(),
+            path: path.to_string(),
+            exists,
+            link: link.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn given_declared_include_dirs_when_rendered_then_each_is_listed_and_a_missing_one_says_where()
+    {
+        let mut view = linked_view();
+        view.specs.clear();
+        view.include_dirs = vec![
+            include_dir("../vendor/protos", "/ws/vendor/protos", true, None),
+            include_dir(
+                "/Users/Shared/postman-protos/api/proto",
+                "/Users/Shared/postman-protos/api/proto",
+                false,
+                Some("api"),
+            ),
+        ];
+        view.unresolved_links = vec!["api".to_string()];
+        assert_eq!(
+            render_specs(&view, false),
+            [
+                "/ws/.postman/resources.yaml",
+                "",
+                "(no protos declared)",
+                "",
+                "include dirs, from .postman/preman.yaml",
+                "  ../vendor/protos",
+                "  /Users/Shared/postman-protos/api/proto (/Users/Shared/postman-protos/api/proto is not on disk)",
+                "",
+                "1 link(s) to fix:",
+                "  preman protos link api /ws",
+                "  the path above is this workspace's own checkout — check it is the one you meant",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn given_a_missing_include_dir_when_checked_then_it_fails_with_its_repair() {
+        let mut check = check(vec![spec_check("/ws/echo.proto", None)]);
+        check.include_dirs = vec![
+            include_dir("../vendor/protos", "/ws/vendor/protos", false, None),
+            include_dir("../proto", "/ws/proto", true, None),
+        ];
+        assert!(check.fails());
+        assert_eq!(
+            render_check(&check, false),
+            [
+                "/ws/.postman/resources.yaml",
+                "",
+                "✓ /ws/echo.proto 0 methods",
+                "✗ include dir ../vendor/protos",
+                "    /ws/vendor/protos is not on disk",
+                "    correct the path in .postman/preman.yaml",
+                "",
+                "1 proto compiled",
+                "1 of 2 include dirs not on disk",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn given_every_include_dir_on_disk_when_checked_then_only_the_protos_decide() {
+        let mut check = check(vec![spec_check("/ws/echo.proto", None)]);
+        check.include_dirs = vec![include_dir("../proto", "/ws/proto", true, None)];
+        assert!(!check.fails());
+        assert!(!render_check(&check, false).contains("include dir"));
     }
 }

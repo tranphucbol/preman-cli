@@ -8,7 +8,7 @@ use preman_yaml::check::safe_parse;
 use preman_yaml::parse::{Mode, parse};
 
 use super::atomic::with_bundled_proto_root;
-use super::discover::{ROOT_PATH, Workspace, or_empty};
+use super::discover::{ROOT_PATH, Workspace, load_preman_config, or_empty};
 use super::links::{
     link_root_for, own_checkout_path, repo_root_for, resolve_shared_path, shared_proto_root,
 };
@@ -70,12 +70,50 @@ pub fn resolve_declared_spec(
     }
 }
 
+/// One include dir `.postman/preman.yaml` declares under `protos.includeDirs` (record 090).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredIncludeDir {
+    /// Exactly as written.
+    pub declared: String,
+    /// Where that resolves on this machine.
+    pub path: String,
+}
+
+/// The include dirs `.postman/preman.yaml` declares, resolved as a declared spec is: against
+/// `.postman/`, then through this machine's shared root, the workspace's own checkout first.
+pub fn declared_include_dirs(
+    ws: &Workspace,
+    shared_root: &str,
+) -> Result<Vec<DeclaredIncludeDir>, PremanError> {
+    let Some(config) = load_preman_config(ws)? else {
+        return Ok(Vec::new());
+    };
+    let repo_root = repo_root_for(&ws.root);
+    Ok(config
+        .include_dirs
+        .into_iter()
+        .map(|declared| DeclaredIncludeDir {
+            path: resolve_declared_spec(
+                &path::resolve(&[&config.base_dir, &declared]),
+                shared_root,
+                repo_root.as_deref(),
+            )
+            .path,
+            declared,
+        })
+        .collect())
+}
+
 /// `Resources`; `include_dirs_for` is the TypeScript's closure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resources {
     pub workspace_id: Option<String>,
     pub specs: Vec<String>,
+    /// Derived from the declared specs.
     pub include_dirs: Vec<String>,
+    /// Declared in `.postman/preman.yaml`, resolved: they come after every derived dir, so they
+    /// only fill gaps and never shadow a file the specs' own trees resolve (record 090).
+    pub declared_include_dirs: Vec<String>,
     root: String,
     shared_root: String,
     repo_root: Option<String>,
@@ -88,6 +126,7 @@ impl Resources {
             workspace_id: None,
             specs: Vec::new(),
             include_dirs: Vec::new(),
+            declared_include_dirs: Vec::new(),
             root: String::new(),
             shared_root: String::new(),
             repo_root: None,
@@ -95,11 +134,11 @@ impl Resources {
         }
     }
 
-    /// The include dirs for one proto: its own tree ahead of the pooled list, then the bundled
-    /// `google/` root.
+    /// The include dirs for one proto: its own tree ahead of the pooled list, then the dirs the
+    /// workspace declares, then the bundled `google/` root.
     pub fn include_dirs_for(&self, spec: &str) -> Vec<String> {
         if self.empty {
-            return with_bundled_proto_root(&[]);
+            return with_bundled_proto_root(&self.declared_include_dirs);
         }
         let own = derive_include_dirs(
             &[spec.to_string()],
@@ -107,18 +146,47 @@ impl Resources {
             &self.shared_root,
             self.repo_root.as_deref(),
         );
-        let unique: IndexSet<String> = own.into_iter().chain(self.include_dirs.clone()).collect();
+        let unique: IndexSet<String> = own
+            .into_iter()
+            .chain(self.include_dirs.clone())
+            .chain(self.declared_include_dirs.clone())
+            .collect();
         with_bundled_proto_root(&unique.into_iter().collect::<Vec<_>>())
+    }
+
+    /// Adds the include dirs `.postman/preman.yaml` declares to resources read from
+    /// `resources.yaml` alone, for a caller whose earlier errors must come first.
+    pub fn declare_include_dirs(&mut self, ws: &Workspace) -> Result<(), PremanError> {
+        self.declared_include_dirs = declared_include_dirs(ws, &shared_proto_root())?
+            .into_iter()
+            .map(|dir| dir.path)
+            .collect();
+        Ok(())
     }
 }
 
-/// `loadResources`.
+/// `loadResources`, with the include dirs `.postman/preman.yaml` declares.
 pub fn load_resources(ws: &Workspace) -> Result<Resources, PremanError> {
     load_resources_in(ws, &shared_proto_root())
 }
 
 /// [`load_resources`] against an explicit shared root, for a caller that picked one.
 pub fn load_resources_in(ws: &Workspace, shared_root: &str) -> Result<Resources, PremanError> {
+    let mut resources = load_resources_file_in(ws, shared_root)?;
+    resources.declared_include_dirs = declared_include_dirs(ws, shared_root)?
+        .into_iter()
+        .map(|dir| dir.path)
+        .collect();
+    Ok(resources)
+}
+
+/// `resources.yaml` alone, for a reader that compiles nothing: a `preman.yaml` that does not
+/// parse fails a run, never the list of requests.
+pub fn load_resources_file(ws: &Workspace) -> Result<Resources, PremanError> {
+    load_resources_file_in(ws, &shared_proto_root())
+}
+
+fn load_resources_file_in(ws: &Workspace, shared_root: &str) -> Result<Resources, PremanError> {
     let Some(resources_path) = ws.resources_path.as_deref().filter(|p| exists(p)) else {
         return Ok(Resources::empty());
     };
@@ -160,6 +228,7 @@ pub fn load_resources_in(ws: &Workspace, shared_root: &str) -> Result<Resources,
             .map(str::to_string),
         specs,
         include_dirs,
+        declared_include_dirs: Vec::new(),
         root: ws.root.clone(),
         shared_root,
         repo_root,

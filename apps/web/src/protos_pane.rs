@@ -7,8 +7,8 @@
 
 use dioxus::prelude::*;
 use protocol::{
-    DeclaredSpec, DialogAsk, EngineCall, EngineError, LinkOverride, LinkOverrides, PlannedLink, PlannedSpec,
-    SpecHealth, SpecPlan, SpecState, SpecsView,
+    DeclaredSpec, DialogAsk, EngineCall, EngineError, IncludeDir, LinkOverride, LinkOverrides, PlannedLink,
+    PlannedSpec, SpecHealth, SpecPlan, SpecState, SpecsView,
 };
 
 use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant, tone_tag};
@@ -42,6 +42,11 @@ const NO_USERS_HINT: &str = "No request reads this proto.";
 const USE_LINKS_LABEL: &str = "Use a shared link instead";
 const KEEP_RELATIVE_LABEL: &str = "Keep them in this workspace";
 const LINK_LOCAL_LABEL: &str = "Put on shared links…";
+const ADD_INCLUDE_DIR_LABEL: &str = "Add include dir…";
+/// Why the section is there: a dir no declared proto's own tree reaches (record 090).
+const INCLUDE_DIRS_TITLE: &str =
+    "Declared in .postman/preman.yaml; tried after every proto's own tree, before the bundled google protos";
+const NOT_ON_DISK_LABEL: &str = "not on disk";
 
 #[derive(Clone, Debug, PartialEq)]
 enum PlanSource {
@@ -276,6 +281,29 @@ pub fn ProtosPane(
         write(crate::bridge::engine::<SpecsView>(call).await);
         busy.set(false);
     };
+    // An import root no declared proto's own tree reaches, declared in `.postman/preman.yaml`
+    // (record 090). The picker opens where the workspace's checkout is.
+    let add_include_dir = move |_| async move {
+        let start_in = view
+            .peek()
+            .as_ref()
+            .map(|view| view.own_checkout.clone().unwrap_or_else(|| view.root.clone()));
+        let Ok(picked) = crate::bridge::dialog(&DialogAsk::IncludeDir { start_in }).await else {
+            return;
+        };
+        let Some(dir) = picked.into_iter().next() else {
+            return;
+        };
+        busy.set(true);
+        write(crate::bridge::engine::<SpecsView>(EngineCall::AddIncludeDir { dir }).await);
+        busy.set(false);
+    };
+    let remove_include_dir = move |dir: IncludeDir| async move {
+        busy.set(true);
+        let call = EngineCall::RemoveIncludeDir { declared: dir.declared };
+        write(crate::bridge::engine::<SpecsView>(call).await);
+        busy.set(false);
+    };
     // A link made before record 087 into this checkout: declared relative again, and the requests
     // naming the file through the link point at it from their own folder. The link stays.
     let unlink_spec = move |spec: DeclaredSpec| async move {
@@ -328,6 +356,7 @@ pub fn ProtosPane(
                         on_locate: locate,
                         on_drop: drop_spec,
                         on_unlink: unlink_spec,
+                        on_remove_dir: remove_include_dir,
                         on_open: move |node_id: String| {
                             crate::session::open_node(workspace, &node_id);
                             on_dismiss.call(());
@@ -336,6 +365,7 @@ pub fn ProtosPane(
                     div { class: FOOTER,
                         Button { id: "protos-add-files", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: add_files, "Add protos…" }
                         Button { id: "protos-add-folder", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: add_folder, "Add a folder…" }
+                        Button { id: "protos-add-include-dir", variant: Variant::Quiet, tier: Tier::Chrome, disabled: busy(), onclick: add_include_dir, "{ADD_INCLUDE_DIR_LABEL}" }
                         div { class: "flex-1" }
                         if unlinked > 0 {
                             Button { id: "protos-convert", variant: Variant::Neutral, tier: Tier::Chrome, disabled: busy(), onclick: move |_| convert(false), "Move {unlinked} onto links…" }
@@ -377,6 +407,7 @@ fn Declared(
     on_locate: EventHandler<LinkState>,
     on_drop: EventHandler<DeclaredSpec>,
     on_unlink: EventHandler<DeclaredSpec>,
+    on_remove_dir: EventHandler<IncludeDir>,
     on_open: EventHandler<String>,
 ) -> Element {
     let checked = health.is_some();
@@ -414,6 +445,35 @@ fn Declared(
                     on_open,
                 }
             }
+            if !view.include_dirs.is_empty() {
+                div { title: INCLUDE_DIRS_TITLE, {section(format!("Include dirs ({})", view.include_dirs.len()))} }
+                for dir in view.include_dirs.iter().cloned() {
+                    IncludeDirRow { key: "{dir.declared}", dir, busy, on_remove: on_remove_dir }
+                }
+            }
+        }
+    }
+}
+
+/// A declared include dir: as written, and said plainly when this machine does not have it. A
+/// missing one on a link is repaired from the Links section above, like a spec's.
+#[component]
+fn IncludeDirRow(dir: IncludeDir, busy: bool, on_remove: EventHandler<IncludeDir>) -> Element {
+    let (icon, tone) = if dir.exists {
+        ("text-glyph", "text-ink")
+    } else {
+        ("text-danger", "text-danger")
+    };
+    let label = format!("Remove {}", dir.declared);
+    let removed = dir.clone();
+    rsx! {
+        div { class: ROW, "data-include-dir": "{dir.declared}", "data-exists": "{dir.exists}",
+            {glyph(icons::FOLDER, ICON_SIZE, icon)}
+            span { class: "min-w-0 flex-1 truncate font-mono text-xs {tone}", title: "{dir.path}", "{dir.declared}" }
+            if !dir.exists {
+                span { class: "shrink-0 text-2xs text-danger", "{NOT_ON_DISK_LABEL}" }
+            }
+            IconButton { label, disabled: busy, onclick: move |_| on_remove.call(removed.clone()), {glyph(icons::DELETE, ICON_SIZE, "")} }
         }
     }
 }
@@ -593,7 +653,16 @@ fn SpecDetail(health: SpecHealth, on_open: EventHandler<String>) -> Element {
                 span { class: DETAIL_HEADING, "Imports resolve from ({roots})" }
                 ol { class: "flex flex-col font-mono text-2xs text-ink-dim select-text", "data-spec-roots": "",
                     for (at , root) in health.import_roots.iter().enumerate() {
-                        li { key: "{at}", class: "truncate", title: "{root.path}", "{import_root_label(root)}" }
+                        li {
+                            key: "{at}",
+                            class: if root.missing { "truncate text-danger" } else { "truncate" },
+                            title: "{root.path}",
+                            "data-root-missing": root.missing.then_some("true"),
+                            "{import_root_label(root)}"
+                            if root.missing {
+                                " — {NOT_ON_DISK_LABEL}"
+                            }
+                        }
                     }
                 }
             }

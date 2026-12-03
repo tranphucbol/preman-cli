@@ -15,6 +15,8 @@ pub enum DialogAsk {
     ProtoFile { start_in: Option<String> },
     /// A directory the engine sweeps for `.proto` files.
     ProtoFolder,
+    /// A folder to declare as an include dir (record 090), opening in `start_in`.
+    IncludeDir { start_in: Option<String> },
     /// The checkout a shared link named `name` should point at, opening in `start_in`.
     Checkout { name: String, start_in: Option<String> },
     /// Where to write a report the engine already rendered; the shell writes `text` there.

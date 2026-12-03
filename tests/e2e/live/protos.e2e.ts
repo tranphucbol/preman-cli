@@ -67,6 +67,12 @@ const ADDED_SPEC = "../src/main/proto/echo/chunk.proto";
 const ADDED_PROTO =
   'syntax = "proto3";\npackage test.echo;\nimport "echo/common.proto";\nmessage Chunk {\n  string text = 1;\n}\n';
 const UNNAMED_METHOD = "No Method Yet";
+// An import root no declared proto sits in, so only a declared include dir finds it (record 090).
+const PREMAN_CONFIG_FILE = join(WORKSPACE, ".postman", "preman.yaml");
+const VENDOR_ROOT = join(WORKSPACE, "third_party", "proto");
+const VENDOR_FILE = join(VENDOR_ROOT, "vendor", "money.proto");
+const VENDOR_PROTO = 'syntax = "proto3";\npackage vendor;\nmessage Money {\n  int64 amount = 1;\n}\n';
+const VENDOR_IMPORT = 'import "vendor/money.proto";\nmessage Priced {\n  vendor.Money price = 1;\n}\n';
 
 /** What the next native dialog answers: the shell takes it instead of showing one. */
 async function answerDialog(paths: string[]): Promise<void> {
@@ -415,6 +421,64 @@ describe("protos, the command and the runner in a real workspace", () => {
     await answerDialog([empty]);
     await $("#protos-add-folder").click();
     await expect($("#protos-pane [role=alert]")).toHaveText(expect.stringContaining(`No .proto files under ${empty}.`));
+  });
+
+  it("givenAnImportOutsideEveryDerivedRoot_whenItsDirIsAdded_thenTheProtoCompilesAndPremanYamlNamesIt", async () => {
+    const original = readFileSync(COMMON_FILE, "utf8");
+    mkdirSync(join(VENDOR_ROOT, "vendor"), { recursive: true });
+    writeFileSync(VENDOR_FILE, VENDOR_PROTO);
+    writeFileSync(COMMON_FILE, original.replace("package test.echo;\n", `package test.echo;\n${VENDOR_IMPORT}`));
+    try {
+      await $("#protos-reload").click();
+      await waitForState(COMMON_SPEC, "failed");
+
+      await answerDialog([VENDOR_ROOT]);
+      await $("#protos-add-include-dir").click();
+      await expect($("[data-include-dir]")).toBeExisting({ wait: PLAN_TIMEOUT_MS });
+      const declared = await attribute("[data-include-dir]", "data-include-dir");
+      expect(declared).toMatch(/third_party\/proto$/);
+      expect(await attribute("[data-include-dir]", "data-exists")).toBe("true");
+      expect(await text("#protos-declared")).toContain("Include dirs (1)");
+      expect(readFileSync(PREMAN_CONFIG_FILE, "utf8")).toBe(`protos:\n  includeDirs:\n    - ${declared}\n`);
+      await waitForState(COMMON_SPEC, "ok");
+
+      // Declared dirs come after the derived ones and before the bundled google protos.
+      await expand(COMMON_SPEC);
+      const roots = await browser.execute(() =>
+        [...document.querySelectorAll("[data-spec-roots] li")].map((root) => root.textContent ?? ""),
+      );
+      expect(roots.at(-1)).toBe("(bundled google protos)");
+      expect(roots.at(-2)).toMatch(/third_party\/proto$/);
+      if (SCREENSHOT_DIR) {
+        mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        await browser.saveScreenshot(join(SCREENSHOT_DIR, "protos-pane-include-dir.png"));
+      }
+
+      // Gone from disk, it stays declared and says so, and the import fails again.
+      rmSync(join(WORKSPACE, "third_party"), { recursive: true, force: true });
+      await $("#protos-reload").click();
+      await waitForState(COMMON_SPEC, "failed");
+      await browser.waitUntil(async () => (await attribute("[data-include-dir]", "data-exists")) === "false", {
+        timeout: PLAN_TIMEOUT_MS,
+        timeoutMsg: "the missing include dir never read as missing",
+      });
+      expect(await text("[data-include-dir]")).toContain("not on disk");
+      expect(await $(`[data-spec="${COMMON_SPEC}"] [data-root-missing="true"]`).isExisting()).toBe(true);
+      if (SCREENSHOT_DIR) {
+        await browser.saveScreenshot(join(SCREENSHOT_DIR, "protos-pane-include-dir-missing.png"));
+      }
+
+      await $(`[aria-label="Remove ${declared}"]`).click();
+      await expect($("[data-include-dir]")).not.toBeExisting({ wait: PLAN_TIMEOUT_MS });
+      // The key was the file's only content, so nothing is left of it.
+      expect(readFileSync(PREMAN_CONFIG_FILE, "utf8")).toBe("");
+    } finally {
+      writeFileSync(COMMON_FILE, original);
+      rmSync(join(WORKSPACE, "third_party"), { recursive: true, force: true });
+      rmSync(PREMAN_CONFIG_FILE, { force: true });
+    }
+    await $("#protos-reload").click();
+    await waitForState(COMMON_SPEC, "ok");
   });
 
   it("givenADeclaredProto_whenRemoved_thenResourcesYamlLosesItsLine", async () => {

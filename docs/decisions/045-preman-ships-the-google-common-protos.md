@@ -1,6 +1,6 @@
 # 045: preman ships the google common protos
 
-Status: Accepted, reopened by 087
+Status: Accepted, reopened by 087; its rejected user-set include dir adopted by 090
 
 ## Decision
 

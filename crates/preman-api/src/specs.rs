@@ -24,6 +24,8 @@ use preman_workspace::request_file::{Protocol, parse_request_file};
 use preman_workspace::resources::{
     SpecVia, derive_include_dirs, load_resources_in, resolve_declared_spec,
 };
+
+use crate::include_dirs::include_dir_views;
 use preman_workspace::text::{code_unit_compare, exists, read_utf8};
 use preman_yaml::Value;
 use preman_yaml::edit_in::{Step, set_in};
@@ -68,6 +70,19 @@ pub struct DeclaredSpec {
     pub relative: Option<String>,
 }
 
+/// An include dir `.postman/preman.yaml` declares (record 090).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct IncludeDir {
+    /// Exactly as written in `preman.yaml`.
+    pub declared: String,
+    /// Where that resolves on this machine.
+    pub path: String,
+    pub exists: bool,
+    /// The shared link it is reached through, when it is on one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
 /// `SharedLink` as the TypeScript serialises it: `target` absent for a real directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LinkView {
@@ -102,6 +117,9 @@ pub struct SpecsView {
     /// The checkout the workspace itself is in, when it is in one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own_checkout: Option<String>,
+    /// The include dirs `.postman/preman.yaml` declares, in the order they are tried.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub include_dirs: Vec<IncludeDir>,
 }
 
 /// What applying a plan would do to one link. `Conflict` is never resolved silently.
@@ -204,7 +222,7 @@ fn is_within(dir: &str, file: &str) -> bool {
 }
 
 /// The checkout a workspace's relative declarations live in; see [`SpecsView::checkout`].
-fn checkout_for(ws: &Workspace) -> String {
+pub(crate) fn checkout_for(ws: &Workspace) -> String {
     repo_root_for(&ws.root).unwrap_or_else(|| ws.root.clone())
 }
 
@@ -279,9 +297,15 @@ pub fn describe_specs_in(dir: &str, shared_root: &str) -> Result<SpecsView, Prem
         })
         .collect();
 
+    let include_dirs = include_dir_views(&ws, shared_root)?;
+
     let mut unresolved: Vec<String> = Vec::new();
-    for spec in &specs {
-        let Some(name) = spec.link.as_ref().filter(|_| !spec.exists) else {
+    let missing = specs
+        .iter()
+        .map(|spec| (&spec.link, spec.exists))
+        .chain(include_dirs.iter().map(|dir| (&dir.link, dir.exists)));
+    for (link, exists) in missing {
+        let Some(name) = link.as_ref().filter(|_| !exists) else {
             continue;
         };
         let resolves = read_shared_link(shared_root, name).is_some_and(|l| l.resolves);
@@ -302,6 +326,7 @@ pub fn describe_specs_in(dir: &str, shared_root: &str) -> Result<SpecsView, Prem
             .collect(),
         unresolved_links: unresolved,
         own_checkout,
+        include_dirs,
     })
 }
 
@@ -533,7 +558,7 @@ fn plan_for(
     let resources_path = resources_path_for(ws);
     let base = path::dirname(&resources_path);
     let already: IndexSet<String> = declared_specs(&resources_path)?.into_iter().collect();
-    let existing = load_resources_in(ws, shared_root)?.include_dirs;
+    let resources = load_resources_in(ws, shared_root)?;
     let checkout = checkout_for(ws);
 
     let mut links: IndexMap<String, PlannedLink> = IndexMap::new();
@@ -613,7 +638,8 @@ fn plan_for(
     }
 
     // Once applied, every declared spec's folders join the pool each spec compiles with
-    // (`Resources::include_dirs_for`), so the preview pools the planned ones with the declared.
+    // (`Resources::include_dirs_for`), so the preview pools the planned ones with the declared,
+    // ahead of the include dirs the workspace declares.
     let planned_roots = compile.iter().flat_map(|(index, boundary)| {
         derive_include_dirs(
             std::slice::from_ref(&entries[*index].source),
@@ -622,10 +648,12 @@ fn plan_for(
             None,
         )
     });
-    let pool: Vec<String> = existing
+    let pool: Vec<String> = resources
+        .include_dirs
         .iter()
         .cloned()
         .chain(planned_roots)
+        .chain(resources.declared_include_dirs.iter().cloned())
         .collect::<IndexSet<_>>()
         .into_iter()
         .collect();
@@ -648,7 +676,7 @@ fn plan_for(
 }
 
 /// A relative path as `resources.yaml` writes it.
-fn posix(relative: &str) -> String {
+pub(crate) fn posix(relative: &str) -> String {
     relative
         .split(path::SEP)
         .collect::<Vec<_>>()
@@ -825,7 +853,7 @@ pub fn link_checkout_in(
 /// `file` declared relative to the folder `from`, when its real file is in `checkout`. Both
 /// sides have their links followed: the file is reached through a shared link, and the
 /// workspace may be too (`/var` is `/private/var` on macOS).
-fn relative_declaration(from: &str, file: &str, checkout: &str) -> Option<String> {
+pub(crate) fn relative_declaration(from: &str, file: &str, checkout: &str) -> Option<String> {
     let real = |p: &str| {
         std::fs::canonicalize(p)
             .ok()

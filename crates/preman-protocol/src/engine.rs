@@ -374,6 +374,14 @@ pub enum EngineCall {
     UnlinkSpec {
         declared: String,
     },
+    /// Declare `dir` as an include dir in `.postman/preman.yaml` (record 090). Answers the view.
+    AddIncludeDir {
+        dir: String,
+    },
+    /// Undeclare the include dir written as `declared`. Answers the view.
+    RemoveIncludeDir {
+        declared: String,
+    },
     /// What importing a pasted cURL or grpcurl command would write, without writing it.
     PlanImport {
         text: String,

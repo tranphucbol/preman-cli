@@ -32,6 +32,7 @@ pub static PREMAN_CONFIG: Schema = Object(&[
         ]),
     ),
     optional("safeEval", Bool),
+    optional("protos", Object(&[optional("includeDirs", Array(&Str))])),
 ]);
 
 static SCRIPT: Schema = Object(&[

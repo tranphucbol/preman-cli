@@ -17,7 +17,7 @@ use preman_workspace::paths::{
     RESOURCES_DIR, RESOURCES_FILE, node_id_for,
 };
 use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
-use preman_workspace::resources::load_resources;
+use preman_workspace::resources::load_resources_file;
 use preman_workspace::text::exists;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -337,7 +337,7 @@ struct Surroundings {
 }
 
 fn read_surroundings(ws: &Workspace) -> Result<Surroundings, PremanError> {
-    let resources = load_resources(ws)?;
+    let resources = load_resources_file(ws)?;
     let environments = list_environments(ws)?
         .into_iter()
         .map(|e| SnapshotEnvironment {

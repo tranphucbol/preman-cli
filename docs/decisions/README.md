@@ -103,6 +103,7 @@ code, each naming the ADRs it came from.
 | [087](087-protos-in-the-workspace-stay-relative.md)                        | Protos in the workspace stay relative, links are opt-in, and a link is compiled when made  |
 | [088](088-the-requests-proto-is-shown-in-the-method-bar.md)                | A request's proto is shown in the method bar, and the engine describes it                  |
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
+| [090](090-a-workspace-declares-its-include-dirs.md)                        | A workspace declares its include directories in preman.yaml                                |
 | [091](091-copy-says-why-an-onmessage-script-is-left-out.md)                | `preman copy` says why an `onMessage` script is left out                                   |
 | [093](093-a-proto-failure-opens-at-its-line-in-an-editor.md)               | A proto failure opens at its line in the user's editor, when there is one                  |
 
@@ -557,6 +558,12 @@ not. The cost is two path styles in one `resources.yaml`.
 bar, described by one read-only engine call, and a request with no method says so before Send.
 089 is that review's CLI item: `run --proto` and `--import-path` for one run, `import grpcurl`
 keeping `-import-path`, `protos --check`, and lint's `grpc-method-unknown`.
+
+090 closes that review's item 3: a workspace lists extra include directories under
+`protos.includeDirs` in `.postman/preman.yaml`, after the derived ones and before the bundled google
+protos, which the Protos pane writes. It reverses 045's rejection of a user-set include dir, since a
+committed file is set up once rather than by every user; the cost is a second place that says where
+imports come from.
 
 091 closes that review's item 11: `preman copy` gave an `onMessage` script the reason meant for a
 script that sets a header, and now gives it its own, kept as known differences like 085's.

@@ -25,6 +25,7 @@ const REQUEST_PROTO_DIALOG_TITLE: &str = "Choose the request's .proto file";
 const PROTO_FILTER_NAME: &str = "Protocol buffers";
 const PROTO_EXTENSIONS: [&str; 1] = ["proto"];
 const PROTO_FOLDER_DIALOG_TITLE: &str = "Choose a directory to search for .proto files";
+const INCLUDE_DIR_DIALOG_TITLE: &str = "Choose a directory imports resolve from";
 const CHECKOUT_DIALOG_TITLE_PREFIX: &str = "Locate the ";
 const CHECKOUT_DIALOG_TITLE_SUFFIX: &str = " checkout";
 const REPORT_DIALOG_TITLE: &str = "Export run report";
@@ -126,6 +127,14 @@ fn native<R: Runtime>(app: &AppHandle<R>, ask: &DialogAsk) -> DialogAnswer {
             paths(builder.blocking_pick_file())
         }
         DialogAsk::ProtoFolder => paths(picker(app, PROTO_FOLDER_DIALOG_TITLE).blocking_pick_folder()),
+        DialogAsk::IncludeDir { start_in } => {
+            let builder = picker(app, INCLUDE_DIR_DIALOG_TITLE);
+            let builder = match start_in {
+                Some(dir) => builder.set_directory(dir),
+                None => builder,
+            };
+            paths(builder.blocking_pick_folder())
+        }
         DialogAsk::Checkout { name, start_in } => {
             let title = format!("{CHECKOUT_DIALOG_TITLE_PREFIX}{name}{CHECKOUT_DIALOG_TITLE_SUFFIX}");
             let builder = picker(app, &title);
