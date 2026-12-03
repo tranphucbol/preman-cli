@@ -105,6 +105,7 @@ code, each naming the ADRs it came from.
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
 | [090](090-a-workspace-declares-its-include-dirs.md)                        | A workspace declares its include directories in preman.yaml                                |
 | [091](091-copy-says-why-an-onmessage-script-is-left-out.md)                | `preman copy` says why an `onMessage` script is left out                                   |
+| [092](092-the-app-serves-agents-over-mcp.md)                               | The app serves agents over MCP, off until turned on                                        |
 | [093](093-a-proto-failure-opens-at-its-line-in-an-editor.md)               | A proto failure opens at its line in the user's editor, when there is one                  |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
@@ -567,6 +568,11 @@ imports come from.
 
 091 closes that review's item 11: `preman copy` gave an `onMessage` script the reason meant for a
 script that sets a header, and now gives it its own, kept as known differences like 085's.
+
+092 gives agents a way in: the app serves MCP on `127.0.0.1` behind a token, with its own binary as
+a stdio bridge, and asks separately before an agent may run or edit. It lives in the app rather than
+in the engine or the CLI because the app already holds the warm engines and the window that shows
+what the agent did.
 
 093 makes 085's place something a click reaches: the shell finds an editor that takes a line
 (`$VISUAL`, `$EDITOR`, then the known CLIs installed) and opens the failing file there, from every
