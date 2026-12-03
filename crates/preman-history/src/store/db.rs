@@ -1,5 +1,6 @@
 //! The history file (record 095): one SQLite database in the profile, holding every workspace's
-//! entries, their response bodies, and the MCP server's activity.
+//! entries, their response bodies, the MCP server's activity, and the settings. The app and the
+//! command line both write it; SQLite's own locking keeps two writers apart.
 //!
 //! A body is a BLOB read a window at a time with `substr`, so the viewer in front of a 10 MB body
 //! holds what it shows, as it does for a body the engine holds.
@@ -7,15 +8,17 @@
 use std::path::Path;
 use std::time::Duration;
 
-use protocol::BodyWindow;
-use protocol::history::{
-    HistoryAgent, HistoryBody, HistoryEntry, HistoryKind, HistoryOutcome, HistoryQuery, HistoryRow, HistorySettings,
-    HistorySource,
+use preman_runner::wire::{
+    BodyWindow, ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame,
+    Status, TestResult,
 };
-use protocol::mcp::{McpActivity, McpOutcome};
-use protocol::run::{ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame, Status, TestResult};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+
+use crate::model::{
+    HistoryAgent, HistoryBody, HistoryEntry, HistoryKind, HistoryOutcome, HistoryQuery, HistoryRow,
+    HistorySettings, HistorySource, HistoryVia, McpActivity, McpOutcome, UNNAMED_AGENT,
+};
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
 const SCHEMA_VERSION: i64 = 1;
@@ -26,7 +29,12 @@ const KEPT_ACTIVITY: i64 = 1000;
 const LIST_LIMIT: i64 = 2000;
 /// An agent's tool calls the timeline shows besides its runs: the ones that changed something.
 /// Every other call shows only when it was refused, and all of them in Settings → MCP.
-const TIMELINE_TOOLS: [&str; 4] = ["write_request", "import_request", "set_variable", "cancel_run"];
+const TIMELINE_TOOLS: [&str; 4] = [
+    "write_request",
+    "import_request",
+    "set_variable",
+    "cancel_run",
+];
 /// The owner alone reads the file: it holds requests exactly as sent, secrets included.
 #[cfg(unix)]
 const FILE_MODE: u32 = 0o600;
@@ -52,6 +60,7 @@ CREATE TABLE IF NOT EXISTS entries (
     agent_client TEXT,
     agent_tool TEXT,
     agent_purpose TEXT,
+    via TEXT NOT NULL DEFAULT 'app',
     detail TEXT NOT NULL,
     bytes INTEGER NOT NULL
 );
@@ -73,6 +82,10 @@ CREATE TABLE IF NOT EXISTS activity (
     target TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_by_root ON activity (root, id DESC);
+CREATE TABLE IF NOT EXISTS settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    value TEXT NOT NULL
+);
 ";
 
 /// Everything of an entry the list does not need, kept as one JSON column.
@@ -108,6 +121,7 @@ pub struct NewEntry {
     pub size: Option<u64>,
     pub environment: Option<String>,
     pub agent: Option<HistoryAgent>,
+    pub via: HistoryVia,
     pub detail: Detail,
     pub body: Option<Vec<u8>>,
 }
@@ -173,8 +187,9 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
     let transaction = connection.transaction()?;
     transaction.execute(
         "INSERT INTO entries (root, at, run_key, run_id, iteration, node_id, name, method, target, status,
-            exit_code, failure, duration_ms, size, environment, agent_client, agent_tool, agent_purpose, detail, bytes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+            exit_code, failure, duration_ms, size, environment, agent_client, agent_tool, agent_purpose, via, detail,
+            bytes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             entry.root,
             signed(entry.at),
@@ -194,35 +209,84 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
             entry.agent.as_ref().and_then(|agent| agent.client.clone()),
             entry.agent.as_ref().map(|agent| agent.tool.clone()),
             entry.agent.as_ref().and_then(|agent| agent.purpose.clone()),
+            via_text(entry.via),
             detail,
             signed(bytes as u64),
         ],
     )?;
     let id = transaction.last_insert_rowid();
     if let Some(body) = &entry.body {
-        transaction.execute("INSERT INTO bodies (entry, data) VALUES (?1, ?2)", params![id, body])?;
+        transaction.execute(
+            "INSERT INTO bodies (entry, data) VALUES (?1, ?2)",
+            params![id, body],
+        )?;
     }
     transaction.commit()?;
     Ok(id)
 }
 
-/// Marks a run's entries as an agent's; answers the roots that changed.
-pub fn attribute(connection: &Connection, run_key: &str, agent: &HistoryAgent) -> rusqlite::Result<usize> {
+/// Marks a run's entries as an agent's, through MCP; answers how many changed.
+pub fn attribute(
+    connection: &Connection,
+    run_key: &str,
+    agent: &HistoryAgent,
+) -> rusqlite::Result<usize> {
     connection.execute(
-        "UPDATE entries SET agent_client = ?2, agent_tool = ?3, agent_purpose = ?4 WHERE run_key = ?1",
-        params![run_key, agent.client, agent.tool, agent.purpose],
+        "UPDATE entries SET agent_client = ?2, agent_tool = ?3, agent_purpose = ?4, via = ?5 WHERE run_key = ?1",
+        params![run_key, agent.client, agent.tool, agent.purpose, via_text(HistoryVia::Mcp)],
     )
 }
 
+fn via_text(via: HistoryVia) -> &'static str {
+    match via {
+        HistoryVia::App => "app",
+        HistoryVia::Mcp => "mcp",
+        HistoryVia::Cli => "cli",
+    }
+}
+
+fn via(text: &str) -> HistoryVia {
+    match text {
+        "mcp" => HistoryVia::Mcp,
+        "cli" => HistoryVia::Cli,
+        _ => HistoryVia::App,
+    }
+}
+
+/// The settings Settings → History saved, or the defaults until it has.
+pub fn settings(connection: &Connection) -> rusqlite::Result<HistorySettings> {
+    let stored: Option<String> = connection
+        .query_row("SELECT value FROM settings WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(stored
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_default())
+}
+
+pub fn save_settings(connection: &Connection, settings: &HistorySettings) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO settings (id, value) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
+        params![json(settings)],
+    )?;
+    Ok(())
+}
+
 /// Keeps the newest of a workspace's entries within both limits, and gives the freed pages back.
-pub fn retain(connection: &Connection, root: &str, settings: &HistorySettings) -> rusqlite::Result<usize> {
+pub fn retain(
+    connection: &Connection,
+    root: &str,
+    settings: &HistorySettings,
+) -> rusqlite::Result<usize> {
     let mut removed = connection.execute(
         "DELETE FROM entries WHERE root = ?1 AND id NOT IN
             (SELECT id FROM entries WHERE root = ?1 ORDER BY id DESC LIMIT ?2)",
         params![root, i64::from(settings.max_entries)],
     )?;
     let oldest_kept: Option<i64> = {
-        let mut statement = connection.prepare("SELECT id, bytes FROM entries WHERE root = ?1 ORDER BY id DESC")?;
+        let mut statement =
+            connection.prepare("SELECT id, bytes FROM entries WHERE root = ?1 ORDER BY id DESC")?;
         let mut rows = statement.query(params![root])?;
         let mut total: u64 = 0;
         let mut cut = None;
@@ -237,7 +301,10 @@ pub fn retain(connection: &Connection, root: &str, settings: &HistorySettings) -
         cut
     };
     if let Some(cut) = oldest_kept {
-        removed += connection.execute("DELETE FROM entries WHERE root = ?1 AND id <= ?2", params![root, cut])?;
+        removed += connection.execute(
+            "DELETE FROM entries WHERE root = ?1 AND id <= ?2",
+            params![root, cut],
+        )?;
     }
     if removed > 0 {
         vacuum(connection)?;
@@ -301,8 +368,7 @@ pub fn activity(connection: &Connection, limit: i64) -> rusqlite::Result<Vec<Mcp
     rows.collect()
 }
 
-const ROW_COLUMNS: &str =
-    "id, at, name, node_id, method, target, status, exit_code, failure, duration_ms, size, agent_client, agent_tool";
+const ROW_COLUMNS: &str = "id, at, name, node_id, method, target, status, exit_code, failure, duration_ms, size, agent_client, agent_tool, via";
 
 fn entry_row(row: &Row<'_>) -> rusqlite::Result<HistoryRow> {
     let status: Option<String> = row.get(6)?;
@@ -321,8 +387,9 @@ fn entry_row(row: &Row<'_>) -> rusqlite::Result<HistoryRow> {
         failure: row.get(8)?,
         duration_ms: row.get(9)?,
         size: row.get::<_, Option<i64>>(10)?.map(unsigned),
-        agent: tool.map(|_| client.unwrap_or_else(|| protocol::history::UNNAMED_AGENT.to_owned())),
+        agent: tool.map(|_| client.unwrap_or_else(|| UNNAMED_AGENT.to_owned())),
         outcome: None,
+        via: via(&row.get::<_, String>(13)?),
     })
 }
 
@@ -354,7 +421,9 @@ pub fn list(connection: &Connection, query: &HistoryQuery) -> rusqlite::Result<V
     sql.push_str(" ORDER BY id DESC LIMIT ?2");
     let mut statement = connection.prepare(&sql)?;
     let mapped = match &query.node_id {
-        Some(node_id) => statement.query_map(params![query.root, LIST_LIMIT, node_id], entry_row)?,
+        Some(node_id) => {
+            statement.query_map(params![query.root, LIST_LIMIT, node_id], entry_row)?
+        }
         None => statement.query_map(params![query.root, LIST_LIMIT], entry_row)?,
     };
     let mut rows = Vec::new();
@@ -408,7 +477,7 @@ pub fn list(connection: &Connection, query: &HistoryQuery) -> rusqlite::Result<V
         let agent = activity
             .client
             .clone()
-            .unwrap_or_else(|| protocol::history::UNNAMED_AGENT.to_owned());
+            .unwrap_or_else(|| UNNAMED_AGENT.to_owned());
         if !wanted
             || !(needle.is_empty()
                 || contains(
@@ -439,6 +508,7 @@ pub fn list(connection: &Connection, query: &HistoryQuery) -> rusqlite::Result<V
             size: None,
             agent: Some(agent),
             outcome: Some(activity.outcome.as_str().to_owned()),
+            via: HistoryVia::Mcp,
         });
     }
     rows.sort_by(|a, b| b.at.cmp(&a.at).then(b.id.abs().cmp(&a.id.abs())));
@@ -456,16 +526,16 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
                 let base = entry_row(row)?;
                 let tool: Option<String> = row.get(12)?;
                 let client: Option<String> = row.get(11)?;
-                let detail: Detail = serde_json::from_str(&row.get::<_, String>(18)?).unwrap_or_default();
+                let detail: Detail = serde_json::from_str(&row.get::<_, String>(19)?).unwrap_or_default();
                 Ok(HistoryEntry {
-                    root: row.get(13)?,
-                    run_id: row.get(14)?,
-                    iteration: unsigned(row.get(15)?),
-                    environment: row.get(16)?,
+                    root: row.get(14)?,
+                    run_id: row.get(15)?,
+                    iteration: unsigned(row.get(16)?),
+                    environment: row.get(17)?,
                     agent: tool.map(|tool| HistoryAgent {
                         client,
                         tool,
-                        purpose: row.get(17).ok().flatten(),
+                        purpose: row.get(18).ok().flatten(),
                     }),
                     row: base,
                     sent: detail.sent,
@@ -485,16 +555,22 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
 /// The root an entry belongs to, so a change can be announced to its workspace.
 pub fn root_of(connection: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     connection
-        .query_row("SELECT root FROM entries WHERE id = ?1", params![id], |row| row.get(0))
+        .query_row(
+            "SELECT root FROM entries WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
         .optional()
 }
 
 /// The whole of an entry's stored body; `None` when it kept none.
 pub fn body(connection: &Connection, id: i64) -> rusqlite::Result<Option<Vec<u8>>> {
     connection
-        .query_row("SELECT data FROM bodies WHERE entry = ?1", params![id], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT data FROM bodies WHERE entry = ?1",
+            params![id],
+            |row| row.get(0),
+        )
         .optional()
 }
 
@@ -505,12 +581,21 @@ fn is_continuation(byte: u8) -> bool {
 
 /// `length` bytes of an entry's body from `offset`, on codepoint boundaries, as the engine
 /// answers a window of a body it holds.
-pub fn window(connection: &Connection, id: i64, offset: u64, length: u64) -> rusqlite::Result<Option<BodyWindow>> {
+pub fn window(
+    connection: &Connection,
+    id: i64,
+    offset: u64,
+    length: u64,
+) -> rusqlite::Result<Option<BodyWindow>> {
     // One byte past the window, so its end can be moved off a partial codepoint.
     let found: Option<(i64, Vec<u8>)> = connection
         .query_row(
             "SELECT length(data), substr(data, ?2, ?3) FROM bodies WHERE entry = ?1",
-            params![id, signed(offset).saturating_add(1), signed(length).saturating_add(1)],
+            params![
+                id,
+                signed(offset).saturating_add(1),
+                signed(length).saturating_add(1)
+            ],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
@@ -522,7 +607,9 @@ pub fn window(connection: &Connection, id: i64, offset: u64, length: u64) -> rus
     while start < chunk.len() && is_continuation(chunk[start]) {
         start += 1;
     }
-    let mut end = usize::try_from(length).unwrap_or(usize::MAX).min(chunk.len());
+    let mut end = usize::try_from(length)
+        .unwrap_or(usize::MAX)
+        .min(chunk.len());
     if end < chunk.len() {
         while end > start && is_continuation(chunk[end]) {
             end -= 1;

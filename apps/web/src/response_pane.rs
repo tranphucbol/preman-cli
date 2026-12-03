@@ -176,7 +176,7 @@ pub fn ResponseView(
             if running {
                 div { class: "inflight-bar" }
             }
-            div { class: "flex shrink-0 items-center border-b border-line pr-2",
+            div { class: "flex shrink-0 items-center gap-2 border-b border-line pr-2",
                 div {
                     role: "tablist",
                     "aria-label": "Response sections",
@@ -197,8 +197,9 @@ pub fn ResponseView(
                         }
                     }
                 }
-                Summary { run: run.clone(), note }
+                // The picker before the facts, so going back to the latest never moves it.
                 {children}
+                Summary { run: run.clone(), note }
             }
             if let Some(headline) = warning_headline(&warnings) {
                 div { id: "response-warnings", class: "flex shrink-0 flex-col",

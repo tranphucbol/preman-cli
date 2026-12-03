@@ -12,7 +12,6 @@ mod dialogs;
 mod editor;
 mod engine;
 mod engine_host;
-mod history;
 mod hosts;
 mod lifecycle;
 mod live;
@@ -59,13 +58,13 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 use crate::diagnostics::{Diagnostics, LOG_TAIL_LINES, Level, LogRecord};
 use crate::engine::Engine;
 use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
-use crate::history::History;
 use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
 use crate::runs::{Post, Runs};
-use crate::store::{APP_DIR, PROFILE_ENV, Store, WindowBounds};
+use crate::store::{Store, WindowBounds};
 use crate::updates::AppUpdater;
 use crate::workspace::Workspace;
+use preman_history::{History, Origin};
 
 /// If the page never says it painted — a wasm that failed to load — the window still appears,
 /// showing the background colour and whatever the page did manage, rather than nothing at all.
@@ -619,7 +618,7 @@ fn mcp_status(mcp: State<'_, mcp::Mcp>, history: State<'_, Arc<History>>) -> Mcp
         bridge_program: std::env::current_exe()
             .map(|exe| exe.display().to_string())
             .unwrap_or_default(),
-        activity: history.recent_activity(history::SHOWN_ACTIVITY),
+        activity: history.recent_activity(SHOWN_ACTIVITY),
     }
 }
 
@@ -738,11 +737,7 @@ fn save_history_settings(
     history: State<'_, Arc<History>>,
     settings: HistorySettings,
 ) -> Result<HistoryStatus, String> {
-    shell
-        .store
-        .save_history_settings(&settings)
-        .map_err(|error| error.to_string())?;
-    history.apply(settings);
+    history.apply(settings)?;
     Ok(history_status_of(&shell, &history))
 }
 
@@ -966,16 +961,14 @@ fn e2e_traffic_light_frame(app: AppHandle) -> Option<(f64, f64, f64)> {
 }
 
 /// The app data directory: `PREMAN_PROFILE_DIR` for a throwaway one, else Electron's `userData`
-/// (`<platform app data>/preman`), whose `state.json` this build reads in place (ADR-004).
+/// (`<platform app data>/preman`), whose `state.json` this build reads in place (ADR-004). The
+/// command line finds the history file through the same function.
 fn profile_dir() -> (PathBuf, bool) {
-    match std::env::var_os(PROFILE_ENV).filter(|dir| !dir.is_empty()) {
-        Some(dir) => (PathBuf::from(dir), true),
-        None => (
-            dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR),
-            false,
-        ),
-    }
+    preman_history::profile_dir()
 }
+
+/// The MCP activity Settings → MCP shows.
+const SHOWN_ACTIVITY: i64 = 20;
 
 /// What history asks of the app: bodies from the engine that holds them, the environment the
 /// window chose, and the window told when a workspace's history changed.
@@ -984,7 +977,7 @@ struct HistoryPorts(AppHandle);
 /// The engine request id history's body reads go out with; nothing waits on two at once.
 const HISTORY_REQUEST_ID: u64 = 1;
 
-impl history::Ports for HistoryPorts {
+impl preman_history::Ports for HistoryPorts {
     fn body(&self, root: &str, handle: &str, offset: u64, length: u64) -> Option<protocol::BodyWindow> {
         let shell = self.0.try_state::<Shell>()?;
         let request = EngineRequest {
@@ -1019,6 +1012,25 @@ impl history::Ports for HistoryPorts {
     }
 }
 
+/// How often the shell looks for entries another process wrote: `preman run` in a terminal.
+const HISTORY_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The command line writes the same file (record 095); its entries reach an open History
+/// without a reopen. `data_version` is one read of the file's header, so looking is cheap.
+fn watch_history(app: AppHandle, history: std::sync::Weak<History>) {
+    let _ = std::thread::Builder::new()
+        .name("history-watch".to_owned())
+        .spawn(move || {
+            while let Some(history) = history.upgrade() {
+                if history.written_elsewhere() {
+                    let _ = app.emit(HISTORY_EVENT, None::<String>);
+                }
+                drop(history);
+                std::thread::sleep(HISTORY_POLL);
+            }
+        });
+}
+
 /// An engine's word for the window, when the window talks to that engine.
 fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
     let Some(shell) = app.try_state::<Shell>() else {
@@ -1029,7 +1041,11 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
         mcp.observe(root, push);
     }
     if let (HostEvent::Push { root, push }, Some(history)) = (&event, app.try_state::<Arc<History>>()) {
-        history.observe(root, push);
+        match push {
+            EnginePush::RunEvent { event } => history.observe(root, event),
+            EnginePush::RunDone { run_id, .. } => history.run_done(root, run_id),
+            _ => {}
+        }
     }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);
@@ -1391,10 +1407,11 @@ fn main() {
             });
             let history = Arc::new(History::open(
                 &history_profile,
-                shell.store.history_settings(),
+                Origin::default(),
                 Arc::new(HistoryPorts(app.handle().clone())),
             ));
             app.manage(Arc::clone(&history));
+            watch_history(app.handle().clone(), Arc::downgrade(&history));
             let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
             server.apply(shell.store.mcp_settings());
             app.manage(server);

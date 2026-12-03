@@ -22,6 +22,7 @@ const FIXTURES: &str = "test/fixtures";
 const NOTHING_REACHED: &str = "db\n(nothing reached the servers)\n";
 /// The cases were recorded with these unset; picocolors (and the port) colour on any of them.
 const COLOR_ENV: &[&str] = &["CI", "FORCE_COLOR", "NO_COLOR"];
+const PROFILE_ENV: &str = "PREMAN_PROFILE_DIR";
 
 fn needs_replay(case: &Path) -> bool {
     let toml = std::fs::read_to_string(case).unwrap_or_default();
@@ -114,11 +115,15 @@ fn given_the_recorded_cases_when_the_binary_runs_them_then_every_one_matches() {
         "unset {set:?} first: the cases were recorded without them (env -u CI -u FORCE_COLOR -u NO_COLOR cargo test)"
     );
     let (_overlay, root) = overlaid();
+    // `preman run` writes the app's request history into the profile (record 095): a throwaway
+    // one, so the test never writes the developer's own.
+    let profile = tempfile::tempdir().expect("a temp folder for the profile");
     let cases = cases(&root);
     let runnable: Vec<&PathBuf> = cases.iter().filter(|case| !needs_replay(case)).collect();
     assert!(!runnable.is_empty(), "no case runs without replay");
     let t = trycmd::TestCases::new();
     t.register_bin("preman", trycmd::cargo::cargo_bin!("preman"));
+    t.env(PROFILE_ENV, profile.path().display().to_string());
     for case in runnable {
         t.case(case);
     }

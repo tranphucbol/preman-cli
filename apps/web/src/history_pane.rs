@@ -9,21 +9,23 @@ use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::SentRequest;
 use protocol::history::{
-    HistoryEntry, HistoryKind, HistoryOutcome, HistoryQuery, HistoryRow, HistorySource, HistoryStatus,
+    HistoryEntry, HistoryKind, HistoryOutcome, HistoryQuery, HistoryRow, HistorySource, HistoryStatus, HistoryVia,
 };
 
 use crate::bridge;
 use crate::controls::{
-    Button, Choice, CopyButton, CopyRead, IconButton, Select, TabTrigger, Variant, notice, status_tag, tone_tag,
+    Banner, BannerTone, Button, Choice, CopyButton, CopyRead, IconButton, Select, TabTrigger, Variant, notice,
+    status_tag, tone_tag,
 };
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::method::{GRPC_LABEL, method_class};
-use crate::model::body::{format_bytes, language_for};
+use crate::model::body::language_for;
 use crate::model::history::{
-    FAILED_TAG, ListItem, Sender, cut_note, entry_run, failed_without_status, full_date, header_meta, list_items,
-    outcome_tag, sender, sender_label, sent_command, sent_line, sent_parts, shown_rows, source_counts, workspace_name,
+    FAILED_TAG, ListItem, Sender, agent_lead, cut_note, day_stamp, entry_run, facts_via, failed_without_status,
+    full_date, header_meta, list_items, outcome_tag, row_sender, sender_label, sent_command, sent_line, sent_parts,
+    shown_rows, source_counts, workspace_name,
 };
 use crate::model::response::{Tone, format_duration};
 use crate::model::stream::row_window;
@@ -43,22 +45,26 @@ const FILTER_PLACEHOLDER: &str = "Filter by name, URL or status";
 const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 flex-1 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent";
 const SEGMENTS: &str = "flex h-control-lg shrink-0 items-stretch rounded-sm border border-line-strong bg-control p-px";
 const SEGMENT: &str = "flex items-center gap-1 rounded-sm px-2 text-xs text-ink-dim hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
-const ROW: &str =
-    "absolute inset-x-0 flex flex-col justify-center gap-0.5 px-2 text-left hover:bg-hover aria-selected:bg-selected";
-const DAY: &str = "absolute inset-x-0 flex items-end px-2 pb-1 text-2xs font-medium text-ink-faint";
-const AGENT_CHIP: &str = "inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm bg-accent/15 text-2xs leading-none font-medium text-accent";
+const ROW: &str = "absolute inset-x-0 flex flex-col justify-center gap-0.5 px-gutter text-left hover:bg-hover aria-selected:bg-selected";
+const DAY: &str = "absolute inset-x-0 flex items-end px-gutter pb-1 text-2xs font-medium text-ink-faint";
+/// Neutral, not accent: the accent fills once per pane, and a list of agents would fill it often.
+const AGENT_CHIP: &str = "inline-flex h-3.5 min-w-4 shrink-0 items-center justify-center rounded-sm bg-control px-0.5 font-mono text-2xs leading-none text-ink-dim";
+/// The method column as wide as the sidebar's, so `DELETE` fits and the names start in one line.
+const METHOD_WIDTH: &str = "width: 7ch";
+const METHOD_COLUMN: &str = "shrink-0 text-right font-mono text-2xs";
 const EMPTY_HINT: &str = "Requests you send, and requests agents send through MCP, show here.";
 const OFF_TITLE: &str = "History is off";
 const NO_MATCH_HINT: &str = "No entry matches the filter.";
 const NOT_SELECTED_HINT: &str = "Select an entry to see what was sent and what came back.";
 const LOADING_HINT: &str = "Reading the entry…";
 const GONE_HINT: &str = "This entry is no longer kept.";
-const NOTHING_SENT_HINT: &str = "Nothing was sent: the request failed before it went out.";
-const NO_BODY_SENT_HINT: &str = "Sent without a body.";
+const NOTHING_SENT_HINT: &str = "Nothing was sent. The request failed before it went out.";
+const NO_BODY_SENT_HINT: &str = "No body was sent.";
+const SENT_CAPTION: &str = "Request, as sent";
+const FAINT_LINE: &str = "px-gutter py-1.5 text-2xs text-ink-faint";
 const NO_HEADERS_SENT_HINT: &str = "Sent without headers.";
 const NO_PARAMS_SENT_HINT: &str = "The URL had no query.";
 const NO_METADATA_SENT_HINT: &str = "Sent without metadata.";
-const CLEAR_BODY: &str = "Every entry kept for this workspace is deleted. This cannot be undone.";
 const OUTCOMES: [(HistoryOutcome, &str, &str); 3] = [
     (HistoryOutcome::Any, "any", "Any status"),
     (HistoryOutcome::Ok, "ok", "Succeeded"),
@@ -105,16 +111,28 @@ fn outcome_value(outcome: HistoryOutcome) -> &'static str {
         .map_or(OUTCOMES[0].1, |(_, value, _)| value)
 }
 
-fn method_tone(method: &str) -> &'static str {
+/// A method's colour, and its case: `gRPC` is a name and keeps its own, an HTTP verb is upper.
+fn method_tone(method: &str) -> String {
     if method == GRPC_LABEL {
-        GRPC_CLASS
+        GRPC_CLASS.to_owned()
     } else {
-        method_class(Some(method))
+        format!("uppercase {}", method_class(Some(method)))
     }
 }
 
 pub(crate) fn clock(at: u64) -> String {
     dom::local_clock(at as f64)
+}
+
+/// The time, with its day before it unless it is today.
+pub(crate) fn stamp(at: u64) -> String {
+    let now = dom::epoch_ms();
+    day_stamp(
+        dom::local_day(at as f64),
+        dom::local_day(now),
+        dom::local_day(now - MS_PER_DAY),
+        &clock(at),
+    )
 }
 
 /// A request row's answer: its status, or a failure that never got one.
@@ -242,7 +260,8 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
     let root = workspace.root.read().clone();
     let name = root.as_deref().map(workspace_name).unwrap_or_default().to_owned();
     let total = rows.read().as_ref().map_or(0, Vec::len);
-    let meta = header_meta(&name, total);
+    // The header counts what the list shows; the segments keep each source's own count.
+    let meta = header_meta(&name, shown.read().len());
     let counts = rows.read().as_deref().map(source_counts).unwrap_or_default();
     let enabled = status.read().as_ref().is_none_or(|status| status.settings.enabled);
     let filtered = !text.read().is_empty() || outcome() != HistoryOutcome::Any || source() != HistorySource::All;
@@ -252,9 +271,10 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
         let Some(root) = workspace.root.peek().clone() else {
             return;
         };
+        let name = workspace_name(&root).to_owned();
         session.ask(Ask::Confirm {
-            title: "Clear history?".to_owned(),
-            body: CLEAR_BODY.to_owned(),
+            title: format!("Clear the history of {name}?"),
+            body: format!("Every entry kept for {name} is deleted. This cannot be undone."),
             submit: "Clear".to_owned(),
             on_confirm: Rc::new(move || {
                 let root = root.clone();
@@ -300,7 +320,7 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
                 input {
                     id: "history-filter",
                     class: FILTER_FIELD,
-                    r#type: "search",
+                    r#type: "text",
                     placeholder: FILTER_PLACEHOLDER,
                     "aria-label": FILTER_PLACEHOLDER,
                     spellcheck: false,
@@ -321,7 +341,7 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
                             "aria-pressed": "{source() == each}",
                             onclick: move |_| source.set(each),
                             "{label}"
-                            span { class: "text-ink-faint", "{count}" }
+                            span { class: "text-ink-faint tabular-nums", "{count}" }
                         }
                     }
                 }
@@ -338,7 +358,9 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
                 }
             }
             if let Some(message) = failure() {
-                p { class: "shrink-0 border-b border-line px-gutter py-1.5 text-2xs text-danger select-text", "{message}" }
+                div { id: "history-failure", class: "flex shrink-0 flex-col",
+                    Banner { tone: BannerTone::Danger, message }
+                }
             }
             div { class: "flex min-h-0 flex-1",
                 div { class: "flex w-72 shrink-0 flex-col border-r border-line",
@@ -420,10 +442,11 @@ pub fn HistoryPane(focus: Option<i64>, on_dismiss: EventHandler<()>) -> Element 
 #[component]
 fn ListRow(row: HistoryRow, top: f64, height: f64, selected: bool, onclick: EventHandler<MouseEvent>) -> Element {
     let time = clock(row.at);
-    let who = sender(row.agent.as_deref());
+    let who = row_sender(&row);
     let tool = row.kind == HistoryKind::Tool;
     let method = row.method.clone().unwrap_or_default();
     let duration = row.duration_ms.map(format_duration);
+    let outcome = row.outcome.as_deref().map(|outcome| outcome_tag(&row.name, outcome));
     rsx! {
         button {
             r#type: "button",
@@ -434,14 +457,14 @@ fn ListRow(row: HistoryRow, top: f64, height: f64, selected: bool, onclick: Even
             onclick: move |event| onclick.call(event),
             span { class: "flex min-w-0 items-center gap-1.5",
                 if tool {
-                    span { class: "w-9 shrink-0 font-mono text-2xs text-ink-faint", "{TOOL_LABEL}" }
+                    span { class: "{METHOD_COLUMN} text-ink-faint", style: METHOD_WIDTH, "{TOOL_LABEL}" }
                     span { class: "shrink-0 font-mono text-xs text-ink", "{row.name}" }
                     span { class: "min-w-0 flex-1 truncate text-xs text-ink-dim", {row.target.clone().unwrap_or_default()} }
-                    if let Some((label, tone)) = row.outcome.as_deref().and_then(outcome_tag) {
+                    if let Some((label, tone)) = outcome {
                         {tone_tag(label, tone)}
                     }
                 } else {
-                    span { class: "w-9 shrink-0 font-mono text-2xs uppercase {method_tone(&method)}", "{method}" }
+                    span { class: "{METHOD_COLUMN} {method_tone(&method)}", style: METHOD_WIDTH, "{method}" }
                     span { class: "min-w-0 flex-1 truncate text-xs text-ink", "{row.name}" }
                     {row_tag(&row)}
                 }
@@ -460,10 +483,10 @@ fn ListRow(row: HistoryRow, top: f64, height: f64, selected: bool, onclick: Even
 
 #[component]
 fn SenderLabel(who: Sender) -> Element {
-    let label = sender_label(&who).to_owned();
+    let label = sender_label(&who);
     rsx! {
-        if let Sender::Agent { initial, .. } = &who {
-            span { class: AGENT_CHIP, "aria-hidden": "true", "{initial}" }
+        if let Sender::Agent { monogram, .. } = &who {
+            span { class: AGENT_CHIP, "aria-hidden": "true", "{monogram}" }
         }
         span { class: "truncate", "{label}" }
     }
@@ -474,29 +497,45 @@ fn SenderLabel(who: Sender) -> Element {
 fn ToolDetail(row: HistoryRow) -> Element {
     let day = full_date(dom::local_day(row.at as f64));
     let time = clock(row.at);
-    let who = sender(row.agent.as_deref());
-    let outcome = row.outcome.clone().unwrap_or_default();
+    let who = row_sender(&row);
+    let outcome = row.outcome.as_deref().map(|outcome| outcome_tag(&row.name, outcome));
     let duration = row.duration_ms.map(format_duration).unwrap_or_default();
+    let id = row.id;
+    let session = use_context::<SessionStore>();
+    let delete = move |_| {
+        spawn(async move {
+            if let Err(error) = bridge::history_delete(id).await {
+                session.fail(error);
+            }
+        });
+    };
     rsx! {
-        div { id: "history-tool", class: "flex flex-col gap-2 p-gutter text-xs",
-            div { class: "flex items-center gap-2",
-                span { class: "font-mono text-2xs text-ink-faint", "{TOOL_LABEL}" }
-                span { class: "font-mono text-ink", "{row.name}" }
-                if let Some((label, tone)) = outcome_tag(&outcome) {
-                    {tone_tag(label, tone)}
+        div { id: "history-tool", class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
+                span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{TOOL_LABEL}" }
+                span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "{row.name}" }
+                IconButton {
+                    id: "history-delete",
+                    label: "Delete entry",
+                    onclick: delete,
+                    {glyph(icons::DELETE, ICON_SIZE, "")}
                 }
             }
-            dl { class: "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-2xs",
+            dl { class: "grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 p-gutter text-2xs",
                 dt { class: "text-ink-faint", "Target" }
                 dd { class: "font-mono text-ink select-text", {row.target.clone().unwrap_or_default()} }
                 dt { class: "text-ink-faint", "Outcome" }
-                dd { class: "text-ink", "{outcome}" }
+                dd { class: "flex",
+                    if let Some((label, tone)) = outcome {
+                        {tone_tag(label, tone)}
+                    }
+                }
                 dt { class: "text-ink-faint", "Agent" }
                 dd { class: "text-ink", "{sender_label(&who)}" }
                 dt { class: "text-ink-faint", "When" }
                 dd { class: "text-ink", "{day} {time}" }
                 dt { class: "text-ink-faint", "Took" }
-                dd { class: "text-ink", "{duration}" }
+                dd { class: "text-ink tabular-nums", "{duration}" }
             }
         }
     }
@@ -516,7 +555,9 @@ fn EntryDetail(row: HistoryRow, on_dismiss: EventHandler<()>) -> Element {
     match entry() {
         None => notice(LOADING_HINT),
         Some(Err(message)) => rsx! {
-            p { class: "p-gutter text-2xs text-danger select-text", "{message}" }
+            div { class: "flex shrink-0 flex-col",
+                Banner { tone: BannerTone::Danger, message }
+            }
         },
         Some(Ok(None)) => notice(GONE_HINT),
         Some(Ok(Some(entry))) => rsx! {
@@ -564,8 +605,7 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
         full_date(dom::local_day(entry.row.at as f64)),
         clock(entry.row.at)
     );
-    let duration = entry.row.duration_ms.map(format_duration);
-    let size = entry.row.size.map(format_bytes);
+    let via = facts_via(&entry.row);
     let note = entry
         .body
         .as_ref()
@@ -602,7 +642,7 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
     rsx! {
         div { id: "history-entry", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
-                span { class: "shrink-0 font-mono text-2xs uppercase {method_tone(&method)}", "{method}" }
+                span { class: "{METHOD_COLUMN} {method_tone(&method)}", style: METHOD_WIDTH, "{method}" }
                 if let Some(host) = grpc_target {
                     span { class: "shrink-0 font-mono text-xs text-ink-dim", "{host}" }
                 }
@@ -620,12 +660,6 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
                     onclick: open,
                     {glyph(icons::REQUEST, ICON_SIZE, "")}
                 }
-                IconButton {
-                    id: "history-delete",
-                    label: "Delete entry",
-                    onclick: delete,
-                    {glyph(icons::DELETE, ICON_SIZE, "")}
-                }
                 Button {
                     id: "history-send",
                     variant: Variant::Primary,
@@ -633,30 +667,37 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
                     onclick: send,
                     "Send again"
                 }
+                // Delete stands apart, last, so a slip off Send again never lands on it.
+                span { class: "mx-0.5 h-4 w-px shrink-0 bg-line", "aria-hidden": "true" }
+                IconButton {
+                    id: "history-delete",
+                    label: "Delete entry",
+                    onclick: delete,
+                    {glyph(icons::DELETE, ICON_SIZE, "")}
+                }
             }
+            // Status, time and size are the response strip's; the facts say only where and when.
             div {
                 id: "history-facts",
                 class: "flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-gutter py-1.5 text-2xs text-ink-faint",
-                {row_tag(&entry.row)}
-                if let Some(duration) = duration {
-                    span { "{duration}" }
-                }
-                if let Some(size) = size {
-                    span { "{size}" }
-                }
                 if let Some(environment) = entry.environment.as_ref() {
                     span { class: "text-ink-dim", "{environment}" }
                 }
                 span { "{when}" }
+                if let Some(via) = via {
+                    span { "{via}" }
+                }
             }
             if let Some(agent) = entry.agent.as_ref() {
                 div {
                     id: "history-agent",
-                    class: "mx-gutter mb-1.5 flex shrink-0 flex-col gap-0.5 rounded-sm bg-panel px-2 py-1.5 text-2xs text-ink-dim",
+                    class: "mx-gutter mb-1.5 flex shrink-0 flex-col gap-0.5 rounded-sm bg-control px-2 py-1.5 text-2xs text-ink-dim",
                     span {
-                        {agent.client.clone().unwrap_or_else(|| protocol::history::UNNAMED_AGENT.to_owned())}
-                        " through MCP · tool "
-                        span { class: "font-mono", "{agent.tool}" }
+                        {agent_lead(agent.client.as_deref(), entry.row.via)}
+                        if entry.row.via != HistoryVia::Cli {
+                            " · tool "
+                            span { class: "font-mono", "{agent.tool}" }
+                        }
                         " · "
                         span { class: "font-mono", "{entry.run_id}" }
                     }
@@ -665,12 +706,14 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
                     }
                 }
             }
-            div { class: "flex min-h-0 basis-2/5 flex-col border-y border-line",
+            div { class: "flex max-h-[40%] min-h-0 shrink-0 flex-col border-y border-line",
                 match entry.sent.as_ref() {
                     Some(sent) => rsx! {
                         SentView { sent: sent.clone() }
                     },
-                    None => notice(NOTHING_SENT_HINT),
+                    None => rsx! {
+                        p { class: FAINT_LINE, "{NOTHING_SENT_HINT}" }
+                    },
                 }
             }
             div { class: "flex min-h-0 flex-1 flex-col",
@@ -694,16 +737,17 @@ fn SentView(sent: SentRequest) -> Element {
     let mut tab = use_signal(|| SentTab::Body);
     let grpc = matches!(sent, SentRequest::Grpc { .. });
     let parts = sent_parts(&sent);
+    let counted = |count: usize| Some(count).filter(|count| *count > 0);
     let tabs: Vec<(SentTab, &str, Option<usize>)> = if grpc {
         vec![
             (SentTab::Body, "Message", None),
-            (SentTab::Headers, "Metadata", Some(parts.headers.len())),
+            (SentTab::Headers, "Metadata", counted(parts.headers.len())),
         ]
     } else {
         vec![
             (SentTab::Body, "Body", None),
-            (SentTab::Headers, "Headers", Some(parts.headers.len())),
-            (SentTab::Params, "Params", Some(parts.params.len())),
+            (SentTab::Headers, "Headers", counted(parts.headers.len())),
+            (SentTab::Params, "Params", counted(parts.params.len())),
         ]
     };
     let content_type = parts
@@ -719,7 +763,6 @@ fn SentView(sent: SentRequest) -> Element {
     };
     rsx! {
         div { class: "flex shrink-0 items-center border-b border-line px-gutter",
-            span { class: "mr-2 text-2xs text-ink-faint", "Sent" }
             div { role: "tablist", class: "flex",
                 for (each , label , count) in tabs {
                     TabTrigger {
@@ -732,10 +775,13 @@ fn SentView(sent: SentRequest) -> Element {
                     }
                 }
             }
+            span { class: "ml-auto text-2xs text-ink-faint", "{SENT_CAPTION}" }
         }
         div { class: "flex min-h-0 flex-1 flex-col", role: "tabpanel",
             match tab() {
-                SentTab::Body if parts.body.is_empty() => notice(NO_BODY_SENT_HINT),
+                SentTab::Body if parts.body.is_empty() => rsx! {
+                    p { class: FAINT_LINE, "{NO_BODY_SENT_HINT}" }
+                },
                 SentTab::Body => rsx! {
                     CodeEditor {
                         doc: parts.body.clone(),

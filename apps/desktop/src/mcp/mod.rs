@@ -32,9 +32,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::diagnostics::Level;
 use crate::engine_host::HostCall;
-use crate::history::History;
 use crate::hosts::Reply;
 use crate::{Shell, engine};
+use preman_history::History;
 
 pub use bridge::serve as serve_bridge;
 use runs::Collector;

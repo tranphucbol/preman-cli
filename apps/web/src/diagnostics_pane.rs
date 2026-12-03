@@ -159,7 +159,9 @@ pub fn Section(title: &'static str, hint: &'static str, children: Element) -> El
         section { class: "flex flex-col gap-2",
             div { class: "flex flex-col gap-0.5",
                 h2 { class: "text-xs font-medium text-ink", {title} }
-                p { class: "text-2xs text-ink-faint", {hint} }
+                if !hint.is_empty() {
+                    p { class: "text-2xs text-ink-faint", {hint} }
+                }
             }
             {children}
         }

@@ -27,6 +27,7 @@ preman-postman.workspace = true
 # A migration's own current-thread runtime, as the CLI builds it; already linked through core.
 tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
 # Runs (ADR-039): `run_selection` on a warm run thread, and the one `BodyStore` every run publishes into.
+preman-history.workspace = true
 preman-runner.workspace = true
 # The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
 preman-report.workspace = true
@@ -69,9 +70,6 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio-util = "0.7"
-# Request history (record 095, `src/history/`): one SQLite file in the profile. `bundled` compiles
-# SQLite itself, so every desktop target gets the same version and no system library is needed.
-rusqlite = { version = "0.43", features = ["bundled"] }
 
 [dev-dependencies]
 tempfile.workspace = true

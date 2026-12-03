@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use protocol::history::{HistoryKind, HistoryOutcome, HistorySource};
-use protocol::mcp::McpOutcome;
-use protocol::run::{ResponseBody, Timings};
+use preman_runner::wire::Timings;
+
+use crate::model::{HistoryKind, HistoryOutcome, HistorySource, McpOutcome};
 
 use super::*;
 
@@ -44,12 +44,17 @@ impl Ports for Fake {
 fn opened(settings: HistorySettings) -> (tempfile::TempDir, Arc<Fake>, History) {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Fake::default());
-    let history = History::open(dir.path(), settings, Arc::clone(&fake) as Arc<dyn Ports>);
+    let history = History::open(
+        dir.path(),
+        Origin::default(),
+        Arc::clone(&fake) as Arc<dyn Ports>,
+    );
+    history.apply(settings).unwrap();
     (dir, fake, history)
 }
 
 fn push(history: &History, event: RunEvent) {
-    history.observe(ROOT, &EnginePush::RunEvent { event });
+    history.observe(ROOT, &event);
 }
 
 fn body(preview: &str, byte_length: u64, handle: &str) -> ResponseBody {
@@ -139,7 +144,13 @@ fn query() -> HistoryQuery {
 #[test]
 fn given_a_run_when_its_request_ends_then_one_entry_keeps_what_was_sent_and_what_came_back() {
     let (_dir, fake, history) = opened(HistorySettings::default());
-    send(&history, "run-1", "req-a", body("{\"id\":1}", 8, "body-1"), 0);
+    send(
+        &history,
+        "run-1",
+        "req-a",
+        body("{\"id\":1}", 8, "body-1"),
+        0,
+    );
     history.flush();
 
     let rows = history.list(&query()).unwrap();
@@ -155,14 +166,17 @@ fn given_a_run_when_its_request_ends_then_one_entry_keeps_what_was_sent_and_what
 
     let entry = history.entry(row.id).unwrap().unwrap();
     assert_eq!(entry.environment.as_deref(), Some("local"));
-    assert!(matches!(entry.sent, Some(SentRequest::Http { ref headers, .. }) if headers[0].1 == "Bearer secret"));
+    assert!(
+        matches!(entry.sent, Some(SentRequest::Http { ref headers, .. }) if headers[0].1 == "Bearer secret")
+    );
     assert_eq!(entry.body.as_ref().map(|body| body.stored), Some(8));
     assert_eq!(history.window(row.id, 0, 64).unwrap().text, "{\"id\":1}");
     assert!(fake.changed.load(Ordering::SeqCst) >= 1);
 }
 
 #[test]
-fn given_a_body_the_event_carried_only_the_start_of_when_recorded_then_it_is_read_whole_from_the_engine() {
+fn given_a_body_the_event_carried_only_the_start_of_when_recorded_then_it_is_read_whole_from_the_engine()
+ {
     let (_dir, fake, history) = opened(HistorySettings::default());
     let whole = "x".repeat(3 * 1024 * 1024);
     lock(&fake.bodies).insert("body-7".to_owned(), whole.clone().into_bytes());
@@ -177,7 +191,10 @@ fn given_a_body_the_event_carried_only_the_start_of_when_recorded_then_it_is_rea
 
     let id = history.list(&query()).unwrap()[0].id;
     let entry = history.entry(id).unwrap().unwrap();
-    assert_eq!(entry.body.as_ref().map(|body| body.stored), Some(whole.len() as u64));
+    assert_eq!(
+        entry.body.as_ref().map(|body| body.stored),
+        Some(whole.len() as u64)
+    );
     let window = history.window(id, 3 * 1024 * 1024 - 4, 64).unwrap();
     assert_eq!(window.text, "xxxx");
     assert!(window.eof);
@@ -190,7 +207,13 @@ fn given_a_body_over_the_limit_when_recorded_then_it_is_kept_cut_and_marked() {
         ..HistorySettings::default()
     };
     let (_dir, _fake, history) = opened(settings);
-    send(&history, "run-1", "req-a", body("é123456789abc", 14, "body-1"), 0);
+    send(
+        &history,
+        "run-1",
+        "req-a",
+        body("é123456789abc", 14, "body-1"),
+        0,
+    );
     history.flush();
 
     let id = history.list(&query()).unwrap()[0].id;
@@ -223,7 +246,12 @@ fn given_an_agent_claim_before_or_after_the_events_when_listed_then_the_entry_is
         .unwrap();
     let names: Vec<&str> = agents.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["req-b name", "req-a name"]);
-    assert!(agents.iter().all(|row| row.agent.as_deref() == Some("Claude Code")));
+    assert!(
+        agents
+            .iter()
+            .all(|row| row.agent.as_deref() == Some("Claude Code"))
+    );
+    assert!(agents.iter().all(|row| row.via == HistoryVia::Mcp));
     let first = history.entry(agents[1].id).unwrap().unwrap();
     assert_eq!(first.environment.as_deref(), Some("staging"));
     assert_eq!(first.agent, Some(agent));
@@ -295,7 +323,8 @@ fn given_filters_when_listed_then_only_matching_entries_show() {
 }
 
 #[test]
-fn given_agent_tool_calls_when_listed_then_the_timeline_shows_edits_and_refusals_and_settings_shows_all() {
+fn given_agent_tool_calls_when_listed_then_the_timeline_shows_edits_and_refusals_and_settings_shows_all()
+ {
     let (_dir, _fake, history) = opened(HistorySettings::default());
     let call = |tool: &str, outcome: McpOutcome| McpActivity {
         at: now(),
@@ -316,9 +345,15 @@ fn given_agent_tool_calls_when_listed_then_the_timeline_shows_edits_and_refusals
         .iter()
         .map(|row| (row.name.as_str(), row.outcome.as_deref()))
         .collect();
-    assert_eq!(tools, [("run", Some("refused")), ("write_request", Some("ok"))]);
-    assert!(rows.iter().all(|row| row.kind == HistoryKind::Tool && row.id < 0));
-    assert_eq!(history.recent_activity(SHOWN_ACTIVITY).len(), 3);
+    assert_eq!(
+        tools,
+        [("run", Some("refused")), ("write_request", Some("ok"))]
+    );
+    assert!(
+        rows.iter()
+            .all(|row| row.kind == HistoryKind::Tool && row.id < 0)
+    );
+    assert_eq!(history.recent_activity(20).len(), 3);
     let requests = history
         .list(&HistoryQuery {
             requests_only: true,
@@ -401,4 +436,114 @@ fn given_a_new_file_when_opened_then_only_its_owner_can_read_it() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn given_the_command_line_run_by_an_agent_when_listed_then_the_entry_is_the_agents_through_the_cli()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let agent = HistoryAgent {
+        client: Some("OpenCode".to_owned()),
+        tool: "run".to_owned(),
+        purpose: None,
+    };
+    let origin = Origin {
+        via: HistoryVia::Cli,
+        agent: Some(agent.clone()),
+    };
+    let cli = History::open(dir.path(), origin, Arc::clone(&fake) as Arc<dyn Ports>);
+    send(&cli, "run-1", "req-a", body("{}", 2, "body-1"), 0);
+    cli.close();
+
+    let app = History::open(dir.path(), Origin::default(), fake as Arc<dyn Ports>);
+    let rows = app
+        .list(&HistoryQuery {
+            source: HistorySource::Agents,
+            ..query()
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].via, HistoryVia::Cli);
+    assert_eq!(rows[0].agent.as_deref(), Some("OpenCode"));
+    assert_eq!(app.entry(rows[0].id).unwrap().unwrap().agent, Some(agent));
+}
+
+#[test]
+fn given_another_process_writing_when_asked_then_the_change_is_seen_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let app = History::open(
+        dir.path(),
+        Origin::default(),
+        Arc::clone(&fake) as Arc<dyn Ports>,
+    );
+    assert!(!app.written_elsewhere());
+    send(&app, "run-1", "req-a", body("{}", 2, "body-1"), 0);
+    app.flush();
+    assert!(!app.written_elsewhere());
+
+    let cli = History::open(dir.path(), Origin::default(), fake as Arc<dyn Ports>);
+    send(&cli, "run-2", "req-b", body("{}", 2, "body-2"), 0);
+    cli.close();
+    assert!(app.written_elsewhere());
+    assert!(!app.written_elsewhere());
+}
+
+#[test]
+fn given_two_writers_on_one_file_when_both_record_then_every_entry_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let app = History::open(
+        dir.path(),
+        Origin::default(),
+        Arc::clone(&fake) as Arc<dyn Ports>,
+    );
+    let cli = History::open(
+        dir.path(),
+        Origin {
+            via: HistoryVia::Cli,
+            agent: None,
+        },
+        Arc::clone(&fake) as Arc<dyn Ports>,
+    );
+    for index in 0..10 {
+        send(
+            &app,
+            &format!("app-{index}"),
+            "req-a",
+            body("{}", 2, "body-1"),
+            0,
+        );
+        send(
+            &cli,
+            &format!("cli-{index}"),
+            "req-b",
+            body("{}", 2, "body-2"),
+            0,
+        );
+    }
+    cli.close();
+    app.flush();
+
+    let rows = app.list(&query()).unwrap();
+    assert_eq!(rows.len(), 20);
+    assert_eq!(
+        rows.iter().filter(|row| row.via == HistoryVia::Cli).count(),
+        10
+    );
+}
+
+#[test]
+fn given_settings_saved_when_the_file_is_opened_again_then_they_are_read_from_it() {
+    let (dir, fake, history) = opened(HistorySettings {
+        enabled: false,
+        max_entries: 7,
+        ..HistorySettings::default()
+    });
+    history.close();
+
+    let again = History::open(dir.path(), Origin::default(), fake as Arc<dyn Ports>);
+    assert!(!again.settings().enabled);
+    assert_eq!(again.settings().max_entries, 7);
 }

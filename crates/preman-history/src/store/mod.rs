@@ -1,32 +1,38 @@
-//! Request history (record 095): every request a run sent, the window's or an agent's through
-//! MCP, kept with what came back, in one SQLite file in the profile.
-//!
-//! The shell records it from the run events every engine pushes, the way the MCP collector
-//! watches them, so no engine knows history exists and no workspace file changes. An entry is
-//! written when its request ends; a body the event carried only the start of is read whole from
-//! the engine first, up to the size Settings → History allows, while the engine still holds it.
+//! The recorder and its file. A front end hands it the run events it sees, the shell from every
+//! engine it starts and the command line from its own run, so no engine knows history exists and
+//! no workspace file changes. An entry is written when its request ends; a body the event carried
+//! only the start of is read whole from whoever holds it first, up to the size Settings → History
+//! allows.
 
 mod db;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::thread::JoinHandle;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_runner::BodyStore;
-use protocol::history::{
-    HistoryAgent, HistoryBody, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus, HistoryUsage,
+use preman_runner::wire::{
+    BodyMatch, BodyWindow, ConsoleLine, ExitCode, ResponseBody, ResponseFailure, ResponseHead,
+    RunEvent, SentRequest, SseFrame, Status, TestResult,
 };
-use protocol::mcp::McpActivity;
-use protocol::run::{
-    ConsoleLine, ExitCode, ResponseBody, ResponseFailure, ResponseHead, RunEvent, SentRequest, SseFrame, Status,
-    TestResult,
-};
-use protocol::{BodyMatch, BodyWindow, EnginePush};
 use rusqlite::Connection;
 
-/// The file, beside `state.json` in the profile.
+use crate::model::{
+    HistoryAgent, HistoryBody, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings,
+    HistoryStatus, HistoryUsage, HistoryVia, McpActivity,
+};
+
+/// The file, beside the app's `state.json` in the profile.
 pub const HISTORY_FILE: &str = "history.sqlite";
+/// A throwaway profile in place of the platform's app data directory: the WebdriverIO suite's
+/// equivalent of the Electron harness's `--user-data-dir`, and the CLI's recorded cases'.
+pub const PROFILE_ENV: &str = "PREMAN_PROFILE_DIR";
+/// The profile's folder in the platform's app data, Electron's `userData` before the port.
+pub const APP_DIR: &str = "preman";
 /// How much of a body one read from the engine asks for, while a long body is read whole.
 const FETCH_WINDOW_BYTES: u64 = 1024 * 1024;
 /// A streamed response's frames kept with its entry; the rest are counted, not kept.
@@ -40,15 +46,27 @@ const KEPT_PENDING_CLAIMS: usize = 32;
 /// The duration a completed exchange's timings carry.
 const DURATION_KEY: &str = "durationMs";
 const GRPC_METHOD: &str = "gRPC";
-/// The MCP activity Settings → MCP shows.
-pub const SHOWN_ACTIVITY: i64 = 20;
 
-/// What history needs of the app: the engine's copy of a body, the window's environment, and a
+/// The profile the app keeps its data in, and whether it is a throwaway one named by
+/// [`PROFILE_ENV`]. The command line finds the app's history here.
+pub fn profile_dir() -> (PathBuf, bool) {
+    match std::env::var_os(PROFILE_ENV).filter(|dir| !dir.is_empty()) {
+        Some(dir) => (PathBuf::from(dir), true),
+        None => (
+            dirs::config_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(APP_DIR),
+            false,
+        ),
+    }
+}
+
+/// What history needs of its front end: the full copy of a body, the environment chosen, and a
 /// way to say a workspace's history changed.
 pub trait Ports: Send + Sync + 'static {
-    /// A window of a body the workspace's engine holds; `None` once it no longer does.
+    /// A window of a body the workspace's run holds; `None` once it no longer does.
     fn body(&self, root: &str, handle: &str, offset: u64, length: u64) -> Option<BodyWindow>;
-    /// The environment the window has chosen for `root`.
+    /// The environment chosen for `root`.
     fn environment(&self, root: &str) -> Option<String>;
     /// `root`'s history changed; `None` for a change to every workspace's.
     fn changed(&self, root: Option<&str>);
@@ -60,7 +78,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn now() -> u64 {
-    crate::store::now_ms() as u64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// Who sent the runs no agent claims: the app's user through the window, or whoever ran the
+/// command line, an agent when it said so (record 095).
+#[derive(Debug, Clone, Default)]
+pub struct Origin {
+    pub via: HistoryVia,
+    pub agent: Option<HistoryAgent>,
 }
 
 /// One request of a run, as its events arrive.
@@ -84,6 +114,7 @@ struct Draft {
 struct Live {
     key: String,
     agent: Option<HistoryAgent>,
+    via: HistoryVia,
     environment: Option<String>,
     drafts: HashMap<String, Draft>,
 }
@@ -134,59 +165,94 @@ pub struct History {
     settings: RwLock<HistorySettings>,
     db: Option<Arc<Mutex<Connection>>>,
     error: Option<String>,
+    origin: Origin,
     runs: Mutex<Runs>,
     jobs: Mutex<Option<Sender<Job>>>,
+    writer: Mutex<Option<JoinHandle<()>>>,
+    /// The file's `data_version` when last looked at: it moves when another process writes.
+    seen: AtomicI64,
     ports: Arc<dyn Ports>,
 }
 
 impl History {
-    /// The file in `profile`, and the thread that writes it. A file that cannot be opened leaves
-    /// history off, with the reason in [`History::status`]; the app goes on without it.
-    pub fn open(profile: &Path, settings: HistorySettings, ports: Arc<dyn Ports>) -> Self {
+    /// The file in `profile`, its settings, and the thread that writes it. A file that cannot be
+    /// opened leaves history off, with the reason in [`History::status`]; the front end goes on
+    /// without it.
+    pub fn open(profile: &Path, origin: Origin, ports: Arc<dyn Ports>) -> Self {
         let file = profile.join(HISTORY_FILE);
-        let (db, error) = match db::open(&file) {
-            Ok(connection) => (Some(Arc::new(Mutex::new(connection))), None),
+        let opened =
+            db::open(&file).and_then(|connection| Ok((db::settings(&connection)?, connection)));
+        let (db, settings, error) = match opened {
+            Ok((settings, connection)) => (Some(Arc::new(Mutex::new(connection))), settings, None),
             Err(error) => {
                 ports.note(&format!(
                     "history is off: {} could not be opened: {error}",
                     file.display()
                 ));
-                (None, Some(error.to_string()))
+                (None, HistorySettings::default(), Some(error.to_string()))
             }
         };
-        let jobs = db.as_ref().and_then(|db| {
-            let (sender, receiver) = channel();
-            let db = Arc::clone(db);
-            let writing = Arc::clone(&ports);
-            std::thread::Builder::new()
-                .name("history".to_owned())
-                .spawn(move || write(&db, &*writing, &receiver))
-                .ok()
-                .map(|_| sender)
-        });
+        let (jobs, writer) = db
+            .as_ref()
+            .and_then(|db| {
+                let (sender, receiver) = channel();
+                let db = Arc::clone(db);
+                let writing = Arc::clone(&ports);
+                std::thread::Builder::new()
+                    .name("history".to_owned())
+                    .spawn(move || write(&db, &*writing, &receiver))
+                    .ok()
+                    .map(|writer| (Some(sender), Some(writer)))
+            })
+            .unwrap_or_default();
         Self {
             file,
             settings: RwLock::new(settings),
             db,
             error,
+            origin,
             runs: Mutex::new(Runs::default()),
             jobs: Mutex::new(jobs),
+            writer: Mutex::new(writer),
+            seen: AtomicI64::new(0),
             ports,
         }
     }
 
-    pub fn settings(&self) -> HistorySettings {
-        self.settings.read().unwrap_or_else(PoisonError::into_inner).clone()
+    /// Whether another process, the command line, wrote the file since this was last asked. The
+    /// first answer only takes note.
+    pub fn written_elsewhere(&self) -> bool {
+        let Ok(version) = self.read(|connection| {
+            connection.pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))
+        }) else {
+            return false;
+        };
+        let seen = self.seen.swap(version, Ordering::Relaxed);
+        seen != 0 && seen != version
     }
 
-    pub fn apply(&self, settings: HistorySettings) {
+    pub fn settings(&self) -> HistorySettings {
+        self.settings
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Saves the settings into the file, where the command line reads them too.
+    pub fn apply(&self, settings: HistorySettings) -> Result<(), String> {
+        self.read(|connection| db::save_settings(connection, &settings))?;
         if !settings.enabled {
             *lock(&self.runs) = Runs::default();
         }
-        *self.settings.write().unwrap_or_else(PoisonError::into_inner) = settings;
+        *self
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = settings;
+        Ok(())
     }
 
-    fn enabled(&self) -> bool {
+    /// Recording is on and the file opened.
+    pub fn enabled(&self) -> bool {
         self.db.is_some() && self.settings().enabled
     }
 
@@ -203,24 +269,31 @@ impl History {
         let _ = wait.recv();
     }
 
-    /// Stops the writer once what it was given is written.
+    /// Stops the writer once what it was given is written, without waiting for it.
     pub fn stop(&self) {
         lock(&self.jobs).take();
     }
 
-    /// An engine's push: run events build the entries; anything else is not history's.
-    pub fn observe(&self, root: &str, push: &EnginePush) {
-        if !self.enabled() {
-            return;
-        }
-        match push {
-            EnginePush::RunEvent { event } => self.event(root, event),
-            EnginePush::RunDone { run_id, .. } => lock(&self.runs).finish(&(root.to_owned(), run_id.clone())),
-            _ => {}
+    /// Stops the writer and waits until what it was given is written: a process about to exit.
+    pub fn close(&self) {
+        self.stop();
+        if let Some(writer) = lock(&self.writer).take() {
+            let _ = writer.join();
         }
     }
 
-    fn event(&self, root: &str, event: &RunEvent) {
+    /// A run ended; its late claims still find it for a while.
+    pub fn run_done(&self, root: &str, run_id: &str) {
+        if self.enabled() {
+            lock(&self.runs).finish(&(root.to_owned(), run_id.to_owned()));
+        }
+    }
+
+    /// One of a run's events in `root`: they build the entries.
+    pub fn observe(&self, root: &str, event: &RunEvent) {
+        if !self.enabled() {
+            return;
+        }
         let id = (root.to_owned(), event.run_id().to_owned());
         let mut runs = lock(&self.runs);
         if let RunEvent::RunEnd { .. } = event {
@@ -231,9 +304,9 @@ impl History {
             runs.next += 1;
             let key = format!("{}-{}", now(), runs.next);
             let claimed = runs.pending.iter().position(|(claimed, ..)| *claimed == id);
-            let (agent, environment) = match claimed.and_then(|at| runs.pending.remove(at)) {
-                Some((_, agent, environment)) => (Some(agent), environment),
-                None => (None, None),
+            let (agent, via, environment) = match claimed.and_then(|at| runs.pending.remove(at)) {
+                Some((_, agent, environment)) => (Some(agent), HistoryVia::Mcp, environment),
+                None => (self.origin.agent.clone(), self.origin.via, None),
             };
             let environment = environment.or_else(|| self.ports.environment(root));
             runs.live.insert(
@@ -241,6 +314,7 @@ impl History {
                 Live {
                     key,
                     agent,
+                    via,
                     environment,
                     drafts: HashMap::new(),
                 },
@@ -252,7 +326,10 @@ impl History {
         let Some(node_id) = event.node_id() else {
             return;
         };
-        if let RunEvent::RequestStart { name, iteration, .. } = event {
+        if let RunEvent::RequestStart {
+            name, iteration, ..
+        } = event
+        {
             live.drafts.insert(
                 node_id.to_owned(),
                 Draft {
@@ -266,11 +343,20 @@ impl History {
             return;
         }
         if let RunEvent::RequestEnd {
-            exit_code, return_code, ..
+            exit_code,
+            return_code,
+            ..
         } = event
         {
             if let Some(draft) = live.drafts.remove(node_id) {
-                let finished = finish(root, event.run_id(), live, draft, *exit_code, return_code.clone());
+                let finished = finish(
+                    root,
+                    event.run_id(),
+                    live,
+                    draft,
+                    *exit_code,
+                    return_code.clone(),
+                );
                 drop(runs);
                 self.send(Job::Record(Box::new(Finished {
                     settings: self.settings(),
@@ -305,7 +391,13 @@ impl History {
 
     /// An agent's run: the MCP `run` tool claims it once the engine answered with its id, which
     /// may be before, during or after its events arrive.
-    pub fn attribute(&self, root: &str, run_id: &str, agent: HistoryAgent, environment: Option<String>) {
+    pub fn attribute(
+        &self,
+        root: &str,
+        run_id: &str,
+        agent: HistoryAgent,
+        environment: Option<String>,
+    ) {
         if !self.enabled() {
             return;
         }
@@ -313,6 +405,7 @@ impl History {
         let mut runs = lock(&self.runs);
         let key = if let Some(live) = runs.live.get_mut(&id) {
             live.agent = Some(agent.clone());
+            live.via = HistoryVia::Mcp;
             if environment.is_some() {
                 live.environment.clone_from(&environment);
             }
@@ -351,7 +444,10 @@ impl History {
         }
     }
 
-    fn read<T: Default>(&self, read: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    fn read<T: Default>(
+        &self,
+        read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
         let Some(db) = &self.db else {
             return Ok(T::default());
         };
@@ -387,9 +483,16 @@ impl History {
         Ok((store, handle))
     }
 
-    pub fn search(&self, id: i64, query: &str, limit: Option<u64>) -> Result<Vec<BodyMatch>, String> {
+    pub fn search(
+        &self,
+        id: i64,
+        query: &str,
+        limit: Option<u64>,
+    ) -> Result<Vec<BodyMatch>, String> {
         let (mut store, handle) = self.held(id)?;
-        store.search(&handle, query, limit).map_err(|error| error.message)
+        store
+            .search(&handle, query, limit)
+            .map_err(|error| error.message)
     }
 
     pub fn format(&self, id: i64) -> Result<String, String> {
@@ -458,7 +561,10 @@ fn finish(
         .as_ref()
         .filter(|body| body.truncated)
         .map(|body| body.handle.clone());
-    let body = draft.body.as_ref().map(|body| body.preview.clone().into_bytes());
+    let body = draft
+        .body
+        .as_ref()
+        .map(|body| body.preview.clone().into_bytes());
     Finished {
         entry: db::NewEntry {
             root: root.to_owned(),
@@ -472,11 +578,15 @@ fn finish(
             target: draft.target,
             status,
             exit_code,
-            failure: draft.failure.as_ref().map(|failure| failure.message.clone()),
+            failure: draft
+                .failure
+                .as_ref()
+                .map(|failure| failure.message.clone()),
             duration_ms,
             size: draft.body.as_ref().map(|body| body.byte_length),
             environment: live.environment.clone(),
             agent: live.agent.clone(),
+            via: live.via,
             detail: db::Detail {
                 sent: draft.sent,
                 head: draft.head,
@@ -534,7 +644,9 @@ fn cut(mut bytes: Vec<u8>, limit: u64) -> Vec<u8> {
 
 fn record(connection: &mut Connection, finished: Finished) -> rusqlite::Result<()> {
     let Finished {
-        mut entry, settings, ..
+        mut entry,
+        settings,
+        ..
     } = finished;
     let limit = settings.max_body_bytes;
     if let Some(body) = entry.body.take() {
@@ -560,7 +672,8 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
                 // never holds up the window's reads.
                 let mut finished = *finished;
                 if let Some(handle) = finished.fetch.take()
-                    && let Some(whole) = fetch_body(ports, &root, &handle, finished.settings.max_body_bytes)
+                    && let Some(whole) =
+                        fetch_body(ports, &root, &handle, finished.settings.max_body_bytes)
                 {
                     finished.entry.body = Some(whole);
                 }
@@ -573,7 +686,10 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
             Job::Activity(activity) => {
                 let shown = db::on_timeline(&activity);
                 let root = activity.root.clone();
-                (root, db::insert_activity(&lock(db), &activity).map(|()| shown))
+                (
+                    root,
+                    db::insert_activity(&lock(db), &activity).map(|()| shown),
+                )
             }
             #[cfg(test)]
             Job::Flush(done) => {

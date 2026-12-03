@@ -1001,7 +1001,7 @@ mod tests {
             .map(|entry| match entry {
                 Entry::Item { label, .. } => label.as_ref(),
                 Entry::Separator => "-",
-                Entry::Label(text) => text,
+                Entry::Label(text) => text.as_ref(),
             })
             .collect();
         assert_eq!(

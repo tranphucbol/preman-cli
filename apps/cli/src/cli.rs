@@ -1,6 +1,7 @@
 //! `packages/cli/src/main.ts`: argv in, one command run, an exit code out.
 
 use std::io::Write;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 use preman_api::command::{CopySelectionArgs, copy_selection};
@@ -24,6 +25,7 @@ use regex::Regex;
 use crate::args::{Parsed, parse_args};
 use crate::color::{bold, yellow};
 use crate::desktop::open_in_app;
+use crate::history::Recording;
 use crate::import::{
     fence_error, import_format, is_import_format, pasted_text, resolve_destination,
 };
@@ -537,11 +539,27 @@ fn run_command(
         insecure_file_read: values.flag("insecure-file-read"),
         safe_eval: values.flag("safe-eval"),
     };
+    // The app's history hears the run as the window would; the run itself is unchanged.
+    let recording = find_workspace(dir).and_then(|ws| {
+        let environment = match &args.env {
+            EnvironmentChoice::Named(name) => Some(name.clone()),
+            _ => None,
+        };
+        Recording::open(&ws.root, environment, verbose)
+    });
     let ports = RunPorts {
         select: Some(&InteractiveSelection),
+        sink: recording.as_ref().map(Recording::sink),
+        bodies: recording
+            .as_ref()
+            .map(|recording| Arc::clone(&recording.bodies)),
         ..RunPorts::default()
     };
-    let run = run_selection(&args, ports)?;
+    let run = run_selection(&args, ports);
+    if let Some(recording) = recording {
+        recording.finish();
+    }
+    let run = run?;
 
     if has_human_reporter(&reporters) {
         run.warnings.iter().for_each(|w| warn(w));

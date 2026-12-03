@@ -10,15 +10,23 @@ use crate::controls::{Button, Tier, Variant};
 use crate::history_pane::{HistoryFeed, clock, row_tag};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::model::history::{chip_row, pick_detail, pick_label};
+use crate::model::history::{
+    chip_row, pick_clocks, pick_heading, pick_position, row_sender, sender_label, senders_mixed,
+};
+use crate::model::response::format_duration;
 use crate::popover::{Align, Anchor};
 use crate::session::{Overlay, SessionStore};
 use crate::workspace::WorkspaceStore;
 
 const CHIP_ID: &str = "response-history";
 const CHIP_SELECTOR: &str = "#response-history";
-const CHIP_CLASS: &str = "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 font-mono text-2xs text-ink-dim hover:bg-hover hover:text-ink";
-const PICK_TIME_CLASS: &str = "w-16 shrink-0 font-mono text-2xs text-ink-dim";
+/// The field's metrics, as `ProtoChip` wears them, so it reads as a control and not as a fact.
+const CHIP_CLASS: &str = "flex h-control shrink-0 items-center gap-1 rounded-sm border border-line-strong bg-control px-1.5 font-mono text-2xs text-ink hover:bg-hover";
+const CHIP_TIME_CLASS: &str = "tabular-nums";
+const CHIP_PICKED_TIME_CLASS: &str = "tabular-nums text-accent";
+const PICK_TIME_CLASS: &str = "shrink-0 font-mono text-2xs tabular-nums text-ink-dim";
+const PICK_TAG_CLASS: &str = "flex w-32 shrink-0";
+const PICK_DURATION_CLASS: &str = "w-14 shrink-0 text-right text-2xs tabular-nums text-ink-faint";
 const OPEN_IN_HISTORY: &str = "Open in History";
 const BACK_TO_LATEST: &str = "Back to latest";
 
@@ -117,18 +125,31 @@ pub fn PastPicker(node_id: String, live: Option<String>, past: PastResponses) ->
     let Some((named, position)) = chip_row(&rows, shown) else {
         return VNode::empty();
     };
-    let label = pick_label(&clock(named.at), position, rows.len());
+    let time = clock(named.at);
+    let count = pick_position(position, rows.len());
+    let time_class = if shown.is_some() {
+        CHIP_PICKED_TIME_CLASS
+    } else {
+        CHIP_TIME_CLASS
+    };
     let named_id = named.id;
-    let mut entries: Vec<Entry<Pick>> = rows
-        .iter()
-        .map(|row| {
-            let icon = rsx! {
-                span { class: PICK_TIME_CLASS, "{clock(row.at)}" }
-                {row_tag(row)}
-            };
-            Entry::item(pick_detail(row), icon, Pick::Entry(row.id))
-        })
-        .collect();
+    let mixed = senders_mixed(&rows);
+    let clocks = pick_clocks(&rows, clock);
+    let mut entries: Vec<Entry<Pick>> = vec![Entry::label(pick_heading(&named.name, rows.len()))];
+    entries.extend(rows.iter().zip(clocks).map(|(row, time)| {
+        let duration = row.duration_ms.map(format_duration).unwrap_or_default();
+        let icon = rsx! {
+            span { class: PICK_TIME_CLASS, "{time}" }
+            span { class: PICK_TAG_CLASS, {row_tag(row)} }
+            span { class: PICK_DURATION_CLASS, "{duration}" }
+        };
+        let who = if mixed {
+            sender_label(&row_sender(row))
+        } else {
+            String::new()
+        };
+        Entry::item(who, icon, Pick::Entry(row.id)).checked(row.id == named_id)
+    }));
     entries.push(Entry::Separator);
     entries.push(Entry::item(
         OPEN_IN_HISTORY,
@@ -155,7 +176,8 @@ pub fn PastPicker(node_id: String, live: Option<String>, past: PastResponses) ->
             "aria-expanded": "{menu.read().is_some()}",
             onclick: move |_| menu.set(Anchor::below_element(CHIP_SELECTOR, Align::End)),
             {glyph(icons::HISTORY, ICON_SIZE, "text-glyph")}
-            "{label}"
+            span { class: time_class, "{time}" }
+            span { class: "text-ink-dim", "· {count}" }
             {glyph(icons::PICKER, CARET_SIZE, "text-glyph")}
         }
         // A list, so each opening mounts afresh and takes focus.

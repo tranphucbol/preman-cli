@@ -1,12 +1,12 @@
 //! The history pane's and the response picker's logic: rows grouped by day, who sent what, the
 //! as-sent request as a command line, and an entry as the response view's run.
 
-use protocol::history::{HistoryEntry, HistoryKind, HistoryRow, HistorySource, UNNAMED_AGENT};
+use protocol::history::{HistoryEntry, HistoryKind, HistoryRow, HistorySource, HistoryVia, UNNAMED_AGENT};
 use protocol::{HeaderPairs, ResponseBody, SentRequest};
 
 use crate::model::body::format_bytes;
 use crate::model::format::stringify_pretty;
-use crate::model::response::{Tone, format_duration};
+use crate::model::response::Tone;
 use crate::model::runs::{RequestRun, RequestStatus, StreamState};
 
 const MONTHS: [&str; 12] = [
@@ -15,6 +15,19 @@ const MONTHS: [&str; 12] = [
 const TODAY: &str = "Today";
 const YESTERDAY: &str = "Yesterday";
 const YOU: &str = "You";
+const MCP: &str = "MCP";
+const CLI: &str = "CLI";
+const VIA_SEPARATOR: &str = " · ";
+const THROUGH_MCP: &str = "through MCP";
+const THROUGH_CLI: &str = "through the CLI";
+/// The tools that change the workspace; a success of theirs reads `edited`.
+const EDIT_TOOLS: [&str; 3] = ["write_request", "import_request", "set_variable"];
+const CANCEL_TOOL: &str = "cancel_run";
+const RUN_TOOL: &str = "run";
+const EDITED: &str = "edited";
+const CANCELLED: &str = "cancelled";
+const RAN: &str = "ran";
+const READ: &str = "read";
 const OK_OUTCOME: &str = "ok";
 const REFUSED_OUTCOME: &str = "refused";
 const UNAUTHORIZED_OUTCOME: &str = "unauthorized";
@@ -31,6 +44,7 @@ const TLS_SCHEME: &str = "grpcs://";
 const QUERY_MARK: char = '?';
 const PAIR_SEPARATOR: char = '&';
 const KEY_SEPARATOR: char = '=';
+const MS_PER_SECOND: u64 = 1000;
 /// The settings speak in megabytes; the shell stores bytes.
 pub const BYTES_PER_MB: u64 = 1024 * 1024;
 
@@ -116,47 +130,107 @@ pub fn source_counts(rows: &[HistoryRow]) -> SourceCounts {
     }
 }
 
-/// Who sent a row: the reader, or an agent by the name its client gave.
+/// Who sent a row: the reader, or an agent by the name its client gave, and the way it came in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sender {
-    You,
-    Agent { name: String, initial: String },
+    You { cli: bool },
+    Agent { name: String, monogram: String, cli: bool },
 }
 
-pub fn sender(agent: Option<&str>) -> Sender {
+/// Who sent `row`. A tool row is always an agent's MCP call, whatever it says it came through.
+pub fn row_sender(row: &HistoryRow) -> Sender {
+    let via = if row.kind == HistoryKind::Tool {
+        HistoryVia::Mcp
+    } else {
+        row.via
+    };
+    sender(row.agent.as_deref(), via)
+}
+
+pub fn sender(agent: Option<&str>, via: HistoryVia) -> Sender {
+    let cli = via == HistoryVia::Cli;
     match agent {
-        None => Sender::You,
+        None => Sender::You { cli },
         Some(name) => {
-            let name = if name.trim().is_empty() { UNNAMED_AGENT } else { name };
+            let name = agent_name(Some(name));
             Sender::Agent {
+                monogram: monogram(name),
                 name: name.to_owned(),
-                initial: initial(name),
+                cli,
             }
         }
     }
 }
 
-pub fn sender_label(sender: &Sender) -> &str {
+/// `You`, `You · CLI`, `<client> · MCP` or `<client> · CLI`.
+pub fn sender_label(sender: &Sender) -> String {
     match sender {
-        Sender::You => YOU,
-        Sender::Agent { name, .. } => name,
+        Sender::You { cli: false } => YOU.to_owned(),
+        Sender::You { cli: true } => format!("{YOU}{VIA_SEPARATOR}{CLI}"),
+        Sender::Agent { name, cli, .. } => {
+            let via = if *cli { CLI } else { MCP };
+            format!("{name}{VIA_SEPARATOR}{via}")
+        }
     }
 }
 
-fn initial(name: &str) -> String {
-    name.chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().collect())
-        .unwrap_or_default()
+/// The client's name, or what an agent is called when it gave none.
+pub fn agent_name(client: Option<&str>) -> &str {
+    client.filter(|name| !name.trim().is_empty()).unwrap_or(UNNAMED_AGENT)
 }
 
-/// A tool call's outcome as a tag; `ok` is the quiet default and has none.
-pub fn outcome_tag(outcome: &str) -> Option<(&str, Tone)> {
+/// Two letters for an agent's chip: the initials of its first two words, else the first two
+/// letters of its one word, the second in lower case, so `Claude Code` is `CC` and `Cursor` `Cu`.
+pub fn monogram(name: &str) -> String {
+    let mut words = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let first = words.next().unwrap_or_default();
+    let mut letters = first.chars();
+    let Some(lead) = letters.next() else {
+        return String::new();
+    };
+    let second = match words.next().and_then(|word| word.chars().next()) {
+        Some(initial) => initial.to_uppercase().collect::<String>(),
+        None => letters.next().map(|c| c.to_lowercase().collect()).unwrap_or_default(),
+    };
+    format!("{}{second}", lead.to_uppercase())
+}
+
+/// How an entry's agent block opens: `<client> through MCP` or `<client> through the CLI`.
+pub fn agent_lead(client: Option<&str>, via: HistoryVia) -> String {
+    let way = if via == HistoryVia::Cli {
+        THROUGH_CLI
+    } else {
+        THROUGH_MCP
+    };
+    format!("{} {way}", agent_name(client))
+}
+
+/// What an entry's facts add for the way it came in: `CLI` for the reader's own command line.
+pub fn facts_via(row: &HistoryRow) -> Option<&'static str> {
+    (row.agent.is_none() && row.via == HistoryVia::Cli).then_some(CLI)
+}
+
+/// A tool call's outcome as a tag. A success says what the tool did; a refusal says so.
+pub fn outcome_tag<'a>(tool: &str, outcome: &'a str) -> (&'a str, Tone) {
     match outcome {
-        OK_OUTCOME => None,
-        UNAUTHORIZED_OUTCOME => Some((UNAUTHORIZED_OUTCOME, Tone::Danger)),
-        REFUSED_OUTCOME => Some((REFUSED_OUTCOME, Tone::Warn)),
-        other => Some((other, Tone::Warn)),
+        OK_OUTCOME => (success_verb(tool), Tone::Neutral),
+        UNAUTHORIZED_OUTCOME => (UNAUTHORIZED_OUTCOME, Tone::Danger),
+        REFUSED_OUTCOME => (REFUSED_OUTCOME, Tone::Warn),
+        other => (other, Tone::Warn),
+    }
+}
+
+fn success_verb(tool: &str) -> &'static str {
+    if EDIT_TOOLS.contains(&tool) {
+        EDITED
+    } else if tool == CANCEL_TOOL {
+        CANCELLED
+    } else if tool == RUN_TOOL {
+        RAN
+    } else {
+        READ
     }
 }
 
@@ -185,9 +259,49 @@ pub fn shown_rows(rows: &[HistoryRow], source: HistorySource) -> Vec<HistoryRow>
     rows.iter().filter(|row| matches_source(row, source)).cloned().collect()
 }
 
-/// The picker's chip: `HH:MM:SS · k of n`, the newest of three being `3 of 3`.
-pub fn pick_label(clock: &str, position: usize, total: usize) -> String {
-    format!("{clock} · {position} of {total}")
+/// The picker chip's count after its time: `k of n`, the newest of three being `3 of 3`.
+pub fn pick_position(position: usize, total: usize) -> String {
+    format!("{position} of {total}")
+}
+
+/// The picker menu's heading: `<request> · N responses`.
+pub fn pick_heading(name: &str, total: usize) -> String {
+    let noun = if total == 1 { "response" } else { "responses" };
+    format!("{name} · {total} {noun}")
+}
+
+/// Each row's time in the picker: `clock`'s reading, with milliseconds when another row was sent
+/// in the same second, so two quick sends never read alike.
+pub fn pick_clocks(rows: &[HistoryRow], clock: impl Fn(u64) -> String) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            let second = row.at / MS_PER_SECOND;
+            let shared = rows
+                .iter()
+                .any(|other| other.id != row.id && other.at / MS_PER_SECOND == second);
+            if shared {
+                format!("{}.{:03}", clock(row.at), row.at % MS_PER_SECOND)
+            } else {
+                clock(row.at)
+            }
+        })
+        .collect()
+}
+
+/// Whether the rows came from more than one sender, the only time the picker names them.
+pub fn senders_mixed(rows: &[HistoryRow]) -> bool {
+    let mut labels = rows.iter().map(|row| sender_label(&row_sender(row)));
+    let first = labels.next();
+    labels.any(|label| Some(label) != first)
+}
+
+/// A time with its day before it unless it is today's: `14:02:11`, `Yesterday 14:02:11`.
+pub fn day_stamp(day: Day, today: Day, yesterday: Day, clock: &str) -> String {
+    if day == today {
+        clock.to_owned()
+    } else {
+        format!("{} {clock}", day_label(day, today, yesterday))
+    }
 }
 
 /// Where `id` is among `rows` (newest first), counted from 1 at the oldest, so a new send makes
@@ -202,15 +316,6 @@ pub fn chip_row(rows: &[HistoryRow], picked: Option<i64>) -> Option<(&HistoryRow
     match picked {
         Some(id) => position_of(rows, id).map(|position| (&rows[rows.len() - position], position)),
         None => rows.first().map(|row| (row, rows.len())),
-    }
-}
-
-/// What a picker item says after its time and status: how long it took and who sent it.
-pub fn pick_detail(row: &HistoryRow) -> String {
-    let who = sender(row.agent.as_deref());
-    match row.duration_ms {
-        Some(ms) => format!("{} · {}", format_duration(ms), sender_label(&who)),
-        None => sender_label(&who).to_owned(),
     }
 }
 
@@ -428,6 +533,11 @@ mod tests {
             size: Some(10),
             agent: agent.map(str::to_owned),
             outcome: None,
+            via: if agent.is_some() {
+                HistoryVia::Mcp
+            } else {
+                HistoryVia::App
+            },
         }
     }
 
@@ -498,24 +608,72 @@ mod tests {
     }
 
     #[test]
-    fn given_an_agent_when_named_then_its_initial_is_its_first_letter_upper_cased() {
-        assert_eq!(sender(None), Sender::You);
-        assert_eq!(
-            sender(Some("claude-code")),
-            Sender::Agent {
-                name: "claude-code".to_owned(),
-                initial: "C".to_owned()
-            }
-        );
-        assert_eq!(sender_label(&sender(Some(" "))), "Agent");
-        assert_eq!(sender_label(&Sender::You), "You");
+    fn given_names_when_monogrammed_then_two_words_give_initials_and_one_gives_two_letters() {
+        assert_eq!(monogram("Claude Code"), "CC");
+        assert_eq!(monogram("claude-code"), "CC");
+        assert_eq!(monogram("Cursor"), "Cu");
+        assert_eq!(monogram("X"), "X");
+        assert_eq!(monogram(""), "");
     }
 
     #[test]
-    fn given_tool_outcomes_when_tagged_then_ok_is_quiet_and_the_rest_are_toned() {
-        assert_eq!(outcome_tag("ok"), None);
-        assert_eq!(outcome_tag("refused"), Some(("refused", Tone::Warn)));
-        assert_eq!(outcome_tag("unauthorized"), Some(("unauthorized", Tone::Danger)));
+    fn given_senders_when_labelled_then_the_way_in_follows_the_name() {
+        assert_eq!(sender(None, HistoryVia::App), Sender::You { cli: false });
+        assert_eq!(
+            sender(Some("claude-code"), HistoryVia::Mcp),
+            Sender::Agent {
+                name: "claude-code".to_owned(),
+                monogram: "CC".to_owned(),
+                cli: false,
+            }
+        );
+        assert_eq!(sender_label(&sender(None, HistoryVia::App)), "You");
+        assert_eq!(sender_label(&sender(None, HistoryVia::Cli)), "You · CLI");
+        assert_eq!(sender_label(&sender(Some("Cursor"), HistoryVia::Mcp)), "Cursor · MCP");
+        assert_eq!(sender_label(&sender(Some("Cursor"), HistoryVia::Cli)), "Cursor · CLI");
+        assert_eq!(sender_label(&sender(Some(" "), HistoryVia::Mcp)), "Agent · MCP");
+    }
+
+    #[test]
+    fn given_a_tool_row_when_its_sender_is_read_then_it_came_through_mcp() {
+        let tool = HistoryRow {
+            kind: HistoryKind::Tool,
+            via: HistoryVia::Cli,
+            ..row(1, 1, Some("Codex"))
+        };
+        assert_eq!(sender_label(&row_sender(&tool)), "Codex · MCP");
+    }
+
+    #[test]
+    fn given_an_agent_entry_when_led_then_it_names_the_way_in() {
+        assert_eq!(agent_lead(Some("Codex"), HistoryVia::Mcp), "Codex through MCP");
+        assert_eq!(agent_lead(Some("Codex"), HistoryVia::Cli), "Codex through the CLI");
+        assert_eq!(agent_lead(None, HistoryVia::Mcp), "Agent through MCP");
+    }
+
+    #[test]
+    fn given_the_readers_cli_send_when_its_facts_are_read_then_they_say_cli() {
+        let cli = HistoryRow {
+            via: HistoryVia::Cli,
+            ..row(1, 1, None)
+        };
+        assert_eq!(facts_via(&cli), Some("CLI"));
+        assert_eq!(facts_via(&row(2, 2, None)), None);
+        let agent = HistoryRow {
+            via: HistoryVia::Cli,
+            ..row(3, 3, Some("Codex"))
+        };
+        assert_eq!(facts_via(&agent), None);
+    }
+
+    #[test]
+    fn given_tool_outcomes_when_tagged_then_a_success_says_what_the_tool_did() {
+        assert_eq!(outcome_tag("set_variable", "ok"), ("edited", Tone::Neutral));
+        assert_eq!(outcome_tag("cancel_run", "ok"), ("cancelled", Tone::Neutral));
+        assert_eq!(outcome_tag("read_body", "ok"), ("read", Tone::Neutral));
+        assert_eq!(outcome_tag("run", "ok"), ("ran", Tone::Neutral));
+        assert_eq!(outcome_tag("write_request", "refused"), ("refused", Tone::Warn));
+        assert_eq!(outcome_tag("run", "unauthorized"), ("unauthorized", Tone::Danger));
     }
 
     #[test]
@@ -540,7 +698,9 @@ mod tests {
         assert_eq!(position_of(&rows, 9), Some(3));
         assert_eq!(position_of(&rows, 4), Some(1));
         assert_eq!(position_of(&rows, 1), None);
-        assert_eq!(pick_label("14:02:11", 3, 3), "14:02:11 · 3 of 3");
+        assert_eq!(pick_position(3, 3), "3 of 3");
+        assert_eq!(pick_heading("Login", 3), "Login · 3 responses");
+        assert_eq!(pick_heading("Login", 1), "Login · 1 response");
     }
 
     #[test]
@@ -553,14 +713,26 @@ mod tests {
     }
 
     #[test]
-    fn given_a_row_when_offered_in_the_picker_then_it_says_how_long_and_who() {
-        assert_eq!(pick_detail(&row(1, 1, None)), "12ms · You");
-        assert_eq!(pick_detail(&row(1, 1, Some("Claude"))), "12ms · Claude");
-        let unmeasured = HistoryRow {
-            duration_ms: None,
-            ..row(1, 1, Some(""))
-        };
-        assert_eq!(pick_detail(&unmeasured), "Agent");
+    fn given_two_sends_in_one_second_when_timed_then_only_they_show_milliseconds() {
+        let rows = [row(3, 5_250, None), row(2, 5_040, None), row(1, 3_000, None)];
+        let clock = |at: u64| format!("t{}", at / 1000);
+        assert_eq!(pick_clocks(&rows, clock), ["t5.250", "t5.040", "t3"]);
+    }
+
+    #[test]
+    fn given_rows_when_their_senders_are_compared_then_only_a_mix_is_named() {
+        assert!(!senders_mixed(&[row(1, 1, None), row(2, 2, None)]));
+        assert!(senders_mixed(&[row(1, 1, None), row(2, 2, Some("Codex"))]));
+        assert!(!senders_mixed(&[]));
+    }
+
+    #[test]
+    fn given_a_time_when_stamped_then_only_another_days_names_its_day() {
+        assert_eq!(day_stamp(TODAY_DAY, TODAY_DAY, YESTERDAY_DAY, "14:02:11"), "14:02:11");
+        assert_eq!(
+            day_stamp(YESTERDAY_DAY, TODAY_DAY, YESTERDAY_DAY, "14:02:11"),
+            "Yesterday 14:02:11"
+        );
     }
 
     #[test]

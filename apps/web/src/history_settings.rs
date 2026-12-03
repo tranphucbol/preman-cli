@@ -17,16 +17,22 @@ use crate::session::{Ask, SessionStore};
 
 const CHECK_LABEL: &str = "flex items-center gap-1.5 text-2xs text-ink-dim";
 const CHECK: &str = "size-3 accent-accent";
-const NUMBER_FIELD: &str =
-    "h-control-lg w-28 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink";
+/// A count is read right-aligned in even figures, and typed without the native stepper.
+const NUMBER_FIELD: &str = "h-control-lg w-28 rounded-sm border border-line-strong bg-control px-2 text-right font-mono text-2xs tabular-nums text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const UNIT: &str = "min-w-0 text-2xs text-ink-faint";
-const GRID: &str = "grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] items-center gap-x-4";
-const CELL: &str = "border-b border-line py-1 text-2xs";
-const HISTORY_HINT: &str = "Every request sent from this app, by you or by an agent through MCP, with its response. Kept on this computer only.";
+/// The rule is the row's, unbroken; a table draws it across the cells' gaps where a grid cannot.
+const TABLE: &str = "w-full max-w-[760px] border-collapse text-2xs";
+const HEAD_ROW: &str = "h-row border-b border-line-strong";
+const BODY_ROW: &str = "h-row border-b border-line";
+const HEAD_CELL: &str = "px-2 text-left font-normal text-ink-faint";
+const HEAD_NUMBER: &str = "whitespace-nowrap px-2 text-right font-normal text-ink-faint";
+const NAME_CELL: &str = "w-full max-w-0 truncate px-2 text-ink";
+const NUMBER_CELL: &str = "px-2 text-right whitespace-nowrap tabular-nums text-ink-dim";
+const ACTION_CELL: &str = "px-0 text-right";
+const HISTORY_HINT: &str = "Every request preman sends, by you or by an agent, from this app, through MCP or from the command line, with its response. Kept on this computer only.";
 const OFF_NOTE: &str = "Turning it off stops recording; what is already kept stays until you clear it.";
 const SECRETS_WARNING: &str = "Requests are kept exactly as sent, so passwords, tokens and secret variables are in the file. Only your user account can read it.";
 const KEEP_HINT: &str = "Oldest entries go first when a workspace passes either limit.";
-const WORKSPACES_HINT: &str = "What each workspace's history holds.";
 const NO_WORKSPACES_HINT: &str = "Nothing is kept yet.";
 const CLEAR_ALL_BODY: &str = "Every entry of every workspace is deleted. This cannot be undone.";
 /// The smallest limits the fields take: a zero would keep nothing while recording stays on.
@@ -98,22 +104,29 @@ pub fn HistorySettingsSection() -> Element {
     rsx! {
         Section { title: "History", hint: HISTORY_HINT,
             div { class: "flex flex-col gap-1.5",
-                label { class: CHECK_LABEL,
-                    input {
-                        id: "history-enabled",
-                        r#type: "checkbox",
-                        class: CHECK,
-                        checked: settings.enabled,
-                        onchange: move |event| {
-                            let enabled = event.checked();
-                            save(&|next| next.enabled = enabled);
-                        },
+                dl { class: "flex flex-col gap-1.5",
+                    Row { term: "Recording",
+                        div { class: "flex min-w-0 flex-col gap-0.5",
+                            label { class: CHECK_LABEL,
+                                input {
+                                    id: "history-enabled",
+                                    r#type: "checkbox",
+                                    class: CHECK,
+                                    checked: settings.enabled,
+                                    onchange: move |event| {
+                                        let enabled = event.checked();
+                                        save(&|next| next.enabled = enabled);
+                                    },
+                                }
+                                "Record history"
+                            }
+                            // Under the label, past the box and its gap.
+                            p { class: "pl-4.5 text-2xs text-ink-faint", {OFF_NOTE} }
+                        }
                     }
-                    "Record history"
                 }
-                p { class: "text-2xs text-ink-faint", {OFF_NOTE} }
-                p { id: "history-secrets", class: "flex items-start gap-1.5 text-2xs text-warn",
-                    {glyph(icons::WARNING, ICON_SIZE, "shrink-0")}
+                p { id: "history-secrets", class: "flex items-start gap-1.5 text-2xs text-ink-dim",
+                    {glyph(icons::WARNING, ICON_SIZE, "shrink-0 text-warn")}
                     span { {SECRETS_WARNING} }
                 }
                 if let Some(error) = current.error.as_ref() {
@@ -149,7 +162,7 @@ pub fn HistorySettingsSection() -> Element {
                         bytes: settings.max_body_bytes,
                         on_commit: move |bytes| save(&|next| next.max_body_bytes = bytes),
                     }
-                    span { class: UNIT, "MB each; longer ones are cut and marked" }
+                    span { class: UNIT, "MB each; larger ones are cut and marked" }
                 }
                 Row { term: "Total",
                     MegabyteField {
@@ -170,36 +183,44 @@ pub fn HistorySettingsSection() -> Element {
                 }
             }
         }
-        Section { title: "Workspaces", hint: WORKSPACES_HINT,
+        Section { title: "Workspaces", hint: "",
             if current.workspaces.is_empty() {
                 p { class: "text-2xs text-ink-faint", {NO_WORKSPACES_HINT} }
             } else {
-                div { id: "history-workspaces", class: GRID,
-                    span { class: "{CELL} text-ink-faint", "Workspace" }
-                    span { class: "{CELL} text-right text-ink-faint", "Entries" }
-                    span { class: "{CELL} text-right text-ink-faint", "By agents" }
-                    span { class: "{CELL} text-right text-ink-faint", "Size" }
-                    span { class: CELL }
-                    for usage in current.workspaces.iter().cloned() {
-                        div { key: "{usage.root}", class: "contents",
-                            span { class: "{CELL} min-w-0 truncate text-ink", title: "{usage.root}", "{usage.name}" }
-                            span { class: "{CELL} text-right font-mono text-ink-dim", "{usage.entries}" }
-                            span { class: "{CELL} text-right font-mono text-ink-dim", "{usage.by_agents}" }
-                            span { class: "{CELL} text-right font-mono text-ink-dim", "{format_bytes(usage.bytes)}" }
-                            span { class: CELL,
-                                Button {
-                                    variant: Variant::Quiet,
-                                    disabled: usage.entries == 0,
-                                    onclick: {
-                                        let root = usage.root.clone();
-                                        let name = usage.name.clone();
-                                        move |_| clear(
-                                            Some(root.clone()),
-                                            format!("Clear the history of {name}?"),
-                                            format!("Every entry kept for {name} is deleted. This cannot be undone."),
-                                        )
-                                    },
-                                    "Clear"
+                table { id: "history-workspaces", class: TABLE,
+                    thead {
+                        tr { class: HEAD_ROW,
+                            th { class: HEAD_CELL, scope: "col", "Workspace" }
+                            th { class: HEAD_NUMBER, scope: "col", "Entries" }
+                            th { class: HEAD_NUMBER, scope: "col", "By agents" }
+                            th { class: HEAD_NUMBER, scope: "col", "Size" }
+                            th { class: HEAD_CELL, scope: "col",
+                                span { class: "sr-only", "Actions" }
+                            }
+                        }
+                    }
+                    tbody {
+                        for usage in current.workspaces.iter().cloned() {
+                            tr { key: "{usage.root}", class: BODY_ROW,
+                                td { class: NAME_CELL, title: "{usage.root}", "{usage.name}" }
+                                td { class: NUMBER_CELL, "{usage.entries}" }
+                                td { class: NUMBER_CELL, "{usage.by_agents}" }
+                                td { class: NUMBER_CELL, "{format_bytes(usage.bytes)}" }
+                                td { class: ACTION_CELL,
+                                    Button {
+                                        variant: Variant::Quiet,
+                                        disabled: usage.entries == 0,
+                                        onclick: {
+                                            let root = usage.root.clone();
+                                            let name = usage.name.clone();
+                                            move |_| clear(
+                                                Some(root.clone()),
+                                                format!("Clear the history of {name}?"),
+                                                format!("Every entry kept for {name} is deleted. This cannot be undone."),
+                                            )
+                                        },
+                                        "Clear"
+                                    }
                                 }
                             }
                         }

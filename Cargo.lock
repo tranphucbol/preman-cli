@@ -4552,6 +4552,7 @@ dependencies = [
  "preman-api",
  "preman-errors",
  "preman-grpc",
+ "preman-history",
  "preman-http",
  "preman-postman",
  "preman-protobuf",
@@ -4640,6 +4641,7 @@ dependencies = [
  "objc2-foundation",
  "preman-api",
  "preman-appearance",
+ "preman-history",
  "preman-postman",
  "preman-protocol",
  "preman-report",
@@ -4649,7 +4651,6 @@ dependencies = [
  "preman-yaml",
  "ring",
  "rmcp",
- "rusqlite",
  "serde",
  "serde_json",
  "sysinfo",
@@ -4712,6 +4713,18 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "url",
+]
+
+[[package]]
+name = "preman-history"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "preman-runner",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -4801,6 +4814,7 @@ dependencies = [
 name = "preman-protocol"
 version = "0.1.0"
 dependencies = [
+ "preman-history",
  "preman-runner",
  "serde",
  "serde_json",

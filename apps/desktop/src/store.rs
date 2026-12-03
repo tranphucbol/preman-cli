@@ -16,18 +16,14 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use appearance::preferences::Preferences;
-use protocol::history::HistorySettings;
 use protocol::mcp::McpSettings;
 use protocol::session::{Layout, SessionSnapshot, WorkspaceHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub const STATE_FILE: &str = "state.json";
-/// A throwaway profile for a test run, in place of the platform's app data directory: the
-/// WebdriverIO suite's equivalent of the Electron harness's `--user-data-dir`.
-pub const PROFILE_ENV: &str = "PREMAN_PROFILE_DIR";
 /// `main.ts`'s `APP_NAME`: Electron's `userData` is the platform's app data directory joined with it.
-pub const APP_DIR: &str = "preman";
+pub const APP_DIR: &str = preman_history::store::APP_DIR;
 const STATE_VERSION: u64 = 1;
 const PARTIAL_EXTENSION: &str = "json.partial";
 const JSON_INDENT: &[u8] = b"  ";
@@ -41,8 +37,6 @@ const LAYOUT_KEY: &str = "layout";
 /// Nor this one: the MCP server's settings and token (record 092).
 const MCP_KEY: &str = "mcp";
 const MCP_TOKEN_KEY: &str = "token";
-/// Nor this one: what Settings → History chose (record 095). The history itself is not here.
-const HISTORY_KEY: &str = "history";
 /// The errnos `store.ts` reports as a refusal rather than a corrupt file: `EPERM` and `EACCES`.
 const REFUSALS: [(i32, &str); 2] = [(1, "EPERM"), (13, "EACCES")];
 pub const DEFAULT_WIDTH: f64 = 1440.0;
@@ -399,22 +393,6 @@ impl Store {
             .and_then(Value::as_str)
             .filter(|token| !token.is_empty())
             .map(str::to_owned)
-    }
-
-    pub fn history_settings(&self) -> HistorySettings {
-        self.lock()
-            .extra
-            .get(HISTORY_KEY)
-            .cloned()
-            .and_then(|history| serde_json::from_value(history).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save_history_settings(&self, settings: &HistorySettings) -> io::Result<()> {
-        let value = serde_json::to_value(settings)?;
-        self.update(|state| {
-            state.extra.insert(HISTORY_KEY.to_owned(), value);
-        })
     }
 
     pub fn save_mcp_token(&self, token: &str) -> io::Result<()> {

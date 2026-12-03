@@ -902,7 +902,7 @@ fn picker_entries(workspaces: &[WorkspaceHandle]) -> Vec<Entry<Pick>> {
         .map(|workspace| Entry::item(workspace.name.clone(), rsx! {}, Pick::Switch(workspace.root.clone())))
         .collect();
     if !entries.is_empty() {
-        entries.insert(0, Entry::Label(RECENT_LABEL));
+        entries.insert(0, Entry::label(RECENT_LABEL));
         entries.push(Entry::Separator);
     }
     entries.push(Entry::item("Open workspace…", rsx! {}, Pick::Open).shortcut("⌘⇧O"));

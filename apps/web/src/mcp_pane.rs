@@ -3,14 +3,13 @@
 
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::history::UNNAMED_AGENT;
 use protocol::mcp::{McpActivity, McpSettings, McpState, McpStatus};
 
 use crate::bridge;
 use crate::controls::{Button, CopyButton, CopyRead, TabTrigger, Variant as ButtonVariant, tone_tag};
 use crate::diagnostics_pane::{Row, Section};
-use crate::history_pane::HistoryFeed;
-use crate::model::history::outcome_tag;
+use crate::history_pane::{HistoryFeed, stamp};
+use crate::model::history::{agent_name, outcome_tag, workspace_name};
 use crate::model::mcp::{Client, Transport, snippet};
 use crate::model::response::format_duration;
 use crate::session::SessionStore;
@@ -31,7 +30,10 @@ const COPIED_LABEL: &str = "Copied";
 const SERVER_HINT: &str = "Lets an agent on this machine list, read and run this app's requests. Off until turned on here, and only ever on 127.0.0.1.";
 const ACCESS_HINT: &str = "Reading is what turning the server on allows. Running and editing are asked for separately, because they can change something.";
 const CONNECT_HINT: &str = "Pick the agent and how it connects, then paste what you copy into its MCP config.";
-const ACTIVITY_HINT: &str = "The tools agents called, in every workspace, newest first.";
+const ACTIVITY_HINT: &str = "From every workspace.";
+/// A table, so each column lines up whatever the tool, workspace or client is called.
+const ACTIVITY_TABLE: &str = "w-full max-w-[760px] border-collapse text-2xs";
+const ACTIVITY_CELL: &str = "px-2 whitespace-nowrap first:pl-0 last:pr-0";
 const NO_ACTIVITY_HINT: &str = "No agent has called a tool yet.";
 /// The shell keeps this many; the list shows them all.
 const ACTIVITY_SHOWN: usize = 20;
@@ -244,9 +246,11 @@ pub fn McpSection() -> Element {
             if current.activity.is_empty() {
                 p { id: "mcp-activity-empty", class: "text-2xs text-ink-faint", {NO_ACTIVITY_HINT} }
             } else {
-                div { id: "mcp-activity", class: "flex flex-col",
-                    for (at , each) in current.activity.iter().take(ACTIVITY_SHOWN).enumerate() {
-                        ActivityRow { key: "{at}", activity: each.clone() }
+                table { id: "mcp-activity", class: ACTIVITY_TABLE,
+                    tbody {
+                        for (at , each) in current.activity.iter().take(ACTIVITY_SHOWN).enumerate() {
+                            ActivityRow { key: "{at}", activity: each.clone() }
+                        }
                     }
                 }
             }
@@ -256,19 +260,25 @@ pub fn McpSection() -> Element {
 
 #[component]
 fn ActivityRow(activity: McpActivity) -> Element {
-    let time = crate::dom::local_clock(activity.at as f64);
+    let time = stamp(activity.at);
     let duration = format_duration(activity.duration_ms as f64);
-    let client = activity.client.clone().unwrap_or_else(|| UNNAMED_AGENT.to_owned());
+    let client = agent_name(activity.client.as_deref()).to_owned();
+    let workspace = activity
+        .root
+        .as_deref()
+        .map(workspace_name)
+        .unwrap_or_default()
+        .to_owned();
+    let (label, tone) = outcome_tag(&activity.tool, activity.outcome.as_str());
     rsx! {
-        div { class: "flex items-center gap-2 border-b border-line py-1 text-2xs",
-            span { class: "shrink-0 font-mono text-ink-faint", "{time}" }
-            span { class: "shrink-0 font-mono text-ink", "{activity.tool}" }
-            span { class: "min-w-0 flex-1 truncate text-ink-dim", title: activity.target.clone(), {activity.target.clone().unwrap_or_default()} }
-            span { class: "shrink-0 text-ink-faint", "{client}" }
-            if let Some((label, tone)) = outcome_tag(activity.outcome.as_str()) {
-                {tone_tag(label, tone)}
-            }
-            span { class: "w-14 shrink-0 text-right text-ink-faint", "{duration}" }
+        tr { class: "h-row border-b border-line",
+            td { class: "{ACTIVITY_CELL} font-mono tabular-nums text-ink-faint", "{time}" }
+            td { class: "{ACTIVITY_CELL} font-mono text-ink", "{activity.tool}" }
+            td { class: "w-full max-w-0 truncate px-2 text-ink-dim", title: activity.target.clone(), {activity.target.clone().unwrap_or_default()} }
+            td { class: "{ACTIVITY_CELL} max-w-40 truncate text-ink-faint", title: activity.root.clone(), "{workspace}" }
+            td { class: ACTIVITY_CELL, {tone_tag(label, tone)} }
+            td { class: "{ACTIVITY_CELL} text-ink-faint", "{client}" }
+            td { class: "{ACTIVITY_CELL} text-right tabular-nums text-ink-faint", "{duration}" }
         }
     }
 }
