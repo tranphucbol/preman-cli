@@ -240,7 +240,7 @@ fn trust(diagnostics: &crate::diagnostics::Diagnostics) -> Trust {
     if let Some(pem) = env(PUBLIC_KEY_ENV) {
         return match crate::update::manifest::PublicKey::from_pem(&pem) {
             Ok(key) => Trust {
-                key,
+                keys: vec![key],
                 asset_url_prefixes: trust
                     .asset_url_prefixes
                     .into_iter()
