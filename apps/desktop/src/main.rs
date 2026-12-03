@@ -9,6 +9,7 @@
 
 mod diagnostics;
 mod dialogs;
+mod editor;
 mod engine;
 mod engine_host;
 mod hosts;
@@ -474,21 +475,63 @@ fn reveal_in_file_manager(
     lifecycle::reveal_in_file_manager(Path::new(&target)).map_err(|error| error.to_string())
 }
 
-/// Async, so the wait for macOS `open` to find a handler is not on the main thread.
+/// The editor `open_file` takes to a line, by name; none when a file opens in its default app, at
+/// its top. The page promises a line only when there is one to take it there.
 #[tauri::command]
-async fn open_in_default_app(
-    #[cfg_attr(not(feature = "e2e"), expect(unused_variables))] app: AppHandle,
-    target: String,
-) -> Result<(), String> {
+async fn line_editor(#[cfg_attr(not(feature = "e2e"), expect(unused_variables))] app: AppHandle) -> Option<String> {
+    #[cfg(feature = "e2e")]
+    if let Some(editor) = app.try_state::<E2eEditor>() {
+        return lock(&editor.0).clone();
+    }
+    tauri::async_runtime::spawn_blocking(|| editor::here().map(|found| found.name.to_owned()))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// `target` at `line` and `column` in the user's editor when one takes a line (`editor.rs`), and in
+/// its default app otherwise, or when that editor would not start. Async, so the wait for macOS
+/// `open` to find a handler is not on the main thread.
+#[tauri::command]
+async fn open_file(app: AppHandle, target: String, line: Option<u32>, column: Option<u32>) -> Result<(), String> {
     #[cfg(feature = "e2e")]
     if let Some(launches) = app.try_state::<E2eLaunches>() {
-        launches.record(E2eLaunches::OPEN, &target);
+        let editor = app.try_state::<E2eEditor>().and_then(|editor| lock(&editor.0).clone());
+        let opened = match (editor, line) {
+            (Some(_), Some(line)) => match column {
+                Some(column) => format!("{target}:{line}:{column}"),
+                None => format!("{target}:{line}"),
+            },
+            _ => target,
+        };
+        launches.record(E2eLaunches::OPEN, &opened);
         return Ok(());
     }
-    tauri::async_runtime::spawn_blocking(move || lifecycle::open_in_default_app(Path::new(&target)))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&target);
+        let at_line = line.and_then(|line| editor::here().map(|found| (found, line)));
+        let refused = match at_line {
+            Some((found, line)) => match found.open_at(path, line, column) {
+                Ok(command) => {
+                    return Ok(Some((
+                        Level::Info,
+                        format!("opened {target} in {}: {command}", found.name),
+                    )));
+                }
+                Err(error) => format!("{} did not start for {target}: {error}", found.name),
+            },
+            None => return lifecycle::open_in_default_app(path).map(|()| None),
+        };
+        lifecycle::open_in_default_app(path)
+            .map(|()| Some((Level::Warn, format!("{refused}; opened it in its default app"))))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if let Some((level, note)) = opened {
+        app.state::<Shell>().note(level, &note);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -649,13 +692,35 @@ struct E2eLaunches(Mutex<Vec<String>>);
 impl E2eLaunches {
     const OPEN: &str = "open";
     const REVEAL: &str = "reveal";
+    /// Set to `real`, the e2e build hands files on for real and names this machine's editor: a
+    /// live check that the click lands in the editor at the line, which no recording proves.
+    const REAL_ENV: &str = "PREMAN_E2E_LAUNCHES";
+    const REAL: &str = "real";
+
+    fn held() -> bool {
+        std::env::var(Self::REAL_ENV).as_deref() != Ok(Self::REAL)
+    }
 
     fn record(&self, verb: &str, target: &str) {
         lock(&self.0).push(format!("{verb} {target}"));
     }
 }
 
-/// What the app would have opened or revealed since it started.
+/// The editor `line_editor` names while a spec runs, instead of whatever this machine has: none
+/// until a spec sets one, so a run here and one in CI see the same page.
+#[cfg(feature = "e2e")]
+#[derive(Default)]
+struct E2eEditor(Mutex<Option<String>>);
+
+/// Stands an editor that takes a line in, or takes it away (`None`).
+#[cfg(feature = "e2e")]
+#[tauri::command]
+fn e2e_line_editor(editor: State<'_, E2eEditor>, name: Option<String>) {
+    *lock(&editor.0) = name;
+}
+
+/// What the app would have opened or revealed since it started; `open <path>:<line>:<column>` when
+/// an editor would have been taken to the place.
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn e2e_launches(launches: State<'_, E2eLaunches>) -> Vec<String> {
@@ -954,7 +1019,8 @@ fn main() {
             create_workspace,
             forget_workspace,
             reveal_in_file_manager,
-            open_in_default_app,
+            line_editor,
+            open_file,
             list_postman_workspaces,
             migrate_postman_workspace,
             read_session,
@@ -986,7 +1052,8 @@ fn main() {
             e2e_traffic_light_frame,
             e2e_record_gestures,
             e2e_gestures,
-            e2e_launches
+            e2e_launches,
+            e2e_line_editor
         ]);
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -1006,7 +1073,8 @@ fn main() {
         create_workspace,
         forget_workspace,
         reveal_in_file_manager,
-        open_in_default_app,
+        line_editor,
+        open_file,
         list_postman_workspaces,
         migrate_postman_workspace,
         read_session,
@@ -1038,7 +1106,10 @@ fn main() {
             #[cfg(feature = "e2e")]
             app.manage(E2eGestures::default());
             #[cfg(feature = "e2e")]
-            app.manage(E2eLaunches::default());
+            if E2eLaunches::held() {
+                app.manage(E2eLaunches::default());
+                app.manage(E2eEditor::default());
+            }
             let webview = tauri::webview_version().unwrap_or_default();
             log.write(
                 Level::Info,

@@ -104,6 +104,7 @@ code, each naming the ADRs it came from.
 | [088](088-the-requests-proto-is-shown-in-the-method-bar.md)                | A request's proto is shown in the method bar, and the engine describes it                  |
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
 | [091](091-copy-says-why-an-onmessage-script-is-left-out.md)                | `preman copy` says why an `onMessage` script is left out                                   |
+| [093](093-a-proto-failure-opens-at-its-line-in-an-editor.md)               | A proto failure opens at its line in the user's editor, when there is one                  |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -559,5 +560,10 @@ keeping `-import-path`, `protos --check`, and lint's `grpc-method-unknown`.
 
 091 closes that review's item 11: `preman copy` gave an `onMessage` script the reason meant for a
 script that sets a header, and now gives it its own, kept as known differences like 085's.
+
+093 makes 085's place something a click reaches: the shell finds an editor that takes a line
+(`$VISUAL`, `$EDITOR`, then the known CLIs installed) and opens the failing file there, from every
+surface that shows a proto failure's location. Without one the file opens in its default app and
+the label no longer names the place.
 
 `TEMPLATE.md` is the shape of a new one.

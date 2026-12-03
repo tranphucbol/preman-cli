@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 
 use crate::controls::{Tier, Variant, button_class};
 use crate::model::palette::{ProtoFailure, RowAction};
+use crate::open_file::use_line_editor;
 
 const BLOCK_CLASS: &str = "rounded-sm border border-danger/30 bg-danger/10 px-2 py-1.5 select-text";
 const MESSAGE_CLASS: &str = "font-mono text-xs break-words whitespace-pre-wrap text-danger";
@@ -26,7 +27,10 @@ const RETRYING_LABEL: &str = "Retrying…";
 pub fn ProtoFailureView(failure: ProtoFailure, retrying: bool, on_action: EventHandler<RowAction>) -> Element {
     let neutral = button_class(Variant::Neutral, Some(Tier::Chrome));
     let quiet = button_class(Variant::Quiet, Some(Tier::Chrome));
-    let opens = failure.file.is_some();
+    let line_editor = use_line_editor();
+    let editor = line_editor.read().clone();
+    let open_label = failure.open_label(editor.is_some());
+    let open_hint = failure.open.as_ref().map(|open| open.hint(editor.as_deref()));
     rsx! {
         div { id: "method-picker-failure", class: BLOCK_CLASS,
             p { id: "method-picker-failure-message", class: MESSAGE_CLASS, "{failure.message}" }
@@ -48,14 +52,15 @@ pub fn ProtoFailureView(failure: ProtoFailure, retrying: bool, on_action: EventH
             }
         }
         div { class: "flex flex-wrap items-center gap-2",
-            if opens {
+            if let Some(hint) = open_hint {
                 ActionButton {
                     id: "method-picker-open-file",
                     class: neutral.clone(),
                     action: RowAction::Open,
                     disabled: false,
+                    title: hint,
                     on_action,
-                    "{failure.open_label}"
+                    "{open_label}"
                 }
                 ActionButton {
                     id: "method-picker-reveal-file",
@@ -84,6 +89,7 @@ fn ActionButton(
     class: String,
     action: RowAction,
     disabled: bool,
+    #[props(into)] title: Option<String>,
     on_action: EventHandler<RowAction>,
     children: Element,
 ) -> Element {
@@ -93,6 +99,7 @@ fn ActionButton(
             r#type: "button",
             class,
             disabled,
+            title,
             "data-action": format!("{action:?}").to_lowercase(),
             // Pressed, the filter would lose focus and with it the keys; the click still lands.
             onmousedown: move |event| event.prevent_default(),

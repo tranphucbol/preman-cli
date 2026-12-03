@@ -14,12 +14,13 @@ use protocol::{
 use crate::controls::{Banner, BannerPresence, BannerTone, Button, IconButton, Tier, Variant, tone_tag};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::model::protos::{
-    CHECKING_LABEL, IN_WORKSPACE_LABEL, LINK_REASON, LinkState, MISSING_LABEL, SpecFlags, UNLINK_LABEL, UNLINKED_LABEL,
-    compiles_label, free_name, health_for, health_tag, import_root_label, in_workspace_count, link_compiles,
-    link_states, links_note, location_text, plan_blocked, planned_writes, spec_flags, taken_names, unlink_title,
-    unlinked_count, used_by_label, writes,
+    CHECKING_LABEL, IN_WORKSPACE_LABEL, LINK_REASON, LinkState, MISSING_LABEL, OpenAt, SpecFlags, UNLINK_LABEL,
+    UNLINKED_LABEL, compiles_label, free_name, health_for, health_tag, import_root_label, in_workspace_count,
+    link_compiles, link_states, links_note, location_text, plan_blocked, planned_writes, spec_flags, taken_names,
+    unlink_title, unlinked_count, used_by_label, writes,
 };
 use crate::model::response::Tone;
+use crate::open_file::OpenFileButton;
 use crate::session::{FailureSource, SessionStore};
 use crate::workspace::WorkspaceStore;
 
@@ -564,6 +565,11 @@ fn SpecDetail(health: SpecHealth, on_open: EventHandler<String>) -> Element {
                     }
                     for (at , line) in failure.details.iter().enumerate() {
                         p { key: "{at}", class: "font-mono text-2xs break-all whitespace-pre-wrap text-ink-dim", "{line}" }
+                    }
+                }
+                if let Some(at) = failure.location.as_ref() {
+                    div { class: "flex",
+                        OpenFileButton { open: OpenAt::at(at) }
                     }
                 }
             }

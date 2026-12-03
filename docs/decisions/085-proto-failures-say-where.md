@@ -56,3 +56,5 @@ cases under `target/` before it replays them (one case). The existing known diff
 Finding a suggestion walks the import roots, at most eight directories deep and five thousand
 files per root, and only after an import was not found. The page does not draw the location yet;
 the data is there for it.
+
+Note, 2026-12-03: the page draws it now, and 093 opens the file at it in the user's editor.

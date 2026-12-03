@@ -21,6 +21,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+use crate::model::protos::OpenAt;
+
 /// What the shell writes onto `window` before any script of the page runs, so the first frame is
 /// already the stored theme. The shell's `boot_script` writes the same shape.
 pub const BOOT_GLOBAL: &str = "__PREMAN_BOOT__";
@@ -346,10 +348,28 @@ pub async fn reveal_in_file_manager(target: &str) -> Result<(), EngineError> {
         .map(drop)
 }
 
-/// Opens `target` in the app the platform opens its kind of file with.
-pub async fn open_in_default_app(target: &str) -> Result<(), EngineError> {
-    let args = to_js(&Target { target }).map_err(unreachable)?;
-    invoke_json::<Option<()>>("open_in_default_app", args).await.map(drop)
+#[derive(Serialize)]
+struct OpenFile<'a> {
+    target: &'a str,
+    line: Option<u32>,
+    column: Option<u32>,
+}
+
+/// Opens `open`'s file at its line and column in the user's editor when one takes a line, and in
+/// the app the platform opens its kind of file with otherwise.
+pub async fn open_file(open: &OpenAt) -> Result<(), EngineError> {
+    let args = to_js(&OpenFile {
+        target: &open.file,
+        line: open.line,
+        column: open.column,
+    })
+    .map_err(unreachable)?;
+    invoke_json::<Option<()>>("open_file", args).await.map(drop)
+}
+
+/// The editor `open_file` takes to a line, by name; `None` when files open at their top.
+pub async fn line_editor() -> Result<Option<String>, EngineError> {
+    invoke_json("line_editor", JsValue::UNDEFINED).await
 }
 
 /// The text on the clipboard, read by the shell: the webview's own clipboard API asks the user

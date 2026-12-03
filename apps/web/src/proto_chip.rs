@@ -14,8 +14,9 @@ use crate::bridge;
 use crate::controls::{Button, Tier, Variant};
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::command::draft_of;
-use crate::model::protos::{ChipTone, chip_face, chip_heading, failure_place, file_name};
+use crate::model::protos::{ChipTone, OpenAt, chip_face, chip_heading, failure_place, file_name};
 use crate::model::request::{edit, field, has_descriptor, read_text, steps};
+use crate::open_file::OpenFileButton;
 use crate::popover;
 use crate::request_editor::apply;
 use crate::session::{Overlay, SessionStore};
@@ -230,6 +231,11 @@ fn ProtoPopover(
     let undeclared = described.as_ref().is_some_and(|description| {
         description.file.is_some() && !description.declared && description.health != SchemaHealth::Missing
     });
+    let open_at = described
+        .as_ref()
+        .and_then(|description| description.failure.as_ref())
+        .and_then(|failure| failure.location.as_ref())
+        .map(OpenAt::at);
     let show = {
         let file = described.as_ref().and_then(|description| description.file.clone());
         move |_| {
@@ -262,6 +268,9 @@ fn ProtoPopover(
                 Some(description) => rsx! { Described { description, undeclared } },
             }
             div { class: ACTIONS_CLASS,
+                if let Some(open) = open_at {
+                    OpenFileButton { id: "proto-open-file", open, before: on_dismiss }
+                }
                 Button {
                     id: "proto-choose",
                     variant: Variant::Neutral,

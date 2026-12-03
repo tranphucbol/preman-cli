@@ -94,13 +94,37 @@ Moving onto a **Not loaded** row shows why below the rows: the loader's message,
 failing line quoted with a caret under the column, and three buttons whose keys work from the
 filter:
 
-| Button                 | Keys | Does                                                                                                    |
-| ---------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
-| **Open <file> at L:C** | `⌘↵` | opens the failing file in its default app; the label names the place, the app opens the file at its top |
-| **Reveal**             | `⌥↵` | shows the file in the file manager                                                                      |
-| **Retry**              | `⇧↵` | compiles the protos again and lists the methods again, once the file is fixed                           |
+| Button                 | Keys | Does                                                                          |
+| ---------------------- | ---- | ----------------------------------------------------------------------------- |
+| **Open <file> at L:C** | `⌘↵` | opens the failing file in your editor at the line and column                  |
+| **Reveal**             | `⌥↵` | shows the file in the file manager                                            |
+| **Retry**              | `⇧↵` | compiles the protos again and lists the methods again, once the file is fixed |
 
 On Linux and Windows `⌘` is `Ctrl`. A proto that is missing offers **Retry** only.
+
+### Opening a failure at its line
+
+The same **Open** button sits wherever a proto failure says where it is: the picker's **Not
+loaded** row, a failed row in **Protos**, the proto chip's card and the response pane when a send
+stopped on its proto. It opens the file at the line and column in the first of these the app
+finds:
+
+1. the editor `$VISUAL`, then `$EDITOR`, names, when it is one below (a terminal editor such as
+   `vim` is skipped: the app has no terminal for it);
+2. the first of VS Code, Cursor, Windsurf, VSCodium, VS Code Insiders, Zed, Sublime Text and the
+   JetBrains IDEs installed, on `PATH` or where its installer puts it (`/Applications` on macOS,
+   `%LOCALAPPDATA%\Programs` on Windows).
+
+| Editor                              | How it is asked                  |
+| ----------------------------------- | -------------------------------- |
+| VS Code, Cursor, Windsurf, VSCodium | `code -g file:L:C`               |
+| Zed, Sublime Text                   | `zed file:L:C`, `subl file:L:C`  |
+| IntelliJ IDEA, GoLand, RustRover…   | `idea --line L --column C file`  |
+| gVim, MacVim (only when named)      | `gvim "+call cursor(L, C)" file` |
+
+The tooltip names the editor. With none found the button reads **Open <file>**, without the place,
+and the file opens in its default app at its top. An app started from Finder or the Dock does not
+see your shell's `$VISUAL` or `PATH`, so there it finds the editor by its install location.
 
 Choosing a method writes `methodPath` and `schema.location` to the tab. Typing in the picker matches
 method paths first, then proto paths. When the rows alone would be a dead end, a notice above them says
