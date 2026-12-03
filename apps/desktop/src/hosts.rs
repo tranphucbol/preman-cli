@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -68,6 +68,19 @@ pub enum Reply {
     CatalogError(EngineError),
 }
 
+/// An answer line's body as what it answers; `None` for a kind that is not an answer.
+pub fn reply(kind: char, body: &[u8]) -> Option<Reply> {
+    Some(match kind {
+        ANSWER => Reply::Json(String::from_utf8_lossy(body).into_owned()),
+        CATALOG => Reply::Catalog(body.to_vec()),
+        CATALOG_ERROR => match serde_json::from_slice(body) {
+            Ok(error) => Reply::CatalogError(error),
+            Err(_) => Reply::CatalogError(stopped()),
+        },
+        _ => return None,
+    })
+}
+
 pub fn stopped() -> EngineError {
     EngineError {
         message: STOPPED_MESSAGE.to_owned(),
@@ -110,9 +123,11 @@ struct Host {
     process: Mutex<Option<Process>>,
     pending: Mutex<HashMap<u64, Sender<Option<Reply>>>>,
     next_id: AtomicU64,
-    /// Bumped by every open and release, so a reap timer from an earlier release does nothing.
+    /// Bumped by every open, release and loan, so a reap timer from an earlier one does nothing.
     generation: AtomicU64,
     respawns: AtomicU32,
+    /// The window has this workspace open: a loan to the MCP server must not reap it.
+    held: AtomicBool,
 }
 
 struct Shared {
@@ -159,6 +174,7 @@ impl Hosts {
             next_id: AtomicU64::new(1),
             generation: AtomicU64::new(0),
             respawns: AtomicU32::new(0),
+            held: AtomicBool::new(false),
         });
         hosts.insert(root.to_owned(), Arc::clone(&host));
         drop(hosts);
@@ -301,14 +317,8 @@ impl Hosts {
             return;
         };
         let body = rest.get(split + 1..).unwrap_or_default();
-        let reply = match kind {
-            ANSWER => Reply::Json(String::from_utf8_lossy(body).into_owned()),
-            CATALOG => Reply::Catalog(body.to_vec()),
-            CATALOG_ERROR => match serde_json::from_slice(body) {
-                Ok(error) => Reply::CatalogError(error),
-                Err(_) => Reply::CatalogError(stopped()),
-            },
-            _ => return,
+        let Some(reply) = reply(kind, body) else {
+            return;
         };
         if let Some(waiting) = lock(&host.pending).remove(&id) {
             let _ = waiting.send(Some(reply));
@@ -370,6 +380,7 @@ impl Hosts {
     /// Starts `root`'s engine ahead of the window asking it anything.
     pub fn prewarm(&self, root: &str) {
         let host = self.ensure(root);
+        host.held.store(true, Ordering::SeqCst);
         host.generation.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -383,9 +394,24 @@ impl Hosts {
         let Some(host) = lock(&self.0.hosts).get(root).cloned() else {
             return;
         };
+        host.held.store(false, Ordering::SeqCst);
+        self.reap_later(&host);
+    }
+
+    /// `root`'s engine for a caller that is not the window (record 092): started if it is not
+    /// running, and — unless the window holds it — reaped [`HOST_IDLE`] after the last loan, the
+    /// way a released workspace is.
+    pub fn lend(&self, root: &str) {
+        let host = self.ensure(root);
+        if !host.held.load(Ordering::SeqCst) {
+            self.reap_later(&host);
+        }
+    }
+
+    fn reap_later(&self, host: &Arc<Host>) {
         let generation = host.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let hosts = self.clone();
-        let host = Arc::downgrade(&host);
+        let host = Arc::downgrade(host);
         std::thread::spawn(move || {
             std::thread::sleep(HOST_IDLE);
             if let Some(host) = host.upgrade()

@@ -1,5 +1,6 @@
 //! `panes/SettingsPane.tsx`: Appearance (window style, density, type and theme, each applied the
-//! moment it changes), Protos (the shared proto root), Diagnostics and Resources.
+//! moment it changes), Protos (the shared proto root), MCP (record 092; no TypeScript original),
+//! Diagnostics and Resources.
 
 use appearance::density::Density;
 use appearance::fonts::{MONO_SUGGESTIONS, SANS_SUGGESTIONS, sanitise_family};
@@ -20,9 +21,10 @@ use crate::variables_pane::use_escape;
 use crate::workspace::WorkspaceStore;
 
 /// `SETTINGS_TABS`. Which one shows is not remembered: Settings opens on Appearance.
-const TABS: [(SettingsTab, &str); 4] = [
+const TABS: [(SettingsTab, &str); 5] = [
     (SettingsTab::Appearance, "Appearance"),
     (SettingsTab::Protos, "Protos"),
+    (SettingsTab::Mcp, "MCP"),
     (SettingsTab::Diagnostics, "Diagnostics"),
     (SettingsTab::Resources, "Resources"),
 ];
@@ -33,6 +35,7 @@ const PROTO_ROOT_FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border bo
 enum SettingsTab {
     Appearance,
     Protos,
+    Mcp,
     Diagnostics,
     Resources,
 }
@@ -42,6 +45,7 @@ impl SettingsTab {
         match self {
             Self::Appearance => "appearance",
             Self::Protos => "protos",
+            Self::Mcp => "mcp",
             Self::Diagnostics => "diagnostics",
             Self::Resources => "resources",
         }
@@ -88,6 +92,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                     match current {
                         SettingsTab::Appearance => rsx! { AppearanceSection {} },
                         SettingsTab::Protos => rsx! { ProtosSection {} },
+                        SettingsTab::Mcp => rsx! { crate::mcp_pane::McpSection {} },
                         // Above Diagnostics, as in Electron: both answer "which build is this".
                         SettingsTab::Diagnostics => rsx! {
                             crate::update::UpdatesSection {}

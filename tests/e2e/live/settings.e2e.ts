@@ -17,6 +17,22 @@ const SAMPLE_TIMEOUT_MS = 5_000;
 // `gap-2` in the row: a button beside the text and not across the pane from it.
 const GAP_BESIDE_PX = 8;
 
+// Out of the default (47825) and below the OS's ephemeral range.
+const MCP_PORT_FLOOR = 20_000;
+const MCP_PORT_SPAN = 10_000;
+const MCP_HEADERS = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+const listWorkspaces = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/call",
+  params: { name: "list_workspaces", arguments: {} },
+});
+
+interface McpStatus {
+  settings: { enabled: boolean; port: number };
+  token: string;
+}
+
 interface SharedProtoRoot {
   configured: string | null;
   defaultRoot: string;
@@ -43,6 +59,7 @@ describe("settings", () => {
     expect(await $$("[role=tablist][aria-label='Settings sections'] [role=tab]").map((tab) => tab.getText())).toEqual([
       "Appearance",
       "Protos",
+      "MCP",
       "Diagnostics",
       "Resources",
     ]);
@@ -175,6 +192,46 @@ describe("settings", () => {
     await waitForTree(FIXTURE_ROW_COUNT);
     await openSettings("protos");
     await expect($("#settings-default-proto-root")).toBeDisabled();
+    await browser.keys(Key.Escape);
+  });
+
+  it("givenTheMcpTab_whenTheServerIsTurnedOn_thenAnAgentWithTheTokenListsTheWorkspace", async () => {
+    await openSettings("mcp");
+    await expect($("#mcp-enabled")).not.toBeSelected();
+    await expect($("#mcp-state")).toHaveAttribute("data-state", "off");
+    // A port of the spec's own, so a preman the developer has open keeps the default one.
+    const port = MCP_PORT_FLOOR + Math.floor(Math.random() * MCP_PORT_SPAN);
+    await $("#mcp-port").clearValue();
+    await $("#mcp-port").setValue(String(port));
+    await $("#settings-tab-mcp").click();
+    await browser.waitUntil(async () => (await invoke<McpStatus>("mcp_status"))?.settings.port === port, {
+      timeoutMsg: "the port was never saved",
+    });
+    await $("#mcp-enabled").click();
+    await expect($("#mcp-state")).toHaveAttribute("data-state", "listening");
+    await expect($("#mcp-snippet")).toHaveText(expect.stringContaining(`http://127.0.0.1:${port}/mcp`));
+    // The page never shows the token; only Copy reveals it.
+    const status = await invoke<McpStatus>("mcp_status");
+    await expect($("#mcp-snippet")).not.toHaveText(expect.stringContaining(status?.token ?? "?"));
+    await $("#mcp-client-codex").click();
+    await expect($("#mcp-snippet")).toHaveText(expect.stringContaining("[mcp_servers.preman]"));
+    await $("#mcp-transport-stdio").click();
+    await expect($("#mcp-snippet")).toHaveText(expect.stringContaining('args = ["--mcp"]'));
+    await expect($("#mcp-copy-snippet")).toHaveText("Copy");
+
+    const url = `http://127.0.0.1:${port}/mcp`;
+    const refused = await fetch(url, { method: "POST", headers: MCP_HEADERS, body: listWorkspaces });
+    expect(refused.status).toBe(401);
+    const answered = await fetch(url, {
+      method: "POST",
+      headers: { ...MCP_HEADERS, Authorization: `Bearer ${status?.token}` },
+      body: listWorkspaces,
+    });
+    expect(answered.status).toBe(200);
+    expect(await answered.text()).toContain(basename(WORKSPACE));
+
+    await $("#mcp-enabled").click();
+    await expect($("#mcp-state")).toHaveAttribute("data-state", "off");
     await browser.keys(Key.Escape);
   });
 

@@ -11,6 +11,7 @@ pub mod format;
 pub mod git;
 pub mod import;
 pub mod log;
+pub mod mcp;
 pub mod method_field;
 pub mod migration;
 pub mod opening;

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
+use protocol::mcp::{McpSettings, McpStatus};
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::update::UpdateView;
 use protocol::{
@@ -437,6 +438,26 @@ pub async fn save_shared_proto_root(root: Option<&str>) -> Result<(), EngineErro
     invoke_json::<Option<()>>("save_shared_proto_root", args)
         .await
         .map(drop)
+}
+
+pub async fn mcp_status() -> Result<McpStatus, EngineError> {
+    invoke_json("mcp_status", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+struct SaveMcp<'a> {
+    settings: &'a McpSettings,
+}
+
+/// Stores `settings` and starts, stops or moves the server as they say; answers what it made of it.
+pub async fn save_mcp_settings(settings: &McpSettings) -> Result<McpStatus, EngineError> {
+    let args = to_js(&SaveMcp { settings }).map_err(unreachable)?;
+    invoke_json("save_mcp_settings", args).await
+}
+
+/// A new token; every agent configured with the old one is refused from then on.
+pub async fn regenerate_mcp_token() -> Result<McpStatus, EngineError> {
+    invoke_json("regenerate_mcp_token", JsValue::UNDEFINED).await
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

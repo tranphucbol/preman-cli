@@ -16,6 +16,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use appearance::preferences::Preferences;
+use protocol::mcp::McpSettings;
 use protocol::session::{Layout, SessionSnapshot, WorkspaceHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -36,6 +37,9 @@ const BAR_HEIGHT_KEY: &str = "barHeightPx";
 const SHARED_PROTO_ROOT_KEY: &str = "sharedProtoRoot";
 /// A key Electron's `store.ts` does not know: its layout lives in the page's `localStorage`.
 const LAYOUT_KEY: &str = "layout";
+/// Nor this one: the MCP server's settings and token (record 092).
+const MCP_KEY: &str = "mcp";
+const MCP_TOKEN_KEY: &str = "token";
 /// The errnos `store.ts` reports as a refusal rather than a corrupt file: `EPERM` and `EACCES`.
 const REFUSALS: [(i32, &str); 2] = [(1, "EPERM"), (13, "EACCES")];
 pub const DEFAULT_WIDTH: f64 = 1440.0;
@@ -192,6 +196,32 @@ pub fn reconcile(raw: Value) -> AppState {
     state
 }
 
+/// The `mcp` object, made when it is missing or is not an object.
+fn mcp_entry(state: &mut AppState) -> &mut Map<String, Value> {
+    let entry = state
+        .extra
+        .entry(MCP_KEY.to_owned())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
+    }
+    match entry {
+        Value::Object(fields) => fields,
+        _ => unreachable!("replaced by an object above"),
+    }
+}
+
+/// The MCP settings and token in the profile at `dir`, read without opening a [`Store`]: the
+/// stdio bridge runs beside the app, which owns the file, so it never writes or migrates it.
+pub fn read_mcp(dir: &Path) -> Option<(McpSettings, String)> {
+    let text = std::fs::read_to_string(dir.join(STATE_FILE)).ok()?;
+    let state: Value = serde_json::from_str(&text).ok()?;
+    let mcp = state.get(MCP_KEY)?;
+    let token = mcp.get(MCP_TOKEN_KEY)?.as_str().filter(|token| !token.is_empty())?;
+    let settings = serde_json::from_value(mcp.clone()).ok()?;
+    Some((settings, token.to_owned()))
+}
+
 /// Milliseconds since the epoch, `Date.now()`.
 pub fn now_ms() -> f64 {
     SystemTime::now()
@@ -339,6 +369,41 @@ impl Store {
         })
     }
 
+    /// The MCP server's settings (record 092); the defaults — off — when none were saved.
+    pub fn mcp_settings(&self) -> McpSettings {
+        self.lock()
+            .extra
+            .get(MCP_KEY)
+            .cloned()
+            .and_then(|mcp| serde_json::from_value(mcp).ok())
+            .unwrap_or_default()
+    }
+
+    /// Kept beside the token in one object, so saving one never drops the other.
+    pub fn save_mcp_settings(&self, settings: &McpSettings) -> io::Result<()> {
+        let Value::Object(fields) = serde_json::to_value(settings)? else {
+            return Ok(());
+        };
+        self.update(|state| mcp_entry(state).extend(fields))
+    }
+
+    /// The bearer token an agent presents, or `None` before one was first made.
+    pub fn mcp_token(&self) -> Option<String> {
+        self.lock()
+            .extra
+            .get(MCP_KEY)
+            .and_then(|mcp| mcp.get(MCP_TOKEN_KEY))
+            .and_then(Value::as_str)
+            .filter(|token| !token.is_empty())
+            .map(str::to_owned)
+    }
+
+    pub fn save_mcp_token(&self, token: &str) -> io::Result<()> {
+        self.update(|state| {
+            mcp_entry(state).insert(MCP_TOKEN_KEY.to_owned(), Value::from(token));
+        })
+    }
+
     pub fn save_window(&self, bounds: WindowBounds) -> io::Result<()> {
         self.update(|state| state.window = bounds)
     }
@@ -376,6 +441,16 @@ impl Store {
             self.persist(&state)?;
         }
         Ok(session)
+    }
+
+    /// The environment the window last chose for `root`, without registering it: `None` when
+    /// nobody chose, `Some(None)` when "no environment" was.
+    pub fn active_environment(&self, root: &str) -> Option<Option<String>> {
+        self.lock()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.root == root)
+            .and_then(|workspace| workspace.session.active_environment.clone())
     }
 
     pub fn save_session(&self, root: &str, snapshot: SessionSnapshot) -> io::Result<()> {

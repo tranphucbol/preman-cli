@@ -20,6 +20,7 @@ mod icons;
 mod import_pane;
 mod key_value_grid;
 mod layout;
+mod mcp_pane;
 mod menu;
 mod method;
 mod migrate_pane;

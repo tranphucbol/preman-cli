@@ -90,23 +90,48 @@ struct Served {
     live: Live,
     engine: Arc<Engine>,
     runs: Arc<Runs>,
-    out: Out,
+}
+
+/// An answer line's kind and body.
+type Line = (char, Vec<u8>);
+
+fn json_line<T: Serialize>(kind: char, value: &T) -> Option<Line> {
+    match serde_json::to_vec(value) {
+        Ok(body) => Some((kind, body)),
+        Err(error) => {
+            eprintln!("{}", tag_line(Level::Error, &format!("unserializable answer: {error}")));
+            None
+        }
+    }
 }
 
 impl Served {
+    /// `root` served in this process: the workspace's pushes to `outgoing`, the runs' to `post`.
+    fn new(root: &str, outgoing: impl Fn(Outgoing) + Send + Sync + 'static, post: Post) -> Option<Self> {
+        let live = Live::for_root(root, outgoing);
+        let bodies = Arc::new(Mutex::new(BodyStore::default()));
+        let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
+        let host = live.host()?;
+        let runner = Arc::new(LiveRunner::new(host, live.reports()));
+        Some(Self {
+            live,
+            engine,
+            runs: Arc::new(Runs::new(runner, bodies, post)),
+        })
+    }
+
     fn node(&self, node_id: &str) -> Option<protocol::CatalogNode> {
         self.live.node(node_id)
     }
 
-    fn answer(&self, request: HostRequest) {
-        let id = request.id;
-        match request.call {
+    fn reply(&self, call: HostCall) -> Option<Line> {
+        match call {
             HostCall::Catalog => match self.live.catalog_bytes() {
-                Some(Ok(bytes)) => self.out.line(CATALOG, Some(id), &bytes),
-                Some(Err(error)) => self.out.json(CATALOG_ERROR, Some(id), &error),
-                None => self.out.line(CATALOG, Some(id), b"null"),
+                Some(Ok(bytes)) => Some((CATALOG, bytes)),
+                Some(Err(error)) => json_line(CATALOG_ERROR, &error),
+                None => Some((CATALOG, b"null".to_vec())),
             },
-            HostCall::GitStatus => self.out.json(ANSWER, Some(id), &self.live.git_status()),
+            HostCall::GitStatus => json_line(ANSWER, &self.live.git_status()),
             HostCall::Intent { intent } => {
                 let answer = self.live.intent(&intent);
                 match &intent {
@@ -118,12 +143,9 @@ impl Served {
                     Intent::Cancel { run_id } => self.runs.cancel(run_id),
                     _ => {}
                 }
-                self.out.json(ANSWER, Some(id), &answer);
+                json_line(ANSWER, &answer)
             }
-            HostCall::Engine { request } => {
-                let response = self.engine_answer(request);
-                self.out.json(ANSWER, Some(id), &response);
-            }
+            HostCall::Engine { request } => json_line(ANSWER, &self.engine_answer(request)),
         }
     }
 
@@ -147,6 +169,28 @@ impl Served {
     }
 }
 
+/// An engine host in the test's own process, answering as the shell would read it.
+#[cfg(test)]
+pub struct InProcess(Served);
+
+#[cfg(test)]
+impl InProcess {
+    pub fn new(root: &str, post: Post) -> Option<Self> {
+        let pushes = Arc::clone(&post);
+        let outgoing = move |outgoing| {
+            if let Outgoing::Push(push) = outgoing {
+                pushes(push);
+            }
+        };
+        Served::new(root, outgoing, post).map(Self)
+    }
+
+    pub fn call(&self, call: HostCall) -> Option<crate::hosts::Reply> {
+        let (kind, body) = self.0.reply(call)?;
+        crate::hosts::reply(kind, &body)
+    }
+}
+
 /// Serves `root` until the shell closes this process's input; the exit code.
 pub fn serve(args: &[String]) -> i32 {
     let Some(root) = args.first().filter(|root| !root.is_empty()) else {
@@ -163,30 +207,30 @@ pub fn serve(args: &[String]) -> i32 {
     }));
     let out = Out(Arc::new(Mutex::new(io::stdout())));
     let pushes = out.clone();
-    let live = Live::for_root(root, move |outgoing| match outgoing {
-        Outgoing::Catalog(json) => pushes.line(CATALOG_PUSH, None, json.as_bytes()),
-        Outgoing::Push(push) => pushes.json(PUSH, None, &push),
-    });
-    let bodies = Arc::new(Mutex::new(BodyStore::default()));
-    let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
-    let Some(host) = live.host() else {
-        return USAGE_EXIT;
-    };
-    let runner = Arc::new(LiveRunner::new(host, live.reports()));
     let posts = out.clone();
     let post: Post = Arc::new(move |push: EnginePush| posts.json(PUSH, None, &push));
-    let served = Arc::new(Served {
-        live,
-        engine,
-        runs: Arc::new(Runs::new(runner, bodies, post)),
-        out,
-    });
+    let Some(served) = Served::new(
+        root,
+        move |outgoing| match outgoing {
+            Outgoing::Catalog(json) => pushes.line(CATALOG_PUSH, None, json.as_bytes()),
+            Outgoing::Push(push) => pushes.json(PUSH, None, &push),
+        },
+        post,
+    ) else {
+        return USAGE_EXIT;
+    };
+    let served = Arc::new(served);
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         match serde_json::from_str::<HostRequest>(&line) {
             Ok(request) => {
                 let served = Arc::clone(&served);
-                std::thread::spawn(move || served.answer(request));
+                let out = out.clone();
+                std::thread::spawn(move || {
+                    if let Some((kind, body)) = served.reply(request.call) {
+                        out.line(kind, Some(request.id), &body);
+                    }
+                });
             }
             Err(error) => eprintln!("{}", tag_line(Level::Warn, &format!("unreadable request: {error}"))),
         }
