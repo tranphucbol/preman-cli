@@ -107,6 +107,7 @@ code, each naming the ADRs it came from.
 | [091](091-copy-says-why-an-onmessage-script-is-left-out.md)                | `preman copy` says why an `onMessage` script is left out                                   |
 | [092](092-the-app-serves-agents-over-mcp.md)                               | The app serves agents over MCP, off until turned on                                        |
 | [093](093-a-proto-failure-opens-at-its-line-in-an-editor.md)               | A proto failure opens at its line in the user's editor, when there is one                  |
+| [094](094-the-update-key-is-rotated-and-the-app-trusts-a-list.md)          | The update key is rotated, and the app trusts a list of keys                               |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -578,5 +579,9 @@ what the agent did.
 (`$VISUAL`, `$EDITOR`, then the known CLIs installed) and opens the failing file there, from every
 surface that shows a proto failure's location. Without one the file opens in its default app and
 the label no longer names the place.
+
+094 replaces 054's signing key after it was lost: 0.12.0 is signed with a new one, installs on
+older builds update by hand once, and the app now trusts a list of keys so the next rotation can be
+shipped ahead of the switch instead of stranding anyone.
 
 `TEMPLATE.md` is the shape of a new one.
