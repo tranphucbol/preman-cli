@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use preman_api::PremanError;
 use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
+use preman_api::include_dirs;
 use preman_api::proto_health::SpecHealth;
 use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
 use preman_api::spec_check::CheckFailure;
@@ -218,6 +219,18 @@ impl Protos {
 
     pub fn remove_spec(&self, root: &str, declared: &str) -> Result<specs::SpecsView, PremanError> {
         let view = specs::remove_spec(root, declared);
+        self.forget();
+        view
+    }
+
+    pub fn add_include_dir(&self, root: &str, dir: &str) -> Result<specs::SpecsView, PremanError> {
+        let view = include_dirs::add_include_dir(root, dir);
+        self.forget();
+        view
+    }
+
+    pub fn remove_include_dir(&self, root: &str, declared: &str) -> Result<specs::SpecsView, PremanError> {
+        let view = include_dirs::remove_include_dir(root, declared);
         self.forget();
         view
     }

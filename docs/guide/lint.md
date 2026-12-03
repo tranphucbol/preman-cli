@@ -32,6 +32,7 @@ For a gRPC request, lint checks the proto it is sent with, and the protos the wo
 | `grpc-schema-undeclared`          | warn  | `.postman/resources.yaml` does not declare that `.proto`, so the method picker misses it    |
 | `grpc-schema-linked-in-workspace` | warn  | `schema.location` reaches a `.proto` in this workspace's own checkout through a shared link |
 | `spec-linked-in-workspace`        | warn  | a declaration in `.postman/resources.yaml` reaches one the same way                         |
+| `include-dir-absent`              | warn  | a directory under `protos.includeDirs` in `.postman/preman.yaml` is not on disk             |
 
 ```text
   payment/nested/Deep Echo  postman/collections/payment/nested/Deep Echo.request.yaml
@@ -44,7 +45,9 @@ For a gRPC request, lint checks the proto it is sent with, and the protos the wo
 A proto that does not compile is left to `preman protos --check`, which says where it fails, so
 `grpc-method-unknown` says nothing about its request. The two `linked-in-workspace` warnings name
 their fix, `preman protos unlink <name>`; see
-[Protos](protos.md#on-a-link-though-in-this-workspace).
+[Protos](protos.md#on-a-link-though-in-this-workspace). `include-dir-absent` names the link to
+repair when the directory is behind one, and the file to correct otherwise; see
+[Include directories](protos.md#include-directories).
 
 It says nothing about `{{tokens}}`. A variable a script sets on one request and reads on the next
 is unresolved at rest for good reason, and a linter that flagged it would be wrong far more often

@@ -357,11 +357,7 @@ fn protos_command(
         "show" if values.flag("check") => {
             let check = check_specs(dir)?;
             out(&format!("{}\n", render_check(&check, json)));
-            Ok(if check.failed == 0 {
-                Exit::Ok
-            } else {
-                Exit::Cli
-            })
+            Ok(if check.fails() { Exit::Cli } else { Exit::Ok })
         }
         "show" => {
             out(&format!("{}\n", render_specs(&describe_specs(dir)?, json)));

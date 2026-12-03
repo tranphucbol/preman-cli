@@ -68,6 +68,9 @@ pub fn require_workspace(start_dir: &str) -> Result<Workspace, PremanError> {
 }
 
 const PREMAN_CONFIG_FILE: &str = "preman.yaml";
+/// Where `.postman/preman.yaml` lists the include dirs a workspace declares (record 090).
+pub const PROTOS_KEY: &str = "protos";
+pub const INCLUDE_DIRS_KEY: &str = "includeDirs";
 
 /// `tls/certs.ts`'s `TlsCertInput`: `config.ts` imports it from there, and so does this.
 pub use preman_tls::certs::TlsCertInput;
@@ -77,6 +80,8 @@ pub struct PremanConfig {
     /// The `tls:` block as written, unknown keys included; see [`PremanConfig::tls_input`].
     pub tls: Map,
     pub safe_eval: bool,
+    /// `protos.includeDirs` exactly as written, nothing resolved (record 090).
+    pub include_dirs: Vec<String>,
     /// Directory the config's relative paths resolve against: `<root>/.postman`.
     pub base_dir: String,
 }
@@ -126,6 +131,14 @@ pub fn load_preman_config(ws: &Workspace) -> Result<Option<PremanConfig>, Preman
             .cloned()
             .unwrap_or_default(),
         safe_eval: data.get("safeEval") == Some(&Value::Bool(true)),
+        include_dirs: match data.get(PROTOS_KEY).and_then(|p| p.get(INCLUDE_DIRS_KEY)) {
+            Some(Value::Seq(dirs)) => dirs
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        },
         base_dir: path::dirname(&file),
     }))
 }

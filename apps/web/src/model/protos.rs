@@ -52,7 +52,7 @@ pub struct LinkState {
 /// this workspace does not name are somebody else's and are left out.
 pub fn link_states(view: &SpecsView) -> Vec<LinkState> {
     let unresolved: HashSet<&str> = view.unresolved_links.iter().map(String::as_str).collect();
-    let needed: BTreeSet<&str> = view.specs.iter().filter_map(|spec| spec.link.as_deref()).collect();
+    let needed: BTreeSet<&str> = linked_names(view).collect();
     needed
         .into_iter()
         .map(|name| {
@@ -77,6 +77,12 @@ pub fn link_states(view: &SpecsView) -> Vec<LinkState> {
             }
         })
         .collect()
+}
+
+/// Every link a declared spec or a declared include dir is reached through.
+fn linked_names(view: &SpecsView) -> impl Iterator<Item = &str> {
+    let specs = view.specs.iter().filter_map(|spec| spec.link.as_deref());
+    specs.chain(view.include_dirs.iter().filter_map(|dir| dir.link.as_deref()))
 }
 
 fn served_by_checkout(view: &SpecsView, name: &str) -> bool {
@@ -120,7 +126,7 @@ pub fn in_workspace_count(view: &SpecsView) -> usize {
 /// One line on what the shared links are for, shown only when this workspace has some: a
 /// workspace with none has no reason to read about them.
 pub fn links_note(view: &SpecsView) -> Option<String> {
-    let linked = view.specs.iter().any(|spec| spec.link.is_some());
+    let linked = linked_names(view).next().is_some();
     linked.then(|| {
         format!(
             "Links under {} resolve the same path on every machine.",
@@ -607,10 +613,12 @@ mod tests {
         let bundled = ImportRoot {
             path: "/opt/preman/protos".to_owned(),
             bundled: true,
+            missing: false,
         };
         let own = ImportRoot {
             path: "/ws/src/main/proto".to_owned(),
             bundled: false,
+            missing: false,
         };
         assert_eq!(import_root_label(&bundled), BUNDLED_ROOT_LABEL);
         assert_eq!(import_root_label(&own), "/ws/src/main/proto");
@@ -625,6 +633,7 @@ mod tests {
             links,
             unresolved_links: unresolved.iter().map(|name| (*name).to_owned()).collect(),
             own_checkout: own.map(str::to_owned),
+            include_dirs: Vec::new(),
         }
     }
 
@@ -687,6 +696,21 @@ mod tests {
         ));
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].name, "refund-core");
+    }
+
+    #[test]
+    fn given_an_include_dir_on_an_absent_link_when_deriving_links_then_it_has_a_row_to_locate_and_a_note() {
+        let mut only_dirs = view(vec![], vec![], &["vendor-protos"], None);
+        only_dirs.include_dirs = vec![protocol::IncludeDir {
+            declared: format!("{SHARED}/vendor-protos/proto"),
+            path: format!("{SHARED}/vendor-protos/proto"),
+            exists: false,
+            link: Some("vendor-protos".to_owned()),
+        }];
+        let state = first(&only_dirs);
+        assert_eq!(state.name, "vendor-protos");
+        assert!(state.missing);
+        assert!(links_note(&only_dirs).is_some());
     }
 
     #[test]

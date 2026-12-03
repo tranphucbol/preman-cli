@@ -204,6 +204,8 @@ enum Flat {
 pub(crate) struct CachedSpec {
     /// `None` when the spec could not be stat'd, so the next call retries.
     pub(crate) mtime: Option<SystemTime>,
+    /// What it was compiled with: a dir declared or undeclared since compiles it again.
+    include_dirs: Vec<String>,
     package: Option<Package>,
     pub(crate) methods: Vec<ProtoMethod>,
     warning: Option<String>,
@@ -470,6 +472,7 @@ impl ProtoCache {
                 // Reported rather than thrown: the other specs still have methods.
                 let missing = CachedSpec {
                     mtime: None,
+                    include_dirs: include_dirs.to_vec(),
                     package: None,
                     methods: Vec::new(),
                     warning: Some(format!(
@@ -481,11 +484,9 @@ impl ProtoCache {
                 return self.store(spec, missing);
             }
         };
-        if self
-            .specs
-            .get(spec)
-            .is_some_and(|cached| cached.mtime == Some(mtime))
-        {
+        if self.specs.get(spec).is_some_and(|cached| {
+            cached.mtime == Some(mtime) && cached.include_dirs == include_dirs
+        }) {
             return &self.specs[spec];
         }
         let fresh = match load_proto_file(spec, include_dirs) {
@@ -493,6 +494,7 @@ impl ProtoCache {
                 let package = Package::new(schema);
                 CachedSpec {
                     mtime: Some(mtime),
+                    include_dirs: include_dirs.to_vec(),
                     methods: package.methods(spec),
                     package: Some(package),
                     warning: None,
@@ -502,6 +504,7 @@ impl ProtoCache {
             // One unloadable spec must not cost the others their methods.
             Err(cause) => CachedSpec {
                 mtime: Some(mtime),
+                include_dirs: include_dirs.to_vec(),
                 package: None,
                 methods: Vec::new(),
                 warning: Some(format!("cannot load {spec}: {cause}")),

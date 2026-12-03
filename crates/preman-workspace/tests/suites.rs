@@ -25,7 +25,9 @@ use preman_workspace::links::{
     DEFAULT_SHARED_PROTO_ROOT, canonical_shared_path, own_checkout_path, resolve_shared_path,
 };
 use preman_workspace::path;
-use preman_workspace::resources::{derive_include_dirs, load_resources};
+use preman_workspace::resources::{
+    declared_include_dirs, derive_include_dirs, load_resources, load_resources_file,
+};
 use preman_yaml::Value;
 use preman_yaml::value::Map;
 
@@ -1124,6 +1126,90 @@ fn given_an_http_only_workspace_when_a_proto_is_loaded_then_the_bundled_root_is_
         with_bundled_proto_root(&[])
     );
     assert!(bundled_proto_root().is_some());
+}
+
+// ---- record 090 --------------------------------------------------------------------------------
+
+fn with_preman_config(text: &str) -> (TempDir, Workspace) {
+    let dir = TempDir::new("preman-include-dirs-");
+    copy_tree(Path::new(&fixture_ws()), &dir.0);
+    fs::write(join(&[&dir.path(), ".postman/preman.yaml"]), text).expect("write");
+    let ws = require_workspace(&dir.path()).expect("ws");
+    (dir, ws)
+}
+
+#[test]
+fn given_declared_include_dirs_when_a_proto_is_loaded_then_they_come_after_the_derived_and_before_the_bundled()
+ {
+    let (dir, ws) = with_preman_config(
+        "safeEval: true\nprotos:\n  includeDirs:\n    - ../vendor/protos\n    - ../src/main/proto\n",
+    );
+    let resources = load_resources(&ws).expect("resources");
+    let vendor = join(&[&dir.path(), "vendor/protos"]);
+    assert_eq!(
+        resources.declared_include_dirs,
+        [vendor.clone(), join(&[&dir.path(), "src/main/proto"])]
+    );
+    let first = resources.specs.first().cloned().unwrap_or_default();
+    let dirs = resources.include_dirs_for(&first);
+    let derived = resources.include_dirs.len();
+    // `src/main/proto` is derived already, so it keeps its place and is not tried twice.
+    assert_eq!(dirs[..derived], resources.include_dirs[..]);
+    assert_eq!(dirs[derived], vendor);
+    assert_eq!(dirs.len(), derived + 2);
+    assert_eq!(dirs.last().map(String::as_str), bundled_proto_root());
+}
+
+#[test]
+fn given_include_dirs_and_no_resources_file_when_a_proto_is_loaded_then_they_are_still_offered() {
+    let dir = TempDir::new("preman-include-dirs-bare-");
+    fs::create_dir_all(join(&[&dir.path(), "postman/collections"])).expect("mkdir");
+    fs::create_dir_all(join(&[&dir.path(), ".postman"])).expect("mkdir");
+    fs::write(
+        join(&[&dir.path(), ".postman/preman.yaml"]),
+        "protos:\n  includeDirs: [/abs/protos]\n",
+    )
+    .expect("write");
+    let ws = require_workspace(&dir.path()).expect("ws");
+    let resources = load_resources(&ws).expect("resources");
+    assert_eq!(
+        resources.include_dirs_for("anything.proto"),
+        with_bundled_proto_root(&["/abs/protos".to_string()])
+    );
+}
+
+#[test]
+fn given_include_dirs_that_are_not_a_list_of_strings_when_loaded_then_the_shape_is_refused() {
+    let (_dir, ws) = with_preman_config("protos:\n  includeDirs: ../vendor\n");
+    let error = load_resources(&ws).expect_err("shape");
+    assert!(error.message.starts_with("unexpected shape in "));
+    assert_eq!(
+        error.details,
+        ["protos.includeDirs: Expected array, received string"]
+    );
+}
+
+#[test]
+fn given_a_preman_yaml_that_does_not_parse_when_only_resources_are_read_then_it_is_not_read() {
+    let (_dir, ws) = with_preman_config("protos: {\n");
+    assert!(load_resources(&ws).is_err());
+    let resources = load_resources_file(&ws).expect("resources.yaml alone");
+    assert!(!resources.specs.is_empty());
+    assert!(resources.declared_include_dirs.is_empty());
+}
+
+#[test]
+fn given_an_include_dir_spelled_through_the_shared_root_when_resolved_then_this_machines_root_reads_it()
+ {
+    let (_dir, ws) = with_preman_config(&format!(
+        "protos:\n  includeDirs:\n    - {DEFAULT_SHARED_PROTO_ROOT}/vendor/proto\n"
+    ));
+    let dirs = declared_include_dirs(&ws, "/elsewhere/protos").expect("dirs");
+    assert_eq!(
+        dirs[0].declared,
+        format!("{DEFAULT_SHARED_PROTO_ROOT}/vendor/proto")
+    );
+    assert_eq!(dirs[0].path, "/elsewhere/protos/vendor/proto");
 }
 
 // ---- ADR-037 -----------------------------------------------------------------------------------

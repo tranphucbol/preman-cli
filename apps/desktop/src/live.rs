@@ -273,6 +273,15 @@ impl Live {
             EngineCall::RemoveSpec { declared } => {
                 respond(id, self.protos.remove_spec(host.root(), declared).map_err(engine_error))
             }
+            EngineCall::AddIncludeDir { dir } => {
+                respond(id, self.protos.add_include_dir(host.root(), dir).map_err(engine_error))
+            }
+            EngineCall::RemoveIncludeDir { declared } => respond(
+                id,
+                self.protos
+                    .remove_include_dir(host.root(), declared)
+                    .map_err(engine_error),
+            ),
             EngineCall::PlanImport {
                 text,
                 format,

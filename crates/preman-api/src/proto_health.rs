@@ -35,6 +35,9 @@ pub struct ImportRoot {
     pub path: String,
     /// The google protos preman ships, whose path differs per install.
     pub bundled: bool,
+    /// Not on disk: a declared include dir whose link this machine lacks (record 090).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 /// A request whose `schema.location` reads the spec.
@@ -157,6 +160,7 @@ pub(crate) fn spec_health(
             .into_iter()
             .map(|path| ImportRoot {
                 bundled: bundled == Some(path.as_str()),
+                missing: !std::path::Path::new(&path).is_dir(),
                 path,
             })
             .collect(),

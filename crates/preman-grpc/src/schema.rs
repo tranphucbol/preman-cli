@@ -17,6 +17,7 @@ const DESCRIPTOR_WARNING: &str =
 const AVAILABLE: &str = "available methods:";
 const INCLUDE_DIRS_TRIED: &str = "include dirs tried:";
 const BUNDLED_PROTOS: &str = "(bundled google protos)";
+const MISSING_DIR: &str = " (does not exist)";
 /// `preman lint`'s hint for the same broken link, so `run` and `lint` say one thing.
 const MISSING_SCHEMA_HINT: &str =
     "correct the path, or run `preman protos` to see which links are missing";
@@ -185,12 +186,15 @@ pub fn proto_load_failure(
 }
 
 /// The protos preman ships are where the binary is installed or built; that path means nothing
-/// to the reader and differs per machine.
-fn include_dir_label(dir: &str) -> &str {
+/// to the reader and differs per machine. A dir that is not there is said so: a declared include
+/// dir whose link this machine lacks is the usual reason an import is not found (record 090).
+fn include_dir_label(dir: &str) -> String {
     if bundled_proto_root() == Some(dir) {
-        BUNDLED_PROTOS
+        BUNDLED_PROTOS.to_owned()
+    } else if std::path::Path::new(dir).is_dir() {
+        dir.to_owned()
     } else {
-        dir
+        format!("{dir}{MISSING_DIR}")
     }
 }
 
@@ -447,9 +451,15 @@ mod tests {
         if let Some(root) = bundled_proto_root() {
             assert_eq!(include_dir_label(root), BUNDLED_PROTOS);
         }
+        let here = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(include_dir_label(here), here);
+    }
+
+    #[test]
+    fn given_an_include_dir_that_is_not_there_when_listed_then_says_so() {
         assert_eq!(
-            include_dir_label("/ws/src/main/proto"),
-            "/ws/src/main/proto"
+            include_dir_label("/nowhere/src/main/proto"),
+            "/nowhere/src/main/proto (does not exist)"
         );
     }
 }

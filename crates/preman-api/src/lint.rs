@@ -49,6 +49,7 @@ pub mod rules {
     pub const GRPC_METHOD_UNKNOWN: &str = "grpc-method-unknown";
     pub const SPEC_ABSENT: &str = "spec-absent";
     pub const SPEC_LINKED_IN_WORKSPACE: &str = "spec-linked-in-workspace";
+    pub const INCLUDE_DIR_ABSENT: &str = "include-dir-absent";
     pub const GRPC_SCHEMA_LINKED_IN_WORKSPACE: &str = "grpc-schema-linked-in-workspace";
 }
 
@@ -748,7 +749,29 @@ fn lint_specs(view: &SpecsView) -> Vec<LintFinding> {
             format!("preman protos unlink {link}"),
         ))
     });
-    absent.chain(linked).collect()
+    // A warning, not an error: every proto may still compile, its imports found in its own
+    // tree; `preman protos --check` fails on it (record 090).
+    let dirs = view
+        .include_dirs
+        .iter()
+        .filter(|dir| !dir.exists)
+        .map(|dir| {
+            let remedy = match &dir.link {
+                None => "correct the path in .postman/preman.yaml".to_string(),
+                Some(link) => format!("preman protos link {link} <dir>"),
+            };
+            finding(
+                rules::INCLUDE_DIR_ABSENT,
+                LintSeverity::Warning,
+                None,
+                format!(
+                    "declared include dir \"{}\" resolves to {}, which is not on disk",
+                    dir.declared, dir.path
+                ),
+                remedy,
+            )
+        });
+    absent.chain(linked).chain(dirs).collect()
 }
 
 /// `lintWorkspace`: lint every request in the workspace. Fails only where the TypeScript throws:

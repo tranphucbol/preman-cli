@@ -24,6 +24,18 @@ pub struct DeclaredSpec {
     pub relative: Option<String>,
 }
 
+/// An include dir `.postman/preman.yaml` declares and where it lands on this machine (record
+/// 090).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncludeDir {
+    /// Exactly as written in `preman.yaml`: what Remove names.
+    pub declared: String,
+    pub path: String,
+    pub exists: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
 /// A shared link: `target` absent for a real directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkView {
@@ -44,6 +56,8 @@ pub struct SpecsView {
     pub unresolved_links: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_checkout: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include_dirs: Vec<IncludeDir>,
 }
 
 impl SpecsView {
@@ -78,6 +92,9 @@ pub enum SpecState {
 pub struct ImportRoot {
     pub path: String,
     pub bundled: bool,
+    /// Not on disk: a declared include dir whose link this machine lacks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 /// A request whose `schema.location` reads the spec.
@@ -254,6 +271,18 @@ mod tests {
         let health = r#"[{"spec":"/w/a.proto","state":"failed","methods":0,"failure":{"message":"failed to load /w/a.proto: line 4, column 22: expected a field","details":[],"location":{"file":"/w/a.proto","line":4,"column":22}},"importRoots":[{"path":"/w","bundled":false},{"path":"/b","bundled":true}],"usedBy":[{"nodeId":"n1","name":"Echo"}]},{"spec":"/w/b.proto","state":"ok","methods":2,"importRoots":[],"usedBy":[]}]"#;
         let read: Vec<SpecHealth> = serde_json::from_str(health).unwrap();
         assert_eq!(read[0].state, SpecState::Failed);
+        assert_eq!(serde_json::to_string(&read).unwrap(), health);
+    }
+
+    #[test]
+    fn given_declared_include_dirs_when_read_then_they_and_a_missing_root_write_back_the_same_bytes() {
+        let view = r#"{"root":"/w","resourcesPath":"/w/.postman/resources.yaml","sharedRoot":"/s","specs":[],"links":[],"unresolvedLinks":["x"],"includeDirs":[{"declared":"../vendor/protos","path":"/w/vendor/protos","exists":true},{"declared":"/s/x/proto","path":"/s/x/proto","exists":false,"link":"x"}]}"#;
+        let read: SpecsView = serde_json::from_str(view).unwrap();
+        assert_eq!(read.include_dirs.len(), 2);
+        assert_eq!(serde_json::to_string(&read).unwrap(), view);
+        let health = r#"[{"spec":"/w/a.proto","state":"ok","methods":1,"importRoots":[{"path":"/s/x/proto","bundled":false,"missing":true}],"usedBy":[]}]"#;
+        let read: Vec<SpecHealth> = serde_json::from_str(health).unwrap();
+        assert!(read[0].import_roots[0].missing);
         assert_eq!(serde_json::to_string(&read).unwrap(), health);
     }
 

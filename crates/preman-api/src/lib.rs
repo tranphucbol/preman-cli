@@ -6,6 +6,7 @@
 //! - [`grep`], [`git`], [`watch`]: search, the git overlay, and external changes.
 //! - [`lint`], [`specs`], [`inspect`], [`environments`]: what the CLI `lint`, `protos`, `list`
 //!   and `env` commands read and write.
+//! - [`include_dirs`]: the import roots a workspace declares in `.postman/preman.yaml`.
 //! - [`spec_check`]: `preman protos --check`, every declared proto compiled the way Send would.
 //! - [`protos`]: the method index and request skeletons over the declared specs.
 //! - [`import`]: a pasted `curl` or `grpcurl`, planned as a request file, then written.
@@ -23,6 +24,7 @@ pub mod git;
 pub mod grep;
 pub mod host;
 pub mod import;
+pub mod include_dirs;
 pub mod inspect;
 pub mod lint;
 pub mod migrate;
