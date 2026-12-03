@@ -60,6 +60,7 @@ describe("settings", () => {
       "Appearance",
       "Protos",
       "MCP",
+      "History",
       "Diagnostics",
       "Resources",
     ]);

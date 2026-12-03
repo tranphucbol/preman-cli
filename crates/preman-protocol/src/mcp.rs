@@ -57,6 +57,51 @@ pub struct McpStatus {
     pub token: String,
     /// The app's own executable, which [`MCP_BRIDGE_FLAG`] turns into the stdio bridge.
     pub bridge_program: String,
+    /// The latest tool calls, newest first (record 095).
+    #[serde(default)]
+    pub activity: Vec<McpActivity>,
+}
+
+/// The header the stdio bridge names the agent's client in, read from its `initialize`.
+pub const MCP_CLIENT_HEADER: &str = "x-preman-client";
+
+/// How a tool call ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpOutcome {
+    Ok,
+    /// The tool answered with an error: a name that resolved to nothing, a file that would not load.
+    Refused,
+    /// The request carried no token, or the wrong one; it reached no tool.
+    Unauthorized,
+}
+
+impl McpOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Refused => "refused",
+            Self::Unauthorized => "unauthorized",
+        }
+    }
+}
+
+/// One call an agent made: what, on what, and how it ended. Never its arguments or its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpActivity {
+    /// Unix milliseconds.
+    pub at: u64,
+    pub tool: String,
+    pub outcome: McpOutcome,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// The request, folder or variable the call named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 #[cfg(test)]

@@ -141,6 +141,8 @@ pub struct SessionStore {
     /// for Updates… and read once by the pane. Electron opens Appearance, hiding the check it
     /// just started.
     pub settings_on_updates: Signal<bool>,
+    /// Settings opens on History: set by the History pane's "history is off", read once by the pane.
+    pub settings_on_history: Signal<bool>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
@@ -173,6 +175,10 @@ pub enum Overlay {
         node_id: String,
     },
     Settings,
+    /// `focus` is the entry to select on opening: a previous response's "Open in History".
+    History {
+        focus: Option<i64>,
+    },
 }
 
 impl SessionStore {
@@ -190,6 +196,7 @@ impl SessionStore {
             migrate: Signal::new(false),
             palette: Signal::new(false),
             settings_on_updates: Signal::new(false),
+            settings_on_history: Signal::new(false),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),

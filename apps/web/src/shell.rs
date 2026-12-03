@@ -22,6 +22,7 @@ use crate::controls::{
 use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
 use crate::dom;
+use crate::history_pane::{HistoryFeed, HistoryPane, use_history_listener};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::import_pane::ImportPane;
 use crate::layout::{LayoutStore, sidebar_share as sidebar_share_within, use_layout_persistence};
@@ -153,6 +154,8 @@ pub fn App() -> Element {
     let resources = use_context_provider(ResourcesStore::new);
     use_context_provider(crate::open_file::LineEditor::default);
     use_diagnostics_listeners(log, resources);
+    let history = use_context_provider(HistoryFeed::new);
+    use_history_listener(history, workspace);
     let mut overlay = session.overlay;
     let layout = use_context_provider(|| LayoutStore::new(&boot.layout));
     use_hook(move || {
@@ -292,6 +295,7 @@ pub fn App() -> Element {
                 }
                 Shortcut::Sidebar => sidebar_open.toggle(),
                 Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
+                Shortcut::History => overlay.set(Some(Overlay::History { focus: None })),
                 Shortcut::Save => save_active(workspace, session),
                 Shortcut::Send => send_active(workspace, session),
                 Shortcut::NextTab(step) => {
@@ -1056,6 +1060,7 @@ fn overlay_kind(overlay: &Overlay) -> &'static str {
         Overlay::Protos { .. } => "protos",
         Overlay::Runner { .. } => "runner",
         Overlay::Settings => "settings",
+        Overlay::History { .. } => "history",
     }
 }
 
@@ -1117,6 +1122,9 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     },
                     Overlay::Variables => rsx! {
                         VariablesPane { on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::History { focus } => rsx! {
+                        HistoryPane { focus, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::Protos { declare, focus } => rsx! {
                         ProtosPane { declare, focus, on_dismiss: move |_| overlay.set(None) }

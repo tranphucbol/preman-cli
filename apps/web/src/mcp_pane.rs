@@ -3,12 +3,16 @@
 
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::mcp::{McpSettings, McpState, McpStatus};
+use protocol::history::UNNAMED_AGENT;
+use protocol::mcp::{McpActivity, McpSettings, McpState, McpStatus};
 
 use crate::bridge;
-use crate::controls::{Button, CopyButton, CopyRead, TabTrigger, Variant as ButtonVariant};
+use crate::controls::{Button, CopyButton, CopyRead, TabTrigger, Variant as ButtonVariant, tone_tag};
 use crate::diagnostics_pane::{Row, Section};
+use crate::history_pane::HistoryFeed;
+use crate::model::history::outcome_tag;
 use crate::model::mcp::{Client, Transport, snippet};
+use crate::model::response::format_duration;
 use crate::session::SessionStore;
 
 const CHECK_LABEL: &str = "flex items-center gap-1.5 text-2xs text-ink-dim";
@@ -27,6 +31,10 @@ const COPIED_LABEL: &str = "Copied";
 const SERVER_HINT: &str = "Lets an agent on this machine list, read and run this app's requests. Off until turned on here, and only ever on 127.0.0.1.";
 const ACCESS_HINT: &str = "Reading is what turning the server on allows. Running and editing are asked for separately, because they can change something.";
 const CONNECT_HINT: &str = "Pick the agent and how it connects, then paste what you copy into its MCP config.";
+const ACTIVITY_HINT: &str = "The tools agents called, in every workspace, newest first.";
+const NO_ACTIVITY_HINT: &str = "No agent has called a tool yet.";
+/// The shell keeps this many; the list shows them all.
+const ACTIVITY_SHOWN: usize = 20;
 
 #[component]
 pub fn McpSection() -> Element {
@@ -35,11 +43,16 @@ pub fn McpSection() -> Element {
     let mut chosen_client = use_signal(|| Client::ClaudeCode);
     let mut chosen_transport = use_signal(|| Transport::Http);
     let mut copied = use_signal(|| 0_u32);
-    use_future(move || async move {
-        match bridge::mcp_status().await {
-            Ok(known) => status.set(Some(known)),
-            Err(error) => session.fail(error),
-        }
+    let feed = use_context::<HistoryFeed>();
+    // An agent's tool call is written to history too, so the activity list re-reads with it.
+    use_effect(move || {
+        let _changes = (feed.changes)();
+        spawn(async move {
+            match bridge::mcp_status().await {
+                Ok(known) => status.set(Some(known)),
+                Err(error) => session.fail(error),
+            }
+        });
     });
     let save = move |edit: &dyn Fn(&mut McpSettings)| {
         let Some(mut next) = status.peek().as_ref().map(|known| known.settings.clone()) else {
@@ -226,6 +239,36 @@ pub fn McpSection() -> Element {
                     span { id: "mcp-client-hint", class: "min-w-0 text-2xs text-ink-faint", {client.hint()} }
                 }
             }
+        }
+        Section { title: "Recent activity", hint: ACTIVITY_HINT,
+            if current.activity.is_empty() {
+                p { id: "mcp-activity-empty", class: "text-2xs text-ink-faint", {NO_ACTIVITY_HINT} }
+            } else {
+                div { id: "mcp-activity", class: "flex flex-col",
+                    for (at , each) in current.activity.iter().take(ACTIVITY_SHOWN).enumerate() {
+                        ActivityRow { key: "{at}", activity: each.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ActivityRow(activity: McpActivity) -> Element {
+    let time = crate::dom::local_clock(activity.at as f64);
+    let duration = format_duration(activity.duration_ms as f64);
+    let client = activity.client.clone().unwrap_or_else(|| UNNAMED_AGENT.to_owned());
+    rsx! {
+        div { class: "flex items-center gap-2 border-b border-line py-1 text-2xs",
+            span { class: "shrink-0 font-mono text-ink-faint", "{time}" }
+            span { class: "shrink-0 font-mono text-ink", "{activity.tool}" }
+            span { class: "min-w-0 flex-1 truncate text-ink-dim", title: activity.target.clone(), {activity.target.clone().unwrap_or_default()} }
+            span { class: "shrink-0 text-ink-faint", "{client}" }
+            if let Some((label, tone)) = outcome_tag(activity.outcome.as_str()) {
+                {tone_tag(label, tone)}
+            }
+            span { class: "w-14 shrink-0 text-right text-ink-faint", "{duration}" }
         }
     }
 }

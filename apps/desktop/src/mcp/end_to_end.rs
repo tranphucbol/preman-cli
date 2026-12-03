@@ -2,7 +2,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use protocol::mcp::{McpSettings, McpState};
+use protocol::history::HistoryAgent;
+use protocol::mcp::{MCP_CLIENT_HEADER, McpActivity, McpOutcome, McpSettings, McpState};
 use serde_json::{Value, json};
 
 use super::{Backend, Known, Mcp, Shared};
@@ -11,12 +12,15 @@ use crate::hosts::Reply;
 use crate::live::tests::fixture;
 
 const TOKEN: &str = "test-token";
+const CLIENT: &str = "Claude Code";
 
 struct Fixture {
     root: String,
     host: OnceLock<InProcess>,
     shared: Arc<OnceLock<Weak<Shared>>>,
     changed: Mutex<Vec<String>>,
+    activity: Mutex<Vec<McpActivity>>,
+    attributed: Mutex<Vec<(String, HistoryAgent)>>,
 }
 
 impl Backend for Arc<Fixture> {
@@ -55,6 +59,20 @@ impl Backend for Arc<Fixture> {
     }
 
     fn note(&self, _line: &str) {}
+
+    fn attribute(&self, _root: &str, run_id: &str, agent: HistoryAgent, _environment: Option<String>) {
+        self.attributed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((run_id.to_owned(), agent));
+    }
+
+    fn activity(&self, activity: McpActivity) {
+        self.activity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(activity);
+    }
 }
 
 struct Serving {
@@ -72,6 +90,8 @@ fn serving(allow_edit: bool) -> Serving {
         host: OnceLock::new(),
         shared: Arc::new(OnceLock::new()),
         changed: Mutex::new(Vec::new()),
+        activity: Mutex::new(Vec::new()),
+        attributed: Mutex::new(Vec::new()),
     });
     let mcp = Mcp::new(Box::new(Arc::clone(&fixture)), TOKEN.to_owned());
     let _ = fixture.shared.set(Arc::downgrade(&mcp.shared));
@@ -112,7 +132,7 @@ impl Serving {
     fn rpc(&self, method: &str, params: Value) -> Value {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let bearer = format!("Bearer {TOKEN}");
-        let (status, text) = self.post(&body, &[("Authorization", &bearer)]);
+        let (status, text) = self.post(&body, &[("Authorization", &bearer), (MCP_CLIENT_HEADER, CLIENT)]);
         assert_eq!(status, 200, "{text}");
         serde_json::from_str(&text).unwrap()
     }
@@ -258,4 +278,75 @@ fn given_a_request_when_run_then_the_answer_is_the_finished_run() {
     assert!(!error, "{run}");
     assert_eq!(run["done"], true, "{run}");
     assert_eq!(run["requests"][0]["name"], "Echo", "{run}");
+}
+
+#[test]
+fn given_tool_calls_when_they_end_then_each_is_kept_with_its_client_workspace_and_outcome() {
+    let serving = serving(false);
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+
+    serving.tool("read_request", json!({ "request": "payment/Echo" }));
+    serving.tool("read_request", json!({ "request": "nowhere" }));
+    serving.post(
+        &body,
+        &[("Authorization", "Bearer wrong"), (MCP_CLIENT_HEADER, "Intruder")],
+    );
+
+    let activity = serving.fixture.activity.lock().unwrap().clone();
+    let seen: Vec<(&str, McpOutcome, Option<&str>, Option<&str>)> = activity
+        .iter()
+        .map(|call| {
+            (
+                call.tool.as_str(),
+                call.outcome,
+                call.client.as_deref(),
+                call.target.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("read_request", McpOutcome::Ok, Some(CLIENT), Some("payment/Echo")),
+            ("read_request", McpOutcome::Refused, Some(CLIENT), Some("nowhere")),
+            ("request", McpOutcome::Unauthorized, Some("Intruder"), None),
+        ]
+    );
+    assert_eq!(activity[0].root.as_deref(), Some(serving.fixture.root.as_str()));
+}
+
+#[test]
+fn given_a_run_with_a_purpose_when_it_starts_then_history_hears_whose_run_it_is() {
+    let serving = serving(false);
+
+    let (run, error) = serving.tool(
+        "run",
+        json!({ "request": "payment/Echo", "wait_seconds": 30, "purpose": "  check echo  " }),
+    );
+
+    assert!(!error, "{run}");
+    let attributed = serving.fixture.attributed.lock().unwrap().clone();
+    assert_eq!(attributed.len(), 1);
+    assert_eq!(attributed[0].0, run["runId"].as_str().unwrap());
+    assert_eq!(
+        attributed[0].1,
+        HistoryAgent {
+            client: Some(CLIENT.to_owned()),
+            tool: "run".to_owned(),
+            purpose: Some("check echo".to_owned()),
+        }
+    );
+}
+
+#[test]
+fn given_reading_allowed_when_tools_are_listed_then_the_history_can_be_read() {
+    let serving = serving(false);
+
+    let tools = serving.tools();
+
+    assert!(tools.contains(&"list_history".to_owned()));
+    assert!(tools.contains(&"read_history".to_owned()));
+    let (listed, error) = serving.tool("list_history", json!({}));
+    assert!(!error, "{listed}");
+    assert_eq!(listed, json!([]));
 }

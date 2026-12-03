@@ -18,6 +18,8 @@ pub enum Shortcut {
     Sidebar,
     /// Cmd+,.
     Settings,
+    /// Cmd+Y: request history. Not in Electron, which kept none.
+    History,
     /// Cmd+S on the active tab.
     Save,
     /// Cmd+Enter on the active tab.
@@ -48,6 +50,8 @@ pub fn shortcut(key: &str, command: bool, ctrl: bool, shift: bool, in_editor: bo
         ("f", false) if !in_editor => Some(Shortcut::Filter),
         ("b", false) => Some(Shortcut::Sidebar),
         (",", _) => Some(Shortcut::Settings),
+        // Ctrl+Y is the code editor's redo off macOS, so there the editor keeps it.
+        ("y", false) if !(in_editor && ctrl) => Some(Shortcut::History),
         ("s", false) => Some(Shortcut::Save),
         ("Enter", _) => Some(Shortcut::Send),
         _ => None,
@@ -110,6 +114,14 @@ mod tests {
         assert_eq!(shortcut(",", true, false, false, false), Some(Shortcut::Settings));
         assert_eq!(shortcut("k", true, false, false, true), Some(Shortcut::Palette));
         assert_eq!(shortcut("F", true, false, true, true), Some(Shortcut::Search));
+    }
+
+    #[test]
+    fn given_cmd_y_when_read_then_it_opens_history_unless_ctrl_y_is_the_editors_redo() {
+        assert_eq!(shortcut("y", true, false, false, false), Some(Shortcut::History));
+        assert_eq!(shortcut("y", true, false, false, true), Some(Shortcut::History));
+        assert_eq!(shortcut("y", true, true, false, false), Some(Shortcut::History));
+        assert_eq!(shortcut("y", true, true, false, true), None);
     }
 
     #[test]

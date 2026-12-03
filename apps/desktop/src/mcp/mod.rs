@@ -16,13 +16,14 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use protocol::EnginePush;
-use protocol::mcp::{MCP_PATH, McpSettings, McpState};
+use protocol::history::{HistoryAgent, HistoryEntry, HistoryQuery, HistoryRow};
+use protocol::mcp::{MCP_CLIENT_HEADER, MCP_PATH, McpActivity, McpOutcome, McpSettings, McpState};
 use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -31,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::diagnostics::Level;
 use crate::engine_host::HostCall;
+use crate::history::History;
 use crate::hosts::Reply;
 use crate::{Shell, engine};
 
@@ -54,7 +56,38 @@ pub trait Backend: Send + Sync + 'static {
     /// An agent changed `node_ids` on disk: an open tab reloads, or says it conflicts.
     fn changed(&self, root: &str, node_ids: Vec<String>);
     fn note(&self, line: &str);
+    /// The run an agent started is the agent's in the history (record 095).
+    fn attribute(&self, _root: &str, _run_id: &str, _agent: HistoryAgent, _environment: Option<String>) {}
+    /// One tool call, kept for Settings → MCP and the history's timeline.
+    fn activity(&self, _activity: McpActivity) {}
+    /// A workspace's history, newest first.
+    fn history(&self, _query: &HistoryQuery) -> Result<Vec<HistoryRow>, String> {
+        Ok(Vec::new())
+    }
+    fn history_entry(&self, _id: i64) -> Result<Option<HistoryEntry>, String> {
+        Ok(None)
+    }
+    /// The start of an entry's kept body, up to `length` bytes.
+    fn history_body(&self, _id: i64, _length: u64) -> Option<String> {
+        None
+    }
 }
+
+/// What an agent's client calls itself: the name the stdio bridge passes on from `initialize`,
+/// or else its HTTP client's `User-Agent`.
+pub fn client(headers: &HeaderMap) -> Option<String> {
+    [MCP_CLIENT_HEADER, header::USER_AGENT.as_str()]
+        .iter()
+        .find_map(|name| headers.get(*name).and_then(|value| value.to_str().ok()))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(CLIENT_NAME_CHARS).collect())
+}
+
+/// A client name longer than this is cut: it is shown in a list row.
+const CLIENT_NAME_CHARS: usize = 80;
+/// What a refused request is listed as: without the token its body is not read.
+const UNAUTHORIZED_TOOL: &str = "request";
 
 /// A workspace an agent may name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +291,15 @@ async fn authorize(State(shared): State<Arc<Shared>>, request: Request, next: Ne
     if presented.is_some_and(|presented| same(presented.as_bytes(), token.as_bytes())) {
         return next.run(request).await;
     }
+    shared.backend.activity(McpActivity {
+        at: crate::store::now_ms() as u64,
+        tool: UNAUTHORIZED_TOOL.to_owned(),
+        outcome: McpOutcome::Unauthorized,
+        duration_ms: 0,
+        client: client(request.headers()),
+        root: None,
+        target: None,
+    });
     (StatusCode::UNAUTHORIZED, UNAUTHORIZED).into_response()
 }
 
@@ -312,6 +354,35 @@ impl Backend for AppBackend {
         if let Some(shell) = self.0.try_state::<Shell>() {
             shell.note(Level::Info, line);
         }
+    }
+
+    fn attribute(&self, root: &str, run_id: &str, agent: HistoryAgent, environment: Option<String>) {
+        if let Some(history) = self.0.try_state::<Arc<History>>() {
+            history.attribute(root, run_id, agent, environment);
+        }
+    }
+
+    fn activity(&self, activity: McpActivity) {
+        if let Some(history) = self.0.try_state::<Arc<History>>() {
+            history.activity(activity);
+        }
+    }
+
+    fn history(&self, query: &HistoryQuery) -> Result<Vec<HistoryRow>, String> {
+        self.0
+            .try_state::<Arc<History>>()
+            .map_or_else(|| Ok(Vec::new()), |history| history.list(query))
+    }
+
+    fn history_entry(&self, id: i64) -> Result<Option<HistoryEntry>, String> {
+        self.0
+            .try_state::<Arc<History>>()
+            .map_or(Ok(None), |history| history.entry(id))
+    }
+
+    fn history_body(&self, id: i64, length: u64) -> Option<String> {
+        let history = self.0.try_state::<Arc<History>>()?;
+        history.window(id, 0, length).ok().map(|window| window.text)
     }
 }
 

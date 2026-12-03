@@ -1,6 +1,6 @@
 //! `panes/SettingsPane.tsx`: Appearance (window style, density, type and theme, each applied the
 //! moment it changes), Protos (the shared proto root), MCP (record 092; no TypeScript original),
-//! Diagnostics and Resources.
+//! History (no TypeScript original either), Diagnostics and Resources.
 
 use appearance::density::Density;
 use appearance::fonts::{MONO_SUGGESTIONS, SANS_SUGGESTIONS, sanitise_family};
@@ -21,10 +21,11 @@ use crate::variables_pane::use_escape;
 use crate::workspace::WorkspaceStore;
 
 /// `SETTINGS_TABS`. Which one shows is not remembered: Settings opens on Appearance.
-const TABS: [(SettingsTab, &str); 5] = [
+const TABS: [(SettingsTab, &str); 6] = [
     (SettingsTab::Appearance, "Appearance"),
     (SettingsTab::Protos, "Protos"),
     (SettingsTab::Mcp, "MCP"),
+    (SettingsTab::History, "History"),
     (SettingsTab::Diagnostics, "Diagnostics"),
     (SettingsTab::Resources, "Resources"),
 ];
@@ -36,6 +37,7 @@ enum SettingsTab {
     Appearance,
     Protos,
     Mcp,
+    History,
     Diagnostics,
     Resources,
 }
@@ -46,6 +48,7 @@ impl SettingsTab {
             Self::Appearance => "appearance",
             Self::Protos => "protos",
             Self::Mcp => "mcp",
+            Self::History => "history",
             Self::Diagnostics => "diagnostics",
             Self::Resources => "resources",
         }
@@ -62,6 +65,13 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
         if on_updates() {
             on_updates.set(false);
             tab.set(SettingsTab::Diagnostics);
+        }
+    });
+    use_effect(move || {
+        let mut on_history = session.settings_on_history;
+        if on_history() {
+            on_history.set(false);
+            tab.set(SettingsTab::History);
         }
     });
     // Unclaimed Escape only: the log's search claims its own.
@@ -93,6 +103,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                         SettingsTab::Appearance => rsx! { AppearanceSection {} },
                         SettingsTab::Protos => rsx! { ProtosSection {} },
                         SettingsTab::Mcp => rsx! { crate::mcp_pane::McpSection {} },
+                        SettingsTab::History => rsx! { crate::history_settings::HistorySettingsSection {} },
                         // Above Diagnostics, as in Electron: both answer "which build is this".
                         SettingsTab::Diagnostics => rsx! {
                             crate::update::UpdatesSection {}

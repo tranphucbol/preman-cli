@@ -11,12 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
+use protocol::history::{HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
 use protocol::mcp::{McpSettings, McpStatus};
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::update::UpdateView;
 use protocol::{
-    Catalog, CloudWorkspaceList, DialogAnswer, DialogAsk, EngineCall, EngineError, EngineRequest, EngineResponse,
-    GitStatus, Intent, MigrateResult,
+    BodyMatch, BodyWindow, Catalog, CloudWorkspaceList, DialogAnswer, DialogAsk, EngineCall, EngineError,
+    EngineRequest, EngineResponse, GitStatus, Intent, MigrateResult,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -458,6 +459,94 @@ pub async fn save_mcp_settings(settings: &McpSettings) -> Result<McpStatus, Engi
 /// A new token; every agent configured with the old one is refused from then on.
 pub async fn regenerate_mcp_token() -> Result<McpStatus, EngineError> {
     invoke_json("regenerate_mcp_token", JsValue::UNDEFINED).await
+}
+
+/// A workspace's history changed, with its root as the payload.
+pub const HISTORY_EVENT: &str = protocol::history::HISTORY_EVENT;
+
+#[derive(Serialize)]
+struct ListHistory<'a> {
+    query: &'a HistoryQuery,
+}
+
+/// The rows `query` matches, newest first.
+pub async fn history_list(query: &HistoryQuery) -> Result<Vec<HistoryRow>, EngineError> {
+    let args = to_js(&ListHistory { query }).map_err(unreachable)?;
+    invoke_json("history_list", args).await
+}
+
+#[derive(Serialize)]
+struct HistoryId {
+    id: i64,
+}
+
+/// One entry whole, but for its response body; `None` once it was deleted or pruned.
+pub async fn history_entry(id: i64) -> Result<Option<HistoryEntry>, EngineError> {
+    let args = to_js(&HistoryId { id }).map_err(unreachable)?;
+    invoke_json("history_entry", args).await
+}
+
+#[derive(Serialize)]
+struct HistoryBodyWindow {
+    id: i64,
+    offset: u64,
+    length: Option<u64>,
+}
+
+/// A slice of an entry's stored response body, shaped as the engine's body windows are.
+pub async fn history_body(id: i64, offset: u64, length: Option<u64>) -> Result<BodyWindow, EngineError> {
+    let args = to_js(&HistoryBodyWindow { id, offset, length }).map_err(unreachable)?;
+    invoke_json("history_body", args).await
+}
+
+#[derive(Serialize)]
+struct HistoryBodySearch {
+    id: i64,
+    query: String,
+    limit: Option<u64>,
+}
+
+/// Where `query` occurs in an entry's stored body, as the engine's body search answers.
+pub async fn history_body_search(id: i64, query: String, limit: Option<u64>) -> Result<Vec<BodyMatch>, EngineError> {
+    let args = to_js(&HistoryBodySearch { id, query, limit }).map_err(unreachable)?;
+    invoke_json("history_body_search", args).await
+}
+
+/// An entry's stored body pretty-printed, as the engine's body format answers.
+pub async fn history_body_format(id: i64) -> Result<String, EngineError> {
+    let args = to_js(&HistoryId { id }).map_err(unreachable)?;
+    invoke_json("history_body_format", args).await
+}
+
+pub async fn history_delete(id: i64) -> Result<(), EngineError> {
+    let args = to_js(&HistoryId { id }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("history_delete", args).await.map(drop)
+}
+
+#[derive(Serialize)]
+struct ClearHistory<'a> {
+    root: Option<&'a str>,
+}
+
+/// Forgets one workspace's history, or every workspace's for `None`.
+pub async fn history_clear(root: Option<&str>) -> Result<HistoryStatus, EngineError> {
+    let args = to_js(&ClearHistory { root }).map_err(unreachable)?;
+    invoke_json("history_clear", args).await
+}
+
+pub async fn history_status() -> Result<HistoryStatus, EngineError> {
+    invoke_json("history_status", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+struct SaveHistory<'a> {
+    settings: &'a HistorySettings,
+}
+
+/// Stores `settings`; a lower limit prunes at once, so the answer is the status after it.
+pub async fn save_history_settings(settings: &HistorySettings) -> Result<HistoryStatus, EngineError> {
+    let args = to_js(&SaveHistory { settings }).map_err(unreachable)?;
+    invoke_json("save_history_settings", args).await
 }
 
 /// Calls `handler` with the payload of every `event` the shell emits, for the page's lifetime.

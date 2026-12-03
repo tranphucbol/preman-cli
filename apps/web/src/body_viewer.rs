@@ -3,10 +3,13 @@
 //! The pane holds at most `VIEWER_RETAINED_BYTES` of a large body: scrolling near the bottom asks
 //! for the next window, the strip under it moves to the start, back, next or end, and find runs on
 //! the engine over the whole body when the editor does not hold all of it.
+//!
+//! A body kept in request history is read, searched and formatted the same way, by the shell from
+//! its history file instead of by the engine.
 
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{BodyMatch, BodyWindow, EngineCall, ResponseBody};
+use protocol::{BodyMatch, BodyWindow, EngineCall, EngineError, ResponseBody};
 
 use crate::bridge;
 use crate::controls::{Button, CopyButton, IconButton, Variant, hint};
@@ -39,8 +42,42 @@ struct Target {
     serial: u32,
 }
 
+/// One window of a body: from the engine's body store, or from the history entry `history` names.
+async fn read_window(
+    handle: String,
+    history: Option<i64>,
+    offset: u64,
+    length: Option<u64>,
+) -> Result<BodyWindow, EngineError> {
+    match history {
+        Some(id) => bridge::history_body(id, offset, length).await,
+        None => bridge::engine::<BodyWindow>(EngineCall::BodyWindow { handle, offset, length }).await,
+    }
+}
+
+/// The whole body pretty-printed.
+async fn format_body(handle: String, history: Option<i64>) -> Result<String, EngineError> {
+    match history {
+        Some(id) => bridge::history_body_format(id).await,
+        None => bridge::engine::<String>(EngineCall::BodyFormat { handle }).await,
+    }
+}
+
+/// Where `query` occurs over the whole body.
+async fn search_body(
+    handle: String,
+    history: Option<i64>,
+    query: String,
+    limit: Option<u64>,
+) -> Result<Vec<BodyMatch>, EngineError> {
+    match history {
+        Some(id) => bridge::history_body_search(id, query, limit).await,
+        None => bridge::engine::<Vec<BodyMatch>>(EngineCall::BodySearch { handle, query, limit }).await,
+    }
+}
+
 #[component]
-pub fn BodyViewer(body: ResponseBody) -> Element {
+pub fn BodyViewer(body: ResponseBody, #[props(default)] history: Option<i64>) -> Element {
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
     let handle = body.handle.clone();
@@ -64,12 +101,7 @@ pub fn BodyViewer(body: ResponseBody) -> Element {
             busy.set(true);
             let handle = handle.clone();
             spawn(async move {
-                let answer = bridge::engine::<BodyWindow>(EngineCall::BodyWindow {
-                    handle: handle.clone(),
-                    offset,
-                    length: None,
-                })
-                .await;
+                let answer = read_window(handle.clone(), history, offset, None).await;
                 busy.set(false);
                 match answer {
                     Ok(window) if view.peek().handle == handle => {
@@ -97,7 +129,7 @@ pub fn BodyViewer(body: ResponseBody) -> Element {
             }
             if availability.peek().allowed {
                 spawn(async move {
-                    if let Ok(pretty) = bridge::engine::<String>(EngineCall::BodyFormat { handle }).await {
+                    if let Ok(pretty) = format_body(handle, history).await {
                         formatted.set(Some(pretty));
                     }
                 });
@@ -151,12 +183,7 @@ pub fn BodyViewer(body: ResponseBody) -> Element {
                 let handle = handle.clone();
                 query_length.set(utf8_length(&query));
                 spawn(async move {
-                    let found = bridge::engine::<Vec<BodyMatch>>(EngineCall::BodySearch {
-                        handle,
-                        query,
-                        limit: Some(REMOTE_FIND_CAP + 1),
-                    })
-                    .await;
+                    let found = search_body(handle, history, query, Some(REMOTE_FIND_CAP + 1)).await;
                     let result = found.ok().map(|mut found| {
                         let capped = found.len() as u64 > REMOTE_FIND_CAP;
                         found.truncate(usize::try_from(REMOTE_FIND_CAP).unwrap_or(usize::MAX));
@@ -196,14 +223,10 @@ pub fn BodyViewer(body: ResponseBody) -> Element {
         async move {
             match source {
                 CopySource::Held { text } => Some(text),
-                CopySource::Fetch { length } => bridge::engine::<BodyWindow>(EngineCall::BodyWindow {
-                    handle,
-                    offset: 0,
-                    length: Some(length),
-                })
-                .await
-                .ok()
-                .map(|window| window.text),
+                CopySource::Fetch { length } => read_window(handle, history, 0, Some(length))
+                    .await
+                    .ok()
+                    .map(|window| window.text),
                 CopySource::Refused { .. } => None,
             }
         }
@@ -236,7 +259,7 @@ pub fn BodyViewer(body: ResponseBody) -> Element {
                         }
                         let handle = toggle_handle.clone();
                         spawn(async move {
-                            match bridge::engine::<String>(EngineCall::BodyFormat { handle }).await {
+                            match format_body(handle, history).await {
                                 Ok(pretty) => formatted.set(Some(pretty)),
                                 Err(error) => failure.set(Some(error.message)),
                             }

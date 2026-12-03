@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use protocol::mcp::MCP_CLIENT_HEADER;
 use serde_json::{Value, json};
 
 use super::url;
@@ -29,7 +30,7 @@ pub fn serve(profile: &Path) -> i32 {
         .build()
         .into();
     let out = Arc::new(Mutex::new(std::io::stdout()));
-    let version: Arc<Mutex<Option<String>>> = Arc::default();
+    let version: Arc<Mutex<Negotiated>> = Arc::default();
     let mut threads = Vec::new();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else {
@@ -62,9 +63,20 @@ pub fn serve(profile: &Path) -> i32 {
 }
 
 /// The answer to write for `line`, if it needs one: the server's, or an error the agent shows.
-fn forward(agent: &ureq::Agent, profile: &Path, version: &Mutex<Option<String>>, line: &str) -> Option<String> {
+/// What the agent and the server settled at `initialize`, sent with every later message.
+#[derive(Default)]
+struct Negotiated {
+    version: Option<String>,
+    /// The client's own name, from `clientInfo`: the server records which agent called.
+    client: Option<String>,
+}
+
+fn forward(agent: &ureq::Agent, profile: &Path, negotiated: &Mutex<Negotiated>, line: &str) -> Option<String> {
     let message: Value = serde_json::from_str(line).ok()?;
     let id = message.get("id").cloned();
+    if let Some(name) = message.pointer("/params/clientInfo/name").and_then(Value::as_str) {
+        negotiated.lock().unwrap_or_else(PoisonError::into_inner).client = Some(name.to_owned());
+    }
     let Some((settings, token)) = store::read_mcp(profile).filter(|(settings, _)| settings.enabled) else {
         return id.map(|id| failure(id, NOT_SERVING));
     };
@@ -73,8 +85,15 @@ fn forward(agent: &ureq::Agent, profile: &Path, version: &Mutex<Option<String>>,
         .header("Authorization", format!("Bearer {token}"))
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream");
-    if let Some(version) = version.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+    let (version, client) = {
+        let negotiated = negotiated.lock().unwrap_or_else(PoisonError::into_inner);
+        (negotiated.version.clone(), negotiated.client.clone())
+    };
+    if let Some(version) = version {
         request = request.header(PROTOCOL_HEADER, version);
+    }
+    if let Some(client) = client {
+        request = request.header(MCP_CLIENT_HEADER, client);
     }
     let mut response = match request.send(line) {
         Ok(response) => response,
@@ -91,8 +110,8 @@ fn forward(agent: &ureq::Agent, profile: &Path, version: &Mutex<Option<String>>,
         return None;
     }
     let answer: Value = serde_json::from_str(body).ok()?;
-    if let Some(negotiated) = answer.pointer("/result/protocolVersion").and_then(Value::as_str) {
-        *version.lock().unwrap_or_else(PoisonError::into_inner) = Some(negotiated.to_owned());
+    if let Some(version) = answer.pointer("/result/protocolVersion").and_then(Value::as_str) {
+        negotiated.lock().unwrap_or_else(PoisonError::into_inner).version = Some(version.to_owned());
     }
     Some(answer.to_string())
 }
@@ -112,7 +131,7 @@ mod tests {
         let answer = forward(
             &agent,
             profile.path(),
-            &Mutex::new(None),
+            &Mutex::default(),
             r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
         )
         .unwrap();
@@ -126,6 +145,6 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
         let line = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-        assert!(forward(&agent, profile.path(), &Mutex::new(None), line).is_none());
+        assert!(forward(&agent, profile.path(), &Mutex::default(), line).is_none());
     }
 }

@@ -147,6 +147,23 @@ pub fn epoch_ms() -> f64 {
     js_sys::Date::now()
 }
 
+/// `HH:MM:SS` on this machine's clock for an epoch-milliseconds instant.
+pub fn local_clock(at: f64) -> String {
+    let when = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at));
+    crate::model::log::format_clock(when.get_hours(), when.get_minutes(), when.get_seconds())
+}
+
+/// The calendar day on this machine an epoch-milliseconds instant falls on.
+pub fn local_day(at: f64) -> crate::model::history::Day {
+    let when = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at));
+    crate::model::history::Day {
+        // A JS date's year fits `i32` for any instant a clock records.
+        year: when.get_full_year() as i32,
+        month: when.get_month() + 1,
+        day: when.get_date(),
+    }
+}
+
 /// Resolves after `ms` milliseconds: `setTimeout` as a future.
 pub async fn sleep(ms: u32) {
     let Some(window) = web_sys::window() else {

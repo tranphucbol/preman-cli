@@ -1,0 +1,404 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use protocol::history::{HistoryKind, HistoryOutcome, HistorySource};
+use protocol::mcp::McpOutcome;
+use protocol::run::{ResponseBody, Timings};
+
+use super::*;
+
+const ROOT: &str = "/ws";
+
+#[derive(Default)]
+struct Fake {
+    /// The engine's bodies by handle.
+    bodies: Mutex<HashMap<String, Vec<u8>>>,
+    changed: AtomicUsize,
+}
+
+impl Ports for Fake {
+    fn body(&self, _root: &str, handle: &str, offset: u64, length: u64) -> Option<BodyWindow> {
+        let bodies = lock(&self.bodies);
+        let bytes = bodies.get(handle)?;
+        let start = (offset as usize).min(bytes.len());
+        let end = (start + length as usize).min(bytes.len());
+        Some(BodyWindow {
+            text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
+            offset: start as u64,
+            next_offset: end as u64,
+            byte_length: bytes.len() as u64,
+            eof: end >= bytes.len(),
+        })
+    }
+
+    fn environment(&self, _root: &str) -> Option<String> {
+        Some("local".to_owned())
+    }
+
+    fn changed(&self, _root: Option<&str>) {
+        self.changed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn note(&self, _line: &str) {}
+}
+
+fn opened(settings: HistorySettings) -> (tempfile::TempDir, Arc<Fake>, History) {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let history = History::open(dir.path(), settings, Arc::clone(&fake) as Arc<dyn Ports>);
+    (dir, fake, history)
+}
+
+fn push(history: &History, event: RunEvent) {
+    history.observe(ROOT, &EnginePush::RunEvent { event });
+}
+
+fn body(preview: &str, byte_length: u64, handle: &str) -> ResponseBody {
+    ResponseBody {
+        handle: handle.to_owned(),
+        byte_length,
+        content_type: Some("application/json".to_owned()),
+        preview: preview.to_owned(),
+        truncated: byte_length > preview.len() as u64,
+    }
+}
+
+/// One request through a whole run, `run-N` ending with `exit_code`.
+fn send(history: &History, run: &str, node: &str, body: ResponseBody, exit_code: ExitCode) {
+    let run_id = run.to_owned();
+    let node_id = node.to_owned();
+    push(
+        history,
+        RunEvent::RunStart {
+            run_id: run_id.clone(),
+            total: 1,
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestStart {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            name: format!("{node} name"),
+            iteration: 0,
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestSent {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            target: "https://api.test/users".to_owned(),
+            sent: SentRequest::Http {
+                method: "POST".to_owned(),
+                url: "https://api.test/users".to_owned(),
+                headers: vec![("authorization".to_owned(), "Bearer secret".to_owned())],
+                body: Some("{\"name\":\"a\"}".to_owned()),
+            },
+        },
+    );
+    push(
+        history,
+        RunEvent::ResponseHead {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            head: ResponseHead {
+                status: Status::Code(201),
+                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                timings: Timings(vec![(DURATION_KEY.to_owned(), 42.0)]),
+            },
+            streaming: false,
+        },
+    );
+    push(
+        history,
+        RunEvent::ResponseBody {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            body,
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestEnd {
+            run_id: run_id.clone(),
+            node_id,
+            exit_code,
+            return_code: None,
+        },
+    );
+    push(history, RunEvent::RunEnd { run_id, exit_code });
+}
+
+fn query() -> HistoryQuery {
+    HistoryQuery {
+        root: ROOT.to_owned(),
+        ..HistoryQuery::default()
+    }
+}
+
+#[test]
+fn given_a_run_when_its_request_ends_then_one_entry_keeps_what_was_sent_and_what_came_back() {
+    let (_dir, fake, history) = opened(HistorySettings::default());
+    send(&history, "run-1", "req-a", body("{\"id\":1}", 8, "body-1"), 0);
+    history.flush();
+
+    let rows = history.list(&query()).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.kind, HistoryKind::Request);
+    assert_eq!(row.name, "req-a name");
+    assert_eq!(row.method.as_deref(), Some("POST"));
+    assert_eq!(row.status, Some(Status::Code(201)));
+    assert_eq!(row.duration_ms, Some(42.0));
+    assert_eq!(row.size, Some(8));
+    assert_eq!(row.agent, None);
+
+    let entry = history.entry(row.id).unwrap().unwrap();
+    assert_eq!(entry.environment.as_deref(), Some("local"));
+    assert!(matches!(entry.sent, Some(SentRequest::Http { ref headers, .. }) if headers[0].1 == "Bearer secret"));
+    assert_eq!(entry.body.as_ref().map(|body| body.stored), Some(8));
+    assert_eq!(history.window(row.id, 0, 64).unwrap().text, "{\"id\":1}");
+    assert!(fake.changed.load(Ordering::SeqCst) >= 1);
+}
+
+#[test]
+fn given_a_body_the_event_carried_only_the_start_of_when_recorded_then_it_is_read_whole_from_the_engine() {
+    let (_dir, fake, history) = opened(HistorySettings::default());
+    let whole = "x".repeat(3 * 1024 * 1024);
+    lock(&fake.bodies).insert("body-7".to_owned(), whole.clone().into_bytes());
+    send(
+        &history,
+        "run-1",
+        "req-a",
+        body(&whole[..1024], whole.len() as u64, "body-7"),
+        0,
+    );
+    history.flush();
+
+    let id = history.list(&query()).unwrap()[0].id;
+    let entry = history.entry(id).unwrap().unwrap();
+    assert_eq!(entry.body.as_ref().map(|body| body.stored), Some(whole.len() as u64));
+    let window = history.window(id, 3 * 1024 * 1024 - 4, 64).unwrap();
+    assert_eq!(window.text, "xxxx");
+    assert!(window.eof);
+}
+
+#[test]
+fn given_a_body_over_the_limit_when_recorded_then_it_is_kept_cut_and_marked() {
+    let settings = HistorySettings {
+        max_body_bytes: 10,
+        ..HistorySettings::default()
+    };
+    let (_dir, _fake, history) = opened(settings);
+    send(&history, "run-1", "req-a", body("é123456789abc", 14, "body-1"), 0);
+    history.flush();
+
+    let id = history.list(&query()).unwrap()[0].id;
+    let kept = history.entry(id).unwrap().unwrap().body.unwrap();
+    assert_eq!(kept.byte_length, 14);
+    assert_eq!(kept.stored, 10);
+}
+
+#[test]
+fn given_an_agent_claim_before_or_after_the_events_when_listed_then_the_entry_is_the_agents() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let agent = HistoryAgent {
+        client: Some("Claude Code".to_owned()),
+        tool: "run".to_owned(),
+        purpose: Some("check login".to_owned()),
+    };
+    history.attribute(ROOT, "run-1", agent.clone(), Some("staging".to_owned()));
+    send(&history, "run-1", "req-a", body("{}", 2, "body-1"), 0);
+    send(&history, "run-2", "req-b", body("{}", 2, "body-2"), 0);
+    history.flush();
+    history.attribute(ROOT, "run-2", agent.clone(), None);
+    send(&history, "run-3", "req-c", body("{}", 2, "body-3"), 0);
+    history.flush();
+
+    let agents = history
+        .list(&HistoryQuery {
+            source: HistorySource::Agents,
+            ..query()
+        })
+        .unwrap();
+    let names: Vec<&str> = agents.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["req-b name", "req-a name"]);
+    assert!(agents.iter().all(|row| row.agent.as_deref() == Some("Claude Code")));
+    let first = history.entry(agents[1].id).unwrap().unwrap();
+    assert_eq!(first.environment.as_deref(), Some("staging"));
+    assert_eq!(first.agent, Some(agent));
+    let yours = history
+        .list(&HistoryQuery {
+            source: HistorySource::You,
+            ..query()
+        })
+        .unwrap();
+    assert_eq!(yours.len(), 1);
+}
+
+#[test]
+fn given_more_entries_than_kept_when_one_more_is_written_then_the_oldest_goes() {
+    let settings = HistorySettings {
+        max_entries: 2,
+        ..HistorySettings::default()
+    };
+    let (_dir, _fake, history) = opened(settings);
+    for run in 1..=3 {
+        send(
+            &history,
+            &format!("run-{run}"),
+            &format!("req-{run}"),
+            body("{}", 2, "body"),
+            0,
+        );
+    }
+    history.flush();
+
+    let names: Vec<String> = history
+        .list(&query())
+        .unwrap()
+        .into_iter()
+        .map(|row| row.name)
+        .collect();
+    assert_eq!(names, ["req-3 name", "req-2 name"]);
+}
+
+#[test]
+fn given_filters_when_listed_then_only_matching_entries_show() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    send(&history, "run-1", "login", body("{}", 2, "body-1"), 0);
+    send(&history, "run-2", "orders", body("{}", 2, "body-2"), 4);
+    history.flush();
+
+    let failed = history
+        .list(&HistoryQuery {
+            outcome: HistoryOutcome::Failed,
+            ..query()
+        })
+        .unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].name, "orders name");
+    let found = history
+        .list(&HistoryQuery {
+            text: "LOGIN".to_owned(),
+            ..query()
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    let one = history
+        .list(&HistoryQuery {
+            node_id: Some("orders".to_owned()),
+            ..query()
+        })
+        .unwrap();
+    assert_eq!(one.len(), 1);
+}
+
+#[test]
+fn given_agent_tool_calls_when_listed_then_the_timeline_shows_edits_and_refusals_and_settings_shows_all() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let call = |tool: &str, outcome: McpOutcome| McpActivity {
+        at: now(),
+        tool: tool.to_owned(),
+        outcome,
+        duration_ms: 3,
+        client: Some("Cursor".to_owned()),
+        root: Some(ROOT.to_owned()),
+        target: Some("Users/Create".to_owned()),
+    };
+    history.activity(call("read_request", McpOutcome::Ok));
+    history.activity(call("write_request", McpOutcome::Ok));
+    history.activity(call("run", McpOutcome::Refused));
+    history.flush();
+
+    let rows = history.list(&query()).unwrap();
+    let tools: Vec<(&str, Option<&str>)> = rows
+        .iter()
+        .map(|row| (row.name.as_str(), row.outcome.as_deref()))
+        .collect();
+    assert_eq!(tools, [("run", Some("refused")), ("write_request", Some("ok"))]);
+    assert!(rows.iter().all(|row| row.kind == HistoryKind::Tool && row.id < 0));
+    assert_eq!(history.recent_activity(SHOWN_ACTIVITY).len(), 3);
+    let requests = history
+        .list(&HistoryQuery {
+            requests_only: true,
+            ..query()
+        })
+        .unwrap();
+    assert!(requests.is_empty());
+}
+
+#[test]
+fn given_recording_is_off_when_a_run_ends_then_nothing_is_kept() {
+    let (_dir, _fake, history) = opened(HistorySettings {
+        enabled: false,
+        ..HistorySettings::default()
+    });
+    send(&history, "run-1", "req-a", body("{}", 2, "body-1"), 0);
+    history.flush();
+
+    assert!(history.list(&query()).unwrap().is_empty());
+}
+
+#[test]
+fn given_entries_when_one_is_deleted_or_the_workspace_cleared_then_they_are_gone() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    send(&history, "run-1", "req-a", body("{}", 2, "body-1"), 0);
+    send(&history, "run-2", "req-b", body("{}", 2, "body-2"), 0);
+    history.flush();
+    let rows = history.list(&query()).unwrap();
+
+    assert_eq!(history.delete(rows[0].id).unwrap().as_deref(), Some(ROOT));
+    assert_eq!(history.list(&query()).unwrap().len(), 1);
+    assert!(history.window(rows[0].id, 0, 10).is_err());
+    let status = history.status(|root| root.to_owned());
+    assert_eq!(status.workspaces[0].entries, 1);
+    history.clear(Some(ROOT)).unwrap();
+    assert!(history.list(&query()).unwrap().is_empty());
+}
+
+#[test]
+fn given_a_window_inside_a_codepoint_when_read_then_it_moves_to_whole_codepoints() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    send(&history, "run-1", "req-a", body("aéb", 4, "body-1"), 0);
+    history.flush();
+    let id = history.list(&query()).unwrap()[0].id;
+
+    let window = history.window(id, 0, 2).unwrap();
+    assert_eq!(window.text, "a");
+    assert_eq!(window.next_offset, 1);
+    let window = history.window(id, 2, 10).unwrap();
+    assert_eq!(window.text, "b");
+    assert_eq!(window.offset, 3);
+}
+
+#[test]
+fn given_a_stored_body_when_searched_then_it_answers_as_the_engine_would() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    send(
+        &history,
+        "run-1",
+        "req-a",
+        body("{\"a\":1,\n\"b\":\"needle\"}", 21, "body-1"),
+        0,
+    );
+    history.flush();
+    let id = history.list(&query()).unwrap()[0].id;
+
+    let found = history.search(id, "needle", None).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].line, 2);
+    assert!(history.format(id).unwrap().contains("\n  \"a\": 1"));
+}
+
+#[cfg(unix)]
+#[test]
+fn given_a_new_file_when_opened_then_only_its_owner_can_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, _fake, _history) = opened(HistorySettings::default());
+    let mode = std::fs::metadata(dir.path().join(HISTORY_FILE))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

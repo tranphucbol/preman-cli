@@ -171,6 +171,7 @@ mod tests {
             state,
             token: TOKEN.to_owned(),
             bridge_program: PROGRAM.to_owned(),
+            activity: Vec::new(),
         }
     }
 

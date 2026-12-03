@@ -96,6 +96,17 @@ pub fn Sidebar() -> Element {
                 {glyph(icons::SEARCH, ICON_SIZE, "")}
             }
             IconButton {
+                id: "open-history",
+                label: "History (Cmd+Y)",
+                disabled: closed,
+                active: matches!(*session.overlay.read(), Some(Overlay::History { .. })),
+                onclick: move |_| {
+                    let mut overlay = session.overlay;
+                    overlay.set(Some(Overlay::History { focus: None }));
+                },
+                {glyph(icons::HISTORY, ICON_SIZE, "")}
+            }
+            IconButton {
                 id: "new-collection",
                 label: "New collection",
                 disabled: closed || searching,

@@ -12,6 +12,7 @@ mod dialogs;
 mod editor;
 mod engine;
 mod engine_host;
+mod history;
 mod hosts;
 mod lifecycle;
 mod live;
@@ -42,6 +43,7 @@ use std::time::{Duration, Instant};
 
 use appearance::preferences::Preferences;
 use preman_runner::BodyStore;
+use protocol::history::{HISTORY_EVENT, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
 use protocol::mcp::{MCP_BRIDGE_FLAG, McpSettings, McpStatus};
 use protocol::session::{
     CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
@@ -57,6 +59,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 use crate::diagnostics::{Diagnostics, LOG_TAIL_LINES, Level, LogRecord};
 use crate::engine::Engine;
 use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
+use crate::history::History;
 use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
 use crate::runs::{Post, Runs};
@@ -427,9 +430,10 @@ fn create_workspace(app: AppHandle, name: String) -> Result<CreateWorkspaceResul
 
 /// `forgetWorkspace`: off the list; its engine released.
 #[tauri::command]
-fn forget_workspace(shell: State<'_, Shell>, root: String) -> Result<(), String> {
+fn forget_workspace(shell: State<'_, Shell>, history: State<'_, Arc<History>>, root: String) -> Result<(), String> {
     shell.hosts.release(&root);
-    shell.store.forget(&root).map_err(|error| error.to_string())
+    shell.store.forget(&root).map_err(|error| error.to_string())?;
+    history.clear(Some(&root))
 }
 
 /// `listPostmanWorkspaces`: what the signed-in Postman Desktop can see.
@@ -607,7 +611,7 @@ fn save_shared_proto_root(shell: State<'_, Shell>, root: Option<String>) -> Resu
 
 /// The MCP tab's view (record 092).
 #[tauri::command]
-fn mcp_status(mcp: State<'_, mcp::Mcp>) -> McpStatus {
+fn mcp_status(mcp: State<'_, mcp::Mcp>, history: State<'_, Arc<History>>) -> McpStatus {
     McpStatus {
         settings: mcp.settings(),
         state: mcp.state(),
@@ -615,6 +619,7 @@ fn mcp_status(mcp: State<'_, mcp::Mcp>) -> McpStatus {
         bridge_program: std::env::current_exe()
             .map(|exe| exe.display().to_string())
             .unwrap_or_default(),
+        activity: history.recent_activity(history::SHOWN_ACTIVITY),
     }
 }
 
@@ -624,6 +629,7 @@ fn mcp_status(mcp: State<'_, mcp::Mcp>) -> McpStatus {
 fn save_mcp_settings(
     shell: State<'_, Shell>,
     mcp: State<'_, mcp::Mcp>,
+    history: State<'_, Arc<History>>,
     settings: McpSettings,
 ) -> Result<McpStatus, String> {
     shell
@@ -631,16 +637,113 @@ fn save_mcp_settings(
         .save_mcp_settings(&settings)
         .map_err(|error| error.to_string())?;
     mcp.apply(settings);
-    Ok(mcp_status(mcp))
+    Ok(mcp_status(mcp, history))
 }
 
 /// A new token; every agent holding the old one is refused from its next request.
 #[tauri::command]
-fn regenerate_mcp_token(shell: State<'_, Shell>, mcp: State<'_, mcp::Mcp>) -> Result<McpStatus, String> {
+fn regenerate_mcp_token(
+    shell: State<'_, Shell>,
+    mcp: State<'_, mcp::Mcp>,
+    history: State<'_, Arc<History>>,
+) -> Result<McpStatus, String> {
     let token = mcp::new_token();
     shell.store.save_mcp_token(&token).map_err(|error| error.to_string())?;
     mcp.set_token(token);
-    Ok(mcp_status(mcp))
+    Ok(mcp_status(mcp, history))
+}
+
+fn history_status_of(shell: &Shell, history: &History) -> HistoryStatus {
+    let handles = shell.store.handles();
+    history.status(|root| {
+        handles
+            .iter()
+            .find(|handle| handle.root == root)
+            .map_or_else(|| basename(root), |handle| handle.name.clone())
+    })
+}
+
+fn basename(root: &str) -> String {
+    Path::new(root)
+        .file_name()
+        .map_or_else(|| root.to_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+/// A workspace's timeline, newest first (record 095).
+#[tauri::command(async)]
+fn history_list(history: State<'_, Arc<History>>, query: HistoryQuery) -> Result<Vec<HistoryRow>, String> {
+    history.list(&query)
+}
+
+#[tauri::command(async)]
+fn history_entry(history: State<'_, Arc<History>>, id: i64) -> Result<Option<HistoryEntry>, String> {
+    history.entry(id)
+}
+
+/// A window of an entry's kept body, shaped as the engine's.
+#[tauri::command(async)]
+fn history_body(
+    history: State<'_, Arc<History>>,
+    id: i64,
+    offset: u64,
+    length: Option<u64>,
+) -> Result<protocol::BodyWindow, String> {
+    history.window(id, offset, length.unwrap_or(protocol::BODY_WINDOW_BYTES))
+}
+
+#[tauri::command(async)]
+fn history_body_search(
+    history: State<'_, Arc<History>>,
+    id: i64,
+    query: String,
+    limit: Option<u64>,
+) -> Result<Vec<protocol::BodyMatch>, String> {
+    history.search(id, &query, limit)
+}
+
+#[tauri::command(async)]
+fn history_body_format(history: State<'_, Arc<History>>, id: i64) -> Result<String, String> {
+    history.format(id)
+}
+
+#[tauri::command(async)]
+fn history_delete(app: AppHandle, history: State<'_, Arc<History>>, id: i64) -> Result<(), String> {
+    if let Some(root) = history.delete(id)? {
+        let _ = app.emit(HISTORY_EVENT, Some(root));
+    }
+    Ok(())
+}
+
+/// One workspace's history, or everything when `root` is absent.
+#[tauri::command(async)]
+fn history_clear(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    history: State<'_, Arc<History>>,
+    root: Option<String>,
+) -> Result<HistoryStatus, String> {
+    history.clear(root.as_deref())?;
+    let _ = app.emit(HISTORY_EVENT, root);
+    Ok(history_status_of(&shell, &history))
+}
+
+#[tauri::command(async)]
+fn history_status(shell: State<'_, Shell>, history: State<'_, Arc<History>>) -> HistoryStatus {
+    history_status_of(&shell, &history)
+}
+
+#[tauri::command]
+fn save_history_settings(
+    shell: State<'_, Shell>,
+    history: State<'_, Arc<History>>,
+    settings: HistorySettings,
+) -> Result<HistoryStatus, String> {
+    shell
+        .store
+        .save_history_settings(&settings)
+        .map_err(|error| error.to_string())?;
+    history.apply(settings);
+    Ok(history_status_of(&shell, &history))
 }
 
 /// `watchResources`: the Resources tab's sampler, on only while the tab is showing (repo ADR 040).
@@ -874,6 +977,48 @@ fn profile_dir() -> (PathBuf, bool) {
     }
 }
 
+/// What history asks of the app: bodies from the engine that holds them, the environment the
+/// window chose, and the window told when a workspace's history changed.
+struct HistoryPorts(AppHandle);
+
+/// The engine request id history's body reads go out with; nothing waits on two at once.
+const HISTORY_REQUEST_ID: u64 = 1;
+
+impl history::Ports for HistoryPorts {
+    fn body(&self, root: &str, handle: &str, offset: u64, length: u64) -> Option<protocol::BodyWindow> {
+        let shell = self.0.try_state::<Shell>()?;
+        let request = EngineRequest {
+            id: HISTORY_REQUEST_ID,
+            call: EngineCall::BodyWindow {
+                handle: handle.to_owned(),
+                offset,
+                length: Some(length),
+            },
+        };
+        let Some(Reply::Json(json)) = shell.hosts.call(root, HostCall::Engine { request }) else {
+            return None;
+        };
+        match serde_json::from_str::<EngineResponse>(&json).ok()? {
+            EngineResponse::Ok { data, .. } => serde_json::from_value(data).ok(),
+            EngineResponse::Err { .. } => None,
+        }
+    }
+
+    fn environment(&self, root: &str) -> Option<String> {
+        self.0.try_state::<Shell>()?.store.active_environment(root).flatten()
+    }
+
+    fn changed(&self, root: Option<&str>) {
+        let _ = self.0.emit(HISTORY_EVENT, root);
+    }
+
+    fn note(&self, line: &str) {
+        if let Some(shell) = self.0.try_state::<Shell>() {
+            shell.note(Level::Info, line);
+        }
+    }
+}
+
 /// An engine's word for the window, when the window talks to that engine.
 fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
     let Some(shell) = app.try_state::<Shell>() else {
@@ -882,6 +1027,9 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
     // Every workspace's runs, the window's or not: an agent may run in any it knows.
     if let (HostEvent::Push { root, push }, Some(mcp)) = (&event, app.try_state::<mcp::Mcp>()) {
         mcp.observe(root, push);
+    }
+    if let (HostEvent::Push { root, push }, Some(history)) = (&event, app.try_state::<Arc<History>>()) {
+        history.observe(root, push);
     }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);
@@ -980,6 +1128,9 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
             if let Some(mcp) = app.try_state::<mcp::Mcp>() {
                 mcp.stop();
             }
+            if let Some(history) = app.try_state::<Arc<History>>() {
+                history.stop();
+            }
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => focus(app),
@@ -1048,6 +1199,7 @@ fn main() {
     if let Some(root) = store.shared_proto_root() {
         engine_env.push((SHARED_PROTO_ROOT_ENV.to_owned(), root));
     }
+    let history_profile = profile.clone();
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder
@@ -1085,6 +1237,15 @@ fn main() {
             mcp_status,
             save_mcp_settings,
             regenerate_mcp_token,
+            history_list,
+            history_entry,
+            history_body,
+            history_body_search,
+            history_body_format,
+            history_delete,
+            history_clear,
+            history_status,
+            save_history_settings,
             read_clipboard,
             control_window,
             updates::update_view,
@@ -1142,6 +1303,15 @@ fn main() {
         mcp_status,
         save_mcp_settings,
         regenerate_mcp_token,
+        history_list,
+        history_entry,
+        history_body,
+        history_body_search,
+        history_body_format,
+        history_delete,
+        history_clear,
+        history_status,
+        save_history_settings,
         read_clipboard,
         control_window,
         updates::update_view,
@@ -1219,6 +1389,12 @@ fn main() {
                 }
                 token
             });
+            let history = Arc::new(History::open(
+                &history_profile,
+                shell.store.history_settings(),
+                Arc::new(HistoryPorts(app.handle().clone())),
+            ));
+            app.manage(Arc::clone(&history));
             let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
             server.apply(shell.store.mcp_settings());
             app.manage(server);

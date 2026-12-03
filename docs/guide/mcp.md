@@ -13,11 +13,11 @@ listens on `127.0.0.1`, and it stops when the app quits.
 
 **Access** says what an agent may do:
 
-| Switch         | Tools                                                                                                                     | Default |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------ | :------ |
-| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body` | off     |
-| Run requests   | `run`, `wait_run`, `cancel_run`                                                                                           | on      |
-| Edit requests  | `write_request`, `import_request`, `set_variable`                                                                         | off     |
+| Switch         | Tools                                                                                                                                                     | Default |
+| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history` | off     |
+| Run requests   | `run`, `wait_run`, `cancel_run`                                                                                                                           | on      |
+| Edit requests  | `write_request`, `import_request`, `set_variable`                                                                                                         | off     |
 
 A tool that is switched off is not offered to the agent. A change applies to the agent's next call;
 it need not reconnect.
@@ -76,8 +76,13 @@ its next call.
   waits up to `wait_seconds` (60 by default) and answers each request's status, headers, timings,
   tests, console and the first 32 KiB of its body. `read_body` pages through the rest by the body's
   handle; `wait_run` picks up a run that was still going.
-- `get_variables` hides the values of keys that look like credentials (`token`, `secret`,
-  `password`, …). That is a guess from the name; a run still sends the real values.
+- `run` takes an optional `purpose`: one line on why the agent is sending it, shown beside the run in
+  the app's [History](history.md).
+- `list_history` lists what was sent in a workspace, newest first, by the user and by agents, and
+  filters by `request`, `text`, `source` (`all`, `you`, `agents`) and `outcome` (`any`, `ok`,
+  `failed`); `read_history` reads one entry whole, with its body's first 32 KiB.
+- `get_variables` and `read_history` hide the values of keys that look like credentials (`token`,
+  `secret`, `password`, …). That is a guess from the name; a run still sends the real values.
 
 ## What is protected, and what is not
 
@@ -86,3 +91,12 @@ cannot reach the server. Any program you run as yourself can read the token from
 `state.json`, as it can read the workspace's files; the server is for agents you already trust with
 your checkout. The log records each tool's name and how long it took, never what it was asked or
 answered ([The log and debugging](diagnostics.md)).
+
+## Seeing what an agent did
+
+Every request an agent's `run` sent is in the app's [History](history.md), marked with the agent's
+name and the `purpose` it gave, and kept exactly as sent with what came back. The agent's name is
+the one its client gives when it connects (the `--mcp` bridge passes it on), or else its HTTP
+client's. Edits and refused calls show in the same timeline; Settings → MCP lists the last 20 calls
+of every kind, reads included, with the request each one named and whether it was refused — a call
+with the wrong token too.
