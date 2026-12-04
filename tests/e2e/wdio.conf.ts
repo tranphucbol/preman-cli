@@ -5,11 +5,24 @@
 // `cargo xtask e2e` sets after building the app.
 //
 // Every spec file gets its own app and its own throwaway profile (`launch.ts`), started before its
-// worker and stopped after it, so no spec sees what another one chose.
+// worker and stopped after it, so no spec sees what another one chose. In the headless box
+// (record 098) several run at once, one per virtual display.
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { APP_PID_ENV, launch, PROFILE_ENV, throwawayProfile, type Launched } from "./launch.js";
 import { toFront } from "./front.js";
 
 const APP_TESTS_ENABLED = process.env.PREMAN_TAURI_APP === "1";
+/** Set by the headless box (tests/e2e/docker), which runs one virtual display per worker. */
+const HEADLESS = process.env.PREMAN_E2E_HEADLESS === "1";
+const WORKERS_ENV = "PREMAN_E2E_WORKERS";
+// On a desktop the apps would share one screen and fight over focus, so one at a time.
+const WORKERS = HEADLESS ? Math.max(1, Number(process.env[WORKERS_ENV]) || 1) : 1;
+const RUN_DIR_ENV = "PREMAN_E2E_RUN_DIR";
+const RUN_DIR_PREFIX = "preman-e2e-run-";
+// Made once by the launcher; the workers inherit the variable and read from the same directory.
+const RUN_DIR = (process.env[RUN_DIR_ENV] ??= mkdtempSync(join(tmpdir(), RUN_DIR_PREFIX)));
 const SAMPLE_ENV = "PREMAN_SAMPLE_CATALOG";
 const DEFAULT_SAMPLE = "ws";
 const SPEC_TIMEOUT_MS = 60_000;
@@ -57,12 +70,19 @@ export async function prepare(session: WebdriverIO.Browser, pid?: number): Promi
   }, HIDDEN_PAGE_CSS);
 }
 
+/** The variables `onWorkerStart` gave one spec file's app, where its worker reads them. */
+function handoff(cid: string): string {
+  return join(RUN_DIR, `${cid}.json`);
+}
+
 export function configFor(specs: string[], environment: AppEnvironment): WebdriverIO.Config {
   const apps = new Map<string, Launched>();
+  const displays = new Map<string, number>();
+  const freeDisplays = Array.from({ length: WORKERS }, (_, index) => index + 1);
   return {
     runner: "local",
     specs,
-    maxInstances: 1,
+    maxInstances: WORKERS,
     // The embedded server takes no browser name; the port is filled in per worker.
     capabilities: [{}],
     framework: "mocha",
@@ -71,13 +91,20 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
     logLevel: "warn",
     waitforTimeout: 10_000,
     onWorkerStart: async (cid, capabilities) => {
-      // The worker is forked after this hook with a copy of this process's environment, so the
-      // spec reads the same profile and workspace its app was given.
-      const env = { ...(await environment()), [PROFILE_ENV]: throwawayProfile() };
-      Object.assign(process.env, env);
+      const env: Record<string, string> = { ...(await environment()), [PROFILE_ENV]: throwawayProfile() };
+      // In the headless box each app draws on its own display (record 098), so focus and keys
+      // never cross between the apps running at once.
+      const display = HEADLESS ? freeDisplays.shift() : undefined;
+      if (display !== undefined) {
+        displays.set(cid, display);
+        env.DISPLAY = `:${display}`;
+      }
       const app = await launch({ env });
       apps.set(cid, app);
-      if (app.child.pid !== undefined) process.env[APP_PID_ENV] = String(app.child.pid);
+      if (app.child.pid !== undefined) env[APP_PID_ENV] = String(app.child.pid);
+      // Workers start concurrently and each is forked with this process's environment as it is
+      // then, so the spec's variables travel in a file its worker reads in `beforeSession`.
+      writeFileSync(handoff(cid), JSON.stringify(env));
       const target = capabilities as WebdriverIO.Capabilities & { hostname?: string; port?: number };
       target.hostname = LOCALHOST;
       target.port = app.port;
@@ -85,6 +112,14 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
     onWorkerEnd: async (cid) => {
       await apps.get(cid)?.stop();
       apps.delete(cid);
+      const display = displays.get(cid);
+      if (display !== undefined) freeDisplays.push(display);
+      displays.delete(cid);
+    },
+    // Runs in the worker before it loads the spec file, so the spec reads the same profile and
+    // workspace its app was given.
+    beforeSession: (_config, _capabilities, _specs, cid) => {
+      Object.assign(process.env, JSON.parse(readFileSync(handoff(cid), "utf8")) as Record<string, string>);
     },
     before: async () => {
       await prepare(browser);

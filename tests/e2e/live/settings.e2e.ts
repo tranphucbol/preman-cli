@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { invoke, open, pick, waitForTree } from "../support.js";
+import { MOD, invoke, open, pick, waitForTree } from "../support.js";
 
 // Settings' views against a real workspace and the app's own log and processes: what Electron's
 // Diagnostics, Resources and Protos tabs showed, read from the Tauri shell and laid out as
@@ -41,7 +41,7 @@ interface SharedProtoRoot {
 }
 
 async function openSettings(tab: string): Promise<void> {
-  if (!(await $("#settings").isExisting())) await browser.keys([Key.Command, ","]);
+  if (!(await $("#settings").isExisting())) await browser.keys([MOD, ","]);
   await $(`#settings-tab-${tab}`).click();
   await expect($("#settings")).toHaveAttribute("data-tab", tab);
 }
@@ -56,7 +56,7 @@ describe("settings", () => {
   });
 
   it("givenCmdComma_whenEscapeIsPressed_thenSettingsCloseOnAppearance", async () => {
-    await browser.keys([Key.Command, ","]);
+    await browser.keys([MOD, ","]);
     await expect($("#settings")).toHaveAttribute("data-tab", "appearance");
     expect(await $$("[role=tablist][aria-label='Settings sections'] [role=tab]").map((tab) => tab.getText())).toEqual([
       "Appearance",
@@ -314,7 +314,7 @@ describe("settings", () => {
   it("givenAnEditor_whenCmdFIsPressed_thenItsFindBarOpens", async () => {
     await open("Ping");
     await $("[data-editor='json-template'] .cm-content").click();
-    await browser.keys([Key.Command, "f"]);
+    await browser.keys([MOD, "f"]);
     const bar = $("[data-editor='json-template'] [role=search][aria-label=Find]");
     await expect(bar).toBeDisplayed();
     await browser.keys(Key.Escape);

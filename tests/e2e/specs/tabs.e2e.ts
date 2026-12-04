@@ -1,6 +1,6 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
-import { TAB_SELECTOR, closeAll, closeSettings, intents, open, row, tabState, waitForTree } from "../support.js";
+import { MOD, TAB_SELECTOR, closeAll, closeSettings, intents, open, row, tabState, waitForTree } from "../support.js";
 
 const FIXTURE_ROW_COUNT = 7;
 const PING_ID = "postman/collections/payment/Ping.request.yaml";
@@ -105,7 +105,7 @@ describe("the tab strip", () => {
     await open("Ping");
     await editTheBody();
     await expect($("button[aria-label='Close Ping, unsaved']")).toBeExisting();
-    await browser.keys([Key.Command, "s"]);
+    await browser.keys([MOD, "s"]);
     await expect($("button[aria-label='Close Ping']")).toBeExisting();
     const save = (await intents()).at(-1);
     expect(save).toMatchObject({ intent: "save", nodeId: PING_ID });

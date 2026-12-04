@@ -120,21 +120,45 @@ export async function launch(options: LaunchOptions): Promise<Launched> {
 /** The variable a spec's worker reads its own app's process id from: `onWorkerStart` sets it. */
 export const APP_PID_ENV = "PREMAN_E2E_APP_PID";
 const FRONT_TIMEOUT_MS = 5_000;
+const ANY_WINDOW = ".*";
 
 /**
  * Makes the app with process id `pid` the frontmost one, so its window is not covered and its page
  * is not hidden: a hidden page runs no animation and no `requestAnimationFrame` (ADR-053). The
- * chrome round did this by hand with `osascript`; macOS only, as nothing else hides a page this
- * way. Returns why it could not, rather than failing the spec: a missing Automation permission
+ * chrome round did this by hand with `osascript`; on Linux `xdotool` asks the window manager.
+ * Returns why it could not, rather than failing the spec: a missing Automation permission
  * leaves the window where it was, and a spec that needs it visible says so itself.
  */
 const SCREEN_LOCKED = /"CGSSessionScreenIsLocked"\s*=\s*Yes/;
 
 export function bringToFront(pid: number | undefined = Number(process.env[APP_PID_ENV]) || undefined): string | null {
-  if (process.platform !== "darwin" || pid === undefined) return null;
-  const script = `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`;
+  if (pid === undefined) return null;
+  if (process.platform === "darwin") {
+    const script = `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`;
+    return quietly("osascript", ["-e", script]);
+  }
+  // The headless box (record 098) runs openbox on each display, which activates a window when
+  // asked; a Linux desktop without xdotool keeps whatever focus its window manager gave.
+  if (process.platform === "linux" && process.env.DISPLAY !== undefined) {
+    // `search` takes the next word as its pattern when none is given, so the pattern is explicit.
+    const why = quietly("xdotool", [
+      "search",
+      "--onlyvisible",
+      "--pid",
+      String(pid),
+      ANY_WINDOW,
+      "windowactivate",
+      "--sync",
+    ]);
+    return why?.includes("ENOENT") ? null : why;
+  }
+  return null;
+}
+
+/** Runs a short command, returning why it failed or `null`. */
+function quietly(command: string, args: string[]): string | null {
   try {
-    execFileSync("osascript", ["-e", script], { stdio: ["ignore", "ignore", "pipe"], timeout: FRONT_TIMEOUT_MS });
+    execFileSync(command, args, { stdio: ["ignore", "ignore", "pipe"], timeout: FRONT_TIMEOUT_MS });
     return null;
   } catch (error) {
     const stderr = (error as { stderr?: Buffer }).stderr?.toString("utf8").trim();

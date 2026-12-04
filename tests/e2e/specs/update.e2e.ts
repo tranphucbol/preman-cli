@@ -37,6 +37,9 @@ const POLL_MS = 100;
 const MAC = process.platform === "darwin";
 // The PowerShell swap needs a real executable to start; the unit tests cover its text there.
 const SUPPORTED = MAC || process.platform === "linux";
+// `eligibility.rs` offers updates only to what ADR-023 ships: no Linux arm64 build, so a copy in
+// an arm64 box (record 098) is never offered one and only the refusal can be seen there.
+const OFFERED = MAC || process.arch === "x64";
 
 type Browser = WebdriverIO.Browser;
 
@@ -229,7 +232,8 @@ describe("the updater", function () {
     await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
   });
 
-  it("givenASignedNewerRelease_whenDownloadedAndInstalled_thenTheAppReplacesItselfAndStartsTheNewCopy", async () => {
+  it("givenASignedNewerRelease_whenDownloadedAndInstalled_thenTheAppReplacesItselfAndStartsTheNewCopy", async function () {
+    if (!OFFERED) this.skip();
     const { install, dir, marker } = installDir();
     publish(NEWER, payloadFor(NEWER, marker));
     const { browser, launched } = await start(install);
@@ -274,7 +278,8 @@ describe("the updater", function () {
     expect(readdirSync(dir)).toEqual([MAC ? "preman.app" : "preman.AppImage"]);
   });
 
-  it("givenAnOfferedRelease_whenSkipped_thenItIsRememberedAndNotOfferedAgain", async () => {
+  it("givenAnOfferedRelease_whenSkipped_thenItIsRememberedAndNotOfferedAgain", async function () {
+    if (!OFFERED) this.skip();
     const { install, marker } = installDir();
     publish(NEWER, payloadFor(NEWER, marker));
     const { browser, launched } = await start(install);
@@ -297,7 +302,8 @@ describe("the updater", function () {
     await expect(browser.$("#update-chip")).not.toExist();
   });
 
-  it("givenTheMenuItem_whenChosen_thenSettingsOpensOnTheCheckItStarted", async () => {
+  it("givenTheMenuItem_whenChosen_thenSettingsOpensOnTheCheckItStarted", async function () {
+    if (!OFFERED) this.skip();
     const { install, marker } = installDir();
     publish(NEWER, payloadFor(NEWER, marker));
     const { browser } = await start(install);
