@@ -243,6 +243,56 @@ pub fn list_requests(ws: &Workspace) -> Result<Vec<RequestEntry>, PremanError> {
     Ok(out)
 }
 
+/// The entry a request at `file_path` would have, read from `raw` rather than the file: a draft
+/// the app keeps outside the workspace runs as if it were saved there, under the scripts, auth
+/// and variables of the collection and folders above it. The file need not exist; the folders do.
+pub fn entry_at(ws: &Workspace, file_path: &str, raw: &Value) -> Result<RequestEntry, PremanError> {
+    let collections_dir = path::join(&[&ws.postman_dir, COLLECTIONS_DIR]);
+    let rel = path::relative(&collections_dir, &path::dirname(file_path));
+    if !path::inside(&rel) {
+        return Err(
+            PremanError::new(format!("{file_path} is not inside a collection"))
+                .with_details([format!("a request lives under {collections_dir}")]),
+        );
+    }
+    let mut ancestors: Vec<Arc<GroupDefinition>> = Vec::new();
+    let mut dir = collections_dir;
+    for step in rel.split('/') {
+        dir = path::join(&[&dir, step]);
+        let definition = match ancestors.last() {
+            None => read_group_definition(&dir, None, GroupKind::Collection)?,
+            Some(parent) => read_group_definition(&dir, Some(&parent.path), GroupKind::Folder)?,
+        };
+        ancestors.push(Arc::new(definition));
+    }
+    let kind = raw
+        .get("$kind")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let name = raw
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty())
+        .map_or_else(|| fallback_name(file_path), str::to_string);
+    let parent = &ancestors[ancestors.len() - 1];
+    Ok(RequestEntry {
+        file: node_id_for(&ws.root, file_path),
+        file_path: file_path.to_string(),
+        collection: ancestors[0].name.clone(),
+        folders: ancestors[1..].iter().map(|f| f.name.clone()).collect(),
+        path: format!("{}/{name}", parent.path),
+        order: match raw.get("order") {
+            Some(Value::Num(n)) => Some(*n),
+            _ => None,
+        },
+        label: read_label(&kind, raw),
+        ancestors,
+        name,
+        kind,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RequestGroup {
     pub path: String,

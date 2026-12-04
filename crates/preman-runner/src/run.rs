@@ -13,7 +13,7 @@ use preman_api::selection::{
 use preman_errors::{Exit, PremanError};
 use preman_http::transport::AbortSignal;
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
-use preman_workspace::collections::{RunTarget, list_requests};
+use preman_workspace::collections::{RunTarget, entry_at, list_requests};
 use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
 use preman_workspace::environments::{EnvironmentEntry, load_globals};
 use preman_workspace::files::FileReader;
@@ -72,6 +72,18 @@ pub struct RunSelectionArgs {
     pub insecure_file_read: bool,
     /// Expose `eval` to scripts. Also settable per workspace via `.postman/preman.yaml`.
     pub safe_eval: bool,
+    /// Run this document instead of the request's file, which is neither read nor written.
+    pub draft: Option<RunDraft>,
+}
+
+/// A request's document held outside its file: an agent's draft the app keeps until the user
+/// saves it (record 100).
+#[derive(Debug, Clone)]
+pub struct RunDraft {
+    pub document: preman_yaml::Value,
+    /// Where the request would be written. Set, it places a request no file holds yet and the
+    /// selector is not consulted; unset, the selector names the request the draft stands in for.
+    pub file_path: Option<String>,
 }
 
 /// What a front end plugs into a run. All optional: the CLI passes none of them.
@@ -186,6 +198,7 @@ struct Prepared {
     delay_request_ms: u64,
     run_timeout_ms: u64,
     warnings: Vec<String>,
+    draft: Option<preman_yaml::Value>,
 }
 
 impl Prepared {
@@ -209,6 +222,7 @@ impl Prepared {
             sink: self.sink.clone(),
             bodies: self.bodies.clone(),
             signal: self.signal.clone(),
+            draft: self.draft.as_ref(),
         }
     }
 }
@@ -237,7 +251,20 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         None => None,
     };
 
-    let target = select_target(&requests, args.selector.as_deref(), port)?;
+    let target = match &args.draft {
+        Some(RunDraft {
+            document,
+            file_path: Some(file_path),
+        }) => RunTarget::Request(entry_at(&ws, file_path, document)?),
+        _ => select_target(&requests, args.selector.as_deref(), port)?,
+    };
+    if let (Some(_), RunTarget::Group(group)) = (&args.draft, &target) {
+        return Err(PremanError::new(format!(
+            "a draft stands in for one request; \"{}\" is a folder",
+            group.path
+        ))
+        .with_details(["send the request the draft belongs to"]));
+    }
     let environment = select_environment(&ws, &args.env, port)?;
     let mut warnings: Vec<String> = match environment {
         None => vec![NO_ENVIRONMENT_WARNING.to_owned()],
@@ -301,6 +328,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         delay_request_ms: args.delay_request_ms,
         run_timeout_ms: args.run_timeout_ms,
         warnings,
+        draft: args.draft.as_ref().map(|draft| draft.document.clone()),
     })
 }
 
