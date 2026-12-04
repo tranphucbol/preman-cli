@@ -1,0 +1,35 @@
+admin/Scripted  →  POST /echo?added=1
+target http://127.0.0.1:47120 [plaintext] (request url)
+script log: POST {{http_url}}/echo?added=1
+script log: 200 application/json true
+request headers:
+  X-Added: yes
+  content-length: 30
+  content-type: text/plain
+  x-stamp: set-by-the-script
+request body:
+{
+  "stamp": "set-by-the-script"
+}
+
+✗ 200 OK [..]
+{
+  "method": "POST",
+  "query": {
+    "added": "1"
+  },
+  "body": "{\"stamp\": \"set-by-the-script\"}",
+  "cookie": ""
+}
+response headers:
+  connection: keep-alive
+  content-type: application/json
+  date: [..]
+  keep-alive: timeout=5
+  transfer-encoding: chunked
+
+✓ status
+✗ fails on purpose
+  expected 'POST' to equal 'GET'
+2 tests · 1 passed · 1 failed
+saved stamp=set-by-the-script → [CWD]/test/fixtures/http-ws/postman/environments/QC.environment.yaml

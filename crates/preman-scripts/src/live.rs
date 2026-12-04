@@ -389,6 +389,11 @@ pub struct Url {
     raw_path: String,
     query: PropertyList,
     raw_query: Option<String>,
+    /// How many query entries came from `raw_query`; the rest were passed in beside the url.
+    raw_count: usize,
+    /// The url was written without a scheme, so it is shown without one: `{{base_url}}/pay`
+    /// must not turn into `http://{{base_url}}/pay` before the variable is resolved.
+    implicit_protocol: bool,
     hash: Option<String>,
     frozen: bool,
 }
@@ -400,7 +405,23 @@ fn invalid_url(raw: &str) -> PremanError {
 impl Url {
     /// `Url.parse`: `extra_query` is appended after the url's own parameters.
     pub fn parse(raw: &str, extra_query: Vec<Property>) -> Result<Self, PremanError> {
+        Self::parse_with(raw, extra_query, false)
+    }
+
+    /// A url that may still hold `{{variables}}`, as Postman hands it to a pre-request script:
+    /// without a scheme of its own it is shown without one, so resolving the text it prints
+    /// gives back the url the author wrote.
+    pub fn parse_template(raw: &str, extra_query: Vec<Property>) -> Result<Self, PremanError> {
+        Self::parse_with(raw, extra_query, true)
+    }
+
+    fn parse_with(
+        raw: &str,
+        extra_query: Vec<Property>,
+        keep_implicit: bool,
+    ) -> Result<Self, PremanError> {
         let text = raw.trim();
+        let implicit_protocol = keep_implicit && !has_scheme(text);
         let absolute = if has_scheme(text) {
             text.to_string()
         } else {
@@ -443,6 +464,7 @@ impl Url {
             Vec::new()
         };
         let mut query = parse_query(raw_query);
+        let raw_count = query.len();
         query.extend(extra_query);
         Ok(Self {
             protocol: scheme.to_lowercase(),
@@ -453,6 +475,8 @@ impl Url {
             raw_path: raw_path.to_string(),
             query: PropertyList::query(query),
             raw_query: raw_query.map(str::to_string),
+            raw_count,
+            implicit_protocol,
             hash: hash.filter(|h| !h.is_empty()).map(str::to_string),
             frozen: false,
         })
@@ -497,6 +521,7 @@ impl Url {
     pub fn set_protocol(&mut self, value: &str) -> Result<(), PremanError> {
         self.assert_mutable()?;
         self.protocol = value.strip_suffix(':').unwrap_or(value).to_lowercase();
+        self.implicit_protocol = false;
         Ok(())
     }
 
@@ -567,21 +592,31 @@ impl std::fmt::Display for Url {
                     .join("/")
             )
         };
+        let encoded = |entries: &mut dyn Iterator<Item = &Property>| {
+            entries
+                .filter(|e| !e.disabled)
+                .map(|e| {
+                    format!(
+                        "{}={}",
+                        encode_query_part(&e.key),
+                        encode_query_part(&e.value)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("&")
+        };
         let search = match &self.raw_query {
-            Some(raw) if !self.query.changed() => format!("?{raw}"),
+            // The url's own query keeps its authored spelling; params passed in beside it follow.
+            Some(raw) if !self.query.changed() => {
+                let extra = encoded(&mut self.query.all().iter().skip(self.raw_count));
+                match (raw.is_empty(), extra.is_empty()) {
+                    (_, true) => format!("?{raw}"),
+                    (true, false) => format!("?{extra}"),
+                    (false, false) => format!("?{raw}&{extra}"),
+                }
+            }
             _ => {
-                let joined = self
-                    .query
-                    .enabled()
-                    .map(|e| {
-                        format!(
-                            "{}={}",
-                            encode_query_part(&e.key),
-                            encode_query_part(&e.value)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("&");
+                let joined = encoded(&mut self.query.all().iter());
                 if joined.is_empty() {
                     joined
                 } else {
@@ -594,6 +629,9 @@ impl std::fmt::Display for Url {
             .as_ref()
             .map(|h| format!("#{h}"))
             .unwrap_or_default();
+        if self.implicit_protocol {
+            return write!(f, "{host}{port}{path}{search}{hash}");
+        }
         write!(f, "{}://{host}{port}{path}{search}{hash}", self.protocol)
     }
 }
@@ -835,10 +873,14 @@ impl LiveRequest {
         Ok(())
     }
 
-    /// `pm.request.url = "..."`.
+    /// `pm.request.url = "..."`. An HTTP url is resolved after the scripts, so it may still hold
+    /// `{{variables}}`; a gRPC one was resolved before them.
     pub fn set_url(&mut self, raw: &str) -> Result<(), PremanError> {
         self.assert_mutable()?;
-        *self.url_mut() = Url::parse(raw, Vec::new())?;
+        *self.url_mut() = match self {
+            Self::Http { .. } => Url::parse_template(raw, Vec::new())?,
+            Self::Grpc { .. } => Url::parse(raw, Vec::new())?,
+        };
         Ok(())
     }
 
@@ -1037,6 +1079,29 @@ mod tests {
         let mut url = Url::parse("http://host/pay", Vec::new()).unwrap();
         url.query_mut().add(entry("ts", "123")).unwrap();
         assert_eq!(url.to_string(), "http://host/pay?ts=123");
+    }
+
+    #[test]
+    fn given_template_without_scheme_when_serialised_then_none_is_added() {
+        let mut url = Url::parse_template("{{base}}/pay?a={{a}}", Vec::new()).unwrap();
+        assert_eq!(url.to_string(), "{{base}}/pay?a={{a}}");
+        url.set_protocol("https").unwrap();
+        assert_eq!(url.to_string(), "https://{{base}}/pay?a={{a}}");
+    }
+
+    #[test]
+    fn given_template_with_params_when_serialised_then_they_follow_the_raw_query() {
+        let params = vec![
+            Property::new("b", "{{b}}"),
+            Property {
+                disabled: true,
+                ..Property::new("off", "x")
+            },
+        ];
+        let url = Url::parse_template("http://host/pay?a=x+y", params.clone()).unwrap();
+        assert_eq!(url.to_string(), "http://host/pay?a=x+y&b={{b}}");
+        let bare = Url::parse_template("http://host/pay", params).unwrap();
+        assert_eq!(bare.to_string(), "http://host/pay?b={{b}}");
     }
 
     #[test]
