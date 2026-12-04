@@ -9,8 +9,11 @@
 mod bridge;
 #[cfg(test)]
 mod end_to_end;
+pub mod live;
 pub mod runs;
 mod tools;
+pub mod ui;
+mod window;
 
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -23,7 +26,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use protocol::EnginePush;
 use protocol::history::{HistoryAgent, HistoryEntry, HistoryQuery, HistoryRow};
-use protocol::mcp::{MCP_CLIENT_HEADER, MCP_PATH, McpActivity, McpOutcome, McpSettings, McpState};
+use protocol::mcp::{
+    MCP_CLIENT_HEADER, MCP_LIVE_EVENT, MCP_PATH, McpActivity, McpLive, McpOutcome, McpSettings, McpState, McpUiAnswer,
+    McpUiRequest,
+};
 use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -71,6 +77,15 @@ pub trait Backend: Send + Sync + 'static {
     fn history_body(&self, _id: i64, _length: u64) -> Option<String> {
         None
     }
+    /// The calls or the server's state changed: the window's chip and Agents section redraw.
+    fn live_changed(&self) {}
+    /// Asks the window to do `request`; `None` when there is no window or it did not answer in
+    /// time.
+    fn window(&self, _request: McpUiRequest) -> Option<McpUiAnswer> {
+        None
+    }
+    /// Brings the window forward, when the user allowed agents to.
+    fn raise(&self) {}
 }
 
 /// What an agent's client calls itself: the name the stdio bridge passes on from `initialize`,
@@ -104,6 +119,7 @@ pub struct Shared {
     settings: RwLock<McpSettings>,
     token: RwLock<String>,
     pub runs: Collector,
+    pub live: live::Live,
     pub backend: Box<dyn Backend>,
 }
 
@@ -141,6 +157,7 @@ impl Mcp {
                 settings: RwLock::new(McpSettings::default()),
                 token: RwLock::new(token),
                 runs: Collector::default(),
+                live: live::Live::default(),
                 backend,
             }),
             server: Mutex::new(Server {
@@ -153,6 +170,11 @@ impl Mcp {
     /// Takes `settings`, listening or stopping as they say. Only turning it on or off and the port
     /// restart the listener; an agent mid-call keeps its answer when only a permission changed.
     pub fn apply(&self, settings: McpSettings) {
+        self.listen_as(settings);
+        self.shared.backend.live_changed();
+    }
+
+    fn listen_as(&self, settings: McpSettings) {
         *self.shared.settings.write().unwrap_or_else(PoisonError::into_inner) = settings.clone();
         let mut server = self.server.lock().unwrap_or_else(PoisonError::into_inner);
         let same = server
@@ -194,6 +216,14 @@ impl Mcp {
         self.shared.settings()
     }
 
+    /// What the window's chip and Agents section show.
+    pub fn live(&self) -> McpLive {
+        McpLive {
+            state: self.state(),
+            calls: self.shared.live.calls(),
+        }
+    }
+
     pub fn token(&self) -> String {
         self.shared.token()
     }
@@ -214,6 +244,7 @@ impl Mcp {
         }
         server.state = McpState::Off;
     }
+
 }
 
 pub fn url(port: u16) -> String {
@@ -383,6 +414,25 @@ impl Backend for AppBackend {
     fn history_body(&self, id: i64, length: u64) -> Option<String> {
         let history = self.0.try_state::<Arc<History>>()?;
         history.window(id, 0, length).ok().map(|window| window.text)
+    }
+
+    fn live_changed(&self) {
+        if let Some(mcp) = self.0.try_state::<Mcp>() {
+            let _ = self.0.emit(MCP_LIVE_EVENT, mcp.live());
+        }
+    }
+
+    fn window(&self, request: McpUiRequest) -> Option<McpUiAnswer> {
+        let replies = self.0.try_state::<Arc<ui::UiReplies>>()?;
+        replies.ask(&self.0, request)
+    }
+
+    fn raise(&self) {
+        if let Some(window) = self.0.get_webview_window(crate::window::MAIN_LABEL) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
     }
 }
 

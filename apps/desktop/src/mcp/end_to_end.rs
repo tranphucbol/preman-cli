@@ -100,6 +100,7 @@ fn serving(allow_edit: bool) -> Serving {
         port: 0,
         allow_run: true,
         allow_edit,
+        ..McpSettings::default()
     });
     let McpState::Listening { url } = mcp.state() else {
         panic!("not listening: {:?}", mcp.state());

@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 use appearance::preferences::Preferences;
 use preman_runner::BodyStore;
 use protocol::history::{HISTORY_EVENT, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
-use protocol::mcp::{MCP_BRIDGE_FLAG, McpSettings, McpStatus};
+use protocol::mcp::{MCP_BRIDGE_FLAG, McpLive, McpSettings, McpStatus, McpUiAnswer};
 use protocol::session::{
     CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
 };
@@ -637,6 +637,18 @@ fn save_mcp_settings(
         .map_err(|error| error.to_string())?;
     mcp.apply(settings);
     Ok(mcp_status(mcp, history))
+}
+
+/// The chip's and the Agents section's first view; later ones arrive on `mcp-live` (record 098).
+#[tauri::command]
+fn mcp_live(mcp: State<'_, mcp::Mcp>) -> McpLive {
+    mcp.live()
+}
+
+/// The page's answer to a window tool's request.
+#[tauri::command]
+fn mcp_ui_answer(replies: State<'_, Arc<mcp::ui::UiReplies>>, request_id: u64, answer: McpUiAnswer) {
+    replies.answer(request_id, answer);
 }
 
 /// A new token; every agent holding the old one is refused from its next request.
@@ -1251,6 +1263,8 @@ fn main() {
             shared_proto_root,
             save_shared_proto_root,
             mcp_status,
+            mcp_live,
+            mcp_ui_answer,
             save_mcp_settings,
             regenerate_mcp_token,
             history_list,
@@ -1317,6 +1331,8 @@ fn main() {
         shared_proto_root,
         save_shared_proto_root,
         mcp_status,
+        mcp_live,
+        mcp_ui_answer,
         save_mcp_settings,
         regenerate_mcp_token,
         history_list,
@@ -1412,6 +1428,7 @@ fn main() {
             ));
             app.manage(Arc::clone(&history));
             watch_history(app.handle().clone(), Arc::downgrade(&history));
+            app.manage(Arc::new(mcp::ui::UiReplies::default()));
             let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
             server.apply(shell.store.mcp_settings());
             app.manage(server);

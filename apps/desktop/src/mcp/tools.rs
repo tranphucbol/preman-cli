@@ -31,8 +31,15 @@ use super::{Known, Shared};
 use crate::engine_host::HostCall;
 use crate::hosts::{self, Reply};
 
-const RUN_TOOLS: [&str; 3] = ["run", "wait_run", "cancel_run"];
-const EDIT_TOOLS: [&str; 3] = ["write_request", "import_request", "set_variable"];
+const RUN_TOOLS: [&str; 4] = ["run", "wait_run", "cancel_run", "send_tab"];
+const EDIT_TOOLS: [&str; 6] = [
+    "write_request",
+    "import_request",
+    "set_variable",
+    "create_request",
+    "edit_tab",
+    "select_environment",
+];
 /// How long `run` waits for the run before answering with what it has so far.
 const DEFAULT_WAIT_SECONDS: u64 = 60;
 /// The longest an agent may hold a call open; a longer run is waited on again with `wait_run`.
@@ -61,14 +68,14 @@ const DEFAULT_HISTORY_LIMIT: u64 = 20;
 const MAX_HISTORY_LIMIT: u64 = 200;
 
 /// Who called a tool and on what, for the activity record.
-struct Called {
-    client: Option<String>,
+pub(super) struct Called {
+    pub(super) client: Option<String>,
     workspace: Option<String>,
     target: Option<String>,
 }
 
 impl Called {
-    fn new(parts: &Parts, workspace: Option<String>, target: Option<String>) -> Self {
+    pub(super) fn new(parts: &Parts, workspace: Option<String>, target: Option<String>) -> Self {
         Self {
             client: super::client(&parts.headers),
             workspace,
@@ -79,25 +86,25 @@ impl Called {
 
 #[derive(Clone)]
 pub struct Server {
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     tool_router: ToolRouter<Self>,
 }
 
 /// Why a tool could not do what was asked, in the engine's words.
-struct Refusal {
-    message: String,
-    details: Vec<String>,
+pub(super) struct Refusal {
+    pub(super) message: String,
+    pub(super) details: Vec<String>,
 }
 
 impl Refusal {
-    fn new(message: impl Into<String>) -> Self {
+    pub(super) fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             details: Vec::new(),
         }
     }
 
-    fn with_details(mut self, details: Vec<String>) -> Self {
+    pub(super) fn with_details(mut self, details: Vec<String>) -> Self {
         self.details = details;
         self
     }
@@ -112,7 +119,7 @@ impl From<EngineError> for Refusal {
     }
 }
 
-type Answer = Result<Value, Refusal>;
+pub(super) type Answer = Result<Value, Refusal>;
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
@@ -335,7 +342,7 @@ impl Server {
     pub fn new(shared: Arc<Shared>) -> Self {
         let settings = shared.settings();
         Self {
-            tool_router: allowed(Self::tool_router(), &settings),
+            tool_router: allowed(Self::tool_router() + Self::window_router(), &settings),
             shared,
         }
     }
@@ -343,7 +350,7 @@ impl Server {
     /// Runs `work` off the async runtime (engine calls block), notes the tool and how long it
     /// took — never its arguments or answer (record 035) — and turns a refusal into the tool's
     /// error result.
-    async fn serve(
+    pub(super) async fn serve(
         &self,
         tool: &'static str,
         called: Called,
@@ -353,6 +360,15 @@ impl Server {
         let started = Instant::now();
         let at = crate::store::now_ms() as u64;
         let answer = tokio::task::spawn_blocking(move || {
+            // The workspace it was called on, when there is one an agent may name; never the
+            // arguments or the answer beyond the request it named.
+            let root = (tool != LIST_WORKSPACES)
+                .then(|| workspace(&shared, called.workspace.as_deref()).ok())
+                .flatten();
+            let live = shared
+                .live
+                .begin(called.client.clone(), tool, root.clone(), called.target.clone(), at);
+            shared.backend.live_changed();
             let answer = work(&shared);
             let outcome = if answer.is_ok() {
                 McpOutcome::Ok
@@ -360,14 +376,11 @@ impl Server {
                 McpOutcome::Refused
             };
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            shared.live.end(live, outcome, duration_ms);
+            shared.backend.live_changed();
             shared
                 .backend
                 .note(&format!("mcp: {tool} {} in {duration_ms} ms", outcome.as_str()));
-            // The workspace it was called on, when there is one an agent may name; never the
-            // arguments or the answer beyond the request it named.
-            let root = (tool != LIST_WORKSPACES)
-                .then(|| workspace(&shared, called.workspace.as_deref()).ok())
-                .flatten();
             shared.backend.activity(McpActivity {
                 at,
                 tool: tool.to_owned(),
@@ -735,31 +748,15 @@ impl Server {
         self.serve("run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
-            let mut run = RunArgs::new(node.id);
-            let named_environment = args.environment.clone();
-            run.environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
-            run.iteration_count = args.iterations;
-            let pending = shared.runs.begin();
-            let acknowledged = engine(shared, &root, EngineCall::Run { args: run })?;
-            let run_id = acknowledged["runId"]
-                .as_str()
-                .ok_or_else(|| Refusal::new("the engine started no run"))?;
-            shared.runs.claim(&root, run_id);
-            drop(pending);
-            shared.backend.attribute(
-                &root,
-                run_id,
-                HistoryAgent {
-                    client,
-                    tool: RUN_TOOL.to_owned(),
-                    purpose: args
-                        .purpose
-                        .map(|purpose| purpose.trim().to_owned())
-                        .filter(|p| !p.is_empty()),
-                },
-                named_environment,
-            );
-            waited(shared, &root, run_id, args.wait_seconds)
+            let started = Started {
+                client,
+                tool: RUN_TOOL,
+                environment: args.environment,
+                iterations: args.iterations,
+                purpose: args.purpose,
+                wait_seconds: args.wait_seconds,
+            };
+            started.run(shared, &root, node.id)
         })
         .await
     }
@@ -924,7 +921,48 @@ impl Server {
 )]
 impl ServerHandler for Server {}
 
-fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Option<u64>) -> Answer {
+/// A run an agent starts, by `run` or `send_tab`: it shows in the window and is the agent's in
+/// the history (record 095).
+pub(super) struct Started {
+    pub(super) client: Option<String>,
+    pub(super) tool: &'static str,
+    pub(super) environment: Option<String>,
+    pub(super) iterations: Option<u64>,
+    pub(super) purpose: Option<String>,
+    pub(super) wait_seconds: Option<u64>,
+}
+
+impl Started {
+    pub(super) fn run(self, shared: &Shared, root: &str, node_id: String) -> Answer {
+        let mut run = RunArgs::new(node_id);
+        let named_environment = self.environment.clone();
+        run.environment = self.environment.map(Some).or_else(|| shared.backend.environment(root));
+        run.iteration_count = self.iterations;
+        let pending = shared.runs.begin();
+        let acknowledged = engine(shared, root, EngineCall::Run { args: run })?;
+        let run_id = acknowledged["runId"]
+            .as_str()
+            .ok_or_else(|| Refusal::new("the engine started no run"))?;
+        shared.runs.claim(root, run_id);
+        drop(pending);
+        shared.backend.attribute(
+            root,
+            run_id,
+            HistoryAgent {
+                client: self.client,
+                tool: self.tool.to_owned(),
+                purpose: self
+                    .purpose
+                    .map(|purpose| purpose.trim().to_owned())
+                    .filter(|p| !p.is_empty()),
+            },
+            named_environment,
+        );
+        waited(shared, root, run_id, self.wait_seconds)
+    }
+}
+
+pub(super) fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Option<u64>) -> Answer {
     let wait = Duration::from_secs(wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).min(MAX_WAIT_SECONDS));
     let run = shared.runs.wait(root, run_id, wait).ok_or_else(|| {
         Refusal::new(format!(
@@ -938,7 +976,7 @@ fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Option<u64>) 
     Ok(summary)
 }
 
-fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
+pub(super) fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
     let request = EngineRequest { id: REQUEST_ID, call };
     match shared.backend.call(root, HostCall::Engine { request }) {
         Some(Reply::Json(json)) => match serde_json::from_str::<EngineResponse>(&json) {
@@ -951,7 +989,7 @@ fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
     }
 }
 
-fn catalog(shared: &Shared, root: &str) -> Result<Catalog, Refusal> {
+pub(super) fn catalog(shared: &Shared, root: &str) -> Result<Catalog, Refusal> {
     match shared.backend.call(root, HostCall::Catalog) {
         Some(Reply::Catalog(bytes)) => serde_json::from_slice(&bytes)
             .map_err(|error| Refusal::new(format!("the catalog could not be read: {error}"))),
@@ -962,7 +1000,7 @@ fn catalog(shared: &Shared, root: &str) -> Result<Catalog, Refusal> {
 
 /// The root `named` means: the window's when nothing is named, or the only one there is. An
 /// agent reaches only a workspace the user opened in the app.
-fn workspace(shared: &Shared, named: Option<&str>) -> Result<String, Refusal> {
+pub(super) fn workspace(shared: &Shared, named: Option<&str>) -> Result<String, Refusal> {
     let known = shared.backend.workspaces();
     let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) else {
         let chosen = known.iter().find(|known| known.open).or(match known.as_slice() {
@@ -1003,7 +1041,7 @@ fn listed(known: &[Known]) -> Vec<String> {
 
 /// The node `given` names: its id, its path of names, or its name when no other node has it.
 /// More than one is an error that lists them.
-fn resolve(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
+pub(super) fn resolve(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
     let given = given.trim().trim_matches('/');
     if let Some(node) = catalog.nodes.iter().find(|node| node.id == given) {
         return Ok(node.clone());
@@ -1034,7 +1072,7 @@ fn resolve(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
 }
 
 /// `Collection/Folder/Request`, the names down from the collection.
-fn path(catalog: &Catalog, node: &CatalogNode) -> String {
+pub(super) fn path(catalog: &Catalog, node: &CatalogNode) -> String {
     let mut names = vec![node.name.as_str()];
     let mut parent = node.parent_id.as_deref();
     while let Some(id) = parent {
@@ -1048,7 +1086,7 @@ fn path(catalog: &Catalog, node: &CatalogNode) -> String {
     names.join("/")
 }
 
-fn within(catalog: &Catalog, node: &CatalogNode, ancestor: &str) -> bool {
+pub(super) fn within(catalog: &Catalog, node: &CatalogNode, ancestor: &str) -> bool {
     let mut parent = node.parent_id.as_deref();
     while let Some(id) = parent {
         if id == ancestor {
