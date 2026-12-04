@@ -18,7 +18,7 @@ import { remote } from "webdriverio";
 import { launch, type Launched } from "../launch.js";
 import { prepare } from "../wdio.conf.js";
 
-// The command-line preman the app carries (record 101), end to end: Settings → Command line
+// The command-line preman the app carries (record 102), end to end: Settings → Command line
 // installs it, a terminal can run it, a newer app brings it up to date and Remove takes it away.
 // The e2e build reads its stand-ins from the environment (`apps/desktop/src/cli.rs`): the CLI to
 // carry, the folder it goes into, the folder the link goes into and the PATH a terminal starts

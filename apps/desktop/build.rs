@@ -1,4 +1,4 @@
-//! Tauri's build step, and the CLI the app carries (record 101): `cargo xtask desktop package`
+//! Tauri's build step, and the CLI the app carries (record 102): `cargo xtask desktop package`
 //! builds `preman` first and names it in `PREMAN_BUNDLED_CLI`, and the app embeds those bytes, so
 //! every way the app is installed or updated brings the CLI with it.
 

@@ -1,4 +1,4 @@
-//! The `preman` CLI the app carries (record 101): Settings → Command line puts it on the reader's
+//! The `preman` CLI the app carries (record 102): Settings → Command line puts it on the reader's
 //! PATH, and every launch of a newer app brings the copy it put there up to date.
 //!
 //! The CLI's bytes are inside the app's own binary (`build.rs`), so the updater carries them on

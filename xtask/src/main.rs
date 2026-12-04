@@ -238,7 +238,7 @@ fn desktop(args: &[String]) -> Result {
     }
 }
 
-/// The release CLI a packaged app carries inside its own binary (record 101): built for the same
+/// The release CLI a packaged app carries inside its own binary (record 102): built for the same
 /// target, so `apps/desktop/build.rs` embeds the command the app installs and keeps updated.
 ///
 /// The copy moves out of the release directory first: Tauri renames the app's binary to its

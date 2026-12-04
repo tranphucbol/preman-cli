@@ -207,7 +207,7 @@ jobs:
       # linuxdeploy is itself an AppImage, and a runner has no FUSE to mount it with.
       APPIMAGE_EXTRACT_AND_RUN: "1"
       VERSION: ${{ needs.version.outputs.version }}
-      # The CLI the app embeds and installs on the user's PATH (record 101) reports the tag too.
+      # The CLI the app embeds and installs on the user's PATH (record 102) reports the tag too.
       PREMAN_VERSION: ${{ needs.version.outputs.version }}
       TARGET: ${{ matrix.target }}
     defaults:

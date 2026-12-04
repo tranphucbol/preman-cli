@@ -1,4 +1,4 @@
-//! What Settings → Command line reads (record 101): whether this app carries the `preman` CLI,
+//! What Settings → Command line reads (record 102): whether this app carries the `preman` CLI,
 //! whether it has put it on the reader's PATH, and what to do when the shell would not find it.
 
 use serde::{Deserialize, Serialize};

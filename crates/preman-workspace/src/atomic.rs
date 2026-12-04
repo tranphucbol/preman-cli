@@ -57,7 +57,7 @@ pub fn installed_proto_roots(exe_dir: &str) -> Vec<String> {
 /// in this crate's `vendor`, which is where the TypeScript finds them when it runs from source.
 ///
 /// The executable is looked at where its links lead first: the desktop app links
-/// `~/.local/bin/preman` to the CLI it keeps with its protos (record 101), and `current_exe`
+/// `~/.local/bin/preman` to the CLI it keeps with its protos (record 102), and `current_exe`
 /// answers with the link's own path on macOS.
 pub fn bundled_proto_root() -> Option<&'static str> {
     static ROOT: OnceLock<Option<String>> = OnceLock::new();

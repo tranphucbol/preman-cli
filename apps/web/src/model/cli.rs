@@ -1,4 +1,4 @@
-//! Settings → Command line's words (record 101): what the pane says about the `preman` command the
+//! Settings → Command line's words (record 102): what the pane says about the `preman` command the
 //! app carries, from the view the shell answers.
 
 use protocol::cli::CliView;

@@ -1,4 +1,4 @@
-//! Settings → Command line (record 101): puts the `preman` command this app carries where a
+//! Settings → Command line (record 102): puts the `preman` command this app carries where a
 //! terminal finds it, or takes it away again.
 
 use dioxus::prelude::*;

@@ -46,7 +46,7 @@ is built there and declares what it links. There is no Linux or Windows arm64 bu
 ### The CLI from the app
 
 The app carries the `preman` CLI of its own version, so installing the app is enough to get the
-command too ([record 101](../decisions/101-the-app-carries-the-cli-and-keeps-it-updated.md)).
+command too ([record 102](../decisions/102-the-app-carries-the-cli-and-keeps-it-updated.md)).
 Settings → Command line → **Install** copies it, with its protos, into the app's data folder and
 makes it reachable:
 
