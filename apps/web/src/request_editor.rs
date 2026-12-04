@@ -36,7 +36,7 @@ use crate::model::palette::{
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
-    edit_pair_value, edit_script, field, has_descriptor, is_grpc, lacks_method, project, read_body_type, read_grpc_url,
+    edit_pair_value, edit_script, field, has_descriptor, is_grpc, lacks_method, read_body_type, read_grpc_url,
     read_method, read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
@@ -207,8 +207,7 @@ async fn current_text(workspace: WorkspaceStore, node_id: &str, path: &[&str]) -
     dom::sleep(0).await;
     let tabs = workspace.tabs.peek();
     let tab = tabs.get(node_id)?;
-    let saved = tab.saved.as_ref()?;
-    Some(read_text(&project(&saved.data, &tab.edits), path))
+    Some(read_text(&tab.data()?, path))
 }
 
 fn ancestors_of(workspace: WorkspaceStore, node_id: &str) -> Vec<CatalogNode> {
@@ -232,7 +231,7 @@ pub fn RequestEditor(node_id: String) -> Element {
     let Some(saved) = &tab.saved else {
         return notice(NOTHING_LOADED);
     };
-    let data = project(&saved.data, &tab.edits);
+    let data = tab.data().unwrap_or_default();
     let grpc = is_grpc(&data);
     let entries: &[SubTabEntry] = if grpc { &GRPC_SUB_TABS } else { &HTTP_SUB_TABS };
     let sub_tab = resolve_sub_tab(entries, tab.sub_tab);
@@ -358,7 +357,7 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
     let Some(saved) = &tab.saved else {
         return notice(NOTHING_LOADED);
     };
-    let data = project(&saved.data, &tab.edits);
+    let data = tab.data().unwrap_or_default();
     let entries: &[SubTabEntry] = if collection {
         &COLLECTION_SUB_TABS
     } else {

@@ -2,7 +2,6 @@
 
 use protocol::{CommandFormat, CommandPlan, RequestDraft, Revealed};
 
-use crate::model::request::project;
 use crate::model::tabs::Tab;
 
 const AUTH_SCOPE: &str = "auth";
@@ -71,14 +70,15 @@ pub fn has_notes(plan: &CommandPlan) -> bool {
     !plan.unexpressed.is_empty() || !plan.revealed.is_empty() || !plan.warnings.is_empty()
 }
 
-/// The draft the tab shows, picked the way a save picks it: raw YAML when it was edited last,
-/// otherwise the saved document with the field edits laid over it. `None` while it loads.
+/// The draft the tab shows, picked the way a save picks it: the raw YAML as typed, unless field
+/// edits were laid over it since; otherwise the document with the field edits laid over it.
+/// `None` while it loads.
 pub fn draft_of(tab: &Tab) -> Option<RequestDraft> {
     match &tab.text {
-        Some(text) => Some(RequestDraft::Text { text: text.clone() }),
-        None => tab.saved.as_ref().map(|saved| RequestDraft::Data {
-            data: project(&saved.data, &tab.edits),
-        }),
+        Some(text) if tab.edits.is_empty() || tab.text_data.is_none() => {
+            Some(RequestDraft::Text { text: text.clone() })
+        }
+        _ => tab.data().map(|data| RequestDraft::Data { data }),
     }
 }
 
@@ -128,5 +128,37 @@ mod tests {
             .map(|entry| entry.name.as_str())
             .collect();
         assert_eq!(names, ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn given_field_edits_over_a_parsed_yaml_draft_when_drafted_then_both_are_sent() {
+        let mut tabs = crate::model::tabs::Tabs::default();
+        tabs.open(&crate::model::tests::request("a", "p", 1000.0, 1));
+        tabs.loaded(protocol::NodeDocument {
+            node_id: "a".to_owned(),
+            file: "/ws/a".to_owned(),
+            kind: protocol::DocumentKind::Request,
+            text: "url: file\n".to_owned(),
+            data: serde_json::json!({"url": "file"}),
+        });
+        tabs.set_text("a", "url: draft\n".into());
+        let text_only = draft_of(tabs.get("a").unwrap());
+        assert_eq!(
+            text_only,
+            Some(RequestDraft::Text {
+                text: "url: draft\n".into()
+            })
+        );
+        tabs.parsed_text("a", "url: draft\n", serde_json::json!({"url": "draft"}));
+        tabs.set_field(
+            "a",
+            protocol::FieldEdit {
+                path: vec!["method".into()],
+                value: Some("POST".into()),
+            },
+        );
+        let both = draft_of(tabs.get("a").unwrap());
+        let data = serde_json::json!({"url": "draft", "method": "POST"});
+        assert_eq!(both, Some(RequestDraft::Data { data }));
     }
 }

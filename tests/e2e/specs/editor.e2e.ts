@@ -5,6 +5,7 @@ import {
   closeAll,
   closeSettings,
   intents,
+  MOD,
   loadSample,
   open,
   pick,
@@ -121,6 +122,21 @@ describe("the request editor", () => {
     await expect($("#request-name")).toBeDisplayed();
     await $("#request-tab-yaml").click();
     await expect($("[data-editor='yaml'] .cm-content")).toHaveText(expect.stringContaining("$kind: http-request"));
+  });
+
+  it("givenAYamlDraft_whenTheFormIsShown_thenItShowsTheDraftAndNotTheFile", async () => {
+    await open("Login");
+    await $("#request-tab-yaml").click();
+    await $("[data-editor='yaml'] .cm-content").click();
+    await browser.keys([MOD, "a"]);
+    await browser.keys(`$kind: http-request\nname: Login\nmethod: PUT\nurl: "${EDITED_URL}"\n`);
+    // Leaving the editor commits it; a click on another sub-tab would unmount it first.
+    await $("#request-tab-yaml").click();
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
+    await $("#request-tab-params").click();
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
+    await expect($("#request-url")).toHaveValue(EDITED_URL);
+    await expect($("#request-method")).toHaveValue("PUT");
   });
 
   it("givenARequest_whenSent_thenTheResponsePaneShowsTheRecordedExchange", async () => {

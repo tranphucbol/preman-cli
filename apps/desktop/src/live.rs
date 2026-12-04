@@ -316,6 +316,10 @@ impl Live {
             Intent::Save { node_id, edits, text } => Some(respond(
                 INTENT_ID,
                 match text {
+                    // Field edits made over a YAML draft land on it, not on the file it replaces.
+                    Some(text) if !edits.is_empty() => host
+                        .write_text(node_id, text)
+                        .and_then(|_| host.write_node(node_id, &field_edits(edits))),
                     Some(text) => host.write_text(node_id, text),
                     None => host.write_node(node_id, &field_edits(edits)),
                 }
@@ -448,6 +452,30 @@ pub(crate) mod tests {
         assert_eq!(document.data["url"], "localhost:6000");
         let on_disk = std::fs::read_to_string(Path::new(&root).join(ECHO)).unwrap();
         assert!(on_disk.contains("url: localhost:6000"));
+        live.dispose();
+    }
+
+    #[test]
+    fn given_field_edits_over_a_yaml_draft_when_saved_then_both_reach_the_file() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let file = Path::new(&root).join(ECHO);
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("name: Echo", "name: Echo draft");
+        let save = Intent::Save {
+            node_id: ECHO.to_owned(),
+            edits: vec![protocol::FieldEdit {
+                path: vec![PathStep::Key("url".to_owned())],
+                value: Some(serde_json::json!("localhost:6000")),
+            }],
+            text: Some(text),
+        };
+        let document: NodeDocument = live.intent(&save).unwrap().into_result().unwrap();
+        assert_eq!(document.data["name"], "Echo draft");
+        assert_eq!(document.data["url"], "localhost:6000");
+        let on_disk = std::fs::read_to_string(&file).unwrap();
+        assert!(on_disk.contains("name: Echo draft") && on_disk.contains("url: localhost:6000"));
         live.dispose();
     }
 

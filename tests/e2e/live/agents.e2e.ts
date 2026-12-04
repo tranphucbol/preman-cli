@@ -185,7 +185,10 @@ describe("agents driving the window", () => {
     const edited = await call("edit_tab", {
       tab: "Deep Echo",
       revision,
-      edits: [{ old_text: "name: Deep Echo", new_text: "name: Deep Echo\ndescription: edited by an agent" }],
+      edits: [
+        { old_text: "name: Deep Echo", new_text: "name: Deep Echo\ndescription: edited by an agent" },
+        { old_text: '"text": "deep"', new_text: '"text": "deep, from an agent"' },
+      ],
     });
     expect(edited.isError).toBe(false);
     expect(edited.json).toMatchObject({ dirty: true });
@@ -198,6 +201,8 @@ describe("agents driving the window", () => {
     expect(stale.isError).toBe(true);
     expect(stale.text).toContain("changed since revision");
     await tab("Deep Echo").click();
+    // The form shows the draft, not the file: the message is the agent's.
+    await expect($("#request-editor .cm-content")).toHaveText(expect.stringContaining("deep, from an agent"));
     await shoot("3-edited-draft");
   });
 

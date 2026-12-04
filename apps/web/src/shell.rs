@@ -185,6 +185,7 @@ pub fn App() -> Element {
     });
     use_layout_persistence(layout, session.console_open);
     crate::agent_window::use_agents(workspace, session, layout);
+    crate::session::use_draft_parsing(workspace);
     let mut sidebar_open = layout.sidebar_open;
     let mut sidebar_share = layout.sidebar;
     let slide = use_sidebar_slide(sidebar_open, sidebar_share);
