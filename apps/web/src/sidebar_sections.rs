@@ -221,12 +221,14 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
     let folded = store.is_folded(&agent.name);
     let topics = agents::topics(&agent.calls, |call| here(workspace, call));
     let toggled = agent.name.clone();
-    let dot = if agent.running {
-        "bg-ok"
+    // The agent's glyph says how lately it called, as the chip's dot does: lit while a call
+    // runs, softer for ten minutes after, grey after that.
+    let (tone, state) = if agent.running {
+        ("text-ok", "running")
     } else if now.saturating_sub(agent.last_at) < RECENT_MS {
-        "bg-ok/50"
+        ("text-ok/60", "recent")
     } else {
-        "border border-glyph"
+        ("text-glyph", "idle")
     };
     let ago = agents::ago(agent.last_at, now);
     rsx! {
@@ -238,7 +240,9 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
             onclick: move |_| store.toggle(&toggled),
             span { class: LEAD, style: LEAD_WIDTH,
                 {glyph(icons::CARET_RIGHT, CARET_SIZE, if folded { CARET_FOLDED } else { CARET_OPEN })}
-                span { class: "inline-block size-1.5 shrink-0 rounded-full {dot}" }
+                span { class: "flex shrink-0", "data-agent-state": state,
+                    {glyph(icons::AGENT, ICON_SIZE, tone)}
+                }
             }
             span { class: "min-w-0 flex-1 truncate text-xs font-medium text-ink", "{agent.name}" }
             span { class: META, "{ago}" }

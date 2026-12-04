@@ -148,7 +148,7 @@ describe("agents driving the window", () => {
     await expect(row("Deep Echo").$("[data-agent-mark]")).toExist();
     await expect($("#mcp-chip")).toHaveAttribute("data-tone", "recent");
     await expect($("#mcp-chip")).toHaveText("MCP 1");
-    await expect($(`[data-agent='${AGENT}']`)).toExist();
+    await expect($(`[data-agent='${AGENT}'] [data-agent-state]`)).toHaveAttribute("data-agent-state", "recent");
     await expect($("[data-topic='Deep Echo'] + [data-call='open_request']")).toExist();
     await shoot("2-opened-in-background");
   });
