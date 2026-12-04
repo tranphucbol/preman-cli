@@ -110,6 +110,7 @@ code, each naming the ADRs it came from.
 | [094](094-the-update-key-is-rotated-and-the-app-trusts-a-list.md)          | The update key is rotated, and the app trusts a list of keys                               |
 | [095](095-the-app-keeps-a-request-history-in-sqlite.md)                    | The app and the CLI keep a history of what they sent, in one SQLite file                   |
 | [096](096-settings-is-a-side-list-of-views-drawn-in-rows.md)               | Settings is a side list of views, each drawn in rows of a label beside its controls        |
+| [097](097-window-notices-float-in-a-corner.md)                             | A notice with no pane of its own floats in a corner; the rest stay where they are          |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -593,6 +594,9 @@ the client and the reason it gave, and keeps it all in one SQLite file in the pr
 agent sends from a terminal shows in the app too.
 096 redraws Settings: a side list of views grouped by purpose, and every view in rows of a label
 beside its controls, with switches for what turns on and off and a confirmation before the MCP
-token is replaced.
+token is replaced. 097 says a failure where it went wrong: a request's in its editor, a setting's
+above its view, and only what has no pane of its own (the engine's state, the tree, the palette, a
+file) floats as an alert in the workspace's bottom-right corner (or top right, from Settings)
+instead of a bar that pushed the whole workspace down.
 
 `TEMPLATE.md` is the shape of a new one.
