@@ -20,7 +20,7 @@ pub struct McpSettings {
     pub port: u16,
     pub allow_run: bool,
     pub allow_edit: bool,
-    /// Where a request an agent opens goes (record 098).
+    /// Where a request an agent opens goes (record 099).
     pub open_tabs: McpOpenTabs,
     /// An agent may raise the window when it shows a request; off, because the user may be
     /// typing somewhere else.

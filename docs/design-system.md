@@ -501,6 +501,15 @@ already there, while one that arrives first grows into the empty run and shifts 
 carries its **own** glyph — `icons.rs` is the audit precisely so that the second control to want
 a download arrow has to answer why it is not the first one.
 
+The MCP chip (`McpChip` in `mcp_chip.rs`) is the second, in the status bar: the same geometry at
+the status bar's `text-2xs`, before the console toggle. Its state is a `size-1.5` dot, one hue at
+three strengths — an outline in `glyph` while idle, `ok/50` for agents seen lately, full `ok`
+while a call runs — and `danger` only when the server stopped. It has no accent: it reports, and
+the thing to press is wherever it leads. The sidebar's sections (`sidebar_sections.rs`) fold under
+`h-tab` headers in `text-xs` `ink-dim`, sentence case, with no counts; the robot mark on a tree row
+is `MARK_SIZE` in `glyph`, `ok` while the agent's run is in flight, in a column of its own before
+the git mark.
+
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines
 come the whole way from the engine's `PremanError`, the CLI prints all of them, and a window that drops

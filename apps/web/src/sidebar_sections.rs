@@ -1,4 +1,4 @@
-//! The sidebar's lower sections under Collections (record 098): the environments to send with,
+//! The sidebar's lower sections under Collections (record 099): the environments to send with,
 //! and the agents that called preman with what they called. Each folds under its header, and the
 //! folds are part of the layout, so the next launch opens the same way.
 

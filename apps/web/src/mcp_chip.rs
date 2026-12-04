@@ -1,4 +1,4 @@
-//! The MCP chip at the right of the status bar (record 098): a fact, not a warning, so it is
+//! The MCP chip at the right of the status bar (record 099): a fact, not a warning, so it is
 //! drawn as the bar's other facts are, with one dot carrying the state. It never opens anything on
 //! its own; a click shows the agents, or the settings when the server failed.
 

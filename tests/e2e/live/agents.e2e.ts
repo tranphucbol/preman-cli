@@ -4,7 +4,7 @@ import { $, $$, browser, expect } from "@wdio/globals";
 
 import { invoke, open, row, tabState, waitForTree } from "../support.js";
 
-// Agents driving the window over MCP (record 098): the status bar's chip, the Agents and
+// Agents driving the window over MCP (record 099): the status bar's chip, the Agents and
 // Environments sections, and the tab tools, each called the way an agent calls them, over HTTP
 // with the token, against the real engine and a throwaway copy of the fixture.
 const FIXTURE_ROW_COUNT = 7;

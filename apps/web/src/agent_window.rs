@@ -1,4 +1,4 @@
-//! The window's side of the agents (record 098): what they are doing, pushed whole by the shell
+//! The window's side of the agents (record 099): what they are doing, pushed whole by the shell
 //! as `McpLive`, and the requests they make of the window, answered one by one. A request acts on
 //! the stores exactly as the reader's own clicks do, so a tab an agent opened is an ordinary tab.
 

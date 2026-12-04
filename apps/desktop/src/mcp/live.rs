@@ -1,5 +1,5 @@
 //! The calls agents are making and have just made, kept in memory for the window's chip and its
-//! Agents section (record 098). The history keeps the long record (record 095); this is what the
+//! Agents section (record 099). The history keeps the long record (record 095); this is what the
 //! window shows now, so it holds no more than a screen's worth and is gone when the app quits.
 
 use std::collections::VecDeque;

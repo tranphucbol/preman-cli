@@ -1,4 +1,4 @@
-//! The window's side of the window tools (record 098): a tool's request goes to the page on
+//! The window's side of the window tools (record 099): a tool's request goes to the page on
 //! [`MCP_UI_EVENT`] with an id, and the page's answer comes back through `mcp_ui_answer`. A page
 //! that does not answer in time is a refusal, never a hung tool call.
 

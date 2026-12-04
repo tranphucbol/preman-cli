@@ -1,4 +1,4 @@
-//! What the window shows of agents (record 098): the status bar's chip, the sidebar's Agents
+//! What the window shows of agents (record 099): the status bar's chip, the sidebar's Agents
 //! section, and the text edits an agent makes to a tab's draft. Pure, so it is tested on the host.
 
 use std::collections::BTreeMap;

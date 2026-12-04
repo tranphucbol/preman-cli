@@ -1,4 +1,4 @@
-//! The window tools (record 098): an agent opens, reads, edits and sends the window's tabs, and
+//! The window tools (record 099): an agent opens, reads, edits and sends the window's tabs, and
 //! finds a request the way a person names it, by collection, folder and name. Each tool asks the
 //! page through [`Backend::window`](super::Backend::window) and acts only on the workspace the
 //! window shows; it never switches the window to another one.

@@ -98,7 +98,7 @@ pub struct Tab {
     pub agent: Option<AgentMark>,
 }
 
-/// Who touched a tab and how; the mark the tab and its tree row carry (record 098).
+/// Who touched a tab and how; the mark the tab and its tree row carry (record 099).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentMark {
     pub client: String,
