@@ -17,6 +17,7 @@ mod window;
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use axum::extract::{Request, State};
@@ -103,6 +104,8 @@ fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|value| value.chars().take(CLIENT_NAME_CHARS).collect())
 }
 
+/// The profile file that keeps the names agents introduced themselves with.
+pub const INTRODUCTIONS_FILE: &str = "mcp-agents.json";
 /// A client name longer than this is cut: it is shown in a list row.
 const CLIENT_NAME_CHARS: usize = 80;
 /// How many `User-Agent`s' names are kept; past it they are dropped, and an agent that calls on
@@ -130,6 +133,9 @@ pub struct Shared {
     pub backend: Box<dyn Backend>,
     /// The names agents gave at `initialize`, by the `User-Agent` they call with.
     introduced: Mutex<HashMap<String, String>>,
+    /// Where those names are kept across launches: an agent connects once and calls on, through
+    /// an app restart, without introducing itself again.
+    introductions: Option<PathBuf>,
 }
 
 impl Shared {
@@ -160,10 +166,25 @@ impl Shared {
             return;
         }
         let mut introduced = self.introduced.lock().unwrap_or_else(PoisonError::into_inner);
+        if introduced.get(&agent) == Some(&name) {
+            return;
+        }
         if introduced.len() >= KEPT_INTRODUCTIONS && !introduced.contains_key(&agent) {
             introduced.clear();
         }
         introduced.insert(agent, name);
+        let Some(path) = &self.introductions else {
+            return;
+        };
+        let written = serde_json::to_vec_pretty(&*introduced)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| crate::scratch::write(path, &bytes));
+        if let Err(error) = written {
+            self.backend.note(&format!(
+                "mcp: could not keep agent names in {}: {error}",
+                path.display()
+            ));
+        }
     }
 
     pub fn settings(&self) -> McpSettings {
@@ -193,7 +214,13 @@ struct Running {
 }
 
 impl Mcp {
-    pub fn new(backend: Box<dyn Backend>, token: String) -> Self {
+    /// `introductions` is the file the agents' names are kept in; `None` keeps them in memory.
+    pub fn new(backend: Box<dyn Backend>, token: String, introductions: Option<PathBuf>) -> Self {
+        let introduced = introductions
+            .as_deref()
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
         Self {
             shared: Arc::new(Shared {
                 settings: RwLock::new(McpSettings::default()),
@@ -201,7 +228,8 @@ impl Mcp {
                 runs: Collector::default(),
                 live: live::Live::default(),
                 backend,
-                introduced: Mutex::new(HashMap::new()),
+                introduced: Mutex::new(introduced),
+                introductions,
             }),
             server: Mutex::new(Server {
                 state: McpState::Off,

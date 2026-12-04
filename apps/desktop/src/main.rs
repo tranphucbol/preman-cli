@@ -1506,7 +1506,11 @@ fn main() {
             watch_history(app.handle().clone(), Arc::downgrade(&history));
             app.manage(Arc::new(mcp::ui::UiReplies::default()));
             app.manage(Arc::new(Scratch::new(&scratch_profile)));
-            let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
+            let server = mcp::Mcp::new(
+                Box::new(mcp::AppBackend(app.handle().clone())),
+                token,
+                Some(scratch_profile.join(mcp::INTRODUCTIONS_FILE)),
+            );
             server.apply(shell.store.mcp_settings());
             app.manage(server);
             if let Some(root) = &reopened {

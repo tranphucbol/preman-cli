@@ -103,7 +103,11 @@ fn serving(allow_edit: bool) -> Serving {
         activity: Mutex::new(Vec::new()),
         attributed: Mutex::new(Vec::new()),
     });
-    let mcp = Mcp::new(Box::new(Arc::clone(&fixture)), TOKEN.to_owned());
+    let mcp = Mcp::new(
+        Box::new(Arc::clone(&fixture)),
+        TOKEN.to_owned(),
+        Some(profile.path().join(super::INTRODUCTIONS_FILE)),
+    );
     let _ = fixture.shared.set(Arc::downgrade(&mcp.shared));
     mcp.apply(McpSettings {
         enabled: true,
@@ -246,6 +250,12 @@ fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_ca
         .map(|activity| activity.client.clone())
         .collect();
     assert_eq!(clients, [Some("opencode".to_owned()), Some("curl".to_owned())]);
+
+    let file = serving._profile.path().join(super::INTRODUCTIONS_FILE);
+    let relaunched = Mcp::new(Box::new(Arc::clone(&serving.fixture)), TOKEN.to_owned(), Some(file));
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("user-agent", "node".parse().unwrap());
+    assert_eq!(relaunched.shared.client(&headers).as_deref(), Some("opencode"));
 }
 
 #[test]

@@ -170,7 +170,7 @@ impl Scratch {
 }
 
 /// Written beside, then renamed over: a crash leaves the old file or the new one.
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let partial = path.with_extension(PARTIAL_SUFFIX.trim_start_matches('.'));
     std::fs::write(&partial, bytes)?;
     std::fs::rename(&partial, path)
