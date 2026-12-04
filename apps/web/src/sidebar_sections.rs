@@ -17,8 +17,11 @@ const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
 const TOGGLE: &str = "flex min-w-0 items-center gap-1 rounded-sm text-xs font-medium text-ink-dim hover:text-ink";
 const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
 const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
-/// A lower section is as tall as its rows, up to this share of the sidebar; then it scrolls.
-const LOWER: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
+/// A lower section is as tall as its rows and gives way only when Collections reaches its floor;
+/// then it scrolls. Environments keeps its rows, up to a third of the column, so a long Agents
+/// list cannot squeeze the environments down to one row.
+const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
+const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
 const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
 const LIST: &str = "min-h-0 overflow-y-auto pb-1";
 /// The tree's row: a 7ch lead column, then the name, then the meta, so the three sections share
@@ -29,9 +32,17 @@ const LEAD_WIDTH: &str = "width: 7ch";
 const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const META: &str = "shrink-0 text-2xs tabular-nums text-ink-faint";
 const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
-/// A request sits one tree level under its agent, and its calls one more.
+/// What the sidebar and Settings → MCP both say before any agent called.
+pub const NO_AGENT_YET: &str = "No agent has called preman yet.";
+/// One tree level, as Collections steps it: a request sits one under its agent, its calls one
+/// more. A request's lead keeps a glyph's room after its caret, as a folder's does, so carets
+/// and names both step by one level.
 const TOPIC_INDENT: &str = "padding-left: 12px";
 const CALL_INDENT: &str = "padding-left: 24px";
+const FAILED: &str = "failed";
+/// A row's one action, shown on hover or focus. It takes no room until shown, so the meta keeps
+/// its column's edge.
+const HOVER_ACTION: &str = "hidden shrink-0 rounded-sm px-1 text-2xs text-ink-dim hover:text-ink focus-visible:inline-flex group-hover:inline-flex";
 /// Joins an agent's name and a request's key into one fold; neither holds it.
 const FOLD_SEPARATOR: char = '\u{1f}';
 /// How an agent names a request by its path: `Collection/Folder/Request`.
@@ -105,7 +116,7 @@ pub fn EnvironmentsSection() -> Element {
     let closed = workspace.root.read().is_none();
     let no_environment = chosen == Some(None);
     rsx! {
-        section { id: "sidebar-environments", class: if open { LOWER } else { LOWER_FOLDED }, aria_label: "Environments",
+        section { id: "sidebar-environments", class: if open { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
             div { class: HEADER,
                 SectionToggle { section: Section::Environments, label: "Environments" }
             }
@@ -139,20 +150,18 @@ pub fn EnvironmentsSection() -> Element {
 #[component]
 fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: bool) -> Element {
     let session = use_context::<SessionStore>();
-    let state = if chosen { "bg-selected" } else { "hover:bg-hover" };
+    let shows_variables = name.is_some();
+    let key = name.clone().unwrap_or_default();
+    let chooses = name.clone();
     rsx! {
-        div { class: "{ROW} {state}", "data-environment": name.clone().unwrap_or_default(),
+        // The check says which is chosen; a fill would be a second selected row beside the tree's.
+        div { class: "{ROW} hover:bg-hover", "data-environment": key,
             button {
                 r#type: "button",
                 role: "radio",
                 aria_checked: if chosen { "true" } else { "false" },
                 class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
-                // The tab bar's picker only chooses; a row here also shows what it holds.
-                onclick: move |_| {
-                    session.choose_environment(name.clone());
-                    let mut overlay = session.overlay;
-                    overlay.set(Some(Overlay::Variables));
-                },
+                onclick: move |_| session.choose_environment(chooses.clone()),
                 span { class: LEAD, style: LEAD_WIDTH,
                     if chosen {
                         {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}
@@ -161,6 +170,19 @@ fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: b
                 span { class: NAME, "{label}" }
                 if personal {
                     span { class: META, "{PERSONAL}" }
+                }
+            }
+            if shows_variables {
+                button {
+                    r#type: "button",
+                    class: HOVER_ACTION,
+                    "data-variables": "",
+                    onclick: move |_| {
+                        session.choose_environment(name.clone());
+                        let mut overlay = session.overlay;
+                        overlay.set(Some(Overlay::Variables));
+                    },
+                    "Variables"
                 }
             }
         }
@@ -202,7 +224,7 @@ pub fn AgentsSection() -> Element {
                             }
                         }
                     } else if list.is_empty() {
-                        p { id: "agents-empty", class: EMPTY, "No agent has called preman yet." }
+                        p { id: "agents-empty", class: EMPTY, "{NO_AGENT_YET}" }
                     } else {
                         for agent in list {
                             AgentRows { key: "{agent.name}", agent, now }
@@ -262,14 +284,7 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let key = format!("{agent}{FOLD_SEPARATOR}{}", topic.key);
     let folded = store.is_folded(&key);
-    let count = topic.calls.len();
-    let meta = if topic.running {
-        RUNNING.to_owned()
-    } else if count == 1 {
-        "1 call".to_owned()
-    } else {
-        format!("{count} calls")
-    };
+    let (calls, failed) = agents::tally(&topic);
     let title = topic.node_id.clone().unwrap_or_else(|| topic.label.clone());
     let opened = topic.node_id.clone();
     rsx! {
@@ -282,15 +297,25 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
                 onclick: move |_| store.toggle(&key),
                 span { class: LEAD, style: LEAD_WIDTH,
                     {glyph(icons::CARET_RIGHT, CARET_SIZE, if folded { CARET_FOLDED } else { CARET_OPEN })}
+                    span { class: "shrink-0", style: "width: {ICON_SIZE}px" }
                 }
                 span { class: NAME, "{topic.label}" }
-                span { class: if topic.running { "shrink-0 text-2xs tabular-nums text-ink" } else { META }, "{meta}" }
+                if topic.running {
+                    span { class: "shrink-0 text-2xs tabular-nums text-ink", "{RUNNING}" }
+                } else {
+                    span { class: META,
+                        "{calls}"
+                        if let Some(failed) = failed {
+                            ", "
+                            span { class: "text-danger", "data-failed": "", "{failed}" }
+                        }
+                    }
+                }
             }
             if let Some(node_id) = opened {
                 button {
                     r#type: "button",
-                    // Takes no room until shown, so the count keeps the meta column's edge.
-                    class: "hidden shrink-0 rounded-sm px-1 text-2xs text-ink-dim hover:text-ink focus-visible:inline-flex group-hover:inline-flex",
+                    class: HOVER_ACTION,
                     "data-open-topic": "",
                     onclick: move |_| {
                         open_node(workspace, &node_id);
@@ -301,24 +326,25 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
             }
         }
         if !folded {
-            for (index, call) in topic.calls.into_iter().enumerate() {
-                CallRow { key: "{call.id}-{index}", call, node_id: topic.node_id.clone(), now }
+            for (index, repeat) in agents::repeats(&topic.calls).into_iter().enumerate() {
+                CallRow { key: "{repeat.call.id}-{index}", call: repeat.call, times: repeat.times, node_id: topic.node_id.clone(), now }
             }
         }
     }
 }
 
 #[component]
-fn CallRow(call: McpCall, node_id: Option<String>, now: u64) -> Element {
+fn CallRow(call: McpCall, times: usize, node_id: Option<String>, now: u64) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let refused = agents::refused(&call);
     let running = call.running();
-    let verb_class = if refused { "text-danger" } else { "text-ink-dim" };
-    let verb = agents::verb(&call.tool);
-    // The request is the row above; a call names what the agent asked of it.
-    let subject = call.tool.clone();
     let time = agents::duration(&call, now);
-    let title = format!("{} · {}", call.tool, agents::subject(&call));
+    // The request is the row above; a call names what the agent asked of it.
+    let title = if refused {
+        format!("{} failed", call.tool)
+    } else {
+        format!("{} · {}", call.tool, agents::subject(&call))
+    };
     let clickable = node_id.is_some();
     rsx! {
         button {
@@ -335,9 +361,18 @@ fn CallRow(call: McpCall, node_id: Option<String>, now: u64) -> Element {
                     workspace.reveal_node(node_id);
                 }
             },
-            span { class: "{LEAD} {verb_class}", style: LEAD_WIDTH, "{verb}" }
-            span { class: if refused { "min-w-0 flex-1 truncate text-xs text-danger" } else { NAME }, "{subject}" }
-            span { class: if running { "shrink-0 text-2xs tabular-nums text-ink" } else { META }, "{time}" }
+            span { class: LEAD, style: LEAD_WIDTH }
+            span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim",
+                "{call.tool}"
+                if times > 1 {
+                    span { class: "text-ink-faint", " ×{times}" }
+                }
+            }
+            if refused {
+                span { class: "shrink-0 text-2xs text-danger", "{FAILED}" }
+            } else {
+                span { class: if running { "shrink-0 text-2xs tabular-nums text-ink" } else { META }, "{time}" }
+            }
         }
     }
 }

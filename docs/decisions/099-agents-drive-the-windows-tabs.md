@@ -41,14 +41,16 @@ in `mcp/live.rs`, in memory) and pushes the whole list on `mcp-live` after each 
 reads it once with `mcp_live` and follows.
 
 - **A chip in the status bar**, before the console toggle: absent while MCP is off, `MCP` in the
-  danger tone when the server failed, `MCP · <tool>` while a call runs, `MCP <n>` for the agents
+  danger tone when the server failed, `MCP · <tool>` while a call runs, `MCP · <n> agents` for the agents
   seen in the last 10 minutes, a dim `MCP` otherwise. A click shows the Agents section, or
   Settings → MCP when the server failed. Nothing opens on its own.
 - **The sidebar is three folding sections:** Collections, Environments and Agents. Environments
-  lists the workspace's environments; a click chooses one and shows its variables (the tab bar's
-  picker stays, and only chooses). Agents lists each agent's last 20 calls grouped by the request
-  they were about (an id, a path and a name of one request are one group; calls on no request
-  group as Workspace); agents and requests fold, and a click on a call opens its request. The
+  lists the workspace's environments; a click chooses one, and the row's **Variables** action
+  shows what it holds (the tab bar's picker stays). Agents lists each agent's last 20 calls grouped
+  by the request they were about (an id, a path and a name of one request are one group; calls on
+  no request, and environment, variable and run calls, group as Workspace); the same call made
+  several times in a row is one row with its count; agents and requests fold, and a click on a
+  call opens its request. The
   section folds are kept in the window layout (`Layout.sections`); the agents' and requests' folds
   last as long as the window, as the calls do.
 - **Marks.** A tab an agent opened or edited carries a robot glyph saying which agent and what it

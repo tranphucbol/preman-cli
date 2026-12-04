@@ -80,6 +80,16 @@ async function workspaceRoot(): Promise<string> {
   return shown.root;
 }
 
+/** Types into the tree's filter the way a keystroke reaches the page: a value and an `input` event. */
+async function filter(text: string): Promise<void> {
+  await browser.execute((value: string) => {
+    const field = document.querySelector<HTMLInputElement>("#tree-filter");
+    if (!field) throw new Error("no #tree-filter");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }, text);
+}
+
 function tab(title: string): ReturnType<typeof $> {
   return $(`#tab-strip [role=tab][title="${title}"]`);
 }
@@ -121,13 +131,17 @@ describe("agents driving the window", () => {
     await shoot("1-idle");
   });
 
-  it("givenTheEnvironmentsSection_whenARowIsClicked_thenTheWindowSendsWithItAndShowsItsVariables", async () => {
+  it("givenTheEnvironmentsSection_whenARowIsClicked_thenTheWindowSendsWithItAndItsHoverActionShowsItsVariables", async () => {
     await $("#sidebar-environments [data-environment='LOCAL'] [role=radio]").click();
     await expect($("#sidebar-environments [data-environment='LOCAL'] [role=radio]")).toHaveAttribute(
       "aria-checked",
       "true",
     );
     await expect($("#environment-select")).toHaveText(expect.stringContaining("LOCAL"));
+    // Choosing only chooses; the table is the row's hover action.
+    await expect($("#variables-pane")).not.toBeExisting();
+    await $("#sidebar-environments [data-environment='LOCAL']").moveTo();
+    await $("#sidebar-environments [data-environment='LOCAL'] [data-variables]").click();
     await expect($("#variables-pane")).toBeDisplayed();
     await expect($("#variables-environment")).toHaveText(expect.stringContaining("LOCAL"));
     await $("#sidebar-environments [data-environment=''] [role=radio]").click();
@@ -147,7 +161,7 @@ describe("agents driving the window", () => {
     await expect(tab("Deep Echo").$("[data-testid=tab-agent]")).toHaveAttribute("aria-label", `Opened by ${AGENT}`);
     await expect(row("Deep Echo").$("[data-agent-mark]")).toExist();
     await expect($("#mcp-chip")).toHaveAttribute("data-tone", "recent");
-    await expect($("#mcp-chip")).toHaveText("MCP 1");
+    await expect($("#mcp-chip")).toHaveText("MCP · 1 agent");
     await expect($(`[data-agent='${AGENT}'] [data-agent-state]`)).toHaveAttribute("data-agent-state", "recent");
     await expect($("[data-topic='Deep Echo'] + [data-call='open_request']")).toExist();
     await shoot("2-opened-in-background");
@@ -158,7 +172,9 @@ describe("agents driving the window", () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('no folder "missing"');
     expect(refused.text).toContain("nested (folder)");
-    await expect($("[data-call='open_request'][data-refused]")).toExist();
+    // The call says it failed; its request counts the failures beside its calls.
+    await expect($("[data-call='open_request'][data-refused]")).toHaveText(expect.stringContaining("failed"));
+    await expect($("[data-topic='Ping'] [data-failed]")).toHaveText("1 failed");
   });
 
   it("givenAnAgentsTab_whenItReadsAndEditsIt_thenTheDraftChangesUnsavedAndAStaleRevisionIsRefused", async () => {
@@ -241,6 +257,12 @@ describe("agents driving the window", () => {
       timeoutMsg: "the held filter did not narrow the tree",
     });
     await shoot("5-held-filter");
+    // The typed filter narrows the agent's rows further.
+    await filter("Deep");
+    await browser.waitUntil(async () => (await $$("[role=treeitem]").length) === 3, {
+      timeoutMsg: "the text filter did not narrow the held rows",
+    });
+    await filter("");
     await $("#held-filter").click();
     await waitForTree(FIXTURE_ROW_COUNT + 1);
   });
@@ -281,7 +303,10 @@ describe("agents driving the window", () => {
 
   it("givenAnAgentsEdit_whenTheReaderDiscardsIt_thenTheTabShowsTheFileAgain", async () => {
     await rightClick("Deep Echo");
-    await pickItem("Discard agent's draft");
+    await pickItem("Discard draft");
+    // Asked first: nothing else holds the agent's text.
+    await expect($("#ask-dialog")).toHaveText(expect.stringContaining("Discard the draft of Deep Echo?"));
+    await $("#ask-submit").click();
     await expect(row("Deep Echo")).not.toHaveAttribute("data-scratch");
     const read = await call("read_tab", { tab: "Deep Echo" });
     expect((read.json as { text: string }).text).not.toContain("edited by an agent");
@@ -333,6 +358,9 @@ describe("agents driving the window", () => {
     await $("#agents-open-settings").click();
     await expect($("#settings")).toHaveAttribute("data-tab", "mcp");
     await expect($("#mcp-open-tabs-background")).toExist();
+    // A tab that opens in the background never brings the window forward.
+    await expect($("#mcp-allow-focus")).toBeDisabled();
+    await expect($("#mcp-write-collection")).toBeEnabled();
     await shoot("10-settings-window");
   });
 });

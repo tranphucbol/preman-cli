@@ -35,13 +35,12 @@ const ACTIVITY_HINT: &str = "The last tool calls, from every workspace.";
 /// A table, so each column lines up whatever the tool, workspace or client is called.
 const ACTIVITY_TABLE: &str = "w-full border-collapse text-2xs";
 const ACTIVITY_CELL: &str = "px-2 whitespace-nowrap first:pl-0 last:pr-0";
-const NO_ACTIVITY_HINT: &str = "No agent has called a tool yet.";
+const NO_ACTIVITY_HINT: &str = crate::sidebar_sections::NO_AGENT_YET;
 /// The shell keeps this many; the list shows them all.
 const ACTIVITY_SHOWN: usize = 20;
 const REGENERATE_WARNING: &str =
     "Every agent configured with the current token stops reaching preman until its config has the new one.";
 
-const WINDOW_HINT: &str = "Where a request an agent opens or creates shows up.";
 const OPEN_TABS: [McpOpenTabs; 3] = [McpOpenTabs::Background, McpOpenTabs::Switch, McpOpenTabs::Agent];
 
 fn open_tabs_id(open: McpOpenTabs) -> &'static str {
@@ -246,6 +245,8 @@ pub fn McpSection() -> Element {
                     title: "Write the collection when asked",
                     detail: "Otherwise an agent's requests stay drafts until you save them.",
                     checked: settings.write_collection,
+                    // Only an agent that may edit writes anything.
+                    disabled: !settings.allow_edit,
                     on_change: move |allowed: bool| save(&|next| next.write_collection = allowed),
                 }
                 if !settings.enabled {
@@ -253,7 +254,7 @@ pub fn McpSection() -> Element {
                 }
             }
         }
-        SettingRow { title: "Window", hint: WINDOW_HINT,
+        SettingRow { title: "Window",
             div { class: PANEL,
                 div { class: "flex flex-wrap items-center gap-x-3 gap-y-2",
                     span { class: "text-xs text-ink", "Open an agent's tab" }
@@ -274,6 +275,8 @@ pub fn McpSection() -> Element {
                     title: "Bring the window forward",
                     detail: "When an agent's tab opens in front.",
                     checked: settings.allow_focus,
+                    // A tab that opens in the background never brings the window forward.
+                    disabled: settings.open_tabs == McpOpenTabs::Background,
                     on_change: move |allowed: bool| save(&|next| next.allow_focus = allowed),
                 }
             }

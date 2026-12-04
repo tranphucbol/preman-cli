@@ -110,14 +110,15 @@ answered ([The log and debugging](diagnostics.md)).
 ## Seeing what an agent does
 
 While the server is on, a chip at the right of the status bar says what agents are doing: `MCP`
-when none has called lately, `MCP 2` for the agents seen in the last 10 minutes, `MCP · run` while
+when none has called lately, `MCP · 2 agents` for the agents seen in the last 10 minutes, `MCP · run` while
 a call is under way, and `MCP` in red when the server stopped. Click it for the **Agents** section
 of the sidebar, or for Settings → MCP when the server stopped.
 
-The sidebar folds into **Collections**, **Environments** (click one to choose it and see its
-variables) and **Agents**, which lists each agent's last 20 calls grouped by the request they
-were about, with calls on no request under **Workspace**; agents and requests fold, and a click
-on a call opens its request. An agent is named by what its client calls itself at `initialize`. A robot mark on a tab, on its row in the tree and on a folded folder above it
+The sidebar folds into **Collections**, **Environments** (click one to choose it; its
+**Variables** action shows what it holds) and **Agents**, which lists each agent's last 20 calls
+grouped by the request they were about, with calls on no request under **Workspace**. The same
+call made several times in a row is one row with its count, and a refused call says `failed`;
+agents and requests fold, and a click on a call opens its request. An agent is named by what its client calls itself at `initialize`. A robot mark on a tab, on its row in the tree and on a folded folder above it
 says an agent opened or edited it; hover for which agent. While anything is marked, the robot
 button beside the tree's filter shows only those rows.
 
@@ -130,7 +131,7 @@ folder it named; a request it edited keeps its row; both carry the robot mark. O
 shows as unsaved work.
 
 - **Save to collection** (the row's menu, or Cmd+S on its tab) writes the file and the draft is gone.
-- **Discard agent's draft** throws it away; an edited request shows its file again.
+- **Discard draft** throws it away, after asking; an edited request shows its file again.
 - **Send**, from you or from the agent's `send_tab` or `run`, sends the draft as it stands, in its
   folder with the folder's auth, variables and scripts, and writes nothing.
 

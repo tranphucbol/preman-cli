@@ -37,8 +37,8 @@ pub fn McpChip() -> Element {
             id: "mcp-chip",
             class: "{CHIP} {text}",
             "data-tone": chip.tone.name(),
+            // The label is the visible text, so speech input can say what it reads.
             title: "{chip.title}",
-            "aria-label": "{chip.title}",
             onclick: move |_| {
                 if failed {
                     let mut on_mcp = session.settings_on_mcp;

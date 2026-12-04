@@ -71,7 +71,7 @@ pub fn chip(live: &McpLive, now: u64) -> Option<Chip> {
             }
             let noun = if recent == 1 { "agent" } else { "agents" };
             Some(Chip {
-                label: format!("MCP {recent}"),
+                label: format!("MCP · {recent} {noun}"),
                 tone: ChipTone::Recent,
                 title: format!("{recent} {noun} called in the last 10 minutes"),
             })
@@ -136,12 +136,24 @@ pub struct Topic {
     /// The request in the window's tree the calls were about, when it is there.
     pub node_id: Option<String>,
     pub running: bool,
-    pub refused: bool,
+    /// How many of its calls were refused.
+    pub failed: usize,
     pub calls: Vec<McpCall>,
 }
 
 /// The topic of calls that name no request: listing, searching, choosing an environment.
 pub const WORKSPACE_TOPIC: &str = "Workspace";
+/// Tools whose target is not a request: an environment, a variable, a query or a run id under
+/// its own row would read as a request.
+const WORKSPACE_TOOLS: [&str; 7] = [
+    "select_environment",
+    "set_variable",
+    "search",
+    "wait_run",
+    "cancel_run",
+    "read_body",
+    "read_history",
+];
 
 /// An agent's calls by the request they were about, the one touched last first. `place` finds a
 /// call's request in the window's tree, `(node id, name)`: an agent names one request by its
@@ -149,8 +161,13 @@ pub const WORKSPACE_TOPIC: &str = "Workspace";
 pub fn topics(calls: &[McpCall], place: impl Fn(&McpCall) -> Option<(String, String)>) -> Vec<Topic> {
     let mut topics: Vec<Topic> = Vec::new();
     for call in calls {
-        let named = call.target.as_deref().filter(|target| !target.is_empty());
-        let (key, label, node_id) = match (place(call), named) {
+        let about_request = !WORKSPACE_TOOLS.contains(&call.tool.as_str());
+        let named = call
+            .target
+            .as_deref()
+            .filter(|target| about_request && !target.is_empty());
+        let placed = if about_request { place(call) } else { None };
+        let (key, label, node_id) = match (placed, named) {
             (Some((node_id, name)), _) => (node_id.clone(), name, Some(node_id)),
             (None, Some(target)) => (target.to_owned(), target.to_owned(), None),
             (None, None) => (String::new(), WORKSPACE_TOPIC.to_owned(), None),
@@ -163,7 +180,7 @@ pub fn topics(calls: &[McpCall], place: impl Fn(&McpCall) -> Option<(String, Str
                     label,
                     node_id,
                     running: false,
-                    refused: false,
+                    failed: 0,
                     calls: Vec::new(),
                 });
                 topics.len() - 1
@@ -171,23 +188,52 @@ pub fn topics(calls: &[McpCall], place: impl Fn(&McpCall) -> Option<(String, Str
         };
         let topic = &mut topics[index];
         topic.running |= call.running();
-        topic.refused |= refused(call);
+        topic.failed += usize::from(refused(call));
         topic.calls.push(call.clone());
     }
     topics
 }
 
-/// The lead column's word for a tool: what it did to the workspace, in a few letters.
-pub fn verb(tool: &str) -> &'static str {
-    match tool {
-        "run" | "wait_run" | "send_tab" => "run",
-        "cancel_run" => "stop",
-        "write_request" | "edit_tab" | "set_variable" | "select_environment" => "edit",
-        "create_request" | "import_request" => "new",
-        "open_request" | "reveal" => "open",
-        "close_tab" => "close",
-        _ => "read",
+/// What a folded request says of its calls: how many, and how many failed.
+pub fn tally(topic: &Topic) -> (String, Option<String>) {
+    let count = topic.calls.len();
+    let calls = if count == 1 {
+        "1 call".to_owned()
+    } else {
+        format!("{count} calls")
+    };
+    let failed = (topic.failed > 0).then(|| format!("{} failed", topic.failed));
+    (calls, failed)
+}
+
+/// A call row: the newest call of a run of identical ones, and how many the run holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Repeat {
+    pub call: McpCall,
+    pub times: usize,
+}
+
+/// Calls in order with each run of the same finished tool and outcome in one row: an agent that
+/// polls `list_workspaces` five times reads as one row, not five.
+pub fn repeats(calls: &[McpCall]) -> Vec<Repeat> {
+    let mut rows: Vec<Repeat> = Vec::new();
+    for call in calls {
+        if let Some(last) = rows.last_mut()
+            && !call.running()
+            && !last.call.running()
+            && last.call.tool == call.tool
+            && last.call.target == call.target
+            && refused(&last.call) == refused(call)
+        {
+            last.times += 1;
+            continue;
+        }
+        rows.push(Repeat {
+            call: call.clone(),
+            times: 1,
+        });
     }
+    rows
 }
 
 /// What a call row names: the request or thing it was about, else the tool.
@@ -339,7 +385,7 @@ mod tests {
             call(1, Some("Claude Code"), "list_requests", 800, true),
         ]);
         let chip = chip(&live, 2000).unwrap();
-        assert_eq!((chip.label.as_str(), chip.tone), ("MCP 2", ChipTone::Recent));
+        assert_eq!((chip.label.as_str(), chip.tone), ("MCP · 2 agents", ChipTone::Recent));
         let later = super::chip(&live, 1000 + RECENT_MS + 1).unwrap();
         assert_eq!((later.label.as_str(), later.tone), ("MCP", ChipTone::Idle));
     }
@@ -430,11 +476,53 @@ mod tests {
     }
 
     #[test]
-    fn given_tools_when_named_then_each_has_a_short_verb() {
-        assert_eq!(verb("send_tab"), "run");
-        assert_eq!(verb("edit_tab"), "edit");
-        assert_eq!(verb("open_request"), "open");
-        assert_eq!(verb("list_requests"), "read");
+    fn given_an_environment_switch_when_grouped_then_it_sits_under_the_workspace() {
+        let mut switch = call(1, Some("A"), "select_environment", 100, true);
+        switch.target = Some("LOCAL".to_owned());
+        let topics = topics(&[switch], |_| Some(("LOCAL".to_owned(), "LOCAL".to_owned())));
+        assert_eq!(topics[0].label, WORKSPACE_TOPIC);
+        assert_eq!(topics[0].node_id, None);
+    }
+
+    #[test]
+    fn given_a_request_with_a_refused_call_when_tallied_then_the_failures_are_counted_apart() {
+        let mut calls = vec![
+            call(2, Some("A"), "read_tab", 200, true),
+            call(1, Some("A"), "edit_tab", 100, true),
+        ];
+        calls[0].target = Some("Echo".to_owned());
+        calls[1].target = Some("Echo".to_owned());
+        calls[1].outcome = Some(McpOutcome::Refused);
+        let topics = topics(&calls, |_| None);
+        assert_eq!(tally(&topics[0]), ("2 calls".to_owned(), Some("1 failed".to_owned())));
+        assert_eq!(
+            tally(&Topic {
+                calls: vec![calls[0].clone()],
+                failed: 0,
+                ..topics[0].clone()
+            })
+            .1,
+            None
+        );
+    }
+
+    #[test]
+    fn given_the_same_call_in_a_row_when_listed_then_it_is_one_row_with_a_count() {
+        let mut calls = vec![
+            call(5, None, "list_workspaces", 500, true),
+            call(4, None, "list_workspaces", 400, true),
+            call(3, None, "list_workspaces", 300, true),
+            call(2, None, "read_tab", 200, true),
+            call(1, None, "list_workspaces", 100, true),
+        ];
+        for call in &mut calls {
+            call.target = None;
+        }
+        let rows = repeats(&calls);
+        let shape: Vec<(u64, usize)> = rows.iter().map(|row| (row.call.id, row.times)).collect();
+        assert_eq!(shape, [(5, 3), (2, 1), (1, 1)]);
+        calls[1].outcome = Some(McpOutcome::Refused);
+        assert_eq!(repeats(&calls).len(), 5);
     }
 
     fn edit(old: &str, new: &str) -> McpTextEdit {

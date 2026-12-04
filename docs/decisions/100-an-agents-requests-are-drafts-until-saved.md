@@ -24,10 +24,10 @@ app keeps it as a **draft** in its own profile, and the window shows it where it
   belongs to, so the folder's auth, variables and scripts apply. A draft no file holds yet runs from
   the folder it names (`entry_at` in `preman-workspace`). `send_tab`, `run` and the window's own
   Send on a drafted tab all go this way; the window's Send on any other dirty tab still saves first.
-- **The window.** A new draft is a grey row in its folder with the agent's robot mark; an edited
+- **The window.** A new draft is a row in its folder, its name in dim italic, with the agent's robot mark; an edited
   request keeps its row and gains the mark. Opening either shows the draft over the file as unsaved
   work. The row's menu has **Save to collection**, which writes the file through the engine like any
-  save (creating it first for a new one) and drops the draft, and **Discard agent's draft**, which
+  save (creating it first for a new one) and drops the draft, and **Discard draft**, which asks first and
   drops it and shows the file again. Saving the tab with Cmd+S does the same as Save to collection.
   A tab the user typed into is never overwritten by a later draft; the conflict banner asks which to
   keep.

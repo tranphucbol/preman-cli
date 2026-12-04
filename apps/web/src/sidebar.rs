@@ -48,9 +48,11 @@ const DROP_CLICK_MS: f64 = 50.0;
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 pub const TREE_ID: &str = "tree";
 /// A folded group's mark when a request inside it is an agent's.
-const HELD_INSIDE: &str = "An agent holds a request inside";
+const HELD_INSIDE: &str = "Holds a request an agent opened or drafted";
 
 const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
+const ICON_BUTTON_SIZE: &str = "size-control ";
+const ICON_BUTTON_LARGE: &str = "size-control-lg ";
 /// `IconButton`'s `active`: a toggle that is on.
 const ICON_BUTTON_ACTIVE: &str = "bg-selected text-ink";
 const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 border text-xs px-2 rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint disabled:text-ink-faint text-ink bg-control";
@@ -60,6 +62,8 @@ const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration
 const NAME_GROUP: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
 const NAME_REQUEST: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const NAME_UNSUPPORTED: &str = "min-w-0 flex-1 truncate text-xs text-ink-faint";
+/// A draft can be sent, so it is not the grey of a row the app cannot send (record 100).
+const NAME_DRAFT: &str = "min-w-0 flex-1 truncate text-xs text-ink-dim italic";
 const DROP_INSIDE: &str =
     "pointer-events-none absolute inset-x-0 z-drag h-row rounded-xs ring-1 ring-accent ring-inset";
 const DROP_LINE: &str = "pointer-events-none absolute right-gutter z-drag h-0.5 -translate-y-px bg-accent";
@@ -85,11 +89,14 @@ pub fn Sidebar() -> Element {
     rsx! {
         section {
             id: "sidebar-collections",
-            class: if open { "flex min-h-0 flex-1 flex-col" } else { "flex shrink-0 flex-col" },
+            // The lower sections take what they need; the tree keeps at least this share.
+            class: if open { "flex min-h-[30%] flex-1 flex-col" } else { "flex shrink-0 flex-col" },
             aria_label: "Collections",
         div { class: if open { "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2" } else { "flex h-tab shrink-0 items-center gap-1 px-2" },
             SectionToggle { section: Section::Collections, label: title.to_owned(), label_id: Some("sidebar-title") }
             div { class: "flex-1" }
+            // A folded section offers nothing to act on: its tools come back with its rows.
+            if open {
             if let Some((fold, label, path)) = fold_button {
                 IconButton {
                     id: "fold-all",
@@ -144,6 +151,7 @@ pub fn Sidebar() -> Element {
                 },
                 {glyph(icons::IMPORT, ICON_SIZE, "")}
             }
+            }
         }
         // Swapped, not stacked: both want the whole pane.
         if !open {
@@ -168,13 +176,21 @@ fn IconButton(
     label: &'static str,
     disabled: bool,
     #[props(default)] active: bool,
+    /// As tall as the filter field beside it, rather than the header's controls.
+    #[props(default)]
+    large: bool,
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
-    let class = if active {
-        format!("{ICON_BUTTON} {ICON_BUTTON_ACTIVE}")
+    let base = if large {
+        ICON_BUTTON.replacen(ICON_BUTTON_SIZE, ICON_BUTTON_LARGE, 1)
     } else {
         ICON_BUTTON.to_owned()
+    };
+    let class = if active {
+        format!("{base} {ICON_BUTTON_ACTIVE}")
+    } else {
+        base
     };
     rsx! {
         button {
@@ -257,9 +273,10 @@ fn TreeFilterBox() -> Element {
             if holds {
                 IconButton {
                     id: "held-filter",
-                    label: "Show only what agents hold",
+                    label: "Show only requests agents opened or drafted",
                     disabled: false,
                     active: held_only,
+                    large: true,
                     onclick: move |_| {
                         let mut held_only = store.held_only;
                         held_only.toggle();
@@ -376,7 +393,7 @@ fn entries(node: &CatalogNode, draft: Option<Draft>) -> Vec<Entry<Action>> {
                 Action::SaveDraft,
             ),
             Entry::item(
-                "Discard agent's draft",
+                "Discard draft",
                 glyph(icons::CLOSE, ICON_SIZE, ""),
                 Action::DiscardDraft,
             )
@@ -552,9 +569,25 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             });
         }
         Action::SaveDraft => session.save_draft(store, &node_id),
-        Action::DiscardDraft => session.discard_draft(store, &node_id),
+        // Asked first: the draft is the agent's work, and nothing else holds a copy of it.
+        Action::DiscardDraft => {
+            let body = if draft_of(store, &node_id) == Some(Draft::New) {
+                DISCARD_NEW_WARNING
+            } else {
+                DISCARD_EDITED_WARNING
+            };
+            session.ask(Ask::Confirm {
+                title: format!("Discard the draft of {}?", node.name),
+                body: body.to_owned(),
+                submit: "Discard".to_owned(),
+                on_confirm: Rc::new(move || session.discard_draft(store, &node_id)),
+            });
+        }
     }
 }
+
+const DISCARD_NEW_WARNING: &str = "The request was never saved to the collection, so it goes with the draft.";
+const DISCARD_EDITED_WARNING: &str = "The collection's file stays as it was before the agent edited it.";
 
 const CREATE_SUBMIT: &str = "Create";
 
@@ -681,7 +714,12 @@ fn TreeView() -> Element {
         let tree = store.tree.read();
         let held = held.read();
         if *store.held_only.read() && !held.is_empty() {
-            let ids: HashSet<String> = held.keys().cloned().collect();
+            let mut ids: HashSet<String> = held.keys().cloned().collect();
+            // Both filters narrow: the agent's requests whose names the typed text matches.
+            if let Some(named) = tree.filter(&store.filter.read()) {
+                let matched: HashSet<&str> = named.matched.iter().map(|&at| tree.nodes[at].id.as_str()).collect();
+                ids.retain(|id| matched.contains(id.as_str()));
+            }
             let filtered = tree.held(&ids);
             return Rows {
                 rows: filtered.rows,
@@ -859,7 +897,7 @@ fn TreeView() -> Element {
             _ if group => NAME_GROUP,
             // Grey until saved: the row is where the request will go, not a file that is there.
             Verb::Unsupported => NAME_UNSUPPORTED,
-            _ if draft == Some(Draft::New) => NAME_UNSUPPORTED,
+            _ if draft == Some(Draft::New) => NAME_DRAFT,
             _ => NAME_REQUEST,
         };
         let draggable = draft != Some(Draft::New);
@@ -1201,14 +1239,11 @@ mod tests {
                 "Copy as cURL or grpcurl",
                 "-",
                 "Save to collection",
-                "Discard agent's draft"
+                "Discard draft"
             ]
         );
         let edited = entries(&node, Some(Draft::Edited));
-        assert_eq!(
-            labels(&edited)[3..6],
-            ["Save to collection", "Discard agent's draft", "-"]
-        );
+        assert_eq!(labels(&edited)[3..6], ["Save to collection", "Discard draft", "-"]);
         assert_eq!(labels(&edited).last(), Some(&"Delete"));
     }
 }
