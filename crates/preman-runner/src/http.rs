@@ -1,4 +1,4 @@
-//! `runHttpRequest`: build, run the pre-request scripts, resolve again, send, report.
+//! `runHttpRequest`: build, run the pre-request scripts, resolve, send, report.
 
 use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
@@ -6,7 +6,7 @@ use preman_errors::{Exit, PremanError};
 use preman_http::body::BodyBytes;
 use preman_http::invoke::{HttpInvokeOptions, HttpInvokeResult, NO_RESPONSE_STATUS, invoke_http};
 use preman_http::request::{
-    BuildHttpRequestOptions, build_live_http_request, finalise_http_request,
+    BuildHttpRequestOptions, ResolvedHttpRequest, build_live_http_request, resolve_http_request,
 };
 use preman_http::sse::SseFrame;
 use preman_http::transport::{HttpStreamOpen, HttpStreamSink};
@@ -16,7 +16,9 @@ use preman_scripts::chain::{
 use preman_scripts::live::{LiveBody, LiveRequest, Property};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_workspace::files::resolve_auth;
+use preman_vars::interpolate::DynamicSource;
+use preman_vars::store::VariableStore;
+use preman_workspace::files::{ResolvedAuth, resolve_auth};
 use preman_yaml::Value as Yaml;
 
 use crate::emit::{Emitter, RequestEvents, timings};
@@ -114,6 +116,25 @@ fn whole_ms(duration_ms: f64) -> u64 {
     duration_ms.max(0.0).round() as u64
 }
 
+fn build_options<'a>(
+    request: &'a Yaml,
+    auth: Option<&'a ResolvedAuth>,
+    store: &'a VariableStore,
+    options: &'a RunOptions<'_>,
+    dynamic: &'a mut dyn DynamicSource,
+) -> BuildHttpRequestOptions<'a> {
+    BuildHttpRequestOptions {
+        request,
+        auth,
+        store,
+        url_override: options.url_override,
+        tls_override: options.tls_override,
+        files: Some(options.files),
+        boundary: None,
+        dynamic,
+    }
+}
+
 pub(crate) fn run_http_request(
     machine: &mut Machine,
     options: &RunOptions<'_>,
@@ -136,16 +157,13 @@ pub(crate) fn run_http_request(
     );
 
     let auth = resolve_auth(entry, field(request, "auth"));
-    let mut live = build_live_http_request(BuildHttpRequestOptions {
+    let mut live = build_live_http_request(build_options(
         request,
-        auth: auth.as_ref(),
+        auth.as_ref(),
         store,
-        url_override: options.url_override,
-        tls_override: options.tls_override,
-        files: Some(options.files),
-        boundary: None,
-        dynamic: &mut SharedFaker,
-    })?;
+        options,
+        &mut SharedFaker,
+    ))?;
 
     let sink = ScriptSink::new(
         &chain.scripts,
@@ -156,7 +174,7 @@ pub(crate) fn run_http_request(
         events,
     );
 
-    // 1. Scripts edit the interpolated request and rendered auth directly.
+    // 1. Scripts edit the request as authored, `{{variables}}` and all; auth is not rendered yet.
     sink.run(
         machine,
         store,
@@ -166,13 +184,15 @@ pub(crate) fn run_http_request(
         ThrowPolicy::Propagate,
     )?;
 
-    // 1b. The request's own templates resolve again, so a variable a script set is in what is
-    // sent rather than in what the next run sends (decision 039).
-    live.again
-        .apply(&mut live.request, store, &mut SharedFaker)?;
-
-    // 2. Finalisation does not interpolate again.
-    let built = finalise_http_request(&live.request, &live.target, live.wire_body.as_ref())?;
+    // 2. Resolved once, after the scripts, so a variable they set is in what is sent rather than
+    // in what the next run sends (decision 101).
+    let ResolvedHttpRequest {
+        request: mut sent_request,
+        sent: built,
+    } = resolve_http_request(
+        &live,
+        build_options(request, auth.as_ref(), store, options, &mut SharedFaker),
+    )?;
 
     // 3. Send it. The jar is shared with the rest of the run.
     let sent_url = built.url.as_str().to_owned();
@@ -225,8 +245,8 @@ pub(crate) fn run_http_request(
     let (streamed, frame_total) = stream
         .as_ref()
         .map_or((false, 0), |stream| (stream.streamed, stream.frame_total));
-    sync_final_http_request(&mut live.request, &invoke, &initial)?;
-    live.request.freeze();
+    sync_final_http_request(&mut sent_request, &invoke, &initial)?;
+    sent_request.freeze();
     if let Some(events) = events {
         if invoke.status_code != NO_RESPONSE_STATUS {
             // A streamed response already has its head; repeating it to attach the duration
@@ -260,7 +280,6 @@ pub(crate) fn run_http_request(
 
     // 4. Post-response scripts see the same request object, now read-only.
     let mut warnings = chain.warnings.clone();
-    warnings.extend(live.warnings.iter().cloned());
     warnings.extend(built.warnings.iter().cloned());
     warnings.extend(invoke.warnings.iter().cloned());
     if invoke.status_code == NO_RESPONSE_STATUS {
@@ -279,7 +298,7 @@ pub(crate) fn run_http_request(
         sink.run(
             machine,
             store,
-            &mut live.request,
+            &mut sent_request,
             &POST_SCRIPT_TYPES,
             Some(&response),
             ThrowPolicy::Record,

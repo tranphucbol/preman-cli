@@ -1,4 +1,4 @@
-//! `runGrpcRequest`: resolve, run the pre-request scripts, resolve again, call, report.
+//! `runGrpcRequest`: run the pre-request scripts, resolve, call, report.
 
 use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
@@ -13,13 +13,10 @@ use preman_scripts::chain::{
     MESSAGE_SCRIPT_TYPES, POST_SCRIPT_TYPES, PRE_SCRIPT_TYPES, Protocol, has_script_of,
     resolve_script_chain,
 };
-use preman_scripts::live::{LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url};
+use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
-use preman_vars::interpolate::DynamicSource;
-use preman_vars::template::{
-    Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
-};
+use preman_vars::interpolate::{DynamicSource, interpolate_strict};
 use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
 
@@ -33,9 +30,9 @@ use crate::runner::{
 };
 use crate::scripts::{ScriptSink, ThrowPolicy};
 
-/// The url and the method path are read before the second resolution can rescue them - one has
-/// to name a host, the other a method in a schema - so they still fail on the first.
-const STRICT_FIRST_PASS: TemplateOptions = TemplateOptions { strict: true };
+const METHOD_PATH_LABEL: &str = "methodPath";
+const URL_LABEL: &str = "url";
+const BODY_LABEL: &str = "message body";
 const METADATA_LABEL: &str = "metadata";
 const AFTER_SCRIPTS_BODY_LABEL: &str = "request body is not valid JSON after pre-request scripts";
 const TLS_SCHEME: &str = "grpcs";
@@ -64,29 +61,17 @@ fn grpc_target_label(target: &GrpcTarget, method_path: &str) -> String {
     )
 }
 
-/// The metadata list seen as what `resolve_list_again` writes back to.
-struct Metadata<'a>(&'a mut PropertyList);
+fn scheme_url(target: &GrpcTarget) -> String {
+    format!("{}://{}", scheme(target.tls), target.authority)
+}
 
-impl EntryList for Metadata<'_> {
-    fn all(&self) -> Vec<Entry> {
-        self.0
-            .all()
-            .iter()
-            .map(|property| Entry {
-                key: property.key.clone(),
-                value: property.value.clone(),
-                disabled: property.disabled.then_some(true),
-            })
-            .collect()
-    }
-
-    fn upsert(&mut self, entry: Entry) {
-        // Not frozen before the call, so the upsert cannot fail.
-        let _ = self.0.upsert(NewProperty {
-            key: Some(entry.key),
-            value: entry.value,
-            disabled: entry.disabled == Some(true),
-        });
+fn target_options(options: &RunOptions<'_>, url: String) -> ResolveTargetOptions {
+    ResolveTargetOptions {
+        url,
+        workspace_root: options.workspace.root.clone(),
+        override_url: options.url_override.map(str::to_owned),
+        tls_override: options.tls_override,
+        default_port: None,
     }
 }
 
@@ -122,81 +107,136 @@ pub(crate) fn run_grpc_request(
         Protocol::Grpc,
     );
 
-    let mut method_path_template = Template::new(
-        text(request, "methodPath").unwrap_or_default(),
-        store,
-        "methodPath",
-        STRICT_FIRST_PASS,
-        dynamic,
-    )?;
     // With --url the authored one is never read, so an unresolvable {{grpc_url}} must not block it.
     let override_url = options.url_override.filter(|url| !url.is_empty());
-    let mut url_template = match override_url {
-        Some(_) => None,
-        None => Some(Template::new(
-            text(request, "url").unwrap_or_default(),
-            store,
-            "url",
-            STRICT_FIRST_PASS,
-            dynamic,
-        )?),
+    let raw_url = match override_url {
+        Some(url) => url,
+        None => text(request, "url").unwrap_or_default(),
     };
-    let authored_url = match (&url_template, options.url_override) {
-        (Some(template), _) => template.resolved().to_owned(),
-        (None, url) => url.unwrap_or_default().to_owned(),
-    };
-    let initial_target = resolve_target(&ResolveTargetOptions {
-        url: authored_url.clone(),
-        workspace_root: options.workspace.root.clone(),
-        override_url: options.url_override.map(str::to_owned),
-        tls_override: options.tls_override,
-        default_port: None,
-    })?;
-    let live_url_text = if js_trim(&authored_url).is_empty() {
-        format!(
-            "{}://{}",
-            scheme(initial_target.tls),
-            initial_target.authority
-        )
+    let live_url = if js_trim(raw_url).is_empty() {
+        // Nothing to resolve, so where the call goes is known before the scripts run.
+        let fallback = resolve_target(&target_options(options, String::new()))?;
+        Url::parse(&scheme_url(&fallback), Vec::new())?
     } else {
-        authored_url
+        Url::parse_template(raw_url, Vec::new()).or_else(|error| {
+            // An authored url that only parses once resolved fails as it always did.
+            let url = interpolate_strict(raw_url, store, URL_LABEL, &mut Vec::new(), dynamic)?;
+            Url::parse(&url, Vec::new())?;
+            Err(error)
+        })?
     };
     // Flattened first, so a map-shaped `metadata:` reaches the wire the same as the array form.
     let source = field(request, METADATA_LABEL).map(yaml_to_json);
-    let mut authored = resolve_list(
-        &normalize_properties(source.as_ref(), METADATA_LABEL)?,
-        store,
-        |key| format!("{METADATA_LABEL}.{key}"),
-        dynamic,
-    )?;
+    let metadata = normalize_properties(source.as_ref(), METADATA_LABEL)?
+        .into_iter()
+        .map(|entry| Property {
+            disabled: entry.disabled == Some(true),
+            key: entry.key,
+            value: entry.value,
+        })
+        .collect();
     let content = field(request, "message")
         .and_then(|message| text(message, "content"))
         .unwrap_or_default();
-    let mut body_template = Template::new(
-        content,
-        store,
-        "message body",
-        TemplateOptions::default(),
-        dynamic,
-    )?;
-    let properties = authored
-        .entries
-        .iter()
-        .map(|entry| Property {
-            key: entry.key.clone(),
-            value: entry.value.clone(),
-            disabled: entry.disabled == Some(true),
-        })
-        .collect();
     let mut live = LiveRequest::grpc(
-        Url::parse(&live_url_text, Vec::new())?,
-        method_path_template.resolved(),
-        properties,
-        LiveBody::new(None, body_template.resolved(), Vec::new()),
+        live_url,
+        text(request, "methodPath").unwrap_or_default(),
+        metadata,
+        LiveBody::new(None, content, Vec::new()),
     );
-    // What the scripts are about to be handed, so anything else is theirs and stays theirs.
+    // What the scripts are about to be handed, so anything else is theirs.
     let url_as_built = live.url().to_string();
 
+    let request_name = text(request, "name").unwrap_or(&entry.name);
+    let sink = ScriptSink::new(
+        &chain.scripts,
+        request_name,
+        options,
+        iteration,
+        iteration_count,
+        events,
+    );
+
+    // 1. Scripts edit the call as authored, `{{variables}}` and all; auth is not rendered yet.
+    sink.run(
+        machine,
+        store,
+        &mut live,
+        &PRE_SCRIPT_TYPES,
+        None,
+        ThrowPolicy::Propagate,
+    )?;
+
+    // 2. Resolved once, after the scripts, as Postman does (decision 101).
+    let method_path = interpolate_strict(
+        live.method(),
+        store,
+        METHOD_PATH_LABEL,
+        &mut Vec::new(),
+        dynamic,
+    )?;
+    let scripted_url = live.url().to_string();
+    let (url_text, target) = if scripted_url == url_as_built {
+        let url = if override_url.is_some() || js_trim(raw_url).is_empty() {
+            raw_url.to_owned()
+        } else {
+            interpolate_strict(raw_url, store, URL_LABEL, &mut Vec::new(), dynamic)?
+        };
+        let target = resolve_target(&target_options(options, url.clone()))?;
+        (url, target)
+    } else {
+        let url = interpolate_strict(&scripted_url, store, URL_LABEL, &mut Vec::new(), dynamic)?;
+        let mut target = resolve_target(&ResolveTargetOptions {
+            override_url: None,
+            ..target_options(options, url.clone())
+        })?;
+        // A script that rewrote the url to where it already pointed has not moved the call.
+        let authored = match override_url {
+            Some(url) => Some(url.to_owned()),
+            None => interpolate_strict(raw_url, store, URL_LABEL, &mut Vec::new(), dynamic).ok(),
+        };
+        if let Some(authored) =
+            authored.and_then(|url| resolve_target(&target_options(options, url)).ok())
+            && authored.authority == target.authority
+            && authored.tls == target.tls
+        {
+            target.source = authored.source;
+        }
+        (url, target)
+    };
+    let sent_url = if js_trim(&url_text).is_empty() {
+        scheme_url(&target)
+    } else {
+        url_text
+    };
+    let mut metadata = Vec::new();
+    for item in live.headers().all() {
+        let value = if item.disabled {
+            item.value.clone()
+        } else {
+            let label = format!("{METADATA_LABEL}.{}", item.key);
+            interpolate_strict(&item.value, store, &label, &mut Vec::new(), dynamic)?
+        };
+        metadata.push(Property {
+            value,
+            ..item.clone()
+        });
+    }
+    let raw = interpolate_strict(
+        live.body().raw(),
+        store,
+        BODY_LABEL,
+        &mut Vec::new(),
+        dynamic,
+    )?;
+    let mut live = LiveRequest::grpc(
+        Url::parse(&sent_url, Vec::new())?,
+        method_path,
+        metadata,
+        LiveBody::new(None, &raw, Vec::new()),
+    );
+
+    // Rendered last, as Postman's signers run: metadata of the same name gives way to the block.
     let auth = resolve_auth(entry, field(request, "auth"));
     let mut auth_warnings = apply_grpc_auth(
         auth.as_ref().map(|auth| &auth.auth),
@@ -210,46 +250,6 @@ pub(crate) fn run_grpc_request(
     {
         auth_warnings.insert(0, format!("auth inherited from {}", auth.origin.label));
     }
-
-    let request_name = text(request, "name").unwrap_or(&entry.name);
-    let sink = ScriptSink::new(
-        &chain.scripts,
-        request_name,
-        options,
-        iteration,
-        iteration_count,
-        events,
-    );
-
-    // 1. Pre-request scripts edit the already-resolved request in place.
-    sink.run(
-        machine,
-        store,
-        &mut live,
-        &PRE_SCRIPT_TYPES,
-        None,
-        ThrowPolicy::Propagate,
-    )?;
-
-    // 1b. Resolve it again, now that they have had their say (decision 039).
-    let method_path = method_path_template.send(live.method(), store, dynamic)?;
-    live.set_method(&method_path)?;
-    if let Some(template) = &mut url_template
-        && live.url().to_string() == url_as_built
-    {
-        let resent = template.resend(store, dynamic)?;
-        if resent != template.resolved() {
-            *live.url_mut() = Url::parse(&resent, Vec::new())?;
-        }
-    }
-    resolve_list_again(
-        &mut Metadata(live.headers_mut()),
-        &mut authored.templates,
-        store,
-        dynamic,
-    )?;
-    let raw = body_template.send(live.body().raw(), store, dynamic)?;
-    live.body_mut().set_raw(&raw)?;
 
     let sent_metadata: Vec<KeyValue> = live
         .headers()
@@ -289,22 +289,6 @@ pub(crate) fn run_grpc_request(
         prefer_descriptor: options.prefer_descriptor,
     })?;
 
-    let changed_url = live.url().to_string();
-    let resolved_target = resolve_target(&ResolveTargetOptions {
-        url: changed_url.clone(),
-        workspace_root: options.workspace.root.clone(),
-        override_url: None,
-        tls_override: options.tls_override,
-        default_port: None,
-    })?;
-    let target = if changed_url == Url::parse(&live_url_text, Vec::new())?.to_string() {
-        GrpcTarget {
-            source: initial_target.source,
-            ..resolved_target
-        }
-    } else {
-        resolved_target
-    };
     let method_path = live.method().to_owned();
 
     // 3. Invoke. The metadata rides along so the console shows what a gRPC call sent the way

@@ -34,7 +34,9 @@ pub fn apply_auth(
                     value,
                     disabled: None,
                 });
-            } else {
+            } else if displaced.iter().any(|held| *held != value) {
+                // Silent when nothing changes: a script that set the header the block is about
+                // to render has not been overruled.
                 // bearer and basic share the standard header; apikey names its own.
                 let kind = if name == AUTH_HEADER {
                     let declared = match auth {

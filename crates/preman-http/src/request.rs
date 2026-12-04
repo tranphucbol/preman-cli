@@ -1,16 +1,11 @@
-//! `http/request.ts`: a parsed `http-request` turned into what `invoke_http` sends, in two passes
-//! around the pre-request scripts (decision 039).
+//! `http/request.ts`: a parsed `http-request` turned into what `invoke_http` sends. The
+//! pre-request scripts see it as authored, `{{variables}}` and all, and it is resolved once,
+//! after them, as Postman does (decision 101).
 
-use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_scripts::live::{
-    LiveBody, LiveRequest, NewProperty, Property, PropertyList, Url as LiveUrl,
-};
-use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_scripts::live::{LiveBody, LiveRequest, Property, Url as LiveUrl};
+use preman_vars::interpolate::{DynamicSource, interpolate, interpolate_strict};
 use preman_vars::store::VariableStore;
-use preman_vars::template::{
-    Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
-};
 use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel};
 use preman_yaml::Value as Yaml;
 use url::Url;
@@ -21,11 +16,12 @@ use super::body::{
     URLENCODED_MODE, WireBody, body_content_type, build_body, read_request_body,
 };
 use super::headers::{
-    KeyValue, drop_empty_values, find_header, normalize_properties, set_header_if_absent,
-    yaml_to_json,
+    KeyValue, find_header, js_trim, normalize_properties, set_header_if_absent, yaml_to_json,
 };
 use super::query::merge_query;
-use super::target::{HttpTarget, ResolveHttpUrlOptions, path_portion, resolve_http_url};
+use super::target::{
+    HttpTarget, ResolveHttpUrlOptions, ResolvedHttpUrl, path_portion, resolve_http_url,
+};
 
 const DEFAULT_METHOD: &str = "GET";
 const CONTENT_TYPE: &str = "content-type";
@@ -34,6 +30,11 @@ const HTTP_METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"
 const STRUCTURED_BODY_MODES: [&str; 3] = [FORM_DATA_MODE, FILE_MODE, GRAPHQL_MODE];
 const MULTIPART_CONTENT_TYPE: &str = "multipart/form-data; boundary=";
 const HTTP_SCHEMES: [&str; 2] = ["http", "https"];
+const URL_LABEL: &str = "url";
+const URL_PATH_LABEL: &str = "url path";
+const BODY_LABEL: &str = "request body";
+/// Any path will do: only the origin of `--url` is wanted from it.
+const ROOT_PATH: &str = "/";
 
 /// `BuildHttpRequestOptions`.
 pub struct BuildHttpRequestOptions<'a> {
@@ -63,50 +64,30 @@ pub struct BuiltHttpRequest {
     pub warnings: Vec<String>,
 }
 
-/// The templates `resolveAgain` closes over in the TypeScript.
-#[derive(Debug, Clone, Default)]
-pub struct ResolveAgain {
-    headers: IndexMap<String, Template>,
-    fields: IndexMap<String, Template>,
-    raw: Option<Template>,
-}
-
-/// `BuiltLiveHttpRequest`.
+/// `BuiltLiveHttpRequest`: the request as the file has it, for the pre-request scripts to edit.
 #[derive(Debug, Clone)]
 pub struct BuiltLiveHttpRequest {
     pub request: LiveRequest,
-    pub target: HttpTarget,
-    /// A structured body materialised before scripts, so file selection cannot be scripted. It is
-    /// stale once a script edits the body; a script cannot replace the body object in Rust, so
-    /// `changed` alone is the TypeScript's identity check.
-    pub wire_body: Option<WireBody>,
-    pub warnings: Vec<String>,
-    pub again: ResolveAgain,
+    /// What the scripts were handed, so anything else in `request` is what they wrote.
+    authored: LiveRequest,
 }
 
-/// A `PropertyList` seen as the list `resolve_list_again` writes back to.
-struct Entries<'a>(&'a mut PropertyList);
-
-impl EntryList for Entries<'_> {
-    fn all(&self) -> Vec<Entry> {
-        self.0.all().iter().map(key_value).collect()
-    }
-    fn upsert(&mut self, entry: Entry) {
-        // The list is not frozen before the request is sent, so the upsert cannot fail.
-        let _ = self.0.upsert(NewProperty {
-            key: Some(entry.key),
-            value: entry.value,
-            disabled: entry.disabled == Some(true),
-        });
-    }
+/// The request once the scripts have run: resolved, with auth rendered, and as wire values.
+#[derive(Debug, Clone)]
+pub struct ResolvedHttpRequest {
+    /// What the post-response scripts see.
+    pub request: LiveRequest,
+    pub sent: BuiltHttpRequest,
 }
 
-fn key_value(property: &Property) -> KeyValue {
-    KeyValue {
-        key: property.key.clone(),
-        value: property.value.clone(),
-        disabled: property.disabled.then_some(true),
-    }
+/// How an unresolved `{{name}}` is treated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// It fails the run: literal braces must not go out on the wire.
+    Send,
+    /// It stays visible: the one-pass build behind a copied command (decision 044) shows what
+    /// the scripts would have had to define. The url still resolves strictly, to name a target.
+    Show,
 }
 
 fn property(entry: &KeyValue) -> Property {
@@ -117,32 +98,11 @@ fn property(entry: &KeyValue) -> Property {
     }
 }
 
-impl ResolveAgain {
-    /// `resolveAgain`: the request's own templates resolved a second time, after the scripts.
-    pub fn apply(
-        &mut self,
-        request: &mut LiveRequest,
-        store: &VariableStore,
-        dynamic: &mut dyn DynamicSource,
-    ) -> Result<(), PremanError> {
-        resolve_list_again(
-            &mut Entries(request.headers_mut()),
-            &mut self.headers,
-            store,
-            dynamic,
-        )?;
-        let body = request.body_mut();
-        resolve_list_again(
-            &mut Entries(body.urlencoded_mut()),
-            &mut self.fields,
-            store,
-            dynamic,
-        )?;
-        if let Some(template) = &mut self.raw {
-            let raw = template.send(body.raw(), store, dynamic)?;
-            body.set_raw(&raw)?;
-        }
-        Ok(())
+fn key_value(property: &Property) -> KeyValue {
+    KeyValue {
+        key: property.key.clone(),
+        value: property.value.clone(),
+        disabled: property.disabled.then_some(true),
     }
 }
 
@@ -180,178 +140,395 @@ fn strict(
     interpolate_strict(text, store, label, &mut Vec::new(), dynamic)
 }
 
+fn resolve_text(
+    text: &str,
+    store: &VariableStore,
+    label: &str,
+    pass: Pass,
+    dynamic: &mut dyn DynamicSource,
+) -> Result<String, PremanError> {
+    match pass {
+        Pass::Send => strict(text, store, label, dynamic),
+        Pass::Show => Ok(interpolate(text, store, &mut Vec::new(), dynamic)?.text),
+    }
+}
+
 fn known_mode(mode: &str) -> bool {
     mode == RAW_MODE || body_content_type(mode).is_some() || STRUCTURED_BODY_MODES.contains(&mode)
 }
 
-/// `buildLiveHttpRequest`: interpolate, resolve the target and render auth into the object
-/// scripts edit. Order matters: the query merges before auth, so an `apikey` in the query lands
-/// after the request's own params.
+fn has_override(url_override: Option<&str>) -> bool {
+    url_override.is_some_and(|o| !o.trim().is_empty())
+}
+
+fn query_params(request: &Yaml, raw_url: &str) -> Result<Vec<KeyValue>, PremanError> {
+    let source = field(request, "queryParams").map(yaml_to_json);
+    normalize_properties(source.as_ref(), &format!("queryParams in {raw_url}"))
+}
+
+/// `--url` as an origin, with the warnings it carries.
+fn override_origin(url_override: Option<&str>) -> Result<Option<ResolvedHttpUrl>, PremanError> {
+    if !has_override(url_override) {
+        return Ok(None);
+    }
+    resolve_http_url(&ResolveHttpUrlOptions {
+        raw_url: ROOT_PATH.into(),
+        override_url: url_override.map(str::to_owned),
+        tls_override: None,
+    })
+    .map(Some)
+}
+
+/// The url the scripts are handed. `--url` replaces the origin before they run, so an
+/// unresolvable `{{admin_http_url}}` is never in front of them.
+fn template_url_text(raw_url: &str, url_override: Option<&str>) -> Result<String, PremanError> {
+    Ok(match override_origin(url_override)? {
+        Some(origin) => format!("{}{}", origin.target.origin, path_portion(raw_url)),
+        None => js_trim(raw_url).to_owned(),
+    })
+}
+
+/// `mergeQuery` before anything is resolved: the params to append after the url's own, disabled
+/// ones last, and the keys the url already carries.
+fn split_params(url: &LiveUrl, params: &[KeyValue]) -> (Vec<Property>, Vec<String>) {
+    let mut keys: Vec<String> = url.query().all().iter().map(|p| p.key.clone()).collect();
+    let mut appended = Vec::new();
+    let mut duplicated = Vec::new();
+    for param in params.iter().filter(|p| p.disabled != Some(true)) {
+        if keys.contains(&param.key) {
+            duplicated.push(param.key.clone());
+            continue;
+        }
+        keys.push(param.key.clone());
+        appended.push(property(param));
+    }
+    appended.extend(
+        params
+            .iter()
+            .filter(|p| p.disabled == Some(true))
+            .map(property),
+    );
+    (appended, duplicated)
+}
+
+fn duplicated_warning(duplicated: &[String]) -> Option<String> {
+    (!duplicated.is_empty()).then(|| {
+        format!(
+            "query params already in the url were not appended twice: {}",
+            duplicated.join(", ")
+        )
+    })
+}
+
+/// The url as the file has it, resolved: the request's own params are resolved one by one and
+/// merged into it, so a value holding `&` stays one value.
+fn resolve_authored_url(
+    raw_url: &str,
+    params: &[KeyValue],
+    options: &mut BuildHttpRequestOptions<'_>,
+) -> Result<(ResolvedHttpUrl, Vec<String>), PremanError> {
+    let store = options.store;
+    // With --url the origin is replaced outright, so an unresolvable {{admin_http_url}} must not
+    // block the run; only the path still has to resolve.
+    let resolved_raw = if has_override(options.url_override) {
+        strict(
+            &path_portion(raw_url),
+            store,
+            URL_PATH_LABEL,
+            options.dynamic,
+        )?
+    } else {
+        strict(raw_url, store, URL_LABEL, options.dynamic)?
+    };
+    let mut resolved = resolve_http_url(&ResolveHttpUrlOptions {
+        raw_url: resolved_raw,
+        override_url: options.url_override.map(str::to_owned),
+        tls_override: options.tls_override,
+    })?;
+    let mut enabled = Vec::new();
+    for param in params.iter().filter(|p| p.disabled != Some(true)) {
+        let label = format!("query param \"{}\"", param.key);
+        enabled.push(KeyValue {
+            value: strict(&param.value, store, &label, options.dynamic)?,
+            ..param.clone()
+        });
+    }
+    let duplicated = merge_query(&mut resolved.url, &enabled);
+    Ok((resolved, duplicated))
+}
+
+/// A url a script edited, resolved as the text it now reads, as Postman resolves a url.
+fn resolve_scripted_url(
+    scripted: &LiveUrl,
+    raw_url: &str,
+    options: &mut BuildHttpRequestOptions<'_>,
+) -> Result<ResolvedHttpUrl, PremanError> {
+    // Only to tell a script that edited the url from one that moved it to another host: a file
+    // url that does not resolve is one the script replaced, and the script's own url is what
+    // has to resolve.
+    let authored = resolve_authored_url(raw_url, &[], options)
+        .ok()
+        .map(|(resolved, _)| resolved);
+    let text = strict(
+        &scripted.to_string(),
+        options.store,
+        URL_LABEL,
+        options.dynamic,
+    )?;
+    let resolve = |tls_override| {
+        resolve_http_url(&ResolveHttpUrlOptions {
+            raw_url: text.clone(),
+            override_url: None,
+            tls_override,
+        })
+    };
+    let resolved = resolve(None)?;
+    let Some(authored) = authored else {
+        return Ok(ResolvedHttpUrl {
+            target: HttpTarget {
+                source: SCRIPT_TARGET_SOURCE.into(),
+                ..resolved.target
+            },
+            ..resolved
+        });
+    };
+    let same_host = resolved.url.host_str() == authored.url.host_str()
+        && resolved.url.port() == authored.url.port();
+    if !same_host {
+        // A script that named another host named its scheme too.
+        return Ok(ResolvedHttpUrl {
+            target: HttpTarget {
+                source: SCRIPT_TARGET_SOURCE.into(),
+                ..resolved.target
+            },
+            warnings: authored.warnings,
+            ..resolved
+        });
+    }
+    let resolved = resolve(options.tls_override)?;
+    Ok(ResolvedHttpUrl {
+        target: HttpTarget {
+            source: authored.target.source,
+            ..resolved.target
+        },
+        warnings: authored.warnings,
+        ..resolved
+    })
+}
+
+/// `buildLiveHttpRequest`: the request as the file has it, nothing resolved, for the scripts to
+/// edit. Auth is not in it: the block renders after the scripts, so a token they fetch is sent.
 pub fn build_live_http_request(
-    options: BuildHttpRequestOptions<'_>,
+    mut options: BuildHttpRequestOptions<'_>,
 ) -> Result<BuiltLiveHttpRequest, PremanError> {
-    let BuildHttpRequestOptions {
-        request,
-        auth,
-        store,
-        url_override,
-        tls_override,
-        files,
-        boundary,
-        dynamic,
-    } = options;
-    let mut warnings = Vec::new();
+    build_live(&mut options)
+}
+
+fn build_live(
+    options: &mut BuildHttpRequestOptions<'_>,
+) -> Result<BuiltLiveHttpRequest, PremanError> {
+    let request = options.request;
     let method =
         validate_method(&text(request, "method").unwrap_or_else(|| DEFAULT_METHOD.into()))?;
     let raw_url = text(request, "url").unwrap_or_default();
-
-    let has_override = url_override.is_some_and(|o| !o.trim().is_empty());
-    // With --url the origin is replaced outright, so an unresolvable {{admin_http_url}} must not
-    // block the run; only the path still has to resolve.
-    let resolved_raw = if has_override {
-        strict(&path_portion(&raw_url), store, "url path", dynamic)?
-    } else {
-        strict(&raw_url, store, "url", dynamic)?
+    let url_text = template_url_text(&raw_url, options.url_override)?;
+    let url = match LiveUrl::parse_template(&url_text, Vec::new()) {
+        Ok(url) => url,
+        Err(unparsed) => {
+            // A url with no host yet: the resolved one says what is missing, and how to fix it.
+            resolve_authored_url(&raw_url, &[], options)?;
+            return Err(unparsed);
+        }
     };
-    let resolved = resolve_http_url(&ResolveHttpUrlOptions {
-        raw_url: resolved_raw,
-        override_url: url_override.map(str::to_owned),
-        tls_override,
-    })?;
-    warnings.extend(resolved.warnings);
-    let mut url = resolved.url;
 
     let header_source = field(request, "headers").map(yaml_to_json);
-    let authored_headers = resolve_list(
-        &normalize_properties(header_source.as_ref(), &format!("headers in {raw_url}"))?,
-        store,
-        |key| format!("header \"{key}\""),
-        dynamic,
-    )?;
-    let mut headers = drop_empty_values(&authored_headers.entries);
+    let headers = normalize_properties(header_source.as_ref(), &format!("headers in {raw_url}"))?;
+    let (appended, _) = split_params(&url, &query_params(request, &raw_url)?);
+    let url = LiveUrl::parse_template(&url_text, appended)?;
 
-    let query_source = field(request, "queryParams").map(yaml_to_json);
-    let mut params = Vec::new();
-    for param in normalize_properties(query_source.as_ref(), &format!("queryParams in {raw_url}"))?
-    {
-        let value = if param.disabled == Some(true) {
-            param.value
-        } else {
-            strict(
-                &param.value,
-                store,
-                &format!("query param \"{}\"", param.key),
-                dynamic,
-            )?
-        };
-        params.push(KeyValue { value, ..param });
-    }
-    let (disabled, enabled): (Vec<KeyValue>, Vec<KeyValue>) =
-        params.into_iter().partition(|p| p.disabled == Some(true));
-    let duplicated = merge_query(&mut url, &enabled);
-    if !duplicated.is_empty() {
-        warnings.push(format!(
-            "query params already in the url were not appended twice: {}",
-            duplicated.join(", ")
-        ));
-    }
+    let body_source = field(request, "body").map(yaml_to_json);
+    let parsed = read_request_body(body_source.as_ref(), &raw_url)?;
+    // A structured body is materialised after the scripts; they see its mode, not its bytes.
+    let body = if STRUCTURED_BODY_MODES.contains(&parsed.mode.as_str()) {
+        LiveBody::new(Some(parsed.mode.as_str()), "", Vec::new())
+    } else {
+        LiveBody::new(
+            Some(parsed.mode.as_str()),
+            parsed.raw,
+            parsed
+                .urlencoded
+                .unwrap_or_default()
+                .iter()
+                .map(property)
+                .collect(),
+        )
+    };
+    let live = LiveRequest::http(url, method, headers.iter().map(property).collect(), body);
+    Ok(BuiltLiveHttpRequest {
+        authored: live.clone(),
+        request: live,
+    })
+}
 
+/// `resolveHttpRequest`: the request the scripts left, resolved once against the variables they
+/// set, auth rendered, as wire values.
+pub fn resolve_http_request(
+    live: &BuiltLiveHttpRequest,
+    mut options: BuildHttpRequestOptions<'_>,
+) -> Result<ResolvedHttpRequest, PremanError> {
+    resolve(live, &mut options, Pass::Send)
+}
+
+fn resolve(
+    live: &BuiltLiveHttpRequest,
+    options: &mut BuildHttpRequestOptions<'_>,
+    pass: Pass,
+) -> Result<ResolvedHttpRequest, PremanError> {
+    let request = options.request;
+    let store = options.store;
+    let scripted = &live.request;
+    let authored = &live.authored;
+    let raw_url = text(request, "url").unwrap_or_default();
+    let params = query_params(request, &raw_url)?;
+    let mut warnings = Vec::new();
+
+    // An untouched url resolves as the file has it, so a param's value is encoded on its own.
+    let (resolved, duplicated) = if scripted.url() == authored.url() {
+        resolve_authored_url(&raw_url, &params, options)?
+    } else {
+        let (_, duplicated) = split_params(
+            &LiveUrl::parse_template(
+                &template_url_text(&raw_url, options.url_override)?,
+                Vec::new(),
+            )?,
+            &params,
+        );
+        (
+            resolve_scripted_url(scripted.url(), &raw_url, options)?,
+            duplicated,
+        )
+    };
+    let ResolvedHttpUrl {
+        mut url,
+        target,
+        warnings: url_warnings,
+    } = resolved;
+    warnings.extend(url_warnings);
+    warnings.extend(duplicated_warning(&duplicated));
+
+    let mut headers = Vec::new();
+    for entry in scripted.headers().all() {
+        if entry.disabled {
+            headers.push(key_value(entry));
+            continue;
+        }
+        let from_file = authored.headers().all().contains(entry);
+        let label = format!("header \"{}\"", entry.key);
+        let value = resolve_text(&entry.value, store, &label, pass, options.dynamic)?;
+        // A blank value in the file reads as unfinished; one a script set was meant.
+        if from_file && value.is_empty() {
+            continue;
+        }
+        headers.push(KeyValue {
+            key: entry.key.clone(),
+            value,
+            disabled: None,
+        });
+    }
+    // Rendered last, as Postman's signers run: a header or param of the same name, the file's or
+    // a script's, gives way to the auth block.
     let auth_warnings = apply_auth(
-        auth.map(|a| &a.auth),
+        options.auth.map(|a| &a.auth),
         &mut headers,
         &mut url,
         store,
-        dynamic,
+        options.dynamic,
     )?;
     // Silent inherited auth is exactly how a stale token turns into an unexplained 401.
-    if let Some(auth) = auth.filter(|a| a.origin.level != ScriptLevel::Request) {
+    if let Some(auth) = options
+        .auth
+        .filter(|a| a.origin.level != ScriptLevel::Request)
+    {
         warnings.push(format!("auth inherited from {}", auth.origin.label));
     }
     warnings.extend(auth_warnings);
 
     let body_source = field(request, "body").map(yaml_to_json);
     let parsed = read_request_body(body_source.as_ref(), &raw_url)?;
-    let mut structured = None;
-    if STRUCTURED_BODY_MODES.contains(&parsed.mode.as_str()) {
+    let edited = scripted.body();
+    let structured = STRUCTURED_BODY_MODES.contains(&parsed.mode.as_str());
+    let mut prepared = None;
+    let body = if structured && !edited.changed() {
         let built = build_body(BuildBodyOptions {
             body: body_source.as_ref(),
             store,
-            files,
-            dynamic: &mut *dynamic,
-            boundary,
+            files: options.files,
+            dynamic: &mut *options.dynamic,
+            boundary: options.boundary.clone(),
             request_label: Some(text(request, "name").unwrap_or_else(|| raw_url.clone())),
         })?;
-        structured = Some(built.wire);
         warnings.extend(built.warnings);
-    } else {
-        let authored = body_source.as_ref().and_then(|b| b.as_object());
-        let present = |name: &str| {
-            authored
-                .and_then(|b| b.get(name))
-                .is_some_and(|v| !crate::js::is_undefined(v))
+        // A graphql body is text, which the post-response scripts can read back.
+        let raw = match &built.wire.content {
+            Some(BodyBytes::Text(text)) => text.clone(),
+            _ => String::new(),
         };
-        if parsed.mode == URLENCODED_MODE && present("urlencoded") && present("content") {
-            warnings.push("body.content ignored because body.urlencoded is present".into());
-        }
-        if !parsed.mode.is_empty() && !parsed.raw.is_empty() && !known_mode(&parsed.mode) {
-            warnings.push(format!(
-                "unknown body type \"{}\"; content sent without a generated Content-Type",
-                parsed.mode
-            ));
-        }
-    }
-    let structured_raw = match structured.as_ref().and_then(|w| w.content.as_ref()) {
-        Some(BodyBytes::Text(text)) => text.clone(),
-        _ => String::new(),
-    };
-    // A graphql body is materialised, not templated, so it has no template to resolve again.
-    let raw_template = if parsed.mode == GRAPHQL_MODE || parsed.raw.is_empty() {
-        None
+        prepared = Some(built.wire);
+        LiveBody::new(Some(parsed.mode.as_str()), raw, Vec::new())
     } else {
-        Some(Template::new(
-            &parsed.raw,
-            store,
-            "request body",
-            TemplateOptions::default(),
-            dynamic,
-        )?)
+        if !structured {
+            let authored_body = body_source.as_ref().and_then(|b| b.as_object());
+            let present = |name: &str| {
+                authored_body
+                    .and_then(|b| b.get(name))
+                    .is_some_and(|v| !crate::js::is_undefined(v))
+            };
+            if parsed.mode == URLENCODED_MODE && present("urlencoded") && present("content") {
+                warnings.push("body.content ignored because body.urlencoded is present".into());
+            }
+            if !parsed.mode.is_empty() && !parsed.raw.is_empty() && !known_mode(&parsed.mode) {
+                warnings.push(format!(
+                    "unknown body type \"{}\"; content sent without a generated Content-Type",
+                    parsed.mode
+                ));
+            }
+        }
+        let raw = resolve_text(edited.raw(), store, BODY_LABEL, pass, options.dynamic)?;
+        let mut fields = Vec::new();
+        for entry in edited.urlencoded().all() {
+            if entry.disabled {
+                fields.push(entry.clone());
+                continue;
+            }
+            let label = format!("body field \"{}\"", entry.key);
+            fields.push(Property {
+                value: resolve_text(&entry.value, store, &label, pass, options.dynamic)?,
+                ..entry.clone()
+            });
+        }
+        LiveBody::new(edited.mode(), raw, fields)
     };
-    let raw = if parsed.mode == GRAPHQL_MODE {
-        structured_raw
-    } else {
-        raw_template
-            .as_ref()
-            .map(|t| t.resolved().to_owned())
-            .unwrap_or_default()
-    };
-    let authored_fields = resolve_list(
-        parsed.urlencoded.as_deref().unwrap_or_default(),
-        store,
-        |key| format!("body field \"{key}\""),
-        dynamic,
-    )?;
-    let live_url = LiveUrl::parse(url.as_str(), disabled.iter().map(property).collect())?;
-    let body = LiveBody::new(
-        Some(parsed.mode.as_str()),
-        raw,
-        authored_fields.entries.iter().map(property).collect(),
-    );
-    let live = LiveRequest::http(
-        live_url,
-        method,
+
+    let disabled_query = scripted
+        .url()
+        .query()
+        .all()
+        .iter()
+        .filter(|entry| entry.disabled)
+        .cloned()
+        .collect();
+    let resolved = LiveRequest::http(
+        LiveUrl::parse(url.as_str(), disabled_query)?,
+        scripted.method(),
         headers.iter().map(property).collect(),
         body,
     );
-    Ok(BuiltLiveHttpRequest {
-        request: live,
-        target: resolved.target,
-        wire_body: structured,
-        warnings,
-        again: ResolveAgain {
-            headers: authored_headers.templates,
-            fields: authored_fields.templates,
-            raw: raw_template,
-        },
+    let mut sent = finalise_http_request(&resolved, &target, prepared.as_ref())?;
+    warnings.append(&mut sent.warnings);
+    sent.warnings = warnings;
+    Ok(ResolvedHttpRequest {
+        request: resolved,
+        sent,
     })
 }
 
@@ -416,13 +593,8 @@ pub fn finalise_http_request(
 
 /// `buildHttpRequest`: the one-pass build for callers that do not run scripts.
 pub fn build_http_request(
-    options: BuildHttpRequestOptions<'_>,
+    mut options: BuildHttpRequestOptions<'_>,
 ) -> Result<BuiltHttpRequest, PremanError> {
-    let built = build_live_http_request(options)?;
-    let mut finalised =
-        finalise_http_request(&built.request, &built.target, built.wire_body.as_ref())?;
-    let mut warnings = built.warnings;
-    warnings.append(&mut finalised.warnings);
-    finalised.warnings = warnings;
-    Ok(finalised)
+    let live = build_live(&mut options)?;
+    Ok(resolve(&live, &mut options, Pass::Show)?.sent)
 }

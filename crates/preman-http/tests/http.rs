@@ -27,16 +27,16 @@ use preman_http::headers::{
 use preman_http::query::merge_query;
 use preman_http::request::{
     BuildHttpRequestOptions, BuiltHttpRequest, BuiltLiveHttpRequest, build_http_request,
-    build_live_http_request, finalise_http_request,
+    build_live_http_request, resolve_http_request,
 };
 use preman_http::target::{
     HttpTarget, ResolveHttpUrlOptions, ResolvedHttpUrl, path_portion, resolve_http_url, search,
 };
-use preman_scripts::live::Property;
+use preman_scripts::live::{NewProperty, Property};
 use preman_scripts::send::HeaderValue;
 use preman_vars::interpolate::NoGenerators;
 use preman_vars::store::{Scope, VariableStore};
-use preman_workspace::files::FileReader;
+use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel, ScriptOrigin};
 use preman_yaml::value::Value as Yaml;
 use serde_json::{Value, json};
 use url::Url;
@@ -767,23 +767,73 @@ fn build(
     })
 }
 
-fn build_live(
-    request: Value,
-    files: Option<&FileReader>,
-    url_override: Option<&str>,
-) -> Result<BuiltLiveHttpRequest, PremanError> {
-    let request = yaml(request);
-    let store = body_store();
-    build_live_http_request(BuildHttpRequestOptions {
-        request: &request,
-        auth: None,
-        store: &store,
-        url_override,
-        tls_override: None,
-        files,
-        boundary: None,
-        dynamic: &mut NoGenerators,
-    })
+/// What a run hands both builds: the request, its auth and the store, before and after scripts.
+struct Run<'a> {
+    request: Yaml,
+    auth: Option<ResolvedAuth>,
+    files: Option<&'a FileReader>,
+    url_override: Option<&'a str>,
+}
+
+impl<'a> Run<'a> {
+    fn new(request: Value) -> Self {
+        Self {
+            request: yaml(request),
+            auth: None,
+            files: None,
+            url_override: None,
+        }
+    }
+
+    fn with_auth(mut self, auth: Value) -> Self {
+        self.auth = Some(ResolvedAuth {
+            auth: yaml(auth),
+            origin: ScriptOrigin {
+                level: ScriptLevel::Request,
+                label: "request".into(),
+            },
+        });
+        self
+    }
+
+    fn with_files(mut self, files: &'a FileReader) -> Self {
+        self.files = Some(files);
+        self
+    }
+
+    fn with_url_override(mut self, url_override: &'a str) -> Self {
+        self.url_override = Some(url_override);
+        self
+    }
+
+    fn options<'b>(
+        &'b self,
+        store: &'b VariableStore,
+        dynamic: &'b mut NoGenerators,
+    ) -> BuildHttpRequestOptions<'b> {
+        BuildHttpRequestOptions {
+            request: &self.request,
+            auth: self.auth.as_ref(),
+            store,
+            url_override: self.url_override,
+            tls_override: None,
+            files: self.files,
+            boundary: None,
+            dynamic,
+        }
+    }
+
+    fn live(&self, store: &VariableStore) -> Result<BuiltLiveHttpRequest, PremanError> {
+        build_live_http_request(self.options(store, &mut NoGenerators))
+    }
+
+    fn send(
+        &self,
+        live: &BuiltLiveHttpRequest,
+        store: &VariableStore,
+    ) -> Result<BuiltHttpRequest, PremanError> {
+        Ok(resolve_http_request(live, self.options(store, &mut NoGenerators))?.sent)
+    }
 }
 
 fn text(value: &str) -> Option<BodyBytes> {
@@ -977,24 +1027,19 @@ fn given_body_without_type_when_build_request_then_it_does_not_warn_about_an_unk
 }
 
 #[test]
-fn given_script_replacing_structured_body_when_finalised_then_script_body_wins() {
+fn given_script_replacing_structured_body_when_resolved_then_script_body_wins() {
     let files = files();
-    let mut live = ok(build_live(
-        http_request(Some(
-            json!({ "type": "file", "file": { "src": "receipt.txt" } }),
-        )),
-        Some(&files),
-        None,
-    ));
+    let run = Run::new(http_request(Some(
+        json!({ "type": "file", "file": { "src": "receipt.txt" } }),
+    )))
+    .with_files(&files);
+    let store = body_store();
+    let mut live = ok(run.live(&store));
     let body = live.request.body_mut();
     ok(body.set_mode(Some("text")));
     ok(body.set_raw("replacement"));
 
-    let built = ok(finalise_http_request(
-        &live.request,
-        &live.target,
-        live.wire_body.as_ref(),
-    ));
+    let built = ok(run.send(&live, &store));
     assert_eq!(built.body, text("replacement"));
     assert_eq!(
         pairs(&built.headers)
@@ -1021,7 +1066,9 @@ fn given_disabled_authored_entries_when_built_live_then_scripts_see_them_but_the
         { "key": "keep", "value": "yes" },
         { "key": "skip-query", "value": "no", "disabled": true },
     ]);
-    let live = ok(build_live(request, None, None));
+    let run = Run::new(request);
+    let store = body_store();
+    let live = ok(run.live(&store));
 
     assert!(
         live.request
@@ -1050,7 +1097,7 @@ fn given_disabled_authored_entries_when_built_live_then_scripts_see_them_but_the
         live.request.body().urlencoded().all()
     );
 
-    let built = ok(finalise_http_request(&live.request, &live.target, None));
+    let built = ok(run.send(&live, &store));
     assert_eq!(
         built.headers,
         vec![
@@ -1063,12 +1110,14 @@ fn given_disabled_authored_entries_when_built_live_then_scripts_see_them_but_the
 }
 
 #[test]
-fn given_script_rewritten_origin_when_finalised_then_target_matches_the_final_url() {
-    let mut live = ok(build_live(http_request(None), None, None));
+fn given_script_rewritten_origin_when_resolved_then_target_matches_the_final_url() {
+    let run = Run::new(http_request(None));
+    let store = body_store();
+    let mut live = ok(run.live(&store));
     ok(live.request.set_url("https://other.example:8443/pay"));
 
     assert_eq!(
-        ok(finalise_http_request(&live.request, &live.target, None)).target,
+        ok(run.send(&live, &store)).target,
         HttpTarget {
             origin: "https://other.example:8443".into(),
             tls: true,
@@ -1078,20 +1127,176 @@ fn given_script_rewritten_origin_when_finalised_then_target_matches_the_final_ur
 }
 
 #[test]
-fn given_url_override_superseded_by_script_when_finalised_then_target_names_the_script() {
-    let mut live = ok(build_live(
-        http_request(None),
-        None,
-        Some("http://override.example"),
-    ));
+fn given_script_rewritten_url_on_the_same_host_when_resolved_then_target_names_the_file() {
+    let run = Run::new(http_request(None));
+    let store = body_store();
+    let mut live = ok(run.live(&store));
+    ok(live.request.set_url("http://host/pay?rewritten=true"));
+
+    assert_eq!(
+        ok(run.send(&live, &store)).target,
+        HttpTarget {
+            origin: "http://host".into(),
+            tls: false,
+            source: "request url".into(),
+        }
+    );
+}
+
+#[test]
+fn given_url_override_superseded_by_script_when_resolved_then_target_names_the_script() {
+    let run = Run::new(http_request(None)).with_url_override("http://override.example");
+    let store = body_store();
+    let mut live = ok(run.live(&store));
     ok(live.request.set_url("https://script.example/pay"));
 
     assert_eq!(
-        ok(finalise_http_request(&live.request, &live.target, None)).target,
+        ok(run.send(&live, &store)).target,
         HttpTarget {
             origin: "https://script.example".into(),
             tls: true,
             source: "pre-request script".into(),
         }
     );
+}
+
+fn new_property(key: &str, value: &str) -> NewProperty {
+    NewProperty {
+        key: Some(key.to_owned()),
+        value: value.to_owned(),
+        disabled: false,
+    }
+}
+
+fn templated_request() -> Value {
+    json!({
+        "url": "{{base}}/pay?inurl={{nonce}}",
+        "method": "POST",
+        "headers": { "X-Nonce": "{{nonce}}" },
+        "queryParams": [{ "key": "nonce", "value": "{{nonce}}" }],
+        "body": { "type": "urlencoded", "content": { "nonce": "{{nonce}}" } },
+    })
+}
+
+fn templated_store() -> VariableStore {
+    VariableStore::new().with_scope(
+        Scope::Environment,
+        [("base", "http://host"), ("nonce", "previous")],
+    )
+}
+
+#[test]
+fn given_templates_when_built_live_then_scripts_see_them_unresolved() {
+    let run = Run::new(templated_request()).with_auth(bearer());
+    let live = ok(run.live(&templated_store()));
+
+    assert_eq!(
+        live.request.url().to_string(),
+        "{{base}}/pay?inurl={{nonce}}&nonce={{nonce}}"
+    );
+    assert_eq!(
+        live.request.headers().all(),
+        vec![property("X-Nonce", "{{nonce}}", false)]
+    );
+    assert_eq!(
+        live.request.body().urlencoded().all(),
+        vec![property("nonce", "{{nonce}}", false)]
+    );
+}
+
+#[test]
+fn given_a_variable_a_script_set_when_resolved_then_every_field_sends_the_new_value() {
+    let run = Run::new(templated_request());
+    let mut store = templated_store();
+    let live = ok(run.live(&store));
+    store.set(Scope::Environment, "nonce", "fresh");
+
+    let built = ok(run.send(&live, &store));
+    assert_eq!(
+        built.url.as_str(),
+        "http://host/pay?inurl=fresh&nonce=fresh"
+    );
+    assert_eq!(
+        pairs(&built.headers).get("X-Nonce").map(String::as_str),
+        Some("fresh")
+    );
+    assert_eq!(built.body, text("nonce=fresh"));
+}
+
+#[test]
+fn given_a_query_param_a_script_added_when_resolved_then_it_follows_the_authored_ones() {
+    let run = Run::new(templated_request());
+    let store = templated_store();
+    let mut live = ok(run.live(&store));
+    live.request
+        .url_mut()
+        .query_mut()
+        .add(new_property("signed", "{{nonce}}"))
+        .unwrap();
+
+    assert_eq!(
+        ok(run.send(&live, &store)).url.as_str(),
+        "http://host/pay?inurl=previous&nonce=previous&signed=previous"
+    );
+}
+
+#[test]
+fn given_a_token_a_script_set_when_resolved_then_the_auth_block_sends_it() {
+    let run = Run::new(http_request(None)).with_auth(bearer());
+    let mut store = body_store();
+    let live = ok(run.live(&store));
+    assert_eq!(live.request.headers().all(), Vec::new());
+    store.set(Scope::Environment, "jwt_token", "fetched");
+
+    let built = ok(run.send(&live, &store));
+    assert_eq!(
+        pairs(&built.headers)
+            .get("Authorization")
+            .map(String::as_str),
+        Some("Bearer fetched")
+    );
+}
+
+#[test]
+fn given_an_authorization_header_a_script_set_when_resolved_then_the_auth_block_replaces_it() {
+    let run = Run::new(http_request(None)).with_auth(bearer());
+    let mut store = body_store();
+    store.set(Scope::Environment, "jwt_token", "authored");
+    let mut live = ok(run.live(&store));
+    live.request
+        .headers_mut()
+        .upsert(new_property("Authorization", "Bearer scripted"))
+        .unwrap();
+
+    let built = ok(run.send(&live, &store));
+    assert_eq!(
+        pairs(&built.headers)
+            .get("Authorization")
+            .map(String::as_str),
+        Some("Bearer authored")
+    );
+    assert_eq!(
+        built.warnings,
+        [
+            "bearer auth replaced request header \"Authorization\"; delete the auth block to send the header instead"
+        ]
+    );
+}
+
+#[test]
+fn given_an_unresolved_variable_when_resolved_then_it_fails_but_a_shown_build_keeps_it() {
+    let mut request = http_request(Some(json!({ "type": "raw", "content": "{{missing}}" })));
+    request["headers"] = json!({ "X-Missing": "{{missing}}" });
+    let run = Run::new(request.clone());
+    let store = body_store();
+    let live = ok(run.live(&store));
+    let error = failure(run.send(&live, &store));
+    assert!(
+        error.message.contains("header \"X-Missing\""),
+        "{}",
+        error.message
+    );
+
+    let shown = ok(build(request, None, None));
+    assert_eq!(shown.body, text("{{missing}}"));
 }

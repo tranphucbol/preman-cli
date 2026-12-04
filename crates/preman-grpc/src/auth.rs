@@ -30,9 +30,12 @@ pub fn apply_grpc_auth(
         RenderedAuth::Header { name, value } => (name, value),
     };
     let lower = name.to_lowercase();
+    // Silent when nothing changes: a script that set the entry the block is about to render has
+    // not been overruled.
     let existing = metadata
         .enabled()
-        .find(|entry| entry.key.to_lowercase() == lower)
+        .filter(|entry| entry.key.to_lowercase() == lower)
+        .find(|entry| entry.value != value)
         .map(|entry| entry.key.clone());
     // `remove` then `add`, as postman-runtime's signers do: `upsert` would write over a disabled
     // entry sitting above an enabled one and leave the enabled one on the wire.

@@ -1,6 +1,6 @@
 # 039: A request resolves twice, around the scripts
 
-Status: Accepted
+Status: Superseded by 101
 
 ## Decision
 
