@@ -52,7 +52,7 @@ code, each naming the ADRs it came from.
 | [036](036-the-log-says-how-bad-it-was.md)                                  | The log says how bad it was                                                                |
 | [037](037-the-sidebar-starts-open-again.md)                                | The sidebar starts open again                                                              |
 | [038](038-a-proto-is-declared-through-a-shared-link.md)                    | A proto is declared through a shared link (superseded in part by 087)                      |
-| [039](039-a-request-resolves-twice-around-the-scripts.md)                  | A request resolves twice, around the scripts                                               |
+| [039](039-a-request-resolves-twice-around-the-scripts.md)                  | A request resolves twice, around the scripts (superseded for HTTP by 101)                  |
 | [040](040-the-app-measures-itself-only-while-watched.md)                   | The app measures itself, only while watched                                                |
 | [041](041-a-throw-after-the-response-is-a-failed-test.md)                  | A throw after the response is a failed test                                                |
 | [042](042-the-resolver-has-two-roots.md)                                   | The resolver has two roots, and the writer has one                                         |
@@ -114,6 +114,7 @@ code, each naming the ADRs it came from.
 | [098](098-the-e2e-suites-also-run-in-a-headless-linux-box.md)              | The e2e suites also run in a headless Linux box, several apps at once                      |
 | [099](099-agents-drive-the-windows-tabs.md)                                | Agents drive the window's tabs, and the window shows who did                               |
 | [100](100-an-agents-requests-are-drafts-until-saved.md)                    | An agent's requests are drafts in the app's profile until the user saves them              |
+| [101](101-an-http-request-resolves-once-after-the-scripts.md)              | An HTTP request resolves once, after the pre-request scripts                               |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -615,5 +616,10 @@ agent opened or edited.
 100 keeps what an agent writes out of the collection: a request it creates or edits is a draft in
 the app's profile, shown as a grey or marked row where it will go, sent as it stands without
 writing a file, and written only when the user saves it.
+
+101 takes the order 039 refused: an HTTP request's pre-request scripts see it as authored,
+`{{variables}}` and all, and the url, query, headers, body and auth block resolve once after them,
+as Postman does. It came from a query string that carried the previous run's id; its cost is that
+a script reads templates where it used to read values, and gRPC keeps two passes.
 
 `TEMPLATE.md` is the shape of a new one.
