@@ -892,7 +892,7 @@ fn e2e_set_bounds(app: AppHandle, x: f64, y: f64, width: f64, height: f64) -> Re
         .map_err(|error| error.to_string())
 }
 
-/// The window's outer bounds now, for the lifecycle specs.
+/// The window's bounds now, as the store keeps them, for the lifecycle specs.
 #[cfg(feature = "e2e")]
 #[tauri::command]
 fn e2e_bounds(app: AppHandle) -> Option<WindowBounds> {
