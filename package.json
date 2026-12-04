@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "test": "bun run --cwd apps/web/island test",
     "typecheck": "bun run --filter '*' typecheck && bun run e2e:deps && npm --prefix tests/e2e run typecheck",
-    "e2e:deps": "[ -d tests/e2e/node_modules ] || npm --prefix tests/e2e ci"
+    "e2e:deps": "[ -f tests/e2e/node_modules/.package-lock.json ] || npm --prefix tests/e2e ci"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

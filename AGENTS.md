@@ -24,6 +24,8 @@ lists every command.
 - `cargo xtask desktop [run|build|package]` - run the app, build it, or package it (DMG on macOS,
   AppImage and `.deb` on Linux, NSIS on Windows)
 - `cargo xtask e2e [build|sample|live]` - the WebdriverIO suites in `tests/e2e`; both by default
+- `cargo xtask e2e headless [build|sample|live]` - the same suites in a Linux Docker box with
+  virtual displays, several apps at once, nothing on this screen (record 098)
 - `cargo xtask perf` - the budgets that need a window (`docs/performance.md`)
 - `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/`, then copy them over
   `docs/media/`, which the README shows, in the same commit (record 080)

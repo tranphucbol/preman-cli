@@ -23,6 +23,9 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
                         (.app/.dmg on macOS, .deb/AppImage on Linux, NSIS on Windows)
   e2e [build|sample|live] [wdio args]
                         the e2e binary, then the WebdriverIO suites: both (default) or one
+  e2e headless [build|sample|live] [wdio args]
+                        the same, built and run in a Linux container with virtual displays
+                        (tests/e2e/docker); $PREMAN_E2E_WORKERS apps at once, else by its memory
   perf [wdio args]      the e2e binary as a release build, then the performance gate
   media [wdio args]     the e2e binary, then the README scenes -> apps/desktop/media/*.gif
   dist [--target <triple>] [--out <dir>]
@@ -45,6 +48,7 @@ const WEB_OUT: &str = "target/dx/preman-web/release/web";
 const WEB_PUBLIC: &str = "target/dx/preman-web/release/web/public";
 const E2E_DIR: &str = "tests/e2e";
 const E2E_PLUGIN_CONFIG: &str = "tests/e2e/vite.plugin.config.ts";
+const NPM_INSTALLED: &str = "node_modules/.package-lock.json";
 const DESKTOP_DIR: &str = "apps/desktop";
 const DESKTOP_BIN: &str = "preman-desktop";
 const CLI_BIN: &str = "preman";
@@ -61,6 +65,17 @@ const CHECK_FLAG: &str = "--check";
 /// The root `package.json` scripts over the TypeScript that remains and the docs.
 const BUN_CHECKS: &[&str] = &["typecheck", "lint", "format:check", "test"];
 const RELEASE_FLAG: &str = "--release";
+const HEADLESS: &str = "headless";
+const HEADLESS_COMPOSE: &str = "tests/e2e/docker/compose.yml";
+const HEADLESS_SERVICE: &str = "e2e";
+const HEADLESS_PROJECT_PREFIX: &str = "preman-e2e-";
+const WORKERS_ENV: &str = "PREMAN_E2E_WORKERS";
+const BUN_VERSION_FILE: &str = ".bun-version";
+const DIOXUS_CRATE: &str = "dioxus";
+/// What one app (the shell, its engine host and WebKitGTK's web process) and its share of the
+/// suite's node processes take in the box, with room left for the build before it.
+const WORKER_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_WORKERS: usize = 4;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -216,6 +231,9 @@ fn desktop(args: &[String]) -> Result {
 }
 
 fn e2e(args: &[String]) -> Result {
+    if args.first().map(String::as_str) == Some(HEADLESS) {
+        return headless(&args[1..]);
+    }
     let (sub, rest) = subcommand(args, &["build", "sample", "live", "all"], "all");
     e2e_build(&[])?;
     if matches!(sub, "sample" | "all") {
@@ -225,6 +243,93 @@ fn e2e(args: &[String]) -> Result {
         run(&mut wdio("wdio.live.conf.ts", &[], rest))?;
     }
     Ok(())
+}
+
+/// The same `e2e` run inside the headless box (record 098): a Linux container with virtual
+/// displays, so no window opens on this machine and nothing takes its keyboard.
+fn headless(args: &[String]) -> Result {
+    let workers = headless_workers()?;
+    eprintln!("==> {workers} worker(s) in the headless box");
+    let compose = root().join(HEADLESS_COMPOSE);
+    let mut command = tool("docker");
+    command
+        .args(["compose", "-f"])
+        .arg(&compose)
+        .args(["-p", &headless_project()])
+        .args(["run", "--rm", "--build"])
+        .args(["-e", &format!("{WORKERS_ENV}={workers}")])
+        .args([HEADLESS_SERVICE, "cargo", "xtask", "e2e"])
+        .args(args)
+        .env("DX_VERSION", locked_version(DIOXUS_CRATE)?)
+        .env("BUN_VERSION", read(BUN_VERSION_FILE)?.trim());
+    run(&mut command)
+}
+
+/// Docker's project name, so each checkout keeps its own build output and node_modules volumes.
+fn headless_project() -> String {
+    let name: String = root()
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    format!("{HEADLESS_PROJECT_PREFIX}{name}")
+}
+
+/// `PREMAN_E2E_WORKERS` when set; otherwise as many apps as the Docker VM's memory holds next to
+/// the build, shared with the boxes other checkouts already run.
+fn headless_workers() -> Result<usize> {
+    if let Ok(value) = env::var(WORKERS_ENV) {
+        return value
+            .parse::<usize>()
+            .ok()
+            .filter(|workers| *workers > 0)
+            .ok_or_else(|| format!("{WORKERS_ENV} must be a positive number, not `{value}`"));
+    }
+    let memory = docker_output(&["info", "--format", "{{.MemTotal}}"])
+        .and_then(|out| out.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let running = docker_output(&[
+        "ps",
+        "--quiet",
+        "--filter",
+        &format!("label=com.docker.compose.service={HEADLESS_SERVICE}"),
+    ])
+    .map_or(0, |out| out.lines().filter(|line| !line.is_empty()).count());
+    let fit = usize::try_from(memory / WORKER_MEMORY_BYTES).unwrap_or(1);
+    Ok((fit.min(MAX_WORKERS) / (running + 1)).max(1))
+}
+
+fn docker_output(args: &[&str]) -> Option<String> {
+    let output = tool("docker").args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The exact version of `name` in Cargo.lock, which `dx` must match.
+fn locked_version(name: &str) -> Result<String> {
+    let lock = read("Cargo.lock")?;
+    let wanted = format!("name = \"{name}\"");
+    let mut lines = lock.lines();
+    while let Some(line) = lines.next() {
+        if line == wanted
+            && let Some(version) = lines
+                .next()
+                .and_then(|next| next.strip_prefix("version = \""))
+                .and_then(|rest| rest.strip_suffix('"'))
+        {
+            return Ok(version.to_owned());
+        }
+    }
+    Err(format!("Cargo.lock has no `{name}`"))
+}
+
+fn read(path: &str) -> Result<String> {
+    let path = root().join(path);
+    fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn perf(args: &[String]) -> Result {
@@ -262,8 +367,9 @@ fn e2e_build(cargo_args: &[&str]) -> Result {
 }
 
 fn e2e_page() -> Result {
-    // The suite keeps its own lockfile so the root workspace never resolves WebdriverIO.
-    if !root().join(E2E_DIR).join("node_modules").is_dir() {
+    // The suite keeps its own lockfile so the root workspace never resolves WebdriverIO. npm
+    // writes this file last; the headless box mounts node_modules as an empty volume.
+    if !root().join(E2E_DIR).join(NPM_INSTALLED).is_file() {
         run(npm_cli()
             .current_dir(root().join(E2E_DIR))
             .args(["ci", "--no-audit", "--no-fund"]))?;
