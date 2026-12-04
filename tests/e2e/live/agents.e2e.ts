@@ -121,15 +121,19 @@ describe("agents driving the window", () => {
     await shoot("1-idle");
   });
 
-  it("givenTheEnvironmentsSection_whenARowIsClicked_thenTheWindowSendsWithIt", async () => {
+  it("givenTheEnvironmentsSection_whenARowIsClicked_thenTheWindowSendsWithItAndShowsItsVariables", async () => {
     await $("#sidebar-environments [data-environment='LOCAL'] [role=radio]").click();
     await expect($("#sidebar-environments [data-environment='LOCAL'] [role=radio]")).toHaveAttribute(
       "aria-checked",
       "true",
     );
     await expect($("#environment-select")).toHaveText(expect.stringContaining("LOCAL"));
+    await expect($("#variables-pane")).toBeDisplayed();
+    await expect($("#variables-environment")).toHaveText(expect.stringContaining("LOCAL"));
     await $("#sidebar-environments [data-environment=''] [role=radio]").click();
     await expect($("#environment-select")).toHaveText(expect.stringContaining("No environment"));
+    await $("#variables-close").click();
+    await expect($("#variables-pane")).not.toBeExisting();
   });
 
   it("givenAFolderPath_whenAnAgentOpensARequest_thenItsTabOpensBehindTheReadersAndCarriesTheMark", async () => {

@@ -134,7 +134,6 @@ pub fn EnvironmentsSection() -> Element {
 fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: bool) -> Element {
     let session = use_context::<SessionStore>();
     let state = if chosen { "bg-selected" } else { "hover:bg-hover" };
-    let has_variables = name.is_some();
     rsx! {
         div { class: "{ROW} {state}", "data-environment": name.clone().unwrap_or_default(),
             button {
@@ -142,7 +141,12 @@ fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: b
                 role: "radio",
                 aria_checked: if chosen { "true" } else { "false" },
                 class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
-                onclick: move |_| session.choose_environment(name.clone()),
+                // The tab bar's picker only chooses; a row here also shows what it holds.
+                onclick: move |_| {
+                    session.choose_environment(name.clone());
+                    let mut overlay = session.overlay;
+                    overlay.set(Some(Overlay::Variables));
+                },
                 span { class: LEAD, style: LEAD_WIDTH,
                     if chosen {
                         {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}
@@ -151,17 +155,6 @@ fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: b
                 span { class: NAME, "{label}" }
                 if personal {
                     span { class: META, "{PERSONAL}" }
-                }
-            }
-            if has_variables {
-                button {
-                    r#type: "button",
-                    class: "shrink-0 rounded-sm px-1 text-2xs text-ink-dim opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100",
-                    onclick: move |_| {
-                        let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Variables));
-                    },
-                    "Variables"
                 }
             }
         }

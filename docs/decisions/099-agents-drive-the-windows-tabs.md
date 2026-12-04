@@ -41,7 +41,8 @@ reads it once with `mcp_live` and follows.
   seen in the last 10 minutes, a dim `MCP` otherwise. A click shows the Agents section, or
   Settings → MCP when the server failed. Nothing opens on its own.
 - **The sidebar is three folding sections:** Collections, Environments and Agents. Environments
-  lists the workspace's environments to pick from (the tab bar's picker stays). Agents lists each
+  lists the workspace's environments; a click chooses one and shows its variables (the tab bar's
+  picker stays, and only chooses). Agents lists each
   agent with its last 20 calls; a click on a call opens its request. The folds are kept in the
   window layout (`Layout.sections`).
 - **Marks.** A tab an agent opened or edited carries a robot glyph saying which agent and what it
