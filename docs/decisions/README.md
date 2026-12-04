@@ -111,6 +111,7 @@ code, each naming the ADRs it came from.
 | [095](095-the-app-keeps-a-request-history-in-sqlite.md)                    | The app and the CLI keep a history of what they sent, in one SQLite file                   |
 | [096](096-settings-is-a-side-list-of-views-drawn-in-rows.md)               | Settings is a side list of views, each drawn in rows of a label beside its controls        |
 | [097](097-window-notices-float-in-a-corner.md)                             | A notice with no pane of its own floats in a corner; the rest stay where they are          |
+| [098](098-the-e2e-suites-also-run-in-a-headless-linux-box.md)              | The e2e suites also run in a headless Linux box, several apps at once                      |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -598,5 +599,9 @@ token is replaced. 097 says a failure where it went wrong: a request's in its ed
 above its view, and only what has no pane of its own (the engine's state, the tree, the palette, a
 file) floats as an alert in the workspace's bottom-right corner (or top right, from Settings)
 instead of a bar that pushed the whole workspace down.
+
+098 takes the e2e suites off the user's screen: `cargo xtask e2e headless` runs them in a Linux
+container under Xvfb, with openbox for focus and one display per app so several spec files run at
+once. It is the WebKitGTK run 078 left for later; perf and the README media stay on the Mac.
 
 `TEMPLATE.md` is the shape of a new one.
