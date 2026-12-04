@@ -103,11 +103,7 @@ fn serving(allow_edit: bool) -> Serving {
         activity: Mutex::new(Vec::new()),
         attributed: Mutex::new(Vec::new()),
     });
-    let mcp = Mcp::new(
-        Box::new(Arc::clone(&fixture)),
-        TOKEN.to_owned(),
-        Some(profile.path().join(super::INTRODUCTIONS_FILE)),
-    );
+    let mcp = Mcp::new(Box::new(Arc::clone(&fixture)), TOKEN.to_owned());
     let _ = fixture.shared.set(Arc::downgrade(&mcp.shared));
     mcp.apply(McpSettings {
         enabled: true,
@@ -132,6 +128,12 @@ fn serving(allow_edit: bool) -> Serving {
 
 impl Serving {
     fn post(&self, body: &Value, headers: &[(&str, &str)]) -> (u16, String) {
+        let (status, text, _) = self.exchange(body, headers);
+        (status, text)
+    }
+
+    /// A request's status, body and the session id it was answered with.
+    fn exchange(&self, body: &Value, headers: &[(&str, &str)]) -> (u16, String, Option<String>) {
         let mut request = self
             .agent
             .post(&self.url)
@@ -142,7 +144,16 @@ impl Serving {
         }
         let mut response = request.send(body.to_string()).unwrap();
         let status = response.status().as_u16();
-        (status, response.body_mut().read_to_string().unwrap_or_default())
+        let session = response
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        (
+            status,
+            response.body_mut().read_to_string().unwrap_or_default(),
+            session,
+        )
     }
 
     fn rpc(&self, method: &str, params: Value) -> Value {
@@ -218,7 +229,6 @@ fn given_an_agent_when_it_initializes_then_the_server_names_itself() {
 fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_calls_carry_that_name() {
     let serving = serving(false);
     let bearer = format!("Bearer {TOKEN}");
-    let headers = [("Authorization", bearer.as_str()), ("User-Agent", "node")];
     let initialize = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {
@@ -232,11 +242,24 @@ fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_ca
         "params": { "name": "list_workspaces", "arguments": {} },
     });
 
-    assert_eq!(serving.post(&initialize, &headers).0, 200);
-    assert_eq!(serving.post(&list, &headers).0, 200);
+    let (status, _, session) = serving.exchange(
+        &initialize,
+        &[("Authorization", &bearer), ("User-Agent", "opencode/latest/2.2.5/cli")],
+    );
+    assert_eq!(status, 200);
+    let session = session.expect("initialize is answered with a session id");
+    let (status, _, again) = serving.exchange(
+        &list,
+        &[
+            ("Authorization", &bearer),
+            ("User-Agent", "node"),
+            ("Mcp-Session-Id", &session),
+        ],
+    );
+    assert_eq!((status, again), (200, None));
     assert_eq!(
         serving
-            .post(&list, &[("Authorization", bearer.as_str()), ("User-Agent", "curl")])
+            .post(&list, &[("Authorization", &bearer), ("User-Agent", "curl")])
             .0,
         200
     );
@@ -250,12 +273,6 @@ fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_ca
         .map(|activity| activity.client.clone())
         .collect();
     assert_eq!(clients, [Some("opencode".to_owned()), Some("curl".to_owned())]);
-
-    let file = serving._profile.path().join(super::INTRODUCTIONS_FILE);
-    let relaunched = Mcp::new(Box::new(Arc::clone(&serving.fixture)), TOKEN.to_owned(), Some(file));
-    let mut headers = axum::http::HeaderMap::new();
-    headers.insert("user-agent", "node".parse().unwrap());
-    assert_eq!(relaunched.shared.client(&headers).as_deref(), Some("opencode"));
 }
 
 #[test]

@@ -15,13 +15,12 @@ mod tools;
 pub mod ui;
 mod window;
 
-use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
@@ -104,13 +103,46 @@ fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|value| value.chars().take(CLIENT_NAME_CHARS).collect())
 }
 
-/// The profile file that keeps the names agents introduced themselves with.
-pub const INTRODUCTIONS_FILE: &str = "mcp-agents.json";
+/// The session id an `initialize` is answered with carries the client's name, so every later
+/// call names its agent: the server stays stateless (record 099), rmcp ignores the id, and a
+/// client keeps sending it through an app restart. The random part keeps two connections apart.
+fn session_id(name: &str) -> Option<String> {
+    let mut nonce = [0u8; SESSION_NONCE_BYTES];
+    SystemRandom::new().fill(&mut nonce).ok()?;
+    Some(format!(
+        "{SESSION_PREFIX}{}{SESSION_SEPARATOR}{}",
+        URL_SAFE_NO_PAD.encode(name.as_bytes()),
+        URL_SAFE_NO_PAD.encode(nonce)
+    ))
+}
+
+fn session_name(headers: &HeaderMap) -> Option<String> {
+    let id = headers.get(SESSION_HEADER)?.to_str().ok()?;
+    let encoded = id.strip_prefix(SESSION_PREFIX)?.split(SESSION_SEPARATOR).next()?;
+    let name = String::from_utf8(URL_SAFE_NO_PAD.decode(encoded).ok()?).ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.chars().take(CLIENT_NAME_CHARS).collect())
+}
+
+/// The name in an `initialize` request's `clientInfo`.
+fn introduced(body: &[u8]) -> Option<String> {
+    let message: serde_json::Value = serde_json::from_slice(body).ok()?;
+    if message.get("method")?.as_str()? != INITIALIZE {
+        return None;
+    }
+    let name = message.pointer("/params/clientInfo/name")?.as_str()?.trim();
+    (!name.is_empty()).then(|| name.chars().take(CLIENT_NAME_CHARS).collect())
+}
+
+const SESSION_HEADER: &str = "mcp-session-id";
+const SESSION_PREFIX: &str = "preman-agent.";
+const SESSION_SEPARATOR: char = '.';
+const SESSION_NONCE_BYTES: usize = 9;
+const INITIALIZE: &str = "initialize";
+/// rmcp's own limit on a request body; one past it is refused here as it would be there.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// A client name longer than this is cut: it is shown in a list row.
 const CLIENT_NAME_CHARS: usize = 80;
-/// How many `User-Agent`s' names are kept; past it they are dropped, and an agent that calls on
-/// is named by its `User-Agent` until it connects again.
-const KEPT_INTRODUCTIONS: usize = 64;
 /// What a refused request is listed as: without the token its body is not read.
 const UNAUTHORIZED_TOOL: &str = "request";
 
@@ -131,60 +163,17 @@ pub struct Shared {
     pub runs: Collector,
     pub live: live::Live,
     pub backend: Box<dyn Backend>,
-    /// The names agents gave at `initialize`, by the `User-Agent` they call with.
-    introduced: Mutex<HashMap<String, String>>,
-    /// Where those names are kept across launches: an agent connects once and calls on, through
-    /// an app restart, without introducing itself again.
-    introductions: Option<PathBuf>,
 }
 
 impl Shared {
-    /// Who is calling: the name the stdio bridge passes on; else the name this HTTP client gave
-    /// at `initialize`; else its `User-Agent`. A stateless server sees no session, and a client
-    /// such as OpenCode calls with a runtime's `User-Agent` (`node`), so the name it introduced
-    /// itself with is matched by that header: two agents on one runtime that both connected
-    /// share the name of the one that connected last.
+    /// Who is calling: the name the stdio bridge passes on; else the name an HTTP client gave
+    /// at `initialize`, which comes back in the session id it was answered with; else its
+    /// `User-Agent`. OpenCode, for one, introduces itself as `opencode` and then calls with a
+    /// runtime's `User-Agent` (`node`).
     pub fn client(&self, headers: &HeaderMap) -> Option<String> {
-        if let Some(named) = header_value(headers, MCP_CLIENT_HEADER) {
-            return Some(named);
-        }
-        let agent = header_value(headers, header::USER_AGENT.as_str());
-        let introduced = self.introduced.lock().unwrap_or_else(PoisonError::into_inner);
-        agent
-            .as_ref()
-            .and_then(|agent| introduced.get(agent).cloned())
-            .or(agent)
-    }
-
-    /// Keeps the name a client gave at `initialize` for the calls it makes after.
-    pub fn introduce(&self, headers: &HeaderMap, name: &str) {
-        let Some(agent) = header_value(headers, header::USER_AGENT.as_str()) else {
-            return;
-        };
-        let name: String = name.trim().chars().take(CLIENT_NAME_CHARS).collect();
-        if name.is_empty() || header_value(headers, MCP_CLIENT_HEADER).is_some() {
-            return;
-        }
-        let mut introduced = self.introduced.lock().unwrap_or_else(PoisonError::into_inner);
-        if introduced.get(&agent) == Some(&name) {
-            return;
-        }
-        if introduced.len() >= KEPT_INTRODUCTIONS && !introduced.contains_key(&agent) {
-            introduced.clear();
-        }
-        introduced.insert(agent, name);
-        let Some(path) = &self.introductions else {
-            return;
-        };
-        let written = serde_json::to_vec_pretty(&*introduced)
-            .map_err(std::io::Error::other)
-            .and_then(|bytes| crate::scratch::write(path, &bytes));
-        if let Err(error) = written {
-            self.backend.note(&format!(
-                "mcp: could not keep agent names in {}: {error}",
-                path.display()
-            ));
-        }
+        header_value(headers, MCP_CLIENT_HEADER)
+            .or_else(|| session_name(headers))
+            .or_else(|| header_value(headers, header::USER_AGENT.as_str()))
     }
 
     pub fn settings(&self) -> McpSettings {
@@ -214,13 +203,7 @@ struct Running {
 }
 
 impl Mcp {
-    /// `introductions` is the file the agents' names are kept in; `None` keeps them in memory.
-    pub fn new(backend: Box<dyn Backend>, token: String, introductions: Option<PathBuf>) -> Self {
-        let introduced = introductions
-            .as_deref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+    pub fn new(backend: Box<dyn Backend>, token: String) -> Self {
         Self {
             shared: Arc::new(Shared {
                 settings: RwLock::new(McpSettings::default()),
@@ -228,8 +211,6 @@ impl Mcp {
                 runs: Collector::default(),
                 live: live::Live::default(),
                 backend,
-                introduced: Mutex::new(introduced),
-                introductions,
             }),
             server: Mutex::new(Server {
                 state: McpState::Off,
@@ -390,7 +371,7 @@ async fn authorize(State(shared): State<Arc<Shared>>, request: Request, next: Ne
         .and_then(|value| value.strip_prefix("Bearer "));
     let token = shared.token();
     if presented.is_some_and(|presented| same(presented.as_bytes(), token.as_bytes())) {
-        return next.run(request).await;
+        return named(request, next).await;
     }
     shared.backend.activity(McpActivity {
         at: crate::store::now_ms() as u64,
@@ -402,6 +383,31 @@ async fn authorize(State(shared): State<Arc<Shared>>, request: Request, next: Ne
         target: None,
     });
     (StatusCode::UNAUTHORIZED, UNAUTHORIZED).into_response()
+}
+
+/// Serves an authorized request, answering an `initialize` from a client with no session yet
+/// with a session id that carries the name it gave.
+async fn named(request: Request, next: Next) -> Response {
+    if request.method() != Method::POST || request.headers().contains_key(SESSION_HEADER) {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let name = introduced(&bytes);
+    let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+    let id = name
+        .as_deref()
+        .and_then(session_id)
+        .and_then(|id| HeaderValue::from_str(&id).ok());
+    if let Some(id) = id
+        && response.status().is_success()
+        && !response.headers().contains_key(SESSION_HEADER)
+    {
+        response.headers_mut().insert(SESSION_HEADER, id);
+    }
+    response
 }
 
 /// Compares in time that does not depend on where the first difference is.

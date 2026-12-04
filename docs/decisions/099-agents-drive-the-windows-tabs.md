@@ -30,10 +30,11 @@ the workspace the window shows; another workspace is refused with its name, neve
   clean tab this agent opened.
 
 **Who is an agent.** The client name 092 already reads: the `x-preman-client` header the `--mcp`
-bridge sets; else the `clientInfo.name` the HTTP client gave at `initialize`, kept by its
-`User-Agent` (OpenCode calls with `node`, a runtime's name, not its own) and kept in the
-profile; else that `User-Agent`.
-The server stays stateless: no MCP sessions.
+bridge sets; else the `clientInfo.name` the HTTP client gave at `initialize`; else its
+`User-Agent`. The server stays stateless: no MCP sessions. It answers an `initialize` with an
+`Mcp-Session-Id` that carries the name (`preman-agent.<name>.<nonce>`, base64url), which the
+client sends back with every call; rmcp's stateless transport ignores it. A `User-Agent` is not
+enough: OpenCode introduces itself with `opencode/…` and then calls with `node`.
 
 **What the window shows.** The shell keeps the calls in flight and the newest 200 finished (`Live`
 in `mcp/live.rs`, in memory) and pushes the whole list on `mcp-live` after each change; the page
@@ -71,11 +72,9 @@ header for no gain the user sees.
 
 ## Consequences
 
-- Two agents with the same client name are one agent in the window. Two different agents that
-  call with one `User-Agent` and send no `x-preman-client` both take the name of the one that
-  initialized last. The names are kept in the profile (`mcp-agents.json`), so an agent that
-  connected once keeps its name through an app restart; one that last connected before this
-  build shows its `User-Agent` until it connects again.
+- Two agents with the same client name are one agent in the window. The name travels with the
+  client, so it survives an app restart; an agent connected before this build, or one whose
+  client drops the session id, shows its `User-Agent` until it connects again.
 - The live list is lost when the app quits; History (record 095) is the record that lasts.
 - A call row cannot cancel the run it started: a call does not carry the run's id. `cancel_run`
   still does.

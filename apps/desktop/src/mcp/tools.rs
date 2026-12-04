@@ -21,9 +21,8 @@ use protocol::{
 use rmcp::handler::server::common::Extension;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, InitializeRequestParams, InitializeResult};
+use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::schemars::JsonSchema;
-use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -929,20 +928,7 @@ impl Server {
     name = "preman",
     instructions = "preman runs the HTTP and gRPC requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
 )]
-impl ServerHandler for Server {
-    /// Keeps the name the agent gives itself, so its calls carry it (record 099).
-    async fn initialize(
-        &self,
-        request: InitializeRequestParams,
-        context: RequestContext<RoleServer>,
-    ) -> Result<InitializeResult, ErrorData> {
-        if let Some(parts) = context.extensions.get::<Parts>() {
-            self.shared.introduce(&parts.headers, &request.client_info.name);
-        }
-        context.peer.set_peer_info(request.clone());
-        self.negotiate_initialize(&request)
-    }
-}
+impl ServerHandler for Server {}
 
 /// A run an agent starts, by `run` or `send_tab`: it shows in the window and is the agent's in
 /// the history (record 095).
