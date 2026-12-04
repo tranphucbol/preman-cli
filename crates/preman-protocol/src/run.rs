@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::engine::RequestDraft;
 use crate::optional;
 
 pub use preman_runner::wire::{
@@ -29,6 +30,9 @@ pub struct RunArgs {
     pub delay_request_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "optional")]
     pub timeout_ms: Option<f64>,
+    /// Run this instead of the request's file; the node may be a draft no file holds yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<RequestDraft>,
 }
 
 impl RunArgs {
@@ -41,6 +45,7 @@ impl RunArgs {
             bail: None,
             delay_request_ms: None,
             timeout_ms: None,
+            draft: None,
         }
     }
 }

@@ -237,9 +237,16 @@ pub fn McpSection() -> Element {
                 Switch {
                     id: "mcp-allow-edit",
                     title: "Edit requests",
-                    detail: "Create requests, edit tabs, import commands and set variables too.",
+                    detail: "Draft requests, edit tabs, import commands and set variables too.",
                     checked: settings.allow_edit,
                     on_change: move |allowed: bool| save(&|next| next.allow_edit = allowed),
+                }
+                Switch {
+                    id: "mcp-write-collection",
+                    title: "Write the collection when asked",
+                    detail: "Otherwise an agent's requests stay drafts until you save them.",
+                    checked: settings.write_collection,
+                    on_change: move |allowed: bool| save(&|next| next.write_collection = allowed),
                 }
                 if !settings.enabled {
                     p { id: "mcp-access-while-off", class: "text-2xs text-ink-faint", {ACCESS_WHILE_OFF} }

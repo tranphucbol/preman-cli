@@ -10,14 +10,15 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::{
-    EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestKind,
-    RunEvent, SchemaDescription, SnapshotEnvironment,
+    EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestDraft,
+    RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
 };
 use serde_json::Value;
 
 use crate::bridge;
 use crate::dom;
 use crate::editor;
+use crate::model::command::draft_of;
 use crate::model::destination::Destination;
 use crate::model::order::plan_duplicate;
 use crate::model::request::{edit, field, lacks_method, node_lacks_method, project, steps};
@@ -325,13 +326,24 @@ impl SessionStore {
     }
 
     /// `sendNode`: the clock starts at the click, a dirty tab is saved first (the engine runs
-    /// files, so sending an unsaved draft would be sending something else), then the run.
+    /// files, so sending an unsaved draft would be sending something else), then the run. A tab an
+    /// agent drafted is sent as it shows, and nothing is written: the draft reaches the collection
+    /// only when the reader saves it (record 100).
     pub fn send(mut self, workspace: WorkspaceStore, node_id: &str) {
         self.runs.write().mark_send(node_id, dom::epoch_ms());
         let node_id = node_id.to_owned();
         let environment = self.environment.peek().clone();
         spawn_forever(async move {
-            if !commit_and_save(self, workspace, &node_id).await {
+            let draft = match workspace.draft(&node_id) {
+                Some(item) => {
+                    editor::flush();
+                    dom::sleep(0).await;
+                    let shown = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+                    Some(shown.unwrap_or(RequestDraft::Text { text: item.text }))
+                }
+                None => None,
+            };
+            if draft.is_none() && !commit_and_save(self, workspace, &node_id).await {
                 self.runs.write().drop_send(&node_id);
                 return;
             }
@@ -346,6 +358,7 @@ impl SessionStore {
             let sent = bridge::intent_answer::<()>(Intent::Send {
                 node_id: node_id.clone(),
                 environment,
+                draft,
             })
             .await;
             if let Err(error) = sent {
@@ -529,6 +542,55 @@ impl SessionStore {
             commit_and_save(self, workspace, &node_id).await;
         });
     }
+
+    /// An agent's draft into the collection: what its tab shows when one is open, else the draft
+    /// as the agent left it. The shell writes the file and drops the draft (record 100).
+    pub fn save_draft(self, workspace: WorkspaceStore, node_id: &str) {
+        let node_id = node_id.to_owned();
+        spawn_forever(async move {
+            let open = workspace.tabs.peek().get(&node_id).is_some_and(|tab| tab.dirty());
+            if open {
+                commit_and_save(self, workspace, &node_id).await;
+                return;
+            }
+            let Some(item) = workspace.draft(&node_id) else {
+                return;
+            };
+            let written = bridge::intent_answer::<NodeDocument>(Intent::Save {
+                node_id: node_id.clone(),
+                edits: Vec::new(),
+                text: Some(item.text),
+            })
+            .await;
+            if let Err(error) = written {
+                self.fail_on(&node_id, error);
+            }
+        });
+    }
+
+    /// Throws an agent's draft away. A request no file holds goes with it; an edited one shows
+    /// its file again.
+    pub fn discard_draft(self, workspace: WorkspaceStore, node_id: &str) {
+        let node_id = node_id.to_owned();
+        let Some(item) = workspace.draft(&node_id) else {
+            return;
+        };
+        spawn_forever(async move {
+            if let Err(error) = bridge::scratch_discard(&node_id).await {
+                self.fail(error);
+                return;
+            }
+            // Not waiting for the shell's push, so the read below cannot lay the draft over again.
+            workspace.forget_draft(&node_id);
+            let mut tabs = workspace.tabs;
+            if item.is_new() {
+                workspace.close(&node_id);
+            } else if tabs.peek().get(&node_id).is_some() {
+                tabs.write().discard(&node_id);
+                load(workspace, node_id);
+            }
+        });
+    }
 }
 
 /// `applyExternalChange`: a clean tab reads the file again, a dirty one asks which to keep. A tab
@@ -575,7 +637,18 @@ pub(crate) fn load(workspace: WorkspaceStore, node_id: String) {
         .await;
         let mut tabs = workspace.tabs;
         match answer {
-            Ok(document) => tabs.write().loaded(document),
+            Ok(document) => {
+                let mut tabs = tabs.write();
+                tabs.loaded(document);
+                // An agent's draft shows over the file as unsaved work: Save writes it, the file
+                // stays as it was until then (record 100).
+                if let Some(item) = workspace.draft(&node_id)
+                    && tabs.get(&node_id).is_some_and(|tab| tab.text.is_none())
+                {
+                    tabs.set_text(&node_id, item.text.clone());
+                    tabs.mark_agent(&node_id, crate::agent_window::draft_author(&item), false, true);
+                }
+            }
             Err(error) => tabs.write().failed(&node_id, error),
         }
     });

@@ -10,6 +10,7 @@ use super::{Backend, Known, Mcp, Shared};
 use crate::engine_host::{HostCall, InProcess};
 use crate::hosts::Reply;
 use crate::live::tests::fixture;
+use crate::scratch::Scratch;
 
 const TOKEN: &str = "test-token";
 const CLIENT: &str = "Claude Code";
@@ -18,6 +19,8 @@ struct Fixture {
     root: String,
     host: OnceLock<InProcess>,
     shared: Arc<OnceLock<Weak<Shared>>>,
+    scratch: Arc<Scratch>,
+    /// The roots whose drafts the window was told of.
     changed: Mutex<Vec<String>>,
     activity: Mutex<Vec<McpActivity>>,
     attributed: Mutex<Vec<(String, HistoryAgent)>>,
@@ -51,11 +54,15 @@ impl Backend for Arc<Fixture> {
         None
     }
 
-    fn changed(&self, _root: &str, node_ids: Vec<String>) {
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        Some(Arc::clone(&self.scratch))
+    }
+
+    fn scratch_changed(&self, root: &str) {
         self.changed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(node_ids);
+            .push(root.to_owned());
     }
 
     fn note(&self, _line: &str) {}
@@ -77,6 +84,7 @@ impl Backend for Arc<Fixture> {
 
 struct Serving {
     _dir: tempfile::TempDir,
+    _profile: tempfile::TempDir,
     fixture: Arc<Fixture>,
     mcp: Mcp,
     url: String,
@@ -85,10 +93,12 @@ struct Serving {
 
 fn serving(allow_edit: bool) -> Serving {
     let (dir, root) = fixture();
+    let profile = tempfile::tempdir().unwrap();
     let fixture = Arc::new(Fixture {
         root,
         host: OnceLock::new(),
         shared: Arc::new(OnceLock::new()),
+        scratch: Arc::new(Scratch::new(profile.path())),
         changed: Mutex::new(Vec::new()),
         activity: Mutex::new(Vec::new()),
         attributed: Mutex::new(Vec::new()),
@@ -108,6 +118,7 @@ fn serving(allow_edit: bool) -> Serving {
     let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
     Serving {
         _dir: dir,
+        _profile: profile,
         fixture,
         mcp,
         url,
@@ -255,19 +266,62 @@ fn given_a_name_when_read_then_a_unique_one_resolves_and_an_unknown_one_is_refus
 }
 
 #[test]
-fn given_a_request_when_written_back_then_the_window_hears_of_it() {
+fn given_a_request_when_written_back_then_a_draft_holds_it_and_the_file_is_untouched() {
     let serving = serving(true);
     let (read, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
     let text = read["text"].as_str().unwrap().to_owned();
+    let file = read["file"].as_str().unwrap().to_owned();
+    let drafted = format!("{text}# an agent's note\n");
 
     let (written, error) = serving.tool(
         "write_request",
-        json!({ "request": "payment/Echo", "text": format!("{text}\n") }),
+        json!({ "request": "payment/Echo", "text": drafted.clone() }),
     );
+    let (reread, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
 
     assert!(!error, "{written}");
+    assert_eq!(written["draft"], true, "{written}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert_eq!(reread["text"], drafted.as_str());
     let changed = serving.fixture.changed.lock().unwrap().clone();
-    assert_eq!(changed, vec![read["id"].as_str().unwrap().to_owned()]);
+    assert_eq!(changed, vec![serving.fixture.root.clone()]);
+}
+
+#[test]
+fn given_a_draft_when_run_then_the_draft_is_sent_and_the_file_is_untouched() {
+    let serving = serving(true);
+    let (read, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
+    let text = read["text"].as_str().unwrap().to_owned();
+    let file = read["file"].as_str().unwrap().to_owned();
+    let drafted = format!("{text}# an agent's note\n");
+    serving.tool("write_request", json!({ "request": "payment/Echo", "text": drafted }));
+
+    let (run, error) = serving.tool("run", json!({ "request": "payment/Echo", "wait_seconds": 30 }));
+
+    assert!(!error, "{run}");
+    assert_eq!(run["done"], true, "{run}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
+fn given_collection_writes_turned_off_when_an_import_is_asked_then_it_is_refused() {
+    let serving = serving(true);
+    serving.mcp.apply(McpSettings {
+        enabled: true,
+        port: serving.mcp.settings().port,
+        allow_run: true,
+        allow_edit: true,
+        write_collection: false,
+        ..McpSettings::default()
+    });
+
+    let (refused, refusal) = serving.tool(
+        "import_request",
+        json!({ "command": "curl https://example.com", "into": "payment" }),
+    );
+
+    assert!(refusal, "{refused}");
+    assert!(refused.as_str().unwrap().contains("keeps agents out"), "{refused}");
 }
 
 #[test]

@@ -15,7 +15,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Shared;
-use super::tools::{Answer, Called, Refusal, Server, Started, catalog, engine, path, resolve, workspace};
+use preman_workspace::paths::{node_id_for, request_path_for};
+use protocol::RequestDraft;
+use protocol::scratch::ScratchItem;
+
+use super::tools::{
+    Answer, Called, Refusal, Server, Started, catalog, draft_of, engine, keep_draft, may_write_collection, path,
+    redraft, resolve, workspace,
+};
 
 /// The name a tab is marked with when the client gave none.
 const UNNAMED_AGENT: &str = "An agent";
@@ -87,6 +94,18 @@ pub enum Protocol {
     Grpc,
 }
 
+/// Where a new request is kept (record 100).
+#[derive(Deserialize, JsonSchema, Default, PartialEq, Eq)]
+#[schemars(crate = "rmcp::schemars", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// A draft in the app's profile: a grey row in its folder until the user saves it.
+    #[default]
+    Draft,
+    /// A file in the collection, when Settings → MCP allows it.
+    Collection,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct CreateRequest {
@@ -104,6 +123,10 @@ pub struct CreateRequest {
     /// is the window's new blank one.
     #[serde(default)]
     text: Option<String>,
+    /// `draft` (the default) keeps the request in the app until the user saves it to the
+    /// collection; `collection` writes the collection's file now.
+    #[serde(default)]
+    mode: Mode,
     /// Show the new tab rather than adding it in the background, when Settings → MCP lets the
     /// agent decide.
     #[serde(default)]
@@ -280,7 +303,7 @@ impl Server {
 
     #[tool(
         name = "create_request",
-        description = "Adds a new request to a collection or folder, optionally with its whole YAML text, and opens it in the window as `open_request` does. A name the folder already holds is refused.",
+        description = "Adds a new request to a collection or folder, optionally with its whole YAML text, and opens it in the window as `open_request` does. By default it is a draft the app keeps beside the collection, shown as a grey row in its folder, which every tool reads and sends; the collection's file is written only when the user saves it, or now with `mode: collection` when Settings → MCP allows it. A name the folder already holds is refused.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn create_request(
@@ -302,6 +325,14 @@ impl Server {
                 ))
                 .with_details(vec![format!("  {} ({})", taken.id, path(&before, taken))]));
             }
+            if args.mode == Mode::Draft {
+                let node = drafted(shared, &root, &parent, name, &args.protocol, args.text, &client)?;
+                let after = catalog(shared, &root)?;
+                let mut opened = open(shared, &after, &node, client, args.focus)?;
+                opened["draft"] = json!(true);
+                return Ok(opened);
+            }
+            may_write_collection(shared)?;
             let kind = match args.protocol {
                 Protocol::Http => RequestKind::HttpRequest,
                 Protocol::Grpc => RequestKind::GrpcRequest,
@@ -346,7 +377,7 @@ impl Server {
 
     #[tool(
         name = "edit_tab",
-        description = "Replaces text in a tab's YAML draft, the tab the user is on included. Each `oldText` must occur exactly once. The file is not written: the tab shows unsaved changes marked with the agent's name, and the user saves or discards them. A tab with unsaved form edits is refused.",
+        description = "Replaces text in a tab's YAML draft, the tab the user is on included. Each `oldText` must occur exactly once. The collection's file is not written: the app keeps the text as the request's draft, the tab shows it as unsaved changes marked with the agent's name, and the user saves or discards them. A tab with unsaved form edits is refused.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn edit_tab(
@@ -371,13 +402,22 @@ impl Server {
             let mut edited = ask(
                 shared,
                 McpUiRequest::Edit {
-                    node_id,
-                    client,
+                    node_id: node_id.clone(),
+                    client: client.clone(),
                     edits,
                     revision: args.revision,
                 },
             )?;
+            // The page answers with the whole text; it is kept as the request's draft so it
+            // outlives the window and the collection's file stays as the user saved it.
+            if let Some(text) = edited.as_object_mut().and_then(|answer| answer.remove("text"))
+                && let Some(text) = text.as_str()
+                && let Some(node) = catalog.nodes.iter().find(|node| node.id == node_id)
+            {
+                redraft(shared, &root, &catalog, node, text.to_owned(), Some(client))?;
+            }
             with_path(&catalog, &mut edited);
+            edited["draft"] = json!(true);
             Ok(edited)
         })
         .await
@@ -385,7 +425,7 @@ impl Server {
 
     #[tool(
         name = "send_tab",
-        description = "Saves a tab's draft and sends it, as the window's Send does: the response shows in the window and the run is the agent's in the history. Answers as `run` does.",
+        description = "Sends what a tab shows, its unsaved changes and the agent's draft included, without writing any file: the response shows in the window and the run is the agent's in the history. Answers as `run` does.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
     async fn send_tab(
@@ -399,12 +439,18 @@ impl Server {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
             let node_id = tab(shared, &catalog, &args.tab)?;
-            ask(
+            let read = ask(
                 shared,
-                McpUiRequest::Save {
+                McpUiRequest::Read {
                     node_id: node_id.clone(),
                 },
             )?;
+            // What the tab shows is sent, unsaved changes included, and nothing is written: the
+            // user saves a draft, an agent never does (record 100).
+            let draft = (read["dirty"].as_bool() == Some(true) || draft_of(shared, &root, &node_id).is_some())
+                .then(|| read["text"].as_str().map(str::to_owned))
+                .flatten()
+                .map(|text| RequestDraft::Text { text });
             let started = Started {
                 client,
                 tool: SEND_TAB_TOOL,
@@ -412,6 +458,7 @@ impl Server {
                 iterations: None,
                 purpose: args.purpose,
                 wait_seconds: args.wait_seconds,
+                draft,
             };
             started.run(shared, &root, node_id)
         })
@@ -487,6 +534,53 @@ impl Server {
 
 fn agent(called: &Called) -> String {
     called.client.clone().unwrap_or_else(|| UNNAMED_AGENT.to_owned())
+}
+
+/// The text of a new request no one wrote yet, as the window's blank one.
+fn blank(name: &str, protocol: &Protocol) -> String {
+    use preman_yaml::{Map, Value as Yaml, emit::stringify};
+    let text = |value: &str| Yaml::Str(value.into());
+    let mut map = Map::new();
+    let (kind, method_key, method) = match protocol {
+        Protocol::Http => ("http-request", "method", "GET"),
+        Protocol::Grpc => ("grpc-request", "methodPath", ""),
+    };
+    map.insert("$kind", text(kind));
+    map.insert("name", text(name));
+    map.insert("url", text(""));
+    map.insert(method_key, text(method));
+    // Emitted as the engine emits a new request, so a name is quoted only where YAML needs it.
+    stringify(&Yaml::Map(map))
+}
+
+/// Keeps a new request as a draft in `parent` (record 100): its id is the file it would be
+/// saved as, so every tool finds it where the user will.
+fn drafted(
+    shared: &Shared,
+    root: &str,
+    parent: &CatalogNode,
+    name: &str,
+    protocol: &Protocol,
+    text: Option<String>,
+    client: &str,
+) -> Result<CatalogNode, Refusal> {
+    let file = request_path_for(&parent.file, name)?;
+    let node_id = node_id_for(root, &file);
+    let text = text.unwrap_or_else(|| blank(name, protocol));
+    preman_api::host::parsed(&text)?;
+    let node = crate::scratch::row(parent, &node_id, &file, &text);
+    keep_draft(
+        shared,
+        root,
+        ScratchItem {
+            node_id,
+            node: Some(node.clone()),
+            client: Some(client.to_owned()),
+            at: crate::store::now_ms() as u64,
+            text,
+        },
+    )?;
+    Ok(node)
 }
 
 /// Opens `node`'s tab, shown or in the background as the settings say, and raises the window

@@ -330,11 +330,18 @@ impl Tabs {
     }
 
     /// A catalog arrived (`orphanMissingTabs`): tabs whose node is gone stay open, orphaned, and
-    /// the rest take the node's current name. Only a delete from inside the app closes a tab.
+    /// the rest take the node's current name. Only a delete from inside the app closes a tab. A
+    /// clean orphan whose node is back is whole again: a saved agent draft leaves its row a moment
+    /// before the catalog brings the file's (record 100).
     pub fn retain_known(&mut self, find: impl Fn(&str) -> Option<String>) {
         for tab in &mut self.tabs {
             match find(&tab.node_id) {
-                Some(name) => tab.title = name,
+                Some(name) => {
+                    tab.title = name;
+                    if tab.orphaned && !tab.dirty() {
+                        tab.orphaned = false;
+                    }
+                }
                 None => {
                     tab.orphaned = true;
                     // A read raced the catalog to the deletion and lost: its "cannot read" is the
@@ -476,6 +483,16 @@ mod tests {
         assert!(tabs.get("b").unwrap().orphaned && !tabs.get("a").unwrap().orphaned);
         tabs.saved("b", None);
         assert!(!tabs.get("b").unwrap().orphaned);
+    }
+
+    #[test]
+    fn given_an_orphan_whose_node_is_back_when_retained_then_only_a_clean_one_is_whole_again() {
+        let mut tabs = three();
+        tabs.retain_known(|id| (id == "a").then(|| id.to_owned()));
+        tabs.set_text("c", "edited".to_owned());
+        tabs.retain_known(|id| Some(id.to_owned()));
+        assert!(!tabs.get("b").unwrap().orphaned);
+        assert!(tabs.get("c").unwrap().orphaned);
     }
 
     fn edit(path: &str, value: &str) -> FieldEdit {

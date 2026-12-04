@@ -13,6 +13,7 @@ use futures_channel::oneshot;
 
 use protocol::history::{HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
 use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
+use protocol::scratch::ScratchList;
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::update::UpdateView;
 use protocol::{
@@ -481,6 +482,26 @@ struct UiAnswer<'a> {
 pub async fn mcp_ui_answer(request_id: u64, answer: &McpUiAnswer) -> Result<(), EngineError> {
     let args = to_js(&UiAnswer { request_id, answer }).map_err(unreachable)?;
     invoke_json::<Option<()>>("mcp_ui_answer", args).await.map(drop)
+}
+
+/// The drafts agents keep for the attached workspace changed, as `ScratchList` (record 100).
+pub const SCRATCH_EVENT: &str = protocol::scratch::SCRATCH_EVENT;
+
+/// The drafts agents keep for the attached workspace.
+pub async fn scratch_list() -> Result<ScratchList, EngineError> {
+    invoke_json("scratch_list", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NodeArg<'a> {
+    node_id: &'a str,
+}
+
+/// Throws a draft away; the collection's file, if there is one, is what is left.
+pub async fn scratch_discard(node_id: &str) -> Result<(), EngineError> {
+    let args = to_js(&NodeArg { node_id }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("scratch_discard", args).await.map(drop)
 }
 
 /// A workspace's history changed, with its root as the payload.

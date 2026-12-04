@@ -1,3 +1,4 @@
+use crate::engine::RequestDraft;
 use crate::run::double_option;
 use crate::{FieldEdit, MutateOp, RequestKind};
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,10 @@ pub enum Intent {
         /// The picker's choice: absent for the workspace's default, `null` for none.
         #[serde(default, skip_serializing_if = "Option::is_none", with = "double_option")]
         environment: Option<Option<String>>,
+        /// Send this instead of the file, which stays as it is: a tab that holds an agent's
+        /// draft is sent without being saved (record 100).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
     },
     /// The editor's Cancel button, while that run is in flight.
     Cancel { run_id: String },
@@ -82,6 +87,7 @@ mod tests {
         let send = |environment| Intent::Send {
             node_id: "n".to_owned(),
             environment,
+            draft: None,
         };
         let shapes = [
             (send(None), r#"{"intent":"send","nodeId":"n"}"#),

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::mcp::{McpLive, McpUiAnswer, McpUiCall, McpUiRequest};
+use protocol::scratch::{ScratchItem, ScratchList};
 use serde_json::{Value, json};
 
 use crate::bridge;
@@ -73,6 +74,26 @@ pub fn use_agents(workspace: WorkspaceStore, session: SessionStore, layout: Layo
             now.set(epoch());
         }
     });
+    // The drafts are the attached workspace's: read again whenever another one is attached.
+    use_effect(move || {
+        if (workspace.root)().is_some() {
+            spawn(async move {
+                match bridge::scratch_list().await {
+                    Ok(list) => take_drafts(workspace, list),
+                    Err(error) => web_sys::console::info_1(&format!("drafts not read: {}", error.message).into()),
+                }
+            });
+        }
+    });
+    use_future(move || async move {
+        let followed = bridge::listen(bridge::SCRATCH_EVENT, move |list: ScratchList| {
+            take_drafts(workspace, list)
+        })
+        .await;
+        if let Err(error) = followed {
+            web_sys::console::info_1(&format!("drafts not followed: {error}").into());
+        }
+    });
     use_future(move || async move {
         let handled = bridge::listen(bridge::MCP_UI_EVENT, move |call: McpUiCall| {
             spawn_forever(async move {
@@ -88,6 +109,43 @@ pub fn use_agents(workspace: WorkspaceStore, session: SessionStore, layout: Layo
         }
     });
     store
+}
+
+/// Lays the drafts into the tree, and into the open tabs they stand in for. A tab the reader has
+/// typed into is not overwritten: the conflict banner asks which to keep, as it does when someone
+/// else writes the file.
+fn take_drafts(workspace: WorkspaceStore, list: ScratchList) {
+    workspace.apply_scratch(list);
+    let drafts = workspace.scratch.peek().clone();
+    let mut tabs = workspace.tabs;
+    for item in drafts {
+        let (current, agents_own) = {
+            let tabs = tabs.peek();
+            let Some(tab) = tabs.get(&item.node_id) else { continue };
+            if tab.saved.is_none() {
+                // Still loading: the load lays the draft over what it reads.
+                continue;
+            }
+            let agents_own =
+                !tab.dirty() || (tab.edits.is_empty() && tab.agent.as_ref().is_some_and(|mark| mark.edited));
+            (tab.current_text().map(str::to_owned), agents_own)
+        };
+        if current.as_deref() == Some(item.text.as_str()) {
+            continue;
+        }
+        let mut tabs = tabs.write();
+        if agents_own {
+            tabs.set_text(&item.node_id, item.text.clone());
+            tabs.mark_agent(&item.node_id, draft_author(&item), false, true);
+        } else {
+            tabs.conflict(&item.node_id);
+        }
+    }
+}
+
+/// Who wrote a draft, for the marks; an agent that gave no name is still an agent.
+pub fn draft_author(item: &ScratchItem) -> &str {
+    item.client.as_deref().unwrap_or(agents::UNNAMED_AGENT)
 }
 
 fn done(data: Value) -> McpUiAnswer {
@@ -295,7 +353,8 @@ async fn edit(
         tabs.set_text(node_id, next.clone());
         tabs.mark_agent(node_id, client, false, true);
     }
-    done(json!({ "tab": node_id, "revision": revision(&next), "dirty": true }))
+    // The shell keeps `text` as the draft and takes it out of what the agent is told.
+    done(json!({ "tab": node_id, "revision": revision(&next), "dirty": true, "text": next }))
 }
 
 fn close(workspace: WorkspaceStore, node_id: &str, client: &str) -> McpUiAnswer {
@@ -308,7 +367,11 @@ fn close(workspace: WorkspaceStore, node_id: &str, client: &str) -> McpUiAnswer 
             .agent
             .as_ref()
             .is_some_and(|mark| mark.opened && mark.client == client);
-        (owned, tab.dirty())
+        // A tab that shows only its draft loses nothing by closing: the draft stays in the tree.
+        let drafted = workspace
+            .draft(node_id)
+            .is_some_and(|item| tab.edits.is_empty() && tab.current_text() == Some(item.text.as_str()));
+        (owned, tab.dirty() && !drafted)
     };
     if !owned {
         return refused(
@@ -326,10 +389,11 @@ fn close(workspace: WorkspaceStore, node_id: &str, client: &str) -> McpUiAnswer 
     done(json!({ "closed": node_id }))
 }
 
-/// What an agent holds now and why, by request id: a tab it opened or edited, or a run of its
-/// still in flight. `true` while it runs, so the mark can say so.
+/// What an agent holds now and why, by request id: a tab it opened or edited, a draft it keeps,
+/// or a run of its still in flight. `true` while it runs, so the mark can say so.
 pub fn held(
     tabs: &crate::model::tabs::Tabs,
+    scratch: &[ScratchItem],
     live: &McpLive,
     tree: &crate::model::tree::Tree,
 ) -> HashMap<String, (String, bool)> {
@@ -342,6 +406,14 @@ pub fn held(
                 .map(|mark| (tab.node_id.clone(), (mark.title(), false)))
         })
         .collect();
+    for item in scratch {
+        let title = if item.is_new() {
+            format!("Drafted by {}; not in the collection until saved", draft_author(item))
+        } else {
+            format!("Edited by {}; the file is unchanged until saved", draft_author(item))
+        };
+        held.insert(item.node_id.clone(), (title, false));
+    }
     for call in live.calls.iter().filter(|call| call.running()) {
         let Some(node) = call.target.as_deref().and_then(|target| tree.get(target)) else {
             continue;

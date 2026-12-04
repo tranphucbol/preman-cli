@@ -25,6 +25,9 @@ pub struct McpSettings {
     /// An agent may raise the window when it shows a request; off, because the user may be
     /// typing somewhere else.
     pub allow_focus: bool,
+    /// An agent may write the collection's files when it asks to. Off, everything it creates or
+    /// edits stays a draft in the app until the user saves it (record 100).
+    pub write_collection: bool,
 }
 
 impl Default for McpSettings {
@@ -36,6 +39,7 @@ impl Default for McpSettings {
             allow_edit: false,
             open_tabs: McpOpenTabs::default(),
             allow_focus: false,
+            write_collection: true,
         }
     }
 }

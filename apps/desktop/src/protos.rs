@@ -326,7 +326,7 @@ pub fn plan_command(
 
 /// `draftDocument`: the field grids' projection as it is, the raw tab's text parsed, and an empty
 /// text as an empty document.
-fn draft_document(draft: &RequestDraft) -> Result<Yaml, PremanError> {
+pub(crate) fn draft_document(draft: &RequestDraft) -> Result<Yaml, PremanError> {
     match draft {
         RequestDraft::Data { data } => Ok(Yaml::from_json(data)),
         RequestDraft::Text { text } => match parse(text, Mode::Strict) {

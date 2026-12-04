@@ -25,6 +25,7 @@ pub mod mcp;
 pub mod run;
 #[cfg(feature = "sample")]
 pub mod sample;
+pub mod scratch;
 pub mod session;
 pub mod specs;
 pub mod update;

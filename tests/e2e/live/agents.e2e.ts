@@ -1,13 +1,17 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
 
-import { invoke, open, row, tabState, waitForTree } from "../support.js";
+import { invoke, open, pickItem, rightClick, row, tabState, waitForTree } from "../support.js";
 
 // Agents driving the window over MCP (record 099): the status bar's chip, the Agents and
 // Environments sections, and the tab tools, each called the way an agent calls them, over HTTP
-// with the token, against the real engine and a throwaway copy of the fixture.
+// with the token, against the real engine and a throwaway copy of the fixture. What an agent
+// writes stays a draft until the reader saves it (record 100), so the files are read to prove it.
 const FIXTURE_ROW_COUNT = 7;
+const DEEP_ECHO_FILE = "postman/collections/payment/nested/Deep Echo.request.yaml";
+const AGENT_MADE_FILE = "postman/collections/payment/nested/Agent Made.request.yaml";
 const AGENT = "e2e-agent";
 // Out of the default (47825) and below the OS's ephemeral range.
 const MCP_PORT_FLOOR = 20_000;
@@ -23,6 +27,7 @@ interface McpSettings {
   allowEdit: boolean;
   openTabs: "background" | "switch" | "agent";
   allowFocus: boolean;
+  writeCollection: boolean;
 }
 
 interface McpStatus {
@@ -66,6 +71,15 @@ async function shoot(name: string): Promise<void> {
   await browser.saveScreenshot(join(OUTPUT_DIR, `agents-${name}.png`));
 }
 
+/** The throwaway copy the window shows, as the agent sees it. */
+async function workspaceRoot(): Promise<string> {
+  const listed = await call("list_workspaces");
+  const known = (Array.isArray(listed.json) ? listed.json : []) as { root: string; open: boolean }[];
+  const shown = known.find((each) => each.open);
+  if (!shown) throw new Error(`no open workspace in ${listed.text}`);
+  return shown.root;
+}
+
 function tab(title: string): ReturnType<typeof $> {
   return $(`#tab-strip [role=tab][title="${title}"]`);
 }
@@ -83,6 +97,7 @@ describe("agents driving the window", () => {
       allowEdit: true,
       openTabs: "background",
       allowFocus: false,
+      writeCollection: true,
     };
     const status = await invoke<McpStatus>("save_mcp_settings", { settings });
     token = status?.token ?? "";
@@ -175,7 +190,7 @@ describe("agents driving the window", () => {
     expect(listed.find((each) => each.title === "Ping")?.agent).toBeNull();
   });
 
-  it("givenANewName_whenAnAgentCreatesARequest_thenItIsInTheTreeAndATakenNameIsRefused", async () => {
+  it("givenANewName_whenAnAgentCreatesARequest_thenItIsADraftRowNoFileHoldsAndATakenNameIsRefused", async () => {
     const created = await call("create_request", {
       collection: "payment",
       folder: "nested",
@@ -183,12 +198,14 @@ describe("agents driving the window", () => {
       protocol: "http",
     });
     expect(created.isError).toBe(false);
-    expect(created.json).toMatchObject({ path: "payment/nested/Agent Made", shown: "background" });
-    await expect(row("Agent Made")).toExist();
+    expect(created.json).toMatchObject({ path: "payment/nested/Agent Made", shown: "background", draft: true });
+    await expect(row("Agent Made")).toHaveAttribute("data-scratch", "new");
     await expect(tab("Agent Made")).toExist();
+    expect(existsSync(join(await workspaceRoot(), AGENT_MADE_FILE))).toBe(false);
     const taken = await call("create_request", { collection: "payment", name: "Ping", protocol: "grpc" });
     expect(taken.isError).toBe(true);
     expect(taken.text).toContain('already holds "Ping"');
+    await shoot("4-new-draft");
   });
 
   it("givenTheReadersTab_whenAnAgentClosesIt_thenItIsRefusedButItsOwnCleanTabCloses", async () => {
@@ -215,10 +232,11 @@ describe("agents driving the window", () => {
 
   it("givenRowsAnAgentHolds_whenTheHeldFilterIsOn_thenOnlyThoseAndTheirFoldersShow", async () => {
     await $("#held-filter").click();
-    await browser.waitUntil(async () => (await $$("[role=treeitem]").length) === 3, {
+    // payment, nested, Deep Echo (edited) and Agent Made (drafted).
+    await browser.waitUntil(async () => (await $$("[role=treeitem]").length) === 4, {
       timeoutMsg: "the held filter did not narrow the tree",
     });
-    await shoot("4-held-filter");
+    await shoot("5-held-filter");
     await $("#held-filter").click();
     await waitForTree(FIXTURE_ROW_COUNT + 1);
   });
@@ -228,18 +246,55 @@ describe("agents driving the window", () => {
     await browser.waitUntil(async () => (await $$("[role=treeitem]").length) === 1);
     // The folded collection still says an agent holds something inside it.
     await expect($("[role=treeitem] [data-agent-mark]")).toExist();
-    await shoot("5-folded-roll-up");
+    await shoot("6-folded-roll-up");
     const revealed = await call("reveal", { collection: "payment", folder: "nested", request: "Deep Echo" });
     expect(revealed.isError).toBe(false);
     await expect(row("Deep Echo")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("givenAnAgentsTab_whenItSendsIt_thenTheDraftIsSavedAndTheRunAnswers", async () => {
+  it("givenAnAgentsEditedTab_whenItSendsIt_thenTheRunAnswersAndTheFileIsUntouched", async () => {
+    const file = join(await workspaceRoot(), DEEP_ECHO_FILE);
+    const before = readFileSync(file, "utf8");
+    expect(before).not.toContain("edited by an agent");
     const sent = await call("send_tab", { tab: "Deep Echo", wait_seconds: 20 });
     expect(sent.text).toContain("runId");
-    await expect(tab("Deep Echo").$("[data-testid=tab-agent]")).toHaveAttribute("aria-label", `Opened by ${AGENT}`);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    await expect(row("Deep Echo")).toHaveAttribute("data-scratch", "edited");
+    await expect(tab("Deep Echo").$("[data-testid=tab-agent]")).toHaveAttribute("aria-label", `Edited by ${AGENT}`);
     await expect($("[data-call='send_tab']")).toExist();
-    await shoot("6-sent");
+    await shoot("7-sent");
+  });
+
+  it("givenAnAgentsDraft_whenTheReaderSavesItToTheCollection_thenTheFileIsWrittenAndTheRowIsPlain", async () => {
+    const file = join(await workspaceRoot(), AGENT_MADE_FILE);
+    await rightClick("Agent Made");
+    await shoot("8-draft-menu");
+    await pickItem("Save to collection");
+    await browser.waitUntil(() => existsSync(file), { timeoutMsg: "the draft was not written" });
+    expect(readFileSync(file, "utf8")).toContain("name: Agent Made");
+    await expect(row("Agent Made")).not.toHaveAttribute("data-scratch");
+  });
+
+  it("givenAnAgentsEdit_whenTheReaderDiscardsIt_thenTheTabShowsTheFileAgain", async () => {
+    await rightClick("Deep Echo");
+    await pickItem("Discard agent's draft");
+    await expect(row("Deep Echo")).not.toHaveAttribute("data-scratch");
+    const read = await call("read_tab", { tab: "Deep Echo" });
+    expect((read.json as { text: string }).text).not.toContain("edited by an agent");
+  });
+
+  it("givenCollectionWritesTurnedOff_whenAnAgentAsksForTheCollection_thenItIsRefused", async () => {
+    const status = await invoke<McpStatus>("mcp_status");
+    await invoke<McpStatus>("save_mcp_settings", { settings: { ...status?.settings, writeCollection: false } });
+    const refused = await call("create_request", {
+      collection: "payment",
+      name: "Straight In",
+      protocol: "http",
+      mode: "collection",
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("keeps agents out of the collection");
+    await invoke<McpStatus>("save_mcp_settings", { settings: { ...status?.settings, writeCollection: true } });
   });
 
   it("givenTheChip_whenClicked_thenTheAgentsSectionOpens", async () => {
@@ -248,7 +303,7 @@ describe("agents driving the window", () => {
     await $("#mcp-chip").click();
     await expect($("#section-agents")).toHaveAttribute("aria-expanded", "true");
     await expect($(`[data-agent='${AGENT}']`)).toBeDisplayed();
-    await shoot("7-agents-section");
+    await shoot("9-agents-section");
   });
 
   it("givenTheServerTurnedOff_whenTheAgentsSectionShows_thenTheChipGoesAndTheSectionPointsToSettings", async () => {
@@ -259,6 +314,6 @@ describe("agents driving the window", () => {
     await $("#agents-open-settings").click();
     await expect($("#settings")).toHaveAttribute("data-tab", "mcp");
     await expect($("#mcp-open-tabs-background")).toExist();
-    await shoot("8-settings-window");
+    await shoot("10-settings-window");
   });
 });

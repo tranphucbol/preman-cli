@@ -6,7 +6,7 @@
 //! placed at `index × row height`, the row height is the density token, and only the rows in view
 //! plus an overscan are mounted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
@@ -213,7 +213,13 @@ fn TreeFilterBox() -> Element {
         }
     });
     let agents = use_context::<AgentsStore>();
-    let holds = !held(&store.tabs.read(), &agents.live.read(), &store.tree.read()).is_empty();
+    let holds = !held(
+        &store.tabs.read(),
+        &store.scratch.read(),
+        &agents.live.read(),
+        &store.tree.read(),
+    )
+    .is_empty();
     let held_only = (store.held_only)() && holds;
     rsx! {
         div { class: "flex shrink-0 items-center gap-1 border-b border-line p-2",
@@ -325,10 +331,32 @@ enum Action {
     Rename,
     Reveal,
     Delete,
+    SaveDraft,
+    DiscardDraft,
 }
 
-/// `SidebarContextMenu`: what a right-click on `node` offers, in Electron's order.
-fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
+/// What a row stands for besides its file (record 100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Draft {
+    /// A request an agent drafted that no file holds yet.
+    New,
+    /// An agent's edit of a request whose file is as it was.
+    Edited,
+}
+
+fn draft_of(store: WorkspaceStore, node_id: &str) -> Option<Draft> {
+    store
+        .scratch
+        .peek()
+        .iter()
+        .find(|item| item.node_id == node_id)
+        .map(|item| if item.is_new() { Draft::New } else { Draft::Edited })
+}
+
+/// `SidebarContextMenu`: what a right-click on `node` offers, in Electron's order. A draft adds
+/// saving it into the collection and throwing it away; one no file holds yet offers nothing that
+/// needs the file.
+fn entries(node: &CatalogNode, draft: Option<Draft>) -> Vec<Entry<Action>> {
     let mut list = Vec::new();
     let group = node.kind.is_group();
     if !group && !matches!(verb(node), Verb::Unsupported) {
@@ -338,6 +366,25 @@ fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
             glyph(icons::COMMAND, ICON_SIZE, ""),
             Action::CopyAsCommand,
         ));
+        list.push(Entry::Separator);
+    }
+    if draft.is_some() {
+        list.extend([
+            Entry::item(
+                "Save to collection",
+                glyph(icons::SAVE, ICON_SIZE, ""),
+                Action::SaveDraft,
+            ),
+            Entry::item(
+                "Discard agent's draft",
+                glyph(icons::CLOSE, ICON_SIZE, ""),
+                Action::DiscardDraft,
+            )
+            .danger(),
+        ]);
+        if draft == Some(Draft::New) {
+            return list;
+        }
         list.push(Entry::Separator);
     }
     if group {
@@ -504,6 +551,8 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 }),
             });
         }
+        Action::SaveDraft => session.save_draft(store, &node_id),
+        Action::DiscardDraft => session.discard_draft(store, &node_id),
     }
 }
 
@@ -620,7 +669,14 @@ fn TreeView() -> Element {
     let appearance = use_context::<AppearanceStore>();
     let agents = use_context::<AgentsStore>();
     let row_height = use_memo(move || appearance.preferences.read().density.tokens().row);
-    let held = use_memo(move || held(&store.tabs.read(), &agents.live.read(), &store.tree.read()));
+    let held = use_memo(move || {
+        held(
+            &store.tabs.read(),
+            &store.scratch.read(),
+            &agents.live.read(),
+            &store.tree.read(),
+        )
+    });
     let rows = use_memo(move || {
         let tree = store.tree.read();
         let held = held.read();
@@ -763,6 +819,14 @@ fn TreeView() -> Element {
         .filter(|tab| tab.dirty())
         .map(|tab| tab.node_id.as_str())
         .collect();
+    let scratch = store.scratch.read();
+    let drafts: HashMap<&str, Draft> = scratch
+        .iter()
+        .map(|item| {
+            let kind = if item.is_new() { Draft::New } else { Draft::Edited };
+            (item.node_id.as_str(), kind)
+        })
+        .collect();
     let filter = store.filter.read().clone();
     let filtering = all.filtering;
     let active_descendant = selected_at
@@ -790,11 +854,15 @@ fn TreeView() -> Element {
         };
         let decoration = decorations.get(&node.id).copied();
         let mark_title = git::title(unsaved, decoration);
+        let draft = drafts.get(node.id.as_str()).copied();
         let name_class = match verb(node) {
             _ if group => NAME_GROUP,
+            // Grey until saved: the row is where the request will go, not a file that is there.
             Verb::Unsupported => NAME_UNSUPPORTED,
+            _ if draft == Some(Draft::New) => NAME_UNSUPPORTED,
             _ => NAME_REQUEST,
         };
+        let draggable = draft != Some(Draft::New);
         let split = if filtering { split_name(&node.name, &filter) } else { None };
         let click_tree = tree.clone();
         let menu_id = node.id.clone();
@@ -805,6 +873,11 @@ fn TreeView() -> Element {
                 key: "{node.id}",
                 id: "tree-row-{at}",
                 "data-node-id": "{node.id}",
+                "data-scratch": match draft {
+                    Some(Draft::New) => Some("new"),
+                    Some(Draft::Edited) => Some("edited"),
+                    None => None,
+                },
                 role: "treeitem",
                 aria_level: "{node.depth + 1}",
                 aria_selected: if selected { "true" } else { "false" },
@@ -826,7 +899,10 @@ fn TreeView() -> Element {
                     menu.set(Some((menu_id.clone(), point.x, point.y)));
                 },
                 onpointerdown: move |event| {
-                    if filtering || event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                    if filtering
+                        || !draggable
+                        || event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary)
+                    {
                         return;
                     }
                     let point = event.client_coordinates();
@@ -1053,7 +1129,7 @@ fn TreeView() -> Element {
             ContextMenu {
                 key: "{node.id}-{x}-{y}",
                 anchor: Anchor::pointer(x, y),
-                entries: entries(&node),
+                entries: entries(&node, draft_of(store, &node.id)),
                 on_pick: move |action| perform(store, session, action, &node),
                 on_dismiss: move |()| {
                     menu.set(None);
@@ -1090,17 +1166,8 @@ mod tests {
     #[test]
     fn given_a_request_when_listing_the_menu_then_it_matches_electron() {
         let node = crate::model::tests::request("c/r", "c", 1000.0, 1);
-        let all = entries(&node);
-        let labels: Vec<&str> = all
-            .iter()
-            .map(|entry| match entry {
-                Entry::Item { label, .. } => label.as_ref(),
-                Entry::Separator => "-",
-                Entry::Label(text) => text.as_ref(),
-            })
-            .collect();
         assert_eq!(
-            labels,
+            labels(&entries(&node, None)),
             [
                 "Send",
                 "Copy as cURL or grpcurl",
@@ -1112,5 +1179,36 @@ mod tests {
                 "Delete"
             ]
         );
+    }
+
+    fn labels(all: &[Entry<Action>]) -> Vec<&str> {
+        all.iter()
+            .map(|entry| match entry {
+                Entry::Item { label, .. } => label.as_ref(),
+                Entry::Separator => "-",
+                Entry::Label(text) => text.as_ref(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn given_a_new_draft_when_listing_the_menu_then_it_offers_nothing_that_needs_a_file() {
+        let node = crate::model::tests::request("c/r", "c", 1000.0, 1);
+        assert_eq!(
+            labels(&entries(&node, Some(Draft::New))),
+            [
+                "Send",
+                "Copy as cURL or grpcurl",
+                "-",
+                "Save to collection",
+                "Discard agent's draft"
+            ]
+        );
+        let edited = entries(&node, Some(Draft::Edited));
+        assert_eq!(
+            labels(&edited)[3..6],
+            ["Save to collection", "Discard agent's draft", "-"]
+        );
+        assert_eq!(labels(&edited).last(), Some(&"Delete"));
     }
 }

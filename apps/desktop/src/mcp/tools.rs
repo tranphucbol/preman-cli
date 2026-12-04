@@ -13,9 +13,10 @@ use axum::http::request::Parts;
 use protocol::history::{HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource};
 use protocol::mcp::McpSettings;
 use protocol::mcp::{McpActivity, McpOutcome};
+use protocol::scratch::ScratchItem;
 use protocol::{
-    Catalog, CatalogNode, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp, RunArgs, VariableScope,
-    VariableWrite,
+    Catalog, CatalogNode, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp, RequestDraft, RunArgs,
+    VariableScope, VariableWrite,
 };
 use rmcp::handler::server::common::Extension;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -112,6 +113,15 @@ impl Refusal {
 
 impl From<EngineError> for Refusal {
     fn from(error: EngineError) -> Self {
+        Self {
+            message: error.message,
+            details: error.details,
+        }
+    }
+}
+
+impl From<preman_api::PremanError> for Refusal {
+    fn from(error: preman_api::PremanError) -> Self {
         Self {
             message: error.message,
             details: error.details,
@@ -755,6 +765,7 @@ impl Server {
                 iterations: args.iterations,
                 purpose: args.purpose,
                 wait_seconds: args.wait_seconds,
+                draft: None,
             };
             started.run(shared, &root, node.id)
         })
@@ -800,8 +811,8 @@ impl Server {
 
     #[tool(
         name = "write_request",
-        description = "Replaces a request file's text with `text`: read it with `read_request`, edit, write it back. A text that would not load is refused and the file is left as it was. A tab open on it in the window reloads, or says it conflicts when it has unsaved edits.",
-        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true)
+        description = "Replaces a request's text with `text`: read it with `read_request`, edit, write it back. The file is not written: the text is kept as the agent's draft of the request, which `run` sends and the window shows as unsaved changes until the user saves or discards them. A text that is not YAML is refused.",
+        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
     )]
     async fn write_request(
         &self,
@@ -809,19 +820,16 @@ impl Server {
         Parameters(args): Parameters<WriteRequest>,
     ) -> Result<CallToolResult, ErrorData> {
         let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let client = called.client.clone();
         self.serve("write_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
-            let node = resolve(&catalog(shared, &root)?, &args.request)?;
-            let document = engine(
-                shared,
-                &root,
-                EngineCall::WriteText {
-                    node_id: node.id.clone(),
-                    text: args.text,
-                },
-            )?;
-            shared.backend.changed(&root, vec![node.id.clone()]);
-            Ok(json!({ "id": node.id, "file": document["file"], "text": document["text"] }))
+            let catalog = catalog(shared, &root)?;
+            let node = resolve(&catalog, &args.request)?;
+            if node.kind.is_group() {
+                return Err(Refusal::new(format!("\"{}\" is not a request", node.id)));
+            }
+            let item = redraft(shared, &root, &catalog, &node, args.text, client)?;
+            Ok(json!({ "id": node.id, "draft": true, "text": item.text }))
         })
         .await
     }
@@ -838,6 +846,7 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         let called = Called::new(&parts, args.workspace.clone(), Some(args.into.clone()));
         self.serve("import_request", called, move |shared| {
+            may_write_collection(shared)?;
             let root = workspace(shared, args.workspace.as_deref())?;
             let into = resolve(&catalog(shared, &root)?, &args.into)?;
             if !into.kind.is_group() {
@@ -930,11 +939,17 @@ pub(super) struct Started {
     pub(super) iterations: Option<u64>,
     pub(super) purpose: Option<String>,
     pub(super) wait_seconds: Option<u64>,
+    /// What to send instead of the file; without it, the request's draft when it has one.
+    pub(super) draft: Option<RequestDraft>,
 }
 
 impl Started {
     pub(super) fn run(self, shared: &Shared, root: &str, node_id: String) -> Answer {
+        let draft = self
+            .draft
+            .or_else(|| draft_of(shared, root, &node_id).map(|item| RequestDraft::Text { text: item.text }));
         let mut run = RunArgs::new(node_id);
+        run.draft = draft;
         let named_environment = self.environment.clone();
         run.environment = self.environment.map(Some).or_else(|| shared.backend.environment(root));
         run.iteration_count = self.iterations;
@@ -976,7 +991,86 @@ pub(super) fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Op
     Ok(summary)
 }
 
+/// The draft an agent left for `node_id` (record 100), new or an edit of a file.
+pub(super) fn draft_of(shared: &Shared, root: &str, node_id: &str) -> Option<ScratchItem> {
+    shared.backend.scratch()?.get(root, node_id)
+}
+
+/// Every draft of the workspace at `root`.
+pub(super) fn drafts(shared: &Shared, root: &str) -> Vec<ScratchItem> {
+    shared
+        .backend
+        .scratch()
+        .map(|scratch| scratch.list(root))
+        .unwrap_or_default()
+}
+
+/// Keeps `item` as the workspace's draft for its node and tells the window.
+pub(super) fn keep_draft(shared: &Shared, root: &str, item: ScratchItem) -> Result<(), Refusal> {
+    let scratch = shared
+        .backend
+        .scratch()
+        .ok_or_else(|| Refusal::new("this app keeps no drafts"))?;
+    scratch
+        .put(root, item)
+        .map_err(|error| Refusal::new(format!("the draft could not be kept: {error}")))?;
+    shared.backend.scratch_changed(root);
+    Ok(())
+}
+
+/// Keeps `text` as `node`'s draft: a new request's draft takes its new name and label, any other
+/// is an edit of the file kept beside it. A text that is not YAML is refused.
+pub(super) fn redraft(
+    shared: &Shared,
+    root: &str,
+    catalog: &Catalog,
+    node: &CatalogNode,
+    text: String,
+    client: Option<String>,
+) -> Result<ScratchItem, Refusal> {
+    preman_api::host::parsed(&text)?;
+    let row = draft_of(shared, root, &node.id).and_then(|held| held.node).map(|held| {
+        catalog
+            .nodes
+            .iter()
+            .find(|parent| held.parent_id.as_ref() == Some(&parent.id))
+            .map_or_else(
+                || held.clone(),
+                |parent| crate::scratch::row(parent, &node.id, &held.file, &text),
+            )
+    });
+    let item = ScratchItem {
+        node_id: node.id.clone(),
+        node: row,
+        client,
+        at: crate::store::now_ms() as u64,
+        text,
+    };
+    keep_draft(shared, root, item.clone())?;
+    Ok(item)
+}
+
+/// Refused unless Settings → MCP lets agents write the collection's files.
+pub(super) fn may_write_collection(shared: &Shared) -> Result<(), Refusal> {
+    if shared.settings().write_collection {
+        return Ok(());
+    }
+    Err(
+        Refusal::new("Settings → MCP keeps agents out of the collection's files").with_details(vec![
+            "create_request without mode, edit_tab and write_request keep drafts the user saves".to_owned(),
+        ]),
+    )
+}
+
+/// An engine call, but a request's read answers with its draft when an agent left one: an agent
+/// reads back what it wrote, not the file the user has not saved over.
 pub(super) fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
+    if let EngineCall::ReadNode { node_id } = &call
+        && let Some(item) = draft_of(shared, root, node_id)
+    {
+        let document = crate::scratch::document(root, &item).map_err(Refusal::from)?;
+        return serde_json::to_value(document).map_err(|error| Refusal::new(error.to_string()));
+    }
     let request = EngineRequest { id: REQUEST_ID, call };
     match shared.backend.call(root, HostCall::Engine { request }) {
         Some(Reply::Json(json)) => match serde_json::from_str::<EngineResponse>(&json) {
@@ -991,8 +1085,12 @@ pub(super) fn engine(shared: &Shared, root: &str, call: EngineCall) -> Answer {
 
 pub(super) fn catalog(shared: &Shared, root: &str) -> Result<Catalog, Refusal> {
     match shared.backend.call(root, HostCall::Catalog) {
-        Some(Reply::Catalog(bytes)) => serde_json::from_slice(&bytes)
-            .map_err(|error| Refusal::new(format!("the catalog could not be read: {error}"))),
+        Some(Reply::Catalog(bytes)) => {
+            let mut catalog: Catalog = serde_json::from_slice(&bytes)
+                .map_err(|error| Refusal::new(format!("the catalog could not be read: {error}")))?;
+            protocol::scratch::merge(&mut catalog.nodes, &drafts(shared, root));
+            Ok(catalog)
+        }
         Some(Reply::CatalogError(error)) => Err(error.into()),
         Some(Reply::Json(_)) | None => Err(hosts::stopped().into()),
     }

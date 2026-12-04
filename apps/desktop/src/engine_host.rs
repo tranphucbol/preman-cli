@@ -135,9 +135,14 @@ impl Served {
             HostCall::Intent { intent } => {
                 let answer = self.live.intent(&intent);
                 match &intent {
-                    Intent::Send { node_id, environment } => {
+                    Intent::Send {
+                        node_id,
+                        environment,
+                        draft,
+                    } => {
                         let mut args = RunArgs::new(node_id.clone());
                         args.environment.clone_from(environment);
+                        args.draft.clone_from(draft);
                         self.runs.start(args, self.node(node_id));
                     }
                     Intent::Cancel { run_id } => self.runs.cancel(run_id),

@@ -263,7 +263,7 @@ pub fn resolve_within_root(root: &str, node_id: &str) -> Result<String, PremanEr
 }
 
 /// `yaml.parse(text)` as JSON, the `data` of a `NodeDocument`.
-fn parsed(text: &str) -> Result<serde_json::Value, PremanError> {
+pub fn parsed(text: &str) -> Result<serde_json::Value, PremanError> {
     parse(text, Mode::Strict)
         .map(|v| v.to_json(&js::number))
         .map_err(PremanError::new)

@@ -36,10 +36,11 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
+use crate::Shell;
 use crate::diagnostics::Level;
 use crate::engine_host::HostCall;
 use crate::hosts::Reply;
-use crate::{Shell, engine};
+use crate::scratch::Scratch;
 use preman_history::History;
 
 pub use bridge::serve as serve_bridge;
@@ -59,8 +60,6 @@ pub trait Backend: Send + Sync + 'static {
     fn workspaces(&self) -> Vec<Known>;
     /// The environment the window last chose for `root`.
     fn environment(&self, root: &str) -> Option<Option<String>>;
-    /// An agent changed `node_ids` on disk: an open tab reloads, or says it conflicts.
-    fn changed(&self, root: &str, node_ids: Vec<String>);
     fn note(&self, line: &str);
     /// The run an agent started is the agent's in the history (record 095).
     fn attribute(&self, _root: &str, _run_id: &str, _agent: HistoryAgent, _environment: Option<String>) {}
@@ -86,6 +85,12 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// Brings the window forward, when the user allowed agents to.
     fn raise(&self) {}
+    /// Where agents' drafts are kept (record 100); `None` keeps none, and creating one is refused.
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        None
+    }
+    /// A workspace's drafts changed: the tree and the open tabs follow.
+    fn scratch_changed(&self, _root: &str) {}
 }
 
 /// What an agent's client calls itself: the name the stdio bridge passes on from `initialize`,
@@ -371,15 +376,6 @@ impl Backend for AppBackend {
         self.0.try_state::<Shell>()?.store.active_environment(root)
     }
 
-    fn changed(&self, root: &str, node_ids: Vec<String>) {
-        let Some(shell) = self.0.try_state::<Shell>() else {
-            return;
-        };
-        if shell.attached().as_deref() == Some(root) {
-            let _ = self.0.emit(engine::PUSH_EVENT, EnginePush::ExternalChange { node_ids });
-        }
-    }
-
     fn note(&self, line: &str) {
         if let Some(shell) = self.0.try_state::<Shell>() {
             shell.note(Level::Info, line);
@@ -432,6 +428,14 @@ impl Backend for AppBackend {
             let _ = window.show();
             let _ = window.set_focus();
         }
+    }
+
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        self.0.try_state::<Arc<Scratch>>().map(|scratch| Arc::clone(&scratch))
+    }
+
+    fn scratch_changed(&self, root: &str) {
+        crate::scratch::changed(&self.0, root);
     }
 }
 
