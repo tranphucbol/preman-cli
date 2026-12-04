@@ -44,8 +44,7 @@ const KEEP_RELATIVE_LABEL: &str = "Keep them in this workspace";
 const LINK_LOCAL_LABEL: &str = "Put on shared links…";
 const ADD_INCLUDE_DIR_LABEL: &str = "Add include dir…";
 /// Why the section is there: a dir no declared proto's own tree reaches (record 090).
-const INCLUDE_DIRS_TITLE: &str =
-    "Declared in .postman/preman.yaml; tried after every proto's own tree, before the bundled google protos";
+const INCLUDE_DIRS_TITLE: &str = "Declared in .postman/preman.yaml.";
 const NOT_ON_DISK_LABEL: &str = "not on disk";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -660,7 +659,7 @@ fn SpecDetail(health: SpecHealth, on_open: EventHandler<String>) -> Element {
                             "data-root-missing": root.missing.then_some("true"),
                             "{import_root_label(root)}"
                             if root.missing {
-                                " — {NOT_ON_DISK_LABEL}"
+                                ", {NOT_ON_DISK_LABEL}"
                             }
                         }
                     }
@@ -696,7 +695,7 @@ fn Review(
     let count = planned_writes(&plan);
     let blocked = plan_blocked(&plan);
     let summary = if blocked {
-        format!("{} link name in use — decide above", plan.conflicts.len())
+        format!("{} link name in use. Decide above.", plan.conflicts.len())
     } else {
         format!("Writes {count} into resources.yaml")
     };

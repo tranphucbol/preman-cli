@@ -59,9 +59,9 @@ const URL_PLACEHOLDER: &str = "{{base_url}}/path";
 /// The names the fixtures and the docs use, so the empty field shows the form the parser reads.
 const AUTHORITY_PLACEHOLDER: &str = "{{grpc_url}}";
 const METHOD_PATH_PLACEHOLDER: &str = "package.Service.Method";
-const TLS_PINNED_LABEL: &str = "grpcs:// - TLS pinned on. Click to let the target decide.";
+const TLS_PINNED_LABEL: &str = "grpcs:// with TLS pinned on. Click to let the target decide.";
 const TLS_UNPINNED_LABEL: &str =
-    "No scheme - TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
+    "No scheme. TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
 const PICK_METHOD_LABEL: &str = "Pick a method";
 /// Said instead of `cannot parse methodPath ""`: there is nothing wrong to parse, only something
 /// not chosen yet.
@@ -148,7 +148,7 @@ const COPY_BODY_LABEL: &str = "Copy request body";
 const COPY_MESSAGE_LABEL: &str = "Copy message";
 const MESSAGE_HINT: &str = "The request message, as JSON. {{tokens}} interpolate before the call.";
 const GENERATE_LABEL: &str = "Generate example";
-const METHOD_PATH_HINT: &str = "Set a method path first: the example comes from its proto.";
+const METHOD_PATH_HINT: &str = "Set a method path first. The example comes from its proto.";
 const REPLACE_MESSAGE_WARNING: &str = "The example is generated from the proto, so whatever is in the message now is replaced. Nothing is written to disk until you save.";
 const FILE_PLACEHOLDER: &str = "upload/receipt.txt";
 const SECTION_LABEL: &str = "shrink-0 border-y border-line bg-panel px-gutter py-1 font-mono text-2xs text-ink-dim";

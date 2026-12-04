@@ -619,7 +619,7 @@ fn TreeView() -> Element {
         };
     }
     if tree.nodes.is_empty() {
-        return rsx! { EmptyPane { message: "This workspace has no requests yet.", hint: "Right-click to add a collection." } };
+        return rsx! { EmptyPane { message: "This workspace has no requests yet.", hint: "Add one with New collection." } };
     }
     if rows.read().rows.is_empty() {
         return rsx! { EmptyPane { message: "No requests match", hint: "Press Enter to search inside requests." } };

@@ -18,13 +18,13 @@ use crate::motion;
 use crate::session::{SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
-const EMPTY_HINT: &str = "Every request sent, script log and pm.sendRequest call appears here, in order.";
+const EMPTY_HINT: &str = "Nothing has been sent yet. Requests, script logs and pm.sendRequest calls appear here.";
 const LIST: &str = "#console-list";
 /// Within this many pixels of the bottom, a new row scrolls the list with it.
 const FOLLOW_THRESHOLD_PX: f64 = 40.0;
-const CAUSED_INDENT: &str = "py-1 pr-2 pl-8";
+const CAUSED_INDENT: &str = "py-1 pr-2 pl-7";
 const SHOW_LESS: &str = "Show less";
-const TRUNCATED_NOTE: &str = "The engine kept only this much · open the response pane";
+const TRUNCATED_NOTE: &str = "The engine kept only this much. Open the response pane.";
 
 fn level_name(level: ConsoleLevel) -> &'static str {
     match level {

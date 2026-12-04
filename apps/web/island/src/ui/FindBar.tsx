@@ -221,7 +221,6 @@ export function FindBar({ host, readOnly, remote }: FindBarProps) {
             mono
             {...{ "main-field": "true" }}
             value={query.search}
-            placeholder={FIND_LABEL}
             aria-label={FIND_LABEL}
             autoComplete="off"
             lead={<SearchIcon className={GLYPH_CLASS} />}

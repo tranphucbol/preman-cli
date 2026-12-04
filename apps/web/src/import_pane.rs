@@ -309,7 +309,7 @@ fn Planned(
                         for item in plan.dropped.iter() {
                             li { key: "{item.flag}",
                                 span { class: "font-mono", "{item.flag}" }
-                                " — {item.reason}"
+                                ": {item.reason}"
                             }
                         }
                     }

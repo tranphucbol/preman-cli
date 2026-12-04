@@ -276,12 +276,12 @@ pub fn warning_headline(warnings: &[String]) -> Option<String> {
         let missing = warnings
             .iter()
             .find_map(|warning| warning.strip_prefix(PROTO_MISSING))
-            .map(|file| format!("Ran from the embedded descriptor: {file} is not on disk"));
+            .map(|file| format!("Ran from the embedded descriptor. {file} is not on disk"));
         let unloaded = || {
             warnings
                 .iter()
                 .find_map(|warning| warning.strip_prefix(PROTO_UNLOADED)?.strip_suffix(PROTO_UNLOADED_END))
-                .map(|file| format!("Ran from the embedded descriptor: {file} did not load"))
+                .map(|file| format!("Ran from the embedded descriptor. {file} did not load"))
         };
         return Some(
             missing
@@ -977,7 +977,7 @@ mod tests {
         let missing = vec!["schema file not found: /ws/echo.proto".to_owned(), fallback.clone()];
         assert_eq!(
             warning_headline(&missing).as_deref(),
-            Some("Ran from the embedded descriptor: /ws/echo.proto is not on disk")
+            Some("Ran from the embedded descriptor. /ws/echo.proto is not on disk")
         );
         let unloaded = vec![
             "could not load /ws/echo.proto, falling back to the embedded descriptor".to_owned(),
@@ -986,7 +986,7 @@ mod tests {
         ];
         assert_eq!(
             warning_headline(&unloaded).as_deref(),
-            Some("Ran from the embedded descriptor: /ws/echo.proto did not load")
+            Some("Ran from the embedded descriptor. /ws/echo.proto did not load")
         );
         assert_eq!(
             warning_headline(&[fallback]).as_deref(),

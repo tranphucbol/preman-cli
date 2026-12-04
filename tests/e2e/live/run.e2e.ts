@@ -45,7 +45,7 @@ describe("a run in a real workspace", () => {
     await expect($("#request-editor")).toHaveAttribute("data-node", DESCRIPTOR_ONLY_ID);
     await $("#request-send").click();
     await expect($("#response-pane[data-status='done']")).toBeDisplayed();
-    await expect($("#response-warnings")).toHaveText(expect.stringContaining("Ran from the embedded descriptor: "));
+    await expect($("#response-warnings")).toHaveText(expect.stringContaining("Ran from the embedded descriptor. "));
     await expect($("#response-warnings")).toHaveText(expect.stringContaining("does-not-exist.proto is not on disk"));
   });
 

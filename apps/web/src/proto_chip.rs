@@ -35,11 +35,11 @@ const CHIP_LABEL: &str = "The request's .proto file";
 const LOADS: &str = "Loads.";
 const LOADING: &str = "Reading the proto…";
 const DESCRIPTOR_NOTE: &str =
-    "No schema.location: Send builds the call from the methodDescriptor embedded in the request.";
+    "No schema.location. Send builds the call from the methodDescriptor embedded in the request.";
 const NONE_NOTE: &str = "This request names no .proto file and embeds no descriptor, so it cannot be sent yet.";
 const FALLBACK_NOTE: &str = "Send falls back to the methodDescriptor embedded in the request.";
 const UNDECLARED_NOTE: &str =
-    "Not declared in .postman/resources.yaml: the method picker offers its methods to this request only.";
+    "Not declared in .postman/resources.yaml. The method picker offers its methods to this request only.";
 const CHOOSE_LABEL: &str = "Choose a .proto file…";
 /// Opens the Protos pane on this request's proto, its row unfolded.
 const SHOW_LABEL: &str = "Manage protos";

@@ -89,14 +89,12 @@ pub fn KeyValueGrid(
                             }
                             DebouncedCell {
                                 value: pair.key.clone(),
-                                placeholder: "key",
                                 label: format!("{noun} key"),
                                 tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
                                 on_commit: move |text| on_key.call((at, text)),
                             }
                             DebouncedCell {
                                 value: pair.value.clone(),
-                                placeholder: "value",
                                 label: format!("{noun} value"),
                                 tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
                                 // Core interpolates a pair's value and never its key.
@@ -131,7 +129,6 @@ pub fn KeyValueGrid(
 #[component]
 fn DebouncedCell(
     value: String,
-    placeholder: &'static str,
     label: String,
     tone: Tone,
     /// Absent on the key column; present, the cell paints its `{{token}}`s and reports a click.
@@ -156,7 +153,6 @@ fn DebouncedCell(
             r#type: "text",
             spellcheck: "false",
             autocomplete: "off",
-            placeholder,
             "aria-label": "{label}",
             value: "{shown}",
             onmounted: move |event| {

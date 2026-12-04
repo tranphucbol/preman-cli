@@ -29,7 +29,7 @@ const LABEL_CLASS: &str = "text-2xs text-ink-dim";
 const SIDE_OFFSET: f64 = 6.0;
 const LOADING: &str = "Reading the environment…";
 /// Said once for the whole app; the variables overlay says it too.
-pub const GLOBALS_READ_ONLY_HINT: &str = "preman has no writer for globals: edit the file and this pane follows.";
+pub const GLOBALS_READ_ONLY_HINT: &str = "preman has no writer for globals. Edit the file and this pane follows.";
 const DYNAMIC_NOTE: &str = "A dynamic variable. preman generates one at send time, so there is no value to store.";
 const NO_ENVIRONMENT_NOTE: &str = "No environment is chosen and this tab is in no collection, so there is nowhere to define this. Choose an environment in the toolbar and it can be set here.";
 

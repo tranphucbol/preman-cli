@@ -176,7 +176,7 @@ fn FrameDetail(frame: SseFrame) -> Element {
     let text = pretty.unwrap_or_else(|| frame.data.clone());
     let height = editor_box_height(frame_detail_lines(&text));
     rsx! {
-        div { class: "flex flex-col gap-1 px-2 pt-0.5 pb-2 pl-6",
+        div { class: "flex flex-col gap-1 pt-0.5 pr-2 pb-2 pl-7",
             if !frame.id.is_empty() {
                 p { class: "font-mono text-2xs text-ink-faint",
                     "id: "

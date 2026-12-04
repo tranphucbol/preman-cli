@@ -93,6 +93,9 @@ const CONSOLE_MIN: f64 = 0.12;
 const REQUEST_MIN: f64 = 0.20;
 const RESPONSE_MIN: f64 = 0.15;
 const EDITOR_SKELETON_LINES: usize = 6;
+const NO_WORKSPACE_HINT: &str = "Open a workspace with Cmd+Shift+O.";
+const NO_REQUESTS_HINT: &str = "Add a collection in the sidebar first.";
+const PICK_REQUEST_HINT: &str = "Pick one from the sidebar.";
 
 /// `EnvironmentPicker`'s sentinels: a NUL never appears in an environment's name.
 const NO_ENVIRONMENT: &str = "\u{0}none";
@@ -1497,13 +1500,18 @@ fn VacantEditor() -> Element {
             }
         };
     }
+    let hint = if workspace.root.read().is_none() {
+        NO_WORKSPACE_HINT
+    } else if workspace.tree.read().nodes.is_empty() {
+        NO_REQUESTS_HINT
+    } else {
+        PICK_REQUEST_HINT
+    };
     rsx! {
         div { id: "empty-editor", class: "grid flex-1 place-items-center p-8",
             div { class: "max-w-xs text-center",
                 p { class: "text-sm text-ink-dim", "No request open." }
-                p { class: "mt-1 text-xs leading-relaxed text-ink-faint",
-                    "Pick one from the sidebar, or press Cmd+Shift+O to open a workspace."
-                }
+                p { id: "empty-editor-hint", class: "mt-1 text-xs leading-relaxed text-ink-faint", "{hint}" }
             }
         }
     }

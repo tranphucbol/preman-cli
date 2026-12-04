@@ -148,10 +148,7 @@ pub fn CommandPane(node_id: String, on_dismiss: EventHandler<()>) -> Element {
 
 fn heading(title: &str) -> Element {
     rsx! {
-        h3 { class: SECTION_HEADING,
-            {glyph(icons::WARNING_FILL, ICON_SIZE, "")}
-            "{title}"
-        }
+        h3 { class: SECTION_HEADING, "{title}" }
     }
 }
 
@@ -167,7 +164,7 @@ fn Notes(plan: CommandPlan) -> Element {
                         for entry in plan.unexpressed.iter() {
                             li { key: "{entry.field}",
                                 span { class: "font-mono", "{entry.field}" }
-                                " — {entry.reason}"
+                                ": {entry.reason}"
                             }
                         }
                     }

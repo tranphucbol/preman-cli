@@ -277,7 +277,7 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
 fn Summary(run: RequestRun, note: Option<String>) -> Element {
     let running = run.status == RequestStatus::Running;
     rsx! {
-        div { id: "response-summary", class: "flex shrink-0 items-center gap-2.5 text-2xs",
+        div { id: "response-summary", class: "flex shrink-0 items-center gap-2 text-2xs",
             if running {
                 span { class: "text-ink-faint", "{RUNNING_HINT}" }
             }

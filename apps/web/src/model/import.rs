@@ -13,7 +13,7 @@ pub const WARNINGS_TITLE: &str = "Warnings";
 pub const CLOSE_LABEL: &str = "Close import";
 pub const PLANNING_HINT: &str = "Reading the command…";
 pub const PASTE_PLACEHOLDER: &str = "curl 'https://api.example.com/orders' -H 'accept: application/json'";
-pub const NO_GROUPS_HINT: &str = "Make a collection first: an imported request needs one to live in.";
+pub const NO_GROUPS_HINT: &str = "Make a collection first. An imported request needs one to live in.";
 
 const COMMANDS: [&str; 4] = ["curl", "curl.exe", "grpcurl", "grpcurl.exe"];
 const DEPTH_INDENT: &str = "\u{a0}\u{a0}";

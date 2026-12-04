@@ -70,7 +70,7 @@ pub fn link_states(view: &SpecsView) -> Vec<LinkState> {
                     resolves: false,
                 }),
                 detail: match checkout {
-                    Some(checkout) => format!("{checkout} — {OWN_CHECKOUT_LABEL}"),
+                    Some(checkout) => format!("{checkout}, {OWN_CHECKOUT_LABEL}"),
                     None => link_detail(link),
                 },
                 missing: checkout.is_none() && unresolved.contains(name),
@@ -105,7 +105,7 @@ fn link_detail(link: Option<&LinkView>) -> String {
         }) => target.clone(),
         Some(LinkView {
             target: Some(target), ..
-        }) => format!("{target} — {DANGLING_HINT}"),
+        }) => format!("{target} {DANGLING_HINT}"),
     }
 }
 
@@ -734,7 +734,7 @@ mod tests {
             &["zas-spec"],
             None,
         ));
-        assert_eq!(state.detail, format!("/gone/zas-spec — {DANGLING_HINT}"));
+        assert_eq!(state.detail, format!("/gone/zas-spec {DANGLING_HINT}"));
     }
 
     #[test]
@@ -773,7 +773,7 @@ mod tests {
         ));
         assert!(!state.missing);
         assert_eq!(state.name, "refund-core");
-        assert_eq!(state.detail, format!("{CHECKOUT} — {OWN_CHECKOUT_LABEL}"));
+        assert_eq!(state.detail, format!("{CHECKOUT}, {OWN_CHECKOUT_LABEL}"));
     }
 
     #[test]

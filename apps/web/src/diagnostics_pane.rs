@@ -340,7 +340,6 @@ fn LogStream() -> Element {
                     input {
                         id: "log-search",
                         class: SEARCH_FIELD,
-                        placeholder: "Find",
                         aria_label: "Find in the log",
                         spellcheck: "false",
                         autocomplete: "off",

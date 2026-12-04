@@ -304,7 +304,7 @@ pub fn format_availability(view: &BodyView, sample: &str) -> FormatAvailability 
         return FormatAvailability {
             allowed: false,
             reason: format!(
-                "Too large to pretty-print ({}). The limit is {} - search it instead.",
+                "Too large to pretty-print ({}). The limit is {}. Search it instead.",
                 format_bytes(view.byte_length),
                 format_bytes(BODY_FORMAT_LIMIT_BYTES)
             ),

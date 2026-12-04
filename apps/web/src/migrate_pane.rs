@@ -262,7 +262,7 @@ fn Report(outcome: MigrateOutcome, on_dismiss: EventHandler<()>) -> Element {
                     for item in outcome.skipped.iter() {
                         li { key: "{item.path}:{item.kind}",
                             span { class: "font-mono", "{item.path}" }
-                            " — {item.kind}"
+                            ": {item.kind}"
                         }
                     }
                 }

@@ -19,7 +19,7 @@ use crate::workspace::WorkspaceStore;
 const UNRESOLVED_MESSAGE: &str = "Some tokens did not resolve. They are left exactly as they are written.";
 const NO_ENVIRONMENT_LABEL: &str = "no environment";
 const RESOLVING_HINT: &str = "Resolving…";
-const DYNAMIC_NOTE: &str = "Dynamic values are one sample: every send generates new ones.";
+const DYNAMIC_NOTE: &str = "Dynamic values are one sample. Every send generates new ones.";
 const RUNTIME_NOTE: &str = "data, local and collection values exist only during a run, so they preview as unresolved.";
 
 /// The token as `interpolate` names it in its own error details.
