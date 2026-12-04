@@ -6,7 +6,7 @@
 //! placed at `index × row height`, the row height is the density token, and only the rows in view
 //! plus an overscan are mounted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
@@ -14,10 +14,12 @@ use dioxus::prelude::*;
 use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
 
+use crate::agent_window::{AgentsStore, held};
 use crate::bridge;
 use crate::controls::skeleton_block;
 use crate::dom;
-use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
+use crate::layout::LayoutStore;
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::git::{self, GitDecoration};
@@ -28,6 +30,7 @@ use crate::popover::Anchor;
 use crate::search_pane::{SearchPane, SearchStore};
 use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
+use crate::sidebar_sections::{AgentsSection, EnvironmentsSection, Section, SectionToggle};
 use crate::workspace::{Status, WorkspaceStore};
 
 /// Rows mounted beyond each edge of the viewport, so a fast scroll does not show a gap.
@@ -44,8 +47,12 @@ const DROP_CLICK_MS: f64 = 50.0;
 /// Before the viewport is measured: tall enough that the first paint is not short of rows.
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 pub const TREE_ID: &str = "tree";
+/// A folded group's mark when a request inside it is an agent's.
+const HELD_INSIDE: &str = "Holds a request an agent opened or drafted";
 
 const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
+const ICON_BUTTON_SIZE: &str = "size-control ";
+const ICON_BUTTON_LARGE: &str = "size-control-lg ";
 /// `IconButton`'s `active`: a toggle that is on.
 const ICON_BUTTON_ACTIVE: &str = "bg-selected text-ink";
 const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 border text-xs px-2 rounded-sm border-line-strong transition-[color,background-color,border-color] duration-(--duration-press) ease-out placeholder:text-ink-faint disabled:text-ink-faint text-ink bg-control";
@@ -55,6 +62,8 @@ const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration
 const NAME_GROUP: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
 const NAME_REQUEST: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const NAME_UNSUPPORTED: &str = "min-w-0 flex-1 truncate text-xs text-ink-faint";
+/// A draft can be sent, so it is not the grey of a row the app cannot send (record 100).
+const NAME_DRAFT: &str = "min-w-0 flex-1 truncate text-xs text-ink-dim italic";
 const DROP_INSIDE: &str =
     "pointer-events-none absolute inset-x-0 z-drag h-row rounded-xs ring-1 ring-accent ring-inset";
 const DROP_LINE: &str = "pointer-events-none absolute right-gutter z-drag h-0.5 -translate-y-px bg-accent";
@@ -74,10 +83,20 @@ pub fn Sidebar() -> Element {
         Fold::Collapse => (fold, "Collapse all", icons::COLLAPSE_ALL),
         Fold::Expand => (fold, "Expand all", icons::EXPAND_ALL),
     });
+    let layout = use_context::<LayoutStore>();
+    let open = Section::Collections.open(layout);
+    let title = if searching { "Search" } else { "Collections" };
     rsx! {
-        div { class: "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2",
-            span { id: "sidebar-title", class: "text-xs font-medium text-ink-dim", if searching { "Search" } else { "Collections" } }
+        section {
+            id: "sidebar-collections",
+            // The lower sections take what they need; the tree keeps at least this share.
+            class: if open { "flex min-h-[30%] flex-1 flex-col" } else { "flex shrink-0 flex-col" },
+            aria_label: "Collections",
+        div { class: if open { "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2" } else { "flex h-tab shrink-0 items-center gap-1 px-2" },
+            SectionToggle { section: Section::Collections, label: title.to_owned(), label_id: Some("sidebar-title") }
             div { class: "flex-1" }
+            // A folded section offers nothing to act on: its tools come back with its rows.
+            if open {
             if let Some((fold, label, path)) = fold_button {
                 IconButton {
                     id: "fold-all",
@@ -92,7 +111,12 @@ pub fn Sidebar() -> Element {
                 label: "Search (Cmd+Shift+F)",
                 disabled: closed,
                 active: searching,
-                onclick: move |_| search.toggle(),
+                onclick: move |_| {
+                    if !Section::Collections.open(layout) {
+                        Section::Collections.toggle(layout);
+                    }
+                    search.toggle();
+                },
                 {glyph(icons::SEARCH, ICON_SIZE, "")}
             }
             IconButton {
@@ -127,9 +151,11 @@ pub fn Sidebar() -> Element {
                 },
                 {glyph(icons::IMPORT, ICON_SIZE, "")}
             }
+            }
         }
         // Swapped, not stacked: both want the whole pane.
-        if searching {
+        if !open {
+        } else if searching {
             SearchPane {}
         } else {
             // Keyed in a list so another workspace mounts a fresh box: Dioxus ignores a lone key.
@@ -138,6 +164,9 @@ pub fn Sidebar() -> Element {
             }
             TreeView {}
         }
+        }
+        EnvironmentsSection {}
+        AgentsSection {}
     }
 }
 
@@ -147,13 +176,21 @@ fn IconButton(
     label: &'static str,
     disabled: bool,
     #[props(default)] active: bool,
+    /// As tall as the filter field beside it, rather than the header's controls.
+    #[props(default)]
+    large: bool,
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
-    let class = if active {
-        format!("{ICON_BUTTON} {ICON_BUTTON_ACTIVE}")
+    let base = if large {
+        ICON_BUTTON.replacen(ICON_BUTTON_SIZE, ICON_BUTTON_LARGE, 1)
     } else {
         ICON_BUTTON.to_owned()
+    };
+    let class = if active {
+        format!("{base} {ICON_BUTTON_ACTIVE}")
+    } else {
+        base
     };
     rsx! {
         button {
@@ -191,8 +228,17 @@ fn TreeFilterBox() -> Element {
             }
         }
     });
+    let agents = use_context::<AgentsStore>();
+    let holds = !held(
+        &store.tabs.read(),
+        &store.scratch.read(),
+        &agents.live.read(),
+        &store.tree.read(),
+    )
+    .is_empty();
+    let held_only = (store.held_only)() && holds;
     rsx! {
-        div { class: "shrink-0 border-b border-line p-2",
+        div { class: "flex shrink-0 items-center gap-1 border-b border-line p-2",
             input {
                 id: "tree-filter",
                 class: FILTER_FIELD,
@@ -223,6 +269,20 @@ fn TreeFilterBox() -> Element {
                     }
                     _ => {}
                 },
+            }
+            if holds {
+                IconButton {
+                    id: "held-filter",
+                    label: "Show only requests agents opened or drafted",
+                    disabled: false,
+                    active: held_only,
+                    large: true,
+                    onclick: move |_| {
+                        let mut held_only = store.held_only;
+                        held_only.toggle();
+                    },
+                    {glyph(icons::AGENT, ICON_SIZE, "")}
+                }
             }
         }
     }
@@ -288,10 +348,32 @@ enum Action {
     Rename,
     Reveal,
     Delete,
+    SaveDraft,
+    DiscardDraft,
 }
 
-/// `SidebarContextMenu`: what a right-click on `node` offers, in Electron's order.
-fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
+/// What a row stands for besides its file (record 100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Draft {
+    /// A request an agent drafted that no file holds yet.
+    New,
+    /// An agent's edit of a request whose file is as it was.
+    Edited,
+}
+
+fn draft_of(store: WorkspaceStore, node_id: &str) -> Option<Draft> {
+    store
+        .scratch
+        .peek()
+        .iter()
+        .find(|item| item.node_id == node_id)
+        .map(|item| if item.is_new() { Draft::New } else { Draft::Edited })
+}
+
+/// `SidebarContextMenu`: what a right-click on `node` offers, in Electron's order. A draft adds
+/// saving it into the collection and throwing it away; one no file holds yet offers nothing that
+/// needs the file.
+fn entries(node: &CatalogNode, draft: Option<Draft>) -> Vec<Entry<Action>> {
     let mut list = Vec::new();
     let group = node.kind.is_group();
     if !group && !matches!(verb(node), Verb::Unsupported) {
@@ -301,6 +383,25 @@ fn entries(node: &CatalogNode) -> Vec<Entry<Action>> {
             glyph(icons::COMMAND, ICON_SIZE, ""),
             Action::CopyAsCommand,
         ));
+        list.push(Entry::Separator);
+    }
+    if draft.is_some() {
+        list.extend([
+            Entry::item(
+                "Save to collection",
+                glyph(icons::SAVE, ICON_SIZE, ""),
+                Action::SaveDraft,
+            ),
+            Entry::item(
+                "Discard draft",
+                glyph(icons::CLOSE, ICON_SIZE, ""),
+                Action::DiscardDraft,
+            )
+            .danger(),
+        ]);
+        if draft == Some(Draft::New) {
+            return list;
+        }
         list.push(Entry::Separator);
     }
     if group {
@@ -467,8 +568,26 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                 }),
             });
         }
+        Action::SaveDraft => session.save_draft(store, &node_id),
+        // Asked first: the draft is the agent's work, and nothing else holds a copy of it.
+        Action::DiscardDraft => {
+            let body = if draft_of(store, &node_id) == Some(Draft::New) {
+                DISCARD_NEW_WARNING
+            } else {
+                DISCARD_EDITED_WARNING
+            };
+            session.ask(Ask::Confirm {
+                title: format!("Discard the draft of {}?", node.name),
+                body: body.to_owned(),
+                submit: "Discard".to_owned(),
+                on_confirm: Rc::new(move || session.discard_draft(store, &node_id)),
+            });
+        }
     }
 }
+
+const DISCARD_NEW_WARNING: &str = "The request was never saved to the collection, so it goes with the draft.";
+const DISCARD_EDITED_WARNING: &str = "The collection's file stays as it was before the agent edited it.";
 
 const CREATE_SUBMIT: &str = "Create";
 
@@ -581,9 +700,33 @@ fn TreeView() -> Element {
     let store = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let appearance = use_context::<AppearanceStore>();
+    let agents = use_context::<AgentsStore>();
     let row_height = use_memo(move || appearance.preferences.read().density.tokens().row);
+    let held = use_memo(move || {
+        held(
+            &store.tabs.read(),
+            &store.scratch.read(),
+            &agents.live.read(),
+            &store.tree.read(),
+        )
+    });
     let rows = use_memo(move || {
         let tree = store.tree.read();
+        let held = held.read();
+        if *store.held_only.read() && !held.is_empty() {
+            let mut ids: HashSet<String> = held.keys().cloned().collect();
+            // Both filters narrow: the agent's requests whose names the typed text matches.
+            if let Some(named) = tree.filter(&store.filter.read()) {
+                let matched: HashSet<&str> = named.matched.iter().map(|&at| tree.nodes[at].id.as_str()).collect();
+                ids.retain(|id| matched.contains(id.as_str()));
+            }
+            let filtered = tree.held(&ids);
+            return Rows {
+                rows: filtered.rows,
+                matched: filtered.matched,
+                filtering: true,
+            };
+        }
         match tree.filter(&store.filter.read()) {
             Some(filtered) => Rows {
                 rows: filtered.rows,
@@ -608,6 +751,31 @@ fn TreeView() -> Element {
     let mut menu = use_signal(|| None::<(String, f64, f64)>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dropped_at = use_signal(|| f64::NEG_INFINITY);
+    // An agent's reveal, or the reader's from the Agents section: the selected row, centred.
+    use_effect(move || {
+        if (store.reveal)() == 0 {
+            return;
+        }
+        spawn(async move {
+            dom::next_frame_within().await;
+            let Some(element) = scroller.peek().clone() else {
+                return;
+            };
+            let tree = store.tree.peek().clone();
+            let Some(index) = store
+                .selected
+                .peek()
+                .as_deref()
+                .and_then(|id| tree.position(id))
+                .and_then(|at| rows.peek().rows.iter().position(|row| *row == at))
+            else {
+                return;
+            };
+            let row = *row_height.peek();
+            let top = index as f64 * row - (*viewport.peek() - row) / 2.0;
+            element.set_scroll_top(top.max(0.0) as i32);
+        });
+    });
 
     let tree: Rc<Tree> = store.tree.read().clone();
     let status = *store.status.read();
@@ -676,12 +844,26 @@ fn TreeView() -> Element {
     let collapsed = store.collapsed.read();
     let selected_at = store.selected.read().as_deref().and_then(|id| tree.position(id));
     let decorations = store.git.read();
+    let held_rows = held.read();
+    let holding = if all.filtering {
+        HashSet::new()
+    } else {
+        tree.holding(&held_rows.keys().cloned().collect())
+    };
     let tabs = store.tabs.read();
     let unsaved: HashSet<&str> = tabs
         .tabs
         .iter()
         .filter(|tab| tab.dirty())
         .map(|tab| tab.node_id.as_str())
+        .collect();
+    let scratch = store.scratch.read();
+    let drafts: HashMap<&str, Draft> = scratch
+        .iter()
+        .map(|item| {
+            let kind = if item.is_new() { Draft::New } else { Draft::Edited };
+            (item.node_id.as_str(), kind)
+        })
         .collect();
     let filter = store.filter.read().clone();
     let filtering = all.filtering;
@@ -703,13 +885,22 @@ fn TreeView() -> Element {
             (false, false) => "hover:bg-hover",
         };
         let unsaved = unsaved.contains(node.id.as_str());
+        let agent_mark = match held_rows.get(&node.id) {
+            Some((title, running)) => Some((title.clone(), *running)),
+            None if folded && holding.contains(&at) => Some((HELD_INSIDE.to_owned(), false)),
+            None => None,
+        };
         let decoration = decorations.get(&node.id).copied();
         let mark_title = git::title(unsaved, decoration);
+        let draft = drafts.get(node.id.as_str()).copied();
         let name_class = match verb(node) {
             _ if group => NAME_GROUP,
+            // Grey until saved: the row is where the request will go, not a file that is there.
             Verb::Unsupported => NAME_UNSUPPORTED,
+            _ if draft == Some(Draft::New) => NAME_DRAFT,
             _ => NAME_REQUEST,
         };
+        let draggable = draft != Some(Draft::New);
         let split = if filtering { split_name(&node.name, &filter) } else { None };
         let click_tree = tree.clone();
         let menu_id = node.id.clone();
@@ -720,6 +911,11 @@ fn TreeView() -> Element {
                 key: "{node.id}",
                 id: "tree-row-{at}",
                 "data-node-id": "{node.id}",
+                "data-scratch": match draft {
+                    Some(Draft::New) => Some("new"),
+                    Some(Draft::Edited) => Some("edited"),
+                    None => None,
+                },
                 role: "treeitem",
                 aria_level: "{node.depth + 1}",
                 aria_selected: if selected { "true" } else { "false" },
@@ -741,7 +937,10 @@ fn TreeView() -> Element {
                     menu.set(Some((menu_id.clone(), point.x, point.y)));
                 },
                 onpointerdown: move |event| {
-                    if filtering || event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                    if filtering
+                        || !draggable
+                        || event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary)
+                    {
                         return;
                     }
                     let point = event.client_coordinates();
@@ -780,6 +979,16 @@ fn TreeView() -> Element {
                             "{after}"
                         },
                         None => rsx! { "{node.name}" },
+                    }
+                }
+                if let Some((title, running)) = agent_mark {
+                    span {
+                        class: "flex shrink-0 items-center",
+                        "data-agent-mark": if running { "running" } else { "held" },
+                        title: "{title}",
+                        role: "img",
+                        aria_label: "{title}",
+                        {glyph(icons::AGENT, MARK_SIZE, if running { "text-ok" } else { "text-glyph" })}
                     }
                 }
                 span {
@@ -958,7 +1167,7 @@ fn TreeView() -> Element {
             ContextMenu {
                 key: "{node.id}-{x}-{y}",
                 anchor: Anchor::pointer(x, y),
-                entries: entries(&node),
+                entries: entries(&node, draft_of(store, &node.id)),
                 on_pick: move |action| perform(store, session, action, &node),
                 on_dismiss: move |()| {
                     menu.set(None);
@@ -995,17 +1204,8 @@ mod tests {
     #[test]
     fn given_a_request_when_listing_the_menu_then_it_matches_electron() {
         let node = crate::model::tests::request("c/r", "c", 1000.0, 1);
-        let all = entries(&node);
-        let labels: Vec<&str> = all
-            .iter()
-            .map(|entry| match entry {
-                Entry::Item { label, .. } => label.as_ref(),
-                Entry::Separator => "-",
-                Entry::Label(text) => text.as_ref(),
-            })
-            .collect();
         assert_eq!(
-            labels,
+            labels(&entries(&node, None)),
             [
                 "Send",
                 "Copy as cURL or grpcurl",
@@ -1017,5 +1217,33 @@ mod tests {
                 "Delete"
             ]
         );
+    }
+
+    fn labels(all: &[Entry<Action>]) -> Vec<&str> {
+        all.iter()
+            .map(|entry| match entry {
+                Entry::Item { label, .. } => label.as_ref(),
+                Entry::Separator => "-",
+                Entry::Label(text) => text.as_ref(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn given_a_new_draft_when_listing_the_menu_then_it_offers_nothing_that_needs_a_file() {
+        let node = crate::model::tests::request("c/r", "c", 1000.0, 1);
+        assert_eq!(
+            labels(&entries(&node, Some(Draft::New))),
+            [
+                "Send",
+                "Copy as cURL or grpcurl",
+                "-",
+                "Save to collection",
+                "Discard draft"
+            ]
+        );
+        let edited = entries(&node, Some(Draft::Edited));
+        assert_eq!(labels(&edited)[3..6], ["Save to collection", "Discard draft", "-"]);
+        assert_eq!(labels(&edited).last(), Some(&"Delete"));
     }
 }

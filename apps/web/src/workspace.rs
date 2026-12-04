@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use protocol::{Catalog, GitFileStatus, GitStatus, Intent, SnapshotEnvironment};
+use protocol::scratch::{self, ScratchItem, ScratchList};
+use protocol::{Catalog, CatalogNode, GitFileStatus, GitStatus, Intent, SnapshotEnvironment};
 
 use crate::bridge;
 use crate::model::git::{self, GitDecoration};
@@ -38,6 +39,15 @@ pub struct WorkspaceStore {
     pub filter_focus: Signal<u32>,
     pub environments: Signal<Vec<SnapshotEnvironment>>,
     pub branch: Signal<Option<String>>,
+    /// Bumped when something outside the tree (an agent, the Agents section) shows a row: the
+    /// tree scrolls the selected row into view on each change.
+    pub reveal: Signal<u32>,
+    /// The Collections section's agent filter: only the rows agents hold, and their groups.
+    pub held_only: Signal<bool>,
+    /// The catalog's own rows, before the drafts' rows are laid in.
+    pub base: Signal<Rc<Vec<CatalogNode>>>,
+    /// What agents drafted in this workspace and nobody saved or threw away yet (record 100).
+    pub scratch: Signal<Vec<ScratchItem>>,
 }
 
 impl WorkspaceStore {
@@ -55,6 +65,10 @@ impl WorkspaceStore {
             filter_focus: Signal::new(0),
             environments: Signal::new(Vec::new()),
             branch: Signal::new(None),
+            reveal: Signal::new(0),
+            held_only: Signal::new(false),
+            base: Signal::new(Rc::new(Vec::new())),
+            scratch: Signal::new(Vec::new()),
         }
     }
 
@@ -71,8 +85,39 @@ impl WorkspaceStore {
             self.collapsed.set(HashSet::new());
             self.filter.set(String::new());
             self.tabs.set(Tabs::default());
+            self.held_only.set(false);
+            self.scratch.set(Vec::new());
             self.root.set(root);
         }
+        self.base.set(Rc::new(nodes));
+        self.rebuild();
+    }
+
+    /// The drafts the shell pushed; a list for another workspace is a late one and is dropped.
+    pub fn apply_scratch(mut self, list: ScratchList) {
+        if self.root.peek().as_deref() != Some(list.root.as_str()) || *self.scratch.peek() == list.items {
+            return;
+        }
+        self.scratch.set(list.items);
+        self.rebuild();
+    }
+
+    /// The draft that stands in for `node_id`, new request or edit of one.
+    pub fn draft(self, node_id: &str) -> Option<ScratchItem> {
+        self.scratch.peek().iter().find(|item| item.node_id == node_id).cloned()
+    }
+
+    /// Drops a draft the shell has thrown away, ahead of its push saying so.
+    pub fn forget_draft(mut self, node_id: &str) {
+        if self.scratch.peek().iter().any(|item| item.node_id == node_id) {
+            self.scratch.write().retain(|item| item.node_id != node_id);
+            self.rebuild();
+        }
+    }
+
+    fn rebuild(mut self) {
+        let mut nodes = self.base.peek().as_ref().clone();
+        scratch::merge(&mut nodes, &self.scratch.peek());
         let tree = Tree::new(nodes);
         if self
             .selected
@@ -134,6 +179,19 @@ impl WorkspaceStore {
         if let Some(node) = tree.get(id) {
             self.tabs.write().open(node);
         }
+    }
+
+    /// Unfolds the groups above `id`, selects it and scrolls its row into view.
+    pub fn reveal_node(mut self, id: &str) {
+        let tree = self.tree.peek().clone();
+        if tree.get(id).is_none() {
+            return;
+        }
+        for ancestor in tree.ancestors(id) {
+            self.expand(&ancestor);
+        }
+        self.select(id);
+        self.reveal += 1;
     }
 
     /// Closes a tab without asking; the strip asks first for a dirty one.

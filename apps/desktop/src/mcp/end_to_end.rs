@@ -10,6 +10,7 @@ use super::{Backend, Known, Mcp, Shared};
 use crate::engine_host::{HostCall, InProcess};
 use crate::hosts::Reply;
 use crate::live::tests::fixture;
+use crate::scratch::Scratch;
 
 const TOKEN: &str = "test-token";
 const CLIENT: &str = "Claude Code";
@@ -18,6 +19,8 @@ struct Fixture {
     root: String,
     host: OnceLock<InProcess>,
     shared: Arc<OnceLock<Weak<Shared>>>,
+    scratch: Arc<Scratch>,
+    /// The roots whose drafts the window was told of.
     changed: Mutex<Vec<String>>,
     activity: Mutex<Vec<McpActivity>>,
     attributed: Mutex<Vec<(String, HistoryAgent)>>,
@@ -51,11 +54,15 @@ impl Backend for Arc<Fixture> {
         None
     }
 
-    fn changed(&self, _root: &str, node_ids: Vec<String>) {
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        Some(Arc::clone(&self.scratch))
+    }
+
+    fn scratch_changed(&self, root: &str) {
         self.changed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(node_ids);
+            .push(root.to_owned());
     }
 
     fn note(&self, _line: &str) {}
@@ -77,6 +84,7 @@ impl Backend for Arc<Fixture> {
 
 struct Serving {
     _dir: tempfile::TempDir,
+    _profile: tempfile::TempDir,
     fixture: Arc<Fixture>,
     mcp: Mcp,
     url: String,
@@ -85,10 +93,12 @@ struct Serving {
 
 fn serving(allow_edit: bool) -> Serving {
     let (dir, root) = fixture();
+    let profile = tempfile::tempdir().unwrap();
     let fixture = Arc::new(Fixture {
         root,
         host: OnceLock::new(),
         shared: Arc::new(OnceLock::new()),
+        scratch: Arc::new(Scratch::new(profile.path())),
         changed: Mutex::new(Vec::new()),
         activity: Mutex::new(Vec::new()),
         attributed: Mutex::new(Vec::new()),
@@ -100,6 +110,7 @@ fn serving(allow_edit: bool) -> Serving {
         port: 0,
         allow_run: true,
         allow_edit,
+        ..McpSettings::default()
     });
     let McpState::Listening { url } = mcp.state() else {
         panic!("not listening: {:?}", mcp.state());
@@ -107,6 +118,7 @@ fn serving(allow_edit: bool) -> Serving {
     let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
     Serving {
         _dir: dir,
+        _profile: profile,
         fixture,
         mcp,
         url,
@@ -116,6 +128,12 @@ fn serving(allow_edit: bool) -> Serving {
 
 impl Serving {
     fn post(&self, body: &Value, headers: &[(&str, &str)]) -> (u16, String) {
+        let (status, text, _) = self.exchange(body, headers);
+        (status, text)
+    }
+
+    /// A request's status, body and the session id it was answered with.
+    fn exchange(&self, body: &Value, headers: &[(&str, &str)]) -> (u16, String, Option<String>) {
         let mut request = self
             .agent
             .post(&self.url)
@@ -126,7 +144,16 @@ impl Serving {
         }
         let mut response = request.send(body.to_string()).unwrap();
         let status = response.status().as_u16();
-        (status, response.body_mut().read_to_string().unwrap_or_default())
+        let session = response
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        (
+            status,
+            response.body_mut().read_to_string().unwrap_or_default(),
+            session,
+        )
     }
 
     fn rpc(&self, method: &str, params: Value) -> Value {
@@ -199,6 +226,56 @@ fn given_an_agent_when_it_initializes_then_the_server_names_itself() {
 }
 
 #[test]
+fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_calls_carry_that_name() {
+    let serving = serving(false);
+    let bearer = format!("Bearer {TOKEN}");
+    let initialize = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "opencode", "version": "1" },
+        },
+    });
+    let list = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "list_workspaces", "arguments": {} },
+    });
+
+    let (status, _, session) = serving.exchange(
+        &initialize,
+        &[("Authorization", &bearer), ("User-Agent", "opencode/latest/2.2.5/cli")],
+    );
+    assert_eq!(status, 200);
+    let session = session.expect("initialize is answered with a session id");
+    let (status, _, again) = serving.exchange(
+        &list,
+        &[
+            ("Authorization", &bearer),
+            ("User-Agent", "node"),
+            ("Mcp-Session-Id", &session),
+        ],
+    );
+    assert_eq!((status, again), (200, None));
+    assert_eq!(
+        serving
+            .post(&list, &[("Authorization", &bearer), ("User-Agent", "curl")])
+            .0,
+        200
+    );
+
+    let clients: Vec<Option<String>> = serving
+        .fixture
+        .activity
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|activity| activity.client.clone())
+        .collect();
+    assert_eq!(clients, [Some("opencode".to_owned()), Some("curl".to_owned())]);
+}
+
+#[test]
 fn given_edits_not_allowed_when_tools_are_listed_then_only_reading_and_running_are() {
     let serving = serving(false);
 
@@ -254,19 +331,62 @@ fn given_a_name_when_read_then_a_unique_one_resolves_and_an_unknown_one_is_refus
 }
 
 #[test]
-fn given_a_request_when_written_back_then_the_window_hears_of_it() {
+fn given_a_request_when_written_back_then_a_draft_holds_it_and_the_file_is_untouched() {
     let serving = serving(true);
     let (read, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
     let text = read["text"].as_str().unwrap().to_owned();
+    let file = read["file"].as_str().unwrap().to_owned();
+    let drafted = format!("{text}# an agent's note\n");
 
     let (written, error) = serving.tool(
         "write_request",
-        json!({ "request": "payment/Echo", "text": format!("{text}\n") }),
+        json!({ "request": "payment/Echo", "text": drafted.clone() }),
     );
+    let (reread, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
 
     assert!(!error, "{written}");
+    assert_eq!(written["draft"], true, "{written}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert_eq!(reread["text"], drafted.as_str());
     let changed = serving.fixture.changed.lock().unwrap().clone();
-    assert_eq!(changed, vec![read["id"].as_str().unwrap().to_owned()]);
+    assert_eq!(changed, vec![serving.fixture.root.clone()]);
+}
+
+#[test]
+fn given_a_draft_when_run_then_the_draft_is_sent_and_the_file_is_untouched() {
+    let serving = serving(true);
+    let (read, _) = serving.tool("read_request", json!({ "request": "payment/Echo" }));
+    let text = read["text"].as_str().unwrap().to_owned();
+    let file = read["file"].as_str().unwrap().to_owned();
+    let drafted = format!("{text}# an agent's note\n");
+    serving.tool("write_request", json!({ "request": "payment/Echo", "text": drafted }));
+
+    let (run, error) = serving.tool("run", json!({ "request": "payment/Echo", "wait_seconds": 30 }));
+
+    assert!(!error, "{run}");
+    assert_eq!(run["done"], true, "{run}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
+fn given_collection_writes_turned_off_when_an_import_is_asked_then_it_is_refused() {
+    let serving = serving(true);
+    serving.mcp.apply(McpSettings {
+        enabled: true,
+        port: serving.mcp.settings().port,
+        allow_run: true,
+        allow_edit: true,
+        write_collection: false,
+        ..McpSettings::default()
+    });
+
+    let (refused, refusal) = serving.tool(
+        "import_request",
+        json!({ "command": "curl https://example.com", "into": "payment" }),
+    );
+
+    assert!(refusal, "{refused}");
+    assert!(refused.as_str().unwrap().contains("keeps agents out"), "{refused}");
 }
 
 #[test]

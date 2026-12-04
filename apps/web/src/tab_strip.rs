@@ -238,6 +238,16 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                                 }
                             },
                             {label(tab, node.as_ref())}
+                            if let Some(mark) = &tab.agent {
+                                span {
+                                    class: "flex shrink-0 items-center",
+                                    "data-testid": "tab-agent",
+                                    title: "{mark.title()}",
+                                    role: "img",
+                                    aria_label: "{mark.title()}",
+                                    {glyph(icons::AGENT, icons::MARK_SIZE, "text-glyph")}
+                                }
+                            }
                             button {
                                 r#type: "button",
                                 class: CLOSE_BUTTON,

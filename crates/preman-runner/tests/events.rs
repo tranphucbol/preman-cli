@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use preman_errors::{Exit, PremanError};
 use preman_runner::{
-    AbortSignal, BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult,
-    RunThread, SelectionPort, run_selection,
+    AbortSignal, BodyStore, EnvironmentChoice, RunDraft, RunPorts, RunSelectionArgs,
+    RunSelectionResult, RunThread, SelectionPort, run_selection,
 };
 use preman_workspace::collections::{RunTarget, target_label};
 use preman_workspace::environments::EnvironmentEntry;
@@ -174,6 +174,66 @@ fn givenSink_whenRequestSent_thenTargetAndSentBodyDescribeTheWire() {
     assert_eq!(sent["target"], format!("POST {}/login", http()));
     assert_eq!(sent["sent"]["method"], "POST");
     assert_eq!(sent["sent"]["url"], format!("{}/login", http()));
+}
+
+fn draft(yaml: &str, file_path: Option<String>) -> Option<RunDraft> {
+    Some(RunDraft {
+        document: preman_yaml::parse::parse(yaml, preman_yaml::parse::Mode::Strict).expect("yaml"),
+        file_path,
+    })
+}
+
+#[test]
+fn given_a_draft_for_a_request_when_run_then_the_draft_is_sent_and_the_file_is_left_alone() {
+    let args = RunSelectionArgs {
+        draft: draft(
+            "$kind: http-request\nurl: \"{{http_url}}/login?from=draft\"\nmethod: POST\n",
+            None,
+        ),
+        ..selection_args("admin/Login")
+    };
+    let file = format!("{}/postman/collections/admin/Login.request.yaml", args.dir);
+    let before = std::fs::read_to_string(&file).expect("login");
+
+    let observed = observe(&args, false);
+
+    let sent = first_of(&observed.events, "request-sent").expect("request-sent");
+    assert_eq!(sent["sent"]["url"], format!("{}/login?from=draft", http()));
+    assert_eq!(std::fs::read_to_string(&file).expect("login"), before);
+}
+
+#[test]
+fn given_a_draft_no_file_holds_when_run_then_it_runs_in_its_folder_without_a_file() {
+    let dir = text(&support::fixture_http_ws());
+    let file_path = format!("{dir}/postman/collections/admin/Draft.request.yaml");
+    let args = RunSelectionArgs {
+        selector: None,
+        draft: draft(
+            "$kind: http-request\nname: Draft\nurl: \"{{http_url}}/login\"\nmethod: POST\n",
+            Some(file_path.clone()),
+        ),
+        ..selection_args("admin/Login")
+    };
+
+    let observed = observe(&args, false);
+
+    let start = first_of(&observed.events, "request-start").expect("request-start");
+    assert_eq!(start["name"], "Draft");
+    let sent = first_of(&observed.events, "request-sent").expect("request-sent");
+    assert_eq!(sent["sent"]["url"], format!("{}/login", http()));
+    assert!(!std::path::Path::new(&file_path).exists());
+}
+
+#[test]
+fn given_a_draft_for_a_folder_when_run_then_it_is_refused() {
+    let args = RunSelectionArgs {
+        draft: draft("$kind: http-request\nurl: http://x\n", None),
+        ..selection_args("admin")
+    };
+
+    let error = observe(&args, false).result.expect_err("a folder");
+
+    assert!(error.message.contains("a draft stands in for one request"));
 }
 
 #[test]

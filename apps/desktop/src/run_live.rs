@@ -11,12 +11,16 @@ use preman_api::PremanError;
 use preman_api::catalog::{Catalog, NodeKind};
 use preman_api::host::EngineHost;
 use preman_api::selection::EnvironmentChoice;
-use preman_runner::{FAIL_ON_AMBIGUITY, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, SelectionPort};
+use preman_runner::{
+    FAIL_ON_AMBIGUITY, RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, SelectionPort,
+};
 use preman_workspace::collections::RunTarget;
 use preman_workspace::environments::EnvironmentEntry;
+use preman_workspace::path;
 use protocol::{EngineError, RunArgs};
 
 use crate::live::engine_error;
+use crate::protos::draft_document;
 use crate::reports::Reports;
 use crate::runs::{Run, Runner};
 
@@ -47,9 +51,30 @@ impl LiveRunner {
     fn selection(&self, args: &RunArgs) -> Result<RunSelectionArgs, PremanError> {
         let root = self.host.root().to_owned();
         let catalog = self.host.shared_catalog()?;
+        let document = args.draft.as_ref().map(draft_document).transpose()?;
+        let known = catalog.nodes.iter().any(|node| node.id == args.node_id);
+        // A draft no file holds yet runs where it would be saved; any other draft stands in for
+        // the request the selector finds.
+        let (selector, draft) = match document {
+            Some(document) if !known => (
+                None,
+                Some(RunDraft {
+                    document,
+                    file_path: Some(path::join(&[&root, &args.node_id])),
+                }),
+            ),
+            document => (
+                Some(selector_for(&catalog, &args.node_id)?),
+                document.map(|document| RunDraft {
+                    document,
+                    file_path: None,
+                }),
+            ),
+        };
         Ok(RunSelectionArgs {
             dir: root.clone(),
-            selector: Some(selector_for(&catalog, &args.node_id)?),
+            selector,
+            draft,
             env: environment(args.environment.as_ref()),
             cert_base_dir: root.clone(),
             timeout_ms: args.timeout_ms.map_or(DEFAULT_REQUEST_TIMEOUT_MS, millis),
@@ -341,6 +366,26 @@ mod tests {
         let report = harness.reports.report(&run_id, ReportFormat::Json).unwrap();
         assert_eq!(report.text, "single payment/Echo Json");
         assert_eq!(report.suggested_name, format!("payment-Echo-{run_id}.json"));
+    }
+
+    #[test]
+    fn given_a_draft_no_file_holds_when_sent_then_it_runs_in_its_folder_and_writes_nothing() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let harness = Harness::new(|root| sole_url(root, &format!("127.0.0.1:{port}")));
+        let draft_id = "postman/collections/payment/Draft.request.yaml";
+        let text = std::fs::read_to_string(Path::new(&harness.root).join(ECHO))
+            .unwrap()
+            .replacen("name: Echo", "name: Draft", 1);
+        let mut args = RunArgs::new(draft_id);
+        args.draft = Some(protocol::RequestDraft::Text { text });
+
+        let run_id = harness.send(args);
+        let labels = labels(&harness.until_done());
+
+        assert!(labels.contains(&"response-failure".to_owned()), "{labels:?}");
+        let report = harness.reports.report(&run_id, ReportFormat::Json).unwrap();
+        assert_eq!(report.text, "single payment/Draft Json");
+        assert!(!Path::new(&harness.root).join(draft_id).exists());
     }
 
     #[test]

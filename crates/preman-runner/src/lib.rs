@@ -51,6 +51,6 @@ pub use preman_api::selection::EnvironmentChoice;
 #[cfg(feature = "engine")]
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
-pub use run::{RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};
+pub use run::{RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};
 #[cfg(feature = "engine")]
 pub use schema_override::SchemaOverride;

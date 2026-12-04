@@ -26,7 +26,9 @@ use preman_workspace::definitions::{GroupDefinition, collection_variables_of};
 use preman_workspace::discover::Workspace;
 use preman_workspace::environments::{EnvironmentEntry, save_environment_values};
 use preman_workspace::files::FileReader;
-use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, Protocol, parse_request_file};
+use preman_workspace::request_file::{
+    GRPC_KIND, HTTP_KIND, Protocol, parse_request_document, parse_request_file,
+};
 use preman_workspace::resources::Resources;
 use preman_yaml::Value as Yaml;
 use serde_json::Value;
@@ -81,6 +83,8 @@ pub struct RunOptions<'a> {
     pub bodies: Option<Arc<Mutex<BodyStore>>>,
     /// Stops the run: the request's own call and any `pm.sendRequest` it waits on.
     pub signal: Option<AbortSignal>,
+    /// The document a single-request run sends in place of the request's file.
+    pub draft: Option<&'a Yaml>,
 }
 
 /// What a run owns for as long as it runs: the sandbox its scripts share (so a library one
@@ -347,7 +351,11 @@ pub fn run_request(
         events.start(&run.entry.name, run.iteration);
     }
 
-    let result = parse_request_file(run.entry).and_then(|parsed| match parsed.protocol {
+    let parsed = match options.draft {
+        Some(document) => parse_request_document(document, run.entry),
+        None => parse_request_file(run.entry),
+    };
+    let result = parsed.and_then(|parsed| match parsed.protocol {
         Protocol::Grpc => grpc::run_grpc_request(machine, options, run, &parsed.request, &events),
         Protocol::Http => http::run_http_request(machine, options, run, &parsed.request, &events),
     });

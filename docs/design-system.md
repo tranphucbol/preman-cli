@@ -501,6 +501,23 @@ already there, while one that arrives first grows into the empty run and shifts 
 carries its **own** glyph — `icons.rs` is the audit precisely so that the second control to want
 a download arrow has to answer why it is not the first one.
 
+The MCP chip (`McpChip` in `mcp_chip.rs`) is the second, in the status bar: the same geometry at
+the status bar's `text-2xs`, before the console toggle. Its state is a `size-1.5` dot, one hue at
+three strengths — an outline in `glyph` while idle, `ok/50` for agents seen lately, full `ok`
+while a call runs — and `danger` only when the server stopped. It has no accent: it reports, and
+the thing to press is wherever it leads. The sidebar's sections (`sidebar_sections.rs`) fold under
+`h-tab` headers in `text-xs` `ink-dim`, sentence case, with no counts; Collections keeps at least
+30% of the height and the sections below it are as tall as their rows. A chosen environment is
+said by its check alone, never a fill: the tree's selection is the sidebar's one filled row. The
+Agents section steps its levels as the tree does, 12px each, and a call row names its tool in the
+monospace face with no verb before it; a refused call says `failed` in `danger` where its duration
+would be, and its request counts the failures after its calls, so red is on the word and never the
+row. The robot mark on a tree row is `MARK_SIZE` in `glyph`, `ok` while the agent's run is in
+flight, in a column of its own before the git mark. A request an agent drafted and no file holds
+yet (record 100) is told apart by its name in `ink-dim` italic, not by a badge, and not in
+`ink-faint`, which is the colour of a row the app cannot send: a draft can be sent. The row is a
+place the request will go, and its menu says how it gets there.
+
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines
 come the whole way from the engine's `PremanError`, the CLI prints all of them, and a window that drops

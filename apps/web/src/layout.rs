@@ -3,7 +3,7 @@
 //! exchange is remounted with every tab) and the next launch opens on the same arrangement.
 
 use dioxus::prelude::*;
-use protocol::session::Layout;
+use protocol::session::{Layout, SidebarSections};
 
 use crate::bridge;
 use crate::dom;
@@ -27,6 +27,7 @@ pub struct LayoutStore {
     pub request: Signal<f64>,
     pub command: Signal<f64>,
     pub runner: Signal<f64>,
+    pub sections: Signal<SidebarSections>,
 }
 
 impl LayoutStore {
@@ -38,6 +39,7 @@ impl LayoutStore {
             request: Signal::new(layout.request.unwrap_or(REQUEST_DEFAULT)),
             command: Signal::new(layout.command.unwrap_or(COMMAND_DEFAULT)),
             runner: Signal::new(layout.runner.unwrap_or(RUNNER_LIST_DEFAULT)),
+            sections: Signal::new(layout.sections.unwrap_or_default()),
         }
     }
 }
@@ -60,6 +62,7 @@ pub fn use_layout_persistence(layout: LayoutStore, console_open: Signal<bool>) {
             request: Some((layout.request)()),
             command: Some((layout.command)()),
             runner: Some((layout.runner)()),
+            sections: Some((layout.sections)()),
         };
         // The first run is what was read at launch: writing it back would only touch the file.
         if *first.peek() {

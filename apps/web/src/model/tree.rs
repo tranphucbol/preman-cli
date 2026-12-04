@@ -129,6 +129,59 @@ impl Tree {
             .collect();
         Some(Filtered { rows, matched })
     }
+
+    /// The groups above `id`, outermost first: what must be unfolded for its row to show.
+    pub fn ancestors(&self, id: &str) -> Vec<String> {
+        let mut chain = Vec::new();
+        let mut at = self.position(id).and_then(|at| self.parent(at));
+        while let Some(parent) = at {
+            chain.push(self.nodes[parent].id.clone());
+            at = self.parent(parent);
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// The rows an agent holds and the groups above them, in catalog order and unfolded: the
+    /// Collections section's agent filter. `matched` is the held rows themselves.
+    pub fn held(&self, ids: &HashSet<String>) -> Filtered {
+        let mut keep = vec![false; self.nodes.len()];
+        let mut matched = HashSet::new();
+        for id in ids {
+            let Some(at) = self.position(id) else {
+                continue;
+            };
+            matched.insert(at);
+            keep[at] = true;
+            let mut up = self.parent(at);
+            while let Some(parent) = up {
+                keep[parent] = true;
+                up = self.parent(parent);
+            }
+        }
+        let rows = keep
+            .iter()
+            .enumerate()
+            .filter_map(|(at, kept)| kept.then_some(at))
+            .collect();
+        Filtered { rows, matched }
+    }
+
+    /// The groups that hold a held row somewhere below them: a folded one shows the mark too, so
+    /// an agent's tab is never hidden behind a fold.
+    pub fn holding(&self, ids: &HashSet<String>) -> HashSet<usize> {
+        let mut groups = HashSet::new();
+        for id in ids {
+            let mut up = self.position(id).and_then(|at| self.parent(at));
+            while let Some(parent) = up {
+                if !groups.insert(parent) {
+                    break;
+                }
+                up = self.parent(parent);
+            }
+        }
+        groups
+    }
 }
 
 /// Trimmed and case-folded; empty when there is nothing to filter by.
@@ -221,6 +274,30 @@ mod tests {
 
     fn names(tree: &Tree, rows: &[usize]) -> Vec<String> {
         rows.iter().map(|at| tree.nodes[*at].name.clone()).collect()
+    }
+
+    #[test]
+    fn given_a_nested_request_when_its_ancestors_are_asked_then_they_come_outermost_first() {
+        let tree = sample();
+        assert_eq!(
+            tree.ancestors("payments/refunds/Create refund"),
+            ["payments", "payments/refunds"]
+        );
+        assert!(tree.ancestors("users").is_empty());
+        assert!(tree.ancestors("missing").is_empty());
+    }
+
+    #[test]
+    fn given_held_requests_when_filtered_then_only_they_and_their_groups_show() {
+        let tree = sample();
+        let held = HashSet::from(["payments/refunds/Create refund".to_owned(), "gone".to_owned()]);
+        let filtered = tree.held(&held);
+        assert_eq!(
+            names(&tree, &filtered.rows),
+            ["payments", "payments/refunds", "payments/refunds/Create refund"]
+        );
+        assert_eq!(filtered.matched, HashSet::from([2]));
+        assert_eq!(tree.holding(&held), HashSet::from([0, 1]));
     }
 
     #[test]

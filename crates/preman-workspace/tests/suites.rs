@@ -12,8 +12,8 @@ use preman_workspace::atomic::{
     bundled_proto_root, installed_proto_roots, with_bundled_proto_root,
 };
 use preman_workspace::collections::{
-    RequestEntry, RunTarget, list_groups, list_requests, resolve_request, resolve_selector,
-    target_label, target_labels, target_path,
+    RequestEntry, RunTarget, entry_at, list_groups, list_requests, resolve_request,
+    resolve_selector, target_label, target_labels, target_path,
 };
 use preman_workspace::definitions::{GroupDefinition, GroupKind};
 use preman_workspace::discover::{Workspace, find_workspace, require_workspace};
@@ -467,6 +467,39 @@ fn given_ambiguous_substring_when_resolving_then_returns_all_candidates() {
     let result = resolve_request(&requests(), "o");
     assert!(result.matched.is_none());
     assert!(result.candidates.len() > 1);
+}
+
+#[test]
+fn given_a_document_for_a_file_not_written_when_placed_then_it_takes_the_folders_above_it() {
+    let ws = fixture_workspace();
+    let deep = entry_of("payment/nested/Deep Echo");
+    let file_path = format!("{}/Draft.request.yaml", path::dirname(&deep.file_path));
+    let raw = preman_yaml::parse::parse(
+        "$kind: http-request\nname: Draft\nmethod: post\nurl: http://x\n",
+        preman_yaml::parse::Mode::Strict,
+    )
+    .expect("yaml");
+
+    let entry = entry_at(&ws, &file_path, &raw).expect("entry");
+
+    assert_eq!(entry.path, "payment/nested/Draft");
+    assert_eq!(
+        entry.file,
+        "postman/collections/payment/nested/Draft.request.yaml"
+    );
+    assert_eq!(entry.ancestors, deep.ancestors);
+    assert_eq!(entry.label.as_deref(), Some("POST"));
+}
+
+#[test]
+fn given_a_path_outside_the_collections_when_placed_then_it_is_refused() {
+    let ws = fixture_workspace();
+    let file_path = format!("{}/Draft.request.yaml", ws.root);
+    let raw = Value::Null;
+
+    let error = entry_at(&ws, &file_path, &raw).expect_err("outside");
+
+    assert!(error.message.contains("is not inside a collection"));
 }
 
 // ---- workspace.test.ts: collection tree ordering ----------------------------------------------

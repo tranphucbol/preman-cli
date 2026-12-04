@@ -9,31 +9,39 @@
 mod bridge;
 #[cfg(test)]
 mod end_to_end;
+pub mod live;
 pub mod runs;
 mod tools;
+pub mod ui;
+mod window;
 
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use protocol::EnginePush;
 use protocol::history::{HistoryAgent, HistoryEntry, HistoryQuery, HistoryRow};
-use protocol::mcp::{MCP_CLIENT_HEADER, MCP_PATH, McpActivity, McpOutcome, McpSettings, McpState};
+use protocol::mcp::{
+    MCP_CLIENT_HEADER, MCP_LIVE_EVENT, MCP_PATH, McpActivity, McpLive, McpOutcome, McpSettings, McpState, McpUiAnswer,
+    McpUiRequest,
+};
 use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
+use crate::Shell;
 use crate::diagnostics::Level;
 use crate::engine_host::HostCall;
 use crate::hosts::Reply;
-use crate::{Shell, engine};
+use crate::scratch::Scratch;
 use preman_history::History;
 
 pub use bridge::serve as serve_bridge;
@@ -53,8 +61,6 @@ pub trait Backend: Send + Sync + 'static {
     fn workspaces(&self) -> Vec<Known>;
     /// The environment the window last chose for `root`.
     fn environment(&self, root: &str) -> Option<Option<String>>;
-    /// An agent changed `node_ids` on disk: an open tab reloads, or says it conflicts.
-    fn changed(&self, root: &str, node_ids: Vec<String>);
     fn note(&self, line: &str);
     /// The run an agent started is the agent's in the history (record 095).
     fn attribute(&self, _root: &str, _run_id: &str, _agent: HistoryAgent, _environment: Option<String>) {}
@@ -71,19 +77,70 @@ pub trait Backend: Send + Sync + 'static {
     fn history_body(&self, _id: i64, _length: u64) -> Option<String> {
         None
     }
+    /// The calls or the server's state changed: the window's chip and Agents section redraw.
+    fn live_changed(&self) {}
+    /// Asks the window to do `request`; `None` when there is no window or it did not answer in
+    /// time.
+    fn window(&self, _request: McpUiRequest) -> Option<McpUiAnswer> {
+        None
+    }
+    /// Brings the window forward, when the user allowed agents to.
+    fn raise(&self) {}
+    /// Where agents' drafts are kept (record 100); `None` keeps none, and creating one is refused.
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        None
+    }
+    /// A workspace's drafts changed: the tree and the open tabs follow.
+    fn scratch_changed(&self, _root: &str) {}
 }
 
-/// What an agent's client calls itself: the name the stdio bridge passes on from `initialize`,
-/// or else its HTTP client's `User-Agent`.
-pub fn client(headers: &HeaderMap) -> Option<String> {
-    [MCP_CLIENT_HEADER, header::USER_AGENT.as_str()]
-        .iter()
-        .find_map(|name| headers.get(*name).and_then(|value| value.to_str().ok()))
+fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(CLIENT_NAME_CHARS).collect())
 }
 
+/// The session id an `initialize` is answered with carries the client's name, so every later
+/// call names its agent: the server stays stateless (record 099), rmcp ignores the id, and a
+/// client keeps sending it through an app restart. The random part keeps two connections apart.
+fn session_id(name: &str) -> Option<String> {
+    let mut nonce = [0u8; SESSION_NONCE_BYTES];
+    SystemRandom::new().fill(&mut nonce).ok()?;
+    Some(format!(
+        "{SESSION_PREFIX}{}{SESSION_SEPARATOR}{}",
+        URL_SAFE_NO_PAD.encode(name.as_bytes()),
+        URL_SAFE_NO_PAD.encode(nonce)
+    ))
+}
+
+fn session_name(headers: &HeaderMap) -> Option<String> {
+    let id = headers.get(SESSION_HEADER)?.to_str().ok()?;
+    let encoded = id.strip_prefix(SESSION_PREFIX)?.split(SESSION_SEPARATOR).next()?;
+    let name = String::from_utf8(URL_SAFE_NO_PAD.decode(encoded).ok()?).ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.chars().take(CLIENT_NAME_CHARS).collect())
+}
+
+/// The name in an `initialize` request's `clientInfo`.
+fn introduced(body: &[u8]) -> Option<String> {
+    let message: serde_json::Value = serde_json::from_slice(body).ok()?;
+    if message.get("method")?.as_str()? != INITIALIZE {
+        return None;
+    }
+    let name = message.pointer("/params/clientInfo/name")?.as_str()?.trim();
+    (!name.is_empty()).then(|| name.chars().take(CLIENT_NAME_CHARS).collect())
+}
+
+const SESSION_HEADER: &str = "mcp-session-id";
+const SESSION_PREFIX: &str = "preman-agent.";
+const SESSION_SEPARATOR: char = '.';
+const SESSION_NONCE_BYTES: usize = 9;
+const INITIALIZE: &str = "initialize";
+/// rmcp's own limit on a request body; one past it is refused here as it would be there.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// A client name longer than this is cut: it is shown in a list row.
 const CLIENT_NAME_CHARS: usize = 80;
 /// What a refused request is listed as: without the token its body is not read.
@@ -104,10 +161,21 @@ pub struct Shared {
     settings: RwLock<McpSettings>,
     token: RwLock<String>,
     pub runs: Collector,
+    pub live: live::Live,
     pub backend: Box<dyn Backend>,
 }
 
 impl Shared {
+    /// Who is calling: the name the stdio bridge passes on; else the name an HTTP client gave
+    /// at `initialize`, which comes back in the session id it was answered with; else its
+    /// `User-Agent`. OpenCode, for one, introduces itself as `opencode` and then calls with a
+    /// runtime's `User-Agent` (`node`).
+    pub fn client(&self, headers: &HeaderMap) -> Option<String> {
+        header_value(headers, MCP_CLIENT_HEADER)
+            .or_else(|| session_name(headers))
+            .or_else(|| header_value(headers, header::USER_AGENT.as_str()))
+    }
+
     pub fn settings(&self) -> McpSettings {
         self.settings.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -141,6 +209,7 @@ impl Mcp {
                 settings: RwLock::new(McpSettings::default()),
                 token: RwLock::new(token),
                 runs: Collector::default(),
+                live: live::Live::default(),
                 backend,
             }),
             server: Mutex::new(Server {
@@ -153,6 +222,11 @@ impl Mcp {
     /// Takes `settings`, listening or stopping as they say. Only turning it on or off and the port
     /// restart the listener; an agent mid-call keeps its answer when only a permission changed.
     pub fn apply(&self, settings: McpSettings) {
+        self.listen_as(settings);
+        self.shared.backend.live_changed();
+    }
+
+    fn listen_as(&self, settings: McpSettings) {
         *self.shared.settings.write().unwrap_or_else(PoisonError::into_inner) = settings.clone();
         let mut server = self.server.lock().unwrap_or_else(PoisonError::into_inner);
         let same = server
@@ -192,6 +266,14 @@ impl Mcp {
 
     pub fn settings(&self) -> McpSettings {
         self.shared.settings()
+    }
+
+    /// What the window's chip and Agents section show.
+    pub fn live(&self) -> McpLive {
+        McpLive {
+            state: self.state(),
+            calls: self.shared.live.calls(),
+        }
     }
 
     pub fn token(&self) -> String {
@@ -289,18 +371,43 @@ async fn authorize(State(shared): State<Arc<Shared>>, request: Request, next: Ne
         .and_then(|value| value.strip_prefix("Bearer "));
     let token = shared.token();
     if presented.is_some_and(|presented| same(presented.as_bytes(), token.as_bytes())) {
-        return next.run(request).await;
+        return named(request, next).await;
     }
     shared.backend.activity(McpActivity {
         at: crate::store::now_ms() as u64,
         tool: UNAUTHORIZED_TOOL.to_owned(),
         outcome: McpOutcome::Unauthorized,
         duration_ms: 0,
-        client: client(request.headers()),
+        client: shared.client(request.headers()),
         root: None,
         target: None,
     });
     (StatusCode::UNAUTHORIZED, UNAUTHORIZED).into_response()
+}
+
+/// Serves an authorized request, answering an `initialize` from a client with no session yet
+/// with a session id that carries the name it gave.
+async fn named(request: Request, next: Next) -> Response {
+    if request.method() != Method::POST || request.headers().contains_key(SESSION_HEADER) {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let name = introduced(&bytes);
+    let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+    let id = name
+        .as_deref()
+        .and_then(session_id)
+        .and_then(|id| HeaderValue::from_str(&id).ok());
+    if let Some(id) = id
+        && response.status().is_success()
+        && !response.headers().contains_key(SESSION_HEADER)
+    {
+        response.headers_mut().insert(SESSION_HEADER, id);
+    }
+    response
 }
 
 /// Compares in time that does not depend on where the first difference is.
@@ -341,15 +448,6 @@ impl Backend for AppBackend {
         self.0.try_state::<Shell>()?.store.active_environment(root)
     }
 
-    fn changed(&self, root: &str, node_ids: Vec<String>) {
-        let Some(shell) = self.0.try_state::<Shell>() else {
-            return;
-        };
-        if shell.attached().as_deref() == Some(root) {
-            let _ = self.0.emit(engine::PUSH_EVENT, EnginePush::ExternalChange { node_ids });
-        }
-    }
-
     fn note(&self, line: &str) {
         if let Some(shell) = self.0.try_state::<Shell>() {
             shell.note(Level::Info, line);
@@ -383,6 +481,33 @@ impl Backend for AppBackend {
     fn history_body(&self, id: i64, length: u64) -> Option<String> {
         let history = self.0.try_state::<Arc<History>>()?;
         history.window(id, 0, length).ok().map(|window| window.text)
+    }
+
+    fn live_changed(&self) {
+        if let Some(mcp) = self.0.try_state::<Mcp>() {
+            let _ = self.0.emit(MCP_LIVE_EVENT, mcp.live());
+        }
+    }
+
+    fn window(&self, request: McpUiRequest) -> Option<McpUiAnswer> {
+        let replies = self.0.try_state::<Arc<ui::UiReplies>>()?;
+        replies.ask(&self.0, request)
+    }
+
+    fn raise(&self) {
+        if let Some(window) = self.0.get_webview_window(crate::window::MAIN_LABEL) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+
+    fn scratch(&self) -> Option<Arc<Scratch>> {
+        self.0.try_state::<Arc<Scratch>>().map(|scratch| Arc::clone(&scratch))
+    }
+
+    fn scratch_changed(&self, root: &str) {
+        crate::scratch::changed(&self.0, root);
     }
 }
 

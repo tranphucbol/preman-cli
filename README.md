@@ -68,7 +68,8 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
 - [A desktop app on the same files](docs/guide/desktop.md): edit and run requests in a window; the
   CLI sees every change, and `git status` stays clean.
 - [Agents over MCP](docs/guide/mcp.md): turn it on in the app, and a coding agent can list, run and
-  edit requests, with its runs showing in the window.
+  edit requests, open and edit tabs in the window, and the window shows which agent did what. What
+  an agent writes stays a draft until you save it into the collection.
 - [History](docs/guide/history.md): every request preman sent, from the app, MCP or the CLI, yours and your agents', kept as sent
   with what came back, to read again, compare or send again.
 - [Mutual TLS and private CAs](docs/reference.md#tls-and-certificates): from flags or

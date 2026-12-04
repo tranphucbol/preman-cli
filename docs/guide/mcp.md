@@ -13,14 +13,18 @@ listens on `127.0.0.1`, and it stops when the app quits.
 
 **Access** says what an agent may do:
 
-| Switch         | Tools                                                                                                                                                     | Default |
-| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history` | off     |
-| Run requests   | `run`, `wait_run`, `cancel_run`                                                                                                                           | on      |
-| Edit requests  | `write_request`, `import_request`, `set_variable`                                                                                                         | off     |
+| Switch         | Tools                                                                                                                                                                                                                     | Default |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------ |
+| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history`, `open_request`, `reveal`, `list_tabs`, `read_tab`, `close_tab` | off     |
+| Run requests   | `run`, `wait_run`, `cancel_run`, `send_tab`                                                                                                                                                                               | on      |
+| Edit requests  | `write_request`, `import_request`, `set_variable`, `create_request`, `edit_tab`, `select_environment`                                                                                                                     | off     |
 
 A tool that is switched off is not offered to the agent. A change applies to the agent's next call;
 it need not reconnect.
+
+**Window** says where a tab an agent opens or creates shows up: **In the background** (the
+default; you stay on your tab), **In front**, or **As the agent asks**. **Bring the window
+forward** raises the app when a tab opens in front; it is off by default.
 
 ## Connecting an agent
 
@@ -81,6 +85,17 @@ its next call.
 - `list_history` lists what was sent in a workspace, newest first, by the user and by agents, and
   filters by `request`, `text`, `source` (`all`, `you`, `agents`) and `outcome` (`any`, `ok`,
   `failed`); `read_history` reads one entry whole, with its body's first 32 KiB.
+- The tab tools act on the workspace open in the window, and are refused while the window is closed
+  or shows another workspace. They find a request by `collection` (a name or id), `folder` (a path
+  of names inside it, `Orders/Refunds`) and `request` (a name in that folder, an id or a whole
+  path). Two matches are an error listing each one's id and path; none lists what the folder holds.
+- A tab is named by its request's id, which `open_request`, `create_request` and `list_tabs`
+  answer, or `active` for the tab you are on.
+- `edit_tab` changes a tab's YAML as an unsaved draft you can save or discard, each `old_text`
+  replaced by its `new_text` and found exactly once. Given the `revision` `read_tab` answered, it
+  refuses text that changed since. It refuses a tab with unsaved changes made in the form.
+  `send_tab` sends what the tab shows, like `run`, without writing it. `close_tab` closes only a tab
+  the same agent opened, with nothing unsaved but its draft.
 - `get_variables` and `read_history` hide the values of keys that look like credentials (`token`,
   `secret`, `password`, …). That is a guess from the name; a run still sends the real values.
 
@@ -91,6 +106,38 @@ cannot reach the server. Any program you run as yourself can read the token from
 `state.json`, as it can read the workspace's files; the server is for agents you already trust with
 your checkout. The log records each tool's name and how long it took, never what it was asked or
 answered ([The log and debugging](diagnostics.md)).
+
+## Seeing what an agent does
+
+While the server is on, a chip at the right of the status bar says what agents are doing: `MCP`
+when none has called lately, `MCP · 2 agents` for the agents seen in the last 10 minutes, `MCP · run` while
+a call is under way, and `MCP` in red when the server stopped. Click it for the **Agents** section
+of the sidebar, or for Settings → MCP when the server stopped.
+
+The sidebar folds into **Collections**, **Environments** (click one to choose it; its
+**Variables** action shows what it holds) and **Agents**, which lists each agent's last 20 calls
+grouped by the request they were about, with calls on no request under **Workspace**. The same
+call made several times in a row is one row with its count, and a refused call says `failed`;
+agents and requests fold, and a click on a call opens its request. An agent is named by what its client calls itself at `initialize`. A robot mark on a tab, on its row in the tree and on a folded folder above it
+says an agent opened or edited it; hover for which agent. While anything is marked, the robot
+button beside the tree's filter shows only those rows.
+
+## An agent's drafts
+
+Nothing an agent writes changes your collection's files until you save it. `create_request`,
+`edit_tab` and `write_request` keep the agent's text as a **draft** in the app's own profile, never
+in the workspace, so it is never in `git status`. A request the agent created is a grey row in the
+folder it named; a request it edited keeps its row; both carry the robot mark. Open one and the draft
+shows as unsaved work.
+
+- **Save to collection** (the row's menu, or Cmd+S on its tab) writes the file and the draft is gone.
+- **Discard draft** throws it away, after asking; an edited request shows its file again.
+- **Send**, from you or from the agent's `send_tab` or `run`, sends the draft as it stands, in its
+  folder with the folder's auth, variables and scripts, and writes nothing.
+
+Drafts stay until you save or discard them, through restarts. An agent can still write a file at
+once with `create_request`'s `mode: "collection"` or with `import_request`; Settings → MCP →
+**Write the collection when asked** turns that off, and everything stays a draft.
 
 ## Seeing what an agent did
 

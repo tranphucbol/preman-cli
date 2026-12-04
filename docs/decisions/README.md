@@ -112,6 +112,8 @@ code, each naming the ADRs it came from.
 | [096](096-settings-is-a-side-list-of-views-drawn-in-rows.md)               | Settings is a side list of views, each drawn in rows of a label beside its controls        |
 | [097](097-window-notices-float-in-a-corner.md)                             | A notice with no pane of its own floats in a corner; the rest stay where they are          |
 | [098](098-the-e2e-suites-also-run-in-a-headless-linux-box.md)              | The e2e suites also run in a headless Linux box, several apps at once                      |
+| [099](099-agents-drive-the-windows-tabs.md)                                | Agents drive the window's tabs, and the window shows who did                               |
+| [100](100-an-agents-requests-are-drafts-until-saved.md)                    | An agent's requests are drafts in the app's profile until the user saves them              |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -603,5 +605,15 @@ instead of a bar that pushed the whole workspace down.
 098 takes the e2e suites off the user's screen: `cargo xtask e2e headless` runs them in a Linux
 container under Xvfb, with openbox for focus and one display per app so several spec files run at
 once. It is the WebKitGTK run 078 left for later; perf and the README media stay on the Mac.
+
+099 lets agents drive the window: tools that open, read, edit, send and close tabs, located by
+collection and folder, asked of the page and answered within 5 s, opening in the background unless
+the user chose otherwise. The window says what agents are doing with a chip in the status bar, an
+Agents section beside Collections and Environments in the sidebar, and a robot mark on what an
+agent opened or edited.
+
+100 keeps what an agent writes out of the collection: a request it creates or edits is a draft in
+the app's profile, shown as a grey or marked row where it will go, sent as it stands without
+writing a file, and written only when the user saves it.
 
 `TEMPLATE.md` is the shape of a new one.

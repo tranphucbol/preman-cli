@@ -23,6 +23,7 @@ mod reports;
 mod resources;
 mod run_live;
 mod runs;
+mod scratch;
 mod store;
 #[cfg(target_os = "macos")]
 #[expect(
@@ -43,7 +44,8 @@ use std::time::{Duration, Instant};
 use appearance::preferences::Preferences;
 use preman_runner::BodyStore;
 use protocol::history::{HISTORY_EVENT, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
-use protocol::mcp::{MCP_BRIDGE_FLAG, McpSettings, McpStatus};
+use protocol::mcp::{MCP_BRIDGE_FLAG, McpLive, McpSettings, McpStatus, McpUiAnswer};
+use protocol::scratch::{ScratchItem, ScratchList};
 use protocol::session::{
     CreateWorkspaceResult, DiagnosticsInfo, HostFailure, Layout, SessionSnapshot, WorkspaceHandle,
 };
@@ -61,6 +63,7 @@ use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
 use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
 use crate::runs::{Post, Runs};
+use crate::scratch::Scratch;
 use crate::store::{Store, WindowBounds};
 use crate::updates::AppUpdater;
 use crate::workspace::Workspace;
@@ -313,23 +316,49 @@ fn engine_reply(reply: Option<Reply>, id: u64) -> Box<RawValue> {
 /// recorded either way.
 #[tauri::command(async)]
 fn intent(
+    app: AppHandle,
     shell: State<'_, Shell>,
     workspace: State<'_, Workspace>,
     runs: State<'_, Arc<Runs>>,
+    scratch: State<'_, Arc<Scratch>>,
     intent: Intent,
 ) -> Option<Box<RawValue>> {
     workspace.record(intent.clone());
     if let Some(root) = shell.attached() {
+        let saved_draft = match &intent {
+            Intent::Save { node_id, .. } => scratch.get(&root, node_id),
+            _ => None,
+        };
+        if let Some(item) = &saved_draft
+            && let Err(error) = scratch::promote(&shell.hosts, &root, item)
+        {
+            return Some(raw(&EngineResponse::err(0, error)));
+        }
         let reply = shell.hosts.call(&root, HostCall::Intent { intent });
+        if let Some(item) = saved_draft
+            && matches!(
+                &reply,
+                Some(Reply::Json(json))
+                    if matches!(serde_json::from_str::<EngineResponse>(json), Ok(EngineResponse::Ok { .. }))
+            )
+        {
+            let _ = scratch.remove(&root, &item.node_id);
+            scratch::changed(&app, &root);
+        }
         return match reply {
             Some(Reply::Json(json)) => RawValue::from_string(json).ok().filter(|json| json.get() != "null"),
             _ => Some(raw(&EngineResponse::err(0, hosts::stopped()))),
         };
     }
     match &intent {
-        Intent::Send { node_id, environment } => {
+        Intent::Send {
+            node_id,
+            environment,
+            draft,
+        } => {
             let mut args = protocol::RunArgs::new(node_id.clone());
             args.environment.clone_from(environment);
+            args.draft.clone_from(draft);
             runs.start(args, sample_node(&workspace, node_id));
         }
         Intent::Cancel { run_id } => runs.cancel(run_id),
@@ -355,10 +384,21 @@ fn engine(
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
     runs: State<'_, Arc<Runs>>,
+    scratch: State<'_, Arc<Scratch>>,
     request: EngineRequest,
 ) -> Box<RawValue> {
     if let Some(root) = shell.attached() {
         let id = request.id;
+        // A request an agent drafted has no file yet: its tab reads the draft (record 100). An
+        // edit of a file reads the file, and the page lays the draft over it as unsaved text.
+        if let EngineCall::ReadNode { node_id } = &request.call
+            && let Some(item) = scratch.get(&root, node_id).filter(ScratchItem::is_new)
+        {
+            return raw(&match scratch::document(&root, &item) {
+                Ok(document) => EngineResponse::ok(id, &document),
+                Err(error) => EngineResponse::err(id, live::engine_error(error)),
+            });
+        }
         return engine_reply(shell.hosts.call(&root, HostCall::Engine { request }), id);
     }
     match &request.call {
@@ -637,6 +677,49 @@ fn save_mcp_settings(
         .map_err(|error| error.to_string())?;
     mcp.apply(settings);
     Ok(mcp_status(mcp, history))
+}
+
+/// The chip's and the Agents section's first view; later ones arrive on `mcp-live` (record 099).
+#[tauri::command]
+fn mcp_live(mcp: State<'_, mcp::Mcp>) -> McpLive {
+    mcp.live()
+}
+
+/// The drafts agents left in the window's workspace (record 100); later ones arrive on
+/// `scratch`.
+#[tauri::command]
+fn scratch_list(shell: State<'_, Shell>, scratch: State<'_, Arc<Scratch>>) -> ScratchList {
+    let root = shell.attached().unwrap_or_default();
+    ScratchList {
+        items: if root.is_empty() {
+            Vec::new()
+        } else {
+            scratch.list(&root)
+        },
+        root,
+    }
+}
+
+/// The user threw a draft away: a new request's row goes, an edited one's tab shows its file.
+#[tauri::command]
+fn scratch_discard(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    scratch: State<'_, Arc<Scratch>>,
+    node_id: String,
+) -> Result<(), String> {
+    let Some(root) = shell.attached() else {
+        return Ok(());
+    };
+    scratch.remove(&root, &node_id).map_err(|error| error.to_string())?;
+    scratch::changed(&app, &root);
+    Ok(())
+}
+
+/// The page's answer to a window tool's request.
+#[tauri::command]
+fn mcp_ui_answer(replies: State<'_, Arc<mcp::ui::UiReplies>>, request_id: u64, answer: McpUiAnswer) {
+    replies.answer(request_id, answer);
 }
 
 /// A new token; every agent holding the old one is refused from its next request.
@@ -1216,6 +1299,7 @@ fn main() {
         engine_env.push((SHARED_PROTO_ROOT_ENV.to_owned(), root));
     }
     let history_profile = profile.clone();
+    let scratch_profile = profile.clone();
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder
@@ -1251,6 +1335,10 @@ fn main() {
             shared_proto_root,
             save_shared_proto_root,
             mcp_status,
+            mcp_live,
+            mcp_ui_answer,
+            scratch_list,
+            scratch_discard,
             save_mcp_settings,
             regenerate_mcp_token,
             history_list,
@@ -1317,6 +1405,10 @@ fn main() {
         shared_proto_root,
         save_shared_proto_root,
         mcp_status,
+        mcp_live,
+        mcp_ui_answer,
+        scratch_list,
+        scratch_discard,
         save_mcp_settings,
         regenerate_mcp_token,
         history_list,
@@ -1412,6 +1504,8 @@ fn main() {
             ));
             app.manage(Arc::clone(&history));
             watch_history(app.handle().clone(), Arc::downgrade(&history));
+            app.manage(Arc::new(mcp::ui::UiReplies::default()));
+            app.manage(Arc::new(Scratch::new(&scratch_profile)));
             let server = mcp::Mcp::new(Box::new(mcp::AppBackend(app.handle().clone())), token);
             server.apply(shell.store.mcp_settings());
             app.manage(server);

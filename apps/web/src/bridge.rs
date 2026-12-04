@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_channel::oneshot;
 
 use protocol::history::{HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
-use protocol::mcp::{McpSettings, McpStatus};
+use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
+use protocol::scratch::ScratchList;
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::update::UpdateView;
 use protocol::{
@@ -459,6 +460,48 @@ pub async fn save_mcp_settings(settings: &McpSettings) -> Result<McpStatus, Engi
 /// A new token; every agent configured with the old one is refused from then on.
 pub async fn regenerate_mcp_token() -> Result<McpStatus, EngineError> {
     invoke_json("regenerate_mcp_token", JsValue::UNDEFINED).await
+}
+
+/// What agents are doing now, as `McpLive`, whole each time it changes.
+pub const MCP_LIVE_EVENT: &str = protocol::mcp::MCP_LIVE_EVENT;
+/// An agent asking the window to do something, as `McpUiCall`; answered with `mcp_ui_answer`.
+pub const MCP_UI_EVENT: &str = protocol::mcp::MCP_UI_EVENT;
+
+pub async fn mcp_live() -> Result<McpLive, EngineError> {
+    invoke_json("mcp_live", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiAnswer<'a> {
+    request_id: u64,
+    answer: &'a McpUiAnswer,
+}
+
+/// What the window made of an agent's request; the shell hands it to the waiting tool call.
+pub async fn mcp_ui_answer(request_id: u64, answer: &McpUiAnswer) -> Result<(), EngineError> {
+    let args = to_js(&UiAnswer { request_id, answer }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("mcp_ui_answer", args).await.map(drop)
+}
+
+/// The drafts agents keep for the attached workspace changed, as `ScratchList` (record 100).
+pub const SCRATCH_EVENT: &str = protocol::scratch::SCRATCH_EVENT;
+
+/// The drafts agents keep for the attached workspace.
+pub async fn scratch_list() -> Result<ScratchList, EngineError> {
+    invoke_json("scratch_list", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NodeArg<'a> {
+    node_id: &'a str,
+}
+
+/// Throws a draft away; the collection's file, if there is one, is what is left.
+pub async fn scratch_discard(node_id: &str) -> Result<(), EngineError> {
+    let args = to_js(&NodeArg { node_id }).map_err(unreachable)?;
+    invoke_json::<Option<()>>("scratch_discard", args).await.map(drop)
 }
 
 /// A workspace's history changed, with its root as the payload.

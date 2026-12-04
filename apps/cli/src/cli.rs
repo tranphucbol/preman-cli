@@ -538,6 +538,7 @@ fn run_command(
         working_dir: owned(values.string("working-dir")),
         insecure_file_read: values.flag("insecure-file-read"),
         safe_eval: values.flag("safe-eval"),
+        draft: None,
     };
     // The app's history hears the run as the window would; the run itself is unchanged.
     let recording = find_workspace(dir).and_then(|ws| {
