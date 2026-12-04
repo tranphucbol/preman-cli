@@ -38,6 +38,10 @@ const BANNER_AWAY_OPACITY: &str = "0";
 const BANNER_AWAY_TRANSFORM: &str = "translateY(-4px)";
 const BANNER_HERE_OPACITY: &str = "1";
 const BANNER_HERE_TRANSFORM: &str = "translateY(0px)";
+/// A floating alert travels toward the edge it is anchored to, as a banner's goes toward its bar:
+/// in a bottom corner it rises into place and sinks back out, in a top corner it drops and lifts.
+const ALERT_BELOW_TRANSFORM: &str = "translateY(8px)";
+const ALERT_ABOVE_TRANSFORM: &str = "translateY(-8px)";
 const UNDERLINE_HERE: &str = "translateX(0px) scaleX(1)";
 /// The tab a tablist's underline last sat under, kept on the tablist element itself: the trigger
 /// that gains the underline is a different component from the one that loses it, and only the
@@ -113,24 +117,52 @@ pub fn shut_height(element: &web_sys::Element) -> Option<Running> {
 /// A banner arriving. With `interrupted` (its leave, still running) it comes back from wherever
 /// that leave got to; without, from `LEAVE`. Under reduced motion it only fades.
 pub fn banner_in(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
-    let properties = banner_properties();
-    let from = match interrupted {
-        Some(running) => current(element, properties, running),
-        None => banner_frame(properties, BANNER_AWAY_OPACITY, BANNER_AWAY_TRANSFORM),
-    };
-    let to = banner_frame(properties, BANNER_HERE_OPACITY, BANNER_HERE_TRANSFORM);
-    animate(element, &[&from[..], &to[..]], BANNER_MS, EASE_OUT, false)
+    notice_in(element, interrupted, BANNER_AWAY_TRANSFORM)
 }
 
 /// A banner leaving, held at its last frame until the caller removes it. With `interrupted` (its
 /// arrival, still running) it leaves from wherever that got to.
 pub fn banner_out(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    notice_out(element, interrupted, BANNER_AWAY_TRANSFORM)
+}
+
+/// A floating alert in a bottom corner arriving: [`banner_in`], rising from below.
+pub fn alert_rise_in(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    notice_in(element, interrupted, ALERT_BELOW_TRANSFORM)
+}
+
+/// A floating alert in a bottom corner leaving: [`banner_out`], sinking.
+pub fn alert_sink_out(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    notice_out(element, interrupted, ALERT_BELOW_TRANSFORM)
+}
+
+/// A floating alert in a top corner arriving: [`banner_in`] with twice its drop.
+pub fn alert_drop_in(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    notice_in(element, interrupted, ALERT_ABOVE_TRANSFORM)
+}
+
+/// A floating alert in a top corner leaving: [`banner_out`] with twice its lift.
+pub fn alert_lift_out(element: &web_sys::Element, interrupted: Option<&Running>) -> Option<Running> {
+    notice_out(element, interrupted, ALERT_ABOVE_TRANSFORM)
+}
+
+fn notice_in(element: &web_sys::Element, interrupted: Option<&Running>, away: &str) -> Option<Running> {
+    let properties = banner_properties();
+    let from = match interrupted {
+        Some(running) => current(element, properties, running),
+        None => banner_frame(properties, BANNER_AWAY_OPACITY, away),
+    };
+    let to = banner_frame(properties, BANNER_HERE_OPACITY, BANNER_HERE_TRANSFORM);
+    animate(element, &[&from[..], &to[..]], BANNER_MS, EASE_OUT, false)
+}
+
+fn notice_out(element: &web_sys::Element, interrupted: Option<&Running>, away: &str) -> Option<Running> {
     let properties = banner_properties();
     let from = match interrupted {
         Some(running) => current(element, properties, running),
         None => banner_frame(properties, BANNER_HERE_OPACITY, BANNER_HERE_TRANSFORM),
     };
-    let to = banner_frame(properties, BANNER_AWAY_OPACITY, BANNER_AWAY_TRANSFORM);
+    let to = banner_frame(properties, BANNER_AWAY_OPACITY, away);
     animate(element, &[&from[..], &to[..]], BANNER_MS, EASE_OUT, true)
 }
 

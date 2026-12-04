@@ -96,6 +96,9 @@ pub struct Failure {
     pub details: Vec<String>,
     /// What raised it, when that source's next success makes it stale.
     pub source: Option<FailureSource>,
+    /// The request it is about: a banner in that request's editor, floated only while the editor
+    /// is off screen (record 097).
+    pub request: Option<String>,
 }
 
 /// A banner a later success of the same kind takes down: a proto that failed to load and was
@@ -111,6 +114,7 @@ impl From<EngineError> for Failure {
             message: error.message,
             details: error.details,
             source: None,
+            request: None,
         }
     }
 }
@@ -225,6 +229,13 @@ impl SessionStore {
         self.failure.set(Some(failure.into()));
     }
 
+    /// A failure of the request `node_id`: its editor shows it where the work is.
+    pub fn fail_on(self, node_id: &str, failure: impl Into<Failure>) {
+        let mut failure = failure.into();
+        failure.request = Some(node_id.to_owned());
+        self.fail(failure);
+    }
+
     /// `source` succeeded: a banner it raised earlier no longer holds. Any other banner stays.
     pub fn settle(mut self, source: FailureSource) {
         let stale = self
@@ -336,7 +347,7 @@ impl SessionStore {
             .await;
             if let Err(error) = sent {
                 self.runs.write().drop_send(&node_id);
-                self.fail(error);
+                self.fail_on(&node_id, error);
             }
         });
     }
@@ -613,7 +624,7 @@ async fn commit_and_save(session: SessionStore, workspace: WorkspaceStore, node_
             true
         }
         Err(error) => {
-            session.fail(error);
+            session.fail_on(node_id, error);
             false
         }
     }

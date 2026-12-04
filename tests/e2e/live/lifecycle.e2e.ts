@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -394,15 +394,30 @@ describe("the app's lifecycle and the data it keeps", () => {
         { timeoutMsg: `the engine was not restarted after death ${death}` },
       );
       // The window opens the workspace again on the new engine, with the tab it had.
-      await browser.waitUntil(async () => !(await browser.$("#host-failure-banner").isExisting()), {
+      await browser.waitUntil(async () => !(await browser.$("#host-failure-alert").isExisting()), {
         timeoutMsg: "the window never resumed",
       });
       await waitForTree(browser);
       await expect(browser.$("#request-editor")).toHaveAttribute("data-node", ECHO_ID);
     }
-    await expect(browser.$("#host-failure-banner")).toHaveText(
+    await expect(browser.$("#host-failure-alert")).toHaveText(
       expect.stringContaining(`the engine for ${workspace} stopped ${ENGINE_RESPAWN_LIMIT + 1} times`),
     );
+    // The engine's state floats in the corner with its Reopen and no close (record 097).
+    await expect(browser.$("#host-failure-alert [role=alert]").$("button=Reopen")).toBeDisplayed();
+    const shots = process.env.PREMAN_SCREENSHOT_DIR;
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      // The picture is of the alert at rest, not mid-arrival.
+      await browser.waitUntil(() =>
+        browser.execute(() =>
+          [...document.querySelectorAll("#host-failure-alert *")].every(
+            (element) => element.getAnimations().length === 0,
+          ),
+        ),
+      );
+      await browser.saveScreenshot(join(shots, "host-failure-alert.png"));
+    }
     expect(enginePids(workspace)).toEqual([]);
   });
 

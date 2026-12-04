@@ -4,6 +4,7 @@
 //! Pure data and arithmetic. The page (`preman-web`) writes [`apply::preference_declarations`] onto
 //! the document; the shell (`preman-desktop`) paints [`islands::window_background`] behind it.
 
+pub mod alerts;
 pub mod apply;
 pub mod color;
 pub mod density;

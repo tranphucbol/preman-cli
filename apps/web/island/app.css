@@ -173,10 +173,20 @@
   --color-match: color-mix(in oklab, var(--color-accent) 14%, transparent);
   --color-match-active: color-mix(in oklab, var(--color-accent) 30%, transparent);
 
+  /* A floating alert's ground: the panel tinted toward its tone. A banner's `bg-danger/10` is a
+   * translucent wash over the pane under it, which is fine for a bar in the flow and wrong for a
+   * surface that floats over the response body: the text under it would show through. So the tint
+   * is mixed into `panel`, solid, and derived the same way as the match bands, so a theme that
+   * changes the tone or the panel changes these on the same frame. */
+  --color-alert-danger: color-mix(in oklab, var(--color-danger) 10%, var(--color-panel));
+  --color-alert-warn: color-mix(in oklab, var(--color-warn) 10%, var(--color-panel));
+
   /* The whole z-index scale, and it is deliberately this short. Arbitrary `z-50` sprinkled at the
-   * point of pain is how a tool ends up with a dropdown behind a drawer. Five systemic layers:
+   * point of pain is how a tool ends up with a dropdown behind a drawer. Six systemic layers:
    * sticky pane chrome, the resize handles that sit above it, the drag preview, portalled menus,
-   * and tooltips last because a tooltip explaining a menu item has to clear the menu.
+   * and tooltips last because a tooltip explaining a menu item has to clear the menu. Floating
+   * window alerts sit between the drag preview and menus: above every pane, and below a menu or a
+   * dialog the reader opened on purpose, which an alert arriving later must not cover.
    *
    * The drag preview sits below menus rather than above because the two are never on screen at
    * once: a drag begins on pointer-down, which closes any open menu. It has to clear the resize
@@ -184,6 +194,7 @@
   --z-index-chrome: 10;
   --z-index-handle: 20;
   --z-index-drag: 25;
+  --z-index-alert: 28;
   --z-index-menu: 30;
   --z-index-tooltip: 40;
 

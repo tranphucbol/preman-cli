@@ -21,7 +21,7 @@ use crate::model::resources::{
     sparkline_points, total_of,
 };
 use crate::session::SessionStore;
-use crate::settings::{PANEL, SettingRow};
+use crate::settings::{PANEL, SettingRow, ViewFailure};
 use crate::workspace::WorkspaceStore;
 
 const LOG_BOX: &str = "overflow-y-auto overscroll-contain rounded-sm border border-line bg-canvas p-1.5 font-mono text-2xs select-text focus-visible:outline-1 focus-visible:outline-accent";
@@ -173,6 +173,7 @@ pub fn DiagnosticsSection() -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let log = use_context::<LogStore>();
+    let view_failure = use_context::<ViewFailure>();
     let info = use_resource(|| async { bridge::diagnostics().await.ok() });
     let info = info.read().clone().flatten();
     let root = (workspace.root)();
@@ -237,7 +238,7 @@ pub fn DiagnosticsSection() -> Element {
                             let directory = directory.clone();
                             spawn(async move {
                                 if let Err(error) = bridge::reveal_in_file_manager(&directory).await {
-                                    session.fail(error);
+                                    view_failure.fail(error);
                                 }
                             });
                         },

@@ -4,6 +4,7 @@
 //! The class strings are `App.tsx`'s, `Island.tsx`'s, `Handle.tsx`'s and `Controls.tsx`'s, whole
 //! and literal so Tailwind finds them when `apps/web/island/shell.css` scans this file (`@source`).
 
+use appearance::alerts::AlertPosition;
 use appearance::islands::WindowStyle;
 use appearance::preferences::Preferences;
 use dioxus::prelude::*;
@@ -17,7 +18,7 @@ use crate::bridge;
 use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
 use crate::controls::{
-    Banner, BannerPresence, BannerTone, Button, Choice, IconButton, Select, Tier, Variant, skeleton_block,
+    Alert, BannerPresence, BannerTone, Button, Choice, IconButton, NoticeEdge, Select, Tier, Variant, skeleton_block,
 };
 use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
@@ -51,6 +52,23 @@ use crate::workspace::{Status, WorkspaceStore};
 /// `Island.tsx`: a pane as a rounded `canvas` card on the frame, re-pointing `--color-panel`.
 const ISLAND_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-island border border-island-edge bg-canvas [--color-panel:var(--color-canvas)] [&_:focus-visible]:-outline-offset-2";
 const CLASSIC_SURFACE: &str = "flex min-h-0 min-w-0 flex-1 flex-col";
+/// Where the window's alerts float: a right-hand corner of the workspace, inside its column so the
+/// status bar's console toggle stays reachable. The stack itself lets clicks through; only an alert
+/// takes them. `max-w` keeps a gutter either side in a narrow window. `--alert-inset` is a gutter
+/// in from the pane's edge: under Islands the column's own island gap is added, so the alert keeps
+/// clear of the island's rounded corner and the response's scrollbar.
+const ALERT_STACK: &str = "pointer-events-none absolute right-(--alert-inset) z-alert flex w-[22.5rem] max-w-[calc(100%-2*var(--alert-inset))] flex-col gap-2";
+const ALERT_INSET_CLASSIC: &str = "[--alert-inset:var(--spacing-gutter)]";
+const ALERT_INSET_ISLANDS: &str = "[--alert-inset:calc(var(--spacing-gutter)+var(--spacing-island-gap))]";
+/// The default corner: over the end of the response rather than the request line, the tabs or Send.
+const ALERT_AT_BOTTOM: &str = "bottom-(--alert-inset)";
+/// The corner Settings offers instead hangs a gutter below the editor's header, its top set from
+/// [`header_end`], so it never covers the tabs, the environment picker or Send.
+const ALERT_AT_TOP: &str = "";
+/// The last row of a document's header: a request's bar, a group's section tabs (where Save is).
+const ALERT_ANCHOR: &str = "[data-alert-anchor]";
+/// The header when no document is open, or an overlay stands in for it.
+const TAB_STRIP: &str = "#tab-strip";
 /// The chrome that sits on the frame under Islands: its `bg-panel` reads as the frame.
 const FRAME_SURFACE: &str = "bg-panel [--color-panel:var(--color-frame)] [--color-hover:var(--color-frame-raised)]";
 pub const FIELD: &str = "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none focus:border-accent";
@@ -349,7 +367,36 @@ pub fn App() -> Element {
         });
     });
 
+    // The top corner hangs from the editor's header, measured whenever an alert is up and the
+    // layout under it may have moved: the window, the tabs, an overlay.
+    let mut column = use_signal(|| None::<web_sys::Element>);
+    let mut alert_top = use_signal(|| 0.0_f64);
+    use_effect(move || {
+        let hanging = (store.preferences)().alert_position == AlertPosition::TopRight;
+        let shown = host_failure.read().is_some()
+            || session.degraded.read().is_some()
+            || floating(session, workspace).is_some();
+        let _ = (group_height(), row_width());
+        let _ = workspace.tabs.read();
+        if !(hanging && shown) {
+            return;
+        }
+        if let Some(column) = column.peek().as_ref() {
+            alert_top.set(header_end(column));
+        }
+    });
+
     let islands = store.islands();
+    let alert_position = (store.preferences)().alert_position;
+    let (alert_edge, alert_corner) = match alert_position {
+        AlertPosition::BottomRight => (NoticeEdge::Bottom, ALERT_AT_BOTTOM),
+        AlertPosition::TopRight => (NoticeEdge::Top, ALERT_AT_TOP),
+    };
+    let alert_inset = if islands {
+        ALERT_INSET_ISLANDS
+    } else {
+        ALERT_INSET_CLASSIC
+    };
     let console_open = (session.console_open)();
     let mut failure = session.failure;
     let mut degraded = session.degraded;
@@ -361,54 +408,69 @@ pub fn App() -> Element {
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
-            BannerPresence {
-                shown: host_failure(),
-                render: move |current: HostFailure| rsx! {
-                    div { id: "host-failure-banner", class: "contents",
-                        Banner { tone: BannerTone::Danger, message: current.message.clone(), details: current.details.clone(),
-                            Button {
-                                variant: Variant::Neutral,
-                                onclick: move |_| {
-                                    let root = current.root.clone();
-                                    spawn(async move {
-                                        if let Err(error) = bridge::open_workspace(&root).await {
-                                            web_sys::console::warn_1(&format!("workspace not reopened: {}", error.message).into());
-                                        }
-                                    });
-                                },
-                                "Retry"
-                            }
-                        }
-                    }
-                },
-            }
-            BannerPresence {
-                shown: degraded(),
-                render: move |message: String| rsx! {
-                    div { id: "degraded-banner", class: "contents",
-                        Banner { tone: BannerTone::Warn, message,
-                            Button { variant: Variant::Neutral, onclick: move |_| degraded.set(None), "Dismiss" }
-                        }
-                    }
-                },
-            }
-            BannerPresence {
-                shown: failure(),
-                render: move |current: Failure| rsx! {
-                    div { id: "failure-banner", class: "contents",
-                        Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
-                            Button { variant: Variant::Neutral, onclick: move |_| failure.set(None), "Dismiss" }
-                        }
-                    }
-                },
-            }
             div {
-                class: if islands { "flex min-h-0 flex-1 flex-col pt-island-gap pr-island-gap" } else { "flex min-h-0 flex-1 flex-col" },
+                class: if islands { "relative flex min-h-0 flex-1 flex-col pt-island-gap pr-island-gap" } else { "relative flex min-h-0 flex-1 flex-col" },
+                onmounted: move |event| column.set(dom::element_of(&event.data())),
                 onresize: move |event| {
                     if let Ok(size) = event.data().get_content_box_size() {
                         group_height.set(size.height);
                     }
                 },
+                // Keyed by the corner, so a move remounts the presences with the new corner's travel:
+                // a presence keeps the motion it was mounted with.
+                for position in std::iter::once(alert_position) {
+                div {
+                    key: "{position.as_str()}",
+                    id: "alerts",
+                    class: "{ALERT_STACK} {alert_corner} {alert_inset}",
+                    style: (alert_position == AlertPosition::TopRight).then(|| format!("top: calc({}px + var(--spacing-gutter))", alert_top())),
+                    "data-position": position.as_str(),
+                    // The engine's own state has no pane of its own either: it floats first, and
+                    // stays until the workspace is reopened (record 097).
+                    BannerPresence {
+                        edge: alert_edge,
+                        shown: host_failure(),
+                        render: move |current: HostFailure| rsx! {
+                            div { id: "host-failure-alert", class: "contents",
+                                Alert { tone: BannerTone::Danger, message: current.message.clone(), details: current.details.clone(),
+                                    Button {
+                                        variant: Variant::Neutral,
+                                        onclick: move |_| {
+                                            let root = current.root.clone();
+                                            spawn(async move {
+                                                if let Err(error) = bridge::open_workspace(&root).await {
+                                                    web_sys::console::warn_1(&format!("workspace not reopened: {}", error.message).into());
+                                                }
+                                            });
+                                        },
+                                        "Reopen"
+                                    }
+                                }
+                            }
+                        },
+                    }
+                    BannerPresence {
+                        edge: alert_edge,
+                        shown: degraded(),
+                        render: move |message: String| rsx! {
+                            div { id: "degraded-alert", class: "contents",
+                                Alert { tone: BannerTone::Warn, message, on_dismiss: move |()| degraded.set(None) }
+                            }
+                        },
+                    }
+                    BannerPresence {
+                        edge: alert_edge,
+                        shown: floating(session, workspace),
+                        render: move |current: Failure| rsx! {
+                            div { id: "failure-alert", class: "contents",
+                                Alert { tone: BannerTone::Danger, message: current.message, details: current.details,
+                                    on_dismiss: move |()| failure.set(None),
+                                }
+                            }
+                        },
+                    }
+                }
+                }
                 div { class: "flex min-h-0 flex-col", style: workspace_style,
                     div {
                         class: "flex min-h-0 flex-1",
@@ -490,6 +552,26 @@ pub fn App() -> Element {
             Persistence {}
         }
     }
+}
+
+/// The failure that floats: one with no request, or one whose request's editor is off screen
+/// (another tab, or a pane over the editor). On screen, the editor shows it as its own banner.
+fn floating(session: SessionStore, workspace: WorkspaceStore) -> Option<Failure> {
+    let failure = (session.failure)()?;
+    let Some(request) = failure.request.as_deref() else {
+        return Some(failure);
+    };
+    let on_screen = (session.overlay)().is_none() && workspace.tabs.read().active.as_deref() == Some(request);
+    (!on_screen).then_some(failure)
+}
+
+/// How far below the top of the workspace `column` the editor's header ends, in pixels: the
+/// request bar or a group's section tabs, else the tab strip, else nothing.
+fn header_end(column: &web_sys::Element) -> f64 {
+    let top = column.get_bounding_client_rect().top();
+    dom::bottom_of(ALERT_ANCHOR)
+        .or_else(|| dom::bottom_of(TAB_STRIP))
+        .map_or(0.0, |bottom| (bottom - top).max(0.0))
 }
 
 /// `App.tsx`'s sidebar slide: the sidebar and the editor beside it trade `flex-grow` over

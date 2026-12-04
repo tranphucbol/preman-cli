@@ -15,7 +15,7 @@ use crate::model::history::{agent_name, outcome_tag, workspace_name};
 use crate::model::mcp::{Client, Transport, snippet};
 use crate::model::response::format_duration;
 use crate::session::{Ask, SessionStore};
-use crate::settings::{PANEL, Saved, SettingRow};
+use crate::settings::{PANEL, Saved, SettingRow, ViewFailure};
 
 const PORT_FIELD: &str =
     "h-control-lg w-28 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink";
@@ -45,6 +45,7 @@ const REGENERATE_WARNING: &str =
 pub fn McpSection() -> Element {
     let session = use_context::<SessionStore>();
     let saved = use_context::<Saved>();
+    let failed = use_context::<ViewFailure>();
     let mut status = use_signal(|| None::<McpStatus>);
     let mut chosen_client = use_signal(|| Client::ClaudeCode);
     let mut chosen_transport = use_signal(|| Transport::Http);
@@ -56,7 +57,7 @@ pub fn McpSection() -> Element {
         spawn(async move {
             match bridge::mcp_status().await {
                 Ok(known) => status.set(Some(known)),
-                Err(error) => session.fail(error),
+                Err(error) => failed.fail(error),
             }
         });
     });
@@ -68,7 +69,7 @@ pub fn McpSection() -> Element {
         spawn(async move {
             match bridge::save_mcp_settings(&next).await {
                 Ok(known) => status.set(Some(known)),
-                Err(error) => session.fail(error),
+                Err(error) => failed.fail(error),
             }
         });
     };
@@ -89,7 +90,7 @@ pub fn McpSection() -> Element {
                                 *shown = Some(known);
                             }
                         }
-                        Err(error) => session.fail(error),
+                        Err(error) => failed.fail(error),
                     }
                 });
             }),

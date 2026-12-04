@@ -411,6 +411,7 @@ shadow, both tokens, never a Tailwind literal.
 | dialog  | a dialog, the import and migrate panes, the palette                 | `rounded-dialog`  | the island's | 8px     | `shadow-dialog`  |
 | popover | a list of choices: menu, select popup, `TokenBox`, the proto chip's | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 | tooltip | text and nothing else, CodeMirror's included                        | `rounded-tooltip` | 4px          | 4px     | `shadow-popover` |
+| alert   | a notice with no pane, in a corner: `Alert` in `controls.rs`        | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 
 **Corners step down as the surfaces get smaller.** A dialog takes the island's radius so it never
 rounds more than what it floats over; a popover is 8px because its rows are `rounded-sm` inside `p-1`,
@@ -435,6 +436,7 @@ all four; the page has none yet, so a review is what holds it.
 | sticky pane chrome            | `z-chrome`  |
 | resize handles                | `z-handle`  |
 | the sidebar drag preview      | `z-drag`    |
+| the window's floating alerts  | `z-alert`   |
 | menus, select popups, dialogs | `z-menu`    |
 | tooltips                      | `z-tooltip` |
 
@@ -442,7 +444,9 @@ The scale is closed. An arbitrary `z-50` at the point of pain is how a tool ends
 behind a drawer. `z-chrome` is currently unused; it is kept because a sticky pane header is the
 obvious next thing and it should not be invented at 10 by hand.
 
-Tooltips clear menus because a tooltip explaining a menu item has to. The drag preview sits _below_
+Alerts sit under menus and dialogs because the reader opened those on purpose, and an alert that
+arrives later must not cover the thing in their hand; over every pane, because that is where they
+float. Tooltips clear menus because a tooltip explaining a menu item has to. The drag preview sits _below_
 menus because the two are never on screen at once: a drag begins on pointer-down, which closes any
 open menu.
 
@@ -463,11 +467,12 @@ has no dimmed variant and is a fill exactly once per pane.
 
 ## Saying something went wrong
 
-Three things, and they are not interchangeable.
+Four things, and they are not interchangeable.
 
 | Shape                | Component                               | For                                                                       |
 | -------------------- | --------------------------------------- | ------------------------------------------------------------------------- |
 | a strip above a pane | `Banner` in `controls.rs`               | this pane is usable but something is off: a stale file, a run that failed |
+| an alert in a corner | `Alert` in `controls.rs`                | no pane of its own: the engine's state, the tree, the palette, a file     |
 | the pane's content   | `ResponseFailure` in `response_pane.rs` | there is nothing to show, and why there is nothing is the information     |
 | one faint line       | a local hint                            | there is nothing to show and that is unremarkable: no cookies, no tests   |
 
@@ -510,6 +515,26 @@ A banner takes one optional action as `children`, to the right of the copy butto
 `request_editor.rs`'s `ConflictBanner` is the one remaining bar of its own, because it offers two
 answers to a question rather than one action, and it arrives inside the same `BannerPresence` as
 every other banner, so it at least arrives and leaves the same way.
+
+**Say it where it went wrong; float only what has nowhere to say it** (decision 97). A request's
+failure is a banner in its editor (`fail_on` records the request; `#request-failure-banner`), a
+setting's is a banner above its view (`ViewFailure`). What is left — the engine's state (a host
+that stopped, with Reopen and no close; a degraded watcher), a refused duplicate, rename, move or
+delete in the tree, a workspace the palette could not open, a file that would not open — has no
+pane, and as a bar under the title bar it pushed the whole workspace down
+by its own height. It floats instead, in the `#alerts` stack (`ALERT_STACK` in `shell.rs`) in the
+bottom-right corner, a gutter in from the editor's pane (the island gap added under Islands), and
+the stack lets clicks through around it. A request's failure floats there too while its editor is
+off screen, and goes back to the editor when the editor comes back. Settings → Appearance → Alerts
+can move the stack to the top right (`alertPosition`); there it hangs a gutter below the editor's
+header, the row marked `data-alert-anchor`, so it never covers the tabs, the environment picker,
+Send or Save, and `NoticeEdge` makes it drop in from above instead of rising. An `Alert` is the
+banner's content on the alert rung: the same glyph, message, `details` and copy button, on a
+popover's `border-line-strong` edge and `--color-alert-{tone}`, the panel mixed toward the tone,
+because a translucent wash over the response body would let the body show through. Its whole text
+scrolls past `max-h-48` (`ALERT_BODY`), one scroll and not the banner's details box nested in a
+second. A path in it wraps between its segments. It closes with its close button or Escape inside
+it, never on a timer, because a problem the reader did not see is a problem twice.
 
 A failure that fills a pane is centred in `max-w-lg`: a 24px mark, the headline with its status tag
 beside it, one line of guidance, then the server's own words verbatim in a
@@ -701,7 +726,12 @@ What actually animates:
   no placeholder, which is the whole reason the delay is there. `docs/performance.md` gates both
   halves of that.
 - **Three surfaces with real presence**, on the Web Animations API through `motion.rs`: the banner,
-  the overlay-pane swap, and the title bar's update chip. The chip arrives on the banner's timing
+  the overlay-pane swap, and the title bar's update chip. A floating alert is the banner's presence
+  with the travel toward its corner — 8px up from below at the bottom (`alert_rise_in`,
+  `alert_sink_out`), 8px down from above at the top (`alert_drop_in`, `alert_lift_out`) —
+  so it is the one floating surface with an exit, for the banner's reason: it leaves on its own
+  while the reader is looking elsewhere, and a notice that vanishes in one frame reads as a
+  glitch. The chip arrives on the banner's timing
   rather than restating the curve — it is the same gesture, a notice arriving. These run from
   script because each starts from a value read at that moment, so `app.css`'s reduced-motion block
   does not reach them and `motion.rs` restates it: a height, a transform and a layout snap, an

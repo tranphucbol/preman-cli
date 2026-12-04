@@ -718,8 +718,8 @@ describe("protos, the command and the runner in a real workspace", () => {
       const row = `#method-picker-rows [data-kind=proto][data-id="${BROKEN_FILE}"]`;
       await expect($(row)).toHaveText(expect.stringContaining("failed · 4:"));
       // The failure is the row's, not the window's.
-      await expect($("#failure-banner [role=alert]")).not.toBeExisting();
-      expect(await text("#failure-banner")).not.toContain("broken.proto");
+      await expect($("#failure-alert [role=alert]")).not.toBeExisting();
+      expect(await text("#failure-alert")).not.toContain("broken.proto");
 
       await $(row).click();
       await expect($("#method-picker")).not.toBeExisting();
