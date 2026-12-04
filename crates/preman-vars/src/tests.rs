@@ -8,9 +8,7 @@ use super::interpolate::{
     DynamicSamples, InterpolateResult, NoGenerators, interpolate, interpolate_strict, next_token,
 };
 use super::store::{Scope, VariableStore};
-use super::template::{
-    Entry, EntryList, Template, TemplateOptions, resolve_list, resolve_list_again,
-};
+use super::template::{Entry, Template, TemplateOptions, resolve_list};
 
 type Outcome = Result<(), PremanError>;
 
@@ -304,53 +302,12 @@ fn given_braces_around_a_token_when_scanned_then_the_regex_match_is_found() {
 }
 
 #[test]
-fn given_a_template_when_the_scripts_leave_it_alone_then_the_file_is_resolved_again() -> Outcome {
-    let mut store = fixture();
-    let mut source = counter();
-    let mut template = Template::new(
-        "{{host}}/{{$guid}}",
-        &store,
-        "url", // recorded-literal: a test input
-        TemplateOptions::default(),
-        &mut source,
-    )?;
-    assert_eq!(template.resolved(), "localhost/$guid#1");
-
-    store.set(Scope::Local, "host", "changed"); // recorded-literal: a test input
-    let current = template.resolved().to_owned();
-    // The guid the scripts saw is the guid that is sent; the host a script changed is picked up.
-    assert_eq!(
-        template.send(&current, &store, &mut source)?,
-        "changed/$guid#1"
-    );
-    Ok(())
-}
-
-#[test]
-fn given_a_template_when_a_script_rewrote_it_then_only_its_tokens_are_resolved() -> Outcome {
-    let store = fixture();
-    let mut source = counter();
-    let mut template = Template::new(
-        "{{host}}", // recorded-literal: a test input
-        &store,
-        "url", // recorded-literal: a test input
-        TemplateOptions::default(),
-        &mut source,
-    )?;
-    assert_eq!(
-        template.send("{{port}}-{{$guid}}", &store, &mut source)?,
-        "9090-$guid#1"
-    );
-    Ok(())
-}
-
-#[test]
 fn given_a_strict_template_when_a_token_is_missing_then_the_first_resolution_fails() -> Outcome {
     let strict = TemplateOptions { strict: true };
     let error = Template::new("{{nope}}", &fixture(), "url", strict, &mut NoGenerators).err(); // recorded-literal: a test input
     assert!(error.is_some_and(|error| error.message.contains("url"))); // recorded-literal: a test input
 
-    let mut lax = Template::new(
+    let lax = Template::new(
         "{{nope}}",
         &fixture(),
         "url", // recorded-literal: a test input
@@ -358,28 +315,7 @@ fn given_a_strict_template_when_a_token_is_missing_then_the_first_resolution_fai
         &mut NoGenerators,
     )?;
     assert_eq!(lax.resolved(), "{{nope}}");
-    assert!(lax.resend(&fixture(), &mut NoGenerators).is_err());
     Ok(())
-}
-
-#[derive(Default)]
-struct Headers(Vec<Entry>);
-
-impl EntryList for Headers {
-    fn all(&self) -> Vec<Entry> {
-        self.0.clone()
-    }
-
-    fn upsert(&mut self, entry: Entry) {
-        match self
-            .0
-            .iter_mut()
-            .find(|held| held.key.eq_ignore_ascii_case(&entry.key))
-        {
-            Some(held) => *held = entry,
-            None => self.0.push(entry),
-        }
-    }
 }
 
 fn entry(key: &str, value: &str, disabled: Option<bool>) -> Entry {
@@ -391,7 +327,7 @@ fn entry(key: &str, value: &str, disabled: Option<bool>) -> Entry {
 }
 
 #[test]
-fn given_a_list_when_resolved_then_duplicates_and_disabled_entries_get_no_template() -> Outcome {
+fn given_a_list_when_resolved_then_disabled_entries_are_left_as_written() -> Outcome {
     let entries = [
         entry("Host", "{{host}}", None), // recorded-literal: a test input
         entry("X-Dup", "{{port}}", Some(false)),
@@ -412,33 +348,6 @@ fn given_a_list_when_resolved_then_duplicates_and_disabled_entries_get_no_templa
             entry("X-Dup", "9090", Some(false)), // recorded-literal: a test input
             entry("x-dup", "two", None),      // recorded-literal: a test input
             entry("Off", "{{nope}}", Some(true)),
-        ]
-    );
-    assert_eq!(list.templates.keys().collect::<Vec<_>>(), ["host"]); // recorded-literal: a test input
-    Ok(())
-}
-
-#[test]
-fn given_a_resolved_list_when_resolved_again_then_script_writes_are_kept() -> Outcome {
-    let entries = [
-        entry("Host", "{{host}}", None), // recorded-literal: a test input
-        entry("Port", "{{port}}", None),
-    ];
-    let mut list = resolve_list(&entries, &fixture(), str::to_owned, &mut NoGenerators)?;
-    let mut headers = Headers(list.entries.clone());
-    headers.upsert(entry("port", "{{greeting}}", None)); // recorded-literal: a test input
-    headers.upsert(entry("Auth", "{{nope}}", None));
-
-    let mut store = fixture();
-    store.set(Scope::Local, "host", "remote"); // recorded-literal: a test input
-    resolve_list_again(&mut headers, &mut list.templates, &store, &mut NoGenerators)?;
-
-    assert_eq!(
-        headers.0,
-        [
-            entry("Host", "remote", None),
-            entry("port", "hi", None), // recorded-literal: a test input
-            entry("Auth", "{{nope}}", None),
         ]
     );
     Ok(())

@@ -21,34 +21,11 @@ pub fn apply_auth(
     store: &VariableStore,
     dynamic: &mut dyn DynamicSource,
 ) -> Result<Vec<String>, PremanError> {
-    apply_auth_except(auth, headers, url, store, dynamic, &ScriptOwned::default())
-}
-
-/// What a pre-request script wrote itself: header names, lower-cased, and query keys.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ScriptOwned {
-    pub headers: Vec<String>,
-    pub query: Vec<String>,
-}
-
-/// [`apply_auth`] after the pre-request scripts. The block is rendered then, so a token a script
-/// fetched is the one sent, but a header or param the script set itself stays: the script ran
-/// last before the auth moved behind it, and what it wrote is still what goes out.
-pub fn apply_auth_except(
-    auth: Option<&preman_yaml::Value>,
-    headers: &mut Vec<KeyValue>,
-    url: &mut Url,
-    store: &VariableStore,
-    dynamic: &mut dyn DynamicSource,
-    owned: &ScriptOwned,
-) -> Result<Vec<String>, PremanError> {
     let result = render_auth(auth, store, dynamic)?;
     let mut warnings = result.warnings;
     match result.rendered {
         RenderedAuth::None => {}
-        RenderedAuth::Query { key, .. } if owned.query.contains(&key) => {}
         RenderedAuth::Query { key, value } => set_search_param(url, &key, &value),
-        RenderedAuth::Header { name, .. } if owned.headers.contains(&name.to_lowercase()) => {}
         RenderedAuth::Header { name, value } => {
             let displaced = replace_header(headers, &name, &value);
             if displaced.is_empty() {
@@ -57,7 +34,9 @@ pub fn apply_auth_except(
                     value,
                     disabled: None,
                 });
-            } else {
+            } else if displaced.iter().any(|held| *held != value) {
+                // Silent when nothing changes: a script that set the header the block is about
+                // to render has not been overruled.
                 // bearer and basic share the standard header; apikey names its own.
                 let kind = if name == AUTH_HEADER {
                     let declared = match auth {

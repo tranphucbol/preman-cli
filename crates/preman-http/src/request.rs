@@ -10,7 +10,7 @@ use preman_workspace::files::{FileReader, ResolvedAuth, ScriptLevel};
 use preman_yaml::Value as Yaml;
 use url::Url;
 
-use super::auth::{ScriptOwned, apply_auth_except};
+use super::auth::apply_auth;
 use super::body::{
     BodyBytes, BuildBodyOptions, FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE,
     URLENCODED_MODE, WireBody, body_content_type, build_body, read_request_body,
@@ -416,7 +416,6 @@ fn resolve(
     warnings.extend(url_warnings);
     warnings.extend(duplicated_warning(&duplicated));
 
-    let mut owned = ScriptOwned::default();
     let mut headers = Vec::new();
     for entry in scripted.headers().all() {
         if entry.disabled {
@@ -424,9 +423,6 @@ fn resolve(
             continue;
         }
         let from_file = authored.headers().all().contains(entry);
-        if !from_file {
-            owned.headers.push(entry.key.to_lowercase());
-        }
         let label = format!("header \"{}\"", entry.key);
         let value = resolve_text(&entry.value, store, &label, pass, options.dynamic)?;
         // A blank value in the file reads as unfinished; one a script set was meant.
@@ -439,21 +435,14 @@ fn resolve(
             disabled: None,
         });
     }
-    owned.query = scripted
-        .url()
-        .query()
-        .enabled()
-        .filter(|entry| !authored.url().query().all().contains(entry))
-        .map(|entry| entry.key.clone())
-        .collect();
-
-    let auth_warnings = apply_auth_except(
+    // Rendered last, as Postman's signers run: a header or param of the same name, the file's or
+    // a script's, gives way to the auth block.
+    let auth_warnings = apply_auth(
         options.auth.map(|a| &a.auth),
         &mut headers,
         &mut url,
         store,
         options.dynamic,
-        &owned,
     )?;
     // Silent inherited auth is exactly how a stale token turns into an unexplained 401.
     if let Some(auth) = options

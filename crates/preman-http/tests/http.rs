@@ -1258,7 +1258,7 @@ fn given_a_token_a_script_set_when_resolved_then_the_auth_block_sends_it() {
 }
 
 #[test]
-fn given_an_authorization_header_a_script_set_when_resolved_then_the_auth_block_leaves_it() {
+fn given_an_authorization_header_a_script_set_when_resolved_then_the_auth_block_replaces_it() {
     let run = Run::new(http_request(None)).with_auth(bearer());
     let mut store = body_store();
     store.set(Scope::Environment, "jwt_token", "authored");
@@ -1273,9 +1273,14 @@ fn given_an_authorization_header_a_script_set_when_resolved_then_the_auth_block_
         pairs(&built.headers)
             .get("Authorization")
             .map(String::as_str),
-        Some("Bearer scripted")
+        Some("Bearer authored")
     );
-    assert_eq!(built.warnings, Vec::<String>::new());
+    assert_eq!(
+        built.warnings,
+        [
+            "bearer auth replaced request header \"Authorization\"; delete the auth block to send the header instead"
+        ]
+    );
 }
 
 #[test]

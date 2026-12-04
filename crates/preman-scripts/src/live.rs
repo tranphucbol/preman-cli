@@ -873,14 +873,11 @@ impl LiveRequest {
         Ok(())
     }
 
-    /// `pm.request.url = "..."`. An HTTP url is resolved after the scripts, so it may still hold
-    /// `{{variables}}`; a gRPC one was resolved before them.
+    /// `pm.request.url = "..."`. A url is resolved after the scripts, so it may still hold
+    /// `{{variables}}`.
     pub fn set_url(&mut self, raw: &str) -> Result<(), PremanError> {
         self.assert_mutable()?;
-        *self.url_mut() = match self {
-            Self::Http { .. } => Url::parse_template(raw, Vec::new())?,
-            Self::Grpc { .. } => Url::parse(raw, Vec::new())?,
-        };
+        *self.url_mut() = Url::parse_template(raw, Vec::new())?;
         Ok(())
     }
 

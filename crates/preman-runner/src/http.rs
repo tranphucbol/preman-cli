@@ -1,4 +1,4 @@
-//! `runHttpRequest`: build, run the pre-request scripts, resolve again, send, report.
+//! `runHttpRequest`: build, run the pre-request scripts, resolve, send, report.
 
 use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
