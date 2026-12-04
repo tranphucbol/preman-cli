@@ -28,7 +28,11 @@ impl UiReplies {
         let (sender, receiver) = mpsc::sync_channel(1);
         self.lock().insert(request_id, sender);
         let sent = app.emit(MCP_UI_EVENT, McpUiCall { request_id, request }).is_ok();
-        let answer = if sent { receiver.recv_timeout(UI_TIMEOUT).ok() } else { None };
+        let answer = if sent {
+            receiver.recv_timeout(UI_TIMEOUT).ok()
+        } else {
+            None
+        };
         self.lock().remove(&request_id);
         answer
     }

@@ -24,7 +24,14 @@ struct Inner {
 
 impl Live {
     /// A call starts; answers its id for [`Live::end`].
-    pub fn begin(&self, client: Option<String>, tool: &str, root: Option<String>, target: Option<String>, at: u64) -> u64 {
+    pub fn begin(
+        &self,
+        client: Option<String>,
+        tool: &str,
+        root: Option<String>,
+        target: Option<String>,
+        at: u64,
+    ) -> u64 {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         inner.next += 1;
         let id = inner.next;
@@ -73,7 +80,13 @@ mod tests {
     #[test]
     fn given_a_call_when_begun_and_ended_then_it_moves_from_running_to_finished() {
         let live = Live::default();
-        let id = live.begin(Some("claude-code".into()), "run", Some("/ws".into()), Some("Echo".into()), 1);
+        let id = live.begin(
+            Some("claude-code".into()),
+            "run",
+            Some("/ws".into()),
+            Some("Echo".into()),
+            1,
+        );
         let calls = live.calls();
         assert_eq!(calls.len(), 1);
         assert!(calls[0].running());

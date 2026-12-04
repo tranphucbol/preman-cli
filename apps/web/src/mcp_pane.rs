@@ -4,7 +4,7 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::mcp::{McpActivity, McpSettings, McpState, McpStatus};
+use protocol::mcp::{McpActivity, McpOpenTabs, McpSettings, McpState, McpStatus};
 
 use crate::bridge;
 use crate::controls::{
@@ -40,6 +40,25 @@ const NO_ACTIVITY_HINT: &str = "No agent has called a tool yet.";
 const ACTIVITY_SHOWN: usize = 20;
 const REGENERATE_WARNING: &str =
     "Every agent configured with the current token stops reaching preman until its config has the new one.";
+
+const WINDOW_HINT: &str = "Where a request an agent opens or creates shows up.";
+const OPEN_TABS: [McpOpenTabs; 3] = [McpOpenTabs::Background, McpOpenTabs::Switch, McpOpenTabs::Agent];
+
+fn open_tabs_id(open: McpOpenTabs) -> &'static str {
+    match open {
+        McpOpenTabs::Background => "background",
+        McpOpenTabs::Switch => "switch",
+        McpOpenTabs::Agent => "agent",
+    }
+}
+
+fn open_tabs_label(open: McpOpenTabs) -> &'static str {
+    match open {
+        McpOpenTabs::Background => "In the background",
+        McpOpenTabs::Switch => "In front",
+        McpOpenTabs::Agent => "As the agent asks",
+    }
+}
 
 #[component]
 pub fn McpSection() -> Element {
@@ -123,6 +142,14 @@ pub fn McpSection() -> Element {
             label: each.label().to_owned(),
         })
         .collect();
+    let open_tabs: Vec<Segment> = OPEN_TABS
+        .into_iter()
+        .map(|each| Segment {
+            id: format!("mcp-open-tabs-{}", open_tabs_id(each)),
+            value: open_tabs_id(each).to_owned(),
+            label: open_tabs_label(each).to_owned(),
+        })
+        .collect();
     let copy_token: CopyRead = {
         let token = current.token.clone();
         Callback::new(move |()| {
@@ -203,19 +230,44 @@ pub fn McpSection() -> Element {
                 Switch {
                     id: "mcp-allow-run",
                     title: "Run requests",
-                    detail: "And cancel the runs it started.",
+                    detail: "Send tabs, and cancel the runs it started.",
                     checked: settings.allow_run,
                     on_change: move |allowed: bool| save(&|next| next.allow_run = allowed),
                 }
                 Switch {
                     id: "mcp-allow-edit",
                     title: "Edit requests",
-                    detail: "Import commands and set variables too.",
+                    detail: "Create requests, edit tabs, import commands and set variables too.",
                     checked: settings.allow_edit,
                     on_change: move |allowed: bool| save(&|next| next.allow_edit = allowed),
                 }
                 if !settings.enabled {
                     p { id: "mcp-access-while-off", class: "text-2xs text-ink-faint", {ACCESS_WHILE_OFF} }
+                }
+            }
+        }
+        SettingRow { title: "Window", hint: WINDOW_HINT,
+            div { class: PANEL,
+                div { class: "flex flex-wrap items-center gap-x-3 gap-y-2",
+                    span { class: "text-xs text-ink", "Open an agent's tab" }
+                    Segmented {
+                        name: "mcp-open-tabs",
+                        label: "Open an agent's tab",
+                        segments: open_tabs,
+                        selected: open_tabs_id(settings.open_tabs).to_owned(),
+                        on_pick: move |value: String| {
+                            if let Some(picked) = OPEN_TABS.into_iter().find(|each| open_tabs_id(*each) == value) {
+                                save(&|next| next.open_tabs = picked);
+                            }
+                        },
+                    }
+                }
+                Switch {
+                    id: "mcp-allow-focus",
+                    title: "Bring the window forward",
+                    detail: "When an agent's tab opens in front.",
+                    checked: settings.allow_focus,
+                    on_change: move |allowed: bool| save(&|next| next.allow_focus = allowed),
                 }
             }
         }

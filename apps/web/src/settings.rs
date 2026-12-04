@@ -123,6 +123,14 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
             view.set(SettingsView::History);
         }
     });
+    // The MCP chip lands here when the server failed.
+    use_effect(move || {
+        let mut on_mcp = session.settings_on_mcp;
+        if on_mcp() {
+            on_mcp.set(false);
+            view.set(SettingsView::Mcp);
+        }
+    });
     // Unclaimed Escape only: the log's search claims its own.
     use_escape(on_dismiss);
     let current = view();

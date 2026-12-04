@@ -6,6 +6,7 @@
 //! the shell's `engine` command and runs come back as pushes; what changes something leaves as a
 //! typed `Intent` the shell logs (ADR-030).
 
+mod agent_window;
 mod body_preview;
 mod body_viewer;
 mod bridge;
@@ -22,6 +23,7 @@ mod icons;
 mod import_pane;
 mod key_value_grid;
 mod layout;
+mod mcp_chip;
 mod mcp_pane;
 mod menu;
 mod method;
@@ -46,6 +48,7 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod sidebar_sections;
 mod stream_viewer;
 mod style;
 mod tab_strip;

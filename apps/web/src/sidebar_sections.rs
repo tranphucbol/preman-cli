@@ -1,0 +1,294 @@
+//! The sidebar's lower sections under Collections (record 098): the environments to send with,
+//! and the agents that called preman with what they called. Each folds under its header, and the
+//! folds are part of the layout, so the next launch opens the same way.
+
+use dioxus::prelude::*;
+use protocol::mcp::{McpCall, McpState};
+
+use crate::agent_window::AgentsStore;
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::layout::LayoutStore;
+use crate::mcp_chip::AGENTS_SECTION_ID;
+use crate::model::agents::{self, Agent, RECENT_MS};
+use crate::session::{Overlay, SessionStore, open_node};
+use crate::workspace::WorkspaceStore;
+
+const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
+const TOGGLE: &str = "flex min-w-0 items-center gap-1 rounded-sm text-xs font-medium text-ink-dim hover:text-ink";
+const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
+const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
+/// A lower section is as tall as its rows, up to this share of the sidebar; then it scrolls.
+const LOWER: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
+const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
+const LIST: &str = "min-h-0 overflow-y-auto pb-1";
+/// The tree's row: a 7ch lead column, then the name, then the meta, so the three sections share
+/// their edges.
+const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutter text-left";
+const LEAD: &str = "flex shrink-0 items-center justify-end gap-0.5 overflow-hidden font-mono text-2xs";
+const LEAD_WIDTH: &str = "width: 7ch";
+const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
+const META: &str = "shrink-0 text-2xs tabular-nums text-ink-faint";
+const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
+/// A call row sits one tree level under its agent.
+const CALL_INDENT: &str = "padding-left: 12px";
+const PERSONAL: &str = "personal";
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Section {
+    Collections,
+    Environments,
+    Agents,
+}
+
+impl Section {
+    fn id(self) -> &'static str {
+        match self {
+            Section::Collections => "collections",
+            Section::Environments => "environments",
+            Section::Agents => "agents",
+        }
+    }
+
+    pub fn open(self, layout: LayoutStore) -> bool {
+        let sections = layout.sections.read();
+        match self {
+            Section::Collections => sections.collections,
+            Section::Environments => sections.environments,
+            Section::Agents => sections.agents,
+        }
+    }
+
+    pub fn toggle(self, layout: LayoutStore) {
+        let mut sections = layout.sections;
+        let mut sections = sections.write();
+        let open = match self {
+            Section::Collections => &mut sections.collections,
+            Section::Environments => &mut sections.environments,
+            Section::Agents => &mut sections.agents,
+        };
+        *open = !*open;
+    }
+}
+
+/// The header's label as a fold button: the caret says which way it goes.
+#[component]
+pub fn SectionToggle(section: Section, label: String, #[props(default)] label_id: Option<&'static str>) -> Element {
+    let layout = use_context::<LayoutStore>();
+    let open = section.open(layout);
+    rsx! {
+        button {
+            r#type: "button",
+            id: "section-{section.id()}",
+            class: TOGGLE,
+            aria_expanded: if open { "true" } else { "false" },
+            onclick: move |_| section.toggle(layout),
+            {glyph(icons::CARET_RIGHT, CARET_SIZE, if open { CARET_OPEN } else { CARET_FOLDED })}
+            span { id: label_id, class: "truncate", "{label}" }
+        }
+    }
+}
+
+#[component]
+pub fn EnvironmentsSection() -> Element {
+    let layout = use_context::<LayoutStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let open = Section::Environments.open(layout);
+    let environments = workspace.environments.read().clone();
+    let chosen = session.environment.read().clone();
+    let closed = workspace.root.read().is_none();
+    let no_environment = chosen == Some(None);
+    rsx! {
+        section { id: "sidebar-environments", class: if open { LOWER } else { LOWER_FOLDED }, aria_label: "Environments",
+            div { class: HEADER,
+                SectionToggle { section: Section::Environments, label: "Environments" }
+            }
+            if open {
+                div { class: LIST, role: "radiogroup", aria_label: "Environment",
+                    if closed {
+                        p { class: EMPTY, "No workspace is open." }
+                    } else {
+                        EnvironmentRow {
+                            name: None,
+                            label: "No environment".to_owned(),
+                            chosen: no_environment,
+                            personal: false,
+                        }
+                        for environment in environments {
+                            EnvironmentRow {
+                                key: "{environment.name}",
+                                chosen: chosen.as_ref().and_then(|chosen| chosen.as_deref()) == Some(environment.name.as_str()),
+                                label: environment.name.clone(),
+                                name: Some(environment.name.clone()),
+                                personal: environment.personal,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: bool) -> Element {
+    let session = use_context::<SessionStore>();
+    let state = if chosen { "bg-selected" } else { "hover:bg-hover" };
+    let has_variables = name.is_some();
+    rsx! {
+        div { class: "{ROW} {state}", "data-environment": name.clone().unwrap_or_default(),
+            button {
+                r#type: "button",
+                role: "radio",
+                aria_checked: if chosen { "true" } else { "false" },
+                class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
+                onclick: move |_| session.choose_environment(name.clone()),
+                span { class: LEAD, style: LEAD_WIDTH,
+                    if chosen {
+                        {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}
+                    }
+                }
+                span { class: NAME, "{label}" }
+                if personal {
+                    span { class: META, "{PERSONAL}" }
+                }
+            }
+            if has_variables {
+                button {
+                    r#type: "button",
+                    class: "shrink-0 rounded-sm px-1 text-2xs text-ink-dim opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100",
+                    onclick: move |_| {
+                        let mut overlay = session.overlay;
+                        overlay.set(Some(Overlay::Variables));
+                    },
+                    "Variables"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn AgentsSection() -> Element {
+    let layout = use_context::<LayoutStore>();
+    let store = use_context::<AgentsStore>();
+    let session = use_context::<SessionStore>();
+    let open = Section::Agents.open(layout);
+    let live = store.live.read();
+    let off = matches!(live.state, McpState::Off);
+    let list = agents::agents(&live);
+    drop(live);
+    let now = (store.now)();
+    rsx! {
+        section { id: AGENTS_SECTION_ID, class: if open { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
+            div { class: HEADER,
+                SectionToggle { section: Section::Agents, label: "Agents" }
+            }
+            if open {
+                div { class: LIST,
+                    if off {
+                        div { class: "flex items-center gap-2 px-3 py-2 text-xs text-ink-faint",
+                            span { "MCP is off." }
+                            button {
+                                r#type: "button",
+                                id: "agents-open-settings",
+                                class: "rounded-sm text-xs text-ink-dim underline-offset-2 hover:text-ink hover:underline",
+                                onclick: move |_| {
+                                    let mut on_mcp = session.settings_on_mcp;
+                                    on_mcp.set(true);
+                                    let mut overlay = session.overlay;
+                                    overlay.set(Some(Overlay::Settings));
+                                },
+                                "Open settings"
+                            }
+                        }
+                    } else if list.is_empty() {
+                        p { id: "agents-empty", class: EMPTY, "No agent has called preman yet." }
+                    } else {
+                        for agent in list {
+                            AgentRows { key: "{agent.name}", agent, now }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn AgentRows(agent: Agent, now: u64) -> Element {
+    let dot = if agent.running {
+        "bg-ok"
+    } else if now.saturating_sub(agent.last_at) < RECENT_MS {
+        "bg-ok/50"
+    } else {
+        "border border-glyph"
+    };
+    let ago = agents::ago(agent.last_at, now);
+    rsx! {
+        div { class: ROW, "data-agent": "{agent.name}",
+            span { class: LEAD, style: LEAD_WIDTH,
+                span { class: "inline-block size-1.5 rounded-full {dot}" }
+            }
+            span { class: "min-w-0 flex-1 truncate text-xs font-medium text-ink", "{agent.name}" }
+            span { class: META, "{ago}" }
+        }
+        for (index, call) in agent.calls.into_iter().enumerate() {
+            CallRow { key: "{call.id}-{index}", call, now }
+        }
+    }
+}
+
+#[component]
+fn CallRow(call: McpCall, now: u64) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let refused = agents::refused(&call);
+    let running = call.running();
+    let verb_class = if refused { "text-danger" } else { "text-ink-dim" };
+    let verb = agents::verb(&call.tool);
+    let subject = agents::subject(&call).to_owned();
+    let time = agents::duration(&call, now);
+    let node_id = here(workspace, &call);
+    let title = format!("{} · {}", call.tool, subject);
+    let clickable = node_id.is_some();
+    rsx! {
+        button {
+            r#type: "button",
+            class: if clickable { "{ROW} hover:bg-hover" } else { "{ROW} cursor-default" },
+            style: CALL_INDENT,
+            title,
+            "data-call": "{call.tool}",
+            "data-running": running.then_some(""),
+            "data-refused": refused.then_some(""),
+            onclick: move |_| {
+                if let Some(node_id) = &node_id {
+                    open_node(workspace, node_id);
+                    workspace.reveal_node(node_id);
+                }
+            },
+            span { class: "{LEAD} {verb_class}", style: LEAD_WIDTH, "{verb}" }
+            span { class: if refused { "min-w-0 flex-1 truncate text-xs text-danger" } else { NAME }, "{subject}" }
+            span { class: if running { "shrink-0 text-2xs tabular-nums text-ink" } else { META }, "{time}" }
+        }
+    }
+}
+
+/// The request a call was about, when it is in the workspace the window shows: by id, else by a
+/// name only one request has. A name two requests share opens neither.
+fn here(workspace: WorkspaceStore, call: &McpCall) -> Option<String> {
+    let root = workspace.root.peek().clone()?;
+    if call.root.as_deref().is_some_and(|called| called != root) {
+        return None;
+    }
+    let target = call.target.as_deref()?;
+    let tree = workspace.tree.peek();
+    if let Some(node) = tree.get(target).filter(|node| !node.kind.is_group()) {
+        return Some(node.id.clone());
+    }
+    let mut named = tree
+        .nodes
+        .iter()
+        .filter(|node| !node.kind.is_group() && node.name == target);
+    let first = named.next()?;
+    named.next().is_none().then(|| first.id.clone())
+}

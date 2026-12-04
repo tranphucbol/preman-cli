@@ -94,12 +94,41 @@ pub struct Tab {
     /// The file went from disk under this tab. The tab stays, unsaved work and all, and a save
     /// writes the file back: a `git checkout` must not cost an afternoon's edits.
     pub orphaned: bool,
+    /// The agent that opened or edited this tab, while that is still news: the robot mark.
+    pub agent: Option<AgentMark>,
+}
+
+/// Who touched a tab and how; the mark the tab and its tree row carry (record 098).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMark {
+    pub client: String,
+    /// Opened by the agent; it may close it again while it is clean.
+    pub opened: bool,
+    /// Its draft holds the agent's edits, until they are saved or thrown away.
+    pub edited: bool,
+}
+
+impl AgentMark {
+    pub fn title(&self) -> String {
+        if self.edited {
+            format!("Edited by {}", self.client)
+        } else {
+            format!("Opened by {}", self.client)
+        }
+    }
 }
 
 impl Tab {
     /// `edits` and `text` are the only unsaved state, so this is the whole definition of dirty.
     pub fn dirty(&self) -> bool {
         !self.edits.is_empty() || self.text.is_some()
+    }
+
+    /// What the YAML tab shows now: the draft, else the file; `None` while it loads.
+    pub fn current_text(&self) -> Option<&str> {
+        self.text
+            .as_deref()
+            .or_else(|| self.saved.as_ref().map(|saved| saved.text.as_str()))
     }
 }
 
@@ -119,6 +148,35 @@ impl Tabs {
 
     /// An open tab is only activated; a new one goes last and becomes active.
     pub fn open(&mut self, node: &CatalogNode) {
+        self.push(node);
+        self.active = Some(node.id.clone());
+        self.activations += 1;
+    }
+
+    /// An agent's open that does not take the reader's place: the tab goes last, or stays where
+    /// it is, and the active tab, the selection and the focus stay with the reader.
+    pub fn open_background(&mut self, node: &CatalogNode) {
+        self.push(node);
+        if self.active.is_none() {
+            self.active = Some(node.id.clone());
+        }
+    }
+
+    /// Marks a tab as an agent's doing. An agent that edits a tab the reader opened does not
+    /// thereby own it: only `opened` lets it close the tab again.
+    pub fn mark_agent(&mut self, node_id: &str, client: &str, opened: bool, edited: bool) {
+        self.update(node_id, |tab| {
+            let same = tab.agent.as_ref().is_some_and(|mark| mark.client == client);
+            let was = tab.agent.take().filter(|_| same);
+            tab.agent = Some(AgentMark {
+                client: client.to_owned(),
+                opened: opened || was.as_ref().is_some_and(|mark| mark.opened),
+                edited: edited || was.as_ref().is_some_and(|mark| mark.edited),
+            });
+        });
+    }
+
+    fn push(&mut self, node: &CatalogNode) {
         if self.find(&node.id).is_none() {
             self.tabs.push(Tab {
                 node_id: node.id.clone(),
@@ -134,10 +192,9 @@ impl Tabs {
                 error: None,
                 conflicted: false,
                 orphaned: false,
+                agent: None,
             });
         }
-        self.active = Some(node.id.clone());
-        self.activations += 1;
     }
 
     /// Closing the active tab activates the one that takes its place: the next, or else the last.
@@ -244,6 +301,11 @@ impl Tabs {
             tab.text = None;
             tab.conflicted = false;
             tab.orphaned = false;
+            // Saved or thrown away, the agent's edits are no longer news; an agent's open still is.
+            if let Some(mark) = &mut tab.agent {
+                mark.edited = false;
+            }
+            tab.agent = tab.agent.take().filter(|mark| mark.opened);
         });
     }
 
@@ -302,6 +364,45 @@ mod tests {
 
     fn ids(tabs: &Tabs) -> Vec<&str> {
         tabs.tabs.iter().map(|tab| tab.node_id.as_str()).collect()
+    }
+
+    #[test]
+    fn given_an_agent_open_in_the_background_when_opened_then_the_reader_keeps_their_tab() {
+        let mut tabs = three();
+        let before = tabs.activations;
+        tabs.open_background(&request("d", "p", 1000.0, 1));
+        assert_eq!(ids(&tabs), ["a", "b", "c", "d"]);
+        assert_eq!(tabs.active.as_deref(), Some("c"));
+        assert_eq!(tabs.activations, before);
+        let mut empty = Tabs::default();
+        empty.open_background(&request("d", "p", 1000.0, 1));
+        assert_eq!(empty.active.as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn given_an_agent_edit_when_saved_then_the_edit_mark_goes_and_the_open_mark_stays() {
+        let mut tabs = three();
+        tabs.mark_agent("a", "Claude Code", true, false);
+        tabs.mark_agent("a", "Claude Code", false, true);
+        let mark = tabs.get("a").unwrap().agent.clone().unwrap();
+        assert!(mark.opened && mark.edited);
+        assert_eq!(mark.title(), "Edited by Claude Code");
+        tabs.saved("a", None);
+        let mark = tabs.get("a").unwrap().agent.clone().unwrap();
+        assert!(mark.opened && !mark.edited);
+        tabs.mark_agent("b", "Claude Code", false, true);
+        tabs.discard("b");
+        assert_eq!(tabs.get("b").unwrap().agent, None);
+    }
+
+    #[test]
+    fn given_a_second_agent_when_it_edits_then_it_does_not_inherit_the_first_ones_open() {
+        let mut tabs = three();
+        tabs.mark_agent("a", "Claude Code", true, false);
+        tabs.mark_agent("a", "OpenCode", false, true);
+        let mark = tabs.get("a").unwrap().agent.clone().unwrap();
+        assert_eq!(mark.client, "OpenCode");
+        assert!(!mark.opened);
     }
 
     #[test]

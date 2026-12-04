@@ -129,7 +129,11 @@ pub struct McpTextEdit {
 pub enum McpUiRequest {
     /// Open the request's tab, shown or in the background, and mark it as the agent's.
     #[serde(rename_all = "camelCase")]
-    Open { node_id: String, client: String, show: bool },
+    Open {
+        node_id: String,
+        client: String,
+        show: bool,
+    },
     /// Unfold the tree down to a node, select it and scroll it into view.
     #[serde(rename_all = "camelCase")]
     Reveal { node_id: String },

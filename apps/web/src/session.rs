@@ -147,6 +147,8 @@ pub struct SessionStore {
     pub settings_on_updates: Signal<bool>,
     /// Settings opens on History: set by the History pane's "history is off", read once by the pane.
     pub settings_on_history: Signal<bool>,
+    /// Set by the MCP chip when the server failed: Settings opens on MCP.
+    pub settings_on_mcp: Signal<bool>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
@@ -201,6 +203,7 @@ impl SessionStore {
             palette: Signal::new(false),
             settings_on_updates: Signal::new(false),
             settings_on_history: Signal::new(false),
+            settings_on_mcp: Signal::new(false),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),
@@ -597,7 +600,7 @@ fn lacks_method_to_send(workspace: WorkspaceStore, node_id: &str) -> bool {
 /// The real engine answers with the file as re-read, the new baseline. The stub writes no files
 /// (ADR-030) and answers nothing, so the baseline is then the draft as projected, which is what
 /// the engine's re-read would return. `false` when the engine refused: the draft stays.
-async fn commit_and_save(session: SessionStore, workspace: WorkspaceStore, node_id: &str) -> bool {
+pub(crate) async fn commit_and_save(session: SessionStore, workspace: WorkspaceStore, node_id: &str) -> bool {
     editor::flush();
     dom::sleep(0).await;
     let Some(tab) = workspace.tabs.peek().get(node_id).cloned() else {

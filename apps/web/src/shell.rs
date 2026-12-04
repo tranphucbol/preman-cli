@@ -184,6 +184,7 @@ pub fn App() -> Element {
         console_open.set(boot.layout.console_open.unwrap_or(false));
     });
     use_layout_persistence(layout, session.console_open);
+    crate::agent_window::use_agents(workspace, session, layout);
     let mut sidebar_open = layout.sidebar_open;
     let mut sidebar_share = layout.sidebar;
     let slide = use_sidebar_slide(sidebar_open, sidebar_share);
@@ -1550,6 +1551,7 @@ fn StatusBar(sidebar_open: Signal<bool>) -> Element {
             if lines > 0 && !console_open() {
                 span { id: "status-console-count", class: "text-2xs text-ink-faint", "{lines}" }
             }
+            crate::mcp_chip::McpChip {}
             IconButton {
                 id: "toggle-console",
                 label: "Console",

@@ -38,6 +38,11 @@ pub struct WorkspaceStore {
     pub filter_focus: Signal<u32>,
     pub environments: Signal<Vec<SnapshotEnvironment>>,
     pub branch: Signal<Option<String>>,
+    /// Bumped when something outside the tree (an agent, the Agents section) shows a row: the
+    /// tree scrolls the selected row into view on each change.
+    pub reveal: Signal<u32>,
+    /// The Collections section's agent filter: only the rows agents hold, and their groups.
+    pub held_only: Signal<bool>,
 }
 
 impl WorkspaceStore {
@@ -55,6 +60,8 @@ impl WorkspaceStore {
             filter_focus: Signal::new(0),
             environments: Signal::new(Vec::new()),
             branch: Signal::new(None),
+            reveal: Signal::new(0),
+            held_only: Signal::new(false),
         }
     }
 
@@ -71,6 +78,7 @@ impl WorkspaceStore {
             self.collapsed.set(HashSet::new());
             self.filter.set(String::new());
             self.tabs.set(Tabs::default());
+            self.held_only.set(false);
             self.root.set(root);
         }
         let tree = Tree::new(nodes);
@@ -134,6 +142,19 @@ impl WorkspaceStore {
         if let Some(node) = tree.get(id) {
             self.tabs.write().open(node);
         }
+    }
+
+    /// Unfolds the groups above `id`, selects it and scrolls its row into view.
+    pub fn reveal_node(mut self, id: &str) {
+        let tree = self.tree.peek().clone();
+        if tree.get(id).is_none() {
+            return;
+        }
+        for ancestor in tree.ancestors(id) {
+            self.expand(&ancestor);
+        }
+        self.select(id);
+        self.reveal += 1;
     }
 
     /// Closes a tab without asking; the strip asks first for a dirty one.

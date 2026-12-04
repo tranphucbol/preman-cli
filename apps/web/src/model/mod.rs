@@ -1,6 +1,7 @@
 //! The sidebar's, the tab strip's, the request editor's, the response pane's and the run store's
 //! logic, free of Dioxus and the DOM so it is tested on the host.
 
+pub mod agents;
 pub mod auth;
 pub mod body;
 pub mod breadcrumb;

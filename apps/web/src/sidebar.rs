@@ -14,10 +14,12 @@ use dioxus::prelude::*;
 use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
 
+use crate::agent_window::{AgentsStore, held};
 use crate::bridge;
 use crate::controls::skeleton_block;
 use crate::dom;
-use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
+use crate::layout::LayoutStore;
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::git::{self, GitDecoration};
@@ -28,6 +30,7 @@ use crate::popover::Anchor;
 use crate::search_pane::{SearchPane, SearchStore};
 use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
+use crate::sidebar_sections::{AgentsSection, EnvironmentsSection, Section, SectionToggle};
 use crate::workspace::{Status, WorkspaceStore};
 
 /// Rows mounted beyond each edge of the viewport, so a fast scroll does not show a gap.
@@ -44,6 +47,8 @@ const DROP_CLICK_MS: f64 = 50.0;
 /// Before the viewport is measured: tall enough that the first paint is not short of rows.
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 pub const TREE_ID: &str = "tree";
+/// A folded group's mark when a request inside it is an agent's.
+const HELD_INSIDE: &str = "An agent holds a request inside";
 
 const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
 /// `IconButton`'s `active`: a toggle that is on.
@@ -74,9 +79,16 @@ pub fn Sidebar() -> Element {
         Fold::Collapse => (fold, "Collapse all", icons::COLLAPSE_ALL),
         Fold::Expand => (fold, "Expand all", icons::EXPAND_ALL),
     });
+    let layout = use_context::<LayoutStore>();
+    let open = Section::Collections.open(layout);
+    let title = if searching { "Search" } else { "Collections" };
     rsx! {
-        div { class: "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2",
-            span { id: "sidebar-title", class: "text-xs font-medium text-ink-dim", if searching { "Search" } else { "Collections" } }
+        section {
+            id: "sidebar-collections",
+            class: if open { "flex min-h-0 flex-1 flex-col" } else { "flex shrink-0 flex-col" },
+            aria_label: "Collections",
+        div { class: if open { "flex h-tab shrink-0 items-center gap-1 border-b border-line px-2" } else { "flex h-tab shrink-0 items-center gap-1 px-2" },
+            SectionToggle { section: Section::Collections, label: title.to_owned(), label_id: Some("sidebar-title") }
             div { class: "flex-1" }
             if let Some((fold, label, path)) = fold_button {
                 IconButton {
@@ -92,7 +104,12 @@ pub fn Sidebar() -> Element {
                 label: "Search (Cmd+Shift+F)",
                 disabled: closed,
                 active: searching,
-                onclick: move |_| search.toggle(),
+                onclick: move |_| {
+                    if !Section::Collections.open(layout) {
+                        Section::Collections.toggle(layout);
+                    }
+                    search.toggle();
+                },
                 {glyph(icons::SEARCH, ICON_SIZE, "")}
             }
             IconButton {
@@ -129,7 +146,8 @@ pub fn Sidebar() -> Element {
             }
         }
         // Swapped, not stacked: both want the whole pane.
-        if searching {
+        if !open {
+        } else if searching {
             SearchPane {}
         } else {
             // Keyed in a list so another workspace mounts a fresh box: Dioxus ignores a lone key.
@@ -138,6 +156,9 @@ pub fn Sidebar() -> Element {
             }
             TreeView {}
         }
+        }
+        EnvironmentsSection {}
+        AgentsSection {}
     }
 }
 
@@ -191,8 +212,11 @@ fn TreeFilterBox() -> Element {
             }
         }
     });
+    let agents = use_context::<AgentsStore>();
+    let holds = !held(&store.tabs.read(), &agents.live.read(), &store.tree.read()).is_empty();
+    let held_only = (store.held_only)() && holds;
     rsx! {
-        div { class: "shrink-0 border-b border-line p-2",
+        div { class: "flex shrink-0 items-center gap-1 border-b border-line p-2",
             input {
                 id: "tree-filter",
                 class: FILTER_FIELD,
@@ -223,6 +247,19 @@ fn TreeFilterBox() -> Element {
                     }
                     _ => {}
                 },
+            }
+            if holds {
+                IconButton {
+                    id: "held-filter",
+                    label: "Show only what agents hold",
+                    disabled: false,
+                    active: held_only,
+                    onclick: move |_| {
+                        let mut held_only = store.held_only;
+                        held_only.toggle();
+                    },
+                    {glyph(icons::AGENT, ICON_SIZE, "")}
+                }
             }
         }
     }
@@ -581,9 +618,21 @@ fn TreeView() -> Element {
     let store = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let appearance = use_context::<AppearanceStore>();
+    let agents = use_context::<AgentsStore>();
     let row_height = use_memo(move || appearance.preferences.read().density.tokens().row);
+    let held = use_memo(move || held(&store.tabs.read(), &agents.live.read(), &store.tree.read()));
     let rows = use_memo(move || {
         let tree = store.tree.read();
+        let held = held.read();
+        if *store.held_only.read() && !held.is_empty() {
+            let ids: HashSet<String> = held.keys().cloned().collect();
+            let filtered = tree.held(&ids);
+            return Rows {
+                rows: filtered.rows,
+                matched: filtered.matched,
+                filtering: true,
+            };
+        }
         match tree.filter(&store.filter.read()) {
             Some(filtered) => Rows {
                 rows: filtered.rows,
@@ -608,6 +657,31 @@ fn TreeView() -> Element {
     let mut menu = use_signal(|| None::<(String, f64, f64)>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dropped_at = use_signal(|| f64::NEG_INFINITY);
+    // An agent's reveal, or the reader's from the Agents section: the selected row, centred.
+    use_effect(move || {
+        if (store.reveal)() == 0 {
+            return;
+        }
+        spawn(async move {
+            dom::next_frame_within().await;
+            let Some(element) = scroller.peek().clone() else {
+                return;
+            };
+            let tree = store.tree.peek().clone();
+            let Some(index) = store
+                .selected
+                .peek()
+                .as_deref()
+                .and_then(|id| tree.position(id))
+                .and_then(|at| rows.peek().rows.iter().position(|row| *row == at))
+            else {
+                return;
+            };
+            let row = *row_height.peek();
+            let top = index as f64 * row - (*viewport.peek() - row) / 2.0;
+            element.set_scroll_top(top.max(0.0) as i32);
+        });
+    });
 
     let tree: Rc<Tree> = store.tree.read().clone();
     let status = *store.status.read();
@@ -676,6 +750,12 @@ fn TreeView() -> Element {
     let collapsed = store.collapsed.read();
     let selected_at = store.selected.read().as_deref().and_then(|id| tree.position(id));
     let decorations = store.git.read();
+    let held_rows = held.read();
+    let holding = if all.filtering {
+        HashSet::new()
+    } else {
+        tree.holding(&held_rows.keys().cloned().collect())
+    };
     let tabs = store.tabs.read();
     let unsaved: HashSet<&str> = tabs
         .tabs
@@ -703,6 +783,11 @@ fn TreeView() -> Element {
             (false, false) => "hover:bg-hover",
         };
         let unsaved = unsaved.contains(node.id.as_str());
+        let agent_mark = match held_rows.get(&node.id) {
+            Some((title, running)) => Some((title.clone(), *running)),
+            None if folded && holding.contains(&at) => Some((HELD_INSIDE.to_owned(), false)),
+            None => None,
+        };
         let decoration = decorations.get(&node.id).copied();
         let mark_title = git::title(unsaved, decoration);
         let name_class = match verb(node) {
@@ -780,6 +865,16 @@ fn TreeView() -> Element {
                             "{after}"
                         },
                         None => rsx! { "{node.name}" },
+                    }
+                }
+                if let Some((title, running)) = agent_mark {
+                    span {
+                        class: "flex shrink-0 items-center",
+                        "data-agent-mark": if running { "running" } else { "held" },
+                        title: "{title}",
+                        role: "img",
+                        aria_label: "{title}",
+                        {glyph(icons::AGENT, MARK_SIZE, if running { "text-ok" } else { "text-glyph" })}
                     }
                 }
                 span {

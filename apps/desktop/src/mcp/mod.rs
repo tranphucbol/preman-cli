@@ -244,7 +244,6 @@ impl Mcp {
         }
         server.state = McpState::Off;
     }
-
 }
 
 pub fn url(port: u16) -> String {

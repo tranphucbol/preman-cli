@@ -205,7 +205,11 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<Reveal>,
     ) -> Result<CallToolResult, ErrorData> {
-        let target = args.request.clone().or_else(|| args.folder.clone()).or_else(|| args.collection.clone());
+        let target = args
+            .request
+            .clone()
+            .or_else(|| args.folder.clone())
+            .or_else(|| args.collection.clone());
         let called = Called::new(&parts, args.workspace.clone(), target);
         self.serve("reveal", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
@@ -216,7 +220,12 @@ impl Server {
                 args.folder.as_deref(),
                 args.request.as_deref(),
             )?;
-            ask(shared, McpUiRequest::Reveal { node_id: node.id.clone() })?;
+            ask(
+                shared,
+                McpUiRequest::Reveal {
+                    node_id: node.id.clone(),
+                },
+            )?;
             Ok(json!({ "id": node.id, "path": path(&catalog, &node) }))
         })
         .await
@@ -423,7 +432,10 @@ impl Server {
         self.serve("select_environment", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
-            let name = args.environment.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty());
+            let name = args
+                .environment
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty());
             if let Some(name) = &name
                 && !catalog.environments.iter().any(|environment| &environment.name == name)
             {
@@ -591,7 +603,9 @@ pub(super) fn locate(
     let (collection, folder, request) = (named(collection), named(folder), named(request));
     let Some(collection) = collection else {
         if folder.is_some() {
-            return Err(Refusal::new("a folder is a path inside a collection; name the collection too"));
+            return Err(Refusal::new(
+                "a folder is a path inside a collection; name the collection too",
+            ));
         }
         let request = request.ok_or_else(|| Refusal::new("name a collection, a folder or a request"))?;
         return resolve(catalog, request);
@@ -631,9 +645,8 @@ pub(super) fn locate(
             [only] => only,
             [] => {
                 return Err(
-                    Refusal::new(format!("no folder \"{step}\" in \"{}\"", path(catalog, scope))).with_details(
-                        held(catalog, scope),
-                    ),
+                    Refusal::new(format!("no folder \"{step}\" in \"{}\"", path(catalog, scope)))
+                        .with_details(held(catalog, scope)),
                 );
             }
             many => return Err(ambiguous(catalog, step, many)),
@@ -656,7 +669,9 @@ pub(super) fn locate(
         .copied()
         .filter(|node| path(catalog, node) == relative)
         .collect();
-    let direct: Vec<&CatalogNode> = children(catalog, &scope.id).filter(|node| node.name == request).collect();
+    let direct: Vec<&CatalogNode> = children(catalog, &scope.id)
+        .filter(|node| node.name == request)
+        .collect();
     let candidates = if !by_path.is_empty() {
         by_path
     } else if !direct.is_empty() {
@@ -729,7 +744,12 @@ mod tests {
                 node("c/shop/orders", Folder, "Orders", Some("c/shop")),
                 node("c/shop/orders/Create.yaml", Request, "Create", Some("c/shop/orders")),
                 node("c/shop/orders/refunds", Folder, "Refunds", Some("c/shop/orders")),
-                node("c/shop/orders/refunds/Create.yaml", Request, "Create", Some("c/shop/orders/refunds")),
+                node(
+                    "c/shop/orders/refunds/Create.yaml",
+                    Request,
+                    "Create",
+                    Some("c/shop/orders/refunds"),
+                ),
                 node("c/shop/users", Folder, "Users", Some("c/shop")),
                 node("c/shop/users/Get.yaml", Request, "Get", Some("c/shop/users")),
                 node("c/bank", Collection, "Bank", None),
@@ -740,9 +760,13 @@ mod tests {
 
     #[test]
     fn given_a_collection_folder_and_name_when_located_then_the_request_is_found() {
-        let found = locate(&shop(), Some("Shop"), Some("Orders/Refunds"), Some("Create")).ok().unwrap();
+        let found = locate(&shop(), Some("Shop"), Some("Orders/Refunds"), Some("Create"))
+            .ok()
+            .unwrap();
         assert_eq!(found.id, "c/shop/orders/refunds/Create.yaml");
-        let direct = locate(&shop(), Some("Shop"), Some("Orders"), Some("Create")).ok().unwrap();
+        let direct = locate(&shop(), Some("Shop"), Some("Orders"), Some("Create"))
+            .ok()
+            .unwrap();
         assert_eq!(direct.id, "c/shop/orders/Create.yaml");
     }
 
