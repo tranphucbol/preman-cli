@@ -127,6 +127,56 @@ pub fn agents(live: &McpLive) -> Vec<Agent> {
     agents
 }
 
+/// An agent's calls on one request, or on the workspace as a whole, newest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Topic {
+    /// The request's node id, else what the agent named, else empty for the workspace.
+    pub key: String,
+    pub label: String,
+    /// The request in the window's tree the calls were about, when it is there.
+    pub node_id: Option<String>,
+    pub running: bool,
+    pub refused: bool,
+    pub calls: Vec<McpCall>,
+}
+
+/// The topic of calls that name no request: listing, searching, choosing an environment.
+pub const WORKSPACE_TOPIC: &str = "Workspace";
+
+/// An agent's calls by the request they were about, the one touched last first. `place` finds a
+/// call's request in the window's tree, `(node id, name)`: an agent names one request by its
+/// id, its path or its name, and all three are the same topic.
+pub fn topics(calls: &[McpCall], place: impl Fn(&McpCall) -> Option<(String, String)>) -> Vec<Topic> {
+    let mut topics: Vec<Topic> = Vec::new();
+    for call in calls {
+        let named = call.target.as_deref().filter(|target| !target.is_empty());
+        let (key, label, node_id) = match (place(call), named) {
+            (Some((node_id, name)), _) => (node_id.clone(), name, Some(node_id)),
+            (None, Some(target)) => (target.to_owned(), target.to_owned(), None),
+            (None, None) => (String::new(), WORKSPACE_TOPIC.to_owned(), None),
+        };
+        let index = match topics.iter().position(|topic| topic.key == key) {
+            Some(index) => index,
+            None => {
+                topics.push(Topic {
+                    key,
+                    label,
+                    node_id,
+                    running: false,
+                    refused: false,
+                    calls: Vec::new(),
+                });
+                topics.len() - 1
+            }
+        };
+        let topic = &mut topics[index];
+        topic.running |= call.running();
+        topic.refused |= refused(call);
+        topic.calls.push(call.clone());
+    }
+    topics
+}
+
 /// The lead column's word for a tool: what it did to the workspace, in a few letters.
 pub fn verb(tool: &str) -> &'static str {
     match tool {
@@ -315,6 +365,45 @@ mod tests {
             call(1, Some("A"), "run", 100, false),
         ]);
         assert_eq!(agents(&live)[0].name, "A");
+    }
+
+    #[test]
+    fn given_calls_naming_one_request_three_ways_when_grouped_then_they_are_one_topic() {
+        let mut calls = vec![
+            call(4, Some("A"), "run", 400, true),
+            call(3, Some("A"), "read_request", 300, true),
+            call(2, Some("A"), "list_requests", 200, false),
+            call(1, Some("A"), "open_request", 100, true),
+        ];
+        calls[0].target = Some("Shop/Orders/Create".to_owned());
+        calls[1].target = Some("elsewhere".to_owned());
+        calls[2].target = None;
+        calls[3].target = Some("Create".to_owned());
+        let topics = topics(&calls, |call| {
+            matches!(call.target.as_deref(), Some("Shop/Orders/Create" | "Create"))
+                .then(|| ("shop/orders/Create.request.yaml".to_owned(), "Create".to_owned()))
+        });
+        let shape: Vec<(&str, &str, usize, bool)> = topics
+            .iter()
+            .map(|topic| {
+                (
+                    topic.key.as_str(),
+                    topic.label.as_str(),
+                    topic.calls.len(),
+                    topic.running,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("shop/orders/Create.request.yaml", "Create", 2, false),
+                ("elsewhere", "elsewhere", 1, false),
+                ("", WORKSPACE_TOPIC, 1, true),
+            ]
+        );
+        assert_eq!(topics[0].node_id.as_deref(), Some("shop/orders/Create.request.yaml"));
+        assert_eq!(topics[1].node_id, None);
     }
 
     #[test]

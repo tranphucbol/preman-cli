@@ -2,7 +2,7 @@
 //! as `McpLive`, and the requests they make of the window, answered one by one. A request acts on
 //! the stores exactly as the reader's own clicks do, so a tab an agent opened is an ordinary tab.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -31,11 +31,26 @@ pub struct AgentsStore {
     /// Epoch milliseconds, moved by a tick rather than read at render, so a row re-renders only
     /// when the clock its words depend on moves.
     pub now: Signal<u64>,
+    /// The Agents section's folded agents and requests; open is the default, and a fold lasts
+    /// as long as the window, as the calls under it do.
+    pub folded: Signal<HashSet<String>>,
 }
 
 impl AgentsStore {
     pub fn chip(&self) -> Option<agents::Chip> {
         agents::chip(&self.live.read(), (self.now)())
+    }
+
+    pub fn is_folded(&self, key: &str) -> bool {
+        self.folded.read().contains(key)
+    }
+
+    pub fn toggle(&self, key: &str) {
+        let mut folded = self.folded;
+        let mut folded = folded.write();
+        if !folded.remove(key) {
+            folded.insert(key.to_owned());
+        }
     }
 }
 
@@ -48,6 +63,7 @@ pub fn use_agents(workspace: WorkspaceStore, session: SessionStore, layout: Layo
     let store = use_context_provider(|| AgentsStore {
         live: Signal::new(McpLive::default()),
         now: Signal::new(epoch()),
+        folded: Signal::new(HashSet::new()),
     });
     use_future(move || async move {
         let mut live = store.live;

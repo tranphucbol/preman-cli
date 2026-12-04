@@ -29,8 +29,10 @@ the workspace the window shows; another workspace is refused with its name, neve
   changed since. `send_tab` saves the draft first, then runs like `run`. `close_tab` closes only a
   clean tab this agent opened.
 
-**Who is an agent.** The client name 092 already reads (the `x-preman-client` header the `--mcp`
-bridge sets, else the HTTP client's). The server stays stateless: no MCP sessions.
+**Who is an agent.** The client name 092 already reads: the `x-preman-client` header the `--mcp`
+bridge sets; else the `clientInfo.name` the HTTP client gave at `initialize`, kept by its
+`User-Agent` (OpenCode calls with `node`, a runtime's name, not its own); else that `User-Agent`.
+The server stays stateless: no MCP sessions.
 
 **What the window shows.** The shell keeps the calls in flight and the newest 200 finished (`Live`
 in `mcp/live.rs`, in memory) and pushes the whole list on `mcp-live` after each change; the page
@@ -42,9 +44,11 @@ reads it once with `mcp_live` and follows.
   Settings → MCP when the server failed. Nothing opens on its own.
 - **The sidebar is three folding sections:** Collections, Environments and Agents. Environments
   lists the workspace's environments; a click chooses one and shows its variables (the tab bar's
-  picker stays, and only chooses). Agents lists each
-  agent with its last 20 calls; a click on a call opens its request. The folds are kept in the
-  window layout (`Layout.sections`).
+  picker stays, and only chooses). Agents lists each agent's last 20 calls grouped by the request
+  they were about (an id, a path and a name of one request are one group; calls on no request
+  group as Workspace); agents and requests fold, and a click on a call opens its request. The
+  section folds are kept in the window layout (`Layout.sections`); the agents' and requests' folds
+  last as long as the window, as the calls do.
 - **Marks.** A tab an agent opened or edited carries a robot glyph saying which agent and what it
   did, as does its row in the tree, and a folded group above it. While anything is held, a toggle
   beside the tree filter shows only those rows.
@@ -66,7 +70,10 @@ header for no gain the user sees.
 
 ## Consequences
 
-- Two agents with the same client name are one agent in the window.
+- Two agents with the same client name are one agent in the window. Two different agents that
+  call with one `User-Agent` and send no `x-preman-client` both take the name of the one that
+  initialized last; and after the app restarts, such an agent shows its `User-Agent` until it
+  connects again.
 - The live list is lost when the app quits; History (record 095) is the record that lasts.
 - A call row cannot cancel the run it started: a call does not carry the run's id. `cancel_run`
   still does.

@@ -211,6 +211,44 @@ fn given_an_agent_when_it_initializes_then_the_server_names_itself() {
 }
 
 #[test]
+fn given_an_agent_that_names_itself_only_at_initialize_when_it_calls_then_its_calls_carry_that_name() {
+    let serving = serving(false);
+    let bearer = format!("Bearer {TOKEN}");
+    let headers = [("Authorization", bearer.as_str()), ("User-Agent", "node")];
+    let initialize = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "opencode", "version": "1" },
+        },
+    });
+    let list = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "list_workspaces", "arguments": {} },
+    });
+
+    assert_eq!(serving.post(&initialize, &headers).0, 200);
+    assert_eq!(serving.post(&list, &headers).0, 200);
+    assert_eq!(
+        serving
+            .post(&list, &[("Authorization", bearer.as_str()), ("User-Agent", "curl")])
+            .0,
+        200
+    );
+
+    let clients: Vec<Option<String>> = serving
+        .fixture
+        .activity
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|activity| activity.client.clone())
+        .collect();
+    assert_eq!(clients, [Some("opencode".to_owned()), Some("curl".to_owned())]);
+}
+
+#[test]
 fn given_edits_not_allowed_when_tools_are_listed_then_only_reading_and_running_are() {
     let serving = serving(false);
 

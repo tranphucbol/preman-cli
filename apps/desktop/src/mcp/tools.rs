@@ -21,8 +21,9 @@ use protocol::{
 use rmcp::handler::server::common::Extension;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::{CallToolResult, ContentBlock, InitializeRequestParams, InitializeResult};
 use rmcp::schemars::JsonSchema;
+use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -76,9 +77,9 @@ pub(super) struct Called {
 }
 
 impl Called {
-    pub(super) fn new(parts: &Parts, workspace: Option<String>, target: Option<String>) -> Self {
+    pub(super) fn new(shared: &Shared, parts: &Parts, workspace: Option<String>, target: Option<String>) -> Self {
         Self {
-            client: super::client(&parts.headers),
+            client: shared.client(&parts.headers),
             workspace,
             target,
         }
@@ -440,7 +441,7 @@ impl Server {
         annotations(read_only_hint = true)
     )]
     async fn list_workspaces(&self, Extension(parts): Extension<Parts>) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, None, None);
+        let called = Called::new(&self.shared, &parts, None, None);
         self.serve("list_workspaces", called, |shared| {
             let known = shared.backend.workspaces();
             Ok(json!(
@@ -463,7 +464,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ListRequests>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), args.under.clone());
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), args.under.clone());
         self.serve("list_requests", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
@@ -507,7 +508,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<OneRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         self.serve("read_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
@@ -533,7 +534,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<Search>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.query.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.query.clone()));
         self.serve("search", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             engine(
@@ -558,7 +559,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<Variables>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), args.request.clone());
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), args.request.clone());
         self.serve("get_variables", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let at = match args.request.as_deref() {
@@ -583,7 +584,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<OneRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         self.serve("describe_grpc", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
@@ -619,7 +620,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<AsCommand>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         self.serve("as_command", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
@@ -647,7 +648,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ReadBody>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.handle.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.handle.clone()));
         self.serve("read_body", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let limit = BODY_TEXT_BYTES as u64;
@@ -674,7 +675,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ListHistory>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), args.request.clone());
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), args.request.clone());
         self.serve("list_history", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node_id = match &args.request {
@@ -718,7 +719,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ReadHistory>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, None, Some(args.id.to_string()));
+        let called = Called::new(&self.shared, &parts, None, Some(args.id.to_string()));
         self.serve("read_history", called, move |shared| {
             let entry = shared
                 .backend
@@ -753,7 +754,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<Run>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         let client = called.client.clone();
         self.serve("run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
@@ -782,7 +783,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<RunId>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.run_id.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.run_id.clone()));
         self.serve("wait_run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             waited(shared, &root, &args.run_id, args.wait_seconds)
@@ -800,7 +801,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<RunId>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.run_id.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.run_id.clone()));
         self.serve("cancel_run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             engine(shared, &root, EngineCall::Cancel { run_id: args.run_id })?;
@@ -819,7 +820,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<WriteRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         let client = called.client.clone();
         self.serve("write_request", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
@@ -844,7 +845,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ImportRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.into.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.into.clone()));
         self.serve("import_request", called, move |shared| {
             may_write_collection(shared)?;
             let root = workspace(shared, args.workspace.as_deref())?;
@@ -892,7 +893,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<SetVariable>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.key.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.key.clone()));
         self.serve("set_variable", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let at = match args.request.as_deref() {
@@ -928,7 +929,20 @@ impl Server {
     name = "preman",
     instructions = "preman runs the HTTP and gRPC requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
 )]
-impl ServerHandler for Server {}
+impl ServerHandler for Server {
+    /// Keeps the name the agent gives itself, so its calls carry it (record 099).
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        if let Some(parts) = context.extensions.get::<Parts>() {
+            self.shared.introduce(&parts.headers, &request.client_info.name);
+        }
+        context.peer.set_peer_info(request.clone());
+        self.negotiate_initialize(&request)
+    }
+}
 
 /// A run an agent starts, by `run` or `send_tab`: it shows in the window and is the agent's in
 /// the history (record 095).

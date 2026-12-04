@@ -149,7 +149,7 @@ describe("agents driving the window", () => {
     await expect($("#mcp-chip")).toHaveAttribute("data-tone", "recent");
     await expect($("#mcp-chip")).toHaveText("MCP 1");
     await expect($(`[data-agent='${AGENT}']`)).toExist();
-    await expect($("[data-call='open_request']")).toHaveText(expect.stringContaining("Deep Echo"));
+    await expect($("[data-topic='Deep Echo'] + [data-call='open_request']")).toExist();
     await shoot("2-opened-in-background");
   });
 
@@ -308,6 +308,21 @@ describe("agents driving the window", () => {
     await expect($("#section-agents")).toHaveAttribute("aria-expanded", "true");
     await expect($(`[data-agent='${AGENT}']`)).toBeDisplayed();
     await shoot("9-agents-section");
+  });
+
+  it("givenAnAgentsCalls_whenTheAgentsSectionShows_thenTheyFoldUnderEachRequestAndUnderTheAgent", async () => {
+    const topic = $("[data-topic='Deep Echo']");
+    await expect(topic).toHaveText(expect.stringMatching(/Deep Echo\s*\d+ calls/));
+    const calls = await $$("[data-call]").length;
+    await topic.$("[aria-expanded]").click();
+    await expect(topic.$("[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
+    await browser.waitUntil(async () => (await $$("[data-call]").length) < calls);
+    await shoot("9-agents-folded-request");
+    await $(`[data-agent='${AGENT}']`).click();
+    await expect($(`[data-agent='${AGENT}']`)).toHaveAttribute("aria-expanded", "false");
+    await expect($("[data-topic]")).not.toBeExisting();
+    await $(`[data-agent='${AGENT}']`).click();
+    await expect($("[data-topic='Deep Echo']")).toExist();
   });
 
   it("givenTheServerTurnedOff_whenTheAgentsSectionShows_thenTheChipGoesAndTheSectionPointsToSettings", async () => {

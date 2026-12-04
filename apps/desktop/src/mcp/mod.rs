@@ -15,6 +15,7 @@ mod tools;
 pub mod ui;
 mod window;
 
+use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -93,12 +94,10 @@ pub trait Backend: Send + Sync + 'static {
     fn scratch_changed(&self, _root: &str) {}
 }
 
-/// What an agent's client calls itself: the name the stdio bridge passes on from `initialize`,
-/// or else its HTTP client's `User-Agent`.
-pub fn client(headers: &HeaderMap) -> Option<String> {
-    [MCP_CLIENT_HEADER, header::USER_AGENT.as_str()]
-        .iter()
-        .find_map(|name| headers.get(*name).and_then(|value| value.to_str().ok()))
+fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(CLIENT_NAME_CHARS).collect())
@@ -106,6 +105,9 @@ pub fn client(headers: &HeaderMap) -> Option<String> {
 
 /// A client name longer than this is cut: it is shown in a list row.
 const CLIENT_NAME_CHARS: usize = 80;
+/// How many `User-Agent`s' names are kept; past it they are dropped, and an agent that calls on
+/// is named by its `User-Agent` until it connects again.
+const KEPT_INTRODUCTIONS: usize = 64;
 /// What a refused request is listed as: without the token its body is not read.
 const UNAUTHORIZED_TOOL: &str = "request";
 
@@ -126,9 +128,44 @@ pub struct Shared {
     pub runs: Collector,
     pub live: live::Live,
     pub backend: Box<dyn Backend>,
+    /// The names agents gave at `initialize`, by the `User-Agent` they call with.
+    introduced: Mutex<HashMap<String, String>>,
 }
 
 impl Shared {
+    /// Who is calling: the name the stdio bridge passes on; else the name this HTTP client gave
+    /// at `initialize`; else its `User-Agent`. A stateless server sees no session, and a client
+    /// such as OpenCode calls with a runtime's `User-Agent` (`node`), so the name it introduced
+    /// itself with is matched by that header: two agents on one runtime that both connected
+    /// share the name of the one that connected last.
+    pub fn client(&self, headers: &HeaderMap) -> Option<String> {
+        if let Some(named) = header_value(headers, MCP_CLIENT_HEADER) {
+            return Some(named);
+        }
+        let agent = header_value(headers, header::USER_AGENT.as_str());
+        let introduced = self.introduced.lock().unwrap_or_else(PoisonError::into_inner);
+        agent
+            .as_ref()
+            .and_then(|agent| introduced.get(agent).cloned())
+            .or(agent)
+    }
+
+    /// Keeps the name a client gave at `initialize` for the calls it makes after.
+    pub fn introduce(&self, headers: &HeaderMap, name: &str) {
+        let Some(agent) = header_value(headers, header::USER_AGENT.as_str()) else {
+            return;
+        };
+        let name: String = name.trim().chars().take(CLIENT_NAME_CHARS).collect();
+        if name.is_empty() || header_value(headers, MCP_CLIENT_HEADER).is_some() {
+            return;
+        }
+        let mut introduced = self.introduced.lock().unwrap_or_else(PoisonError::into_inner);
+        if introduced.len() >= KEPT_INTRODUCTIONS && !introduced.contains_key(&agent) {
+            introduced.clear();
+        }
+        introduced.insert(agent, name);
+    }
+
     pub fn settings(&self) -> McpSettings {
         self.settings.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -164,6 +201,7 @@ impl Mcp {
                 runs: Collector::default(),
                 live: live::Live::default(),
                 backend,
+                introduced: Mutex::new(HashMap::new()),
             }),
             server: Mutex::new(Server {
                 state: McpState::Off,
@@ -331,7 +369,7 @@ async fn authorize(State(shared): State<Arc<Shared>>, request: Request, next: Ne
         tool: UNAUTHORIZED_TOOL.to_owned(),
         outcome: McpOutcome::Unauthorized,
         duration_ms: 0,
-        client: client(request.headers()),
+        client: shared.client(request.headers()),
         root: None,
         target: None,
     });

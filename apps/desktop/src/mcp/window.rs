@@ -195,7 +195,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<OpenRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.request.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
         let client = agent(&called);
         self.serve("open_request", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
@@ -233,7 +233,7 @@ impl Server {
             .clone()
             .or_else(|| args.folder.clone())
             .or_else(|| args.collection.clone());
-        let called = Called::new(&parts, args.workspace.clone(), target);
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), target);
         self.serve("reveal", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
@@ -264,7 +264,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<ListTabs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), None);
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), None);
         self.serve("list_tabs", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
@@ -289,7 +289,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<TabRef>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.tab.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.tab.clone()));
         self.serve("read_tab", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
@@ -311,7 +311,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<CreateRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.name.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.name.clone()));
         let client = agent(&called);
         self.serve("create_request", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
@@ -385,7 +385,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<EditTab>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.tab.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.tab.clone()));
         let client = agent(&called);
         self.serve("edit_tab", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
@@ -433,7 +433,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<SendTab>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.tab.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.tab.clone()));
         let client = called.client.clone();
         self.serve(SEND_TAB_TOOL, called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
@@ -475,7 +475,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<SelectEnvironment>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), args.environment.clone());
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), args.environment.clone());
         self.serve("select_environment", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
@@ -513,7 +513,7 @@ impl Server {
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<TabRef>,
     ) -> Result<CallToolResult, ErrorData> {
-        let called = Called::new(&parts, args.workspace.clone(), Some(args.tab.clone()));
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.tab.clone()));
         let client = agent(&called);
         self.serve("close_tab", called, move |shared| {
             let root = shown(shared, args.workspace.as_deref())?;

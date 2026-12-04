@@ -9,7 +9,7 @@ use crate::agent_window::AgentsStore;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
-use crate::model::agents::{self, Agent, RECENT_MS};
+use crate::model::agents::{self, Agent, RECENT_MS, Topic};
 use crate::session::{Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
@@ -29,8 +29,14 @@ const LEAD_WIDTH: &str = "width: 7ch";
 const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const META: &str = "shrink-0 text-2xs tabular-nums text-ink-faint";
 const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
-/// A call row sits one tree level under its agent.
-const CALL_INDENT: &str = "padding-left: 12px";
+/// A request sits one tree level under its agent, and its calls one more.
+const TOPIC_INDENT: &str = "padding-left: 12px";
+const CALL_INDENT: &str = "padding-left: 24px";
+/// Joins an agent's name and a request's key into one fold; neither holds it.
+const FOLD_SEPARATOR: char = '\u{1f}';
+/// How an agent names a request by its path: `Collection/Folder/Request`.
+const PATH_SEPARATOR: &str = "/";
+const RUNNING: &str = "running";
 const PERSONAL: &str = "personal";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -210,6 +216,11 @@ pub fn AgentsSection() -> Element {
 
 #[component]
 fn AgentRows(agent: Agent, now: u64) -> Element {
+    let store = use_context::<AgentsStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let folded = store.is_folded(&agent.name);
+    let topics = agents::topics(&agent.calls, |call| here(workspace, call));
+    let toggled = agent.name.clone();
     let dot = if agent.running {
         "bg-ok"
     } else if now.saturating_sub(agent.last_at) < RECENT_MS {
@@ -219,30 +230,91 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
     };
     let ago = agents::ago(agent.last_at, now);
     rsx! {
-        div { class: ROW, "data-agent": "{agent.name}",
+        button {
+            r#type: "button",
+            class: "{ROW} hover:bg-hover",
+            "data-agent": "{agent.name}",
+            aria_expanded: if folded { "false" } else { "true" },
+            onclick: move |_| store.toggle(&toggled),
             span { class: LEAD, style: LEAD_WIDTH,
-                span { class: "inline-block size-1.5 rounded-full {dot}" }
+                {glyph(icons::CARET_RIGHT, CARET_SIZE, if folded { CARET_FOLDED } else { CARET_OPEN })}
+                span { class: "inline-block size-1.5 shrink-0 rounded-full {dot}" }
             }
             span { class: "min-w-0 flex-1 truncate text-xs font-medium text-ink", "{agent.name}" }
             span { class: META, "{ago}" }
         }
-        for (index, call) in agent.calls.into_iter().enumerate() {
-            CallRow { key: "{call.id}-{index}", call, now }
+        if !folded {
+            for topic in topics {
+                TopicRows { key: "{topic.key}", agent: agent.name.clone(), topic, now }
+            }
+        }
+    }
+}
+
+/// The calls an agent made on one request, folding under the request's name.
+#[component]
+fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
+    let store = use_context::<AgentsStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let key = format!("{agent}{FOLD_SEPARATOR}{}", topic.key);
+    let folded = store.is_folded(&key);
+    let count = topic.calls.len();
+    let meta = if topic.running {
+        RUNNING.to_owned()
+    } else if count == 1 {
+        "1 call".to_owned()
+    } else {
+        format!("{count} calls")
+    };
+    let title = topic.node_id.clone().unwrap_or_else(|| topic.label.clone());
+    let opened = topic.node_id.clone();
+    rsx! {
+        div { class: "{ROW} hover:bg-hover", style: TOPIC_INDENT, "data-topic": "{topic.label}",
+            button {
+                r#type: "button",
+                class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
+                aria_expanded: if folded { "false" } else { "true" },
+                title,
+                onclick: move |_| store.toggle(&key),
+                span { class: LEAD, style: LEAD_WIDTH,
+                    {glyph(icons::CARET_RIGHT, CARET_SIZE, if folded { CARET_FOLDED } else { CARET_OPEN })}
+                }
+                span { class: NAME, "{topic.label}" }
+                span { class: if topic.running { "shrink-0 text-2xs tabular-nums text-ink" } else { META }, "{meta}" }
+            }
+            if let Some(node_id) = opened {
+                button {
+                    r#type: "button",
+                    // Takes no room until shown, so the count keeps the meta column's edge.
+                    class: "hidden shrink-0 rounded-sm px-1 text-2xs text-ink-dim hover:text-ink focus-visible:inline-flex group-hover:inline-flex",
+                    "data-open-topic": "",
+                    onclick: move |_| {
+                        open_node(workspace, &node_id);
+                        workspace.reveal_node(&node_id);
+                    },
+                    "Open"
+                }
+            }
+        }
+        if !folded {
+            for (index, call) in topic.calls.into_iter().enumerate() {
+                CallRow { key: "{call.id}-{index}", call, node_id: topic.node_id.clone(), now }
+            }
         }
     }
 }
 
 #[component]
-fn CallRow(call: McpCall, now: u64) -> Element {
+fn CallRow(call: McpCall, node_id: Option<String>, now: u64) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let refused = agents::refused(&call);
     let running = call.running();
     let verb_class = if refused { "text-danger" } else { "text-ink-dim" };
     let verb = agents::verb(&call.tool);
-    let subject = agents::subject(&call).to_owned();
+    // The request is the row above; a call names what the agent asked of it.
+    let subject = call.tool.clone();
     let time = agents::duration(&call, now);
-    let node_id = here(workspace, &call);
-    let title = format!("{} · {}", call.tool, subject);
+    let title = format!("{} · {}", call.tool, agents::subject(&call));
     let clickable = node_id.is_some();
     rsx! {
         button {
@@ -266,9 +338,10 @@ fn CallRow(call: McpCall, now: u64) -> Element {
     }
 }
 
-/// The request a call was about, when it is in the workspace the window shows: by id, else by a
-/// name only one request has. A name two requests share opens neither.
-fn here(workspace: WorkspaceStore, call: &McpCall) -> Option<String> {
+/// The request a call was about, `(id, name)`, when it is in the workspace the window shows: by
+/// id, by path of names, else by a name only one request has. A name two requests share is
+/// neither.
+fn here(workspace: WorkspaceStore, call: &McpCall) -> Option<(String, String)> {
     let root = workspace.root.peek().clone()?;
     if call.root.as_deref().is_some_and(|called| called != root) {
         return None;
@@ -276,12 +349,24 @@ fn here(workspace: WorkspaceStore, call: &McpCall) -> Option<String> {
     let target = call.target.as_deref()?;
     let tree = workspace.tree.peek();
     if let Some(node) = tree.get(target).filter(|node| !node.kind.is_group()) {
-        return Some(node.id.clone());
+        return Some((node.id.clone(), node.name.clone()));
     }
-    let mut named = tree
-        .nodes
-        .iter()
-        .filter(|node| !node.kind.is_group() && node.name == target);
+    let requests = || tree.nodes.iter().filter(|node| !node.kind.is_group());
+    if target.contains(PATH_SEPARATOR) {
+        let path_of = |id: &str| {
+            let mut names: Vec<&str> = tree
+                .ancestors(id)
+                .iter()
+                .filter_map(|ancestor| tree.get(ancestor).map(|node| node.name.as_str()))
+                .collect();
+            names.extend(tree.get(id).map(|node| node.name.as_str()));
+            names.join(PATH_SEPARATOR)
+        };
+        if let Some(node) = requests().find(|node| path_of(&node.id) == target) {
+            return Some((node.id.clone(), node.name.clone()));
+        }
+    }
+    let mut named = requests().filter(|node| node.name == target);
     let first = named.next()?;
-    named.next().is_none().then(|| first.id.clone())
+    named.next().is_none().then(|| (first.id.clone(), first.name.clone()))
 }
