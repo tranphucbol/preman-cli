@@ -74,6 +74,34 @@ A window launched from a terminal opens behind it; `tests/e2e/front.ts` brings e
 forward. A locked screen pauses transitions, which the suite handles by switching motion off while
 the page is hidden.
 
+### Headless, in a Linux box
+
+```sh
+cargo xtask e2e headless                       # both suites in Docker, no window on this machine
+cargo xtask e2e headless live --spec ./live/run.e2e.ts
+PREMAN_E2E_WORKERS=1 cargo xtask e2e headless sample   # one app at a time
+```
+
+The host run opens a window per spec file and takes the keyboard, so nobody can use the machine
+while it runs. The headless run builds and runs the same suites inside a Docker container
+(`tests/e2e/docker/`, record 098): WebKitGTK under Xvfb, openbox for focus, one virtual display per
+app so several spec files run at once. Prefer it when you only need the flows to pass, and always
+when the user is working on this machine.
+
+- Docker must be running (OrbStack or Docker Desktop), with about 8 GiB for more than one worker.
+- The first run builds the image and then the page and the desktop for Linux into named volumes;
+  that takes a long while. Later runs reuse them. `docker volume ls | grep preman-e2e` lists them;
+  removing a checkout's volumes starts it from nothing.
+- It proves WebKitGTK, not WKWebView. The macOS-only specs (traffic lights, the window menu's
+  actions) skip, and text renders with Linux fonts. A change to macOS chrome still needs the host
+  run, and perf and the README media run only on the host.
+- The box skips the clock budgets (`PREMAN_SKIP_PERF=1`, `CLOCK_BUDGETS` in `support.ts`), the
+  specs that need a write refused (`AS_ROOT`: it runs as root), and the update offers on arm64,
+  which the updater does not serve. A new spec that measures time or chmods a file takes the same
+  guard.
+- In a spec, press shortcuts with `MOD` from `support.ts`, never `Key.Command`: Linux menus and the
+  page take Control there.
+
 ## Performance
 
 The clock budgets that are a function call are cargo tests (`crates/preman-api/tests/perf.rs`,
