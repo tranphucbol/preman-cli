@@ -99,7 +99,9 @@ directory on your `PATH`; keep `vendor/`, the Google protos, beside the binary.
 
 **Desktop app**: download it from the
 [latest release](https://github.com/tranphucbol/preman-cli/releases/latest). Once installed, the app
-[updates itself](docs/guide/install.md#updates).
+[updates itself](docs/guide/install.md#updates). It carries the CLI too: Settings → Command line →
+**Install** puts `preman` on your `PATH`, and every app update brings it along
+([details](docs/guide/install.md#the-cli-from-the-app)).
 
 | Platform              | Download                                                               |
 | :-------------------- | :--------------------------------------------------------------------- |

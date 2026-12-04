@@ -20,7 +20,8 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
   web                   the CodeMirror island (vite), then the Dioxus page (dx) -> target/dx
   desktop [run|build|package] [cargo or tauri args]
                         the page, then the shell: run it (default), build it, or bundle it
-                        (.app/.dmg on macOS, .deb/AppImage on Linux, NSIS on Windows)
+                        (.app/.dmg on macOS, .deb/AppImage on Linux, NSIS on Windows); a
+                        package embeds the release CLI it installs on the user's PATH
   e2e [build|sample|live] [wdio args]
                         the e2e binary, then the WebdriverIO suites: both (default) or one
   e2e headless [build|sample|live] [wdio args]
@@ -52,6 +53,9 @@ const NPM_INSTALLED: &str = "node_modules/.package-lock.json";
 const DESKTOP_DIR: &str = "apps/desktop";
 const DESKTOP_BIN: &str = "preman-desktop";
 const CLI_BIN: &str = "preman";
+/// Read by `apps/desktop/build.rs`: the CLI binary a packaged app embeds.
+const BUNDLED_CLI_ENV: &str = "PREMAN_BUNDLED_CLI";
+const BUNDLED_CLI_DIR: &str = "target/bundled-cli";
 const REPLAY: &str = "tests/cases/replay.sh";
 const PROTOS: &str = "crates/preman-workspace/vendor";
 const ARCHIVE_FILES: &[&str] = &["README.md", "LICENSE"];
@@ -207,10 +211,14 @@ fn desktop(args: &[String]) -> Result {
     let (sub, rest) = subcommand(args, &["run", "build", "package"], "run");
     web()?;
     match sub {
-        "package" => run(npx()
-            .current_dir(root().join(DESKTOP_DIR))
-            .args(["-y", TAURI_CLI, "build", "--bundles", bundles()?])
-            .args(rest)),
+        "package" => {
+            let cli = bundled_cli(flag(rest, "--target")?)?;
+            run(npx()
+                .current_dir(root().join(DESKTOP_DIR))
+                .env(BUNDLED_CLI_ENV, cli)
+                .args(["-y", TAURI_CLI, "build", "--bundles", bundles()?])
+                .args(rest))
+        }
         _ => {
             run(cargo().args(["build", "-p", DESKTOP_BIN]).args(rest))?;
             if sub == "build" {
@@ -228,6 +236,35 @@ fn desktop(args: &[String]) -> Result {
             run(&mut Command::new(binary))
         }
     }
+}
+
+/// The release CLI a packaged app carries inside its own binary (record 101): built for the same
+/// target, so `apps/desktop/build.rs` embeds the command the app installs and keeps updated.
+///
+/// The copy moves out of the release directory first: Tauri renames the app's binary to its
+/// `mainBinaryName`, `preman`, in that same directory, over the CLI's.
+fn bundled_cli(target: Option<&str>) -> Result<PathBuf> {
+    let mut build = cargo();
+    build.args(["build", "--release", "--locked", "-p", CLI_BIN]);
+    let (release, staged) = match target {
+        Some(target) => {
+            build.args(["--target", target]);
+            (
+                root().join("target").join(target).join("release"),
+                root().join(BUNDLED_CLI_DIR).join(target),
+            )
+        }
+        None => (
+            root().join("target/release"),
+            root().join(BUNDLED_CLI_DIR).join("host"),
+        ),
+    };
+    run(&mut build)?;
+    let windows = target.map_or(cfg!(windows), |target| target.contains("windows"));
+    let name = exe(CLI_BIN, windows);
+    fs::create_dir_all(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+    copy(&release.join(&name), &staged.join(&name))?;
+    Ok(staged.join(name))
 }
 
 fn e2e(args: &[String]) -> Result {

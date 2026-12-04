@@ -64,6 +64,7 @@ describe("settings", () => {
       "MCP",
       "History",
       "Updates",
+      "Command line",
       "Diagnostics",
       "Resources",
     ]);

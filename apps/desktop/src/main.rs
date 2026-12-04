@@ -7,6 +7,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cli;
 mod diagnostics;
 mod dialogs;
 mod editor;
@@ -1367,6 +1368,9 @@ fn main() {
             updates::skip_update,
             updates::set_auto_check,
             updates::open_update_notes,
+            cli::cli_view,
+            cli::install_cli,
+            cli::uninstall_cli,
             e2e_answer_dialog,
             e2e_messages,
             e2e_set_bounds,
@@ -1437,7 +1441,10 @@ fn main() {
         updates::install_update,
         updates::skip_update,
         updates::set_auto_check,
-        updates::open_update_notes
+        updates::open_update_notes,
+        cli::cli_view,
+        cli::install_cli,
+        cli::uninstall_cli
     ]);
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -1499,6 +1506,7 @@ fn main() {
             });
             let shell = app.state::<Shell>();
             app.manage(updates::create(app.handle(), &shell.diagnostics));
+            cli::refresh_in_background(Arc::clone(&shell.diagnostics));
             let token = shell.store.mcp_token().unwrap_or_else(|| {
                 let token = mcp::new_token();
                 if let Err(error) = shell.store.save_mcp_token(&token) {

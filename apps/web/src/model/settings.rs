@@ -10,6 +10,7 @@ pub enum SettingsView {
     Mcp,
     History,
     Updates,
+    CommandLine,
     Diagnostics,
     Resources,
 }
@@ -30,6 +31,7 @@ pub const GROUPS: [(&str, &[SettingsView]); 2] = [
         "This app",
         &[
             SettingsView::Updates,
+            SettingsView::CommandLine,
             SettingsView::Diagnostics,
             SettingsView::Resources,
         ],
@@ -37,12 +39,13 @@ pub const GROUPS: [(&str, &[SettingsView]); 2] = [
 ];
 
 /// Every view in the side list's order, for the arrow keys.
-pub const ORDER: [SettingsView; 7] = [
+pub const ORDER: [SettingsView; 8] = [
     SettingsView::Appearance,
     SettingsView::Protos,
     SettingsView::Mcp,
     SettingsView::History,
     SettingsView::Updates,
+    SettingsView::CommandLine,
     SettingsView::Diagnostics,
     SettingsView::Resources,
 ];
@@ -55,6 +58,7 @@ impl SettingsView {
             Self::Mcp => "mcp",
             Self::History => "history",
             Self::Updates => "updates",
+            Self::CommandLine => "cli",
             Self::Diagnostics => "diagnostics",
             Self::Resources => "resources",
         }
@@ -67,6 +71,7 @@ impl SettingsView {
             Self::Mcp => "MCP",
             Self::History => "History",
             Self::Updates => "Updates",
+            Self::CommandLine => "Command line",
             Self::Diagnostics => "Diagnostics",
             Self::Resources => "Resources",
         }
@@ -88,6 +93,7 @@ impl SettingsView {
             Self::Mcp => Some("Lets agents on this machine list, read and run requests."),
             Self::History => Some("Every request preman sends, with its response. Kept on this computer only."),
             Self::Resources => Some("Sampled once a second while this view is open."),
+            Self::CommandLine => Some("The preman command, from this app and updated with it."),
             Self::Updates | Self::Diagnostics => None,
         }
     }
@@ -146,6 +152,7 @@ mod tests {
         assert_eq!(SettingsView::Resources.step(1), SettingsView::Appearance);
         assert_eq!(SettingsView::Appearance.step(-1), SettingsView::Resources);
         assert_eq!(SettingsView::History.step(1), SettingsView::Updates);
+        assert_eq!(SettingsView::Updates.step(1), SettingsView::CommandLine);
     }
 
     #[test]

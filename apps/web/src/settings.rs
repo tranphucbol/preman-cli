@@ -211,6 +211,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                             SettingsView::Mcp => rsx! { crate::mcp_pane::McpSection {} },
                             SettingsView::History => rsx! { crate::history_settings::HistorySettingsSection {} },
                             SettingsView::Updates => rsx! { crate::update::UpdatesSection {} },
+                            SettingsView::CommandLine => rsx! { crate::cli_pane::CommandLineSection {} },
                             SettingsView::Diagnostics => rsx! { DiagnosticsSection {} },
                             SettingsView::Resources => rsx! { ResourcesSection {} },
                         }

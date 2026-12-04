@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_channel::oneshot;
 
+use protocol::cli::CliView;
 use protocol::history::{HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
 use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
 use protocol::scratch::ScratchList;
@@ -277,6 +278,16 @@ pub async fn reopening() -> Result<Option<String>, EngineError> {
 /// The running version, the auto-check preference and the updater's phase now.
 pub async fn update_view() -> Result<UpdateView, EngineError> {
     invoke_json("update_view", JsValue::UNDEFINED).await
+}
+
+/// Settings → Command line: whether the app carries the CLI and where a terminal finds it.
+pub async fn cli_view() -> Result<CliView, EngineError> {
+    invoke_json("cli_view", JsValue::UNDEFINED).await
+}
+
+/// `install_cli` or `uninstall_cli`: both answer the view as it stands after the change.
+pub async fn cli_command(command: &str) -> Result<CliView, EngineError> {
+    invoke_json(command, JsValue::UNDEFINED).await
 }
 
 /// One of the updater's commands that take nothing and answer nothing; the result arrives as an
