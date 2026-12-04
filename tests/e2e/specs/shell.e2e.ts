@@ -10,6 +10,10 @@ const DEFAULT_THEME = { id: "preman-dark", canvas: "#0e1016" };
 const NEXT_THEME = { id: "solarized-light", canvas: "#fdf6e3" };
 // `apps/desktop/src/window.rs` pins the e2e build's content to this, as `test/app/harness.ts` does.
 const PINNED_VIEWPORT = { width: 1200, height: 800 };
+// On Linux the app menu is a GTK menu bar inside the window, so the webview gets the pinned
+// height less that bar's, which the theme and the fonts decide.
+const MENU_IN_WINDOW = process.platform === "linux";
+const MENU_BAR_CEILING_PX = 48;
 const COMPACT_BAR = "36px";
 const STATE_FILE = "state.json";
 const FIXTURE_ROW_COUNT = 7;
@@ -41,7 +45,13 @@ describe("the Tauri shell", () => {
     await expect($("#empty-editor")).toBeDisplayed();
 
     const viewport = await browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }));
-    expect(viewport).toEqual(PINNED_VIEWPORT);
+    if (MENU_IN_WINDOW) {
+      expect(viewport.width).toBe(PINNED_VIEWPORT.width);
+      expect(viewport.height).toBeLessThan(PINNED_VIEWPORT.height);
+      expect(viewport.height).toBeGreaterThan(PINNED_VIEWPORT.height - MENU_BAR_CEILING_PX);
+    } else {
+      expect(viewport).toEqual(PINNED_VIEWPORT);
+    }
 
     expect(await rootStyle("--color-canvas")).toBe(DEFAULT_THEME.canvas);
     expect(await rootStyle("color-scheme")).toBe("dark");

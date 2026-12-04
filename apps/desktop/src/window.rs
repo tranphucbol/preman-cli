@@ -140,11 +140,14 @@ pub fn create<R: Runtime>(
     Ok(window)
 }
 
-/// `getBounds()`: the outer frame in logical points, what the store keeps.
+/// `getBounds()` in logical points, what the store keeps: the frame's place, and the inner size
+/// that `create` and `set_size` take. On macOS the overlay title bar makes the two sizes one; on
+/// Linux the outer one adds the decorations, and storing it grew the window by them on every
+/// launch.
 pub fn bounds<R: Runtime>(window: &WebviewWindow<R>) -> Option<WindowBounds> {
     let scale = window.scale_factor().ok()?;
     let position = window.outer_position().ok()?.to_logical::<f64>(scale);
-    let size = window.outer_size().ok()?.to_logical::<f64>(scale);
+    let size = window.inner_size().ok()?.to_logical::<f64>(scale);
     Some(WindowBounds {
         x: Some(position.x.round()),
         y: Some(position.y.round()),

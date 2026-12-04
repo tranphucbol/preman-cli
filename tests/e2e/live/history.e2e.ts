@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { closeSettings, invoke, open, waitForTree } from "../support.js";
+import { MOD, closeSettings, invoke, open, waitForTree } from "../support.js";
 
 // What the app sent, kept in the profile's history.sqlite (record 095): the user's sends and an
 // agent's through MCP, read back in the History overlay, the response pane's picker and Settings.
@@ -124,7 +124,7 @@ describe("request history", () => {
   it("givenAnAgentsCalls_whenTheMcpTabOpens_thenRecentActivityListsThem", async () => {
     await $("#history-close").click();
     await expect($("#history-pane")).not.toExist();
-    await browser.keys([Key.Command, ","]);
+    await browser.keys([MOD, ","]);
     await $("#settings-tab-mcp").click();
     await expect($("#mcp-activity")).toHaveText(expect.stringContaining("run"));
     await expect($("#mcp-activity")).toHaveText(expect.stringContaining(AGENT));

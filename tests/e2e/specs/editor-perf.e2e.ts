@@ -1,5 +1,5 @@
 import { $, browser, expect } from "@wdio/globals";
-import { TAB_SELECTOR, closeAll, closeSettings, loadSample, open, waitForTree } from "../support.js";
+import { CLOCK_BUDGETS, TAB_SELECTOR, closeAll, closeSettings, loadSample, open, waitForTree } from "../support.js";
 
 const FIXTURE_ROW_COUNT = 7;
 
@@ -84,7 +84,8 @@ function report(name: string, costs: number[]): void {
 }
 
 describe("the editor's budget", () => {
-  before(async () => {
+  before(async function () {
+    if (!CLOCK_BUDGETS) this.skip();
     await closeSettings();
     await waitForTree(FIXTURE_ROW_COUNT);
     await closeAll();

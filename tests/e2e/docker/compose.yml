@@ -1,0 +1,70 @@
+# The headless box (record 098). `cargo xtask e2e headless` runs it with a project name per
+# checkout, so two worktrees keep their own build output and node_modules; the download caches at
+# the bottom are named, and shared by every checkout.
+services:
+  e2e:
+    # The runner sets these from the repository (rust-version is a floor, so stable; dx from the
+    # dioxus crate; .bun-version); unset, the Dockerfile defaults apply.
+    build:
+      context: .
+      args:
+        DX_VERSION:
+        BUN_VERSION:
+    image: preman-e2e:local
+    working_dir: /work
+    # WebKitGTK's web process keeps its shared memory in /dev/shm; Docker's 64 MB default runs out.
+    shm_size: 1gb
+    init: true
+    environment:
+      PREMAN_E2E_HEADLESS: "1"
+      PREMAN_E2E_WORKERS: ${PREMAN_E2E_WORKERS:-1}
+      # Software rendering in a shared VM is not the machine `docs/performance.md` was measured on,
+      # so the clock budgets are skipped here as CI skips the cargo ones (ADR-030).
+      PREMAN_SKIP_PERF: "1"
+      # The VM has no GPU: WebKitGTK's DMA-BUF renderer then draws nothing, so it composites in
+      # software instead.
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      # Without these GTK looks for an accessibility bus and a portal the box does not run, and
+      # waits for each before it shows a window.
+      NO_AT_BRIDGE: "1"
+      GTK_USE_PORTAL: "0"
+    volumes:
+      - ../../..:/work
+      # Linux output over the host's macOS output: the same paths, so tauri.conf.json's
+      # frontendDist and every xtask constant hold, and the host tree is never written.
+      - target:/work/target
+      - web-public:/work/apps/web/public
+      - desktop-gen:/work/apps/desktop/gen
+      - wdio-plugin:/work/apps/desktop/e2e/generated
+      - node-modules:/work/node_modules
+      - node-modules-island:/work/apps/web/island/node_modules
+      - node-modules-scripts:/work/crates/preman-scripts/js/node_modules
+      - node-modules-e2e:/work/tests/e2e/node_modules
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      # dx downloads wasm-bindgen, esbuild and wasm-opt here on first use.
+      - dioxus-tools:/root/.local/share/.dx
+      - bun-cache:/root/.bun/install/cache
+      - npm-cache:/root/.npm
+
+volumes:
+  target:
+  web-public:
+  desktop-gen:
+  wdio-plugin:
+  node-modules:
+  node-modules-island:
+  node-modules-scripts:
+  node-modules-e2e:
+  # Downloads only, shared by every checkout.
+  cargo-registry:
+    name: preman-e2e-cargo-registry
+  cargo-git:
+    name: preman-e2e-cargo-git
+  dioxus-tools:
+    name: preman-e2e-dioxus-tools
+  bun-cache:
+    name: preman-e2e-bun-cache
+  npm-cache:
+    name: preman-e2e-npm-cache

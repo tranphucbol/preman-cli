@@ -1,4 +1,20 @@
 import { $, $$, browser, expect } from "@wdio/globals";
+import { Key } from "webdriverio";
+
+/** The shortcut modifier: Command on macOS, Control elsewhere, as the menus and the page read it. */
+export const MOD = process.platform === "darwin" ? Key.Command : Key.Ctrl;
+
+/**
+ * Whether the clock budgets are asserted: `PREMAN_SKIP_PERF=1` turns them off, as it does the
+ * cargo ones (ADR-030), where the hardware is not what `docs/performance.md` was measured on.
+ */
+export const CLOCK_BUDGETS = process.env.PREMAN_SKIP_PERF !== "1";
+
+/**
+ * Whether the suite runs as root, as it does in the headless box (record 098). Root writes through
+ * any file mode, so a spec that makes the file system refuse a write cannot run there.
+ */
+export const AS_ROOT = process.getuid?.() === 0;
 
 export const ROW_SELECTOR = "[role=treeitem]";
 export const TAB_SELECTOR = "#tab-strip [role=tab]";

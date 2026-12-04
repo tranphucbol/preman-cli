@@ -1,8 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
-import { Key } from "webdriverio";
-import { closeAll, closeSettings, loadSample, open, waitForTree, unstyledClasses } from "../support.js";
+import { MOD, closeAll, closeSettings, loadSample, open, waitForTree, unstyledClasses } from "../support.js";
 
 // What Electron draws at the pinned 1200x800 and the default density, measured with Playwright on
 // `packages/desktop/dist` (docs/migration/handoff/desktop-bugs-visual.md); the Tauri page has to match it.
@@ -98,7 +97,7 @@ describe("the Electron look, in WebKit", () => {
   it("givenTheBodyEditor_whenReplaceOpens_thenTheBarIsLaidOutAsElectronLaysItOut", async () => {
     await open("Login");
     await $("[data-editor='json-template'] .cm-content").click();
-    await browser.keys([Key.Command, "f"]);
+    await browser.keys([MOD, "f"]);
     await $(SHOW_REPLACE).click();
     const replace = `${BAR} input[aria-label=Replace]`;
     await expect($(replace)).toBeDisplayed();

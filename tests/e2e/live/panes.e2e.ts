@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { TAB_SELECTOR, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
+import { MOD, TAB_SELECTOR, pickItem, rightClick, row, rowNames, waitForTree } from "../support.js";
 
 // The panes Electron opens over the window, against a real workspace: import, workspace search,
 // the command palette, and the gestures that open what they created (create, duplicate).
@@ -31,7 +31,7 @@ async function waitForActiveTab(title: string): Promise<void> {
 /** Replaces whatever the import box holds (the clipboard's command, if it had one) and commits. */
 async function typeCommand(command: string): Promise<void> {
   await $("#import-text .cm-content").click();
-  await browser.keys([Key.Command, "a"]);
+  await browser.keys([MOD, "a"]);
   await browser.keys(Key.Backspace);
   await browser.keys(command);
   // The box plans on leaving it, as Electron's does on blur.
@@ -98,7 +98,7 @@ describe("the panes over the window", () => {
   });
 
   it("givenCmdShiftF_whenAQueryIsRun_thenMatchesListAndOneOpens", async () => {
-    await browser.keys([Key.Command, Key.Shift, "f"]);
+    await browser.keys([MOD, Key.Shift, "f"]);
     await expect($("#sidebar-title")).toHaveText("Search");
     await expect($("#workspace-search")).toBeFocused();
     await $("#workspace-search").setValue("EchoService.Echo");
@@ -112,7 +112,7 @@ describe("the panes over the window", () => {
   });
 
   it("givenCmdK_whenARequestIsTyped_thenEnterOpensIt", async () => {
-    await browser.keys([Key.Command, "k"]);
+    await browser.keys([MOD, "k"]);
     await expect($("#palette-input")).toBeFocused();
     await $("#palette-input").setValue("deep");
     await expect($("#palette-rows [data-index='0']")).toHaveAttribute("data-kind", "request");
@@ -122,7 +122,7 @@ describe("the panes over the window", () => {
   });
 
   it("givenThePalette_whenACommandIsChosen_thenItRuns", async () => {
-    await browser.keys([Key.Command, "k"]);
+    await browser.keys([MOD, "k"]);
     await $("#palette-input").setValue("settings");
     await $("#palette-rows [data-id='settings']").click();
     await expect($("#settings")).toBeDisplayed();

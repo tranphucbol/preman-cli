@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { closeAll, closeSettings, open, pickItem, rightClick, waitForTree } from "../support.js";
+import { AS_ROOT, closeAll, closeSettings, open, pickItem, rightClick, waitForTree } from "../support.js";
 
 // A failed action with no pane of its own floats in a corner of the workspace, bottom right unless
 // Settings says top right, instead of pushing the workspace down (record 097); a request's own
@@ -92,7 +92,8 @@ async function editAuthority(value: string): Promise<void> {
 }
 
 describe("the window's floating alerts", () => {
-  before(async () => {
+  before(async function () {
+    if (AS_ROOT) this.skip();
     expect(WORKSPACE).not.toBe("");
     await closeSettings();
     await waitForTree(FIXTURE_ROW_COUNT);

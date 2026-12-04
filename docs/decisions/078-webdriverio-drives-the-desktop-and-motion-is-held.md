@@ -38,5 +38,5 @@ spec chooses.
 An animation made by a CSS transition instead of `Element.animate` escapes the hold; every app motion
 uses Web Animations (072), so none does today. A reduced-motion check that cached its answer would
 make those specs pass while testing nothing. Specs prove what the page asked for, not native window
-behaviour such as an OS drag. The suites run on macOS today; WebKitGTK and WebView2 runs come with
-CI boxes for them.
+behaviour such as an OS drag. The suites run on macOS, and on WebKitGTK in a headless Linux box
+(098); a WebView2 run comes with a CI box for it.
