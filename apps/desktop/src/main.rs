@@ -716,6 +716,13 @@ fn scratch_discard(
     Ok(())
 }
 
+/// A YAML draft as the form panes read it; `None` while it is not valid YAML. The page has no YAML
+/// parser of its own, and a draft typed or written by an agent must show in the fields too.
+#[tauri::command]
+fn parse_draft(text: String) -> Option<serde_json::Value> {
+    preman_api::host::parsed(&text).ok()
+}
+
 /// The page's answer to a window tool's request.
 #[tauri::command]
 fn mcp_ui_answer(replies: State<'_, Arc<mcp::ui::UiReplies>>, request_id: u64, answer: McpUiAnswer) {
@@ -1338,6 +1345,7 @@ fn main() {
             mcp_live,
             mcp_ui_answer,
             scratch_list,
+            parse_draft,
             scratch_discard,
             save_mcp_settings,
             regenerate_mcp_token,
@@ -1408,6 +1416,7 @@ fn main() {
         mcp_live,
         mcp_ui_answer,
         scratch_list,
+        parse_draft,
         scratch_discard,
         save_mcp_settings,
         regenerate_mcp_token,

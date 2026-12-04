@@ -21,7 +21,7 @@ use crate::editor;
 use crate::model::command::draft_of;
 use crate::model::destination::Destination;
 use crate::model::order::plan_duplicate;
-use crate::model::request::{edit, field, lacks_method, node_lacks_method, project, steps};
+use crate::model::request::{edit, field, lacks_method, node_lacks_method, steps};
 use crate::model::runs::Runs;
 use crate::workspace::WorkspaceStore;
 
@@ -654,6 +654,41 @@ pub(crate) fn load(workspace: WorkspaceStore, node_id: String) {
     });
 }
 
+/// Parses each tab's YAML draft the form panes cannot show yet, so a draft typed on the YAML tab
+/// or written by an agent shows in the fields too. Each text is asked once: a draft that is not
+/// valid YAML is asked again only once it changes.
+pub fn use_draft_parsing(workspace: WorkspaceStore) {
+    let asked = use_hook(|| {
+        Rc::new(std::cell::RefCell::new(
+            std::collections::HashMap::<String, String>::new(),
+        ))
+    });
+    use_effect(move || {
+        let wanted: Vec<(String, String)> = workspace
+            .tabs
+            .read()
+            .tabs
+            .iter()
+            .filter_map(|tab| tab.unparsed_text().map(|text| (tab.node_id.clone(), text.to_owned())))
+            .collect();
+        for (node_id, text) in wanted {
+            if asked.borrow().get(&node_id) == Some(&text) {
+                continue;
+            }
+            asked.borrow_mut().insert(node_id.clone(), text.clone());
+            let asked = asked.clone();
+            spawn_forever(async move {
+                if let Ok(Some(data)) = bridge::parse_draft(&text).await {
+                    // Typed back to this text later, the draft is parsed afresh.
+                    asked.borrow_mut().remove(&node_id);
+                    let mut tabs = workspace.tabs;
+                    tabs.write().parsed_text(&node_id, &text, data);
+                }
+            });
+        }
+    });
+}
+
 /// Read after the save, so a method typed and not yet committed counts. A request no tab holds is
 /// judged by its catalog row, whose label is the method's last segment.
 fn lacks_method_to_send(workspace: WorkspaceStore, node_id: &str) -> bool {
@@ -662,7 +697,7 @@ fn lacks_method_to_send(workspace: WorkspaceStore, node_id: &str) -> bool {
         .get(node_id)
         .and_then(|tab| tab.saved.as_ref().map(|saved| (tab, saved)))
     {
-        Some((tab, saved)) => lacks_method(&project(&saved.data, &tab.edits)),
+        Some((tab, _)) => tab.data().is_some_and(|data| lacks_method(&data)),
         None => workspace.tree.peek().get(node_id).is_some_and(node_lacks_method),
     }
 }
@@ -683,7 +718,7 @@ pub(crate) async fn commit_and_save(session: SessionStore, workspace: WorkspaceS
         return true;
     }
     let projected = tab.saved.as_ref().map(|saved| NodeDocument {
-        data: project(&saved.data, &tab.edits),
+        data: tab.data().unwrap_or_else(|| saved.data.clone()),
         text: tab.text.clone().unwrap_or_else(|| saved.text.clone()),
         ..saved.clone()
     });

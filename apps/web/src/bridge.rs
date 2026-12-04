@@ -504,6 +504,17 @@ pub async fn scratch_discard(node_id: &str) -> Result<(), EngineError> {
     invoke_json::<Option<()>>("scratch_discard", args).await.map(drop)
 }
 
+#[derive(Serialize)]
+struct Text<'a> {
+    text: &'a str,
+}
+
+/// A YAML draft parsed by the shell; `None` while it is not valid YAML.
+pub async fn parse_draft(text: &str) -> Result<Option<serde_json::Value>, EngineError> {
+    let args = to_js(&Text { text }).map_err(unreachable)?;
+    invoke_json("parse_draft", args).await
+}
+
 /// A workspace's history changed, with its root as the payload.
 pub const HISTORY_EVENT: &str = protocol::history::HISTORY_EVENT;
 

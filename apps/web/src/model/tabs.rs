@@ -3,6 +3,9 @@
 //! Saving is explicit: what is in `edits` and `text` is not on disk yet.
 
 use protocol::{CatalogNode, DocumentKind, EngineError, FieldEdit, NodeDocument};
+use serde_json::Value;
+
+use super::request::project;
 
 /// Every editor sub-tab; gRPC and HTTP show different subsets of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,6 +90,9 @@ pub struct Tab {
     pub edits: Vec<FieldEdit>,
     /// A raw-YAML draft, set only once the YAML tab was edited.
     pub text: Option<String>,
+    /// `text` as the shell parsed it, so the form panes show the draft and not the file. `None`
+    /// until the parse answers, and while the draft is not valid YAML.
+    pub text_data: Option<Value>,
     pub loading: bool,
     pub error: Option<EngineError>,
     /// The file changed on disk while this tab had unsaved work: the editor asks which to keep.
@@ -129,6 +135,23 @@ impl Tab {
         self.text
             .as_deref()
             .or_else(|| self.saved.as_ref().map(|saved| saved.text.as_str()))
+    }
+
+    /// What the form panes show: the YAML draft once parsed, else the file, with the field edits
+    /// laid over it. `None` while it loads.
+    pub fn data(&self) -> Option<Value> {
+        let saved = self.saved.as_ref()?;
+        let base = self
+            .text_data
+            .as_ref()
+            .filter(|_| self.text.is_some())
+            .unwrap_or(&saved.data);
+        Some(project(base, &self.edits))
+    }
+
+    /// A YAML draft the form panes cannot show yet: the shell is asked to parse it.
+    pub fn unparsed_text(&self) -> Option<&str> {
+        self.text.as_deref().filter(|_| self.text_data.is_none())
     }
 }
 
@@ -188,6 +211,7 @@ impl Tabs {
                 saved: None,
                 edits: Vec::new(),
                 text: None,
+                text_data: None,
                 loading: true,
                 error: None,
                 conflicted: false,
@@ -288,7 +312,22 @@ impl Tabs {
     }
 
     pub fn set_text(&mut self, node_id: &str, text: String) {
-        self.update(node_id, |tab| tab.text = Some(text));
+        self.update(node_id, |tab| {
+            if tab.text.as_ref() != Some(&text) {
+                tab.text = Some(text);
+                tab.text_data = None;
+            }
+        });
+    }
+
+    /// The shell's parse of a draft, kept only while the tab still holds that very text: a
+    /// keystroke made while the parse was on its way makes it stale.
+    pub fn parsed_text(&mut self, node_id: &str, text: &str, data: Value) {
+        self.update(node_id, |tab| {
+            if tab.text.as_deref() == Some(text) {
+                tab.text_data = Some(data);
+            }
+        });
     }
 
     /// The engine wrote the draft: what it read back is the new baseline.
@@ -299,6 +338,7 @@ impl Tabs {
             }
             tab.edits.clear();
             tab.text = None;
+            tab.text_data = None;
             tab.conflicted = false;
             tab.orphaned = false;
             // Saved or thrown away, the agent's edits are no longer news; an agent's open still is.
@@ -523,6 +563,48 @@ mod tests {
         assert!(tabs.get("b").unwrap().dirty());
         tabs.saved("b", None);
         assert!(!tabs.get("b").unwrap().dirty());
+    }
+
+    fn loaded(tabs: &mut Tabs, node_id: &str, data: Value) {
+        tabs.loaded(NodeDocument {
+            node_id: node_id.to_owned(),
+            file: format!("/ws/{node_id}"),
+            kind: DocumentKind::Request,
+            text: String::new(),
+            data,
+        });
+    }
+
+    #[test]
+    fn given_a_parsed_yaml_draft_when_the_form_reads_the_tab_then_it_shows_the_draft() {
+        let mut tabs = three();
+        loaded(&mut tabs, "b", serde_json::json!({"url": "file", "method": "GET"}));
+        tabs.set_text("b", "url: draft".into());
+        assert_eq!(tabs.get("b").unwrap().unparsed_text(), Some("url: draft"));
+        assert_eq!(tabs.get("b").unwrap().data().unwrap()["url"], "file");
+        tabs.parsed_text("b", "url: draft", serde_json::json!({"url": "draft"}));
+        tabs.set_field("b", edit("method", "POST"));
+        let tab = tabs.get("b").unwrap();
+        assert_eq!(tab.unparsed_text(), None);
+        assert_eq!(
+            tab.data().unwrap(),
+            serde_json::json!({"url": "draft", "method": "POST"})
+        );
+    }
+
+    #[test]
+    fn given_a_draft_typed_on_when_an_old_parse_arrives_then_it_is_dropped() {
+        let mut tabs = three();
+        loaded(&mut tabs, "b", serde_json::json!({"url": "file"}));
+        tabs.set_text("b", "url: one".into());
+        tabs.set_text("b", "url: two".into());
+        tabs.parsed_text("b", "url: one", serde_json::json!({"url": "one"}));
+        assert_eq!(tabs.get("b").unwrap().data().unwrap()["url"], "file");
+        tabs.parsed_text("b", "url: two", serde_json::json!({"url": "two"}));
+        tabs.set_text("b", "url: three".into());
+        assert_eq!(tabs.get("b").unwrap().data().unwrap()["url"], "file");
+        tabs.saved("b", None);
+        assert_eq!(tabs.get("b").unwrap().text_data, None);
     }
 
     #[test]
