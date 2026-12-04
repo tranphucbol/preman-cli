@@ -5,6 +5,7 @@ pub mod agents;
 pub mod auth;
 pub mod body;
 pub mod breadcrumb;
+pub mod cli;
 pub mod command;
 pub mod comments;
 pub mod destination;

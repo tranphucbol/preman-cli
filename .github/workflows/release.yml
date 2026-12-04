@@ -207,6 +207,8 @@ jobs:
       # linuxdeploy is itself an AppImage, and a runner has no FUSE to mount it with.
       APPIMAGE_EXTRACT_AND_RUN: "1"
       VERSION: ${{ needs.version.outputs.version }}
+      # The CLI the app embeds and installs on the user's PATH (record 102) reports the tag too.
+      PREMAN_VERSION: ${{ needs.version.outputs.version }}
       TARGET: ${{ matrix.target }}
     defaults:
       run:
@@ -244,6 +246,21 @@ jobs:
             *-linux-gnu) dpkg-deb -c "$out"/bundle/deb/*.deb | grep "usr/lib/preman/$proto" ;;
             *-windows-msvc) test -f "$out/$proto" ;;
           esac
+
+      # The app embeds the CLI it installs; the copy it embedded must report the tag.
+      - name: Check the embedded CLI reports the tag
+        run: |
+          cli="target/bundled-cli/$TARGET/preman"
+          case "$TARGET" in *-windows-msvc) cli="$cli.exe" ;; esac
+          if [ "$TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::notice::no Rosetta on this runner; $TARGET embedded CLI is not run"
+            exit 0
+          fi
+          built="$("$cli" --version)"
+          if [ "$built" != "$VERSION" ]; then
+            echo "::error::$TARGET embedded CLI reports '$built', tag says '$VERSION'"
+            exit 1
+          fi
 
       - name: Stage the bundles
         run: |

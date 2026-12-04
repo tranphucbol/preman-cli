@@ -9,12 +9,14 @@
 //! `preman-runner`, which owns them so the engine depends on no front end), and the requests,
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
 //! plans and report text (`specs`); an import plan and the Postman migration's answers (`import`);
-//! the updater's phases (`update`). Not mirrored: phases, which only the performance budgets read.
+//! the updater's phases (`update`). Settings → Command line's view (`cli`) is the Rust app's own.
+//! Not mirrored: phases, which only the performance budgets read.
 
 use preman_runner::wire::{number, optional};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod cli;
 mod dialog;
 pub mod engine;
 mod grep;

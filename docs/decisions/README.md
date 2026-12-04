@@ -115,6 +115,7 @@ code, each naming the ADRs it came from.
 | [099](099-agents-drive-the-windows-tabs.md)                                | Agents drive the window's tabs, and the window shows who did                               |
 | [100](100-an-agents-requests-are-drafts-until-saved.md)                    | An agent's requests are drafts in the app's profile until the user saves them              |
 | [101](101-a-request-resolves-once-after-the-scripts.md)                    | A request resolves once, after the pre-request scripts                                     |
+| [102](102-the-app-carries-the-cli-and-keeps-it-updated.md)                 | The desktop app carries the CLI, puts it on the PATH when asked and keeps it up to date    |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -621,5 +622,9 @@ writing a file, and written only when the user saves it.
 `{{variables}}` and all, and everything on the wire, the auth block included, resolves once after
 them, as Postman does, for HTTP and gRPC alike. It came from a query string that carried the
 previous run's id; its cost is that a script reads templates where it used to read values.
+
+102 puts the CLI inside the desktop app: the release CLI is embedded in the app's binary, so every
+update carries it on every platform, Settings → Command line installs it on the PATH without an
+administrator, and each newer app that starts brings the installed copy up to date.
 
 `TEMPLATE.md` is the shape of a new one.

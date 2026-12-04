@@ -43,6 +43,21 @@ is built there and declares what it links. There is no Linux or Windows arm64 bu
 
 `preman open` hands the workspace to the app from the terminal on macOS only.
 
+### The CLI from the app
+
+The app carries the `preman` CLI of its own version, so installing the app is enough to get the
+command too ([record 102](../decisions/102-the-app-carries-the-cli-and-keeps-it-updated.md)).
+Settings → Command line → **Install** copies it, with its protos, into the app's data folder and
+makes it reachable:
+
+- on macOS and Linux as the link `~/.local/bin/preman`, with no administrator prompt. If a new
+  terminal does not look in `~/.local/bin`, Settings shows the line to add to your shell's profile,
+  such as `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc`;
+- on Windows by putting that folder at the front of your user `Path`.
+
+An npm install of `preman` keeps working; the one that comes first on the PATH runs, and Settings
+names the other when it comes first. **Remove** takes the command away again.
+
 ### Running the unsigned macOS app
 
 The app is ad-hoc signed rather than notarized, because a Developer ID belongs to whoever ships the
@@ -90,7 +105,9 @@ itself: the check is automatic, the download and the restart are two separate pr
 - A `.deb` install is the package manager's, so the app only tells you a release exists and links
   to it; install the new `.deb` the way you installed the first.
 
-The CLI updates the way any npm package does: `npm install -g preman@latest`.
+The CLI installed from the app updates with it: the first time a newer app starts, it replaces the
+copy on your PATH. Installed from npm, it updates the way any npm package does:
+`npm install -g preman@latest`.
 
 ## Building from source
 

@@ -55,13 +55,21 @@ pub fn installed_proto_roots(exe_dir: &str) -> Vec<String> {
 /// `bundledProtoRoot`. The TypeScript looks beside its own module; a native library has no such
 /// place, so this looks where an installed preman keeps them (`installed_proto_roots`) and then
 /// in this crate's `vendor`, which is where the TypeScript finds them when it runs from source.
+///
+/// The executable is looked at where its links lead first: the desktop app links
+/// `~/.local/bin/preman` to the CLI it keeps with its protos (record 102), and `current_exe`
+/// answers with the link's own path on macOS.
 pub fn bundled_proto_root() -> Option<&'static str> {
     static ROOT: OnceLock<Option<String>> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let mut candidates = std::env::current_exe()
-            .ok()
-            .and_then(|exe| Some(installed_proto_roots(&exe.parent()?.to_string_lossy())))
-            .unwrap_or_default();
+        let exe = std::env::current_exe().ok();
+        let resolved = exe.as_ref().and_then(|exe| std::fs::canonicalize(exe).ok());
+        let mut candidates: Vec<String> = [resolved, exe]
+            .into_iter()
+            .flatten()
+            .filter_map(|exe| Some(installed_proto_roots(&exe.parent()?.to_string_lossy())))
+            .flatten()
+            .collect();
         candidates.push(path::resolve(&[
             env!("CARGO_MANIFEST_DIR"),
             VENDOR_DIR,
