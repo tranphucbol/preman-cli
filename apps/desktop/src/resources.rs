@@ -29,6 +29,8 @@ const MAIN_LABEL: &str = "Main";
 const WINDOW_LABEL: &str = "Window";
 const ENGINE_LABEL_PREFIX: &str = "Engine — ";
 const BYTES_PER_KB: f64 = 1024.0;
+/// The webview's page process: WebKitGTK's on Linux, WebView2's on Windows.
+const WINDOW_PROCESSES: [&str; 2] = ["WebKitWebProcess", "msedgewebview2"];
 /// WebKit's XPC services, and what this app calls each: `com.apple.WebKit.WebContent` is the
 /// page, the one Electron calls the window.
 const WEBKIT_PREFIX: &str = "com.apple.WebKit.";
@@ -57,6 +59,11 @@ fn name_of(process: &Process) -> String {
 
 /// What a process is to this app, or `None` when it is not this app's.
 fn classify(process: &Process, shell: Pid, shell_started: u64, ancestors: &dyn Fn(&Process) -> bool) -> Option<Found> {
+    // Linux lists every thread as a task beside its process, with the process's command line, so
+    // without this one engine is a row per thread.
+    if process.thread_kind().is_some() {
+        return None;
+    }
     let pid = process.pid().as_u32();
     if process.pid() == shell {
         return Some(Found {
@@ -82,7 +89,7 @@ fn classify(process: &Process, shell: Pid, shell_started: u64, ancestors: &dyn F
             });
         }
         let name = name_of(process);
-        let window = name.contains("WebKitWebProcess") || name.contains("msedgewebview2");
+        let window = is_window(&name, &args);
         return Some(Found {
             pid,
             label: if window { WINDOW_LABEL.to_owned() } else { name },
@@ -101,6 +108,18 @@ fn classify(process: &Process, shell: Pid, shell_started: u64, ancestors: &dyn F
 fn engine_root(args: &[String]) -> Option<&str> {
     let at = args.iter().position(|arg| arg == ENGINE_HOST_FLAG)?;
     args.get(at + 1).map(String::as_str)
+}
+
+/// Linux names a process by its first 15 bytes (`WebKitWebProces`), so the executable in the
+/// command line is read too.
+fn is_window(name: &str, args: &[String]) -> bool {
+    let executable = args
+        .first()
+        .and_then(|first| Path::new(first).file_name())
+        .map(|file| file.to_string_lossy());
+    WINDOW_PROCESSES
+        .iter()
+        .any(|window| name.contains(window) || executable.as_deref().is_some_and(|file| file.contains(window)))
 }
 
 fn webkit_label(name: &str) -> Option<(&'static str, u8)> {
@@ -260,6 +279,20 @@ mod tests {
         ];
         assert_eq!(engine_root(&args), Some("/w/payments"));
         assert_eq!(engine_root(&args[..1]), None);
+    }
+
+    #[test]
+    fn given_a_name_cut_to_fifteen_bytes_when_its_command_names_the_web_process_then_it_is_the_window() {
+        let args = [
+            "/usr/lib/aarch64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess".to_owned(),
+            "7".to_owned(),
+        ];
+        assert!(is_window("WebKitWebProces", &args));
+        assert!(is_window("msedgewebview2.exe", &[]));
+        assert!(!is_window(
+            "WebKitNetworkPr",
+            &["/usr/lib/WebKitNetworkProcess".to_owned()]
+        ));
     }
 
     #[test]
