@@ -81,6 +81,11 @@ pub fn top_of(selector: &str) -> Option<f64> {
     query(selector).map(|element| element.get_bounding_client_rect().top())
 }
 
+/// Where the bottom edge of the element `selector` matches sits in the viewport, in pixels.
+pub fn bottom_of(selector: &str) -> Option<f64> {
+    query(selector).map(|element| element.get_bounding_client_rect().bottom())
+}
+
 /// Whether anything in the document matches `selector`.
 pub fn exists(selector: &str) -> bool {
     web_sys::window()

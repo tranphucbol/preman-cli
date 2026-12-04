@@ -75,6 +75,7 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
     let question = (node_id.clone(), schema_key(&data), asked());
     use_effect(use_reactive!(|question| {
         let (node_id, _, _) = question;
+        let at = node_id.clone();
         // The draft, so a location typed or picked but not saved is what the chip describes.
         let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
         spawn(async move {
@@ -87,7 +88,7 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
                 Ok(answer) => described.set(Some(answer)),
                 Err(error) => {
                     described.set(None);
-                    session.fail(error);
+                    session.fail_on(&at, error);
                 }
             }
         });
@@ -185,7 +186,7 @@ fn ProtoPopover(
                 let picked = match bridge::dialog(&DialogAsk::ProtoFile { start_in }).await {
                     Ok(paths) => paths.into_iter().next(),
                     Err(error) => {
-                        session.fail(error);
+                        session.fail_on(&node_id, error);
                         return;
                     }
                 };
@@ -199,7 +200,7 @@ fn ProtoPopover(
                 let chosen = match bridge::engine::<SchemaDescription>(call).await {
                     Ok(chosen) => chosen,
                     Err(error) => {
-                        session.fail(error);
+                        session.fail_on(&node_id, error);
                         return;
                     }
                 };

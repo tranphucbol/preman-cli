@@ -388,6 +388,8 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
                 role: "tablist",
                 "aria-label": "Group sections",
                 class: "flex shrink-0 items-center border-b border-line px-gutter",
+                // The window's top-corner alerts hang below this row, clear of Save.
+                "data-alert-anchor": "",
                 for entry in entries.iter().copied() {
                     TabTrigger {
                         key: "{sub_tab_id(entry.id)}",
@@ -434,11 +436,26 @@ fn load_failure(message: &str, details: &[String]) -> Element {
 }
 
 /// `DocumentChrome`'s two banners, each in its own presence as there: the file changed under
-/// unsaved work, and the file gone. `orphaned` carries the file the banner names.
+/// unsaved work, and the file gone. `orphaned` carries the file the banner names. A third says
+/// what failed on this request (a save, a send, its protos), here rather than in the corner
+/// (record 097).
 #[component]
 fn DocumentBanners(node_id: String, conflicted: bool, orphaned: Option<String>) -> Element {
+    let session = use_context::<SessionStore>();
+    let mut failure = session.failure;
     let still_there = orphaned.is_some();
+    let ours = failure().filter(|current| current.request.as_deref() == Some(node_id.as_str()));
     rsx! {
+        BannerPresence {
+            shown: ours,
+            render: move |current: Failure| rsx! {
+                div { id: "request-failure-banner", class: "contents",
+                    Banner { tone: BannerTone::Danger, message: current.message, details: current.details,
+                        Button { variant: Variant::Neutral, onclick: move |_| failure.set(None), "Dismiss" }
+                    }
+                }
+            },
+        }
         BannerPresence {
             shown: conflicted.then_some(still_there),
             render: move |orphaned: bool| rsx! { ConflictBanner { node_id: node_id.clone(), orphaned } },
@@ -588,6 +605,8 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
 
     rsx! {
         div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
+            // The window's top-corner alerts hang below this row, clear of Send.
+            "data-alert-anchor": "",
             if !grpc {
                 Select {
                     id: "request-method",
@@ -755,6 +774,7 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
         // The draft, so a schema.location typed but not saved is what the picker reads.
         let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
         retrying.set(fresh);
+        let at = node_id.clone();
         spawn(async move {
             let answer = async {
                 if fresh {
@@ -777,7 +797,7 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                     open.set(false);
                     let mut failure = Failure::from(error);
                     failure.source = Some(FailureSource::Protos);
-                    session.fail(failure);
+                    session.fail_on(&at, failure);
                 }
             }
             retrying.set(false);
@@ -1352,10 +1372,11 @@ fn BeautifyButton(node_id: String, path: &'static [&'static str]) -> Element {
                     match format_json_template(&current) {
                         Ok(text) if text != current => set_text(workspace, &node_id, path, text),
                         Ok(_) => {}
-                        Err(reason) => session.fail(Failure {
+                        Err(reason) => session.fail_on(&node_id, Failure {
                             message: BEAUTIFY_REFUSED.to_owned(),
                             details: vec![reason],
                             source: None,
+                            request: None,
                         }),
                     }
                 }
@@ -1464,7 +1485,7 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                 .await
                 {
                     Ok(example) => set_text(workspace, &node_id, field::MESSAGE, example),
-                    Err(error) => session.fail(error),
+                    Err(error) => session.fail_on(&node_id, error),
                 }
             });
         }

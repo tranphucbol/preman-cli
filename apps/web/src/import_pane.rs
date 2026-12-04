@@ -141,6 +141,7 @@ fn ImportFlow(parent_id: Option<String>) -> Element {
                     message,
                     details: Vec::new(),
                     source: None,
+                    request: None,
                 })),
                 None => import.set(None),
             }

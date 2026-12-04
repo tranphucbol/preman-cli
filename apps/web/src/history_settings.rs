@@ -13,7 +13,7 @@ use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::body::format_bytes;
 use crate::model::history::{BYTES_PER_MB, megabytes, parse_entries, parse_megabytes};
 use crate::session::{Ask, SessionStore};
-use crate::settings::{PANEL, Saved, SettingRow};
+use crate::settings::{PANEL, Saved, SettingRow, ViewFailure};
 
 /// A count is read right-aligned in even figures, and typed without the native stepper.
 const NUMBER_FIELD: &str = "h-control-lg w-20 rounded-sm border border-line-strong bg-control px-2 text-right font-mono text-2xs tabular-nums text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
@@ -48,13 +48,14 @@ pub fn HistorySettingsSection() -> Element {
     let session = use_context::<SessionStore>();
     let feed = use_context::<HistoryFeed>();
     let saved = use_context::<Saved>();
+    let failed = use_context::<ViewFailure>();
     let mut status = use_signal(|| None::<HistoryStatus>);
     use_effect(move || {
         let _changes = (feed.changes)();
         spawn(async move {
             match bridge::history_status().await {
                 Ok(known) => status.set(Some(known)),
-                Err(error) => session.fail(error),
+                Err(error) => failed.fail(error),
             }
         });
     });
@@ -66,7 +67,7 @@ pub fn HistorySettingsSection() -> Element {
         spawn(async move {
             match bridge::save_history_settings(&next).await {
                 Ok(known) => status.set(Some(known)),
-                Err(error) => session.fail(error),
+                Err(error) => failed.fail(error),
             }
         });
     };
@@ -85,7 +86,7 @@ pub fn HistorySettingsSection() -> Element {
                 spawn(async move {
                     match bridge::history_clear(root.as_deref()).await {
                         Ok(known) => status.set(Some(known)),
-                        Err(error) => session.fail(error),
+                        Err(error) => failed.fail(error),
                     }
                 });
             }),
@@ -105,7 +106,7 @@ pub fn HistorySettingsSection() -> Element {
             let file = file.clone();
             spawn(async move {
                 if let Err(error) = bridge::reveal_in_file_manager(&file).await {
-                    session.fail(error);
+                    failed.fail(error);
                 }
             });
         }

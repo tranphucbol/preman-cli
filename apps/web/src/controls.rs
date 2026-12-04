@@ -579,6 +579,122 @@ pub fn Banner(
     }
 }
 
+const ALERT_SURFACE: &str = "pointer-events-auto flex w-full items-start gap-2 rounded-popover border border-line-strong py-1.5 pr-1.5 pl-3 shadow-popover outline-none";
+// One scroll for the whole text, message and details together: a long path or a long list never
+// grows the alert past this, and never nests a second scroll inside it.
+const ALERT_BODY: &str = "flex max-h-48 min-w-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain py-1";
+const ALERT_DETAILS: &str = "flex flex-col";
+const DISMISS_LABEL: &str = "Dismiss";
+const PATH_SEPARATOR: char = '/';
+
+/// The pieces of `text` that end at a `/`: a path in a narrow alert then wraps between its
+/// segments, and `wrap-anywhere` only breaks a segment longer than the line. The text is unchanged.
+fn path_segments(text: &str) -> Vec<&str> {
+    text.split_inclusive(PATH_SEPARATOR).collect()
+}
+
+/// `text` with a `<wbr>` after each `/`, as [`path_segments`] cuts it.
+fn path_breaks(text: &str) -> Element {
+    let segments = path_segments(text);
+    rsx! {
+        for segment in segments {
+            "{segment}"
+            wbr {}
+        }
+    }
+}
+
+/// A notice about the window or the whole workspace, floating in the window's corner instead of a
+/// bar that pushes the workspace down by its own height. What belongs to one pane stays a
+/// [`Banner`] above it. A danger alert interrupts (`alert`); a warning waits its turn (`status`).
+/// With `on_dismiss` it has a close button and Escape inside it closes it; without, it holds until
+/// what it reports is over. The copy button, its action (`children`) and the close button sit at
+/// its top-right, in that order: copy before the action, as a banner's. Its text scrolls past
+/// `ALERT_BODY`'s height, so the alert never grows over the pane it floats on. Its edge is a popover's;
+/// the tinted ground and the glyph say the tone, so red stays a signal and not a frame.
+#[component]
+pub fn Alert(
+    tone: BannerTone,
+    message: String,
+    #[props(default)] details: Vec<String>,
+    #[props(default)] on_dismiss: Option<EventHandler<()>>,
+    #[props(default)] children: Element,
+) -> Element {
+    let (surface, ink, role) = match tone {
+        BannerTone::Danger => ("bg-alert-danger", "text-danger", "alert"),
+        BannerTone::Warn => ("bg-alert-warn", "text-warn", "status"),
+    };
+    let copied = (tone == BannerTone::Danger).then(|| banner_text(&message, None, &details));
+    let copy = use_callback(move |()| {
+        let text = copied.clone();
+        Box::pin(async move { text }) as futures_util::future::LocalBoxFuture<'static, Option<String>>
+    });
+    rsx! {
+        div {
+            role,
+            class: "{ALERT_SURFACE} {surface}",
+            onkeydown: move |event| {
+                if event.key() == Key::Escape && let Some(dismiss) = on_dismiss {
+                    event.stop_propagation();
+                    dismiss.call(());
+                }
+            },
+            {glyph(icons::WARNING_FILL, icons::ICON_SIZE, &format!("mt-1.5 shrink-0 {ink}"))}
+            div { class: ALERT_BODY,
+                div { class: "flex min-w-0 items-baseline gap-2",
+                    span { class: "min-w-0 text-xs wrap-anywhere text-ink", {path_breaks(&message)} }
+                    if details.len() > BANNER_VISIBLE_DETAILS {
+                        span { class: "shrink-0 text-2xs text-ink-faint", "{details.len()} issues" }
+                    }
+                }
+                if !details.is_empty() {
+                    div { class: ALERT_DETAILS,
+                        for line in details {
+                            span { class: "text-2xs wrap-anywhere text-ink-dim", {path_breaks(&line)} }
+                        }
+                    }
+                }
+            }
+            div { class: "flex shrink-0 items-center gap-1",
+                if tone == BannerTone::Danger {
+                    CopyButton { label: COPY_ERROR_LABEL, read: copy }
+                }
+                {children}
+                if let Some(dismiss) = on_dismiss {
+                    IconButton { label: DISMISS_LABEL, onclick: move |_| dismiss.call(()),
+                        {glyph(icons::CLOSE, icons::ICON_SIZE, "")}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `motion`'s arrival or leave for a banner or a floating alert.
+type Travel = fn(&web_sys::Element, Option<&motion::Running>) -> Option<motion::Running>;
+
+/// Which way a [`BannerPresence`] moves what it shows: toward the edge it is anchored to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticeEdge {
+    /// A banner, on the bar above what it is about.
+    #[default]
+    Bar,
+    /// An alert in one of the workspace's bottom corners.
+    Bottom,
+    /// An alert in one of the workspace's top corners.
+    Top,
+}
+
+impl NoticeEdge {
+    fn travel(self) -> (Travel, Travel) {
+        match self {
+            NoticeEdge::Bar => (motion::banner_in, motion::banner_out),
+            NoticeEdge::Bottom => (motion::alert_rise_in, motion::alert_sink_out),
+            NoticeEdge::Top => (motion::alert_drop_in, motion::alert_lift_out),
+        }
+    }
+}
+
 /// Marks the banners a [`BannerPresence`] runs, so they leave their arrival to it.
 #[derive(Clone, Copy)]
 struct InPresence;
@@ -587,14 +703,17 @@ struct InPresence;
 /// stays drawn from the last value for one `BANNER_MS` after `shown` empties, so it leaves as
 /// `BANNER_MOTION`'s `exit` says rather than at once. Shown again mid-leave, it comes back from
 /// where the leave got to. `initial: false` is `initial={false}`: a banner already shown when the
-/// presence first renders appears without arriving.
+/// presence first renders appears without arriving. `edge` names the side an [`Alert`] stands
+/// against, which it travels toward instead of a banner's bar.
 #[component]
 pub fn BannerPresence<T: Clone + PartialEq + 'static>(
     shown: Option<T>,
     render: Callback<T, Element>,
     #[props(default = true)] initial: bool,
+    #[props(default)] edge: NoticeEdge,
 ) -> Element {
     use_context_provider(|| InPresence);
+    let (arrive, leave) = edge.travel();
     let showing = shown.is_some();
     // What a leaving banner is drawn from. Not a signal: it follows `shown` on every render, and
     // a write during render would schedule another.
@@ -616,7 +735,7 @@ pub fn BannerPresence<T: Clone + PartialEq + 'static>(
                 leaving.set(false);
                 let interrupted = running.write().take();
                 let element = wrapper.peek().as_ref().and_then(moving_part);
-                running.set(element.and_then(|element| motion::banner_in(&element, interrupted.as_ref())));
+                running.set(element.and_then(|element| arrive(&element, interrupted.as_ref())));
             } else if !*present.peek() {
                 present.set(true);
             }
@@ -624,7 +743,7 @@ pub fn BannerPresence<T: Clone + PartialEq + 'static>(
             leaving.set(true);
             let interrupted = running.write().take();
             let element = wrapper.peek().as_ref().and_then(moving_part);
-            running.set(element.and_then(|element| motion::banner_out(&element, interrupted.as_ref())));
+            running.set(element.and_then(|element| leave(&element, interrupted.as_ref())));
             spawn(async move {
                 dom::sleep(motion::BANNER_MS).await;
                 if *turn.peek() == this_turn {
@@ -654,7 +773,7 @@ pub fn BannerPresence<T: Clone + PartialEq + 'static>(
                     wrapper.set(element);
                     return;
                 }
-                running.set(element.as_ref().and_then(moving_part).and_then(|part| motion::banner_in(&part, None)));
+                running.set(element.as_ref().and_then(moving_part).and_then(|part| arrive(&part, None)));
                 wrapper.set(element);
             },
             {render.call(value)}
@@ -802,7 +921,16 @@ pub fn Switch(
 
 #[cfg(test)]
 mod tests {
-    use super::banner_text;
+    use super::{banner_text, path_segments};
+
+    #[test]
+    fn given_a_path_in_an_alert_when_cut_then_each_segment_keeps_its_slash_and_the_text_is_whole() {
+        let message = "failed to write /var/T/a b.yaml: EACCES";
+        let segments = path_segments(message);
+        assert_eq!(segments, ["failed to write /", "var/", "T/", "a b.yaml: EACCES"]);
+        assert_eq!(segments.concat(), message);
+        assert_eq!(path_segments("no path"), ["no path"]);
+    }
 
     #[test]
     fn given_a_danger_banner_when_copied_then_the_headline_leads_every_detail_line() {

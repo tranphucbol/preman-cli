@@ -4,6 +4,7 @@
 //! (the shared proto root), MCP (record 092; no TypeScript original), History (record 095),
 //! Updates, Diagnostics and Resources.
 
+use appearance::alerts::AlertPosition;
 use appearance::density::Density;
 use appearance::fonts::{MONO_SUGGESTIONS, SANS_SUGGESTIONS, sanitise_family};
 use appearance::islands::WindowStyle;
@@ -15,13 +16,14 @@ use protocol::update::UpdateStatus;
 
 use crate::bridge;
 use crate::controls::{
-    Button, Choice as SelectChoice, IconButton, Labelled, Select, Variant as ButtonVariant, tone_tag,
+    Banner, BannerPresence, BannerTone, Button, Choice as SelectChoice, IconButton, Labelled, Select,
+    Variant as ButtonVariant, tone_tag,
 };
 use crate::diagnostics_pane::{DiagnosticsSection, ResourcesSection};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::response::Tone;
 use crate::model::settings::{GROUPS, SettingsView, dark_then_light, variant_note};
-use crate::session::SessionStore;
+use crate::session::{Failure, SessionStore};
 use crate::shell::AppearanceStore;
 use crate::style::is_font_available;
 use crate::update::UpdateStore;
@@ -59,12 +61,37 @@ impl Saved {
     }
 }
 
+/// What failed in the view on screen: a banner over that view, where the change was made, rather
+/// than an alert in the window's corner (record 097). Picking another view clears it. A task that
+/// outlives the pane falls back to the window's failure.
+#[derive(Clone, Copy)]
+pub struct ViewFailure {
+    shown: Signal<Option<Failure>>,
+    session: SessionStore,
+}
+
+impl ViewFailure {
+    pub fn fail(self, failure: impl Into<Failure>) {
+        let failure = failure.into();
+        let mut shown = self.shown;
+        match shown.try_write() {
+            Ok(mut current) => *current = Some(failure),
+            Err(_) => self.session.fail(failure),
+        }
+    }
+}
+
 /// Which view shows is not remembered: Settings opens on Appearance.
 #[component]
 pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
     let session = use_context::<SessionStore>();
     let mut view = use_signal(|| SettingsView::Appearance);
     let saved = use_context_provider(|| Saved(Signal::new(0)));
+    let mut view_failure = use_context_provider(|| ViewFailure {
+        shown: Signal::new(None),
+        session,
+    })
+    .shown;
     let mut saved_shown = use_signal(|| false);
     // Here, not where the commit happened: a view switched away from would drop the timer.
     use_effect(move || {
@@ -100,6 +127,9 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
     use_escape(on_dismiss);
     let current = view();
     let mut pick = move |next: SettingsView| {
+        if next != current {
+            view_failure.set(None);
+        }
         view.set(next);
         crate::dom::focus(&format!("#settings-tab-{}", next.id()));
     };
@@ -138,6 +168,17 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                         }
                     }
                 }
+                div { class: "flex min-w-0 flex-1 flex-col",
+                BannerPresence {
+                    shown: view_failure(),
+                    render: move |failure: Failure| rsx! {
+                        div { id: "settings-failure-banner", class: "contents",
+                            Banner { tone: BannerTone::Danger, message: failure.message, details: failure.details,
+                                Button { variant: ButtonVariant::Neutral, onclick: move |_| view_failure.set(None), "Dismiss" }
+                            }
+                        }
+                    },
+                }
                 div {
                     id: "settings-view",
                     class: VIEW,
@@ -166,6 +207,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                             SettingsView::Resources => rsx! { ResourcesSection {} },
                         }
                     }
+                }
                 }
             }
         }
@@ -231,6 +273,7 @@ fn ProtosSection() -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let saved = use_context::<Saved>();
+    let view_failure = use_context::<ViewFailure>();
     // Set by Enter, read by the blur Enter causes: leaving the field alone does not apply it.
     let mut applying = use_signal(|| false);
     let mut root = use_resource(|| async { bridge::shared_proto_root().await.ok() });
@@ -259,7 +302,7 @@ fn ProtosSection() -> Element {
                         session.fail(error);
                     }
                 }
-                Err(error) => session.fail(error),
+                Err(error) => view_failure.fail(error),
             }
         });
     };
@@ -342,6 +385,14 @@ const PROTOS_REOPEN: &str = "Press Enter to apply. Changing it re-opens the work
 /// `Choice`'s radio groups: one name each, so the arrow keys move within a group and Tab leaves it.
 const DENSITY_GROUP: &str = "preman-density";
 const WINDOW_STYLE_GROUP: &str = "preman-window-style";
+const ALERT_POSITION_GROUP: &str = "preman-alert-position";
+/// The window style sketch, with the alert drawn over it where the card puts it: a filled mark,
+/// as the alert reads at a glance, not an outline that reads as a field.
+const CORNER_SKETCH: &str = "relative flex flex-col";
+const CORNER_ALERT: &str = "absolute right-2 h-2 w-2/5 rounded-xs bg-danger/60";
+const CORNER_AT_BOTTOM: &str = "bottom-2";
+/// Below the sketch's header, as the alert hangs below the request line.
+const CORNER_AT_TOP: &str = "top-3.5";
 // `relative` anchors the sr-only radio: unanchored, focusing a card low in the list scrolled the
 // whole shell to where the radio landed.
 const CHOICE: &str = "relative flex cursor-default flex-col gap-2 rounded-md border p-2 select-none has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
@@ -409,6 +460,25 @@ fn AppearanceSection() -> Element {
                         span { class: "flex items-baseline gap-1.5",
                             span { class: "text-xs text-ink", "{title_case(style.as_str())}" }
                             span { class: "text-2xs text-ink-faint", "{window_style_detail(style)}" }
+                        }
+                    }
+                }
+            }
+        }
+        SettingRow { title: "Alerts", hint: "Where engine errors and failed actions appear.", on_top: true,
+            div { role: "radiogroup", aria_label: "Alerts", class: "grid grid-cols-2 gap-2",
+                for position in AlertPosition::ALL {
+                    Choice {
+                        key: "{position.as_str()}",
+                        id: format!("alert-position-{}", position.as_str()),
+                        group: ALERT_POSITION_GROUP,
+                        value: position.as_str().to_owned(),
+                        checked: position == preferences.alert_position,
+                        on_pick: move |()| change(&|next| next.alert_position = position),
+                        {alert_position_sketch(position, preferences.window_style)}
+                        span { class: "flex items-baseline gap-1.5",
+                            span { class: "text-xs text-ink", "{alert_position_label(position)}" }
+                            span { class: "text-2xs text-ink-faint", "{alert_position_detail(position)}" }
                         }
                     }
                 }
@@ -517,6 +587,21 @@ fn window_style_sketch(style: WindowStyle) -> Element {
     }
 }
 
+/// The window style sketch in the style the window has, with an alert where the card puts it, so
+/// the two cards differ only where the alert sits.
+fn alert_position_sketch(position: AlertPosition, style: WindowStyle) -> Element {
+    let edge = match position {
+        AlertPosition::BottomRight => CORNER_AT_BOTTOM,
+        AlertPosition::TopRight => CORNER_AT_TOP,
+    };
+    rsx! {
+        span { aria_hidden: "true", class: CORNER_SKETCH,
+            {window_style_sketch(style)}
+            span { class: "{CORNER_ALERT} {edge}" }
+        }
+    }
+}
+
 /// Three rows at half the height a density gives them, so the three cards compare at a glance.
 fn density_sketch(density: Density) -> Element {
     let height = density.tokens().row * SKETCH_SCALE;
@@ -565,6 +650,20 @@ fn window_style_detail(style: WindowStyle) -> &'static str {
     match style {
         WindowStyle::Islands => "Panes on a frame",
         WindowStyle::Classic => "Panes edge to edge",
+    }
+}
+
+fn alert_position_label(position: AlertPosition) -> &'static str {
+    match position {
+        AlertPosition::BottomRight => "Bottom right",
+        AlertPosition::TopRight => "Top right",
+    }
+}
+
+fn alert_position_detail(position: AlertPosition) -> &'static str {
+    match position {
+        AlertPosition::BottomRight => "Over the response",
+        AlertPosition::TopRight => "Under the request line",
     }
 }
 

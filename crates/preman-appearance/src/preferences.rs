@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::alerts::AlertPosition;
 use crate::apply::{Appearance, DEFAULT_EDITOR_FONT_SIZE};
 use crate::density::{DEFAULT_DENSITY, Density};
 use crate::islands::{WindowStyle, window_background};
@@ -26,6 +27,7 @@ pub struct Preferences {
     pub editor_font_size: f64,
     pub font_mono: Option<String>,
     pub font_sans: Option<String>,
+    pub alert_position: AlertPosition,
 }
 
 impl Default for Preferences {
@@ -37,6 +39,7 @@ impl Default for Preferences {
             editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
             font_mono: None,
             font_sans: None,
+            alert_position: AlertPosition::BottomRight,
         }
     }
 }
@@ -97,6 +100,18 @@ impl<'de> Deserialize<'de> for WindowStyle {
     }
 }
 
+impl Serialize for AlertPosition {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for AlertPosition {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(AlertPosition::parse(&String::deserialize(deserializer)?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +131,15 @@ mod tests {
         assert_eq!(odd.density, DEFAULT_DENSITY);
         assert_eq!(odd.window_style, WindowStyle::Islands);
         assert_eq!(odd.editor_font_size, DEFAULT_EDITOR_FONT_SIZE);
+        assert_eq!(odd.alert_position, AlertPosition::BottomRight);
+    }
+
+    #[test]
+    fn given_a_stored_alert_position_when_read_then_it_holds_and_an_unknown_one_is_bottom_right() {
+        let top: Preferences = serde_json::from_str(r#"{"alertPosition":"top-right"}"#).unwrap_or_default();
+        assert_eq!(top.alert_position, AlertPosition::TopRight);
+        let odd: Preferences = serde_json::from_str(r#"{"alertPosition":"centre"}"#).unwrap_or_default();
+        assert_eq!(odd.alert_position, AlertPosition::BottomRight);
     }
 
     #[test]
@@ -123,7 +147,7 @@ mod tests {
         let json = serde_json::to_string(&Preferences::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"themeId":"preman-dark","density":"default","windowStyle":"islands","editorFontSize":12.0,"fontMono":null,"fontSans":null}"#
+            r#"{"themeId":"preman-dark","density":"default","windowStyle":"islands","editorFontSize":12.0,"fontMono":null,"fontSans":null,"alertPosition":"bottom-right"}"#
         );
         assert_eq!(Preferences::default().window_background(), "#20232c");
         assert_eq!(Preferences::default().bar_height_px(), 40.0);
