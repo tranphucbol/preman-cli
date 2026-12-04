@@ -508,7 +508,9 @@ while a call runs — and `danger` only when the server stopped. It has no accen
 the thing to press is wherever it leads. The sidebar's sections (`sidebar_sections.rs`) fold under
 `h-tab` headers in `text-xs` `ink-dim`, sentence case, with no counts; the robot mark on a tree row
 is `MARK_SIZE` in `glyph`, `ok` while the agent's run is in flight, in a column of its own before
-the git mark.
+the git mark. A request an agent drafted and no file holds yet (record 100) is told apart by its
+name in `ink-faint`, the colour of a row the app cannot send, not by a badge: the row is a place
+the request will go, and its menu says how it gets there.
 
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines

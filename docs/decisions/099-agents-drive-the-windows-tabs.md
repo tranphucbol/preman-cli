@@ -1,6 +1,6 @@
 # 099: Agents drive the window's tabs, and the window shows who did
 
-Status: Accepted
+Status: Accepted; amended by 100 (drafts, `send_tab`)
 
 ## Decision
 

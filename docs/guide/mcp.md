@@ -94,8 +94,8 @@ its next call.
 - `edit_tab` changes a tab's YAML as an unsaved draft you can save or discard, each `old_text`
   replaced by its `new_text` and found exactly once. Given the `revision` `read_tab` answered, it
   refuses text that changed since. It refuses a tab with unsaved changes made in the form.
-  `send_tab` saves the draft, then sends it like `run`. `close_tab` closes only a clean tab the
-  same agent opened.
+  `send_tab` sends what the tab shows, like `run`, without writing it. `close_tab` closes only a tab
+  the same agent opened, with nothing unsaved but its draft.
 - `get_variables` and `read_history` hide the values of keys that look like credentials (`token`,
   `secret`, `password`, …). That is a guess from the name; a run still sends the real values.
 
@@ -119,6 +119,23 @@ opens its values) and **Agents**, which lists each agent with its last 20 calls;
 open its request. A robot mark on a tab, on its row in the tree and on a folded folder above it
 says an agent opened or edited it; hover for which agent. While anything is marked, the robot
 button beside the tree's filter shows only those rows.
+
+## An agent's drafts
+
+Nothing an agent writes changes your collection's files until you save it. `create_request`,
+`edit_tab` and `write_request` keep the agent's text as a **draft** in the app's own profile, never
+in the workspace, so it is never in `git status`. A request the agent created is a grey row in the
+folder it named; a request it edited keeps its row; both carry the robot mark. Open one and the draft
+shows as unsaved work.
+
+- **Save to collection** (the row's menu, or Cmd+S on its tab) writes the file and the draft is gone.
+- **Discard agent's draft** throws it away; an edited request shows its file again.
+- **Send**, from you or from the agent's `send_tab` or `run`, sends the draft as it stands, in its
+  folder with the folder's auth, variables and scripts, and writes nothing.
+
+Drafts stay until you save or discard them, through restarts. An agent can still write a file at
+once with `create_request`'s `mode: "collection"` or with `import_request`; Settings → MCP →
+**Write the collection when asked** turns that off, and everything stays a draft.
 
 ## Seeing what an agent did
 
