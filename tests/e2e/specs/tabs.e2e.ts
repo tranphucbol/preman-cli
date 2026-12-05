@@ -1,6 +1,17 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
-import { MOD, TAB_SELECTOR, closeAll, closeSettings, intents, open, row, tabState, waitForTree } from "../support.js";
+import {
+  MOD,
+  TAB_SELECTOR,
+  closeAll,
+  closeSettings,
+  intents,
+  open,
+  pickItem,
+  row,
+  tabState,
+  waitForTree,
+} from "../support.js";
 
 const FIXTURE_ROW_COUNT = 7;
 const PING_ID = "postman/collections/payment/Ping.request.yaml";
@@ -11,6 +22,32 @@ function focusActiveTab(): Promise<void> {
   return browser.execute((selector: string) => {
     document.querySelector<HTMLElement>(`${selector}[aria-selected=true]`)?.focus();
   }, TAB_SELECTOR);
+}
+
+/** WKWebView's WebDriver right-click raises no `contextmenu`, so the event is sent to the tab. */
+async function rightClickTab(title: string): Promise<void> {
+  const selector = `${TAB_SELECTOR}[title="${title}"]`;
+  const target = $(selector);
+  const at = await target.getLocation();
+  const size = await target.getSize();
+  await browser.execute(
+    (selector: string, x: number, y: number) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error(`no tab ${selector}`);
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    },
+    selector,
+    Math.round(at.x + size.width / 3),
+    Math.round(at.y + size.height / 2),
+  );
+  await $("[role=menuitem]").waitForDisplayed();
+}
+
+async function menuItems(): Promise<string[]> {
+  await $("[role=menuitem]").waitForDisplayed();
+  const items: string[] = [];
+  for (const item of await $$("[role=menuitem]")) items.push(await item.getText());
+  return items;
 }
 
 /** An edit to the editor's text, committed by leaving it: what marks the active tab unsaved. */
@@ -31,7 +68,46 @@ describe("the tab strip", () => {
 
   afterEach(async () => {
     if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
+    if (await $("#ask-dialog").isExisting()) await $("#ask-cancel").click();
     await closeAll();
+  });
+
+  it("givenThreeTabs_whenCloseOthersIsPickedOnOne_thenOnlyThatTabStaysAndIsActive", async () => {
+    await open("Ping", "Echo", "Descriptor Only");
+    await rightClickTab("Echo");
+    await pickItem("Close others");
+    expect(await tabState()).toEqual({ titles: ["Echo"], active: "Echo" });
+    // One tab has no others to close.
+    await rightClickTab("Echo");
+    expect(await menuItems()).toEqual(["Close", "Close all"]);
+    await browser.keys(Key.Escape);
+  });
+
+  it("givenATabFocused_whenTheMenuKeyIsPressed_thenItsMenuOpensAndCloseAllEmptiesTheStrip", async () => {
+    await open("Ping", "Echo");
+    await focusActiveTab();
+    await browser.keys([Key.Shift, Key.F10]);
+    expect(await menuItems()).toEqual(["Close", "Close others", "Close all"]);
+    await pickItem("Close all");
+    expect(await tabState()).toEqual({ titles: [], active: null });
+  });
+
+  it("givenAnUnsavedTab_whenCloseAllIsPicked_thenItAsksOnceAndOnlyDiscardClosesThem", async () => {
+    await open("Echo", "Ping");
+    await editTheBody();
+    await rightClickTab("Echo");
+    await pickItem("Close all");
+    await expect($("#ask-dialog")).toBeDisplayed();
+    expect(await $("#ask-dialog").getText()).toContain("Close 2 tabs?");
+    expect(await $("#ask-dialog").getText()).toContain("One of them has unsaved changes.");
+    await $("#ask-cancel").click();
+    await expect($("#ask-dialog")).not.toBeExisting();
+    expect((await tabState()).titles).toEqual(["Echo", "Ping"]);
+
+    await rightClickTab("Echo");
+    await pickItem("Close all");
+    await $("#ask-submit").click();
+    expect((await tabState()).titles).toEqual([]);
   });
 
   it("givenRequests_whenOpened_thenEachHasOneTabAndTheLastOpenedIsActive", async () => {
