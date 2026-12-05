@@ -206,6 +206,11 @@ name: the select list's tick, on the right, in the accent. Two visual languages 
 current one" inside one pane is the confusion; picking by orientation rather than by widget is what
 stops it.
 
+The open-request strip is horizontal, so its active tab takes the accent underline too, on top of
+its `bg-panel` fill — two greys a step apart are too close to find the current tab at a glance.
+`TAB_ACTIVE` in `tab_strip.rs` draws it as an `after:` pseudo-element and does not slide it: the
+strip animates never (see Motion), and only `TabTrigger`'s underline travels.
+
 A **command** in a list of values is a `Choice` with an `icon` (in `select.rs`): last, behind
 `separator_before`, wearing an icon where the values wear a tick. The tick is the list's word for "the one you are on", so a row
 that can never be that must not be able to show one, and the icon says which kind of row it is

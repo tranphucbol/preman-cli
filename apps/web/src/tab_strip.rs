@@ -14,7 +14,9 @@ use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::tabs::Tab;
 use crate::workspace::WorkspaceStore;
 
-const TAB_ACTIVE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink";
+// The underline is drawn, not slid: the strip animates never (design-system.md, "Motion"), and a
+// pseudo-element keeps it out of the tab's hit area and its children.
+const TAB_ACTIVE: &str = "group relative flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent";
 const TAB_IDLE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-canvas text-ink-dim hover:bg-hover hover:text-ink";
 const TAB_DRAGGED: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink opacity-40";
 const CLOSE_BUTTON: &str =
