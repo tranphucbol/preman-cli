@@ -4,17 +4,24 @@
 //! Two things Electron's strip does not do yet: it reorders (drag a tab, or Alt+Left/Right on a
 //! focused one), and the arrow keys move between tabs as the WAI-ARIA tabs pattern has them.
 
+use std::rc::Rc;
+
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use protocol::DocumentKind;
 
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::tabs::Tab;
+use crate::popover::{Align, Anchor};
+use crate::session::{Ask, SessionStore};
 use crate::workspace::WorkspaceStore;
 
-const TAB_ACTIVE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink";
+// The underline is drawn, not slid: the strip animates never (design-system.md, "Motion"), and a
+// pseudo-element keeps it out of the tab's hit area and its children.
+const TAB_ACTIVE: &str = "group relative flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent";
 const TAB_IDLE: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-canvas text-ink-dim hover:bg-hover hover:text-ink";
 const TAB_DRAGGED: &str = "group flex h-full min-w-32 max-w-56 shrink-0 items-center gap-1.5 border-r border-line px-2 text-xs bg-panel text-ink opacity-40";
 const CLOSE_BUTTON: &str =
@@ -50,6 +57,100 @@ pub fn close_or_ask(store: WorkspaceStore, mut confirm: Signal<Option<String>>, 
         confirm.set(Some(id.to_owned()));
     } else {
         store.close(id);
+    }
+}
+
+/// The menu of one tab, opened by a right-click or the menu key on it.
+#[derive(Clone, PartialEq)]
+struct TabMenu {
+    id: String,
+    anchor: Anchor,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum TabAction {
+    Close,
+    CloseOthers,
+    CloseAll,
+}
+
+fn tab_entries(count: usize) -> Vec<Entry<TabAction>> {
+    let mut entries = vec![Entry::item("Close", rsx! {}, TabAction::Close)];
+    if count > 1 {
+        entries.push(Entry::item("Close others", rsx! {}, TabAction::CloseOthers));
+    }
+    entries.push(Entry::item("Close all", rsx! {}, TabAction::CloseAll));
+    entries
+}
+
+/// The tab of `id`, for a menu opened from the keyboard to hang under.
+fn tab_selector(id: &str) -> String {
+    let quoted = id.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("#tab-strip [role=tab][data-node-id=\"{quoted}\"]")
+}
+
+/// Closes every tab but `keep`, or every tab, asking once first when any of them is dirty: one
+/// question for the lot, not one per tab.
+fn close_many(store: WorkspaceStore, session: SessionStore, keep: Option<String>) {
+    let (closing, dirty) = {
+        let tabs = store.tabs.peek();
+        let closing: Vec<&Tab> = tabs
+            .tabs
+            .iter()
+            .filter(|tab| keep.as_deref() != Some(tab.node_id.as_str()))
+            .collect();
+        (closing.len(), closing.iter().filter(|tab| tab.dirty()).count())
+    };
+    if closing == 0 {
+        return;
+    }
+    let close = Rc::new(move || {
+        let mut tabs = store.tabs;
+        match &keep {
+            Some(id) => tabs.write().close_others(id),
+            None => tabs.write().close_all(),
+        }
+        focus_active();
+    });
+    if dirty == 0 {
+        close();
+        return;
+    }
+    let title = if closing == 1 {
+        "Close 1 tab?".to_owned()
+    } else {
+        format!("Close {closing} tabs?")
+    };
+    let body = if dirty == 1 {
+        "One of them has unsaved changes. Closing the tabs discards them.".to_owned()
+    } else {
+        format!("{dirty} of them have unsaved changes. Closing the tabs discards them.")
+    };
+    session.ask(Ask::Confirm {
+        title,
+        body,
+        submit: "Discard changes".to_owned(),
+        on_confirm: close,
+    });
+}
+
+fn perform_tab(
+    store: WorkspaceStore,
+    session: SessionStore,
+    confirm: Signal<Option<String>>,
+    action: TabAction,
+    id: &str,
+) {
+    match action {
+        TabAction::Close => {
+            close_or_ask(store, confirm, id);
+            // A dirty tab is still open behind its question, which holds the focus.
+            if store.tabs.peek().find(id).is_none() {
+                focus_active();
+            }
+        }
+        TabAction::CloseOthers => close_many(store, session, Some(id.to_owned())),
+        TabAction::CloseAll => close_many(store, session, None),
     }
 }
 
@@ -108,9 +209,11 @@ fn drop_index(strip: &web_sys::Element, dragged: &str, x: f64) -> usize {
 #[component]
 pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
     let mut store = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let mut strip = use_signal(|| None::<web_sys::Element>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dropped_at = use_signal(|| f64::NEG_INFINITY);
+    let mut menu = use_signal(|| None::<TabMenu>);
     let tabs = store.tabs.read();
     if tabs.tabs.is_empty() {
         return rsx! {};
@@ -173,7 +276,7 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                     let node = tree.get(&id).cloned();
                     let close_label = if tab.dirty() { format!("Close {}, unsaved", tab.title) } else { format!("Close {}", tab.title) };
                     let count = tabs.tabs.len();
-                    let (click_id, key_id, down_id, close_id, middle_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+                    let (click_id, key_id, down_id, close_id, middle_id, menu_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
                     rsx! {
                         div {
                             key: "{id}",
@@ -200,8 +303,21 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                                 }
                                 store.tabs.write().activate(&click_id);
                             },
+                            oncontextmenu: move |event| {
+                                event.prevent_default();
+                                let point = event.client_coordinates();
+                                menu.set(Some(TabMenu { id: menu_id.clone(), anchor: Anchor::pointer(point.x, point.y) }));
+                            },
                             onkeydown: move |event| {
                                 let alt = event.modifiers().alt();
+                                let shifted_f10 = event.key() == Key::F10 && event.modifiers().shift();
+                                if event.key() == Key::ContextMenu || shifted_f10 {
+                                    if let Some(anchor) = Anchor::below_element(&tab_selector(&key_id), Align::Start) {
+                                        event.prevent_default();
+                                        menu.set(Some(TabMenu { id: key_id.clone(), anchor }));
+                                    }
+                                    return;
+                                }
                                 let target = match event.key() {
                                     Key::Enter => {
                                         store.tabs.write().activate(&key_id);
@@ -268,6 +384,22 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
                         }
                     }
                 }
+            }
+        }
+        // A list, so a menu opened on another tab mounts afresh and takes focus again.
+        for target in menu() {
+            ContextMenu {
+                key: "{target.id}-{target.anchor.rect.left}-{target.anchor.rect.top}",
+                anchor: target.anchor,
+                entries: tab_entries(tabs.tabs.len()),
+                on_pick: {
+                    let id = target.id.clone();
+                    move |action| perform_tab(store, session, confirm, action, &id)
+                },
+                on_dismiss: move |()| {
+                    menu.set(None);
+                    dom::focus(&tab_selector(&target.id));
+                },
             }
         }
     }

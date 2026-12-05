@@ -2,9 +2,10 @@
 //! they happened, across runs. It follows the bottom while the reader is there.
 
 use dioxus::prelude::*;
+use futures_util::FutureExt;
 use protocol::{ConsoleLevel, ConsoleLine, HeaderPairs, SentRequest, SideRequestRecord};
 
-use crate::controls::IconButton;
+use crate::controls::{CopyButton, CopyRead, IconButton};
 use crate::dom;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::model::body::format_bytes;
@@ -122,7 +123,7 @@ fn console_row(session: SessionStore, row: ConsoleRow) -> Element {
 pub(crate) fn LineRow(line: ConsoleLine) -> Element {
     let tone = tone_class(level_tone(line.level));
     rsx! {
-        div { class: "flex items-baseline gap-2 {CAUSED_INDENT}", "data-console": "line",
+        div { class: "flex items-baseline gap-2 {CAUSED_INDENT} select-text", "data-console": "line",
             span { class: "w-10 shrink-0 text-2xs {tone}", "{level_name(line.level)}" }
             span { class: "w-28 shrink-0 truncate text-2xs text-ink-faint", "{line.origin.label}" }
             span { class: "min-w-0 font-mono text-2xs break-words whitespace-pre-wrap text-ink", "{line.text}" }
@@ -134,7 +135,7 @@ pub(crate) fn LineRow(line: ConsoleLine) -> Element {
 fn SideRequestRow(summary: SideRequestRecord) -> Element {
     let tone = if summary.ok { "text-ok" } else { "text-danger" };
     rsx! {
-        div { class: "flex items-baseline gap-2 {CAUSED_INDENT}", "data-console": "side-request",
+        div { class: "flex items-baseline gap-2 {CAUSED_INDENT} select-text", "data-console": "side-request",
             span { class: "shrink-0 font-mono text-2xs {tone}", "{summary.method}" }
             span { class: "min-w-0 font-mono text-2xs break-all text-ink-dim", "{summary.url}" }
             span { class: "ml-auto shrink-0 font-mono text-2xs text-ink-faint", "{side_request_status(&summary)}" }
@@ -144,6 +145,12 @@ fn SideRequestRow(summary: SideRequestRecord) -> Element {
 }
 
 const CARET_MOTION: &str = "shrink-0 transition-transform duration-(--duration-glyph) ease-out";
+/// Transparent rather than `hidden` until hovered: it keeps its room, so the status and duration
+/// do not jump left as the pointer crosses rows, and it stays reachable with Tab.
+const OPEN_ACTION: &str = "shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100";
+const OPEN_LABEL: &str = "Open request";
+/// Shown over a body's heading while the pointer is on the body.
+const COPY_ACTION: &str = "absolute -top-1 right-0 opacity-0 group-hover/body:opacity-100 focus-within:opacity-100";
 
 #[component]
 fn CallRow(item_key: String, request: RequestRun) -> Element {
@@ -193,10 +200,12 @@ fn CallRow(item_key: String, request: RequestRun) -> Element {
     let node_id = request.node_id.clone();
     rsx! {
         div { class: "px-2", "data-console": "call",
-            div { class: "flex items-baseline gap-2",
+            // The target is text, not a button, so it can be selected and copied; opening the
+            // request moved to its own icon, as in History.
+            div { class: "group flex items-center gap-2",
                 button {
                     r#type: "button",
-                    class: "shrink-0 self-center text-glyph",
+                    class: "shrink-0 text-glyph",
                     "aria-expanded": "{expanded}",
                     "aria-label": if expanded { "Collapse this call" } else { "Expand this call" },
                     onclick: move |_| {
@@ -205,20 +214,24 @@ fn CallRow(item_key: String, request: RequestRun) -> Element {
                     },
                     {glyph(icons::CARET_RIGHT, CARET_SIZE, &caret)}
                 }
-                button {
-                    r#type: "button",
-                    class: "flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left",
-                    onclick: move |_| {
-                        let mut runs = session.runs;
-                        runs.write().focus(&focus_key);
-                        open_node(workspace, &node_id);
-                    },
-                    span { class: "min-w-0 font-mono text-2xs break-all text-ink", "{label}" }
+                div { class: "flex min-w-0 flex-1 items-baseline gap-2 py-1",
+                    span { class: "min-w-0 cursor-text font-mono text-2xs break-all text-ink select-text", "{label}" }
                     if let Some(status) = status {
                         span { class: "ml-auto shrink-0 font-mono text-2xs {status_class}", "{status}" }
                     }
                     if let Some(duration) = duration {
                         span { class: "shrink-0 text-2xs text-ink-faint", "{duration}" }
+                    }
+                }
+                span { class: OPEN_ACTION,
+                    IconButton {
+                        label: OPEN_LABEL,
+                        onclick: move |_| {
+                            let mut runs = session.runs;
+                            runs.write().focus(&focus_key);
+                            open_node(workspace, &node_id);
+                        },
+                        {glyph(icons::REQUEST, ICON_SIZE, "")}
                     }
                 }
             }
@@ -259,7 +272,7 @@ fn CallDetail(request: RequestRun) -> Element {
     let body = request.body.clone();
     let node_id = request.node_id.clone();
     rsx! {
-        div { class: "flex flex-col gap-1.5 pt-0.5 pb-2 pl-5",
+        div { class: "flex flex-col gap-1.5 pt-0.5 pb-2 pl-5 select-text",
             {pairs(pairs_label, &sent_pairs)}
             BodyBlock { label: "Request body", text: sent_body }
             {pairs("Response headers", &response_headers)}
@@ -307,8 +320,17 @@ fn BodyBlock(
         return rsx! {};
     }
     let shown = if whole() { text.clone() } else { clamped.text.clone() };
+    // The whole text, not what is shown: a selection can only reach the lines "Show all" revealed.
+    let copy: CopyRead = Callback::new(move |()| {
+        let text = text.clone();
+        async move { Some(text) }.boxed_local()
+    });
+    let copy_label = format!("Copy {}", label.to_lowercase());
     rsx! {
-        section {
+        section { class: "group/body relative",
+            span { class: COPY_ACTION,
+                CopyButton { label: copy_label, read: copy }
+            }
             h3 { class: "text-2xs text-ink-dim",
                 "{label}"
                 if let Some(bytes) = bytes {

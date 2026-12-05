@@ -346,6 +346,12 @@
   [contenteditable] {
     @apply select-text;
   }
+
+  /* The editor's selection fill (`ui/editorTheme.ts`), so text selected in the console or a
+   * failure block reads as the same gesture as text selected in a body, not the system's blue. */
+  ::selection {
+    background-color: var(--color-match-active);
+  }
 }
 
 /*

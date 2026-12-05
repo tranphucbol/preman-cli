@@ -206,6 +206,11 @@ name: the select list's tick, on the right, in the accent. Two visual languages 
 current one" inside one pane is the confusion; picking by orientation rather than by widget is what
 stops it.
 
+The open-request strip is horizontal, so its active tab takes the accent underline too, on top of
+its `bg-panel` fill — two greys a step apart are too close to find the current tab at a glance.
+`TAB_ACTIVE` in `tab_strip.rs` draws it as an `after:` pseudo-element and does not slide it: the
+strip animates never (see Motion), and only `TabTrigger`'s underline travels.
+
 A **command** in a list of values is a `Choice` with an `icon` (in `select.rs`): last, behind
 `separator_before`, wearing an icon where the values wear a tick. The tick is the list's word for "the one you are on", so a row
 that can never be that must not be able to show one, and the icon says which kind of row it is
@@ -568,7 +573,13 @@ there is some and collapse to zero when there is not, which is the same composit
 trap. The block is `select-text`, which is one of
 three deliberate exceptions to the app-wide `select-none` in `app.css` — the others being
 `CommandPane`'s command and the response Headers rows — and all three are exceptions for the same
-reason: a string the reader wants in their clipboard. Trailers go in a collapsed native `<details>` — most of what a server
+reason: a string the reader wants in their clipboard. The console drawer is selectable for the same
+reason: a call's target, its metadata, headers and bodies, and every log line. A text that can be
+selected is never inside a `<button>`, where a drag selects nothing, so the console opens a request
+from an `Open request` icon at the end of the call row, as History does, and the caret alone
+expands it. A body that "Show all" may be hiding also takes a copy button, because a selection can
+only reach the lines on screen. The highlight everywhere outside the editor is
+`--color-match-active`, the fill the editor already draws its selection in. Trailers go in a collapsed native `<details>` — most of what a server
 attaches to a rejection is `date` and `content-type`, and five rows of that bury the one line that
 matters. No illustration — at these sizes a drawing pushes the informative line below the fold, and
 it would be the same drawing for every failure.
@@ -759,8 +770,14 @@ What actually animates:
   switch, the response tabs, and Settings' MCP agent picker; reach for
   `TabTrigger`, never for a bottom border on a trigger, or the underline will look right and not
   move.
-- **The console's call detail**, opening and shutting by height. The one height animation in the app,
-  and the one exit animation outside a banner.
+- **Disclosures that open by height**: the console's call detail, and the sidebar's Environments
+  and Agents sections with the agent and request folds inside Agents. They share one gesture,
+  `open_height` and `shut_height` in `motion.rs` at `DETAIL_MS`; the sidebar's go through
+  `use_fold` in `fold.rs`, which animates only a toggle, never a fold that is open when it first
+  renders. A section keeps its open shape until its rows have shut, so they fold inside it rather
+  than past its border, and its list clips instead of scrolling while it moves. Collections does
+  not animate its fold: the tree is virtualized and fills what the lower sections leave. These and
+  the banner are the only exit animations.
 - **Sidebar rows, on a folder toggle.** Each row is placed by `translateY` at `index * rowHeight`, so
   opening or closing a folder slides everything below it. The offset is absolute, which is why this
   never runs on a scroll. Position a row with `top` and the slide silently stops happening.
@@ -774,8 +791,10 @@ What actually animates:
 
 Everything on that list but the last two animates `opacity`, `transform` or colour, because decision
 17's budgets are blocking-time medians and motion is mostly only affordable as compositor work. The
-console detail is one exception and is allowed to be one: it is inside a drawer that carries no
-budget, and a disclosure that opens by fading reads as a different gesture than one that opens. The
+height disclosures are one exception and are allowed to be one: the console detail is inside a
+drawer that carries no budget, the sidebar's folds tween one short list at a time on a click with
+nothing else in flight, and a disclosure that opens by fading reads as a different gesture than one
+that opens. The
 sidebar is the other, and is the harder case, because a horizontally collapsing pane has no
 transform that expresses it — translate it and it covers the editor, scale it and the text distorts,
 and either way the editor beside it still has to hand the width back. What makes it affordable is

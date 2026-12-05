@@ -2,15 +2,22 @@
 //! and the agents that called preman with what they called. Each folds under its header, and the
 //! folds are part of the layout, so the next launch opens the same way.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use protocol::MutateOp;
 use protocol::mcp::{McpCall, McpState};
 
 use crate::agent_window::AgentsStore;
+use crate::dom;
+use crate::fold::use_fold;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
+use crate::menu::{ContextMenu, Entry};
 use crate::model::agents::{self, Agent, RECENT_MS, Topic};
-use crate::session::{Overlay, SessionStore, open_node};
+use crate::popover::{Align, Anchor};
+use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
 const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
@@ -23,7 +30,10 @@ const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration
 const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
 const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
 const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
-const LIST: &str = "min-h-0 overflow-y-auto pb-1";
+/// The gap under the last row is a pseudo-element, not padding: padding would hold a shutting
+/// list open by its own height.
+const LIST: &str = "min-h-0 overflow-y-auto after:block after:h-1";
+const LIST_MOVING: &str = "min-h-0 overflow-hidden after:block after:h-1";
 /// The tree's row: a 7ch lead column, then the name, then the meta, so the three sections share
 /// their edges.
 const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutter text-left";
@@ -105,63 +115,193 @@ pub fn SectionToggle(section: Section, label: String, #[props(default)] label_id
     }
 }
 
+/// The menu of one environment, opened by a right-click or the menu key on its row.
+#[derive(Clone, PartialEq)]
+struct EnvironmentMenu {
+    id: String,
+    name: String,
+    anchor: Anchor,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum EnvironmentAction {
+    Rename,
+    Delete,
+}
+
+fn environment_entries() -> Vec<Entry<EnvironmentAction>> {
+    vec![
+        Entry::item("Rename", glyph(icons::RENAME, ICON_SIZE, ""), EnvironmentAction::Rename),
+        Entry::Separator,
+        Entry::item("Delete", glyph(icons::DELETE, ICON_SIZE, ""), EnvironmentAction::Delete).danger(),
+    ]
+}
+
+/// The radio of the environment `name`, for focus to return to when its menu closes.
+fn environment_radio(name: &str) -> String {
+    let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("#sidebar-environments [data-environment=\"{quoted}\"] [role=radio]")
+}
+
+fn perform_environment(
+    workspace: WorkspaceStore,
+    session: SessionStore,
+    action: EnvironmentAction,
+    target: &EnvironmentMenu,
+) {
+    let id = target.id.clone();
+    let name = target.name.clone();
+    match action {
+        EnvironmentAction::Rename => {
+            // The chosen one is chosen again under its new name: the engine sends with a name,
+            // and the old one is gone.
+            let chosen = session.environment.peek().clone().flatten().as_deref() == Some(name.as_str());
+            session.ask_checked_name(
+                format!("Rename {name}"),
+                "Rename",
+                name.clone(),
+                Rc::new(move |name: String| {
+                    let op = MutateOp::Rename {
+                        target_id: id.clone(),
+                        name,
+                    };
+                    if chosen {
+                        Box::pin(session.make_environment(workspace, op))
+                    } else {
+                        Box::pin(session.mutate_checked(workspace, op, false))
+                    }
+                }),
+            );
+        }
+        // A deleted chosen environment is dropped when the catalog without it arrives
+        // (`adopt_sole_environment`), as one deleted outside preman is.
+        EnvironmentAction::Delete => session.ask(Ask::Confirm {
+            title: format!("Delete {name}?"),
+            body: ENVIRONMENT_DELETE_WARNING.to_owned(),
+            submit: "Delete".to_owned(),
+            on_confirm: Rc::new(move || session.mutate(MutateOp::Delete { target_id: id.clone() })),
+        }),
+    }
+}
+
+const ENVIRONMENT_DELETE_WARNING: &str =
+    "The environment file is removed from disk. preman has no undo for this, so recover it with git if you need to.";
+
 #[component]
 pub fn EnvironmentsSection() -> Element {
     let layout = use_context::<LayoutStore>();
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let open = Section::Environments.open(layout);
+    let mut menu = use_signal(|| None::<EnvironmentMenu>);
+    let fold = use_fold(Section::Environments.open(layout));
     let environments = workspace.environments.read().clone();
     let chosen = session.environment.read().clone();
     let closed = workspace.root.read().is_none();
     let no_environment = chosen == Some(None);
     rsx! {
-        section { id: "sidebar-environments", class: if open { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
+        // The section keeps its open shape while its rows shut, so they fold inside it.
+        section { id: "sidebar-environments", class: if fold.present() { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
             div { class: HEADER,
                 SectionToggle { section: Section::Environments, label: "Environments" }
             }
-            if open {
-                div { class: LIST, role: "radiogroup", aria_label: "Environment",
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    role: "radiogroup",
+                    aria_label: "Environment",
+                    onmounted: move |event| fold.mounted(&event),
                     if closed {
                         p { class: EMPTY, "No workspace is open." }
                     } else {
                         EnvironmentRow {
+                            id: None,
                             name: None,
                             label: "No environment".to_owned(),
                             chosen: no_environment,
                             personal: false,
+                            menu,
                         }
                         for environment in environments {
                             EnvironmentRow {
                                 key: "{environment.name}",
                                 chosen: chosen.as_ref().and_then(|chosen| chosen.as_deref()) == Some(environment.name.as_str()),
                                 label: environment.name.clone(),
+                                id: Some(environment.id.clone()),
                                 name: Some(environment.name.clone()),
                                 personal: environment.personal,
+                                menu,
                             }
                         }
                     }
                 }
             }
         }
+        // A list, so a menu opened on another row mounts afresh and takes focus again.
+        for target in menu() {
+            ContextMenu {
+                key: "{target.id}-{target.anchor.rect.left}-{target.anchor.rect.top}",
+                anchor: target.anchor,
+                entries: environment_entries(),
+                on_pick: {
+                    let target = target.clone();
+                    move |action| perform_environment(workspace, session, action, &target)
+                },
+                on_dismiss: move |()| {
+                    menu.set(None);
+                    dom::focus(&environment_radio(&target.name));
+                },
+            }
+        }
     }
 }
 
 #[component]
-fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: bool) -> Element {
+fn EnvironmentRow(
+    id: Option<String>,
+    name: Option<String>,
+    label: String,
+    chosen: bool,
+    personal: bool,
+    menu: Signal<Option<EnvironmentMenu>>,
+) -> Element {
     let session = use_context::<SessionStore>();
     let shows_variables = name.is_some();
     let key = name.clone().unwrap_or_default();
     let chooses = name.clone();
+    // "No environment" is not a file, so it has nothing to rename or delete.
+    let target = id.zip(name.clone());
+    let keyed_target = target.clone();
     rsx! {
         // The check says which is chosen; a fill would be a second selected row beside the tree's.
-        div { class: "{ROW} hover:bg-hover", "data-environment": key,
+        div {
+            class: "{ROW} hover:bg-hover",
+            "data-environment": key,
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                event.stop_propagation();
+                if let Some((id, name)) = target.clone() {
+                    let point = event.client_coordinates();
+                    menu.set(Some(EnvironmentMenu { id, name, anchor: Anchor::pointer(point.x, point.y) }));
+                }
+            },
             button {
                 r#type: "button",
                 role: "radio",
                 aria_checked: if chosen { "true" } else { "false" },
                 class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
                 onclick: move |_| session.choose_environment(chooses.clone()),
+                onkeydown: move |event| {
+                    let shifted_f10 = event.key() == Key::F10 && event.modifiers().shift();
+                    if event.key() != Key::ContextMenu && !shifted_f10 {
+                        return;
+                    }
+                    let Some((id, name)) = keyed_target.clone() else { return };
+                    let Some(anchor) = Anchor::below_element(&environment_radio(&name), Align::Start) else {
+                        return;
+                    };
+                    event.prevent_default();
+                    menu.set(Some(EnvironmentMenu { id, name, anchor }));
+                },
                 span { class: LEAD, style: LEAD_WIDTH,
                     if chosen {
                         {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}
@@ -194,19 +334,21 @@ pub fn AgentsSection() -> Element {
     let layout = use_context::<LayoutStore>();
     let store = use_context::<AgentsStore>();
     let session = use_context::<SessionStore>();
-    let open = Section::Agents.open(layout);
+    let fold = use_fold(Section::Agents.open(layout));
     let live = store.live.read();
     let off = matches!(live.state, McpState::Off);
     let list = agents::agents(&live);
     drop(live);
     let now = (store.now)();
     rsx! {
-        section { id: AGENTS_SECTION_ID, class: if open { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
+        section { id: AGENTS_SECTION_ID, class: if fold.present() { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
             div { class: HEADER,
                 SectionToggle { section: Section::Agents, label: "Agents" }
             }
-            if open {
-                div { class: LIST,
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    onmounted: move |event| fold.mounted(&event),
                     if off {
                         div { class: "flex items-center gap-2 px-3 py-2 text-xs text-ink-faint",
                             span { "MCP is off." }
@@ -241,6 +383,7 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
     let store = use_context::<AgentsStore>();
     let workspace = use_context::<WorkspaceStore>();
     let folded = store.is_folded(&agent.name);
+    let fold = use_fold(!folded);
     let topics = agents::topics(&agent.calls, |call| here(workspace, call));
     let toggled = agent.name.clone();
     // The agent's glyph says how lately it called, as the chip's dot does: lit while a call
@@ -269,9 +412,11 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
             span { class: "min-w-0 flex-1 truncate text-xs font-medium text-ink", "{agent.name}" }
             span { class: META, "{ago}" }
         }
-        if !folded {
-            for topic in topics {
-                TopicRows { key: "{topic.key}", agent: agent.name.clone(), topic, now }
+        if fold.present() {
+            div { class: "overflow-hidden", onmounted: move |event| fold.mounted(&event),
+                for topic in topics {
+                    TopicRows { key: "{topic.key}", agent: agent.name.clone(), topic, now }
+                }
             }
         }
     }
@@ -284,6 +429,7 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let key = format!("{agent}{FOLD_SEPARATOR}{}", topic.key);
     let folded = store.is_folded(&key);
+    let fold = use_fold(!folded);
     let (calls, failed) = agents::tally(&topic);
     let title = topic.node_id.clone().unwrap_or_else(|| topic.label.clone());
     let opened = topic.node_id.clone();
@@ -325,9 +471,11 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
                 }
             }
         }
-        if !folded {
-            for (index, repeat) in agents::repeats(&topic.calls).into_iter().enumerate() {
-                CallRow { key: "{repeat.call.id}-{index}", call: repeat.call, times: repeat.times, node_id: topic.node_id.clone(), now }
+        if fold.present() {
+            div { class: "overflow-hidden", onmounted: move |event| fold.mounted(&event),
+                for (index, repeat) in agents::repeats(&topic.calls).into_iter().enumerate() {
+                    CallRow { key: "{repeat.call.id}-{index}", call: repeat.call, times: repeat.times, node_id: topic.node_id.clone(), now }
+                }
             }
         }
     }

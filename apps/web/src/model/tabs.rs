@@ -236,6 +236,20 @@ impl Tabs {
         }
     }
 
+    /// Closes every tab but `node_id`, which becomes the active one.
+    pub fn close_others(&mut self, node_id: &str) {
+        if self.find(node_id).is_none() {
+            return;
+        }
+        self.tabs.retain(|tab| tab.node_id == node_id);
+        self.activate(node_id);
+    }
+
+    pub fn close_all(&mut self) {
+        self.tabs.clear();
+        self.active = None;
+    }
+
     pub fn activate(&mut self, node_id: &str) {
         if self.find(node_id).is_some() {
             self.active = Some(node_id.to_owned());
@@ -477,6 +491,24 @@ mod tests {
         let mut tabs = three();
         tabs.close("a");
         assert_eq!(tabs.active.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn given_three_tabs_when_the_others_are_closed_then_only_that_one_stays_and_is_active() {
+        let mut tabs = three();
+        tabs.close_others("a");
+        assert_eq!(ids(&tabs), ["a"]);
+        assert_eq!(tabs.active.as_deref(), Some("a"));
+        tabs.close_others("missing");
+        assert_eq!(ids(&tabs), ["a"]);
+    }
+
+    #[test]
+    fn given_three_tabs_when_all_are_closed_then_none_is_left_or_active() {
+        let mut tabs = three();
+        tabs.close_all();
+        assert!(tabs.tabs.is_empty());
+        assert_eq!(tabs.active, None);
     }
 
     #[test]

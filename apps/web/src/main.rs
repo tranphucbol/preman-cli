@@ -18,6 +18,7 @@ mod diagnostics_pane;
 mod dialog;
 mod dom;
 mod editor;
+mod fold;
 mod history_pane;
 mod history_settings;
 mod icons;
