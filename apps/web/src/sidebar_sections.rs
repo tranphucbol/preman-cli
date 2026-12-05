@@ -2,15 +2,21 @@
 //! and the agents that called preman with what they called. Each folds under its header, and the
 //! folds are part of the layout, so the next launch opens the same way.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use protocol::MutateOp;
 use protocol::mcp::{McpCall, McpState};
 
 use crate::agent_window::AgentsStore;
+use crate::dom;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
+use crate::menu::{ContextMenu, Entry};
 use crate::model::agents::{self, Agent, RECENT_MS, Topic};
-use crate::session::{Overlay, SessionStore, open_node};
+use crate::popover::{Align, Anchor};
+use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
 const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
@@ -105,11 +111,84 @@ pub fn SectionToggle(section: Section, label: String, #[props(default)] label_id
     }
 }
 
+/// The menu of one environment, opened by a right-click or the menu key on its row.
+#[derive(Clone, PartialEq)]
+struct EnvironmentMenu {
+    id: String,
+    name: String,
+    anchor: Anchor,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum EnvironmentAction {
+    Rename,
+    Delete,
+}
+
+fn environment_entries() -> Vec<Entry<EnvironmentAction>> {
+    vec![
+        Entry::item("Rename", glyph(icons::RENAME, ICON_SIZE, ""), EnvironmentAction::Rename),
+        Entry::Separator,
+        Entry::item("Delete", glyph(icons::DELETE, ICON_SIZE, ""), EnvironmentAction::Delete).danger(),
+    ]
+}
+
+/// The radio of the environment `name`, for focus to return to when its menu closes.
+fn environment_radio(name: &str) -> String {
+    let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("#sidebar-environments [data-environment=\"{quoted}\"] [role=radio]")
+}
+
+fn perform_environment(
+    workspace: WorkspaceStore,
+    session: SessionStore,
+    action: EnvironmentAction,
+    target: &EnvironmentMenu,
+) {
+    let id = target.id.clone();
+    let name = target.name.clone();
+    match action {
+        EnvironmentAction::Rename => {
+            // The chosen one is chosen again under its new name: the engine sends with a name,
+            // and the old one is gone.
+            let chosen = session.environment.peek().clone().flatten().as_deref() == Some(name.as_str());
+            session.ask_checked_name(
+                format!("Rename {name}"),
+                "Rename",
+                name.clone(),
+                Rc::new(move |name: String| {
+                    let op = MutateOp::Rename {
+                        target_id: id.clone(),
+                        name,
+                    };
+                    if chosen {
+                        Box::pin(session.make_environment(workspace, op))
+                    } else {
+                        Box::pin(session.mutate_checked(workspace, op, false))
+                    }
+                }),
+            );
+        }
+        // A deleted chosen environment is dropped when the catalog without it arrives
+        // (`adopt_sole_environment`), as one deleted outside preman is.
+        EnvironmentAction::Delete => session.ask(Ask::Confirm {
+            title: format!("Delete {name}?"),
+            body: ENVIRONMENT_DELETE_WARNING.to_owned(),
+            submit: "Delete".to_owned(),
+            on_confirm: Rc::new(move || session.mutate(MutateOp::Delete { target_id: id.clone() })),
+        }),
+    }
+}
+
+const ENVIRONMENT_DELETE_WARNING: &str =
+    "The environment file is removed from disk. preman has no undo for this, so recover it with git if you need to.";
+
 #[component]
 pub fn EnvironmentsSection() -> Element {
     let layout = use_context::<LayoutStore>();
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
+    let mut menu = use_signal(|| None::<EnvironmentMenu>);
     let open = Section::Environments.open(layout);
     let environments = workspace.environments.read().clone();
     let chosen = session.environment.read().clone();
@@ -126,42 +205,94 @@ pub fn EnvironmentsSection() -> Element {
                         p { class: EMPTY, "No workspace is open." }
                     } else {
                         EnvironmentRow {
+                            id: None,
                             name: None,
                             label: "No environment".to_owned(),
                             chosen: no_environment,
                             personal: false,
+                            menu,
                         }
                         for environment in environments {
                             EnvironmentRow {
                                 key: "{environment.name}",
                                 chosen: chosen.as_ref().and_then(|chosen| chosen.as_deref()) == Some(environment.name.as_str()),
                                 label: environment.name.clone(),
+                                id: Some(environment.id.clone()),
                                 name: Some(environment.name.clone()),
                                 personal: environment.personal,
+                                menu,
                             }
                         }
                     }
                 }
             }
         }
+        // A list, so a menu opened on another row mounts afresh and takes focus again.
+        for target in menu() {
+            ContextMenu {
+                key: "{target.id}-{target.anchor.rect.left}-{target.anchor.rect.top}",
+                anchor: target.anchor,
+                entries: environment_entries(),
+                on_pick: {
+                    let target = target.clone();
+                    move |action| perform_environment(workspace, session, action, &target)
+                },
+                on_dismiss: move |()| {
+                    menu.set(None);
+                    dom::focus(&environment_radio(&target.name));
+                },
+            }
+        }
     }
 }
 
 #[component]
-fn EnvironmentRow(name: Option<String>, label: String, chosen: bool, personal: bool) -> Element {
+fn EnvironmentRow(
+    id: Option<String>,
+    name: Option<String>,
+    label: String,
+    chosen: bool,
+    personal: bool,
+    menu: Signal<Option<EnvironmentMenu>>,
+) -> Element {
     let session = use_context::<SessionStore>();
     let shows_variables = name.is_some();
     let key = name.clone().unwrap_or_default();
     let chooses = name.clone();
+    // "No environment" is not a file, so it has nothing to rename or delete.
+    let target = id.zip(name.clone());
+    let keyed_target = target.clone();
     rsx! {
         // The check says which is chosen; a fill would be a second selected row beside the tree's.
-        div { class: "{ROW} hover:bg-hover", "data-environment": key,
+        div {
+            class: "{ROW} hover:bg-hover",
+            "data-environment": key,
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                event.stop_propagation();
+                if let Some((id, name)) = target.clone() {
+                    let point = event.client_coordinates();
+                    menu.set(Some(EnvironmentMenu { id, name, anchor: Anchor::pointer(point.x, point.y) }));
+                }
+            },
             button {
                 r#type: "button",
                 role: "radio",
                 aria_checked: if chosen { "true" } else { "false" },
                 class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
                 onclick: move |_| session.choose_environment(chooses.clone()),
+                onkeydown: move |event| {
+                    let shifted_f10 = event.key() == Key::F10 && event.modifiers().shift();
+                    if event.key() != Key::ContextMenu && !shifted_f10 {
+                        return;
+                    }
+                    let Some((id, name)) = keyed_target.clone() else { return };
+                    let Some(anchor) = Anchor::below_element(&environment_radio(&name), Align::Start) else {
+                        return;
+                    };
+                    event.prevent_default();
+                    menu.set(Some(EnvironmentMenu { id, name, anchor }));
+                },
                 span { class: LEAD, style: LEAD_WIDTH,
                     if chosen {
                         {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}

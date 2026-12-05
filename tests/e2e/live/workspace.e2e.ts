@@ -8,7 +8,8 @@ import { ROW_SELECTOR, open, pick, pickItem, rightClick, row, rowNames, settled,
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const COLLECTION = join(WORKSPACE, "postman", "collections", "payment");
 const PING_FILE = join(COLLECTION, "Ping.request.yaml");
-const ENVIRONMENT_FILE = join(WORKSPACE, "postman", "environments", "LOCAL.environment.yaml");
+const ENVIRONMENTS = join(WORKSPACE, "postman", "environments");
+const ENVIRONMENT_FILE = join(ENVIRONMENTS, "LOCAL.environment.yaml");
 const FIXTURE_ROWS = ["payment", "Ping", "Echo", "Legacy Http", "Descriptor Only", "nested", "Deep Echo"];
 const PING_URL = 'url: "{{grpc_url}}"';
 /** Every line of Ping but its url, which each test below rewrites. */
@@ -223,4 +224,51 @@ describe("a real workspace", () => {
     await expect($("#variables-pane")).not.toBeExisting();
     await expect($("#request-editor, #group-editor")).toBeDisplayed();
   });
+
+  it("givenTheChosenEnvironment_whenRenamedFromTheSidebar_thenTheFileIsRenamedAndStaysChosen", async () => {
+    await rightClickEnvironment("LOCAL");
+    await pickItem("Rename");
+    await $("#ask-name").setValue("STAGING");
+    await $("#ask-submit").click();
+    await waitForFile(join(ENVIRONMENTS, "STAGING.environment.yaml"), true);
+    await waitForFile(ENVIRONMENT_FILE, false);
+    await expect($("#sidebar-environments [data-environment='STAGING'] [role=radio]")).toHaveAttribute(
+      "aria-checked",
+      "true",
+      { wait: DISK_TIMEOUT_MS },
+    );
+    await expect($("#environment-select")).toHaveText(expect.stringContaining("STAGING"));
+  });
+
+  it("givenAnEnvironment_whenDeletedFromTheSidebar_thenTheFileIsGoneAndNoneIsChosen", async () => {
+    await rightClickEnvironment("STAGING");
+    await pickItem("Delete");
+    await expect($("#ask-dialog")).toHaveText(expect.stringContaining("The environment file is removed from disk."));
+    await $("#ask-submit").click();
+    await waitForFile(join(ENVIRONMENTS, "STAGING.environment.yaml"), false);
+    await expect($("#sidebar-environments [data-environment='STAGING']")).not.toBeExisting({ wait: DISK_TIMEOUT_MS });
+    await expect($("#environment-select")).toHaveText(expect.stringContaining("No environment"));
+  });
+
+  it("givenNoEnvironment_whenRightClicked_thenNoMenuOpens", async () => {
+    await rightClickEnvironment("");
+    await expect($("[role=menu]")).not.toBeExisting();
+  });
 });
+
+/** `rightClick` for a row of the Environments section, named by its environment. */
+async function rightClickEnvironment(name: string): Promise<void> {
+  const target = $(`#sidebar-environments [data-environment='${name}']`);
+  const at = await target.getLocation();
+  const size = await target.getSize();
+  await browser.execute(
+    (selector: string, x: number, y: number) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error(`no environment row ${selector}`);
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    },
+    `#sidebar-environments [data-environment='${name}']`,
+    Math.round(at.x + size.width / 3),
+    Math.round(at.y + size.height / 2),
+  );
+}
