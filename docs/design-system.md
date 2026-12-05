@@ -573,7 +573,13 @@ there is some and collapse to zero when there is not, which is the same composit
 trap. The block is `select-text`, which is one of
 three deliberate exceptions to the app-wide `select-none` in `app.css` — the others being
 `CommandPane`'s command and the response Headers rows — and all three are exceptions for the same
-reason: a string the reader wants in their clipboard. Trailers go in a collapsed native `<details>` — most of what a server
+reason: a string the reader wants in their clipboard. The console drawer is selectable for the same
+reason: a call's target, its metadata, headers and bodies, and every log line. A text that can be
+selected is never inside a `<button>`, where a drag selects nothing, so the console opens a request
+from an `Open request` icon at the end of the call row, as History does, and the caret alone
+expands it. A body that "Show all" may be hiding also takes a copy button, because a selection can
+only reach the lines on screen. The highlight everywhere outside the editor is
+`--color-match-active`, the fill the editor already draws its selection in. Trailers go in a collapsed native `<details>` — most of what a server
 attaches to a rejection is `date` and `content-type`, and five rows of that bury the one line that
 matters. No illustration — at these sizes a drawing pushes the informative line below the fold, and
 it would be the same drawing for every failure.
