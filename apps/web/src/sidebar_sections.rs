@@ -10,6 +10,7 @@ use protocol::mcp::{McpCall, McpState};
 
 use crate::agent_window::AgentsStore;
 use crate::dom;
+use crate::fold::use_fold;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
@@ -29,7 +30,10 @@ const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration
 const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
 const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
 const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
-const LIST: &str = "min-h-0 overflow-y-auto pb-1";
+/// The gap under the last row is a pseudo-element, not padding: padding would hold a shutting
+/// list open by its own height.
+const LIST: &str = "min-h-0 overflow-y-auto after:block after:h-1";
+const LIST_MOVING: &str = "min-h-0 overflow-hidden after:block after:h-1";
 /// The tree's row: a 7ch lead column, then the name, then the meta, so the three sections share
 /// their edges.
 const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutter text-left";
@@ -189,18 +193,23 @@ pub fn EnvironmentsSection() -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let mut menu = use_signal(|| None::<EnvironmentMenu>);
-    let open = Section::Environments.open(layout);
+    let fold = use_fold(Section::Environments.open(layout));
     let environments = workspace.environments.read().clone();
     let chosen = session.environment.read().clone();
     let closed = workspace.root.read().is_none();
     let no_environment = chosen == Some(None);
     rsx! {
-        section { id: "sidebar-environments", class: if open { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
+        // The section keeps its open shape while its rows shut, so they fold inside it.
+        section { id: "sidebar-environments", class: if fold.present() { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
             div { class: HEADER,
                 SectionToggle { section: Section::Environments, label: "Environments" }
             }
-            if open {
-                div { class: LIST, role: "radiogroup", aria_label: "Environment",
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    role: "radiogroup",
+                    aria_label: "Environment",
+                    onmounted: move |event| fold.mounted(&event),
                     if closed {
                         p { class: EMPTY, "No workspace is open." }
                     } else {
@@ -325,19 +334,21 @@ pub fn AgentsSection() -> Element {
     let layout = use_context::<LayoutStore>();
     let store = use_context::<AgentsStore>();
     let session = use_context::<SessionStore>();
-    let open = Section::Agents.open(layout);
+    let fold = use_fold(Section::Agents.open(layout));
     let live = store.live.read();
     let off = matches!(live.state, McpState::Off);
     let list = agents::agents(&live);
     drop(live);
     let now = (store.now)();
     rsx! {
-        section { id: AGENTS_SECTION_ID, class: if open { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
+        section { id: AGENTS_SECTION_ID, class: if fold.present() { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
             div { class: HEADER,
                 SectionToggle { section: Section::Agents, label: "Agents" }
             }
-            if open {
-                div { class: LIST,
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    onmounted: move |event| fold.mounted(&event),
                     if off {
                         div { class: "flex items-center gap-2 px-3 py-2 text-xs text-ink-faint",
                             span { "MCP is off." }
@@ -372,6 +383,7 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
     let store = use_context::<AgentsStore>();
     let workspace = use_context::<WorkspaceStore>();
     let folded = store.is_folded(&agent.name);
+    let fold = use_fold(!folded);
     let topics = agents::topics(&agent.calls, |call| here(workspace, call));
     let toggled = agent.name.clone();
     // The agent's glyph says how lately it called, as the chip's dot does: lit while a call
@@ -400,9 +412,11 @@ fn AgentRows(agent: Agent, now: u64) -> Element {
             span { class: "min-w-0 flex-1 truncate text-xs font-medium text-ink", "{agent.name}" }
             span { class: META, "{ago}" }
         }
-        if !folded {
-            for topic in topics {
-                TopicRows { key: "{topic.key}", agent: agent.name.clone(), topic, now }
+        if fold.present() {
+            div { class: "overflow-hidden", onmounted: move |event| fold.mounted(&event),
+                for topic in topics {
+                    TopicRows { key: "{topic.key}", agent: agent.name.clone(), topic, now }
+                }
             }
         }
     }
@@ -415,6 +429,7 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let key = format!("{agent}{FOLD_SEPARATOR}{}", topic.key);
     let folded = store.is_folded(&key);
+    let fold = use_fold(!folded);
     let (calls, failed) = agents::tally(&topic);
     let title = topic.node_id.clone().unwrap_or_else(|| topic.label.clone());
     let opened = topic.node_id.clone();
@@ -456,9 +471,11 @@ fn TopicRows(agent: String, topic: Topic, now: u64) -> Element {
                 }
             }
         }
-        if !folded {
-            for (index, repeat) in agents::repeats(&topic.calls).into_iter().enumerate() {
-                CallRow { key: "{repeat.call.id}-{index}", call: repeat.call, times: repeat.times, node_id: topic.node_id.clone(), now }
+        if fold.present() {
+            div { class: "overflow-hidden", onmounted: move |event| fold.mounted(&event),
+                for (index, repeat) in agents::repeats(&topic.calls).into_iter().enumerate() {
+                    CallRow { key: "{repeat.call.id}-{index}", call: repeat.call, times: repeat.times, node_id: topic.node_id.clone(), now }
+                }
             }
         }
     }

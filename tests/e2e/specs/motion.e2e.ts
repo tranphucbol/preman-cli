@@ -15,6 +15,10 @@ const SIDEBAR_SLIDE_MS = 180;
 // its own style, so the last frame the slide draws is sampled a millisecond before.
 const SIDEBAR_LAST_FRAME_MS = SIDEBAR_SLIDE_MS - 1;
 const UNDERLINE_MS = 150;
+const DETAIL_MS = 150;
+const DETAIL_LAST_FRAME_MS = DETAIL_MS - 1;
+const ENVIRONMENTS_TOGGLE = "#section-environments";
+const ENVIRONMENT_LIST = "#sidebar-environments [role=radiogroup]";
 const BANNER_MS = 180;
 const UNDERLINE_AT_REST = "translateX(0px) scaleX(1)";
 const UNDERLINE_FROM_ELSEWHERE = /^translateX\(-?[\d.e-]+px\) scaleX\([\d.e-]+\)$/;
@@ -113,6 +117,8 @@ describe("the ported motion", () => {
     await restoreMotion();
     if (!(await $("#sidebar").isExisting())) await $("#toggle-sidebar").click();
     await expect($("#sidebar")).toBeExisting();
+    if ((await $(ENVIRONMENTS_TOGGLE).getAttribute("aria-expanded")) === "false") await $(ENVIRONMENTS_TOGGLE).click();
+    await expect($(ENVIRONMENT_LIST)).toBeExisting();
     await closeAll();
   });
 
@@ -200,6 +206,52 @@ describe("the ported motion", () => {
     ]);
     expect(opening).toBe(0);
     expect(await $("#sidebar").getAttribute("data-sliding")).toBeNull();
+  });
+
+  it("givenTheEnvironmentsSection_whenFoldedAndOpened_thenItsRowsShutAndOpenByHeight", async () => {
+    const before = await boxOf(ENVIRONMENT_LIST);
+    const [shut] = await held([
+      { click: ENVIRONMENTS_TOGGLE },
+      { capture: ENVIRONMENT_LIST, property: "height", at: [0, DETAIL_MS / 2, DETAIL_LAST_FRAME_MS] },
+    ]);
+    const shutting = only([shut], "the environments shutting");
+    expect(shutting.to.height).toBe("0px");
+    expect(shutting.easing).toBe(OUT_EASING);
+    expect(shutting.duration).toBe(DETAIL_MS);
+    const heights = shutting.samples.map((sample) => sample.box.height);
+    expect(Math.abs(heights[0] - before.height)).toBeLessThanOrEqual(TOLERANCE_PX);
+    expect(heights[1]).toBeLessThan(heights[0]);
+    expect(heights[2]).toBeLessThan(heights[1]);
+    await expect($(ENVIRONMENT_LIST)).not.toBeExisting();
+    await expect($(ENVIRONMENTS_TOGGLE)).toHaveAttribute("aria-expanded", "false");
+
+    const [opened] = await held([
+      { click: ENVIRONMENTS_TOGGLE },
+      { capture: ENVIRONMENT_LIST, property: "height", at: [0, DETAIL_MS / 2, DETAIL_LAST_FRAME_MS] },
+    ]);
+    const opening = only([opened], "the environments opening");
+    expect(opening.from.height).toBe("0px");
+    const growing = opening.samples.map((sample) => sample.box.height);
+    expect(growing[1]).toBeGreaterThan(growing[0]);
+    expect(growing[2]).toBeGreaterThan(growing[1]);
+    await browser.waitUntil(async () => (await running(ENVIRONMENT_LIST)) === 0, {
+      timeoutMsg: "the environments never settled",
+    });
+    expect(Math.abs((await boxOf(ENVIRONMENT_LIST)).height - before.height)).toBeLessThanOrEqual(TOLERANCE_PX);
+  });
+
+  it("givenReducedMotion_whenTheEnvironmentsSectionFolds_thenItsRowsOnlyFade", async () => {
+    await reduceMotion();
+    const [shut, heights] = await held([
+      { click: ENVIRONMENTS_TOGGLE },
+      { capture: ENVIRONMENT_LIST, property: "opacity", at: [0] },
+      { count: ENVIRONMENT_LIST, property: "height" },
+    ]);
+    expect(only([shut], "the environments fading").to.opacity).toBe("0");
+    expect(heights).toBe(0);
+    await expect($(ENVIRONMENT_LIST)).not.toBeExisting();
+    await $(ENVIRONMENTS_TOGGLE).click();
+    await expect($(ENVIRONMENT_LIST)).toBeExisting();
   });
 
   it("givenRequestSubTabs_whenAnotherIsPicked_thenTheUnderlineSlidesToIt", async () => {

@@ -24,7 +24,7 @@ const REDUCED_MOTION_QUERY: &str = "(prefers-reduced-motion: reduce)";
 
 /// One overlay swap: shorter than any token, because it is a swap and not an arrival.
 pub const OVERLAY_FADE_MS: u32 = 140;
-/// The call detail, both ways.
+/// The call detail and the sidebar's folds, both ways.
 pub const DETAIL_MS: u32 = 150;
 /// A banner arriving or leaving: `--duration-panel`, as `Banner.tsx`'s `TIMING` restates it.
 pub const BANNER_MS: u32 = 180;
@@ -57,6 +57,12 @@ pub struct Running(JsValue);
 impl Running {
     pub fn cancel(&self) {
         call(&self.0, "cancel", &[]);
+    }
+
+    /// Jumps to the last frame. WebKit holds a hidden page's animations on their first frame
+    /// while its timers still fire, so a fold ends its own opening when its clock says so.
+    pub fn finish(&self) {
+        call(&self.0, "finish", &[]);
     }
 }
 

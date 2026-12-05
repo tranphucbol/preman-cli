@@ -770,8 +770,14 @@ What actually animates:
   switch, the response tabs, and Settings' MCP agent picker; reach for
   `TabTrigger`, never for a bottom border on a trigger, or the underline will look right and not
   move.
-- **The console's call detail**, opening and shutting by height. The one height animation in the app,
-  and the one exit animation outside a banner.
+- **Disclosures that open by height**: the console's call detail, and the sidebar's Environments
+  and Agents sections with the agent and request folds inside Agents. They share one gesture,
+  `open_height` and `shut_height` in `motion.rs` at `DETAIL_MS`; the sidebar's go through
+  `use_fold` in `fold.rs`, which animates only a toggle, never a fold that is open when it first
+  renders. A section keeps its open shape until its rows have shut, so they fold inside it rather
+  than past its border, and its list clips instead of scrolling while it moves. Collections does
+  not animate its fold: the tree is virtualized and fills what the lower sections leave. These and
+  the banner are the only exit animations.
 - **Sidebar rows, on a folder toggle.** Each row is placed by `translateY` at `index * rowHeight`, so
   opening or closing a folder slides everything below it. The offset is absolute, which is why this
   never runs on a scroll. Position a row with `top` and the slide silently stops happening.
@@ -785,8 +791,10 @@ What actually animates:
 
 Everything on that list but the last two animates `opacity`, `transform` or colour, because decision
 17's budgets are blocking-time medians and motion is mostly only affordable as compositor work. The
-console detail is one exception and is allowed to be one: it is inside a drawer that carries no
-budget, and a disclosure that opens by fading reads as a different gesture than one that opens. The
+height disclosures are one exception and are allowed to be one: the console detail is inside a
+drawer that carries no budget, the sidebar's folds tween one short list at a time on a click with
+nothing else in flight, and a disclosure that opens by fading reads as a different gesture than one
+that opens. The
 sidebar is the other, and is the harder case, because a horizontally collapsing pane has no
 transform that expresses it — translate it and it covers the editor, scale it and the text distorts,
 and either way the editor beside it still has to hand the width back. What makes it affordable is
