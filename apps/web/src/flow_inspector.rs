@@ -11,7 +11,8 @@ use serde_json::{Map, Value, json};
 
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
 use crate::dom;
-use crate::flow_editor::{FlowState, InspectorTab, Selection, group_glyph, shown_run};
+use crate::flow_canvas::node_glyph;
+use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::method_class;
 use crate::model::flow::run::{Run, lineage_of};
@@ -95,6 +96,7 @@ pub fn Inspector() -> Element {
 fn NodeInspector(node: String) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
     // A node that failed in the run on show opens on what went wrong, unless a field was asked
     // for; so does an open one the moment its run fails.
     let watched = node.clone();
@@ -148,9 +150,7 @@ fn NodeInspector(node: String) -> Element {
         .unwrap_or(Value::Null);
     let kind = kinds.iter().find(|kind| kind.type_id == view.type_id).cloned();
     let tab = (state.tab)();
-    let (path, tint) = kind
-        .as_ref()
-        .map_or((icons::REQUEST, "text-ink-faint"), |kind| group_glyph(kind.group));
+    let (path, tint) = node_glyph(kind.as_ref(), &config, &workspace.tree.read());
     let mut tabs = state.tab;
     rsx! {
         div { class: "flex h-tab shrink-0 items-center gap-1.5 border-b border-line px-gutter",

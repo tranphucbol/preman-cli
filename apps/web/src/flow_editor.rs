@@ -29,7 +29,7 @@ use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::edit::{Draft, new_id};
 use crate::model::flow::geometry::{Point, TASK_WIDTH, snap};
 use crate::model::flow::run::{Lineage, Run, Runs};
-use crate::model::flow::view::Viewport;
+use crate::model::flow::view::{Sections, Viewport};
 use crate::model::response::Tone;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore, load};
@@ -40,8 +40,10 @@ use crate::workspace::WorkspaceStore;
 pub const CANVAS_SELECTOR: &str = "#flow-canvas";
 const SIDEBAR_WIDTH: f64 = 320.0;
 const MIN_SIDEBAR: f64 = 240.0;
-/// The share of the stage the run drawer takes when it first opens.
-const DRAWER_SHARE: f64 = 0.4;
+/// The run drawer's height when it first opens: this share of the stage, but never less than
+/// `DRAWER_LEAST`, which shows a header and a handful of log rows.
+const DRAWER_SHARE: f64 = 0.3;
+const DRAWER_LEAST: f64 = 220.0;
 const MIN_DRAWER: f64 = 120.0;
 /// How often a live run's `waiting` clocks tick.
 const TICK_MS: u32 = 250;
@@ -448,6 +450,17 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
     }
 }
 
+/// A kind's glyph and colour in the block menu. A kind that names a request draws the HTTP globe
+/// until a picked request says otherwise; the card reads that request (`flow_canvas::node_glyph`).
+pub fn kind_glyph(kind: &KindDescriptor) -> (&'static str, &'static str) {
+    let (path, tint) = group_glyph(kind.group);
+    if Sections::of(kind).request.is_some() {
+        (icons::HTTP_REQUEST, tint)
+    } else {
+        (path, tint)
+    }
+}
+
 /// The flow's name, from the compiled view or else the file.
 fn flow_name(draft: &Draft) -> String {
     draft
@@ -634,7 +647,7 @@ pub fn FlowEditor(node_id: String) -> Element {
     let mut more = use_signal(|| None::<Anchor>);
     let drawer_px = move || {
         drawer_height()
-            .unwrap_or(stage() * DRAWER_SHARE)
+            .unwrap_or((stage() * DRAWER_SHARE).max(DRAWER_LEAST))
             .clamp(MIN_DRAWER.min(stage()), (stage() - MIN_DRAWER).max(MIN_DRAWER))
     };
     use_effect(move || {

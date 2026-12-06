@@ -7,7 +7,7 @@ use protocol::flow::{FlowEditOp, KindDescriptor, PaletteGroup};
 use crate::controls::{Choice, Labelled, Select, Tier};
 use crate::dom;
 use crate::flow_canvas::{INSET, SceneMemo, fit};
-use crate::flow_editor::{FlowState, Popup, cancel_flow, group_glyph, run_flow};
+use crate::flow_editor::{FlowState, Popup, cancel_flow, group_glyph, kind_glyph, run_flow};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::model::flow::edit::node_position;
 use crate::model::flow::view::arrange;
@@ -301,7 +301,7 @@ fn BlockRow(kind: KindDescriptor) -> Element {
     let mut state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
-    let (path, tint) = group_glyph(kind.group);
+    let (path, tint) = kind_glyph(&kind);
     let type_id = kind.type_id.to_string();
     let title = kind.title.to_string();
     let built = kind.feature.is_none();

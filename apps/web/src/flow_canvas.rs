@@ -12,16 +12,16 @@ use protocol::flow::{
 use serde_json::Value;
 
 use crate::dom;
-use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, group_glyph, shown_run};
+use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, shown_run};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::method::{Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, node_position};
 use crate::model::flow::geometry::{
-    Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, TASK_WIDTH, midpoint, path,
-    route, snap,
+    CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
+    TASK_WIDTH, midpoint, path, route, snap,
 };
 use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, packet_text};
-use crate::model::flow::view::{EdgeShape, Hit, Scene, Sections, Viewport};
+use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
 use crate::session::{FlowDrop, SessionStore, open_node};
@@ -55,8 +55,16 @@ const MINIMAP_ROOM: f64 = 760.0;
 const MINIMAP_ROOM_Y: f64 = 560.0;
 /// The floating surfaces' inset from the canvas's edges.
 pub const INSET: f64 = 16.0;
-/// The strip a floating bar takes at a canvas edge, its inset included.
+/// The strip a floating bar takes at a canvas edge, its inset included: the toolbar's at the
+/// bottom, the rail's at the right.
 const FLOAT_ROOM: f64 = 56.0;
+const RAIL_ROOM: f64 = 60.0;
+/// The minimap's height with its zoom row, its inset and a gap above it.
+const MINIMAP_ROOM_HEIGHT: f64 = MINIMAP_HEIGHT + 33.0 + INSET + 8.0;
+/// What a selected card keeps clear above it for its toolbar and below it for its Input | Output
+/// panel when it is brought into view.
+const REVEAL_ABOVE: f64 = NODE_BAR_GAP + NODE_BAR_HEIGHT + 8.0;
+const REVEAL_BELOW: f64 = IO_GAP + 160.0;
 const NONE_VALUE: &str = "—";
 const GLYPH_TINT: &str = "text-glyph";
 /// A card's kind glyph is a little larger than a chrome icon: it heads a 44px band.
@@ -92,12 +100,12 @@ const NODE_EDGE: &str = "pointer-events-none absolute inset-0 rounded-node";
 /// The header band: its own neutral tone over the body, square at the bottom where a `line`
 /// hairline parts it from the body, the card's radius at the top so the card's border wraps both.
 const HEADER: &str =
-    "absolute inset-x-0 top-0 flex items-center gap-2 rounded-t-node border-b border-line bg-node-head px-3";
+    "absolute inset-x-0 top-0 flex items-center gap-2 rounded-t-node border-b border-line bg-node-head";
 /// Only while editing: a run on the card makes the header a reading surface, not a handle.
-const HEADER_EDITING: &str = "hover:bg-hover";
+const HEADER_EDITING: &str = "hover:bg-node-head-hover";
 /// An entry has no band: Postman marks a trigger with a stripe down its left edge instead.
-const STRIPE: &str = "pointer-events-none absolute inset-y-0 left-0 w-3 rounded-l-node bg-accent";
-const ENTRY_TITLE: &str = "absolute top-0 right-0 left-3 flex items-center gap-2 px-3";
+const STRIPE: &str = "pointer-events-none absolute inset-y-0 left-0 rounded-l-node bg-accent";
+const ENTRY_TITLE: &str = "absolute inset-x-0 top-0 flex items-center gap-2";
 const MODE: &str =
     "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 /// The inset box naming the request: one step down from the card, the faint separator round it.
@@ -197,45 +205,79 @@ pub fn provide_scene(state: FlowState, session: SessionStore) -> Memo<Scene> {
     scene
 }
 
-/// The colour of a node's glyph: the data's own. A request's method colour (gRPC's for a gRPC
-/// request), `glyph` for every other kind.
-pub fn node_tint(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) -> &'static str {
-    let Some(field) = kind.and_then(|kind| Sections::of(kind).request) else {
-        return GLYPH_TINT;
+/// A node's glyph and its colour, the data's own: a request node shows its request's protocol
+/// (a globe for HTTP in the method's colour, plugs for gRPC in gRPC's) and every other kind its
+/// palette group's glyph in `glyph`. Nothing here names a kind: a new one draws without a change.
+pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) -> (&'static str, &'static str) {
+    let Some(kind) = kind else {
+        return (icons::REQUEST, GLYPH_TINT);
+    };
+    let Some(field) = Sections::of(kind).request else {
+        return (kind_glyph(kind).0, GLYPH_TINT);
     };
     let element = config.get(field.key.as_ref());
     let path = element.and_then(|element| element.get("path")).and_then(Value::as_str);
     if let Some(node) = path.and_then(|path| tree.get(path)) {
         return match verb(node) {
-            Verb::Grpc => "text-method-grpc",
-            Verb::Http { class, .. } => class,
-            Verb::Unsupported => GLYPH_TINT,
+            Verb::Grpc => (icons::GRPC_REQUEST, "text-method-grpc"),
+            Verb::Http { class, .. } => (icons::HTTP_REQUEST, class),
+            Verb::Unsupported => (icons::HTTP_REQUEST, GLYPH_TINT),
         };
     }
-    match element
+    let method = element
         .and_then(|element| element.get("method"))
-        .and_then(Value::as_str)
-    {
-        Some(method) => method_class(Some(method)),
-        None => GLYPH_TINT,
-    }
+        .and_then(Value::as_str);
+    (
+        icons::HTTP_REQUEST,
+        method.map_or(GLYPH_TINT, |method| method_class(Some(method))),
+    )
 }
 
 /// Shows the whole flow, and lets a resize fit it again until the user pans or zooms.
 pub fn fit(mut state: FlowState, scene: Memo<Scene>) {
     if let Some(bounds) = scene.peek().bounds() {
-        let (width, height) = clear_area(state);
-        state.viewport.set(Viewport::fit(bounds, width, height));
+        state.viewport.set(Viewport::fit(bounds, clear_area(state)));
     }
     state.touched.set(false);
 }
 
-/// The part of the canvas nothing floats over: the rail takes a strip at the right, the toolbar
-/// one at the bottom and the run drawer what it covers.
-fn clear_area(state: FlowState) -> (f64, f64) {
+/// Pans just far enough that `node`, its toolbar and its panel are clear of what floats.
+pub fn reveal(mut state: FlowState, scene: &Scene, node: &str) {
+    let Some(shape) = scene.node(node) else {
+        return;
+    };
+    let current = *state.viewport.peek();
+    let next = current.reveal(shape.rect, REVEAL_ABOVE, REVEAL_BELOW, clear_area(state));
+    if next != current {
+        state.viewport.set(next);
+        state.touched.set(true);
+    }
+}
+
+/// Whether the minimap has room: not on a narrow canvas, where it would sit under the toolbar,
+/// nor while the drawer leaves the canvas short, where it would cover the cards the run is about.
+fn minimap_shown(width: f64, height: f64, covered: f64) -> bool {
+    width >= MINIMAP_ROOM && height - covered >= MINIMAP_ROOM_Y
+}
+
+/// The part of the canvas nothing floats over: the rail takes its width at the right down the
+/// whole height, the toolbar or the minimap a strip at the bottom, and the run drawer what it
+/// covers.
+fn clear_area(state: FlowState) -> Rect {
     let (width, height) = *state.size.peek();
     let covered = *state.covered.peek();
-    ((width - FLOAT_ROOM).max(0.0), (height - covered - FLOAT_ROOM).max(0.0))
+    let floating = if minimap_shown(width, height, covered) {
+        MINIMAP_ROOM_HEIGHT
+    } else {
+        FLOAT_ROOM
+    };
+    Insets {
+        left: 0.0,
+        top: 0.0,
+        right: RAIL_ROOM,
+        bottom: covered + floating,
+    }
+    .area(width, height)
 }
 
 /// Zooms about the canvas's centre.
@@ -294,12 +336,16 @@ pub fn FlowCanvas() -> Element {
     let row = appearance.preferences.read().density.tokens().row;
     let mut gesture = use_signal(|| None::<Gesture>);
 
+    let held = use_memo(move || gesture.read().is_some());
+
     // The canvas fits the flow once it has nodes, and again on every resize or drawer change
-    // until it is panned or zoomed by hand. Edits after the first fit never move the view.
+    // until it is panned or zoomed by hand. Edits after the first fit never move the view, and
+    // neither does a resize under a held press: pressing a card opens the side panel, and a
+    // card refitted mid-drag would leap away from the pointer. The fit waits for the release.
     use_effect(move || {
         let (width, _) = (state.size)();
         let _ = (state.covered)();
-        if *state.touched.peek() || width <= 0.0 {
+        if held() || *state.touched.peek() || width <= 0.0 {
             return;
         }
         let bounds = if *state.fitted.peek() {
@@ -310,8 +356,7 @@ pub fn FlowCanvas() -> Element {
         let Some(bounds) = bounds else {
             return;
         };
-        let (width, height) = clear_area(state);
-        state.viewport.set(Viewport::fit(bounds, width, height));
+        state.viewport.set(Viewport::fit(bounds, clear_area(state)));
         state.fitted.set(true);
         dom::record("flow-fitted", 1.0);
     });
@@ -536,6 +581,9 @@ pub fn FlowCanvas() -> Element {
                     }
                     Gesture::Move { moved: false, click: Some(Click::Open(request)), .. } => {
                         open_node(workspace, &request);
+                    }
+                    Gesture::Move { node, moved: false, click: None, .. } => {
+                        reveal(state, &scene.peek(), &node);
                     }
                     Gesture::Move { node, moved: false, click: Some(Click::Fold), .. } => {
                         let mut folded = state.folded.write();
@@ -892,7 +940,7 @@ fn SceneLayer(row: f64) -> Element {
                         .and_then(|kind| Sections::of(kind).request)
                         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(|path| collection_of(&tree, path)))
                         .unwrap_or_default();
-                    let tint = node_tint(kind, &config, &tree);
+                    let (icon, tint) = node_glyph(kind, &config, &tree);
                     rsx! {
                         Card {
                             key: "{id}",
@@ -910,6 +958,7 @@ fn SceneLayer(row: f64) -> Element {
                             dim: lineage.as_ref().is_some_and(|lineage: &Lineage| !lineage.nodes.contains(&id)),
                             marks,
                             collection,
+                            icon,
                             tint,
                         }
                     }
@@ -1069,6 +1118,7 @@ fn Card(
     dim: bool,
     marks: HashMap<String, PortMark>,
     collection: String,
+    icon: &'static str,
     tint: &'static str,
 ) -> Element {
     let state = use_context::<FlowState>();
@@ -1077,6 +1127,16 @@ fn Card(
     let plan = &shape.plan;
     let rect = shape.rect;
     let entry = plan.form == Form::Entry;
+    // Title and labels start where every card's title does, an entry's past its stripe.
+    let inset = format!(
+        "padding-left: {}px; padding-right: {CARD_PAD}px",
+        plan.form.content_left()
+    );
+    let rows_inset = if entry {
+        format!("padding-left: {}px", plan.form.content_left())
+    } else {
+        String::new()
+    };
     let summary = look.as_ref().and_then(|look| look.summary.as_ref());
     let failed = summary.is_some_and(|summary| summary.failed);
     // A node still waiting when its run ended never fired either.
@@ -1163,7 +1223,6 @@ fn Card(
     } else {
         "border border-node-border"
     };
-    let glyph_path = kind.as_ref().map_or(icons::REQUEST, |kind| group_glyph(kind.group).0);
     let title = if node.known {
         node.title.clone()
     } else {
@@ -1236,16 +1295,16 @@ fn Card(
                 }
             },
             if entry {
-                span { class: STRIPE }
-                div { class: ENTRY_TITLE, style: "height: {layout.header}px",
-                    span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "{title}" }
+                span { class: STRIPE, style: "width: {STRIPE_WIDTH}px", "data-stripe": "{id}" }
+                div { class: ENTRY_TITLE, style: "height: {layout.header}px; {inset}",
+                    span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "data-title": "{id}", "{title}" }
                     {status}
                 }
             } else {
-                div { class: header_class, style: "height: {layout.header}px",
-                    {glyph(glyph_path, GLYPH_SIZE, &format!("shrink-0 {tint}"))}
+                div { class: header_class, style: "height: {layout.header}px; {inset}",
+                    {glyph(icon, GLYPH_SIZE, &format!("shrink-0 {tint}"))}
                     if node.known {
-                        span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "{title}" }
+                        span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "data-title": "{id}", "{title}" }
                     } else {
                         span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
                     }
@@ -1307,7 +1366,7 @@ fn Card(
                 div {
                     key: "row-{index}",
                     class: PORT_ROW,
-                    style: "top: {layout.ports + layout.port * index as f64}px; height: {layout.port}px",
+                    style: "top: {layout.ports + layout.port * index as f64}px; height: {layout.port}px; {rows_inset}",
                     if let Some(port) = left.as_deref().and_then(port_view) {
                         {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
                     }
@@ -1346,9 +1405,9 @@ fn Card(
                                 div {
                                     key: "item-{port}",
                                     class: ITEM_ROW,
-                                    style: "top: {top}px; height: {layout.item}px",
+                                    style: "top: {top}px; height: {layout.item}px; {rows_inset}",
                                     "data-item": "{port}",
-                                    span { class: "min-w-0 shrink truncate text-ink-dim", "{view.label}" }
+                                    span { class: "min-w-0 shrink truncate text-ink-dim", "data-label": "{port}", "{view.label}" }
                                     span { class: "flex-1" }
                                     if plan.list_outputs {
                                         {type_mark(shape, mark.carried)}
@@ -1991,7 +2050,7 @@ pub fn Minimap(bottom: f64) -> Element {
     let Some(bounds) = scene.bounds() else {
         return rsx! {};
     };
-    if width < MINIMAP_ROOM || height - (state.covered)() < MINIMAP_ROOM_Y {
+    if !minimap_shown(width, height, (state.covered)()) {
         return rsx! {};
     }
     let seen = Rect::spanning(
@@ -2119,20 +2178,20 @@ pub fn outline(scene: &Scene, view: &FlowView, row: f64) -> Vec<(String, String)
         .collect()
 }
 
-/// Pans so `node` sits in the canvas's middle, at the zoom it has.
+/// Pans so `node` sits in the middle of the canvas's clear area, at the zoom it has.
 pub fn centre_node(mut state: FlowState, scene: &Scene, node: &str) {
     let Some(shape) = scene.node(node) else {
         return;
     };
     let current = *state.viewport.peek();
-    let (width, height) = *state.size.peek();
+    let area = clear_area(state);
     let (cx, cy) = (
         shape.rect.x + shape.rect.width / 2.0,
         shape.rect.y + shape.rect.height / 2.0,
     );
     state.viewport.set(Viewport {
-        x: width / 2.0 - cx * current.zoom,
-        y: height / 2.0 - cy * current.zoom,
+        x: area.x + area.width / 2.0 - cx * current.zoom,
+        y: area.y + area.height / 2.0 - cy * current.zoom,
         zoom: current.zoom,
     });
     state.touched.set(true);

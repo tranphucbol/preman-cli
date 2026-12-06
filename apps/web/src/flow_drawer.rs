@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::flow::log::Row;
+use protocol::flow::{FlowEvent, StopReason, duration};
 use protocol::history::FlowRunRow;
 
 use crate::controls::{
@@ -15,7 +16,7 @@ use crate::flow_editor::{FlowState, InspectorTab, Pick, Selection, shown_run};
 use crate::flow_inspector::{firing_detail, log_tone_class, title_of};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::model::flow::run::log_text;
+use crate::model::flow::run::{Run, log_text};
 use crate::model::stream::row_window;
 use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
@@ -34,6 +35,7 @@ const LANE_LABEL: &str = "flex h-row w-40 shrink-0 items-center truncate px-2 te
 /// Below this drawer width Follow and Copy log fold into "More", so the header's controls fit
 /// beside a run picker and a line of the stop sentence.
 const FOLD_BELOW: f64 = 720.0;
+const NO_ENVIRONMENT: &str = "None";
 
 /// What the header's "More" menu does.
 #[derive(Clone, Copy, PartialEq)]
@@ -286,7 +288,9 @@ pub fn RunDrawer() -> Element {
                 } else {
                     LogList {}
                 }
-                Detail {}
+                if has_run && !(folded && state.row.read().is_none()) {
+                    Detail { narrow: folded }
+                }
             }
         }
     }
@@ -525,47 +529,120 @@ fn scrub_to(mut state: FlowState, session: SessionStore, t_ms: f64) {
     }
 }
 
-/// The picked log row's firing, beside the list.
+/// Beside the list: the picked log row's firing, or until one is picked, how the run ended, so a
+/// short log never leaves the drawer empty. A narrow drawer keeps its width for the log and shows
+/// only a picked firing, in half of it.
 #[component]
-fn Detail() -> Element {
+fn Detail(narrow: bool) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
-    let Some(seq) = *state.row.read() else {
-        return rsx! {};
-    };
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
     let file = state.node_id.read().clone();
     let Some(run) = shown_run(&runs, &replayed, &state.pick.read(), &file) else {
         return rsx! {};
     };
-    let Some(row) = run.rows.iter().find(|row| row.seq == seq) else {
-        return rsx! {};
+    let type_of = |node: &str| {
+        state
+            .draft
+            .read()
+            .as_ref()
+            .and_then(|draft| draft.view.as_ref())
+            .and_then(|view| view.nodes.iter().find(|view| view.id == node))
+            .map(|view| view.type_id.clone())
+            .unwrap_or_default()
     };
-    let type_id = state
-        .draft
+    let picked = state
+        .row
         .read()
-        .as_ref()
-        .and_then(|draft| draft.view.as_ref())
-        .and_then(|view| view.nodes.iter().find(|node| node.id == row.node))
-        .map(|node| node.type_id.clone())
-        .unwrap_or_default();
-    let firing = row.firing.and_then(|number| {
-        run.fold
-            .reader
-            .digest
-            .firings
-            .iter()
-            .find(|firing| firing.node == row.node && firing.firing == number)
-    });
-    let title = title_of(state, &row.node);
-    rsx! {
-        aside { id: "flow-detail", class: "flex w-80 shrink-0 flex-col gap-2 overflow-y-auto border-l border-line p-gutter",
-            p { class: "text-sm text-ink", "{title}" }
-            match firing {
-                Some(firing) => firing_detail(state, run, firing, &type_id),
-                None => rsx! { p { class: "text-xs text-ink-dim", "{row.detail}" } },
+        .and_then(|seq| run.rows.iter().find(|row| row.seq == seq));
+    let body = match picked {
+        Some(row) => {
+            let firing = row.firing.and_then(|number| {
+                run.fold
+                    .reader
+                    .digest
+                    .firings
+                    .iter()
+                    .find(|firing| firing.node == row.node && firing.firing == number)
+            });
+            let title = title_of(state, &row.node);
+            rsx! {
+                p { class: "text-sm text-ink", "{title}" }
+                match firing {
+                    Some(firing) => firing_detail(state, run, firing, &type_of(&row.node)),
+                    None => rsx! { p { class: "text-xs text-ink-dim", "{row.detail}" } },
+                }
             }
         }
+        None => {
+            let culprit = run.fold.stop.as_ref().and_then(stopped_at);
+            let firing = culprit.and_then(|node| run.fold.latest(node));
+            let facts = run_facts(run);
+            rsx! {
+                p { class: "text-sm text-ink", "How it ended" }
+                p { id: "flow-detail-stop", class: "text-xs break-words {sentence_class(run)}", "{run.sentence()}" }
+                dl { class: "grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs",
+                    for (term, value) in facts {
+                        dt { key: "{term}", class: "text-ink-faint", "{term}" }
+                        dd { class: "min-w-0 truncate text-ink tabular-nums", "{value}" }
+                    }
+                }
+                if let (Some(node), Some(firing)) = (culprit, firing) {
+                    p { class: "pt-2 text-sm text-ink", {title_of(state, node)} }
+                    {firing_detail(state, run, firing, &type_of(node))}
+                } else {
+                    p { class: "text-xs text-ink-faint", "Pick a row to see its firing." }
+                }
+            }
+        }
+    };
+    rsx! {
+        aside {
+            id: "flow-detail",
+            class: if narrow { "flex w-1/2 shrink-0 flex-col gap-2 overflow-y-auto border-l border-line p-gutter" } else { "flex w-80 shrink-0 flex-col gap-2 overflow-y-auto border-l border-line p-gutter" },
+            {body}
+        }
     }
+}
+
+/// The node a run stopped at, when its stop names one.
+fn stopped_at(stop: &StopReason) -> Option<&str> {
+    match stop {
+        StopReason::NodeFailed { node, .. } | StopReason::TestsFailed { node, .. } | StopReason::Stuck { node, .. } => {
+            Some(node)
+        }
+        _ => None,
+    }
+}
+
+fn sentence_class(run: &Run) -> &'static str {
+    match run.verdict() {
+        "failed" => "text-danger",
+        _ => "text-ink-dim",
+    }
+}
+
+/// When the run started, how long it took, how much of the flow fired, and what it ran with.
+fn run_facts(run: &Run) -> Vec<(&'static str, String)> {
+    let mut facts = vec![
+        ("Started", dom::local_clock(run.started)),
+        ("Took", duration(run.span_ms())),
+    ];
+    let fired = run.fold.nodes.values().filter(|node| node.firings > 0).count();
+    facts.push(("Nodes fired", fired.to_string()));
+    facts.push(("Firings", run.fold.reader.digest.firings.len().to_string()));
+    if let Some(FlowEvent::RunStart {
+        scenario, environment, ..
+    }) = run.events.first().map(|envelope| &envelope.event)
+    {
+        facts.push((
+            "Environment",
+            environment.clone().unwrap_or_else(|| NO_ENVIRONMENT.to_owned()),
+        ));
+        if let Some(scenario) = scenario {
+            facts.push(("Scenario", scenario.clone()));
+        }
+    }
+    facts
 }

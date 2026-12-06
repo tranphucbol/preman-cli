@@ -14,9 +14,11 @@ use super::geometry::{Form, GRID, HANDLE_HIT, NodeShape, Plan, Point, Rect, rout
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
-/// The smallest zoom `fit` picks: a card's text-xs labels still read at it.
-pub const FIT_MIN_ZOOM: f64 = 0.8;
-/// The space `fit` leaves around the flow, in screen pixels.
+/// The smallest zoom `fit` picks to show a whole flow: below it a card's labels stop reading, so a
+/// larger flow runs off the far edge instead.
+pub const FIT_MIN_ZOOM: f64 = 0.5;
+/// The space `fit` leaves around a flow that fits at full size, in screen pixels; a flow that has
+/// to shrink keeps only `FIT_EDGE`, since every pixel of margin is a smaller card.
 const FIT_MARGIN: f64 = 96.0;
 /// The least space `fit` keeps before a flow too wide or tall for the canvas, so its start shows.
 const FIT_EDGE: f64 = 24.0;
@@ -71,21 +73,68 @@ impl Viewport {
         }
     }
 
-    /// The viewport that shows `bounds` centred in a `width` × `height` canvas, never zoomed in
-    /// past 1 nor out past `FIT_MIN_ZOOM`: a flow larger than that runs off the far edge, which
-    /// a pan reaches, rather than shrinking to text nobody can read. Along an axis it overflows
-    /// it starts `FIT_EDGE` in, so the flow's start stays in view instead of both ends being cut.
-    pub fn fit(bounds: Rect, width: f64, height: f64) -> Self {
-        let room_x = (width - FIT_MARGIN * 2.0).max(1.0);
-        let room_y = (height - FIT_MARGIN * 2.0).max(1.0);
-        let zoom = (room_x / bounds.width.max(1.0))
-            .min(room_y / bounds.height.max(1.0))
-            .clamp(FIT_MIN_ZOOM, 1.0);
+    /// The viewport that shows `bounds` centred in `area`, the part of the canvas nothing floats
+    /// over, never zoomed in past 1 nor out past `FIT_MIN_ZOOM`: a flow larger than that runs off
+    /// the far edge, which a pan reaches, rather than shrinking to text nobody can read. Along an
+    /// axis it overflows it starts `FIT_EDGE` in, so the flow's start stays in view.
+    pub fn fit(bounds: Rect, area: Rect) -> Self {
+        let scale = |margin: f64| {
+            let room_x = (area.width - margin * 2.0).max(1.0);
+            let room_y = (area.height - margin * 2.0).max(1.0);
+            (room_x / bounds.width.max(1.0)).min(room_y / bounds.height.max(1.0))
+        };
+        let roomy = scale(FIT_MARGIN);
+        let zoom = if roomy >= 1.0 { 1.0 } else { scale(FIT_EDGE) }.clamp(FIT_MIN_ZOOM, 1.0);
         let place = |extent: f64, space: f64| ((space - extent * zoom) / 2.0).max(FIT_EDGE);
         Self {
-            x: place(bounds.width, width) - bounds.x * zoom,
-            y: place(bounds.height, height) - bounds.y * zoom,
+            x: area.x + place(bounds.width, area.width) - bounds.x * zoom,
+            y: area.y + place(bounds.height, area.height) - bounds.y * zoom,
             zoom,
+        }
+    }
+
+    /// The least pan that brings `rect`, with `above` and `below` screen pixels of room for what
+    /// floats over and under it, inside `area`. Where it cannot all fit, its top wins: a card's
+    /// title is what a reader looks for.
+    pub fn reveal(self, rect: Rect, above: f64, below: f64, area: Rect) -> Self {
+        let left = rect.x * self.zoom + self.x;
+        let right = rect.right() * self.zoom + self.x;
+        let top = rect.y * self.zoom + self.y - above;
+        let bottom = rect.bottom() * self.zoom + self.y + below;
+        let shift = |start: f64, end: f64, from: f64, to: f64| {
+            if start < from {
+                from - start
+            } else if end > to {
+                (to - end).max(from - start)
+            } else {
+                0.0
+            }
+        };
+        Self {
+            x: self.x + shift(left, right, area.x, area.right()),
+            y: self.y + shift(top, bottom, area.y, area.bottom()),
+            zoom: self.zoom,
+        }
+    }
+}
+
+/// What floats over the canvas's edges, in screen pixels: the area inside them is where `fit` and
+/// `reveal` put cards.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Insets {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl Insets {
+    pub fn area(self, width: f64, height: f64) -> Rect {
+        Rect {
+            x: self.left,
+            y: self.top,
+            width: (width - self.left - self.right).max(0.0),
+            height: (height - self.top - self.bottom).max(0.0),
         }
     }
 }
@@ -667,19 +716,77 @@ mod tests {
             width: 100.0,
             height: 100.0,
         };
-        let viewport = Viewport::fit(bounds, 1000.0, 600.0);
+        let screen = Insets::default().area(1000.0, 600.0);
+        let viewport = Viewport::fit(bounds, screen);
 
         assert_eq!(viewport.zoom, 1.0);
         assert_eq!((viewport.x, viewport.y), (450.0, 250.0));
         let wide = Viewport::fit(
             Rect {
-                width: 2200.0,
+                width: 1500.0,
                 ..bounds
             },
-            1000.0,
-            600.0,
+            screen,
         );
-        assert!(wide.zoom < 1.0 && wide.zoom >= FIT_MIN_ZOOM);
+        assert!(wide.zoom < FIT_MIN_ZOOM.max(0.8) && wide.zoom > FIT_MIN_ZOOM);
+        let left = wide.x + bounds.x * wide.zoom;
+        assert!(
+            (left - FIT_EDGE).abs() < 1e-9,
+            "a shrunk flow keeps only the edge: {left}"
+        );
+    }
+
+    #[test]
+    fn given_a_rail_and_a_drawer_when_fitted_then_the_flow_stays_out_from_under_them() {
+        let bounds = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1600.0,
+            height: 500.0,
+        };
+        let insets = Insets {
+            left: 0.0,
+            top: 0.0,
+            right: 60.0,
+            bottom: 300.0,
+        };
+        let area = insets.area(1200.0, 800.0);
+        let viewport = Viewport::fit(bounds, area);
+
+        let right = viewport.x + bounds.right() * viewport.zoom;
+        let bottom = viewport.y + bounds.bottom() * viewport.zoom;
+        assert!(
+            viewport.zoom < 0.8 && viewport.zoom >= FIT_MIN_ZOOM,
+            "{}",
+            viewport.zoom
+        );
+        assert!(right <= area.right() + 1e-9, "{right} runs under the rail");
+        assert!(bottom <= area.bottom() + 1e-9, "{bottom} runs under the drawer");
+    }
+
+    #[test]
+    fn given_a_card_under_the_rail_when_revealed_then_it_pans_just_far_enough() {
+        let area = Insets {
+            right: 60.0,
+            bottom: 200.0,
+            ..Insets::default()
+        }
+        .area(1000.0, 800.0);
+        let card = Rect {
+            x: 900.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        };
+        let viewport = Viewport::default().reveal(card, 40.0, 100.0, area);
+
+        assert_eq!(viewport.x, 940.0 - 1200.0);
+        assert_eq!(viewport.y, 0.0);
+        let inside = Viewport::default().reveal(Rect { x: 100.0, ..card }, 40.0, 100.0, area);
+        assert_eq!(inside, Viewport::default());
+        let tall = Rect { height: 900.0, ..card };
+        let top = Viewport::default().reveal(tall, 40.0, 100.0, area).y;
+        assert_eq!(top, 0.0 - 60.0, "a card too tall keeps its top in view");
     }
 
     #[test]
@@ -690,7 +797,7 @@ mod tests {
             width: 4000.0,
             height: 200.0,
         };
-        let viewport = Viewport::fit(bounds, 800.0, 600.0);
+        let viewport = Viewport::fit(bounds, Insets::default().area(800.0, 600.0));
 
         assert_eq!(viewport.zoom, FIT_MIN_ZOOM);
         let start = viewport.to_world(Point::new(FIT_EDGE, 300.0));

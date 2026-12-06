@@ -9,6 +9,10 @@ pub const ENTRY_WIDTH: f64 = 220.0;
 pub const TASK_WIDTH: f64 = 300.0;
 pub const SINK_WIDTH: f64 = 320.0;
 /// A port's handle: a short bar centred on the card's edge, half of it outside.
+/// The accent stripe down an entry's left edge, Postman's mark for a trigger.
+pub const STRIPE_WIDTH: f64 = 12.0;
+/// A card's horizontal padding: where its title starts from its left border.
+pub const CARD_PAD: f64 = 12.0;
 pub const HANDLE_WIDTH: f64 = 6.0;
 pub const HANDLE_HEIGHT: f64 = 18.0;
 /// The invisible box around a handle that still picks it.
@@ -114,6 +118,15 @@ impl Form {
             Self::Entry => ENTRY_WIDTH,
             Self::Task => TASK_WIDTH,
             Self::Sink => SINK_WIDTH,
+        }
+    }
+
+    /// Where a card's title and labels start from its outer left edge: an entry's start a card
+    /// padding past the inner edge of its stripe, so they line up with every other card's title.
+    pub fn content_left(self) -> f64 {
+        match self {
+            Self::Entry => STRIPE_WIDTH + CARD_PAD,
+            Self::Task | Self::Sink => CARD_PAD,
         }
     }
 }
@@ -674,5 +687,12 @@ mod tests {
             width: 5.0,
             height: 5.0
         }));
+    }
+
+    #[test]
+    fn given_an_entry_when_its_content_is_placed_then_it_starts_a_card_padding_past_the_stripe() {
+        assert_eq!(Form::Entry.content_left() - STRIPE_WIDTH, Form::Task.content_left());
+        assert_eq!(Form::Task.content_left(), CARD_PAD);
+        assert_eq!(Form::Sink.content_left(), CARD_PAD);
     }
 }
