@@ -1,0 +1,166 @@
+{
+	"version": 1,
+	"name": "Echo beside an unknown node",
+	"description": "",
+	"flow": {
+		"description": "",
+		"nodes": {
+			"u0start1": {
+				"type": "ev/endpoint@3",
+				"pos": {
+					"x": 0,
+					"y": 0
+				},
+				"config": {
+					"inputs": [
+						{
+							"id": "u0url001",
+							"type": "value/reference@2",
+							"key": "http_url",
+							"typeDef": {
+								"type": "string"
+							}
+						}
+					],
+					"data": {},
+					"language": "json",
+					"allowAnyType": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"u0echo01": {
+				"type": "task/http-request@2",
+				"pos": {
+					"x": 300,
+					"y": 0
+				},
+				"config": {
+					"element": {
+						"name": "Echo Get Body",
+						"method": "GET",
+						"path": "postman/collections/admin/Echo Get Body.request.yaml"
+					},
+					"environment": "",
+					"parseBody": "auto",
+					"requestVariables": [
+						{
+							"id": "u0var001",
+							"type": "value/reference@2",
+							"kind": "reference",
+							"value": "",
+							"key": "http_url"
+						}
+					],
+					"scriptsModifyEnvVars": false,
+					"trackGlobalEnvironment": false,
+					"ignoreTestResults": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"u0out001": {
+				"type": "ev/output@2",
+				"pos": {
+					"x": 900,
+					"y": 0
+				},
+				"config": {
+					"outputs": [
+						{
+							"id": "u0res001",
+							"key": "echo",
+							"typeDef": {
+								"type": "any"
+							}
+						}
+					]
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"a1b2c3d4": {
+				"type": "task/foo@1",
+				"pos": {
+					"x": 300,
+					"y": 300
+				},
+				"config": {
+					"mystery": {
+						"kept": [
+							1,
+							2,
+							3
+						]
+					},
+					"note": "a type preman does not know"
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"u0view01": {
+				"type": "output/viewer@1",
+				"pos": {
+					"x": 600,
+					"y": 300
+				},
+				"config": {},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			}
+		},
+		"connections": {
+			"u0conn01": {
+				"source": "u0start1",
+				"sourcePort": "output|u0url001",
+				"target": "u0echo01",
+				"targetPort": "requestVariables|u0var001"
+			},
+			"u0conn02": {
+				"source": "u0echo01",
+				"sourcePort": "success",
+				"target": "u0out001",
+				"targetPort": "outputs|u0res001"
+			},
+			"u0conn03": {
+				"source": "a1b2c3d4",
+				"sourcePort": "out|u0x00001",
+				"target": "u0view01",
+				"targetPort": "value"
+			}
+		},
+		"annotations": {},
+		"groups": {},
+		"webhook": {
+			"payloadContent": "body-only",
+			"responseType": "default"
+		},
+		"forms": {},
+		"modules": {},
+		"io": {},
+		"ports": {},
+		"meta": {},
+		"scenes": {},
+		"scenarios": {},
+		"config": {
+			"definitions": {},
+			"constants": {}
+		}
+	},
+	"lockbox": {},
+	"info": {
+		"_postman_id": "3c8a1e57-2d4f-4b96-a7e3-6f0c2b9d8e15"
+	},
+	"_postman_exported_at": "2026-11-30T09:12:44.512Z",
+	"_postman_exported_using": "Postman/Local Mode"
+}
