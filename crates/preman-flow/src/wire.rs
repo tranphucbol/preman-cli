@@ -43,6 +43,8 @@ pub struct FlowEnvelope {
 pub enum FlowEvent {
     RunStart {
         flow: String,
+        /// The flow's node id: its path from the workspace root, `postman/flows/<name>.flow`.
+        file: String,
         scenario: Option<String>,
         environment: Option<String>,
         inputs: Value,

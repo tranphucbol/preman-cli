@@ -596,6 +596,10 @@ pub fn run_flow(
         ));
         emitter.emit(FlowEvent::RunStart {
             flow: compiled.name.clone(),
+            file: preman_workspace::paths::node_id_for(
+                &compiled.workspace.root,
+                &compiled.path.to_string_lossy(),
+            ),
             scenario: args.scenario.clone(),
             environment: match &args.environment {
                 EnvironmentChoice::Named(name) => Some(name.clone()),

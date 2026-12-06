@@ -21,7 +21,9 @@ use crate::model::{
 };
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+/// The version that added flow runs (record 104).
+const FLOWS_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The MCP activity kept, across every workspace; the oldest go first.
 const KEPT_ACTIVITY: i64 = 1000;
@@ -39,7 +41,7 @@ const TIMELINE_TOOLS: [&str; 4] = [
 #[cfg(unix)]
 const FILE_MODE: u32 = 0o600;
 
-const SCHEMA: &str = "
+pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY,
     root TEXT NOT NULL,
@@ -124,6 +126,9 @@ pub struct NewEntry {
     pub via: HistoryVia,
     pub detail: Detail,
     pub body: Option<Vec<u8>>,
+    /// The flow run that sent it, by its key; the writer turns it into the run's number.
+    pub flow_key: Option<String>,
+    pub flow_node: Option<String>,
 }
 
 /// Opens (or makes) the file, readable by its owner alone, and brings its tables up to date.
@@ -160,22 +165,27 @@ fn restrict(_file: &Path) {}
 
 fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < SCHEMA_VERSION {
-        connection.execute_batch(SCHEMA)?;
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
     }
-    Ok(())
+    let transaction = connection.unchecked_transaction()?;
+    transaction.execute_batch(SCHEMA)?;
+    if version < FLOWS_VERSION {
+        transaction.execute_batch(super::flow_db::SCHEMA)?;
+    }
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    transaction.commit()
 }
 
-fn json<T: Serialize>(value: &T) -> String {
+pub(super) fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-fn signed(value: u64) -> i64 {
+pub(super) fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn unsigned(value: i64) -> u64 {
+pub(super) fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -188,8 +198,9 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
     transaction.execute(
         "INSERT INTO entries (root, at, run_key, run_id, iteration, node_id, name, method, target, status,
             exit_code, failure, duration_ms, size, environment, agent_client, agent_tool, agent_purpose, via, detail,
-            bytes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+            bytes, flow_run, flow_node)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+            (SELECT id FROM flow_runs WHERE key = ?22), ?23)",
         params![
             entry.root,
             signed(entry.at),
@@ -212,6 +223,8 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
             via_text(entry.via),
             detail,
             signed(bytes as u64),
+            entry.flow_key,
+            entry.flow_node,
         ],
     )?;
     let id = transaction.last_insert_rowid();
@@ -237,7 +250,7 @@ pub fn attribute(
     )
 }
 
-fn via_text(via: HistoryVia) -> &'static str {
+pub(super) fn via_text(via: HistoryVia) -> &'static str {
     match via {
         HistoryVia::App => "app",
         HistoryVia::Mcp => "mcp",
@@ -245,7 +258,7 @@ fn via_text(via: HistoryVia) -> &'static str {
     }
 }
 
-fn via(text: &str) -> HistoryVia {
+pub(super) fn via(text: &str) -> HistoryVia {
     match text {
         "mcp" => HistoryVia::Mcp,
         "cli" => HistoryVia::Cli,
@@ -312,7 +325,7 @@ pub fn retain(
     Ok(removed)
 }
 
-fn vacuum(connection: &Connection) -> rusqlite::Result<()> {
+pub(super) fn vacuum(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch("PRAGMA incremental_vacuum;")
 }
 
@@ -519,7 +532,7 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
     connection
         .query_row(
             &format!(
-                "SELECT {ROW_COLUMNS}, root, run_id, iteration, environment, agent_purpose, detail FROM entries WHERE id = ?1"
+                "SELECT {ROW_COLUMNS}, root, run_id, iteration, environment, agent_purpose, detail, flow_run, flow_node FROM entries WHERE id = ?1"
             ),
             params![id],
             |row| {
@@ -546,6 +559,8 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
                     tests: detail.tests,
                     console: detail.console,
                     return_code: detail.return_code,
+                    flow_run: row.get(20)?,
+                    flow_node: row.get(21)?,
                 })
             },
         )
@@ -640,10 +655,12 @@ pub fn clear(connection: &Connection, root: Option<&str>) -> rusqlite::Result<()
         Some(root) => {
             connection.execute("DELETE FROM entries WHERE root = ?1", params![root])?;
             connection.execute("DELETE FROM activity WHERE root = ?1", params![root])?;
+            connection.execute("DELETE FROM flow_runs WHERE root = ?1", params![root])?;
         }
         None => {
             connection.execute("DELETE FROM entries", [])?;
             connection.execute("DELETE FROM activity", [])?;
+            connection.execute("DELETE FROM flow_runs", [])?;
         }
     }
     vacuum(connection)

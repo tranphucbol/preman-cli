@@ -1,0 +1,342 @@
+//! The flow recorder (record 104): a front end hands it the flow events it sees, as it hands
+//! [`History::observe`] a request run's. A run's row is written at its first event and its
+//! events as they come, so `preman flow log --follow` reads a run the app is still running. A
+//! source's missed items are kept from the start and the end of the run; the ones between are
+//! counted by one `dropped` event in their place.
+
+use std::collections::{HashMap, VecDeque};
+
+use preman_flow::wire::{DropKind, FlowEnvelope, FlowEvent, PacketRef, Verdict};
+use preman_runner::wire::RunEvent;
+
+use super::{History, Job, flow_db, lock, now};
+use crate::model::{
+    FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryAgent, HistoryVia, KEPT_MISSED_ITEMS, MASK,
+    is_secret,
+};
+
+/// Ended flow runs remembered, so an agent's claim that arrives late still finds its run.
+const KEPT_FINISHED_FLOW_RUNS: usize = 64;
+
+/// What a request a flow's node sent takes from its flow run.
+pub(super) struct FlowLink {
+    pub key: String,
+    pub node: String,
+    pub agent: Option<HistoryAgent>,
+    pub via: HistoryVia,
+    pub environment: Option<String>,
+}
+
+/// One source's missed items: how many came, the newest past the first ones, and how many
+/// fell between.
+#[derive(Default)]
+struct Source {
+    missed: usize,
+    tail: VecDeque<FlowEnvelope>,
+    dropped: u64,
+    /// Where the first dropped item was: the `dropped` event takes its place.
+    first_dropped: Option<(u64, f64)>,
+}
+
+struct FlowLive {
+    key: String,
+    agent: Option<HistoryAgent>,
+    via: HistoryVia,
+    environment: Option<String>,
+    sources: HashMap<String, Source>,
+}
+
+#[derive(Default)]
+pub(super) struct FlowRuns {
+    live: HashMap<(String, String), FlowLive>,
+    finished: VecDeque<((String, String), String)>,
+    next: u64,
+}
+
+/// The jobs one delivery makes, in order: a run's events always go before what follows them.
+#[derive(Default)]
+struct Batch {
+    jobs: Vec<Job>,
+    events: Vec<FlowEnvelope>,
+    key: Option<String>,
+}
+
+impl Batch {
+    fn flush(&mut self) {
+        if let Some(key) = self.key.take()
+            && !self.events.is_empty()
+        {
+            self.jobs.push(Job::FlowEvents {
+                key,
+                events: std::mem::take(&mut self.events),
+            });
+        }
+        self.events.clear();
+    }
+
+    fn event(&mut self, key: &str, envelope: FlowEnvelope) {
+        if self.key.as_deref() != Some(key) {
+            self.flush();
+            self.key = Some(key.to_owned());
+        }
+        self.events.push(envelope);
+    }
+
+    fn job(&mut self, job: Job) {
+        self.flush();
+        self.jobs.push(job);
+    }
+}
+
+/// A callback's credentials are not kept: the header stays, its value does not.
+fn masked(mut envelope: FlowEnvelope) -> FlowEnvelope {
+    if let FlowEvent::Received { item, .. } = &mut envelope.event {
+        for (name, value) in &mut item.headers {
+            if is_secret(name) {
+                MASK.clone_into(value);
+            }
+        }
+    }
+    envelope
+}
+
+fn missed(verdict: &Verdict) -> bool {
+    matches!(verdict, Verdict::Missed { .. } | Verdict::Ignored)
+}
+
+impl History {
+    /// Events of flow runs in `root`, in the order the engine numbered them.
+    pub fn observe_flow(&self, root: &str, events: &[FlowEnvelope]) {
+        if !self.enabled() {
+            return;
+        }
+        let settings = self.settings();
+        let mut batch = Batch::default();
+        let mut requests: Vec<(RunEvent, FlowLink)> = Vec::new();
+        {
+            let mut flows = lock(&self.flows);
+            for envelope in events {
+                let id = (root.to_owned(), envelope.run_id.clone());
+                if let FlowEvent::RunStart {
+                    flow,
+                    file,
+                    scenario,
+                    environment,
+                    graph_hash,
+                    ..
+                } = &envelope.event
+                {
+                    flows.next += 1;
+                    let key = format!("flow-{}-{}", now(), flows.next);
+                    let claim = {
+                        let mut runs = lock(&self.runs);
+                        let at = runs.pending.iter().position(|(claimed, ..)| *claimed == id);
+                        at.and_then(|at| runs.pending.remove(at))
+                    };
+                    let (agent, via, claimed_environment) = match claim {
+                        Some((_, agent, environment)) => {
+                            (Some(agent), HistoryVia::Mcp, environment)
+                        }
+                        None => (self.origin.agent.clone(), self.origin.via, None),
+                    };
+                    let environment = claimed_environment
+                        .or_else(|| environment.clone())
+                        .or_else(|| self.ports.environment(root));
+                    batch.job(Job::FlowStart(Box::new(flow_db::NewFlowRun {
+                        key: key.clone(),
+                        root: root.to_owned(),
+                        run_id: envelope.run_id.clone(),
+                        file: file.clone(),
+                        name: flow.clone(),
+                        started: now(),
+                        scenario: scenario.clone(),
+                        environment: environment.clone(),
+                        via,
+                        agent: agent.clone(),
+                        graph_hash: graph_hash.clone(),
+                    })));
+                    flows.live.insert(
+                        id.clone(),
+                        FlowLive {
+                            key,
+                            agent,
+                            via,
+                            environment,
+                            sources: HashMap::new(),
+                        },
+                    );
+                }
+                // A run whose start this did not see, history turned on half way, is not kept.
+                let Some(live) = flows.live.get_mut(&id) else {
+                    continue;
+                };
+                let key = live.key.clone();
+                match &envelope.event {
+                    FlowEvent::Received { node, verdict, .. } if missed(verdict) => {
+                        let source = live.sources.entry(node.clone()).or_default();
+                        source.missed += 1;
+                        if source.missed <= KEPT_MISSED_ITEMS {
+                            batch.event(&key, masked(envelope.clone()));
+                            continue;
+                        }
+                        source.tail.push_back(masked(envelope.clone()));
+                        if source.tail.len() > KEPT_MISSED_ITEMS
+                            && let Some(old) = source.tail.pop_front()
+                        {
+                            source.dropped += 1;
+                            source.first_dropped.get_or_insert((old.seq, old.t_ms));
+                        }
+                    }
+                    FlowEvent::Emit { packet, .. } => {
+                        batch.event(&key, envelope.clone());
+                        batch.job(packet_job(root, &key, packet, settings.max_body_bytes));
+                    }
+                    FlowEvent::Request { node, event, .. } => {
+                        batch.event(&key, envelope.clone());
+                        requests.push((
+                            event.clone(),
+                            FlowLink {
+                                key: key.clone(),
+                                node: node.clone(),
+                                agent: live.agent.clone(),
+                                via: live.via,
+                                environment: live.environment.clone(),
+                            },
+                        ));
+                    }
+                    FlowEvent::RunEnd {
+                        outcome,
+                        exit_code,
+                        stop,
+                    } => {
+                        let mut nodes: Vec<_> = live.sources.drain().collect();
+                        nodes.sort_by(|a, b| a.0.cmp(&b.0));
+                        for (node, source) in nodes {
+                            if let Some((seq, t_ms)) = source.first_dropped {
+                                batch.event(
+                                    &key,
+                                    FlowEnvelope {
+                                        run_id: envelope.run_id.clone(),
+                                        seq,
+                                        t_ms,
+                                        event: FlowEvent::Dropped {
+                                            node,
+                                            what: DropKind::Items,
+                                            count: source.dropped,
+                                        },
+                                    },
+                                );
+                            }
+                            for kept in source.tail {
+                                batch.event(&key, kept);
+                            }
+                        }
+                        batch.event(&key, envelope.clone());
+                        for output in &outcome.outputs {
+                            batch.job(packet_job(
+                                root,
+                                &key,
+                                &output.packet,
+                                settings.max_body_bytes,
+                            ));
+                        }
+                        batch.job(Job::FlowEnd {
+                            root: root.to_owned(),
+                            key: key.clone(),
+                            end: Box::new(flow_db::FlowEnd {
+                                duration_ms: envelope.t_ms,
+                                exit_code: *exit_code,
+                                stop: stop.clone(),
+                            }),
+                            settings: settings.clone(),
+                        });
+                        flows.live.remove(&id);
+                        flows.finished.push_back((id, key));
+                        while flows.finished.len() > KEPT_FINISHED_FLOW_RUNS {
+                            flows.finished.pop_front();
+                        }
+                    }
+                    _ => batch.event(&key, masked(envelope.clone())),
+                }
+            }
+        }
+        batch.flush();
+        for job in batch.jobs {
+            self.send(job);
+        }
+        for (event, link) in requests {
+            self.observe_in(root, &event, Some(&link));
+        }
+    }
+
+    /// An agent's claim on a flow run; `false` when `run_id` is no flow run this has seen.
+    pub(super) fn attribute_flow(&self, root: &str, run_id: &str, agent: &HistoryAgent) -> bool {
+        let id = (root.to_owned(), run_id.to_owned());
+        let key = {
+            let mut flows = lock(&self.flows);
+            if let Some(live) = flows.live.get_mut(&id) {
+                live.agent = Some(agent.clone());
+                live.via = HistoryVia::Mcp;
+                Some(live.key.clone())
+            } else {
+                flows
+                    .finished
+                    .iter()
+                    .rev()
+                    .find(|(finished, _)| *finished == id)
+                    .map(|(_, key)| key.clone())
+            }
+        };
+        let Some(key) = key else {
+            return false;
+        };
+        self.send(Job::AttributeFlow {
+            root: root.to_owned(),
+            key,
+            agent: agent.clone(),
+        });
+        true
+    }
+
+    /// A workspace's flow runs, newest first; one still running has no exit code yet.
+    pub fn flow_runs(&self, query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, String> {
+        self.read(|connection| flow_db::list(connection, query))
+    }
+
+    /// One flow run whole: its row, its kept events in order and its packets.
+    pub fn flow_run(&self, id: i64) -> Result<Option<FlowRunRecord>, String> {
+        self.read(|connection| flow_db::record(connection, id))
+    }
+
+    pub fn flow_run_row(&self, id: i64) -> Result<Option<FlowRunRow>, String> {
+        self.read(|connection| flow_db::row(connection, id))
+    }
+
+    /// A run's kept events after `after`, every one when it is `None`: what `--follow` polls.
+    pub fn flow_events(&self, id: i64, after: Option<u64>) -> Result<Vec<FlowEnvelope>, String> {
+        self.read(|connection| flow_db::events_of(connection, id, after))
+    }
+
+    /// The run `reference` names in `root`: [`crate::model::LAST_RUN`], its history number, or the id
+    /// its events carry.
+    pub fn find_flow_run(&self, root: &str, reference: &str) -> Result<Option<i64>, String> {
+        self.read(|connection| flow_db::find(connection, root, reference))
+    }
+
+    /// Answers the workspace the run was in, so the change can be announced there.
+    pub fn delete_flow_run(&self, id: i64) -> Result<Option<String>, String> {
+        self.read(|connection| flow_db::delete(connection, id))
+    }
+}
+
+fn packet_job(root: &str, key: &str, packet: &PacketRef, limit: u64) -> Job {
+    Job::FlowPacket {
+        root: root.to_owned(),
+        key: key.to_owned(),
+        id: packet.id,
+        bytes: packet.bytes,
+        preview: packet.preview.clone(),
+        handle: packet.body.clone(),
+        limit,
+    }
+}

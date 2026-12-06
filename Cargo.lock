@@ -4741,6 +4741,7 @@ name = "preman-history"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "preman-flow",
  "preman-runner",
  "rusqlite",
  "serde",

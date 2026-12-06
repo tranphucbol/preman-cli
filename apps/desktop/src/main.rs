@@ -771,6 +771,39 @@ fn history_entry(history: State<'_, Arc<History>>, id: i64) -> Result<Option<His
     history.entry(id)
 }
 
+/// A workspace's flow runs, newest first; one still running has no exit code (record 104).
+#[tauri::command(async)]
+fn flow_runs(
+    history: State<'_, Arc<History>>,
+    query: protocol::history::FlowRunQuery,
+) -> Result<Vec<protocol::history::FlowRunRow>, String> {
+    history.flow_runs(&query)
+}
+
+/// One flow run whole, to replay on the canvas: its row, its kept events in order, its packets.
+#[tauri::command(async)]
+fn flow_run(history: State<'_, Arc<History>>, id: i64) -> Result<Option<protocol::history::FlowRunRecord>, String> {
+    history.flow_run(id)
+}
+
+/// A flow run's kept events after `after` (every one when absent).
+#[tauri::command(async)]
+fn flow_run_events(
+    history: State<'_, Arc<History>>,
+    id: i64,
+    after: Option<u64>,
+) -> Result<Vec<protocol::flow::FlowEnvelope>, String> {
+    history.flow_events(id, after)
+}
+
+#[tauri::command(async)]
+fn flow_run_delete(app: AppHandle, history: State<'_, Arc<History>>, id: i64) -> Result<(), String> {
+    if let Some(root) = history.delete_flow_run(id)? {
+        let _ = app.emit(HISTORY_EVENT, Some(root));
+    }
+    Ok(())
+}
+
 /// A window of an entry's kept body, shaped as the engine's.
 #[tauri::command(async)]
 fn history_body(
@@ -1136,6 +1169,7 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
         match push {
             EnginePush::RunEvent { event } => history.observe(root, event),
             EnginePush::RunDone { run_id, .. } => history.run_done(root, run_id),
+            EnginePush::FlowEvent { events } => history.observe_flow(root, events),
             _ => {}
         }
     }
@@ -1353,6 +1387,10 @@ fn main() {
             regenerate_mcp_token,
             history_list,
             history_entry,
+            flow_runs,
+            flow_run,
+            flow_run_events,
+            flow_run_delete,
             history_body,
             history_body_search,
             history_body_format,
@@ -1427,6 +1465,10 @@ fn main() {
         regenerate_mcp_token,
         history_list,
         history_entry,
+        flow_runs,
+        flow_run,
+        flow_run_events,
+        flow_run_delete,
         history_body,
         history_body_search,
         history_body_format,

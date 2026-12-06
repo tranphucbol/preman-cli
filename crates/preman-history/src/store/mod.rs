@@ -5,6 +5,8 @@
 //! allows.
 
 mod db;
+mod flow_db;
+mod flows;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -25,6 +27,8 @@ use crate::model::{
     HistoryAgent, HistoryBody, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings,
     HistoryStatus, HistoryUsage, HistoryVia, McpActivity,
 };
+use flows::FlowLink;
+use preman_flow::wire::{FlowEnvelope, PacketId};
 
 /// The file, beside the app's `state.json` in the profile.
 pub const HISTORY_FILE: &str = "history.sqlite";
@@ -109,6 +113,7 @@ struct Draft {
     failure: Option<ResponseFailure>,
     tests: Vec<TestResult>,
     console: Vec<ConsoleLine>,
+    flow_node: Option<String>,
 }
 
 struct Live {
@@ -117,6 +122,8 @@ struct Live {
     via: HistoryVia,
     environment: Option<String>,
     drafts: HashMap<String, Draft>,
+    /// The flow run whose request node this run is, by its key.
+    flow: Option<String>,
 }
 
 #[derive(Default)]
@@ -155,6 +162,32 @@ enum Job {
         agent: HistoryAgent,
     },
     Activity(McpActivity),
+    FlowStart(Box<flow_db::NewFlowRun>),
+    FlowEvents {
+        key: String,
+        events: Vec<FlowEnvelope>,
+    },
+    FlowPacket {
+        root: String,
+        key: String,
+        id: PacketId,
+        bytes: u64,
+        preview: String,
+        /// The body store's handle for a packet longer than its preview.
+        handle: Option<String>,
+        limit: u64,
+    },
+    FlowEnd {
+        root: String,
+        key: String,
+        end: Box<flow_db::FlowEnd>,
+        settings: HistorySettings,
+    },
+    AttributeFlow {
+        root: String,
+        key: String,
+        agent: HistoryAgent,
+    },
     /// Answered once every job before it is written.
     #[cfg(test)]
     Flush(Sender<()>),
@@ -167,6 +200,7 @@ pub struct History {
     error: Option<String>,
     origin: Origin,
     runs: Mutex<Runs>,
+    flows: Mutex<flows::FlowRuns>,
     jobs: Mutex<Option<Sender<Job>>>,
     writer: Mutex<Option<JoinHandle<()>>>,
     /// The file's `data_version` when last looked at: it moves when another process writes.
@@ -212,6 +246,7 @@ impl History {
             error,
             origin,
             runs: Mutex::new(Runs::default()),
+            flows: Mutex::new(flows::FlowRuns::default()),
             jobs: Mutex::new(jobs),
             writer: Mutex::new(writer),
             seen: AtomicI64::new(0),
@@ -243,6 +278,7 @@ impl History {
         self.read(|connection| db::save_settings(connection, &settings))?;
         if !settings.enabled {
             *lock(&self.runs) = Runs::default();
+            *lock(&self.flows) = flows::FlowRuns::default();
         }
         *self
             .settings
@@ -291,9 +327,13 @@ impl History {
 
     /// One of a run's events in `root`: they build the entries.
     pub fn observe(&self, root: &str, event: &RunEvent) {
-        if !self.enabled() {
-            return;
+        if self.enabled() {
+            self.observe_in(root, event, None);
         }
+    }
+
+    /// A run's event; `link` when a flow's request node sent it.
+    fn observe_in(&self, root: &str, event: &RunEvent, link: Option<&FlowLink>) {
         let id = (root.to_owned(), event.run_id().to_owned());
         let mut runs = lock(&self.runs);
         if let RunEvent::RunEnd { .. } = event {
@@ -304,9 +344,13 @@ impl History {
             runs.next += 1;
             let key = format!("{}-{}", now(), runs.next);
             let claimed = runs.pending.iter().position(|(claimed, ..)| *claimed == id);
-            let (agent, via, environment) = match claimed.and_then(|at| runs.pending.remove(at)) {
-                Some((_, agent, environment)) => (Some(agent), HistoryVia::Mcp, environment),
-                None => (self.origin.agent.clone(), self.origin.via, None),
+            let (agent, via, environment) = match (link, claimed) {
+                (Some(link), _) => (link.agent.clone(), link.via, link.environment.clone()),
+                (None, Some(at)) => match runs.pending.remove(at) {
+                    Some((_, agent, environment)) => (Some(agent), HistoryVia::Mcp, environment),
+                    None => (self.origin.agent.clone(), self.origin.via, None),
+                },
+                (None, None) => (self.origin.agent.clone(), self.origin.via, None),
             };
             let environment = environment.or_else(|| self.ports.environment(root));
             runs.live.insert(
@@ -317,6 +361,7 @@ impl History {
                     via,
                     environment,
                     drafts: HashMap::new(),
+                    flow: link.map(|link| link.key.clone()),
                 },
             );
         }
@@ -337,6 +382,7 @@ impl History {
                     node_id: node_id.to_owned(),
                     name: name.clone(),
                     iteration: *iteration,
+                    flow_node: link.map(|link| link.node.clone()),
                     ..Draft::default()
                 },
             );
@@ -399,6 +445,9 @@ impl History {
         environment: Option<String>,
     ) {
         if !self.enabled() {
+            return;
+        }
+        if self.attribute_flow(root, run_id, &agent) {
             return;
         }
         let id = (root.to_owned(), run_id.to_owned());
@@ -602,6 +651,8 @@ fn finish(
                 return_code,
             },
             body,
+            flow_key: live.flow.clone(),
+            flow_node: draft.flow_node,
         },
         fetch,
         settings: HistorySettings::default(),
@@ -683,6 +734,46 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
                 let changed = db::attribute(&lock(db), &key, &agent).map(|rows| rows > 0);
                 (Some(root), changed)
             }
+            Job::FlowStart(run) => {
+                let root = run.root.clone();
+                (Some(root), flow_db::start(&lock(db), &run).map(|()| true))
+            }
+            Job::FlowEvents { key, events } => {
+                if let Err(error) = flow_db::events(&mut lock(db), &key, &events) {
+                    ports.note(&format!("history could not be written: {error}"));
+                }
+                continue;
+            }
+            Job::FlowPacket {
+                root,
+                key,
+                id,
+                bytes,
+                preview,
+                handle,
+                limit,
+            } => {
+                let data = handle
+                    .and_then(|handle| fetch_body(ports, &root, &handle, limit))
+                    .map_or_else(|| preview.into_bytes(), |whole| cut(whole, limit));
+                if let Err(error) = flow_db::packet(&lock(db), &key, id, bytes, &data) {
+                    ports.note(&format!("history could not be written: {error}"));
+                }
+                continue;
+            }
+            Job::FlowEnd {
+                root,
+                key,
+                end,
+                settings,
+            } => {
+                let ended = flow_db::end(&lock(db), &root, &key, &end, &settings);
+                (Some(root), ended.map(|()| true))
+            }
+            Job::AttributeFlow { root, key, agent } => {
+                let changed = flow_db::attribute(&lock(db), &key, &agent).map(|rows| rows > 0);
+                (Some(root), changed)
+            }
             Job::Activity(activity) => {
                 let shown = db::on_timeline(&activity);
                 let root = activity.root.clone();
@@ -705,5 +796,7 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
     }
 }
 
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod tests;
