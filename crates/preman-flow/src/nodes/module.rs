@@ -5,6 +5,7 @@
 //! config as written.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use futures::future::LocalBoxFuture;
 use indexmap::IndexMap;
@@ -72,7 +73,7 @@ pub struct Module;
 
 struct ModuleNode {
     ports: Ports,
-    flow: Compiled,
+    flow: Arc<Compiled>,
     inputs: Vec<FlowPort>,
     outputs: Vec<FlowPort>,
 }

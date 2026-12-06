@@ -21,6 +21,37 @@ fn bad_path(text: &str, why: &str) -> PremanError {
     PremanError::new(format!("invalid value path \"{text}\": {why}"))
 }
 
+/// The step in the brackets opening at `open`, and where they close. A quoted key ends at its
+/// own closing quote, so it may hold `]`.
+fn bracket(text: &str, chars: &[char], open: usize) -> Result<(Segment, usize), PremanError> {
+    let unclosed = || bad_path(text, "an unclosed [");
+    let first = (open + 1..chars.len())
+        .find(|&at| !chars[at].is_whitespace())
+        .ok_or_else(unclosed)?;
+    if let quote @ ('"' | '\'') = chars[first] {
+        let end = (first + 1..chars.len())
+            .find(|&at| chars[at] == quote)
+            .ok_or_else(unclosed)?;
+        let close = (end + 1..chars.len())
+            .find(|&at| !chars[at].is_whitespace())
+            .filter(|&at| chars[at] == ']')
+            .ok_or_else(unclosed)?;
+        return Ok((Segment::Key(chars[first + 1..end].iter().collect()), close));
+    }
+    let close = (open..chars.len())
+        .find(|&at| chars[at] == ']')
+        .ok_or_else(unclosed)?;
+    let inner: String = chars[open + 1..close].iter().collect();
+    let inner = inner.trim();
+    let index = inner.parse().map_err(|_| {
+        bad_path(
+            text,
+            &format!("[{inner}] is neither an index nor a quoted key"),
+        )
+    })?;
+    Ok((Segment::Index(index), close))
+}
+
 impl ValuePath {
     pub fn parse(text: &str) -> Result<Self, PremanError> {
         let chars: Vec<char> = text.chars().collect();
@@ -40,27 +71,11 @@ impl ValuePath {
                     }
                 }
                 '[' => {
-                    let close = chars[at..]
-                        .iter()
-                        .position(|&c| c == ']')
-                        .map(|offset| at + offset)
-                        .ok_or_else(|| bad_path(text, "an unclosed ["))?;
-                    let inner: String = chars[at + 1..close].iter().collect();
-                    let inner = inner.trim();
-                    let quoted = inner.len() >= 2
-                        && ((inner.starts_with('"') && inner.ends_with('"'))
-                            || (inner.starts_with('\'') && inner.ends_with('\'')));
-                    if quoted {
-                        segments.push(Segment::Key(inner[1..inner.len() - 1].to_owned()));
-                    } else {
-                        let index = inner.parse().map_err(|_| {
-                            bad_path(
-                                text,
-                                &format!("[{inner}] is neither an index nor a quoted key"),
-                            )
-                        })?;
-                        segments.push(Segment::Index(index));
+                    if expect_key && at > 0 {
+                        return Err(bad_path(text, "a key must follow a dot"));
                     }
+                    let (segment, close) = bracket(text, &chars, at)?;
+                    segments.push(segment);
                     at = close + 1;
                     expect_key = false;
                 }
@@ -130,5 +145,29 @@ mod tests {
         );
         assert!(ValuePath::parse("a..b").is_err());
         assert!(ValuePath::parse("a.").is_err());
+    }
+
+    #[test]
+    fn given_a_quoted_key_holding_a_bracket_when_parsed_then_the_key_is_whole() {
+        let path = ValuePath::parse("headers[\"a]b\"].x").map(|path| path.segments);
+        assert_eq!(
+            path.ok(),
+            Some(vec![
+                Segment::Key("headers".to_owned()),
+                Segment::Key("a]b".to_owned()),
+                Segment::Key("x".to_owned()),
+            ])
+        );
+        assert!(ValuePath::parse("a[\"b\"x]").is_err());
+    }
+
+    #[test]
+    fn given_a_dot_before_a_bracket_when_parsed_then_it_is_an_empty_key() {
+        let error = ValuePath::parse("a.[0]").err().map(|error| error.message);
+        assert_eq!(
+            error.as_deref(),
+            Some("invalid value path \"a.[0]\": a key must follow a dot")
+        );
+        assert!(ValuePath::parse("[0].id").is_ok());
     }
 }

@@ -8,10 +8,7 @@ use super::NodeError;
 use super::graph::Compiled;
 use super::schedule::{EndCause, Failure, GraphEnd, GraphRun, GraphState, unsupported};
 use crate::kind::Behaviour;
-use crate::wire::{
-    Canceller, FlowEnvelope, FlowEvent, Listening, MissReason, NodeName, StopReason, StuckCause,
-    Waited,
-};
+use crate::wire::{Canceller, Listening, MissReason, NodeName, StopReason, StuckCause, Waited};
 
 const DEFAULT_NOUN: &str = "item";
 
@@ -20,7 +17,6 @@ pub(crate) struct GraphReport<'a> {
     pub(crate) graph: &'a GraphRun,
     pub(crate) state: &'a GraphState,
     pub(crate) end: &'a GraphEnd,
-    pub(crate) events: &'a [FlowEnvelope],
     pub(crate) elapsed_ms: f64,
     pub(crate) timeout_ms: u64,
     pub(crate) idle_ms: u64,
@@ -33,21 +29,45 @@ impl GraphReport<'_> {
     }
 
     fn noun(&self, at: usize) -> String {
-        self.compiled.nodes[at]
-            .kind
-            .and_then(|kind| kind.item_noun.as_deref())
-            .unwrap_or(DEFAULT_NOUN)
-            .to_owned()
+        noun(self.compiled, at)
     }
 
     fn waited(&self, at: usize) -> Waited {
-        Waited {
-            node: self.graph.node_id(at),
-            title: self.title(at),
-            noun: self.noun(at),
-            seen: self.state.seen[at],
-            nearest: nearest_miss(&self.state.misses[at]),
-        }
+        waited(self.compiled, self.graph, self.state, at)
+    }
+
+    /// The node at `at`, or for a module stopped mid-firing the nodes still firing inside it.
+    fn running(&self, at: usize) -> Vec<NodeName> {
+        self.state.inside.get(&at).cloned().unwrap_or_else(|| {
+            vec![NodeName {
+                node: self.graph.node_id(at),
+                title: self.title(at),
+            }]
+        })
+    }
+}
+
+fn noun(compiled: &Compiled, at: usize) -> String {
+    compiled.nodes[at]
+        .kind
+        .and_then(|kind| kind.item_noun.as_deref())
+        .unwrap_or(DEFAULT_NOUN)
+        .to_owned()
+}
+
+/// The node at `at` of one graph, as a stop reason names a node it waited on.
+pub(crate) fn waited(
+    compiled: &Compiled,
+    graph: &GraphRun,
+    state: &GraphState,
+    at: usize,
+) -> Waited {
+    Waited {
+        node: graph.node_id(at),
+        title: compiled.nodes[at].title.clone(),
+        noun: noun(compiled, at),
+        seen: state.seen[at],
+        nearest: state.nearest[at].clone(),
     }
 }
 
@@ -75,10 +95,7 @@ pub(crate) fn stop_reason(report: &GraphReport<'_>) -> (StopReason, Exit) {
                     waiting: waiting.into_iter().map(|at| report.waited(at)).collect(),
                     running: running
                         .into_iter()
-                        .map(|at| NodeName {
-                            node: report.graph.node_id(at),
-                            title: report.title(at),
-                        })
+                        .flat_map(|at| report.running(at))
                         .collect(),
                 },
                 Exit::Transport,
@@ -100,7 +117,7 @@ pub(crate) fn stop_reason(report: &GraphReport<'_>) -> (StopReason, Exit) {
                     title: report.title(at),
                     noun: report.noun(at),
                     seen: match report.state.seen[at] {
-                        0 => emits_of(report.events, &report.graph.node_id(at)),
+                        0 => report.state.emits[at],
                         seen => seen,
                     },
                 })
@@ -145,9 +162,19 @@ fn completed(report: &GraphReport<'_>) -> (StopReason, Exit) {
 fn failed(report: &GraphReport<'_>) -> (StopReason, Exit) {
     match &report.state.failure {
         Some(Failure::Node { node, error }) => {
-            let at = *node;
-            let id = report.graph.node_id(at);
-            let title = report.title(at);
+            let mut at = report.waited(*node);
+            let mut error = error;
+            // A module's firing that failed for a node inside it: name that node.
+            while let NodeError::Inside {
+                at: inner,
+                error: cause,
+            } = error
+            {
+                at = (**inner).clone();
+                error = cause;
+            }
+            let id = at.node.clone();
+            let title = at.title.clone();
             match error {
                 NodeError::TestsFailed {
                     failed,
@@ -166,7 +193,7 @@ fn failed(report: &GraphReport<'_>) -> (StopReason, Exit) {
                 NodeError::TimedOut => (
                     StopReason::Timeout {
                         after_ms: report.elapsed_ms,
-                        waiting: vec![report.waited(at)],
+                        waiting: vec![at],
                         running: Vec::new(),
                     },
                     Exit::Transport,
@@ -276,13 +303,6 @@ fn first_missing(report: &GraphReport<'_>, at: usize) -> Option<String> {
         .iter()
         .find(|(_, queue)| queue.is_empty())
         .map(|(port, _)| port.clone())
-}
-
-fn emits_of(events: &[FlowEnvelope], node: &str) -> u64 {
-    events
-        .iter()
-        .filter(|envelope| matches!(&envelope.event, FlowEvent::Emit { node: from, .. } if from == node))
-        .count() as u64
 }
 
 fn as_ms(ms: u64) -> f64 {

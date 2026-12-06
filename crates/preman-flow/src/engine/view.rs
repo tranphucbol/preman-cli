@@ -2,7 +2,9 @@
 //! files (decision 16), and a place to leave warnings.
 
 use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use preman_errors::PremanError;
 use preman_workspace::collections::{RequestEntry, list_requests};
@@ -30,6 +32,8 @@ pub struct WorkspaceView<'a> {
     requests: OnceCell<Result<Vec<RequestEntry>, PremanError>>,
     cloud: OnceCell<Vec<(String, String)>>,
     warnings: RefCell<Vec<String>>,
+    /// Module flows compiled so far, by canonical path: two modules on one flow compile it once.
+    modules: RefCell<HashMap<PathBuf, Arc<Compiled>>>,
 }
 
 impl<'a> WorkspaceView<'a> {
@@ -47,6 +51,7 @@ impl<'a> WorkspaceView<'a> {
             requests: OnceCell::new(),
             cloud: OnceCell::new(),
             warnings: RefCell::new(Vec::new()),
+            modules: RefCell::new(HashMap::new()),
         }
     }
 
@@ -125,6 +130,7 @@ impl<'a> WorkspaceView<'a> {
 
     /// A module's `flowId`: the path as written (relative to this flow), then a file of the same
     /// name under `postman/flows/`, which Postman's absolute paths from another machine need.
+    /// Only a file inside the workspace is read: a flow names its modules, not any file on disk.
     pub fn resolve_flow(&self, flow_id: &str) -> Result<PathBuf, PremanError> {
         let written = Path::new(flow_id);
         let as_given = if written.is_absolute() {
@@ -135,7 +141,8 @@ impl<'a> WorkspaceView<'a> {
                 .unwrap_or(Path::new(""))
                 .join(written)
         };
-        if as_given.is_file() {
+        let outside = as_given.is_file() && !self.inside(&as_given);
+        if as_given.is_file() && !outside {
             return Ok(as_given);
         }
         if let Some(name) = written.file_name() {
@@ -148,13 +155,25 @@ impl<'a> WorkspaceView<'a> {
                 return Ok(by_name);
             }
         }
+        if outside {
+            return Err(PremanError::new(format!(
+                "module flow \"{flow_id}\" is outside the workspace"
+            ))
+            .with_details([format!("the workspace is {}", self.workspace.root)]));
+        }
         Err(PremanError::new(format!(
             "module flow \"{flow_id}\" not found"
         )))
     }
 
-    /// Reads and compiles another flow with the same kinds, for a module node.
-    pub fn compile_flow(&self, path: &Path) -> Result<Compiled, PremanError> {
+    fn inside(&self, path: &Path) -> bool {
+        let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| normalize(path));
+        canonical(path).starts_with(canonical(Path::new(&self.workspace.root)))
+    }
+
+    /// Reads and compiles another flow with the same kinds, for a module node; a flow two modules
+    /// name compiles once.
+    pub fn compile_flow(&self, path: &Path) -> Result<Arc<Compiled>, PremanError> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if self.stack.contains(&canonical) {
             let chain: Vec<String> = self
@@ -171,13 +190,19 @@ impl<'a> WorkspaceView<'a> {
                 chain.join(" → ")
             )));
         }
+        if let Some(compiled) = self.modules.borrow().get(&canonical) {
+            return Ok(Arc::clone(compiled));
+        }
         let raw = read_flow(path)?;
         let mut stack = self.stack.clone();
-        stack.push(canonical);
-        let compiled = compile_with(&raw, self.workspace, self.kinds, stack)?;
+        stack.push(canonical.clone());
+        let compiled = Arc::new(compile_with(&raw, self.workspace, self.kinds, stack)?);
         for warning in &compiled.warnings {
             self.warn(warning.clone());
         }
+        self.modules
+            .borrow_mut()
+            .insert(canonical, Arc::clone(&compiled));
         Ok(compiled)
     }
 

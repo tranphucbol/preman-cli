@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::Ports;
 use super::view::WorkspaceView;
 use crate::file::{RawFlow, RawNode, Scenario};
-use crate::kind::{Behaviour, CompiledNode, KindDescriptor, NodeKind};
+use crate::kind::{Behaviour, CompiledNode, FieldKind, KindDescriptor, NodeKind};
 use crate::nodes::KINDS;
 use crate::wire::{FlowView, NodeView, PortView, ScenarioView};
 
@@ -27,7 +27,8 @@ pub struct Compiled {
     pub nodes: Vec<CompiledEntry>,
     pub connections: Vec<Connection>,
     pub scenarios: Vec<Scenario>,
-    /// Changes when a node or a connection does; a history row says which graph it ran.
+    /// Changes when a node's type or config or a connection does, not when a node moves; a
+    /// history row says which graph it ran.
     pub graph_hash: String,
     pub warnings: Vec<String>,
 }
@@ -306,7 +307,9 @@ fn compile_node(
     let missing: Vec<&str> = descriptor
         .fields
         .iter()
-        .filter(|field| field.required && is_blank(raw.config().get(field.key.as_ref())))
+        .filter(|field| {
+            field.required && is_blank(&field.kind, raw.config().get(field.key.as_ref()))
+        })
         .map(|field| field.key.as_ref())
         .collect();
     for key in &missing {
@@ -348,10 +351,12 @@ fn compile_node(
     }
 }
 
-fn is_blank(value: Option<&Value>) -> bool {
+/// A required field with nothing in it. Empty text is nothing, except where the field holds a
+/// JSON value: there `""` is a value like any other (a Value node that sends an empty string).
+fn is_blank(kind: &FieldKind, value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => true,
-        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::String(text)) => text.is_empty() && !matches!(kind, FieldKind::Json),
         Some(_) => false,
     }
 }
@@ -472,9 +477,24 @@ fn strongly_connected(count: usize, connections: &[Connection]) -> Vec<Vec<usize
 }
 
 /// FNV-1a over the nodes and connections as parsed: stable across whitespace-only edits.
+/// What a node does, not where it sits: moving a node keeps the hash, so a run stays the run of
+/// this graph.
 fn graph_hash(doc: &Value) -> String {
     let flow = &doc["flow"];
-    let text = format!("{}{}", flow["nodes"], flow["connections"]);
+    let nodes: serde_json::Map<String, Value> = flow["nodes"]
+        .as_object()
+        .map(|nodes| {
+            nodes
+                .iter()
+                .map(|(id, node)| {
+                    let meaning =
+                        serde_json::json!({ "type": node["type"], "config": node["config"] });
+                    (id.clone(), meaning)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let text = format!("{}{}", Value::Object(nodes), flow["connections"]);
     let hash = text.bytes().fold(FNV_OFFSET, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
     });

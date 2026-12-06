@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
@@ -24,23 +24,55 @@ use crate::wire::{
 };
 
 const PACKET_CONTENT_TYPE: &str = "application/json";
+/// Events the run's own log keeps from its start, and from its end: a source left listening
+/// for hours must not grow it without bound. The sink still sees every one.
+const LOG_HEAD: usize = 50_000;
+const LOG_TAIL: usize = 50_000;
+/// Packet values a run keeps for its outcome, the latest ones; the events carry every preview.
+const KEPT_PACKETS: usize = 10_000;
+
+/// The run's log: its first events, its latest ones, and whether `RunEnd` has closed it.
+struct Log {
+    head: Vec<FlowEnvelope>,
+    tail: VecDeque<FlowEnvelope>,
+    next: u64,
+    closed: bool,
+}
 
 /// Numbers and times every event of a run and hands it to the sink. Shared with the runner's
 /// thread, which forwards a request's own events through it.
 pub(crate) struct Emitter {
     run_id: String,
     start: Instant,
-    log: Mutex<Vec<FlowEnvelope>>,
+    log: Mutex<Log>,
     sink: Option<Arc<dyn FlowEventSink>>,
+    head: usize,
+    tail: usize,
 }
 
 impl Emitter {
     pub(crate) fn new(run_id: String, sink: Option<Arc<dyn FlowEventSink>>) -> Self {
+        Self::bounded(run_id, sink, LOG_HEAD, LOG_TAIL)
+    }
+
+    fn bounded(
+        run_id: String,
+        sink: Option<Arc<dyn FlowEventSink>>,
+        head: usize,
+        tail: usize,
+    ) -> Self {
         Self {
             run_id,
             start: Instant::now(),
-            log: Mutex::new(Vec::new()),
+            log: Mutex::new(Log {
+                head: Vec::new(),
+                tail: VecDeque::new(),
+                next: 0,
+                closed: false,
+            }),
             sink,
+            head,
+            tail,
         }
     }
 
@@ -52,27 +84,40 @@ impl Emitter {
         self.start.elapsed().as_secs_f64() * 1000.0
     }
 
+    /// Logs `event` and hands it to the sink. After `RunEnd` nothing more is: a request thread
+    /// the run gave up on may still report, and `RunEnd` is always the last event.
     pub(crate) fn emit(&self, event: FlowEvent) {
         let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        if log.closed {
+            return;
+        }
+        log.closed = matches!(event, FlowEvent::RunEnd { .. });
         let envelope = FlowEnvelope {
             run_id: self.run_id.clone(),
-            seq: log.len() as u64,
+            seq: log.next,
             t_ms: self.elapsed_ms(),
             event,
         };
+        log.next += 1;
         // Under the lock, so the sink sees events in `seq` order even when the runner's thread
         // and the scheduler emit at once.
         if let Some(sink) = &self.sink {
             sink.emit(envelope.clone());
         }
-        log.push(envelope);
+        if log.head.len() < self.head {
+            log.head.push(envelope);
+        } else {
+            log.tail.push_back(envelope);
+            if log.tail.len() > self.tail {
+                log.tail.pop_front();
+            }
+        }
     }
 
+    /// The log as kept: every event of a short run, the first and the latest of a long one.
     pub(crate) fn events(&self) -> Vec<FlowEnvelope> {
-        self.log
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        let log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        log.head.iter().chain(log.tail.iter()).cloned().collect()
     }
 }
 
@@ -127,7 +172,8 @@ pub(crate) struct RunShared {
     pub(crate) args: FlowRunArgs,
     pub(crate) deadline: tokio::time::Instant,
     next_packet: Cell<PacketId>,
-    packets: RefCell<HashMap<PacketId, Value>>,
+    /// The latest [`KEPT_PACKETS`] values, oldest first.
+    packets: RefCell<VecDeque<(PacketId, Value)>>,
 }
 
 impl RunShared {
@@ -146,7 +192,7 @@ impl RunShared {
             args,
             deadline,
             next_packet: Cell::new(1),
-            packets: RefCell::new(HashMap::new()),
+            packets: RefCell::new(VecDeque::new()),
         }
     }
 
@@ -171,7 +217,11 @@ impl RunShared {
             ),
             _ => None,
         };
-        self.packets.borrow_mut().insert(id, value);
+        let mut packets = self.packets.borrow_mut();
+        packets.push_back((id, value));
+        if packets.len() > KEPT_PACKETS {
+            packets.pop_front();
+        }
         PacketRef {
             id,
             bytes,
@@ -181,7 +231,9 @@ impl RunShared {
     }
 
     pub(crate) fn take_packets(&self) -> HashMap<PacketId, Value> {
-        std::mem::take(&mut self.packets.borrow_mut())
+        std::mem::take(&mut *self.packets.borrow_mut())
+            .into_iter()
+            .collect()
     }
 }
 
@@ -340,5 +392,58 @@ impl NodeCtx {
     #[must_use]
     pub fn deadline(&self) -> tokio::time::Instant {
         self.shared.deadline
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::{FlowOutcomeWire, StopReason};
+
+    fn note(text: &str) -> FlowEvent {
+        FlowEvent::Note {
+            node: "n".to_owned(),
+            firing: 1,
+            level: Level::Info,
+            text: text.to_owned(),
+            record: None,
+        }
+    }
+
+    fn run_end() -> FlowEvent {
+        FlowEvent::RunEnd {
+            outcome: FlowOutcomeWire {
+                outputs: Vec::new(),
+                nodes: 0,
+                firings: 0,
+            },
+            exit_code: 0,
+            stop: StopReason::Completed {
+                ms: 1.0,
+                nodes: 0,
+                firings: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn given_a_run_that_ended_when_a_request_thread_reports_late_then_nothing_follows_run_end() {
+        let emitter = Emitter::new("flow-1".to_owned(), None);
+        emitter.emit(note("before"));
+        emitter.emit(run_end());
+        emitter.emit(note("late"));
+        let events = emitter.events();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(events[1].event, FlowEvent::RunEnd { .. }));
+    }
+
+    #[test]
+    fn given_a_long_run_when_logged_then_its_first_and_latest_events_are_kept_in_order() {
+        let emitter = Emitter::bounded("flow-1".to_owned(), None, 2, 3);
+        for at in 0..10 {
+            emitter.emit(note(&at.to_string()));
+        }
+        let seqs: Vec<u64> = emitter.events().iter().map(|event| event.seq).collect();
+        assert_eq!(seqs, vec![0, 1, 7, 8, 9]);
     }
 }

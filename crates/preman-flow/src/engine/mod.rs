@@ -25,7 +25,7 @@ pub use stop::nearest_miss;
 pub use view::WorkspaceView;
 
 use crate::kind::PortRole;
-use crate::wire::{Canceller, FailedTest, FlowEnvelope, PacketId, StopReason};
+use crate::wire::{Canceller, FailedTest, FlowEnvelope, PacketId, StopReason, Waited};
 
 /// `--timeout`'s default: a flow that waits on callbacks needs longer than a request does.
 pub const DEFAULT_TIMEOUT_MS: u64 = 300_000;
@@ -125,6 +125,12 @@ pub enum NodeError {
     TimedOut,
     /// The run is stopping; not a failure of the node.
     Stopped,
+    /// A node inside a module's flow failed, and the module's firing with it. `at` names that
+    /// node as a timeout would, so the stop reason can name it and not the module.
+    Inside {
+        at: Box<Waited>,
+        error: Box<NodeError>,
+    },
 }
 
 impl From<PremanError> for NodeError {
@@ -141,6 +147,7 @@ impl NodeError {
             Self::TestsFailed { .. } => Exit::Test,
             // Nothing came back in time, as when a transport gives up.
             Self::TimedOut | Self::Stopped => Exit::Transport,
+            Self::Inside { error, .. } => error.exit(),
         }
     }
 
@@ -151,6 +158,7 @@ impl NodeError {
             Self::TestsFailed { failed, total, .. } => format!("{failed} of {total} tests failed"),
             Self::TimedOut => "timed out".to_owned(),
             Self::Stopped => "stopped".to_owned(),
+            Self::Inside { at, error } => format!("{}: {}", at.title, error.message()),
         }
     }
 }
@@ -216,7 +224,7 @@ pub struct FlowOutcome {
     /// What the Output nodes received, by output key.
     pub outputs: IndexMap<String, Value>,
     pub events: Vec<FlowEnvelope>,
-    /// Every packet of the run, by id: the values the events only preview.
+    /// The run's latest packets, by id: the values the events only preview.
     pub packets: HashMap<PacketId, Value>,
     pub warnings: Vec<String>,
 }

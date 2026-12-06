@@ -624,3 +624,251 @@ fn given_the_fixture_flows_when_read_then_each_keeps_its_postman_envelope() {
         compile(&flow, &ws.workspace).expect("compiles against the fixture workspace");
     }
 }
+
+/// An origin nothing listens on: a request to it fails at once.
+const DEAD_ORIGIN: &str = "http://127.0.0.1:9";
+
+fn dead_args() -> FlowRunArgs {
+    let mut dead = args();
+    dead.inputs = IndexMap::from([("http_url".to_owned(), json!(DEAD_ORIGIN))]);
+    dead
+}
+
+#[test]
+fn given_a_request_failing_inside_a_module_when_run_then_the_stop_names_the_node_inside() {
+    let ws = Ws::new();
+    let outcome = run(
+        &ws.compile("with-module.flow").expect("compiles"),
+        &dead_args(),
+    );
+    assert_eq!(outcome.exit_code, Exit::Transport, "{}", outcome.sentence);
+    match &outcome.stop {
+        StopReason::NodeFailed { node, title, .. } => {
+            assert_eq!(node, "m0dule01/n0echo01");
+            assert_eq!(title, "Echo Get Body");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        outcome.sentence.starts_with("Echo Get Body failed: "),
+        "{}",
+        outcome.sentence
+    );
+}
+
+#[test]
+fn given_a_request_hanging_inside_a_module_when_the_run_times_out_then_the_node_inside_is_named() {
+    let ws = Ws::new();
+    let hanging = hanging_server();
+    let mut run_args = args();
+    run_args.inputs = IndexMap::from([("http_url".to_owned(), json!(hanging.origin))]);
+    run_args.timeout_ms = 500;
+    let outcome = run(
+        &ws.compile("with-module.flow").expect("compiles"),
+        &run_args,
+    );
+    assert_eq!(outcome.exit_code, Exit::Transport, "{}", outcome.sentence);
+    match &outcome.stop {
+        StopReason::Timeout { running, .. } => {
+            let running: Vec<&str> = running.iter().map(|name| name.node.as_str()).collect();
+            assert_eq!(running, ["m0dule01/n0echo01"]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn given_until_output_when_an_output_fires_then_the_run_ends_without_waiting_on_the_rest() {
+    let ws = Ws::new();
+    let hanging = hanging_server();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "output first",
+            json!({
+                "st4rt001": start(&[("in0url01", "http_url"), ("in0usr01", "user")]),
+                "ech00001": request("Echo Get Body", &[("ev1", "http_url", "")]),
+                "0utput01": output(&[("o0user01", "user")]),
+            }),
+            json!({
+                "c1": connection("st4rt001", "output|in0url01", "ech00001", "requestVariables|ev1"),
+                "c2": connection("st4rt001", "output|in0usr01", "0utput01", "outputs|o0user01"),
+            }),
+        ),
+    );
+    let compiled = ws.compile(FLOW).expect("compiles");
+    let mut run_args = args();
+    run_args.inputs = IndexMap::from([
+        ("http_url".to_owned(), json!(hanging.origin)),
+        ("user".to_owned(), json!("admin")),
+    ]);
+    run_args.timeout_ms = 30_000;
+    run_args.until_output = true;
+    let outcome = run(&compiled, &run_args);
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    assert!(
+        matches!(outcome.stop, StopReason::Completed { .. }),
+        "{:?}",
+        outcome.stop
+    );
+    assert_eq!(outcome.outputs["user"], json!("admin"));
+}
+
+#[test]
+fn given_a_wired_failure_port_when_the_request_fails_then_the_failure_flows_on_and_the_run_passes()
+{
+    let ws = Ws::new();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "failure routed",
+            json!({
+                "st4rt001": start(&[("in0url01", "http_url")]),
+                "ech00001": request("Echo Get Body", &[("ev1", "http_url", "")]),
+                "0utput01": output(&[("o0fail01", "failed")]),
+            }),
+            json!({
+                "c1": connection("st4rt001", "output|in0url01", "ech00001", "requestVariables|ev1"),
+                "c2": connection("ech00001", "failure", "0utput01", "outputs|o0fail01"),
+            }),
+        ),
+    );
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &dead_args());
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    let error = outcome.outputs["failed"]["error"]
+        .as_str()
+        .expect("the failure's error");
+    assert!(error.contains("ECONNREFUSED"), "{error}");
+}
+
+#[test]
+fn given_two_scenarios_with_one_name_when_run_by_it_then_both_are_listed_and_neither_runs() {
+    let ws = Ws::new();
+    let mut doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(ws.flow_path("login-profile.flow")).expect("the fixture"),
+    )
+    .expect("json");
+    let mut twin = doc["flow"]["scenarios"]["sc0guest"].clone();
+    twin["name"] = json!("admin");
+    doc["flow"]["scenarios"]["sc0twin1"] = twin;
+    ws.write_flow(FLOW, &doc);
+    let compiled = ws.compile(FLOW).expect("compiles");
+    let by_name = FlowRunArgs {
+        scenario: Some("admin".to_owned()),
+        ..args()
+    };
+    let error = run_flow(&compiled, &by_name, FlowPorts::default()).expect_err("ambiguous");
+    assert_eq!(
+        error.message,
+        "flow \"Login then profile\" has 2 scenarios named \"admin\"; name one by its id"
+    );
+    assert_eq!(
+        error.details,
+        vec!["sc0admin".to_owned(), "sc0twin1".to_owned()]
+    );
+    let by_id = FlowRunArgs {
+        scenario: Some("sc0twin1".to_owned()),
+        ..login_profile_args()
+    };
+    assert!(run_flow(&compiled, &by_id, FlowPorts::default()).is_ok());
+}
+
+fn module(flow_id: &str) -> Value {
+    node("system/module@1", json!({ "flowId": flow_id }))
+}
+
+#[test]
+fn given_flows_whose_modules_include_each_other_when_compiled_then_the_chain_is_named() {
+    let ws = Ws::new();
+    ws.write_flow(
+        "a.flow",
+        &flow_doc("a", json!({ "m0dulea1": module("b.flow") }), json!({})),
+    );
+    ws.write_flow(
+        "b.flow",
+        &flow_doc("b", json!({ "m0duleb1": module("a.flow") }), json!({})),
+    );
+    let error = ws.compile("a.flow").expect_err("a cycle");
+    let said = format!("{} {}", error.message, error.details.join(" "));
+    assert!(
+        said.contains("module flows include each other: a.flow → b.flow → a.flow"),
+        "{said}"
+    );
+}
+
+#[test]
+fn given_a_module_naming_a_flow_outside_the_workspace_when_compiled_then_it_is_refused() {
+    let ws = Ws::new();
+    let elsewhere = tempfile::tempdir().expect("a temp dir");
+    let stray = elsewhere.path().join("stray.flow");
+    std::fs::copy(ws.flow_path("nested.flow"), &stray).expect("a flow outside");
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "outside",
+            json!({ "m0dule01": module(&stray.to_string_lossy()) }),
+            json!({}),
+        ),
+    );
+    let error = ws.compile(FLOW).expect_err("outside the workspace");
+    let said = format!("{} {}", error.message, error.details.join(" "));
+    assert!(said.contains("is outside the workspace"), "{said}");
+}
+
+#[test]
+fn given_two_modules_on_one_flow_when_compiled_and_run_then_both_work() {
+    let ws = Ws::new();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "two modules",
+            json!({
+                "st4rt001": start(&[("in0url01", "http_url")]),
+                "m0dule01": module("nested.flow"),
+                "m0dule02": module("nested.flow"),
+                "0utput01": output(&[("o0one001", "one"), ("o0two001", "two")]),
+            }),
+            json!({
+                "c1": connection("st4rt001", "output|in0url01", "m0dule01", "inputs|n0url001"),
+                "c2": connection("st4rt001", "output|in0url01", "m0dule02", "inputs|n0url001"),
+                "c3": connection("m0dule01", "outputs|n0echo01", "0utput01", "outputs|o0one001"),
+                "c4": connection("m0dule02", "outputs|n0echo01", "0utput01", "outputs|o0two001"),
+            }),
+        ),
+    );
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    assert_eq!(outcome.outputs["one"]["status"], json!(200));
+    assert_eq!(outcome.outputs["two"]["status"], json!(200));
+}
+
+#[test]
+fn given_a_value_node_holding_empty_text_when_compiled_then_it_is_a_value_not_a_missing_field() {
+    let ws = Ws::new();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "empty value",
+            json!({ "v4lue001": node("value/reference@2", json!({ "value": "" })) }),
+            json!({}),
+        ),
+    );
+    assert!(ws.compile(FLOW).is_ok());
+}
+
+#[test]
+fn given_a_node_moved_when_compiled_then_the_graph_hash_holds_and_a_config_change_moves_it() {
+    let ws = Ws::new();
+    let path = ws.flow_path("login-profile.flow");
+    let mut doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("the fixture")).expect("json");
+    let hash = |doc: &Value| {
+        ws.write_flow(FLOW, doc);
+        ws.compile(FLOW).expect("compiles").graph_hash
+    };
+    let before = hash(&doc);
+    doc["flow"]["nodes"]["l0gin001"]["pos"] = json!({ "x": 9999, "y": -9999 });
+    assert_eq!(hash(&doc), before, "a move keeps the hash");
+    doc["flow"]["nodes"]["l0gin001"]["config"]["ignoreTestResults"] = json!(true);
+    assert_ne!(hash(&doc), before, "a config change moves it");
+}

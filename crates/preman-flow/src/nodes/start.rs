@@ -119,7 +119,7 @@ impl CompiledNode for StartNode {
         self.inputs
             .iter()
             .map(|(port, key)| FlowPort {
-                id: port.trim_start_matches(OUTPUT_PREFIX).to_owned(),
+                id: port.strip_prefix(OUTPUT_PREFIX).unwrap_or(port).to_owned(),
                 key: key.clone(),
             })
             .collect()

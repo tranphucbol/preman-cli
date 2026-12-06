@@ -22,12 +22,12 @@ use tokio::sync::Notify;
 use super::ctx::{Emitter, NodeCtx, RunShared};
 use super::graph::Compiled;
 use super::requests::RequestBridge;
-use super::stop::{GraphReport, stop_reason};
+use super::stop::{GraphReport, nearest_miss, stop_reason, waited};
 use super::{FlowOutcome, FlowPorts, FlowRunArgs, Inputs, NodeError};
 use crate::kind::Behaviour;
 use crate::wire::{
     DropKind, FiringStatus, FlowEvent, FlowOutcomeWire, MissReason, NamedPacket, NodeErrorWire,
-    PacketRef, Verdict,
+    NodeName, PacketRef, Verdict,
 };
 
 /// How long firings get to notice a stop before they are dropped.
@@ -67,11 +67,18 @@ pub(crate) enum Failure {
 
 pub(crate) struct GraphState {
     pub(crate) queues: Vec<IndexMap<String, VecDeque<(PacketRef, Value)>>>,
+    /// Per input, packets still owed to a drop on a sibling input (see [`enqueue`]).
+    owed: Vec<IndexMap<String, usize>>,
     pub(crate) busy: Vec<bool>,
     pub(crate) firings: Vec<u32>,
     pub(crate) emitted: Vec<Vec<String>>,
+    /// Packets each node emitted, on any port.
+    pub(crate) emits: Vec<u64>,
     pub(crate) seen: Vec<u64>,
-    pub(crate) misses: Vec<Vec<MissReason>>,
+    /// The nearest miss each node saw so far; the rest are not kept.
+    pub(crate) nearest: Vec<Option<MissReason>>,
+    /// The nodes still firing inside a module's firing when the run stopped, by the module.
+    pub(crate) inside: HashMap<usize, Vec<NodeName>>,
     pub(crate) failure: Option<Failure>,
     pub(crate) outputs: IndexMap<String, Value>,
     ready: VecDeque<usize>,
@@ -137,6 +144,10 @@ impl GraphRun {
                     .collect()
             })
             .collect();
+        let owed = connected
+            .iter()
+            .map(|ports| ports.iter().map(|port| (port.clone(), 0)).collect())
+            .collect();
         Self {
             prefix,
             ids: compiled.nodes.iter().map(|node| node.id.clone()).collect(),
@@ -161,11 +172,14 @@ impl GraphRun {
             stop: AbortSignal::new(),
             state: RefCell::new(GraphState {
                 queues,
+                owed,
                 busy: vec![false; count],
                 firings: vec![0; count],
                 emitted: vec![Vec::new(); count],
+                emits: vec![0; count],
                 seen: vec![0; count],
-                misses: vec![Vec::new(); count],
+                nearest: vec![None; count],
+                inside: HashMap::new(),
                 failure: None,
                 outputs: IndexMap::new(),
                 ready: VecDeque::new(),
@@ -222,6 +236,7 @@ impl GraphRun {
         if !state.emitted[from].iter().any(|done| done == port) {
             state.emitted[from].push(port.to_owned());
         }
+        state.emits[from] += 1;
         if let Some(targets) = self.routes.get(&(from, port.to_owned())) {
             for (target, target_port) in targets {
                 let target = *target;
@@ -231,16 +246,19 @@ impl GraphRun {
                     }
                     continue;
                 }
-                let Some(queue) = state.queues[target].get_mut(target_port) else {
-                    continue;
-                };
-                queue.push_back((packet.clone(), value.clone()));
-                if queue.len() > MAX_QUEUED_PACKETS {
-                    queue.pop_front();
+                let GraphState { queues, owed, .. } = &mut *state;
+                let dropped = enqueue(
+                    &mut queues[target],
+                    &mut owed[target],
+                    target_port,
+                    (packet.clone(), value.clone()),
+                    MAX_QUEUED_PACKETS,
+                );
+                if dropped > 0 {
                     shared.emitter.emit(FlowEvent::Dropped {
                         node: self.node_id(target),
                         what: DropKind::Packets,
-                        count: 1,
+                        count: dropped,
                     });
                 }
                 if self.can_fire(&state, target) {
@@ -263,7 +281,9 @@ impl GraphRun {
         let mut state = self.state.borrow_mut();
         state.seen[at] += 1;
         if let Verdict::Missed { reason } = verdict {
-            state.misses[at].push(reason.clone());
+            // Ranking two at a time picks what ranking them all would: each miss scores alone,
+            // and the later of equals wins.
+            state.nearest[at] = nearest_miss(state.nearest[at].iter().chain([reason]));
         }
         self.touch(&mut state);
     }
@@ -286,6 +306,41 @@ pub(crate) struct GraphEnd {
 /// `by` after `at`, a wait no longer than [`MAX_WAIT`].
 fn later(at: tokio::time::Instant, by: Duration) -> tokio::time::Instant {
     at + by.min(MAX_WAIT)
+}
+
+/// Queues `item` on `port` and returns how many packets were dropped. A node pairs its inputs
+/// by position, the n-th packet of each, so a drop on one input drops the packet in the same
+/// place on every other: from its queue when it is there, or as a debt the next arrival pays.
+fn enqueue<T>(
+    queues: &mut IndexMap<String, VecDeque<T>>,
+    owed: &mut IndexMap<String, usize>,
+    port: &str,
+    item: T,
+    cap: usize,
+) -> u64 {
+    if let Some(debt) = owed.get_mut(port)
+        && *debt > 0
+    {
+        *debt -= 1;
+        return 1;
+    }
+    let Some(queue) = queues.get_mut(port) else {
+        return 0;
+    };
+    queue.push_back(item);
+    if queue.len() <= cap {
+        return 0;
+    }
+    queue.pop_front();
+    let mut dropped = 1;
+    for (sibling, queue) in queues.iter_mut().filter(|(sibling, _)| *sibling != port) {
+        if queue.pop_front().is_some() {
+            dropped += 1;
+        } else if let Some(debt) = owed.get_mut(sibling) {
+            *debt += 1;
+        }
+    }
+    dropped
 }
 
 /// The top graph's extra ends: the run's own deadline, cancel and `--until output`.
@@ -549,19 +604,27 @@ pub(crate) async fn run_nested(
     )
     .await;
     let mut state = graph.state.borrow_mut();
+    if end.cause != EndCause::Failed && !end.busy_at_stop.is_empty() {
+        let inside: Vec<NodeName> = end
+            .busy_at_stop
+            .iter()
+            .flat_map(|at| {
+                state.inside.get(at).cloned().unwrap_or_else(|| {
+                    vec![NodeName {
+                        node: graph.node_id(*at),
+                        title: flow.nodes[*at].title.clone(),
+                    }]
+                })
+            })
+            .collect();
+        ctx.graph.state.borrow_mut().inside.insert(ctx.node, inside);
+    }
     match end.cause {
         EndCause::Finished | EndCause::UntilOutput => Ok(state.outputs.clone()),
         EndCause::Failed => match state.failure.take() {
-            Some(Failure::Node { node, error }) => Err(match error {
-                NodeError::Failed(error) => {
-                    let message = format!("{}: {}", flow.nodes[node].title, error.message);
-                    NodeError::Failed(
-                        PremanError::new(message)
-                            .with_details(error.details)
-                            .with_exit_code(error.exit_code),
-                    )
-                }
-                other => other,
+            Some(Failure::Node { node, error }) => Err(NodeError::Inside {
+                at: Box::new(waited(flow, &graph, &state, node)),
+                error: Box::new(error),
             }),
             Some(Failure::Unsupported { node }) => {
                 Err(NodeError::Failed(unsupported(&graph, node)))
@@ -634,7 +697,6 @@ pub fn run_flow(
         };
         let end = run_graph(&shared, &graph, compiled, Some(top), None).await;
         shared.resources.close_all().await;
-        let events = emitter.events();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         let state = graph.state();
         let report = GraphReport {
@@ -642,7 +704,6 @@ pub fn run_flow(
             graph: &graph,
             state: &state,
             end: &end,
-            events: &events,
             elapsed_ms,
             timeout_ms: args.timeout_ms,
             idle_ms: args.idle_ms,
@@ -699,11 +760,24 @@ fn resolve_inputs(
 ) -> Result<IndexMap<String, Value>, PremanError> {
     let mut inputs = IndexMap::new();
     if let Some(wanted) = &args.scenario {
-        let Some(scenario) = compiled
+        let named: Vec<_> = compiled
             .scenarios
             .iter()
-            .find(|scenario| &scenario.name == wanted || &scenario.id == wanted)
-        else {
+            .filter(|scenario| &scenario.name == wanted)
+            .collect();
+        let by_id = compiled
+            .scenarios
+            .iter()
+            .find(|scenario| &scenario.id == wanted);
+        if by_id.is_none() && named.len() > 1 {
+            return Err(PremanError::new(format!(
+                "flow \"{}\" has {} scenarios named \"{wanted}\"; name one by its id",
+                compiled.name,
+                named.len()
+            ))
+            .with_details(named.iter().map(|scenario| scenario.id.clone())));
+        }
+        let Some(scenario) = by_id.or_else(|| named.first().copied()) else {
             let names: Vec<String> = compiled
                 .scenarios
                 .iter()
@@ -720,4 +794,40 @@ fn resolve_inputs(
     }
     inputs.extend(args.inputs.clone());
     Ok(inputs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queues(ports: &[&str]) -> (IndexMap<String, VecDeque<u32>>, IndexMap<String, usize>) {
+        (
+            ports
+                .iter()
+                .map(|port| ((*port).to_owned(), VecDeque::new()))
+                .collect(),
+            ports.iter().map(|port| ((*port).to_owned(), 0)).collect(),
+        )
+    }
+
+    #[test]
+    fn given_a_full_input_when_it_overflows_then_its_siblings_drop_the_packet_it_would_pair_with() {
+        let (mut queues, mut owed) = queues(&["a", "b"]);
+        for item in 0..3 {
+            assert_eq!(enqueue(&mut queues, &mut owed, "a", item, 3), 0);
+        }
+        assert_eq!(enqueue(&mut queues, &mut owed, "b", 10, 3), 0);
+        // `a` overflows: its oldest goes, and so does `b`'s, which only it could pair with.
+        assert_eq!(enqueue(&mut queues, &mut owed, "a", 3, 3), 2);
+        assert_eq!(queues["a"], [1, 2, 3]);
+        assert!(queues["b"].is_empty());
+        // `b` had nothing more to give up, so it owes one: its next packet pairs with nothing.
+        assert_eq!(enqueue(&mut queues, &mut owed, "a", 4, 3), 1);
+        assert_eq!(owed["b"], 1);
+        assert_eq!(enqueue(&mut queues, &mut owed, "b", 11, 3), 1);
+        assert!(queues["b"].is_empty());
+        assert_eq!(enqueue(&mut queues, &mut owed, "b", 12, 3), 0);
+        assert_eq!(queues["a"].front(), Some(&2));
+        assert_eq!(queues["b"].front(), Some(&12));
+    }
 }
