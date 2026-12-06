@@ -22,9 +22,25 @@ const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 type Point = { x: number; y: number };
 
+/**
+ * Waits until the page has seen the canvas's current width: the side panel opening or closing
+ * resizes it, and the canvas fits the flow again after, so a point read before then misses.
+ */
+async function settled(): Promise<void> {
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const canvas = document.querySelector<HTMLElement>("#flow-canvas");
+        return !!canvas && Math.abs(Number(canvas.dataset.width) - canvas.clientWidth) < 1;
+      }),
+    { timeoutMsg: "the canvas never caught up with its width" },
+  );
+}
+
 /** The centre of the first element `selector` names, in viewport pixels. */
 async function centre(selector: string): Promise<Point> {
   await expect($(selector)).toBeExisting();
+  await settled();
   return browser.execute((target: string) => {
     const element = document.querySelector(target);
     if (!element) throw new Error(`no ${target}`);
@@ -35,6 +51,7 @@ async function centre(selector: string): Promise<Point> {
 
 /** Where a node's header is: a press there grabs the node, not one of its ports. */
 async function header(node: string): Promise<Point> {
+  await settled();
   return browser.execute((id: string) => {
     const element = document.querySelector(`[data-node="${id}"]`);
     if (!element) throw new Error(`no node ${id}`);
@@ -43,9 +60,14 @@ async function header(node: string): Promise<Point> {
   }, node);
 }
 
-/** A point halfway along a connection's line, where a press selects it. */
+/** A point halfway along a connection's line, where a press selects it, once the canvas holds still. */
 async function onEdge(id: string): Promise<Point> {
   await expect($(`[data-edge-hit="${id}"]`)).toBeExisting();
+  await settled();
+  return edgeMiddle(id);
+}
+
+async function edgeMiddle(id: string): Promise<Point> {
   return browser.execute((edge: string) => {
     const path = document.querySelector<SVGPathElement>(`[data-edge-hit="${edge}"]`);
     const matrix = path?.getScreenCTM();
@@ -129,8 +151,32 @@ describe("the flow canvas", () => {
     await expect($("[data-node=l0gin001]")).toHaveText(expect.stringContaining("POST"));
     // `Run after` and the one request variable.
     expect(await $$("[data-node=l0gin001] [data-side=input]").length).toBe(2);
-    expect(await $$("#flow-palette [data-kind]").length).toBeGreaterThan(0);
+    await expect($("#flow-sidebar")).not.toBeExisting();
+    await expect($("#flow-drawer")).not.toBeExisting();
     await shoot("flow-build");
+  });
+
+  it("givenTheBlockMenu_whenABlockIsPicked_thenItIsAddedAndUndoTakesItAway", async () => {
+    await $("#flow-add-block").click();
+    await expect($("#flow-blocks")).toBeDisplayed();
+    expect(await $$("#flow-blocks [data-kind]").length).toBeGreaterThan(0);
+    await shoot("flow-blocks");
+    await $('#flow-blocks [data-kind="output/viewer@1"]').click();
+    await expect($("#flow-blocks")).not.toBeExisting();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the picked block never became a node",
+    });
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toMatchObject({
+      op: "add-node",
+      typeId: "output/viewer@1",
+    });
+    await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the block away",
+    });
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]?.op).toBe("delete-node");
+    // The block was selected and inspected; gone, it leaves neither.
+    await expect($("#flow-sidebar")).not.toBeExisting();
   });
 
   it("givenANode_whenDragged_thenAMoveNodeEditIsSent", async () => {
@@ -141,6 +187,26 @@ describe("the flow canvas", () => {
       return ops?.[0]?.op === "move-node" && ops[0].node === "st4rt001";
     });
     expect((await lastFlowEdit())?.nodeId).toBe(FLOW_ID);
+  });
+
+  it("givenANodePressed_whenTheSidePanelIsToggled_thenItInspectsTheNodeAndCloses", async () => {
+    await press(await header("l0gin001"));
+    await expect($("#flow-sidebar #flow-inspector")).toBeDisplayed();
+    await expect($("#flow-inspector-title")).toHaveText("Login");
+    await expect($("#flow-rail-inspector")).toHaveAttribute("aria-pressed", "true");
+    await shoot("flow-selected");
+    // WebKit's driver cannot type Alt with Cmd, so the chord is dispatched where focus is.
+    await browser.execute(() => {
+      const chord = { key: "\\", code: "Backslash", altKey: true, metaKey: true, ctrlKey: true, bubbles: true };
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", chord));
+    });
+    await expect($("#flow-sidebar")).not.toBeExisting();
+    await $("#flow-rail-outline").click();
+    await expect($("#flow-outline")).toBeDisplayed();
+    expect(await $$("#flow-outline [data-outline]").length).toBe(NODES);
+    await $("#flow-rail-outline").click();
+    await expect($("#flow-sidebar")).not.toBeExisting();
+
   });
 
   it("givenAConnection_whenSelectedAndDeleted_thenItIsDisconnected", async () => {
@@ -241,5 +307,13 @@ describe("the flow canvas", () => {
     });
     await expect($("#flow-cancel")).not.toBeExisting();
     await expect($("#flow-run")).toBeEnabled();
+  });
+
+  it("givenTheRunDrawer_whenClosed_thenRunHistoryOpensItAgain", async () => {
+    await $("#flow-drawer-close").click();
+    await expect($("#flow-drawer")).not.toBeExisting();
+    await $("#flow-history").click();
+    await expect($("#flow-drawer")).toBeDisplayed();
+    await expect($("#flow-stop")).toHaveText(expect.stringContaining("ancel"));
   });
 });
