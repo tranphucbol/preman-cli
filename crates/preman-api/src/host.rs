@@ -25,7 +25,7 @@ use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::js;
 use preman_workspace::path;
 use preman_workspace::paths::{
-    ENVIRONMENT_SUFFIX, FLOW_SUFFIX, REQUEST_SUFFIX, definition_path_for, node_id_for,
+    ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, definition_path_for, is_flow_file, node_id_for,
     path_for_personal_id, personal_environments_dir_for,
 };
 use preman_workspace::text::exists;
@@ -454,7 +454,7 @@ impl EngineHost {
         if target.ends_with(ENVIRONMENT_SUFFIX) {
             return Ok(DocumentKind::Environment);
         }
-        if target.ends_with(FLOW_SUFFIX) {
+        if is_flow_file(&self.inner.root, target) {
             return Ok(DocumentKind::Flow);
         }
         match self
@@ -655,7 +655,7 @@ impl EngineHost {
             }
             MutateOp::Duplicate { target_id, order } => {
                 let target = within(target_id)?;
-                if target.ends_with(FLOW_SUFFIX) {
+                if is_flow_file(root, &target) {
                     Some(duplicate_flow_file(&target)?)
                 } else {
                     Some(mutate::duplicate_request_file(&target, *order)?)
@@ -663,13 +663,13 @@ impl EngineHost {
             }
             MutateOp::Rename { target_id, name } => {
                 let target = within(target_id)?;
-                if target.ends_with(FLOW_SUFFIX) {
+                if is_flow_file(root, &target) {
                     Some(rename_flow_file(&target, name)?)
                 } else {
                     Some(mutate::rename_node(&target, name)?)
                 }
             }
-            MutateOp::Move { target_id, .. } if target_id.ends_with(FLOW_SUFFIX) => {
+            MutateOp::Move { target_id, .. } if is_flow_file(root, &within(target_id)?) => {
                 return Err(
                     PremanError::new(format!("{target_id} is a flow")).with_details([FLOW_STAYS])
                 );

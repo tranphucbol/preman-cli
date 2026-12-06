@@ -231,6 +231,12 @@ pub fn flows_dir_for(root: &str) -> String {
     path::join(&[root, POSTMAN_DIR, FLOWS_DIR])
 }
 
+/// A flow is a `.flow` file directly in `postman/flows/`, where preman lists them: a `.flow`
+/// anywhere else under the root is not one of the workspace's flows (decision 104).
+pub fn is_flow_file(root: &str, target: &str) -> bool {
+    target.ends_with(FLOW_SUFFIX) && path::dirname(target) == flows_dir_for(root)
+}
+
 pub fn flow_path_for(dir: &str, name: &str) -> Result<String, PremanError> {
     resolve_collision(dir, &sanitise_segment(name)?, FLOW_SUFFIX)
 }
@@ -261,4 +267,22 @@ pub fn next_order(existing: &[Option<f64>]) -> f64 {
         }
     });
     max + ORDER_STEP
+}
+
+#[cfg(test)]
+mod flow_file_tests {
+    use super::*;
+
+    #[test]
+    fn given_flow_files_in_and_out_of_the_flows_folder_when_asked_then_only_those_in_it_are_flows()
+    {
+        let root = "/ws";
+        assert!(is_flow_file(root, "/ws/postman/flows/login.flow"));
+        assert!(!is_flow_file(
+            root,
+            "/ws/postman/collections/admin/login.flow"
+        ));
+        assert!(!is_flow_file(root, "/ws/postman/flows/nested/login.flow"));
+        assert!(!is_flow_file(root, "/ws/postman/flows/login.request.yaml"));
+    }
 }
