@@ -13,7 +13,7 @@ use protocol::flow::{
     FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, KindDescriptor, PaletteGroup, Position,
 };
 use protocol::history::{FlowRunQuery, FlowRunRow};
-use protocol::{EngineCall, Intent, MutateOp, NodeDocument, RunAcknowledgement};
+use protocol::{EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
 use serde_json::{Value, json};
 
 use crate::bridge;
@@ -47,6 +47,8 @@ const DRAWER_SHARE: f64 = 0.3;
 const DRAWER_LEAST: f64 = 220.0;
 const MIN_DRAWER: f64 = 120.0;
 /// How often a live run's `waiting` clocks tick.
+/// The exit code of an edit the engine refuses: a usage error.
+const EDIT_REFUSED: i32 = 1;
 const TICK_MS: u32 = 250;
 /// How many recorded runs of a flow the picker and the Runs panel list.
 const HISTORY_LIMIT: u32 = 20;
@@ -114,6 +116,9 @@ pub struct FlowState {
     /// The engine's verdict when the file does not compile.
     pub error: Signal<Option<String>>,
     pending: Signal<u32>,
+    /// The file text the engine last answered one of our edits with: a saved document that is
+    /// not this came from outside, and the undo stacks no longer describe it.
+    ours: Signal<Option<String>>,
     pub undo: Signal<Vec<Vec<FlowEditOp>>>,
     pub redo: Signal<Vec<Vec<FlowEditOp>>>,
     salt: Signal<usize>,
@@ -166,8 +171,10 @@ impl FlowState {
             return;
         }
         let kinds = Self::kinds(session);
-        let inverse = match self.draft.write().as_mut() {
-            Some(draft) => draft.apply(&ops, &kinds),
+        let applied = self.draft.write().as_mut().map(|draft| draft.apply(&ops, &kinds));
+        let inverse = match applied {
+            Some(Ok(inverse)) => inverse,
+            Some(Err(message)) => return refused(session, message),
             None => return,
         };
         self.undo.write().push(inverse);
@@ -203,8 +210,14 @@ impl FlowState {
             return;
         };
         let kinds = Self::kinds(session);
-        let inverse = match self.draft.write().as_mut() {
-            Some(draft) => draft.apply(&ops, &kinds),
+        let applied = self.draft.write().as_mut().map(|draft| draft.apply(&ops, &kinds));
+        let inverse = match applied {
+            Some(Ok(inverse)) => inverse,
+            Some(Err(message)) => {
+                // The document moved under the stack: what is left of it would undo blindly.
+                self.forget_history();
+                return refused(session, message);
+            }
             None => return,
         };
         to.write().push(inverse);
@@ -245,6 +258,12 @@ impl FlowState {
         }
     }
 
+    /// Drops both stacks: their inverses were made against a document that is not the one shown.
+    fn forget_history(mut self) {
+        self.undo.write().clear();
+        self.redo.write().clear();
+    }
+
     pub fn undo(self, session: SessionStore, workspace: WorkspaceStore) {
         self.replay(session, workspace, false);
     }
@@ -281,9 +300,13 @@ impl FlowState {
                 return;
             }
             match answer {
-                Ok(Some(edited)) => workspace.tabs.write().loaded(edited.document),
+                Ok(Some(edited)) => {
+                    self.ours.set(Some(edited.document.text.clone()));
+                    workspace.tabs.write().loaded(edited.document);
+                }
                 Ok(None) => {}
                 Err(error) => {
+                    self.forget_history();
                     session.fail(error);
                     // What the file holds now is the truth again.
                     load(workspace, node_id);
@@ -293,6 +316,11 @@ impl FlowState {
     }
 
     /// A client point in the canvas's own coordinates.
+    /// Whether the document the tab saved is the engine's answer to our own last edit.
+    fn is_ours(self, text: &str) -> bool {
+        self.ours.peek().as_deref() == Some(text)
+    }
+
     pub fn local(self, client: Point) -> Point {
         self.canvas.peek().as_ref().map_or(client, |element| {
             let rect = element.get_bounding_client_rect();
@@ -396,6 +424,15 @@ impl FlowState {
         self.row.set(None);
         self.lineage.set(None);
     }
+}
+
+/// An edit the page will not send because the engine would refuse it: said once, kept nowhere.
+pub fn refused(session: SessionStore, message: String) {
+    session.fail(EngineError {
+        message,
+        details: Vec::new(),
+        exit_code: EDIT_REFUSED,
+    });
 }
 
 /// The run shown: the picked one, else this launch's newest run of the flow.
@@ -520,6 +557,7 @@ pub fn FlowEditor(node_id: String) -> Element {
         draft: Signal::new(None),
         error: Signal::new(None),
         pending: Signal::new(0),
+        ours: Signal::new(None),
         undo: Signal::new(Vec::new()),
         redo: Signal::new(Vec::new()),
         salt: Signal::new(0),
@@ -574,8 +612,12 @@ pub fn FlowEditor(node_id: String) -> Element {
         let Some(document) = saved() else {
             return;
         };
-        if *state.pending.peek() > 0 {
+        // Nor while a card is dragged: the drop sends its move, and the answer to that lands after.
+        if *state.pending.peek() > 0 || *state.dragging.read() {
             return;
+        }
+        if state.draft.peek().is_some() && !state.is_ours(&document.text) {
+            state.forget_history();
         }
         match serde_json::from_value::<FlowDocument>(document.data) {
             Ok(flow) => {

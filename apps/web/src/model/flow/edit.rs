@@ -32,27 +32,30 @@ impl Draft {
         }
     }
 
-    /// Apply `ops` in order and answer the ops that undo them all, last edit first.
-    pub fn apply(&mut self, ops: &[FlowEditOp], kinds: &[KindDescriptor]) -> Vec<FlowEditOp> {
+    /// Apply `ops` in order and answer the ops that undo them all, last edit first. An op the
+    /// engine would refuse is refused here too, with nothing of the batch kept, so an undo never
+    /// holds the inverse of an edit the file did not take.
+    pub fn apply(&mut self, ops: &[FlowEditOp], kinds: &[KindDescriptor]) -> Result<Vec<FlowEditOp>, String> {
+        let mut next = self.clone();
         let mut undo: Vec<Vec<FlowEditOp>> = Vec::with_capacity(ops.len());
         for op in ops {
-            undo.push(self.apply_one(op, kinds));
+            undo.push(next.apply_one(op, kinds)?);
         }
-        undo.into_iter().rev().flatten().collect()
+        *self = next;
+        Ok(undo.into_iter().rev().flatten().collect())
     }
 
-    fn apply_one(&mut self, op: &FlowEditOp, kinds: &[KindDescriptor]) -> Vec<FlowEditOp> {
+    fn apply_one(&mut self, op: &FlowEditOp, kinds: &[KindDescriptor]) -> Result<Vec<FlowEditOp>, String> {
         match op {
             FlowEditOp::MoveNode { node, pos } => {
-                let Some(entry) = node_mut(&mut self.doc, node) else {
-                    return Vec::new();
-                };
+                finite(node, *pos)?;
+                let entry = node_mut(&mut self.doc, node).ok_or_else(|| no_node(node))?;
                 let before = position(entry);
                 entry.insert("pos".to_owned(), position_value(*pos));
-                vec![FlowEditOp::MoveNode {
+                Ok(vec![FlowEditOp::MoveNode {
                     node: node.clone(),
                     pos: before,
-                }]
+                }])
             }
             FlowEditOp::Connect {
                 id,
@@ -61,19 +64,26 @@ impl Draft {
                 target,
                 target_port,
             } => {
+                for end in [source, target] {
+                    node_mut(&mut self.doc, end).ok_or_else(|| no_node(end))?;
+                }
+                let link =
+                    json!({ "source": source, "sourcePort": source_port, "target": target, "targetPort": target_port });
+                if connections(&self.doc).values().any(|existing| existing == &link) {
+                    return Err(format!(
+                        "{source} {source_port} is already connected to {target} {target_port}"
+                    ));
+                }
                 let id = id
                     .clone()
                     .unwrap_or_else(|| new_id(&self.doc, connections(&self.doc).len()));
-                section_mut(&mut self.doc, "connections").insert(
-                    id.clone(),
-                    json!({ "source": source, "sourcePort": source_port, "target": target, "targetPort": target_port }),
-                );
-                vec![FlowEditOp::Disconnect { connection: id }]
+                section_mut(&mut self.doc, "connections").insert(id.clone(), link);
+                Ok(vec![FlowEditOp::Disconnect { connection: id }])
             }
             FlowEditOp::Disconnect { connection } => {
                 match section_mut(&mut self.doc, "connections").shift_remove(connection) {
-                    Some(entry) => vec![reconnect(connection, &entry)],
-                    None => Vec::new(),
+                    Some(entry) => Ok(vec![reconnect(connection, &entry)]),
+                    None => Err(format!("the flow file's /flow/connections has no \"{connection}\"")),
                 }
             }
             FlowEditOp::AddNode {
@@ -83,6 +93,10 @@ impl Draft {
                 config,
             } => {
                 let id = id.clone().unwrap_or_else(|| new_id(&self.doc, nodes(&self.doc).len()));
+                finite(&id, *pos)?;
+                if nodes(&self.doc).contains_key(&id) {
+                    return Err(format!("the flow file's /flow/nodes already has \"{id}\""));
+                }
                 let config = config.clone().unwrap_or_else(|| json!({}));
                 section_mut(&mut self.doc, "nodes").insert(
                     id.clone(),
@@ -100,12 +114,12 @@ impl Draft {
                 if let Some(flow) = self.view.as_mut() {
                     flow.nodes.push(view);
                 }
-                vec![FlowEditOp::DeleteNode { node: id }]
+                Ok(vec![FlowEditOp::DeleteNode { node: id }])
             }
             FlowEditOp::DeleteNode { node } => {
-                let Some(entry) = section_mut(&mut self.doc, "nodes").shift_remove(node) else {
-                    return Vec::new();
-                };
+                let entry = section_mut(&mut self.doc, "nodes")
+                    .shift_remove(node)
+                    .ok_or_else(|| no_node(node))?;
                 let mut undo = vec![FlowEditOp::AddNode {
                     id: Some(node.clone()),
                     type_id: entry.get("type").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -128,19 +142,32 @@ impl Draft {
                 {
                     self.removed.insert(node.clone(), flow.nodes.remove(at));
                 }
-                undo
+                Ok(undo)
             }
             FlowEditOp::SetField { node, path, value } => {
-                let Some(entry) = node_mut(&mut self.doc, node) else {
-                    return Vec::new();
-                };
+                if path.is_empty() {
+                    return Err(format!("a field edit on node {node} names no field"));
+                }
+                let entry = node_mut(&mut self.doc, node).ok_or_else(|| no_node(node))?;
+                if value.is_null() && !entry.contains_key("config") {
+                    return Ok(Vec::new());
+                }
                 let config = entry.entry("config").or_insert_with(|| json!({}));
+                // The undo clears the highest level this set creates, so no empty object stays.
+                let present = path
+                    .iter()
+                    .scan(&*config, |at, key| {
+                        *at = at.get(key)?;
+                        Some(*at)
+                    })
+                    .count();
+                let undo_path = path[..(present + 1).min(path.len())].to_vec();
                 let before = path
                     .iter()
                     .try_fold(&*config, |at, key| at.get(key))
                     .cloned()
                     .unwrap_or(Value::Null);
-                set_path(config, path, value.clone());
+                set_path(config, path, value.clone())?;
                 let type_id = entry.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let config = entry.get("config").cloned().unwrap_or_default();
                 if let Some(view) = self
@@ -151,13 +178,29 @@ impl Draft {
                 {
                     *view = provisional(node, &type_id, &config, kinds);
                 }
-                vec![FlowEditOp::SetField {
+                Ok(vec![FlowEditOp::SetField {
                     node: node.clone(),
-                    path: path.clone(),
+                    path: undo_path,
                     value: before,
-                }]
+                }])
             }
         }
+    }
+}
+
+fn no_node(node: &str) -> String {
+    format!("the flow has no node {node}")
+}
+
+/// JSON has no NaN or infinity: the engine refuses such a position, so the page does first.
+fn finite(node: &str, pos: Position) -> Result<(), String> {
+    if pos.x.is_finite() && pos.y.is_finite() {
+        Ok(())
+    } else {
+        Err(format!(
+            "node {node} cannot move to ({}, {}): a position is a finite number",
+            pos.x, pos.y
+        ))
     }
 }
 
@@ -172,19 +215,33 @@ fn reconnect(id: &str, link: &Value) -> FlowEditOp {
     }
 }
 
-fn set_path(at: &mut Value, path: &[String], value: Value) {
+/// `value` set at `path` under `at`, creating every missing object on the way; a null clears the
+/// key. A level that holds something other than an object is refused, as the engine refuses it.
+fn set_path(at: &mut Value, path: &[String], value: Value) -> Result<(), String> {
     let Some((last, parents)) = path.split_last() else {
-        *at = value;
-        return;
+        return Err("a field edit names no field".to_owned());
     };
-    let map = parents.iter().fold(object(at), |map, key| {
-        object(map.entry(key.clone()).or_insert(Value::Null))
-    });
+    let mut map = at.as_object_mut().ok_or_else(not_an_object)?;
+    for key in parents {
+        if value.is_null() && !map.contains_key(key) {
+            return Ok(());
+        }
+        map = map
+            .entry(key.clone())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(not_an_object)?;
+    }
     if value.is_null() {
         map.shift_remove(last);
     } else {
         map.insert(last.clone(), value);
     }
+    Ok(())
+}
+
+fn not_an_object() -> String {
+    "the field sits under a value that is not an object".to_owned()
 }
 
 /// `value` as a map, replacing whatever else it held: an edit always lands somewhere.
@@ -387,8 +444,8 @@ mod tests {
         let kinds = sample::flow_kinds();
         let before = fixture();
         let mut draft = before.clone();
-        let undo = draft.apply(ops, &kinds);
-        draft.apply(&undo, &kinds);
+        let undo = draft.apply(ops, &kinds).expect("the edit");
+        draft.apply(&undo, &kinds).expect("its undo");
         (before, draft)
     }
 
@@ -443,12 +500,14 @@ mod tests {
     #[test]
     fn given_a_deleted_node_when_applied_then_its_connections_go_with_it() {
         let mut draft = fixture();
-        draft.apply(
-            &[FlowEditOp::DeleteNode {
-                node: "pr0f1le1".to_owned(),
-            }],
-            &sample::flow_kinds(),
-        );
+        draft
+            .apply(
+                &[FlowEditOp::DeleteNode {
+                    node: "pr0f1le1".to_owned(),
+                }],
+                &sample::flow_kinds(),
+            )
+            .expect("the edit");
 
         assert!(
             connections(&draft.doc)
@@ -475,7 +534,8 @@ mod tests {
                 config: Some(json!({ "element": { "name": "Orders", "method": "GET", "path": "postman/collections/a/Orders.request.yaml" } })),
             }],
             &sample::flow_kinds(),
-        );
+        )
+        .expect("the edit");
 
         let view = draft
             .view
@@ -494,14 +554,16 @@ mod tests {
     #[test]
     fn given_a_set_field_on_a_list_when_applied_then_the_dynamic_ports_follow() {
         let mut draft = fixture();
-        draft.apply(
-            &[FlowEditOp::SetField {
-                node: "0utput01".to_owned(),
-                path: vec!["outputs".to_owned()],
-                value: json!([{ "id": "o0one001", "key": "one" }]),
-            }],
-            &sample::flow_kinds(),
-        );
+        draft
+            .apply(
+                &[FlowEditOp::SetField {
+                    node: "0utput01".to_owned(),
+                    path: vec!["outputs".to_owned()],
+                    value: json!([{ "id": "o0one001", "key": "one" }]),
+                }],
+                &sample::flow_kinds(),
+            )
+            .expect("the edit");
 
         let view = draft
             .view
@@ -545,6 +607,41 @@ mod tests {
 
         assert_eq!(connections(&after.doc), connections(&before.doc));
         assert!(nodes(&after.doc).contains_key("v1ewer01"));
+    }
+
+    /// The cases the engine's own test applies to the same file, with what it wrote or refused.
+    const SHARED_CASES: &str = include_str!("../../../../../crates/preman-protocol/fixtures/flow-edits.jsonl");
+
+    #[derive(serde::Deserialize)]
+    struct SharedCase {
+        name: String,
+        ops: Vec<FlowEditOp>,
+        after: Option<Value>,
+        error: Option<String>,
+    }
+
+    #[test]
+    fn given_the_engines_edit_cases_when_the_page_applies_them_then_it_agrees_and_undo_returns() {
+        let kinds = sample::flow_kinds();
+        for line in SHARED_CASES.lines() {
+            let case: SharedCase = serde_json::from_str(line).expect("a case");
+            let before = fixture();
+            let mut draft = before.clone();
+            match (draft.apply(&case.ops, &kinds), case.after, case.error) {
+                (Ok(undo), Some(after), None) => {
+                    assert_eq!(draft.doc, after, "{}", case.name);
+                    draft.apply(&undo, &kinds).expect("its undo");
+                    assert_eq!(draft.doc, before.doc, "{} undone", case.name);
+                }
+                (Err(error), None, Some(engine)) => {
+                    assert_eq!(error, engine, "{}", case.name);
+                    assert_eq!(draft, before, "{} refused, nothing kept", case.name);
+                }
+                (page, after, engine) => {
+                    panic!("{}: the page said {page:?}, the engine {after:?} {engine:?}", case.name)
+                }
+            }
+        }
     }
 
     #[test]

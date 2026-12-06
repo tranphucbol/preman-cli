@@ -12,7 +12,7 @@ use protocol::flow::{
 use serde_json::Value;
 
 use crate::dom;
-use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, shown_run};
+use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, refused, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
@@ -558,8 +558,13 @@ pub fn FlowCanvas() -> Element {
                             })
                             .collect();
                         let kinds = FlowState::kinds(session);
-                        if let Some(draft) = state.draft.write().as_mut() {
-                            draft.apply(&ops, &kinds);
+                        let applied = state.draft.write().as_mut().map(|draft| draft.apply(&ops, &kinds));
+                        if let Some(Err(message)) = applied {
+                            // A card the file lost while it was held: the drag ends there.
+                            gesture.set(None);
+                            state.dragging.set(false);
+                            refused(session, message);
+                            return;
                         }
                         if !moved {
                             state.dragging.set(true);
