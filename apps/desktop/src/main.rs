@@ -60,7 +60,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 
 use crate::diagnostics::{Diagnostics, LOG_TAIL_LINES, Level, LogRecord};
-use crate::engine::Engine;
+use crate::engine::{Engine, SampleFlows};
 use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
 use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
@@ -386,6 +386,7 @@ fn engine(
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
     runs: State<'_, Arc<Runs>>,
+    flows: State<'_, Arc<SampleFlows>>,
     scratch: State<'_, Arc<Scratch>>,
     request: EngineRequest,
 ) -> Box<RawValue> {
@@ -410,6 +411,16 @@ fn engine(
         }
         EngineCall::Cancel { run_id } => {
             runs.cancel(run_id);
+            return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
+        }
+        EngineCall::FlowRun { args } => {
+            return raw(&match flows.start(args) {
+                Ok(run_id) => EngineResponse::ok(request.id, &RunAcknowledgement { run_id }),
+                Err(error) => EngineResponse::err(request.id, error),
+            });
+        }
+        EngineCall::FlowCancel { run_id } => {
+            flows.cancel(run_id);
             return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
         }
         _ => {}
@@ -1527,6 +1538,7 @@ fn main() {
                 let _ = handle.emit(engine::PUSH_EVENT, push);
             });
             // The sample's run seam; a real workspace runs in its engine process.
+            app.manage(Arc::new(SampleFlows::new(Arc::clone(&bodies), Arc::clone(&post))));
             app.manage(Arc::new(Runs::new(engine.clone(), bodies, post)));
             app.manage(engine);
             let handle = app.handle().clone();

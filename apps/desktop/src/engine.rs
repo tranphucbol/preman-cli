@@ -6,10 +6,12 @@
 //! batches its frames and posts its `run-done`. Runs replay `fixtures/run-events.jsonl` where a real run was recorded for the node, play the
 //! `responses` sample's large body and event stream, and answer anything else with a small OK.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use protocol::run::EXIT_OK;
+use protocol::run::{EXIT_OK, EXIT_TRANSPORT};
 use protocol::sample::{EVENT_STREAM_ID, LARGE_BODY_BYTES, LARGE_BODY_ID, LONG_STREAM_ID};
 use protocol::{
     Catalog, CatalogNode, CatalogProtocol, EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse,
@@ -18,9 +20,11 @@ use protocol::{
 };
 
 use preman_runner::BodyStore;
+use protocol::flow::{Canceller, FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowRunRequest, StopReason};
 
+use crate::flows::FLOW_RUN_PREFIX;
 use crate::live::engine_error;
-use crate::runs::{Run, Runner};
+use crate::runs::{Post, Run, Runner};
 use crate::workspace::lock;
 
 /// The page's `bridge::ENGINE_PUSH_EVENT`.
@@ -148,6 +152,7 @@ impl Engine {
             EngineCall::ListMethods { .. } => EngineResponse::ok(id, &methods(catalog)),
             EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
+            EngineCall::FlowKinds => EngineResponse::ok(id, &sample::flow_kinds()),
             EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle).map_err(engine_error)),
             EngineCall::BodyWindow { handle, offset, length } => answer(
                 id,
@@ -445,6 +450,101 @@ impl Runner for Engine {
     }
 }
 
+/// The sample's flow runs: a run of `SAMPLE_FLOW_ID` plays the recorded run of it an event per
+/// [`EVENT_GAP`], whatever its inputs, its bodies republished so the response viewer can open them.
+/// A cancel ends it as the engine does, with a cancelled `run-end`; `flow-done` is always last.
+pub struct SampleFlows {
+    bodies: Arc<Mutex<BodyStore>>,
+    post: Post,
+    next: AtomicU64,
+    live: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+impl SampleFlows {
+    pub fn new(bodies: Arc<Mutex<BodyStore>>, post: Post) -> Self {
+        Self {
+            bodies,
+            post,
+            next: AtomicU64::new(1),
+            live: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn start(self: &Arc<Self>, request: &FlowRunRequest) -> Result<String, EngineError> {
+        if request.node_id != sample::SAMPLE_FLOW_ID {
+            return Err(EngineError {
+                message: format!("the stub engine runs {} only", sample::SAMPLE_FLOW_ID),
+                details: Vec::new(),
+                exit_code: 1,
+            });
+        }
+        let run_id = format!("{FLOW_RUN_PREFIX}{}", self.next.fetch_add(1, Ordering::Relaxed));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        lock(&self.live).insert(run_id.clone(), Arc::clone(&cancelled));
+        let flows = Arc::clone(self);
+        let id = run_id.clone();
+        std::thread::spawn(move || flows.play(&id, &cancelled));
+        Ok(run_id)
+    }
+
+    pub fn cancel(&self, run_id: &str) {
+        if let Some(cancelled) = lock(&self.live).get(run_id) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn play(&self, run_id: &str, cancelled: &AtomicBool) {
+        let started = Instant::now();
+        let mut firings = 0;
+        for mut envelope in sample::recorded_flow_run(run_id) {
+            std::thread::sleep(EVENT_GAP);
+            if cancelled.load(Ordering::Relaxed) {
+                let seq = envelope.seq;
+                let at_ms = started.elapsed().as_secs_f64() * 1000.0;
+                envelope = FlowEnvelope {
+                    run_id: run_id.to_owned(),
+                    seq,
+                    t_ms: at_ms,
+                    event: FlowEvent::RunEnd {
+                        outcome: FlowOutcomeWire {
+                            outputs: Vec::new(),
+                            nodes: 0,
+                            firings,
+                        },
+                        exit_code: EXIT_TRANSPORT,
+                        stop: StopReason::Cancelled {
+                            by: Canceller::User,
+                            at_ms,
+                        },
+                    },
+                };
+            }
+            match &mut envelope.event {
+                FlowEvent::FiringEnd { .. } => firings += 1,
+                FlowEvent::Request {
+                    event: RunEvent::ResponseBody { body, .. },
+                    ..
+                } => {
+                    let published =
+                        lock(&self.bodies).publish(body.preview.clone().into_bytes(), body.content_type.clone());
+                    body.handle = published.handle;
+                }
+                _ => {}
+            }
+            let last = matches!(envelope.event, FlowEvent::RunEnd { .. });
+            (self.post)(EnginePush::FlowEvent { events: vec![envelope] });
+            if last {
+                break;
+            }
+        }
+        lock(&self.live).remove(run_id);
+        (self.post)(EnginePush::FlowDone {
+            run_id: run_id.to_owned(),
+            error: None,
+        });
+    }
+}
+
 fn kind(call: &EngineCall) -> String {
     serde_json::to_value(call)
         .ok()
@@ -660,5 +760,71 @@ mod tests {
             schema.methods,
             methods.methods.into_iter().map(|m| m.method_path).collect::<Vec<_>>()
         );
+    }
+
+    fn sample_flows() -> (Arc<SampleFlows>, std::sync::mpsc::Receiver<EnginePush>) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sender = Mutex::new(sender);
+        let post: Post = Arc::new(move |push| {
+            let _ = lock(&sender).send(push);
+        });
+        let flows = Arc::new(SampleFlows::new(Arc::new(Mutex::new(BodyStore::default())), post));
+        (flows, receiver)
+    }
+
+    fn until_done(receiver: &std::sync::mpsc::Receiver<EnginePush>) -> Vec<FlowEnvelope> {
+        let mut events = Vec::new();
+        loop {
+            match receiver.recv_timeout(Duration::from_secs(10)).expect("the run ends") {
+                EnginePush::FlowEvent { events: batch } => events.extend(batch),
+                EnginePush::FlowDone { .. } => return events,
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn given_the_sample_flow_when_run_then_the_recording_plays_to_its_run_end_and_flow_done() {
+        let (flows, receiver) = sample_flows();
+        let run_id = flows
+            .start(&FlowRunRequest::new(sample::SAMPLE_FLOW_ID.to_owned()))
+            .unwrap();
+        let events = until_done(&receiver);
+        assert_eq!(events.len(), sample::recorded_flow_run(&run_id).len());
+        assert!(events.iter().all(|envelope| envelope.run_id == run_id));
+        assert!(matches!(
+            events.last().map(|envelope| &envelope.event),
+            Some(FlowEvent::RunEnd { exit_code: EXIT_OK, .. })
+        ));
+    }
+
+    #[test]
+    fn given_the_sample_flow_when_cancelled_then_it_ends_cancelled_by_you() {
+        let (flows, receiver) = sample_flows();
+        let run_id = flows
+            .start(&FlowRunRequest::new(sample::SAMPLE_FLOW_ID.to_owned()))
+            .unwrap();
+        flows.cancel(&run_id);
+        let events = until_done(&receiver);
+        assert!(matches!(
+            events.last().map(|envelope| &envelope.event),
+            Some(FlowEvent::RunEnd {
+                exit_code: EXIT_TRANSPORT,
+                stop: StopReason::Cancelled {
+                    by: Canceller::User,
+                    ..
+                },
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn given_another_flow_when_run_on_the_stub_then_it_is_refused() {
+        let (flows, _receiver) = sample_flows();
+        let error = flows
+            .start(&FlowRunRequest::new("postman/flows/nested.flow".to_owned()))
+            .unwrap_err();
+        assert!(error.message.contains(sample::SAMPLE_FLOW_ID), "{}", error.message);
     }
 }

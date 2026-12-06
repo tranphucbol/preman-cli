@@ -311,6 +311,44 @@ mod tests {
         assert_eq!(data["view"]["problems"], serde_json::json!([]));
     }
 
+    /// The stub engine shows the `flows` sample from fixtures; they must be what this engine
+    /// answers. `PREMAN_WRITE_SAMPLES=1` rewrites them.
+    #[test]
+    fn given_the_flows_sample_when_compared_to_the_engine_then_it_is_current() {
+        let (_dir, root) = http_fixture();
+        let (host, _pushes) = host(&root);
+        let rooted = |value: &serde_json::Value| value.to_string().replace(&root, protocol::sample::ROOT);
+        let catalog = engine(&host, EngineCall::Catalog);
+        let mut documents = String::new();
+        for node in catalog["data"]["nodes"].as_array().unwrap() {
+            if node["kind"] == "flow" {
+                let node_id = node["id"].as_str().unwrap().to_owned();
+                let document = engine(&host, EngineCall::ReadNode { node_id });
+                documents.push_str(&rooted(&document["data"]));
+                documents.push('\n');
+            }
+        }
+        let kinds = engine(&host, EngineCall::FlowKinds);
+        let expected = [
+            (protocol::sample::FLOWS_CATALOG_FILE, rooted(&catalog["data"]) + "\n"),
+            (protocol::sample::FLOW_DOCUMENTS_FILE, documents),
+            (protocol::sample::FLOW_KINDS_FILE, rooted(&kinds["data"]) + "\n"),
+        ];
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/preman-protocol");
+        let write = std::env::var_os("PREMAN_WRITE_SAMPLES").is_some();
+        for (file, text) in expected {
+            let path = fixtures.join(file);
+            if write {
+                std::fs::write(&path, &text).unwrap();
+            }
+            let current = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                current == text,
+                "{file} is stale; rerun this test with PREMAN_WRITE_SAMPLES=1"
+            );
+        }
+    }
+
     #[test]
     fn given_the_kinds_call_then_every_kind_preman_runs_is_answered() {
         let (_dir, root) = http_fixture();
