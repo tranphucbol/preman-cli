@@ -28,6 +28,7 @@ use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::edit::{Draft, new_id};
 use crate::model::flow::geometry::{Point, TASK_WIDTH, snap};
+use crate::model::flow::problem::{plural, readable};
 use crate::model::flow::run::{Lineage, Run, Runs};
 use crate::model::flow::view::{Sections, Viewport};
 use crate::model::response::Tone;
@@ -667,11 +668,13 @@ pub fn FlowEditor(node_id: String) -> Element {
         };
     };
     let name = flow_name(current);
-    let problems: Vec<String> = current
-        .view
-        .as_ref()
-        .map(|view| view.problems.clone())
-        .unwrap_or_default();
+    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
+    let problems: Vec<String> = current.view.as_ref().map_or_else(Vec::new, |view| {
+        view.problems
+            .iter()
+            .map(|problem| readable(problem, view, &kinds))
+            .collect()
+    });
     let warnings = current.view.as_ref().map_or(0, |view| view.warnings.len());
     let compiles = current.view.is_some() && state.error.read().is_none();
     drop(draft);
@@ -679,9 +682,9 @@ pub fn FlowEditor(node_id: String) -> Element {
     let tag = if !compiles {
         tone_tag("does not compile", Tone::Danger)
     } else if !problems.is_empty() {
-        tone_tag(&format!("{} problems", problems.len()), Tone::Danger)
+        tone_tag(&plural(problems.len(), "problem"), Tone::Danger)
     } else if warnings > 0 {
-        tone_tag(&format!("{warnings} warnings"), Tone::Warn)
+        tone_tag(&plural(warnings, "warning"), Tone::Warn)
     } else {
         tone_tag("compiles", Tone::Ok)
     };

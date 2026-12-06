@@ -3,5 +3,6 @@
 
 pub mod edit;
 pub mod geometry;
+pub mod problem;
 pub mod run;
 pub mod view;

@@ -2,6 +2,7 @@
 //! scenarios, an outline of its blocks and its runs.
 
 use dioxus::prelude::*;
+use protocol::flow::FlowView;
 use serde_json::Value;
 
 use crate::controls::{IconButton, hint};
@@ -9,6 +10,7 @@ use crate::flow_canvas::{SceneMemo, centre_node, outline};
 use crate::flow_drawer::{pick_run, run_choices};
 use crate::flow_editor::{FlowState, Selection};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::flow::problem::readable;
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 
@@ -46,6 +48,8 @@ fn text_of(doc: &Value, pointer: &str) -> String {
 #[component]
 pub fn SettingsPanel() -> Element {
     let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
     let draft = state.draft.read();
     let Some(draft) = draft.as_ref() else {
         return rsx! {};
@@ -57,16 +61,16 @@ pub fn SettingsPanel() -> Element {
         .unwrap_or_else(|| text_of(&draft.doc, "/name"));
     let description = text_of(&draft.doc, "/description");
     let file = state.node_id.read().clone();
-    let problems = draft
-        .view
-        .as_ref()
-        .map(|view| view.problems.clone())
-        .unwrap_or_default();
-    let warnings = draft
-        .view
-        .as_ref()
-        .map(|view| view.warnings.clone())
-        .unwrap_or_default();
+    let said = |list: fn(&FlowView) -> &Vec<String>| {
+        draft.view.as_ref().map_or_else(Vec::new, |view| {
+            list(view)
+                .iter()
+                .map(|problem| readable(problem, view, &kinds))
+                .collect::<Vec<_>>()
+        })
+    };
+    let problems = said(|view| &view.problems);
+    let warnings = said(|view| &view.warnings);
     let hash = draft
         .view
         .as_ref()
