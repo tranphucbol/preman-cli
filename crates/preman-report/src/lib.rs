@@ -5,11 +5,13 @@
 //! values are `serde_json::Value`s written with [`stringify`], which is `JSON.stringify`: the same
 //! key order and number text as the TypeScript, `{"$num": ...}` markers included.
 
+pub mod flow;
 pub mod json;
 pub mod junit;
 pub mod origin;
 pub mod xml;
 
+pub use flow::{to_flow_json_report, to_flow_junit_report};
 pub use json::{to_group_json_report, to_json_report};
 pub use junit::{RunReport, to_junit_report};
 pub use origin::origin_tag;

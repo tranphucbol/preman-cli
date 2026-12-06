@@ -5,6 +5,7 @@
 //! page.
 
 pub mod kind;
+pub mod log;
 pub mod wire;
 
 #[cfg(feature = "engine")]
