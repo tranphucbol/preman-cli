@@ -633,4 +633,10 @@ administrator, and each newer app that starts brings the installed copy up to da
 own `body.urlencoded` and `body.formdata` keep working, but lint asks to move them, because Postman
 drops them and sends no body.
 
+103 makes a flow Postman's own `.flow` file under `postman/flows/`: preman runs the kinds it knows,
+keeps every other node and key byte for byte, writes by splicing one value, and stores its own kinds
+in `flow.nodes` under the `preman/` namespace. The format comes from public sample files, not from
+the Postman app; whether Postman keeps `preman/` nodes on save is unverified, and if it does not the
+cost is a move to `flow.modules["preman"]`.
+
 `TEMPLATE.md` is the shape of a new one.
