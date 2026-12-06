@@ -532,3 +532,33 @@ fn given_a_version_1_file_when_opened_then_it_gains_the_flow_tables_and_keeps_it
     run.end(Vec::new());
     assert_eq!(record(&history, &run).row.run_id, "flow-10");
 }
+
+#[test]
+fn given_two_processes_opening_a_version_1_file_at_once_when_migrated_then_both_open_it() {
+    const OPENERS: usize = 4;
+    const ROUNDS: usize = 12;
+    for _ in 0..ROUNDS {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(HISTORY_FILE);
+        {
+            let connection = Connection::open(&file).unwrap();
+            connection.execute_batch(db::SCHEMA).unwrap();
+            connection
+                .execute_batch("PRAGMA user_version = 1;")
+                .unwrap();
+        }
+        let start = Arc::new(std::sync::Barrier::new(OPENERS));
+        let openers: Vec<_> = (0..OPENERS)
+            .map(|_| {
+                let (file, start) = (file.clone(), Arc::clone(&start));
+                std::thread::spawn(move || {
+                    start.wait();
+                    db::open(&file).map(drop).map_err(|error| error.to_string())
+                })
+            })
+            .collect();
+        for opener in openers {
+            assert_eq!(opener.join().unwrap(), Ok(()));
+        }
+    }
+}

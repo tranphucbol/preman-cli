@@ -12,7 +12,9 @@ use preman_runner::wire::{
     BodyWindow, ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame,
     Status, TestResult,
 };
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Row, Transaction, TransactionBehavior, params,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
@@ -25,6 +27,8 @@ const SCHEMA_VERSION: i64 = 2;
 /// The version that added flow runs (record 105).
 const FLOWS_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long an open waits before trying a held file again.
+const BUSY_RETRY: Duration = Duration::from_millis(10);
 /// The MCP activity kept, across every workspace; the oldest go first.
 const KEPT_ACTIVITY: i64 = 1000;
 /// The most rows one list answers. Retention keeps a workspace well under it.
@@ -141,11 +145,13 @@ pub fn open(file: &Path) -> rusqlite::Result<Connection> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     // Before any table exists, or it has no effect: retention frees pages with
     // `incremental_vacuum` instead of rewriting the whole file.
-    connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
-    connection.pragma_update(None, "journal_mode", "WAL")?;
+    // A second process opening the file as it is made, or changing its journal, is told
+    // "locked" at once rather than waited for; it waits here as for any write.
+    patiently(|| connection.pragma_update(None, "auto_vacuum", "INCREMENTAL"))?;
+    patiently(|| connection.pragma_update(None, "journal_mode", "WAL"))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
-    migrate(&connection)?;
+    patiently(|| migrate(&connection))?;
     Ok(connection)
 }
 
@@ -163,18 +169,46 @@ fn restrict(file: &Path) {
 #[cfg(not(unix))]
 fn restrict(_file: &Path) {}
 
-fn migrate(connection: &Connection) -> rusqlite::Result<()> {
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version >= SCHEMA_VERSION {
+pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
+    if user_version(connection)? >= SCHEMA_VERSION {
         return Ok(());
     }
-    let transaction = connection.unchecked_transaction()?;
+    // Two processes may open an old file at once. The write lock is taken first and the
+    // version read again under it, so only one of them adds the columns, which cannot be
+    // added twice.
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let version = user_version(&transaction)?;
+    if version >= SCHEMA_VERSION {
+        return transaction.commit();
+    }
     transaction.execute_batch(SCHEMA)?;
     if version < FLOWS_VERSION {
         transaction.execute_batch(super::flow_db::SCHEMA)?;
     }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()
+}
+
+/// Runs `step` again while another connection holds the file, up to `BUSY_TIMEOUT`.
+fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    let started = std::time::Instant::now();
+    loop {
+        match step() {
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if matches!(
+                    failure.code,
+                    ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+                ) && started.elapsed() < BUSY_TIMEOUT =>
+            {
+                std::thread::sleep(BUSY_RETRY);
+            }
+            other => return other,
+        }
+    }
+}
+
+fn user_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
 pub(super) fn json<T: Serialize>(value: &T) -> String {
