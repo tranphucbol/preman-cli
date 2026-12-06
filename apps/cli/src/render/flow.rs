@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::to_json;
 use crate::color::{bold, cyan, dim, green, red, yellow};
-use crate::text::{pad_end, plural};
+use crate::text::{pad_end, plural, utf16_len};
 
 /// A request's sentence is padded to this, so outcomes line up the way the plan's log does.
 const DETAIL_COLUMN: usize = 44;
@@ -111,11 +111,15 @@ pub fn render_flow_list(root: &str, flows: &[Listed<'_>], json: bool) -> String 
         .iter()
         .map(|flow| {
             flow.view
-                .map_or(flow.id.len(), |view| view.name.chars().count())
+                .map_or(utf16_len(flow.id), |view| utf16_len(&view.name))
         })
         .max()
         .unwrap_or(0);
-    let id_width = flows.iter().map(|flow| flow.id.len()).max().unwrap_or(0);
+    let id_width = flows
+        .iter()
+        .map(|flow| utf16_len(flow.id))
+        .max()
+        .unwrap_or(0);
     for flow in flows {
         match flow.view {
             Ok(view) => {
@@ -261,7 +265,7 @@ pub fn render_runs(root: &str, runs: &[FlowRunRow], json: bool) -> String {
     }
     let width = runs
         .iter()
-        .map(|run| run.name.chars().count())
+        .map(|run| utf16_len(&run.name))
         .max()
         .unwrap_or(0);
     for run in runs {
@@ -308,4 +312,31 @@ pub fn render_log_header(run: &FlowRunRow) -> String {
         parts.push(format!("environment {environment}"));
     }
     parts.join(&dim(" · "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_flow_names_in_many_bytes_a_character_when_listed_then_their_columns_line_up() {
+        let flows = [
+            Listed {
+                id: "postman/flows/café ✓.flow",
+                view: Err("broken"),
+            },
+            Listed {
+                id: "postman/flows/plain-words.flow",
+                view: Err("broken"),
+            },
+        ];
+        let text = render_flow_list("/ws", &flows, false);
+        let ends: Vec<usize> = text
+            .lines()
+            .filter(|line| line.ends_with("broken"))
+            .map(|line| line.encode_utf16().count())
+            .collect();
+        assert_eq!(ends.len(), 2, "{text}");
+        assert_eq!(ends[0], ends[1], "{text}");
+    }
 }

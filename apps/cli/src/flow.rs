@@ -36,6 +36,7 @@ use crate::render::flow::{
 };
 use crate::render::to_json;
 use crate::reporters::{Reporter, has_human_reporter, resolve_reporter_targets};
+use crate::text::utf16_len;
 
 /// A node waiting longer than this prints where the time goes, and again every as long.
 const HEARTBEAT: Duration = Duration::from_secs(5);
@@ -359,7 +360,7 @@ impl Titles {
             .collect();
         let width = titles
             .values()
-            .map(|title| title.chars().count())
+            .map(|title| utf16_len(title))
             .max()
             .unwrap_or(0);
         Self {
@@ -649,7 +650,7 @@ fn title_width(view: Option<&FlowView>) -> usize {
     view.map_or(0, |view| {
         view.nodes
             .iter()
-            .map(|node| node.title.chars().count())
+            .map(|node| utf16_len(&node.title))
             .max()
             .unwrap_or(0)
     })
@@ -733,7 +734,7 @@ fn read_log(
             }
             out(&format!(
                 "{}\n",
-                render_row(&row, &name, width.max(name.len()))
+                render_row(&row, &name, width.max(utf16_len(&name)))
             ));
         }
         let current = history.flow_run_row(id).map_err(PremanError::new)?;
