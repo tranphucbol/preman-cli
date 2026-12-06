@@ -9,6 +9,7 @@
 mod bridge;
 #[cfg(test)]
 mod end_to_end;
+mod flows;
 pub mod live;
 pub mod runs;
 mod tools;
@@ -26,7 +27,9 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use protocol::EnginePush;
-use protocol::history::{HistoryAgent, HistoryEntry, HistoryQuery, HistoryRow};
+use protocol::history::{
+    FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryAgent, HistoryEntry, HistoryQuery, HistoryRow,
+};
 use protocol::mcp::{
     MCP_CLIENT_HEADER, MCP_LIVE_EVENT, MCP_PATH, McpActivity, McpLive, McpOutcome, McpSettings, McpState, McpUiAnswer,
     McpUiRequest,
@@ -76,6 +79,13 @@ pub trait Backend: Send + Sync + 'static {
     /// The start of an entry's kept body, up to `length` bytes.
     fn history_body(&self, _id: i64, _length: u64) -> Option<String> {
         None
+    }
+    /// A workspace's flow runs, newest first (record 104).
+    fn flow_runs(&self, _query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, String> {
+        Ok(Vec::new())
+    }
+    fn flow_run(&self, _id: i64) -> Result<Option<FlowRunRecord>, String> {
+        Ok(None)
     }
     /// The calls or the server's state changed: the window's chip and Agents section redraw.
     fn live_changed(&self) {}
@@ -481,6 +491,18 @@ impl Backend for AppBackend {
     fn history_body(&self, id: i64, length: u64) -> Option<String> {
         let history = self.0.try_state::<Arc<History>>()?;
         history.window(id, 0, length).ok().map(|window| window.text)
+    }
+
+    fn flow_runs(&self, query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, String> {
+        self.0
+            .try_state::<Arc<History>>()
+            .map_or_else(|| Ok(Vec::new()), |history| history.flow_runs(query))
+    }
+
+    fn flow_run(&self, id: i64) -> Result<Option<FlowRunRecord>, String> {
+        self.0
+            .try_state::<Arc<History>>()
+            .map_or(Ok(None), |history| history.flow_run(id))
     }
 
     fn live_changed(&self) {

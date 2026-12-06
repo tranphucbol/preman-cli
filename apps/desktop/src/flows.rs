@@ -28,7 +28,7 @@ use crate::workspace::lock;
 
 /// How long a flow's events may wait for company before they leave: about three frames.
 pub const FLOW_FLUSH: Duration = Duration::from_millis(50);
-const FLOW_RUN_PREFIX: &str = "flow-";
+pub(crate) const FLOW_RUN_PREFIX: &str = "flow-";
 
 /// A flow node's document as the tab reads it: the file's JSON, and the graph `preman-flow` makes
 /// of it, or why it could not.

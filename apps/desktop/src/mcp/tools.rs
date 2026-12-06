@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::request::Parts;
-use protocol::history::{HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource};
+use protocol::flow::FlowRunRequest;
+use protocol::history::{FlowRunQuery, HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource, LAST_RUN};
 use protocol::mcp::McpSettings;
 use protocol::mcp::{McpActivity, McpOutcome};
 use protocol::scratch::ScratchItem;
 use protocol::{
-    Catalog, CatalogNode, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp, RequestDraft, RunArgs,
-    VariableScope, VariableWrite,
+    Catalog, CatalogNode, CatalogNodeKind, EngineCall, EngineError, EngineRequest, EngineResponse, MutateOp,
+    RequestDraft, RunArgs, VariableScope, VariableWrite,
 };
 use rmcp::handler::server::common::Extension;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -32,7 +33,7 @@ use super::{Known, Shared};
 use crate::engine_host::HostCall;
 use crate::hosts::{self, Reply};
 
-const RUN_TOOLS: [&str; 4] = ["run", "wait_run", "cancel_run", "send_tab"];
+const RUN_TOOLS: [&str; 5] = ["run", "wait_run", "cancel_run", "send_tab", "run_flow"];
 const EDIT_TOOLS: [&str; 6] = [
     "write_request",
     "import_request",
@@ -65,6 +66,7 @@ const SECRET_KEYS: [&str; 9] = [
 const REQUEST_ID: u64 = 1;
 const LIST_WORKSPACES: &str = "list_workspaces";
 const RUN_TOOL: &str = "run";
+const RUN_FLOW_TOOL: &str = "run_flow";
 const DEFAULT_HISTORY_LIMIT: u64 = 20;
 const MAX_HISTORY_LIMIT: u64 = 200;
 
@@ -292,6 +294,60 @@ pub struct RunId {
     /// For `wait_run`: how long to wait; 60 when absent, at most 600.
     #[serde(default)]
     wait_seconds: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ListFlows {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct RunFlow {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// The flow: its id from `list_flows` (`postman/flows/<name>.flow`), its file name without
+    /// `.flow`, or its name when only one flow has it.
+    flow: String,
+    /// The environment's name. Defaults to the one chosen in the window.
+    #[serde(default)]
+    environment: Option<String>,
+    /// One of the flow's scenarios, by name: a row of input values.
+    #[serde(default)]
+    scenario: Option<String>,
+    /// Input values by key, over the scenario's.
+    #[serde(default)]
+    inputs: Option<serde_json::Map<String, Value>>,
+    /// The run's whole budget in seconds; 300 when absent.
+    #[serde(default)]
+    timeout_seconds: Option<u64>,
+    /// Stop once every Output node has received a value.
+    #[serde(default)]
+    until_output: Option<bool>,
+    /// How long to wait for the run before answering with what it has so far; 60 when absent,
+    /// at most 600. A run still going is waited on again with `wait_run`.
+    #[serde(default)]
+    wait_seconds: Option<u64>,
+    /// One line on why you are running it; the user sees it beside the run in preman's history.
+    #[serde(default)]
+    purpose: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+pub struct ReadFlowRun {
+    /// The workspace's name or root. Defaults to the one open in the window.
+    #[serde(default)]
+    workspace: Option<String>,
+    /// `last`, the history's number for the run, or the `runId` `run_flow` answered.
+    run: String,
+    /// With `last`: the newest run of this flow rather than of the workspace.
+    #[serde(default)]
+    flow: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -744,6 +800,193 @@ impl Server {
     }
 
     #[tool(
+        name = "list_flows",
+        description = "The workspace's flows (`postman/flows/*.flow`), each with its id, name, inputs, scenarios and the problems that keep it from running, and its last run's outcome.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_flows(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ListFlows>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), None);
+        self.serve("list_flows", called, move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let catalog = catalog(shared, &root)?;
+            let flows: Vec<Value> = catalog
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CatalogNodeKind::Flow)
+                .map(|node| {
+                    let mut entry = json!({ "id": node.id, "name": node.name });
+                    if let Ok(document) = engine(
+                        shared,
+                        &root,
+                        EngineCall::ReadNode {
+                            node_id: node.id.clone(),
+                        },
+                    ) {
+                        let view = &document["data"]["view"];
+                        let start = view["nodes"].as_array().and_then(|nodes| {
+                            nodes.iter().find(|node| {
+                                node["typeId"]
+                                    .as_str()
+                                    .is_some_and(|kind| kind.starts_with("ev/endpoint"))
+                            })
+                        });
+                        if let Some(start) = start {
+                            entry["inputs"] = json!(
+                                start["outputs"]
+                                    .as_array()
+                                    .map(|ports| ports.iter().map(|port| port["label"].clone()).collect::<Vec<_>>())
+                                    .unwrap_or_default()
+                            );
+                        }
+                        entry["scenarios"] = json!(
+                            view["scenarios"]
+                                .as_array()
+                                .map(|rows| rows.iter().map(|row| row["name"].clone()).collect::<Vec<_>>())
+                                .unwrap_or_default()
+                        );
+                        let mut problems: Vec<Value> = view["problems"].as_array().cloned().unwrap_or_default();
+                        if let Some(nodes) = view["nodes"].as_array() {
+                            problems.extend(
+                                nodes
+                                    .iter()
+                                    .flat_map(|node| node["problems"].as_array().cloned().unwrap_or_default()),
+                            );
+                        }
+                        if let Some(error) = document["data"]["error"].as_str() {
+                            problems.push(json!(error));
+                        }
+                        entry["problems"] = Value::Array(problems);
+                    }
+                    let last = shared.backend.flow_runs(&FlowRunQuery {
+                        root: root.clone(),
+                        file: Some(node.id.clone()),
+                        limit: Some(1),
+                    });
+                    if let Some(row) = last.ok().and_then(|rows| rows.into_iter().next()) {
+                        entry["lastRun"] =
+                            json!({ "id": row.id, "runId": row.run_id, "exitCode": row.exit_code, "stop": row.stop });
+                    }
+                    entry
+                })
+                .collect();
+            Ok(json!({ "workspace": root, "flows": flows }))
+        })
+        .await
+    }
+
+    #[tool(
+        name = "run_flow",
+        description = "Runs a flow as the window's Run does; the run shows on its canvas. Answers how it stopped and why, every firing with its status and the requests it sent, what its sources saw and missed grouped by reason, and the start of each packet. A run still going is waited on again with `wait_run` and stopped with `cancel_run`.",
+        annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
+    )]
+    async fn run_flow(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<RunFlow>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.flow.clone()));
+        let client = called.client.clone();
+        self.serve(RUN_FLOW_TOOL, called, move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let flow = resolve_flow(&catalog(shared, &root)?, &args.flow)?;
+            let mut request = FlowRunRequest::new(flow.id);
+            let named_environment = args.environment.clone();
+            request.environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
+            request.inputs = args.inputs.unwrap_or_default();
+            request.scenario = args.scenario;
+            request.timeout_ms = args.timeout_seconds.map(|seconds| seconds.saturating_mul(1000));
+            request.until_output = args.until_output.unwrap_or(false);
+            let pending = shared.runs.begin();
+            let acknowledged = engine(shared, &root, EngineCall::FlowRun { args: request })?;
+            let run_id = acknowledged["runId"]
+                .as_str()
+                .ok_or_else(|| Refusal::new("the engine started no flow run"))?;
+            shared.runs.claim(&root, run_id);
+            drop(pending);
+            shared.backend.attribute(
+                &root,
+                run_id,
+                HistoryAgent {
+                    client,
+                    tool: RUN_FLOW_TOOL.to_owned(),
+                    purpose: args
+                        .purpose
+                        .map(|purpose| purpose.trim().to_owned())
+                        .filter(|p| !p.is_empty()),
+                },
+                named_environment,
+            );
+            waited(shared, &root, run_id, args.wait_seconds)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "read_flow_run",
+        description = "A flow run preman kept, the app's, an agent's or the command line's: why it stopped, every firing and its outcome, the items its sources missed grouped by reason, and the start of each packet. `run` is `last`, the run's number, or a `runId`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_flow_run(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ReadFlowRun>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.run.clone()));
+        self.serve("read_flow_run", called, move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let file = match &args.flow {
+                Some(flow) => Some(resolve_flow(&catalog(shared, &root)?, flow)?.id),
+                None => None,
+            };
+            let rows = shared
+                .backend
+                .flow_runs(&FlowRunQuery {
+                    root: root.clone(),
+                    file,
+                    limit: None,
+                })
+                .map_err(Refusal::new)?;
+            let found = if args.run == LAST_RUN {
+                rows.first()
+            } else {
+                rows.iter()
+                    .find(|row| row.id.to_string() == args.run)
+                    .or_else(|| rows.iter().find(|row| row.run_id == args.run))
+            };
+            let Some(row) = found else {
+                // A run of this agent's that history did not keep, with history off.
+                if let Some(run) = shared.runs.wait(&root, &args.run, Duration::ZERO) {
+                    return Ok(run.summary());
+                }
+                return Err(Refusal::new(format!(
+                    "no flow run \"{}\" is kept in this workspace",
+                    args.run
+                )));
+            };
+            let record = shared
+                .backend
+                .flow_run(row.id)
+                .map_err(Refusal::new)?
+                .ok_or_else(|| Refusal::new(format!("no flow run \"{}\" is kept in this workspace", args.run)))?;
+            let titles = flow_titles(shared, &root, &record.row.file);
+            let mut answer = super::flows::summary(&record.events, &record.packets, &titles);
+            answer["id"] = json!(record.row.id);
+            answer["started"] = json!(record.row.started);
+            answer["done"] = json!(record.row.exit_code.is_some());
+            answer["via"] = json!(record.row.via);
+            if let Some(agent) = &record.row.agent {
+                answer["agent"] = json!(agent);
+            }
+            Ok(answer)
+        })
+        .await
+    }
+
+    #[tool(
         name = "run",
         description = "Sends a request, or every request in a folder or collection, with its scripts and tests, as the window's Send does; the run shows in the window. Answers each request's status, headers, timings, body (cut at 32 KiB; read the rest with `read_body`), test results and console.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
@@ -803,7 +1046,12 @@ impl Server {
         let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.run_id.clone()));
         self.serve("cancel_run", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
-            engine(shared, &root, EngineCall::Cancel { run_id: args.run_id })?;
+            let call = if args.run_id.starts_with(crate::flows::FLOW_RUN_PREFIX) {
+                EngineCall::FlowCancel { run_id: args.run_id }
+            } else {
+                EngineCall::Cancel { run_id: args.run_id }
+            };
+            engine(shared, &root, call)?;
             Ok(json!({ "cancelled": true }))
         })
         .await
@@ -977,6 +1225,65 @@ impl Started {
     }
 }
 
+/// The flow `given` names: its id, its file name without `.flow`, or its name when only one
+/// flow has it.
+fn resolve_flow(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
+    let flows: Vec<&CatalogNode> = catalog
+        .nodes
+        .iter()
+        .filter(|node| node.kind == CatalogNodeKind::Flow)
+        .collect();
+    let stem = |node: &CatalogNode| {
+        node.id
+            .rsplit('/')
+            .next()
+            .and_then(|file| file.strip_suffix(preman_workspace::paths::FLOW_SUFFIX))
+            .map(str::to_owned)
+    };
+    if let Some(node) = flows.iter().find(|node| node.id == given) {
+        return Ok((*node).clone());
+    }
+    if let Some(node) = flows.iter().find(|node| stem(node).as_deref() == Some(given)) {
+        return Ok((*node).clone());
+    }
+    let named: Vec<&&CatalogNode> = flows.iter().filter(|node| node.name == given).collect();
+    match named.as_slice() {
+        [one] => Ok((**one).clone()),
+        [] => Err(
+            Refusal::new(format!("no flow \"{given}\" in this workspace")).with_details(
+                flows
+                    .iter()
+                    .map(|node| format!("{} ({})", node.id, node.name))
+                    .collect(),
+            ),
+        ),
+        many => Err(Refusal::new(format!("\"{given}\" names {} flows", many.len()))
+            .with_details(many.iter().map(|node| node.id.clone()).collect())),
+    }
+}
+
+/// The titles the flow's nodes have now, for a run's answer; empty when it no longer reads.
+fn flow_titles(shared: &Shared, root: &str, file: &str) -> super::flows::Titles {
+    let Ok(document) = engine(
+        shared,
+        root,
+        EngineCall::ReadNode {
+            node_id: file.to_owned(),
+        },
+    ) else {
+        return super::flows::Titles::new();
+    };
+    document["data"]["view"]["nodes"]
+        .as_array()
+        .map(|nodes| {
+            nodes
+                .iter()
+                .filter_map(|node| Some((node["id"].as_str()?.to_owned(), node["title"].as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub(super) fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Option<u64>) -> Answer {
     let wait = Duration::from_secs(wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).min(MAX_WAIT_SECONDS));
     let run = shared.runs.wait(root, run_id, wait).ok_or_else(|| {
@@ -984,7 +1291,11 @@ pub(super) fn waited(shared: &Shared, root: &str, run_id: &str, wait_seconds: Op
             "no run \"{run_id}\" started by an agent in this workspace is remembered"
         ))
     })?;
-    let mut summary = run.summary();
+    let titles = run
+        .flow_file()
+        .map(|file| flow_titles(shared, root, file))
+        .unwrap_or_default();
+    let mut summary = run.summary_titled(&titles);
     if run.done.is_none() {
         summary["hint"] = json!("still running: call wait_run with this runId, or cancel_run");
     }
