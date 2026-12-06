@@ -28,6 +28,10 @@ const RUN_ID: &str = "run-1";
 /// A long run (plan 034, "Run logs"): folded, its rows read and replayed half way.
 const FLOW_EVENTS: usize = 20_000;
 const FLOW_OPEN_BUDGET: Duration = Duration::from_millis(100);
+/// A long run: its checkpoints keep each point's canvas, never a copy of every firing.
+const LONG_FLOW_EVENTS: usize = 200_000;
+const LONG_FLOW_OPEN_BUDGET: Duration = Duration::from_millis(250);
+const LONG_FLOW_SCRUB_BUDGET: Duration = Duration::from_millis(25);
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
@@ -141,4 +145,31 @@ fn given_a_twenty_thousand_event_run_when_opened_then_it_stays_within_budget() {
     });
     eprintln!("open a run of {FLOW_EVENTS} events: {elapsed:?}");
     assert!(elapsed <= FLOW_OPEN_BUDGET, "{elapsed:?} > {FLOW_OPEN_BUDGET:?}");
+}
+
+#[test]
+fn given_a_two_hundred_thousand_event_run_when_opened_and_scrubbed_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let events = synthetic(LONG_FLOW_EVENTS);
+    let elapsed = best(|| {
+        let mut run = Run::new(RUN_ID.to_owned(), NODE_ID.to_owned(), 0.0);
+        run.extend(&events);
+    });
+    eprintln!("open a run of {LONG_FLOW_EVENTS} events: {elapsed:?}");
+    assert!(
+        elapsed <= LONG_FLOW_OPEN_BUDGET,
+        "{elapsed:?} > {LONG_FLOW_OPEN_BUDGET:?}"
+    );
+    let mut run = Run::new(RUN_ID.to_owned(), NODE_ID.to_owned(), 0.0);
+    run.extend(&events);
+    let scrub = best(|| {
+        run.at(LONG_FLOW_EVENTS as u64 / 2);
+    });
+    eprintln!("scrub a run of {LONG_FLOW_EVENTS} events: {scrub:?}");
+    assert!(
+        scrub <= LONG_FLOW_SCRUB_BUDGET,
+        "{scrub:?} > {LONG_FLOW_SCRUB_BUDGET:?}"
+    );
 }

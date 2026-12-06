@@ -52,7 +52,9 @@ Measured on an M4, release builds.
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
-| a 20000-event flow run opened and replayed | ≤ 100ms         | 10ms                         | `apps/web/src/model/perf.rs`         |
+| a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
+| a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
+| a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |
 | sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`        |
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |

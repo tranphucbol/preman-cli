@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use protocol::Status;
-use protocol::flow::log::{self, Firing, Reader, Row};
+use protocol::flow::log::{self, Digest, Firing, Reader, Row, Seen};
 use protocol::flow::{FiringStatus, FlowEnvelope, FlowEvent, NodeId, PacketId, PacketRef, PortId, StopReason, lineage};
 use protocol::history::FlowPacket;
 
@@ -67,6 +67,26 @@ pub struct Fold {
     pub stop: Option<StopReason>,
     pub graph_hash: Option<String>,
     pub ticks: Vec<Tick>,
+    /// The firings started and not yet ended, by index.
+    open: Vec<usize>,
+}
+
+/// What a replay keeps of one point of a run: the canvas's state there, and of the firings
+/// only how many had started and the ones still running. The rest it reads from the run's end.
+#[derive(Debug, Clone, Default)]
+struct Checkpoint {
+    nodes: HashMap<NodeId, NodeState>,
+    carried: HashMap<(NodeId, PortId), u32>,
+    last_emit: Option<(NodeId, PortId)>,
+    packets: HashMap<(NodeId, PortId), String>,
+    next: u64,
+    t_ms: f64,
+    stop: Option<StopReason>,
+    graph_hash: Option<String>,
+    ticks: usize,
+    firings: usize,
+    open: Vec<(usize, Firing)>,
+    seen: HashMap<NodeId, Seen>,
 }
 
 /// An item a source saw, drawn as a tick on its lane.
@@ -123,12 +143,67 @@ impl Fold {
         }
         let before = self.reader.digest.firings.len();
         let row = self.reader.push(envelope);
-        if let FlowEvent::FiringStart { node, .. } = &envelope.event
-            && self.reader.digest.firings.len() > before
-        {
-            self.nodes.entry(node.clone()).or_default().latest = Some(before);
+        match &envelope.event {
+            FlowEvent::FiringStart { node, .. } if self.reader.digest.firings.len() > before => {
+                self.nodes.entry(node.clone()).or_default().latest = Some(before);
+                self.open.push(before);
+            }
+            FlowEvent::FiringEnd { node, firing, .. } => {
+                let firings = &self.reader.digest.firings;
+                self.open.retain(|&index| {
+                    firings
+                        .get(index)
+                        .is_none_or(|open| open.node != *node || open.firing != *firing)
+                });
+            }
+            _ => {}
         }
         row
+    }
+
+    fn checkpoint(&self) -> Checkpoint {
+        let firings = &self.reader.digest.firings;
+        Checkpoint {
+            nodes: self.nodes.clone(),
+            carried: self.carried.clone(),
+            last_emit: self.last_emit.clone(),
+            packets: self.packets.clone(),
+            next: self.next,
+            t_ms: self.t_ms,
+            stop: self.stop.clone(),
+            graph_hash: self.graph_hash.clone(),
+            ticks: self.ticks.len(),
+            firings: firings.len(),
+            open: self
+                .open
+                .iter()
+                .filter_map(|&index| Some((index, firings.get(index)?.clone())))
+                .collect(),
+            seen: self.reader.digest.seen.clone(),
+        }
+    }
+
+    /// The fold at `mark`, rebuilt from `ended`, a fold of the same run at or past it.
+    fn resume(ended: &Self, mark: &Checkpoint) -> Self {
+        let digest = Digest::rewound(
+            &ended.reader.digest.firings,
+            mark.firings,
+            &mark.open,
+            mark.seen.clone(),
+        );
+        Self {
+            reader: Reader { digest },
+            nodes: mark.nodes.clone(),
+            carried: mark.carried.clone(),
+            last_emit: mark.last_emit.clone(),
+            packets: mark.packets.clone(),
+            next: mark.next,
+            t_ms: mark.t_ms,
+            stop: mark.stop.clone(),
+            graph_hash: mark.graph_hash.clone(),
+            ticks: ended.ticks[..mark.ticks.min(ended.ticks.len())].to_vec(),
+            open: mark.open.iter().map(|(index, _)| *index).collect(),
+        }
     }
 
     pub fn state(&self, node: &str) -> Option<&NodeState> {
@@ -332,7 +407,7 @@ pub struct Run {
     pub events: Vec<FlowEnvelope>,
     pub rows: Vec<Row>,
     pub fold: Fold,
-    checkpoints: Vec<Fold>,
+    checkpoints: Vec<Checkpoint>,
     /// Still streaming: no `flow-done` yet.
     pub live: bool,
     /// The engine's error when the run ended without a `run-end`.
@@ -353,7 +428,7 @@ impl Run {
             events: Vec::new(),
             rows: Vec::new(),
             fold: Fold::default(),
-            checkpoints: vec![Fold::default()],
+            checkpoints: vec![Checkpoint::default()],
             live: true,
             error: None,
             history: None,
@@ -384,7 +459,7 @@ impl Run {
             }
             self.events.push(envelope.clone());
             if self.events.len().is_multiple_of(CHECKPOINT_EVERY) {
-                self.checkpoints.push(self.fold.clone());
+                self.checkpoints.push(self.fold.checkpoint());
             }
         }
     }
@@ -401,7 +476,7 @@ impl Run {
             return self.fold.clone();
         }
         let checkpoint = (count / CHECKPOINT_EVERY).min(self.checkpoints.len() - 1);
-        let mut fold = self.checkpoints[checkpoint].clone();
+        let mut fold = Fold::resume(&self.fold, &self.checkpoints[checkpoint]);
         for envelope in &self.events[checkpoint * CHECKPOINT_EVERY..count] {
             fold.push(envelope);
         }
@@ -778,6 +853,12 @@ pub(crate) mod tests {
         assert_eq!(replayed.nodes, direct.nodes);
         assert_eq!(replayed.carried, direct.carried);
         assert_eq!(replayed.next, at + 1);
+        assert_eq!(replayed.reader.digest.firings, direct.reader.digest.firings);
+        assert_eq!(replayed.look(), direct.look());
+        assert_eq!(
+            replayed.open, direct.open,
+            "the firing open at the checkpoint is open again"
+        );
     }
 
     #[test]

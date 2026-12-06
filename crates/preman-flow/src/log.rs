@@ -182,6 +182,31 @@ impl Digest {
         self.firings.get_mut(index)
     }
 
+    /// The digest as it stood earlier in the run, rebuilt from where it ended: the first
+    /// `count` firings, with `open` (by index) as they were then, still running. A firing that
+    /// ended takes no more events, so the others are what they ended up; a replay keeps only
+    /// this much of a point instead of a copy of every firing.
+    #[must_use]
+    pub fn rewound(
+        ended: &[Firing],
+        count: usize,
+        open: &[(usize, Firing)],
+        seen: HashMap<NodeId, Seen>,
+    ) -> Self {
+        let mut firings = ended[..count.min(ended.len())].to_vec();
+        for (index, firing) in open {
+            if let Some(slot) = firings.get_mut(*index) {
+                slot.clone_from(firing);
+            }
+        }
+        let at = firings
+            .iter()
+            .enumerate()
+            .map(|(index, firing)| ((firing.node.clone(), firing.firing), index))
+            .collect();
+        Self { firings, seen, at }
+    }
+
     /// Firings still running, oldest first.
     pub fn running(&self) -> impl Iterator<Item = &Firing> {
         self.firings.iter().filter(|firing| firing.status.is_none())
