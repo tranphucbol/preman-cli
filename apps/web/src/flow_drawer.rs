@@ -5,18 +5,19 @@
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::flow::log::Row;
-use protocol::history::{FlowRunQuery, FlowRunRow};
+use protocol::history::FlowRunRow;
 
-use crate::bridge;
-use crate::controls::{Button, Choice, CopyButton, CopyRead, Segment, Segmented, Select, Tier, Variant, hint};
+use crate::controls::{
+    Button, Choice, CopyButton, CopyRead, IconButton, Segment, Segmented, Select, Tier, Variant, hint,
+};
 use crate::dom;
 use crate::flow_editor::{FlowState, InspectorTab, Pick, Selection, shown_run};
 use crate::flow_inspector::{firing_detail, log_tone_class, title_of};
-use crate::model::flow::run::{Run, log_text};
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::flow::run::log_text;
 use crate::model::stream::row_window;
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
-use crate::workspace::WorkspaceStore;
 
 /// One node's lane: its id, title, bars as (left, width, class) and ticks.
 type Lane = (String, String, Vec<(f64, f64, &'static str)>, Vec<f64>);
@@ -24,8 +25,6 @@ type Lane = (String, String, Vec<(f64, f64, &'static str)>, Vec<f64>);
 const LOG: &str = "#flow-log";
 const OVERSCAN: usize = 8;
 const FOLLOW_THRESHOLD_PX: f64 = 40.0;
-/// Runs of this flow the picker lists from history.
-const HISTORY_LIMIT: u32 = 20;
 const SESSION_PREFIX: &str = "s:";
 const HISTORY_PREFIX: &str = "h:";
 const LOG_ROW: &str = "absolute inset-x-0 flex h-row cursor-default items-center gap-3 px-2 text-left text-xs";
@@ -48,72 +47,14 @@ fn history_verdict(row: &FlowRunRow) -> &'static str {
     }
 }
 
-#[component]
-pub fn RunDrawer(height: f64) -> Element {
-    let mut state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let workspace = use_context::<WorkspaceStore>();
-    let mut view = use_signal(|| "log".to_owned());
-
-    // History is read again each time a run of this launch ends, so it lists that run too.
-    let ended = use_memo(move || {
-        let file = state.node_id.read();
-        session.flow_runs.read().of(&file).filter(|run| !run.live).count()
-    });
-    let history = use_resource(move || {
-        let _ = ended();
-        let root = workspace.root.read().clone();
-        let file = state.node_id.read().clone();
-        async move {
-            let Some(root) = root else {
-                return Vec::new();
-            };
-            let query = FlowRunQuery {
-                root,
-                file: Some(file),
-                limit: Some(HISTORY_LIMIT),
-            };
-            bridge::flow_runs(&query).await.unwrap_or_default()
-        }
-    });
-
-    let open_history = move |id: i64| {
-        spawn(async move {
-            match bridge::flow_run(id).await {
-                Ok(Some(record)) => {
-                    let row = record.row;
-                    let mut run = Run::recorded(row.run_id, row.file, row.started as f64, id, &record.events);
-                    run.finish(None);
-                    state.replayed.set(Some(run));
-                    state.pick.set(Some(Pick::History(id)));
-                    state.scrub.set(None);
-                    state.row.set(None);
-                    state.lineage.set(None);
-                }
-                Ok(None) => {}
-                Err(error) => session.fail(error),
-            }
-        });
-    };
-
-    // Reopened after a relaunch, the flow shows its newest recorded run.
-    use_effect(move || {
-        let rows = history.read();
-        let Some(newest) = rows.as_ref().and_then(|rows| rows.first()) else {
-            return;
-        };
-        let file = state.node_id.peek().clone();
-        if state.pick.peek().is_none() && session.flow_runs.peek().of(&file).next().is_none() {
-            open_history(newest.id);
-        }
-    });
-
+/// The runs of this flow, this launch's first and then the recorded ones, newest first; and the
+/// value of the one shown.
+pub fn run_choices(state: FlowState, session: SessionStore) -> (Vec<Choice>, String) {
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
     let file = state.node_id.read().clone();
     let pick = state.pick.read().clone();
     let run = shown_run(&runs, &replayed, &pick, &file);
-
     let session_ids: Vec<String> = runs.of(&file).map(|run| run.id.clone()).collect();
     let mut choices: Vec<Choice> = runs
         .of(&file)
@@ -125,7 +66,7 @@ pub fn RunDrawer(height: f64) -> Element {
             )
         })
         .collect();
-    if let Some(rows) = history.read().as_ref() {
+    if let Some(rows) = state.history.read().as_ref() {
         for row in rows.iter().filter(|row| !session_ids.contains(&row.run_id)) {
             choices.push(Choice::new(
                 format!("{HISTORY_PREFIX}{}", row.id),
@@ -138,6 +79,30 @@ pub fn RunDrawer(height: f64) -> Element {
         (_, Some(run)) => format!("{SESSION_PREFIX}{}", run.id),
         _ => String::new(),
     };
+    (choices, value)
+}
+
+/// Shows the run a choice of `run_choices` names.
+pub fn pick_run(state: FlowState, session: SessionStore, value: &str) {
+    if let Some(run_id) = value.strip_prefix(SESSION_PREFIX) {
+        state.open_session_run(run_id);
+    } else if let Some(id) = value.strip_prefix(HISTORY_PREFIX).and_then(|id| id.parse().ok()) {
+        state.open_history(session, id);
+    }
+}
+
+#[component]
+pub fn RunDrawer() -> Element {
+    let mut state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let mut view = use_signal(|| "log".to_owned());
+
+    let (choices, value) = run_choices(state, session);
+    let runs = session.flow_runs.read();
+    let replayed = state.replayed.read();
+    let file = state.node_id.read().clone();
+    let pick = state.pick.read().clone();
+    let run = shown_run(&runs, &replayed, &pick, &file);
     let scrubbed = state.scrub.read().is_some();
     let live = run.is_some_and(|run| run.live);
     let follow = (state.follow)();
@@ -165,9 +130,8 @@ pub fn RunDrawer(height: f64) -> Element {
         section {
             id: "flow-drawer",
             "aria-label": "Runs",
-            class: "flex min-h-0 shrink-0 flex-col bg-panel",
-            style: "height: {height}px",
-            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-2",
+            class: "flex min-h-0 flex-1 flex-col bg-panel",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
                 if choices.is_empty() {
                     span { class: "shrink-0 text-xs text-ink-faint", "No runs yet" }
                 } else {
@@ -177,17 +141,7 @@ pub fn RunDrawer(height: f64) -> Element {
                         tier: Tier::Chrome,
                         value,
                         choices,
-                        on_change: move |value: String| {
-                            if let Some(run_id) = value.strip_prefix(SESSION_PREFIX) {
-                                state.pick.set(Some(Pick::Session(run_id.to_owned())));
-                                state.replayed.set(None);
-                                state.scrub.set(None);
-                                state.row.set(None);
-                                state.lineage.set(None);
-                            } else if let Some(id) = value.strip_prefix(HISTORY_PREFIX).and_then(|id| id.parse().ok()) {
-                                open_history(id);
-                            }
-                        },
+                        on_change: move |value: String| pick_run(state, session, &value),
                     }
                 }
                 span { id: "flow-stop", class: "min-w-0 flex-1 truncate text-xs {sentence_class}", title: "{sentence}", "{sentence}" }
@@ -229,11 +183,17 @@ pub fn RunDrawer(height: f64) -> Element {
                 if has_run {
                     CopyButton { label: "Copy log".to_owned(), read: copy }
                 }
+                IconButton {
+                    id: "flow-drawer-close".to_owned(),
+                    label: "Close the run drawer".to_owned(),
+                    onclick: move |_| state.drawer.set(false),
+                    {glyph(icons::CLOSE, ICON_SIZE, "")}
+                }
             }
             div { class: "flex min-h-0 flex-1",
                 if !has_run {
                     div { class: "flex min-h-0 flex-1 flex-col",
-                        {hint("Run the flow with Cmd+Enter; its events show here.")}
+                        {hint("Run the flow with Run or Cmd+Enter; its events show here.")}
                     }
                 } else if view() == "timeline" {
                     Timeline {}

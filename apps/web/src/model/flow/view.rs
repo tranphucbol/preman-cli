@@ -2,18 +2,23 @@
 //! them on screen, and what a pointer at a point is over. Pure, so the e2e suite and the perf
 //! budget can trust a coordinate without a browser.
 
-use protocol::flow::{FlowView, KindDescriptor, NodeView};
+use std::collections::HashSet;
+
+use protocol::flow::{FieldKind, FieldSpec, FlowView, KindDescriptor, Position};
 use serde_json::Value;
 
-use super::edit::{connections, node_position, summary};
-use super::geometry::{GRID, NodeShape, PORT_DOT, Point, Rect, route};
+use super::edit::{connections, node_position};
+use super::geometry::{GRID, HANDLE_HEIGHT, NODE_WIDTH, NodeShape, Parts, Point, Rect, route, snap};
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
 /// The space `fit` leaves around the flow, in screen pixels.
-const FIT_MARGIN: f64 = 48.0;
+const FIT_MARGIN: f64 = 96.0;
 /// How far from a port's centre a pointer still picks the port, in world pixels.
-const PORT_REACH: f64 = PORT_DOT;
+const PORT_REACH: f64 = HANDLE_HEIGHT;
+/// The room `arrange` leaves between columns and between the nodes of one column.
+const COLUMN_GAP: f64 = 96.0;
+const STACK_GAP: f64 = 48.0;
 
 /// Screen = world × zoom + (x, y).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,7 +99,8 @@ pub struct Scene {
 impl Scene {
     /// Shape every node of `view` where `doc` puts it, and route every connection whose two
     /// ports exist; one to a port the view lacks is the engine's problem to report, not a line.
-    pub fn of(doc: &Value, view: &FlowView, kinds: &[KindDescriptor], row: f64) -> Self {
+    /// `expanded` names the nodes whose additional settings are open.
+    pub fn of(doc: &Value, view: &FlowView, kinds: &[KindDescriptor], row: f64, expanded: &HashSet<String>) -> Self {
         let nodes: Vec<NodeShape> = view
             .nodes
             .iter()
@@ -102,7 +108,12 @@ impl Scene {
                 let at = node_position(doc, &node.id)
                     .map(|pos| Point::new(pos.x, pos.y))
                     .unwrap_or_default();
-                NodeShape::of(node, at, has_summary(doc, node, kinds), row)
+                let parts = kinds
+                    .iter()
+                    .find(|kind| kind.type_id == node.type_id)
+                    .map(|kind| Sections::of(kind).parts(expanded.contains(&node.id)))
+                    .unwrap_or_default();
+                NodeShape::of(node, at, parts, row)
             })
             .collect();
         let find = |id: &str| nodes.iter().find(|shape| shape.id == id);
@@ -221,19 +232,88 @@ pub enum Hit {
     Output(String, String),
 }
 
-fn has_summary(doc: &Value, node: &NodeView, kinds: &[KindDescriptor]) -> bool {
-    kinds
-        .iter()
-        .find(|kind| kind.type_id == node.type_id)
-        .is_some_and(|kind| {
-            let config = doc
-                .pointer("/flow/nodes")
-                .and_then(|nodes| nodes.get(&node.id))
-                .and_then(|entry| entry.get("config"))
-                .cloned()
-                .unwrap_or_default();
-            summary(kind, &config).is_some()
-        })
+/// Which of a kind's fields a card shows where: the first request reference as the selector box,
+/// the first list's count and the environment in the footer, every other field under
+/// "Additional settings". Decided by field kind alone, so a new node kind needs no canvas code.
+#[derive(Debug, Clone, Default)]
+pub struct Sections<'a> {
+    pub selector: Option<&'a FieldSpec>,
+    pub list: Option<&'a FieldSpec>,
+    pub environment: Option<&'a FieldSpec>,
+    pub settings: Vec<&'a FieldSpec>,
+}
+
+impl<'a> Sections<'a> {
+    pub fn of(kind: &'a KindDescriptor) -> Self {
+        let mut sections = Self::default();
+        for field in kind.fields.iter() {
+            match field.kind {
+                FieldKind::RequestRef if sections.selector.is_none() => sections.selector = Some(field),
+                FieldKind::KeyValues if sections.list.is_none() => sections.list = Some(field),
+                FieldKind::EnvironmentRef if sections.environment.is_none() => sections.environment = Some(field),
+                _ => sections.settings.push(field),
+            }
+        }
+        sections
+    }
+
+    pub fn parts(&self, expanded: bool) -> Parts {
+        Parts {
+            selector: self.selector.is_some(),
+            footer: self.list.is_some() || self.environment.is_some(),
+            settings: self.settings.len(),
+            expanded,
+        }
+    }
+}
+
+/// Where "Auto layout" puts every node: a column per step from the nodes nothing feeds, each
+/// column stacked top to bottom in the order the nodes stood, centred on the flow's first row.
+/// A node in a loop stays in the column its first path reaches.
+pub fn arrange(scene: &Scene) -> Vec<(String, Position)> {
+    let mut column: Vec<usize> = vec![0; scene.nodes.len()];
+    let index = |id: &str| scene.nodes.iter().position(|shape| shape.id == id);
+    // Longest path from a source, bounded by the node count so a loop cannot run forever.
+    for _ in 0..scene.nodes.len() {
+        let mut changed = false;
+        for edge in &scene.edges {
+            let (Some(from), Some(to)) = (index(&edge.source), index(&edge.target)) else {
+                continue;
+            };
+            if from != to && column[to] < column[from] + 1 && column[from] + 1 < scene.nodes.len() {
+                column[to] = column[from] + 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let Some(bounds) = scene.bounds() else {
+        return Vec::new();
+    };
+    let columns = column.iter().copied().max().map_or(0, |last| last + 1);
+    let mut placed = Vec::with_capacity(scene.nodes.len());
+    for at in 0..columns {
+        let mut stack: Vec<&NodeShape> = scene
+            .nodes
+            .iter()
+            .zip(&column)
+            .filter(|(_, column)| **column == at)
+            .map(|(shape, _)| shape)
+            .collect();
+        stack.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)));
+        let height: f64 =
+            stack.iter().map(|shape| shape.rect.height).sum::<f64>() + STACK_GAP * stack.len().saturating_sub(1) as f64;
+        let x = bounds.x + at as f64 * (NODE_WIDTH + COLUMN_GAP);
+        let mut y =
+            snap(bounds.y + (scene.nodes.iter().map(|shape| shape.rect.height).fold(0.0, f64::max) - height) / 2.0);
+        for shape in stack {
+            placed.push((shape.id.clone(), Position { x: snap(x), y }));
+            y = snap(y + shape.rect.height + STACK_GAP);
+        }
+    }
+    placed
 }
 
 #[cfg(test)]
@@ -241,7 +321,6 @@ mod tests {
     use protocol::flow::FlowDocument;
     use protocol::sample;
 
-    use super::super::geometry::NODE_WIDTH;
     use super::*;
 
     const ROW: f64 = 28.0;
@@ -255,6 +334,7 @@ mod tests {
             data.view.as_ref().unwrap_or_else(|| unreachable!()),
             &sample::flow_kinds(),
             ROW,
+            &HashSet::new(),
         )
     }
 
@@ -277,11 +357,54 @@ mod tests {
     }
 
     #[test]
-    fn given_a_request_node_when_laid_out_then_it_has_a_summary_row() {
+    fn given_a_request_node_when_laid_out_then_its_card_has_a_selector_a_footer_and_settings() {
         let scene = scene();
 
-        assert!(scene.node("l0gin001").is_some_and(|shape| shape.summary));
-        assert!(scene.node("st4rt001").is_some_and(|shape| !shape.summary));
+        let login = scene.node("l0gin001").map(|shape| shape.parts);
+        assert_eq!(
+            login,
+            Some(Parts {
+                selector: true,
+                footer: true,
+                settings: 2,
+                expanded: false
+            })
+        );
+        assert!(scene.node("st4rt001").is_some_and(|shape| !shape.parts.selector));
+    }
+
+    #[test]
+    fn given_the_fixture_flow_when_arranged_then_columns_follow_the_edges_and_nothing_overlaps() {
+        let scene = scene();
+        let placed = arrange(&scene);
+        let x = |id: &str| {
+            placed
+                .iter()
+                .find(|(node, _)| node == id)
+                .map(|(_, pos)| pos.x)
+                .unwrap_or_else(|| unreachable!())
+        };
+
+        assert_eq!(placed.len(), 5);
+        assert!(x("st4rt001") < x("l0gin001"));
+        assert!(x("l0gin001") < x("pr0f1le1"));
+        assert!(x("pr0f1le1") < x("0utput01"));
+        assert_eq!(x("0utput01"), x("v1ewer01"));
+        let rects: Vec<Rect> = placed
+            .iter()
+            .map(|(id, pos)| {
+                let height = scene.node(id).map_or(0.0, |shape| shape.rect.height);
+                Rect {
+                    x: pos.x,
+                    y: pos.y,
+                    width: NODE_WIDTH,
+                    height,
+                }
+            })
+            .collect();
+        for (index, a) in rects.iter().enumerate() {
+            assert!(rects[index + 1..].iter().all(|b| !a.intersects(b)));
+        }
     }
 
     #[test]
@@ -306,7 +429,7 @@ mod tests {
         let scene = scene();
         let login = scene.node("l0gin001").cloned().unwrap_or_else(|| unreachable!());
         let success = login.output("success").unwrap_or_default();
-        let beside = Point::new(success.x + PORT_REACH * 2.0, success.y + 2.0);
+        let beside = Point::new(success.x + PORT_REACH * 1.5, success.y + 2.0);
 
         assert_eq!(scene.hit(beside, 1.0), None);
         assert_eq!(
@@ -320,7 +443,7 @@ mod tests {
         let scene = scene();
 
         assert_eq!(
-            scene.within(Point::new(850.0, -10.0), Point::new(1300.0, 400.0)),
+            scene.within(Point::new(880.0, -10.0), Point::new(1300.0, 400.0)),
             vec!["0utput01".to_owned(), "v1ewer01".to_owned()]
         );
     }

@@ -10,6 +10,7 @@ use protocol::{CatalogNodeKind, Status};
 use serde_json::{Map, Value, json};
 
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
+use crate::dom;
 use crate::flow_editor::{FlowState, InspectorTab, Selection, group_glyph, shown_run};
 use crate::icons::{ICON_SIZE, glyph};
 use crate::method::method_class;
@@ -43,13 +44,13 @@ pub fn log_tone_class(tone: LogTone) -> &'static str {
 }
 
 #[component]
-pub fn Inspector(width: f64) -> Element {
+pub fn Inspector() -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let selected = state.selected.read().clone();
     let body = match &selected {
-        Selection::None => hint("Select a node to see its settings. Drag one in from the palette."),
+        Selection::None => hint("Select a block to see its settings. Add one with + Block."),
         Selection::Nodes(nodes) if nodes.len() > 1 => hint(&format!(
             "{} nodes selected. Delete removes them; the arrow keys move them.",
             nodes.len()
@@ -81,8 +82,7 @@ pub fn Inspector(width: f64) -> Element {
             id: "flow-inspector",
             "aria-label": "Inspector",
             tabindex: "-1",
-            class: "flex min-h-0 shrink-0 flex-col overflow-y-auto bg-panel outline-none",
-            style: "width: {width}px",
+            class: "flex min-h-0 flex-1 flex-col overflow-y-auto outline-none",
             {body}
         }
     }
@@ -92,6 +92,18 @@ pub fn Inspector(width: f64) -> Element {
 fn NodeInspector(node: String) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
+    // A press on a field drawn on the card opens this with focus in that field.
+    use_effect(move || {
+        let Some(key) = state.focus_field.read().clone() else {
+            return;
+        };
+        let mut focus_field = state.focus_field;
+        focus_field.set(None);
+        spawn(async move {
+            dom::next_frame_within().await;
+            dom::focus(&format!("#flow-field-{key}"));
+        });
+    });
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
     let draft = state.draft.read();
     let Some(draft) = draft.as_ref() else {

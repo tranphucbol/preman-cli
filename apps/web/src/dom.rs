@@ -189,17 +189,19 @@ pub async fn sleep(ms: u32) {
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
-/// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;
-/// the browser releases it on `pointerup`.
-/// An attribute of the element a pointer event landed on.
+/// An attribute of the element a pointer event landed on, or of its nearest ancestor that has it.
 pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Option<String> {
     let native = event.data().downcast::<web_sys::PointerEvent>().cloned()?;
     native
         .target()
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?
+        .closest(&format!("[{name}]"))
+        .ok()??
         .get_attribute(name)
 }
 
+/// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;
+/// the browser releases it on `pointerup`.
 pub fn capture_pointer(event: &dioxus::prelude::PointerEvent) {
     let Some(native) = event.data().downcast::<web_sys::PointerEvent>().cloned() else {
         return;

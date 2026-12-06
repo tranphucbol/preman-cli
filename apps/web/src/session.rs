@@ -173,6 +173,8 @@ pub struct SessionStore {
     pub flow_carried: Signal<Option<FlowDrop>>,
     /// The scenario each flow runs with, by its node id; absent runs the flow's own inputs.
     pub flow_scenarios: Signal<HashMap<String, String>>,
+    /// The timeout each flow's runs get, in milliseconds, by flow; none is the engine's default.
+    pub flow_timeouts: Signal<HashMap<String, u64>>,
 }
 
 /// A request let go over the canvas, at a point on the screen.
@@ -242,6 +244,7 @@ impl SessionStore {
             flow_drop: Signal::new(None),
             flow_carried: Signal::new(None),
             flow_scenarios: Signal::new(HashMap::new()),
+            flow_timeouts: Signal::new(HashMap::new()),
         }
     }
 
@@ -266,6 +269,7 @@ impl SessionStore {
         self.flow_drop.set(None);
         self.flow_carried.set(None);
         self.flow_scenarios.write().clear();
+        self.flow_timeouts.write().clear();
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {

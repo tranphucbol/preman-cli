@@ -1,7 +1,8 @@
-//! The flow tab (plan 034, phase 3): the breadcrumb, the run toolbar, the palette, the canvas,
-//! the inspector and the run drawer. Every coordinate comes from `model::flow`, a pure function of
-//! the kinds' descriptors and the density tokens; nothing here is measured from the DOM except
-//! the canvas's own box, which turns a pointer into a world point.
+//! The flow tab (plan 034, phase 3): a header, the canvas filling the rest, a floating toolbar
+//! under it, a rail of side panels at its right edge, a minimap at its left and the run drawer
+//! sliding up over it. Every coordinate comes from `model::flow`, a pure function of the kinds'
+//! descriptors and the density tokens; nothing here is measured from the DOM except the canvas's
+//! own box, which turns a pointer into a world point.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -9,55 +10,46 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::flow::{
-    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, KindDescriptor, PaletteGroup, PortRole, Position,
+    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, KindDescriptor, PaletteGroup, Position,
 };
-use protocol::{EngineCall, Intent, NodeDocument, RunAcknowledgement};
+use protocol::history::{FlowRunQuery, FlowRunRow};
+use protocol::{EngineCall, Intent, MutateOp, NodeDocument, RunAcknowledgement};
 use serde_json::{Value, json};
 
 use crate::bridge;
-use crate::controls::{Banner, BannerTone, Button, Choice, Select, Variant, notice, status_tag, tone_tag};
+use crate::controls::{Banner, BannerTone, IconButton, notice, tone_tag};
 use crate::dom;
+use crate::flow_canvas::{FlowCanvas, Minimap, provide_scene};
 use crate::flow_drawer::RunDrawer;
 use crate::flow_inspector::Inspector;
+use crate::flow_panels::{OutlinePanel, RunsPanel, SettingsPanel, VariablesPanel};
+use crate::flow_toolbar::Toolbar;
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::method::method_class;
-use crate::model::flow::edit::{Draft, new_id, node_position, summary as request_summary};
-use crate::model::flow::geometry::{GRID, NODE_WIDTH, PORT_DOT, Point, path, route, snap};
-use crate::model::flow::run::{Lineage, NodeLook, Phase, Run, Runs, waited};
-use crate::model::flow::view::{Hit, Scene, Viewport};
+use crate::menu::{ContextMenu, Entry};
+use crate::model::flow::edit::{Draft, new_id};
+use crate::model::flow::geometry::{NODE_WIDTH, Point, snap};
+use crate::model::flow::run::{Lineage, Run, Runs};
+use crate::model::flow::view::Viewport;
 use crate::model::response::Tone;
-use crate::session::{FlowDrop, SessionStore, load};
-use crate::shell::{AppearanceStore, Handle};
+use crate::popover::{Align, Anchor};
+use crate::session::{Ask, SessionStore, load};
+use crate::shell::Handle;
 use crate::workspace::WorkspaceStore;
 
 /// The canvas a request dragged from the sidebar is dropped on.
 pub const CANVAS_SELECTOR: &str = "#flow-canvas";
-const PALETTE_WIDTH: f64 = 200.0;
-const INSPECTOR_WIDTH: f64 = 320.0;
-const DRAWER_HEIGHT: f64 = 240.0;
-const MIN_SIDE: f64 = 140.0;
-const MIN_DRAWER: f64 = 96.0;
-/// Pixels a press travels before it is a drag rather than a click.
-const DRAG_THRESHOLD_PX: f64 = 4.0;
-/// One notch of the zoom buttons.
-const ZOOM_STEP: f64 = 1.25;
-/// How fast a wheel or pinch zooms: the factor is `exp(-delta × this)`.
-const WHEEL_ZOOM: f64 = 0.01;
-/// The room the edge layer keeps past the nodes, for the routes that dip below them.
-const EDGE_PAD: f64 = 64.0;
-/// Where the ghosts of nodes the file no longer has stand, right of the flow.
-const GHOST_GAP: f64 = 48.0;
+const SIDEBAR_WIDTH: f64 = 320.0;
+const MIN_SIDEBAR: f64 = 240.0;
+/// The share of the stage the run drawer takes when it first opens.
+const DRAWER_SHARE: f64 = 0.4;
+const MIN_DRAWER: f64 = 120.0;
 /// How often a live run's `waiting` clocks tick.
 const TICK_MS: u32 = 250;
-const NODE: &str = "absolute flex flex-col rounded-md bg-panel outline-none";
-const NODE_EDGE: &str = "pointer-events-none absolute inset-0 rounded-md border";
-const PORT_ROW: &str = "flex h-row items-center justify-between gap-2 px-3 text-xs text-ink-dim";
-const DOT: &str = "pointer-events-none absolute size-2 rounded-full";
-const PALETTE_ROW: &str = "flex h-row w-full min-w-0 cursor-default items-center gap-1.5 px-2 text-left text-sm text-ink hover:bg-hover focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent";
-const DRAG_PILL: &str = "pointer-events-none fixed z-drag flex h-row max-w-64 items-center gap-1.5 rounded-sm border border-accent bg-control px-2 text-xs text-ink shadow-float";
-const OVERLAY: &str = "absolute right-gutter bottom-gutter z-chrome flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5";
-const OVERLAY_BUTTON: &str =
-    "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink";
+/// How many recorded runs of a flow the picker and the Runs panel list.
+const HISTORY_LIMIT: u32 = 20;
+const HISTORY_ERROR: &str = "The run history could not be read.";
+const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
+const RAIL_BUTTON: &str = "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
 
 /// What is selected on the canvas.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -69,7 +61,7 @@ pub enum Selection {
 }
 
 impl Selection {
-    fn has(&self, node: &str) -> bool {
+    pub fn has(&self, node: &str) -> bool {
         matches!(self, Self::Nodes(nodes) if nodes.iter().any(|id| id == node))
     }
 }
@@ -87,38 +79,21 @@ pub enum InspectorTab {
     LastRun,
 }
 
-/// A press on the canvas that became a drag.
-#[derive(Debug, Clone, PartialEq)]
-enum Gesture {
-    Pan {
-        from: Point,
-        origin: Viewport,
-    },
-    Move {
-        from: Point,
-        origins: Vec<(String, Position)>,
-        moved: bool,
-    },
-    Connect {
-        node: String,
-        port: String,
-        from: Point,
-        to: Point,
-    },
-    Band {
-        a: Point,
-        b: Point,
-    },
+/// What the right sidebar holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Inspector,
+    Settings,
+    Variables,
+    Outline,
+    Runs,
 }
 
-/// A kind carried from the palette.
-#[derive(Debug, Clone, PartialEq)]
-struct Carried {
-    type_id: String,
-    title: String,
-    start: (f64, f64),
-    at: (f64, f64),
-    active: bool,
+/// The floating surfaces the toolbar opens above itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Popup {
+    Blocks,
+    RunOptions,
 }
 
 /// One flow tab's state, shared by its panes.
@@ -129,16 +104,18 @@ pub struct FlowState {
     /// The engine's verdict when the file does not compile.
     pub error: Signal<Option<String>>,
     pending: Signal<u32>,
-    undo: Signal<Vec<Vec<FlowEditOp>>>,
+    pub undo: Signal<Vec<Vec<FlowEditOp>>>,
+    pub redo: Signal<Vec<Vec<FlowEditOp>>>,
     salt: Signal<usize>,
     pub viewport: Signal<Viewport>,
-    size: Signal<(f64, f64)>,
-    fitted: Signal<bool>,
+    pub size: Signal<(f64, f64)>,
+    /// How much of the canvas's bottom the run drawer covers.
+    pub covered: Signal<f64>,
+    pub fitted: Signal<bool>,
     /// Panned or zoomed by hand: until then a resized canvas fits the flow again.
-    touched: Signal<bool>,
-    canvas: Signal<Option<web_sys::Element>>,
+    pub touched: Signal<bool>,
+    pub canvas: Signal<Option<web_sys::Element>>,
     pub selected: Signal<Selection>,
-    gesture: Signal<Option<Gesture>>,
     pub pick: Signal<Option<Pick>>,
     pub replayed: Signal<Option<Run>>,
     /// The seq the timeline was scrubbed to; `None` is the run's end, or now while it streams.
@@ -150,10 +127,18 @@ pub struct FlowState {
     pub follow: Signal<bool>,
     /// A clock that ticks while a run streams, for the `waiting` texts.
     pub clock: Signal<f64>,
+    pub panel: Signal<Option<Panel>>,
+    pub drawer: Signal<bool>,
+    pub popup: Signal<Option<Popup>>,
+    /// The nodes whose additional settings are unfolded on the canvas.
+    pub expanded: Signal<HashSet<String>>,
+    /// The field the inspector puts focus in when it opens.
+    pub focus_field: Signal<Option<String>>,
+    pub history: Resource<Vec<FlowRunRow>>,
 }
 
 impl FlowState {
-    fn kinds(session: SessionStore) -> Rc<Vec<KindDescriptor>> {
+    pub fn kinds(session: SessionStore) -> Rc<Vec<KindDescriptor>> {
         session.flow_kinds.peek().clone().unwrap_or_default()
     }
 
@@ -168,11 +153,13 @@ impl FlowState {
             None => return,
         };
         self.undo.write().push(inverse);
+        self.redo.write().clear();
+        self.forget_removed(&ops);
         self.send(session, workspace, ops);
     }
 
     /// Sends ops already applied here, with the inverse the caller knows better than `apply`.
-    fn commit(
+    pub fn commit(
         mut self,
         session: SessionStore,
         workspace: WorkspaceStore,
@@ -183,18 +170,69 @@ impl FlowState {
             return;
         }
         self.undo.write().push(inverse);
+        self.redo.write().clear();
         self.send(session, workspace, ops);
     }
 
-    pub fn undo(mut self, session: SessionStore, workspace: WorkspaceStore) {
-        let Some(ops) = self.undo.write().pop() else {
+    /// Takes the newest batch off one stack, applies it and puts its inverse on the other.
+    fn replay(mut self, session: SessionStore, workspace: WorkspaceStore, redo: bool) {
+        let (mut from, mut to) = if redo {
+            (self.redo, self.undo)
+        } else {
+            (self.undo, self.redo)
+        };
+        let Some(ops) = from.write().pop() else {
             return;
         };
         let kinds = Self::kinds(session);
-        if let Some(draft) = self.draft.write().as_mut() {
-            draft.apply(&ops, &kinds);
-        }
+        let inverse = match self.draft.write().as_mut() {
+            Some(draft) => draft.apply(&ops, &kinds),
+            None => return,
+        };
+        to.write().push(inverse);
+        self.forget_removed(&ops);
         self.send(session, workspace, ops);
+    }
+
+    /// Takes nodes and connections `ops` removed out of the selection, so the inspector never
+    /// shows what is gone.
+    fn forget_removed(self, ops: &[FlowEditOp]) {
+        let selected = self.selected.peek().clone();
+        let next = match selected {
+            Selection::Nodes(nodes) => {
+                let kept: Vec<String> = nodes
+                    .into_iter()
+                    .filter(|id| {
+                        !ops.iter()
+                            .any(|op| matches!(op, FlowEditOp::DeleteNode { node } if node == id))
+                    })
+                    .collect();
+                if kept.is_empty() {
+                    Selection::None
+                } else {
+                    Selection::Nodes(kept)
+                }
+            }
+            Selection::Edge(edge)
+                if ops
+                    .iter()
+                    .any(|op| matches!(op, FlowEditOp::Disconnect { connection } if *connection == edge)) =>
+            {
+                Selection::None
+            }
+            other => other,
+        };
+        if *self.selected.peek() != next {
+            self.select(next);
+        }
+    }
+
+    pub fn undo(self, session: SessionStore, workspace: WorkspaceStore) {
+        self.replay(session, workspace, false);
+    }
+
+    pub fn redo(self, session: SessionStore, workspace: WorkspaceStore) {
+        self.replay(session, workspace, true);
     }
 
     pub fn new_id(mut self) -> String {
@@ -211,14 +249,19 @@ impl FlowState {
     fn send(mut self, session: SessionStore, mut workspace: WorkspaceStore, ops: Vec<FlowEditOp>) {
         let node_id = self.node_id.peek().clone();
         *self.pending.write() += 1;
-        spawn(async move {
+        // Sent from outside the component that asked, which may be a menu already gone.
+        spawn_forever(async move {
             let answer = bridge::intent_answer::<FlowEdited>(Intent::FlowEdit {
                 node_id: node_id.clone(),
                 ops,
             })
             .await;
-            let left = self.pending.peek().saturating_sub(1);
-            self.pending.set(left);
+            // The tab may have closed meanwhile; the file is written all the same.
+            if let Ok(mut pending) = self.pending.try_write() {
+                *pending = pending.saturating_sub(1);
+            } else {
+                return;
+            }
             match answer {
                 Ok(Some(edited)) => workspace.tabs.write().loaded(edited.document),
                 Ok(None) => {}
@@ -231,20 +274,21 @@ impl FlowState {
         });
     }
 
-    fn local(self, client: Point) -> Point {
+    /// A client point in the canvas's own coordinates.
+    pub fn local(self, client: Point) -> Point {
         self.canvas.peek().as_ref().map_or(client, |element| {
             let rect = element.get_bounding_client_rect();
             Point::new(client.x - rect.left(), client.y - rect.top())
         })
     }
 
-    /// The world point at the canvas's centre, where a click in the palette puts a node.
-    fn centre(self) -> Point {
+    /// The world point at the canvas's centre, where a block picked from the menu lands.
+    pub fn centre(self) -> Point {
         let (width, height) = *self.size.peek();
         self.viewport.peek().to_world(Point::new(width / 2.0, height / 2.0))
     }
 
-    fn add_node(
+    pub fn add_node(
         self,
         session: SessionStore,
         workspace: WorkspaceStore,
@@ -267,8 +311,71 @@ impl FlowState {
             config,
         };
         self.edit(session, workspace, vec![op]);
-        let mut selected = self.selected;
-        selected.set(Selection::Nodes(vec![id]));
+        self.select(Selection::Nodes(vec![id]));
+    }
+
+    /// Selects, and opens the inspector on a single node or an edge or closes it on nothing; a side panel
+    /// the user opened by hand stays.
+    pub fn select(mut self, selection: Selection) {
+        let single = matches!(&selection, Selection::Nodes(nodes) if nodes.len() == 1)
+            || matches!(selection, Selection::Edge(_));
+        if *self.selected.peek() != selection {
+            self.selected.set(selection);
+        }
+        let panel = *self.panel.peek();
+        if single && panel != Some(Panel::Inspector) && panel.is_none() {
+            self.panel.set(Some(Panel::Inspector));
+        } else if !single && panel == Some(Panel::Inspector) {
+            self.panel.set(None);
+        }
+    }
+
+    /// Opens the inspector on `node`, on its Config tab, with focus in `field` when given.
+    pub fn inspect(mut self, node: &str, field: Option<String>) {
+        if !self.selected.peek().has(node) {
+            self.selected.set(Selection::Nodes(vec![node.to_owned()]));
+        }
+        self.panel.set(Some(Panel::Inspector));
+        self.tab.set(InspectorTab::Config);
+        self.focus_field.set(field);
+    }
+
+    pub fn toggle_panel(mut self, panel: Panel) {
+        let open = *self.panel.peek();
+        self.panel.set(if open == Some(panel) { None } else { Some(panel) });
+    }
+
+    /// Shows a recorded run: the drawer and the canvas replay it.
+    pub fn open_history(mut self, session: SessionStore, id: i64) {
+        // Asked from a picker's list, which is gone before the answer comes.
+        spawn_forever(async move {
+            match bridge::flow_run(id).await {
+                Ok(Some(record)) => {
+                    if self.replayed.try_peek().is_err() {
+                        return;
+                    }
+                    let row = record.row;
+                    let mut run = Run::recorded(row.run_id, row.file, row.started as f64, id, &record.events);
+                    run.finish(None);
+                    self.replayed.set(Some(run));
+                    self.pick.set(Some(Pick::History(id)));
+                    self.scrub.set(None);
+                    self.row.set(None);
+                    self.lineage.set(None);
+                }
+                Ok(None) => {}
+                Err(error) => session.fail(error),
+            }
+        });
+    }
+
+    /// Shows a run of this launch.
+    pub fn open_session_run(mut self, run_id: &str) {
+        self.pick.set(Some(Pick::Session(run_id.to_owned())));
+        self.replayed.set(None);
+        self.scrub.set(None);
+        self.row.set(None);
+        self.lineage.set(None);
     }
 }
 
@@ -281,7 +388,8 @@ pub fn shown_run<'a>(runs: &'a Runs, replayed: &'a Option<Run>, pick: &Option<Pi
     }
 }
 
-/// Cmd+Enter and the Run button: starts the flow in the environment the tab bar picked.
+/// Cmd+Enter and the Run button: starts the flow in the environment the tab bar picked, with the
+/// scenario and timeout its run options hold.
 pub fn run_flow(session: SessionStore, node_id: &str) {
     if session.flow_runs.peek().live(node_id).is_some() {
         return;
@@ -289,6 +397,7 @@ pub fn run_flow(session: SessionStore, node_id: &str) {
     let mut args = FlowRunRequest::new(node_id.to_owned());
     args.environment = session.environment.peek().clone();
     args.scenario = session.flow_scenarios.peek().get(node_id).cloned();
+    args.timeout_ms = session.flow_timeouts.peek().get(node_id).copied();
     let node_id = node_id.to_owned();
     spawn_forever(async move {
         match bridge::engine::<RunAcknowledgement>(EngineCall::FlowRun { args }).await {
@@ -301,7 +410,7 @@ pub fn run_flow(session: SessionStore, node_id: &str) {
     });
 }
 
-fn cancel_flow(session: SessionStore, node_id: &str) {
+pub fn cancel_flow(session: SessionStore, node_id: &str) {
     let Some(run_id) = session.flow_runs.peek().live(node_id).map(|run| run.id.clone()) else {
         return;
     };
@@ -324,33 +433,73 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
     }
 }
 
-const GROUPS: [(PaletteGroup, &str); 6] = [
-    (PaletteGroup::Requests, "Requests"),
-    (PaletteGroup::Logic, "Logic"),
-    (PaletteGroup::Data, "Data"),
-    (PaletteGroup::Messaging, "Messaging"),
-    (PaletteGroup::Callbacks, "Callbacks"),
-    (PaletteGroup::Output, "Output"),
-];
+/// The flow's name, from the compiled view or else the file.
+fn flow_name(draft: &Draft) -> String {
+    draft
+        .view
+        .as_ref()
+        .map(|view| view.name.clone())
+        .or_else(|| draft.doc.get("name").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum More {
+    Delete,
+}
 
 #[component]
 pub fn FlowEditor(node_id: String) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let state = use_context_provider(|| FlowState {
+    let history_file = node_id.clone();
+    // History is read again each time a run of this launch ends, so it lists that run too.
+    let ended = use_memo(move || {
+        session
+            .flow_runs
+            .read()
+            .of(&history_file)
+            .filter(|run| !run.live)
+            .count()
+    });
+    let history_id = node_id.clone();
+    let history = use_resource(move || {
+        let _ = ended();
+        let root = workspace.root.read().clone();
+        let file = history_id.clone();
+        async move {
+            let Some(root) = root else {
+                return Vec::new();
+            };
+            let query = FlowRunQuery {
+                root,
+                file: Some(file),
+                limit: Some(HISTORY_LIMIT),
+            };
+            match bridge::flow_runs(&query).await {
+                Ok(rows) => rows,
+                Err(error) => {
+                    web_sys::console::warn_1(&format!("{HISTORY_ERROR} {}", error.message).into());
+                    Vec::new()
+                }
+            }
+        }
+    });
+    let mut state = use_context_provider(|| FlowState {
         node_id: Signal::new(node_id.clone()),
         draft: Signal::new(None),
         error: Signal::new(None),
         pending: Signal::new(0),
         undo: Signal::new(Vec::new()),
+        redo: Signal::new(Vec::new()),
         salt: Signal::new(0),
         viewport: Signal::new(Viewport::default()),
         size: Signal::new((0.0, 0.0)),
+        covered: Signal::new(0.0),
         fitted: Signal::new(false),
         touched: Signal::new(false),
         canvas: Signal::new(None),
         selected: Signal::new(Selection::None),
-        gesture: Signal::new(None),
         pick: Signal::new(None),
         replayed: Signal::new(None),
         scrub: Signal::new(None),
@@ -359,7 +508,14 @@ pub fn FlowEditor(node_id: String) -> Element {
         tab: Signal::new(InspectorTab::Config),
         follow: Signal::new(true),
         clock: Signal::new(0.0),
+        panel: Signal::new(None),
+        drawer: Signal::new(false),
+        popup: Signal::new(None),
+        expanded: Signal::new(HashSet::new()),
+        focus_field: Signal::new(None),
+        history,
     });
+    provide_scene(state, session);
 
     use_hook(move || {
         if session.flow_kinds.peek().is_none() {
@@ -387,38 +543,47 @@ pub fn FlowEditor(node_id: String) -> Element {
         if *state.pending.peek() > 0 {
             return;
         }
-        let mut draft = state.draft;
-        let mut error = state.error;
         match serde_json::from_value::<FlowDocument>(document.data) {
             Ok(flow) => {
-                error.set(flow.error.clone());
-                draft.set(Some(Draft::new(flow.doc, flow.view)));
+                state.error.set(flow.error.clone());
+                state.draft.set(Some(Draft::new(flow.doc, flow.view)));
             }
-            Err(cause) => error.set(Some(cause.to_string())),
+            Err(cause) => state.error.set(Some(cause.to_string())),
         }
     });
 
-    // A new run of this flow takes the drawer and the canvas over from what was picked.
+    // A new run of this flow takes the drawer and the canvas over from what was picked, and
+    // opens the drawer.
     let live_id = node_id.clone();
     let live = use_memo(move || session.flow_runs.read().live(&live_id).map(|run| run.id.clone()));
     use_effect(move || {
         if live().is_some() {
-            let (mut pick, mut scrub, mut row, mut lineage, mut follow) =
-                (state.pick, state.scrub, state.row, state.lineage, state.follow);
-            pick.set(None);
-            scrub.set(None);
-            row.set(None);
-            lineage.set(None);
-            follow.set(true);
+            state.pick.set(None);
+            state.scrub.set(None);
+            state.row.set(None);
+            state.lineage.set(None);
+            state.follow.set(true);
+            state.drawer.set(true);
         }
     });
     use_future(move || async move {
         loop {
             dom::sleep(TICK_MS).await;
             if live.peek().is_some() {
-                let mut clock = state.clock;
-                clock.set(dom::epoch_ms());
+                state.clock.set(dom::epoch_ms());
             }
+        }
+    });
+
+    // Reopened after a relaunch, the flow shows its newest recorded run.
+    use_effect(move || {
+        let rows = history.read();
+        let Some(newest) = rows.as_ref().and_then(|rows| rows.first()) else {
+            return;
+        };
+        let file = state.node_id.peek().clone();
+        if state.pick.peek().is_none() && session.flow_runs.peek().of(&file).next().is_none() {
+            state.open_history(session, newest.id);
         }
     });
 
@@ -444,9 +609,21 @@ pub fn FlowEditor(node_id: String) -> Element {
         state.add_node(session, workspace, &kind.type_id, at, Some(config));
     });
 
-    let mut palette = use_signal(|| PALETTE_WIDTH);
-    let mut inspector = use_signal(|| INSPECTOR_WIDTH);
-    let mut drawer = use_signal(|| DRAWER_HEIGHT);
+    let mut sidebar = use_signal(|| SIDEBAR_WIDTH);
+    let mut stage = use_signal(|| 0.0_f64);
+    let mut drawer_height = use_signal(|| None::<f64>);
+    let mut more = use_signal(|| None::<Anchor>);
+    let drawer_px = move || {
+        drawer_height()
+            .unwrap_or(stage() * DRAWER_SHARE)
+            .clamp(MIN_DRAWER.min(stage()), (stage() - MIN_DRAWER).max(MIN_DRAWER))
+    };
+    use_effect(move || {
+        let covered = if (state.drawer)() { drawer_px() } else { 0.0 };
+        if *state.covered.peek() != covered {
+            state.covered.set(covered);
+        }
+    });
 
     let draft = state.draft.read();
     let Some(current) = draft.as_ref() else {
@@ -457,33 +634,16 @@ pub fn FlowEditor(node_id: String) -> Element {
             (None, None) => rsx! { {notice("Loading the flow…")} },
         };
     };
-    let name = current
-        .view
-        .as_ref()
-        .map(|view| view.name.clone())
-        .or_else(|| current.doc.get("name").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_default();
+    let name = flow_name(current);
     let problems: Vec<String> = current
         .view
         .as_ref()
         .map(|view| view.problems.clone())
         .unwrap_or_default();
     let warnings = current.view.as_ref().map_or(0, |view| view.warnings.len());
-    let scenarios: Vec<(String, String)> = current
-        .view
-        .as_ref()
-        .map(|view| {
-            view.scenarios
-                .iter()
-                .map(|scenario| (scenario.id.clone(), scenario.name.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
     let compiles = current.view.is_some() && state.error.read().is_none();
     drop(draft);
     let error = state.error.read().clone();
-    let running = live().is_some();
-    let scenario = session.flow_scenarios.read().get(&node_id).cloned().unwrap_or_default();
     let tag = if !compiles {
         tone_tag("does not compile", Tone::Danger)
     } else if !problems.is_empty() {
@@ -493,84 +653,166 @@ pub fn FlowEditor(node_id: String) -> Element {
     } else {
         tone_tag("compiles", Tone::Ok)
     };
-    let run_id = node_id.clone();
-    let cancel_id = node_id.clone();
-    let scenario_id = node_id.clone();
+    let panel = (state.panel)();
+    let drawer_open = (state.drawer)();
+    let drawer_px = drawer_px();
+    let duplicate_id = node_id.clone();
+    let delete_id = node_id.clone();
+    let delete_name = name.clone();
 
     rsx! {
-        div { id: "flow-editor", class: "flex min-h-0 flex-1 flex-col",
-            nav { "aria-label": "Location", class: "flex h-tab shrink-0 items-center gap-1.5 border-b border-line px-gutter text-sm",
-                span { class: "text-ink-dim", "Flows" }
-                span { class: "text-ink-faint", "/" }
-                span { id: "flow-name", class: "min-w-0 truncate text-ink", "{name}" }
-                span { id: "flow-compile", {tag} }
-            }
-            div { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
-                if !scenarios.is_empty() {
-                    Select {
-                        id: "flow-scenario",
-                        label: "Scenario",
-                        value: scenario.clone(),
-                        choices: std::iter::once(Choice::new("", "No scenario"))
-                            .chain(scenarios.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())))
-                            .collect::<Vec<_>>(),
-                        on_change: move |value: String| {
-                            let mut scenarios = session.flow_scenarios;
-                            if value.is_empty() {
-                                scenarios.write().remove(&scenario_id);
-                            } else {
-                                scenarios.write().insert(scenario_id.clone(), value);
-                            }
-                        },
-                    }
+        div {
+            id: "flow-editor",
+            class: "flex min-h-0 flex-1 flex-col",
+            onkeydown: move |event: KeyboardEvent| {
+                let modifiers = event.modifiers();
+                let backslash = event.code() == Code::Backslash
+                    || matches!(event.key(), Key::Character(key) if key == "\\" || key == "«");
+                if modifiers.alt() && (modifiers.meta() || modifiers.ctrl()) && backslash {
+                    event.prevent_default();
+                    let open = state.panel.peek().is_some();
+                    state.panel.set(if open { None } else { Some(Panel::Inspector) });
                 }
+            },
+            header { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
+                h1 { id: "flow-name", class: "min-w-0 truncate text-lg font-semibold text-ink", "{name}" }
+                span { id: "flow-compile", class: "shrink-0", {tag} }
                 div { class: "flex-1" }
-                if running {
-                    Button {
-                        variant: Variant::Neutral,
-                        id: "flow-cancel".to_owned(),
-                        onclick: move |_| cancel_flow(session, &cancel_id),
-                        "Cancel"
-                    }
+                IconButton {
+                    id: "flow-duplicate".to_owned(),
+                    label: "Duplicate flow".to_owned(),
+                    onclick: move |_| session.mutate_and_open(workspace, MutateOp::Duplicate { target_id: duplicate_id.clone(), order: None }),
+                    {glyph(icons::DUPLICATE, ICON_SIZE, "")}
                 }
-                Button {
-                    variant: Variant::Primary,
-                    id: "flow-run".to_owned(),
-                    disabled: running || !compiles,
-                    onclick: move |_| run_flow(session, &run_id),
-                    "Run"
+                IconButton {
+                    id: "flow-more".to_owned(),
+                    label: "More".to_owned(),
+                    active: Some(more.read().is_some()),
+                    onclick: move |_| more.set(Anchor::below_element("#flow-more", Align::End)),
+                    {glyph(icons::MORE, ICON_SIZE, "")}
+                }
+            }
+            if let Some(anchor) = more() {
+                ContextMenu {
+                    anchor,
+                    entries: vec![Entry::item("Delete flow", glyph(icons::DELETE, ICON_SIZE, ""), More::Delete).danger()],
+                    on_pick: move |action| match action {
+                        More::Delete => {
+                            let target = delete_id.clone();
+                            session.ask(Ask::Confirm {
+                                title: format!("Delete {delete_name}?"),
+                                body: "The flow's file is deleted; its recorded runs stay in the history.".to_owned(),
+                                submit: "Delete".to_owned(),
+                                on_confirm: Rc::new(move || {
+                                    let target = target.clone();
+                                    spawn_forever(async move {
+                                        if session.mutated(MutateOp::Delete { target_id: target.clone() }).await {
+                                            let mut tabs = workspace.tabs;
+                                            tabs.write().close(&target);
+                                        }
+                                    });
+                                }),
+                            });
+                        }
+                    },
+                    on_dismiss: move |()| more.set(None),
                 }
             }
             if let Some(error) = error {
-                div { class: "shrink-0 p-gutter",
+                div { class: "shrink-0 px-gutter pt-gutter",
                     Banner { tone: BannerTone::Danger, message: "This flow does not compile.".to_owned(), detail: Some(error) }
                 }
             } else if !problems.is_empty() {
-                div { class: "shrink-0 p-gutter",
+                div { class: "shrink-0 px-gutter pt-gutter",
                     Banner { tone: BannerTone::Danger, message: "This flow cannot run yet.".to_owned(), details: problems.clone() }
                 }
             }
             GhostBanner {}
             div { class: "flex min-h-0 flex-1",
-                Palette { width: palette() }
-                Handle {
-                    column: true,
-                    label: "Resize the palette",
-                    on_drag: move |delta: f64| palette.set((palette() + delta).max(MIN_SIDE)),
+                div {
+                    class: "relative min-h-0 min-w-0 flex-1 overflow-hidden",
+                    onresize: move |event| {
+                        if let Ok(size) = event.data().get_content_box_size() {
+                            stage.set(size.height);
+                        }
+                    },
+                    FlowCanvas {}
+                    Rail { panel }
+                    Minimap { bottom: if drawer_open { drawer_px } else { 0.0 } }
+                    Toolbar { bottom: if drawer_open { drawer_px } else { 0.0 } }
+                    if drawer_open {
+                        div {
+                            class: "absolute inset-x-0 bottom-0 z-chrome flex flex-col border-t border-line bg-panel",
+                            style: "height: {drawer_px}px",
+                            Handle {
+                                label: "Resize the run drawer",
+                                on_drag: move |delta: f64| drawer_height.set(Some(drawer_px - delta)),
+                            }
+                            RunDrawer {}
+                        }
+                    }
                 }
-                FlowCanvas {}
-                Handle {
-                    column: true,
-                    label: "Resize the inspector",
-                    on_drag: move |delta: f64| inspector.set((inspector() - delta).max(MIN_SIDE)),
+                if let Some(panel) = panel {
+                    Handle {
+                        column: true,
+                        label: "Resize the side panel",
+                        on_drag: move |delta: f64| sidebar.set((sidebar() - delta).max(MIN_SIDEBAR)),
+                    }
+                    aside {
+                        id: "flow-sidebar",
+                        "aria-label": "Side panel",
+                        class: "flex min-h-0 shrink-0 flex-col bg-panel",
+                        style: "width: {sidebar()}px",
+                        match panel {
+                            Panel::Inspector => rsx! { Inspector {} },
+                            Panel::Settings => rsx! { SettingsPanel {} },
+                            Panel::Variables => rsx! { VariablesPanel {} },
+                            Panel::Outline => rsx! { OutlinePanel {} },
+                            Panel::Runs => rsx! { RunsPanel {} },
+                        }
+                    }
                 }
-                Inspector { width: inspector() }
             }
-            Handle {
-                label: "Resize the run drawer",
-                on_drag: move |delta: f64| drawer.set((drawer() - delta).max(MIN_DRAWER)),
+        }
+    }
+}
+
+/// The side panels' switches, floating at the canvas's top right.
+#[component]
+fn Rail(panel: Option<Panel>) -> Element {
+    let state = use_context::<FlowState>();
+    let buttons = [
+        (Panel::Inspector, "flow-rail-inspector", "Inspector", icons::SLIDERS),
+        (Panel::Settings, "flow-rail-settings", "Flow settings", icons::SETTINGS),
+        (
+            Panel::Variables,
+            "flow-rail-variables",
+            "Inputs and scenarios",
+            icons::DATA,
+        ),
+        (Panel::Outline, "flow-rail-outline", "Outline", icons::OUTLINE),
+        (Panel::Runs, "flow-rail-runs", "Runs", icons::HISTORY),
+    ];
+    rsx! {
+        div {
+            class: "{FLOATING} top-4 right-4 flex flex-col gap-0.5 p-1",
+            role: "toolbar",
+            "aria-label": "Side panels",
+            "aria-orientation": "vertical",
+            onpointerdown: move |event| event.stop_propagation(),
+            for (which, id, label, path) in buttons {
+                button {
+                    key: "{id}",
+                    id,
+                    r#type: "button",
+                    class: RAIL_BUTTON,
+                    title: label,
+                    "aria-label": label,
+                    "aria-pressed": "{panel == Some(which)}",
+                    onclick: move |_| state.toggle_panel(which),
+                    {glyph(path, ICON_SIZE, "")}
+                }
             }
-            RunDrawer { height: drawer() }
         }
     }
 }
@@ -594,778 +836,11 @@ fn GhostBanner() -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "shrink-0 p-gutter",
+        div { class: "shrink-0 px-gutter pt-gutter",
             Banner {
                 tone: BannerTone::Warn,
                 message: "This run ran an earlier version of the flow.".to_owned(),
                 detail: Some("Nodes it ran that the file no longer has are drawn dashed.".to_owned()),
-            }
-        }
-    }
-}
-
-#[component]
-fn Palette(width: f64) -> Element {
-    let state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let workspace = use_context::<WorkspaceStore>();
-    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
-    let mut carried = use_signal(|| None::<Carried>);
-    let pill = carried.read().clone().filter(|carried| carried.active);
-    rsx! {
-        aside {
-            id: "flow-palette",
-            "aria-label": "Nodes",
-            class: "flex min-h-0 shrink-0 flex-col overflow-y-auto bg-panel pb-2",
-            style: "width: {width}px",
-            for (group, label) in GROUPS {
-                if kinds.iter().any(|kind| kind.group == group) {
-                    p { key: "{label}", class: "px-2 pt-3 pb-1 text-xs text-ink-dim", "{label}" }
-                    for kind in kinds.iter().filter(|kind| kind.group == group).cloned() {
-                        button {
-                            key: "{kind.type_id}",
-                            r#type: "button",
-                            class: PALETTE_ROW,
-                            "data-kind": "{kind.type_id}",
-                            title: "{kind.type_id}",
-                            onkeydown: {
-                                let type_id = kind.type_id.to_string();
-                                move |event: KeyboardEvent| {
-                                    if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".to_owned()) {
-                                        event.prevent_default();
-                                        state.add_node(session, workspace, &type_id, state.centre(), None);
-                                    }
-                                }
-                            },
-                            onpointerdown: {
-                                let type_id = kind.type_id.to_string();
-                                let title = kind.title.to_string();
-                                move |event: PointerEvent| {
-                                    if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
-                                        return;
-                                    }
-                                    dom::capture_pointer(&event);
-                                    let point = event.client_coordinates();
-                                    carried.set(Some(Carried {
-                                        type_id: type_id.clone(),
-                                        title: title.clone(),
-                                        start: (point.x, point.y),
-                                        at: (point.x, point.y),
-                                        active: false,
-                                    }));
-                                }
-                            },
-                            onpointermove: move |event: PointerEvent| {
-                                let point = event.client_coordinates();
-                                if let Some(state) = carried.write().as_mut() {
-                                    state.at = (point.x, point.y);
-                                    if (point.x - state.start.0).hypot(point.y - state.start.1) >= DRAG_THRESHOLD_PX {
-                                        state.active = true;
-                                    }
-                                }
-                            },
-                            onpointerup: move |_| {
-                                let Some(taken) = carried.take() else {
-                                    return;
-                                };
-                                let (x, y) = taken.at;
-                                if !taken.active {
-                                    state.add_node(session, workspace, &taken.type_id, state.centre(), None);
-                                } else if dom::covers(CANVAS_SELECTOR, x, y) {
-                                    let at = state.viewport.peek().to_world(state.local(Point::new(x, y)));
-                                    state.add_node(session, workspace, &taken.type_id, at, None);
-                                }
-                            },
-                            onpointercancel: move |_| carried.set(None),
-                            {
-                                let (path, tint) = group_glyph(kind.group);
-                                glyph(path, ICON_SIZE, &format!("shrink-0 {tint}"))
-                            }
-                            span { class: "min-w-0 truncate", "{kind.title}" }
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(pill) = pill {
-            div {
-                class: DRAG_PILL,
-                style: "left: {pill.at.0 + 12.0}px; top: {pill.at.1 + 8.0}px",
-                "{pill.title}"
-            }
-        }
-    }
-}
-
-#[component]
-fn FlowCanvas() -> Element {
-    let mut state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let workspace = use_context::<WorkspaceStore>();
-    let appearance = use_context::<AppearanceStore>();
-    let row = appearance.preferences.read().density.tokens().row;
-    let scene = use_memo(move || {
-        let row = appearance.preferences.read().density.tokens().row;
-        let draft = state.draft.read();
-        let kinds = session.flow_kinds.read().clone().unwrap_or_default();
-        match draft.as_ref() {
-            Some(Draft {
-                doc, view: Some(view), ..
-            }) => Scene::of(doc, view, &kinds, row),
-            _ => Scene::default(),
-        }
-    });
-
-    // The canvas fits the flow once it has nodes, and again on every resize until it is panned
-    // or zoomed by hand. Edits after the first fit never move the view.
-    use_effect(move || {
-        let (width, height) = (state.size)();
-        if *state.touched.peek() || width <= 0.0 {
-            return;
-        }
-        let bounds = if *state.fitted.peek() {
-            scene.peek().bounds()
-        } else {
-            scene.read().bounds()
-        };
-        let Some(bounds) = bounds else {
-            return;
-        };
-        state.viewport.set(Viewport::fit(bounds, width, height));
-        state.fitted.set(true);
-        dom::record("flow-fitted", 1.0);
-    });
-
-    let viewport = (state.viewport)();
-    let gesture = state.gesture.read().clone();
-    let empty = scene.read().nodes.is_empty();
-    let zoom = (viewport.zoom * 100.0).round();
-    let preview = match &gesture {
-        Some(Gesture::Connect { from, to, .. }) => {
-            let screen = |p: &Point| Point::new(p.x * viewport.zoom + viewport.x, p.y * viewport.zoom + viewport.y);
-            Some(path(&route(
-                screen(from),
-                screen(to),
-                screen(from).y.max(screen(to).y),
-                &[],
-                0.0,
-            )))
-        }
-        _ => None,
-    };
-    let band = match &gesture {
-        Some(Gesture::Band { a, b }) => {
-            let (x, y) = (
-                a.x.min(b.x) * viewport.zoom + viewport.x,
-                a.y.min(b.y) * viewport.zoom + viewport.y,
-            );
-            let (w, h) = ((a.x - b.x).abs() * viewport.zoom, (a.y - b.y).abs() * viewport.zoom);
-            Some(format!("left: {x}px; top: {y}px; width: {w}px; height: {h}px"))
-        }
-        _ => None,
-    };
-
-    let key_workspace = workspace;
-    rsx! {
-        div {
-            id: "flow-canvas",
-            role: "application",
-            "aria-label": "Flow canvas",
-            "aria-roledescription": "canvas",
-            tabindex: "0",
-            class: "relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden bg-canvas outline-none select-none",
-            "data-zoom": "{viewport.zoom}",
-            onmounted: move |event| state.canvas.set(dom::element_of(&event.data())),
-            onresize: move |event| {
-                if let Ok(size) = event.data().get_content_box_size() {
-                    state.size.set((size.width, size.height));
-                }
-            },
-            onwheel: move |event: WheelEvent| {
-                event.prevent_default();
-                let delta = event.delta().strip_units();
-                let modifiers = event.modifiers();
-                let current = *state.viewport.peek();
-                if modifiers.ctrl() || modifiers.meta() {
-                    let at = event.client_coordinates();
-                    let at = state.local(Point::new(at.x, at.y));
-                    state.viewport.set(current.zoomed_at(at, (-delta.y * WHEEL_ZOOM).exp()));
-                    state.touched.set(true);
-                } else {
-                    state.viewport.set(current.panned(-delta.x, -delta.y));
-                    state.touched.set(true);
-                }
-            },
-            onpointerdown: move |event: PointerEvent| {
-                let mut carried = session.flow_carried;
-                carried.set(None);
-                if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
-                    return;
-                }
-                let client = event.client_coordinates();
-                let screen = state.local(Point::new(client.x, client.y));
-                let viewport = *state.viewport.peek();
-                let world = viewport.to_world(screen);
-                let shift = event.modifiers().shift();
-                let hit = scene.peek().hit(world, viewport.zoom);
-                dom::capture_pointer(&event);
-                let gesture = match hit {
-                    Some(Hit::Output(node, port)) => Gesture::Connect { node, port, from: world, to: world },
-                    Some(Hit::Node(node) | Hit::Input(node, _)) => {
-                        let mut selected = state.selected.peek().clone();
-                        if shift {
-                            selected = match selected {
-                                Selection::Nodes(mut nodes) => {
-                                    if let Some(at) = nodes.iter().position(|id| *id == node) {
-                                        nodes.remove(at);
-                                    } else {
-                                        nodes.push(node.clone());
-                                    }
-                                    Selection::Nodes(nodes)
-                                }
-                                _ => Selection::Nodes(vec![node.clone()]),
-                            };
-                        } else if !selected.has(&node) {
-                            selected = Selection::Nodes(vec![node.clone()]);
-                        }
-                        let origins = match &selected {
-                            Selection::Nodes(nodes) => {
-                                let draft = state.draft.peek();
-                                nodes
-                                    .iter()
-                                    .filter_map(|id| {
-                                        let doc = &draft.as_ref()?.doc;
-                                        Some((id.clone(), node_position(doc, id)?))
-                                    })
-                                    .collect()
-                            }
-                            _ => Vec::new(),
-                        };
-                        if *state.selected.peek() != selected {
-                            state.selected.set(selected);
-                        }
-                        Gesture::Move { from: world, origins, moved: false }
-                    }
-                    // Ports and nodes win over a line drawn under them: a line takes only a
-                    // press nothing else claims.
-                    None if let Some(edge) = dom::target_attribute(&event, "data-edge-hit") => {
-                        state.selected.set(Selection::Edge(edge));
-                        state.lineage.set(None);
-                        dom::focus(CANVAS_SELECTOR);
-                        return;
-                    }
-                    None if shift => Gesture::Band { a: world, b: world },
-                    None => {
-                        if *state.selected.peek() != Selection::None {
-                            state.selected.set(Selection::None);
-                        }
-                        state.lineage.set(None);
-                        Gesture::Pan { from: screen, origin: viewport }
-                    }
-                };
-                state.gesture.set(Some(gesture));
-            },
-            onpointermove: move |event: PointerEvent| {
-                let Some(gesture) = state.gesture.peek().clone() else {
-                    return;
-                };
-                let client = event.client_coordinates();
-                let screen = state.local(Point::new(client.x, client.y));
-                let world = state.viewport.peek().to_world(screen);
-                match gesture {
-                    Gesture::Pan { from, origin } => {
-                        state.viewport.set(origin.panned(screen.x - from.x, screen.y - from.y));
-                        state.touched.set(true);
-                    }
-                    Gesture::Move { from, origins, moved } => {
-                        let (dx, dy) = (world.x - from.x, world.y - from.y);
-                        let zoom = state.viewport.peek().zoom;
-                        if !moved && dx.hypot(dy) * zoom < DRAG_THRESHOLD_PX {
-                            return;
-                        }
-                        let ops: Vec<FlowEditOp> = origins
-                            .iter()
-                            .map(|(node, origin)| FlowEditOp::MoveNode {
-                                node: node.clone(),
-                                pos: Position { x: snap(origin.x + dx), y: snap(origin.y + dy) },
-                            })
-                            .collect();
-                        let kinds = FlowState::kinds(session);
-                        if let Some(draft) = state.draft.write().as_mut() {
-                            draft.apply(&ops, &kinds);
-                        }
-                        state.gesture.set(Some(Gesture::Move { from, origins, moved: true }));
-                    }
-                    Gesture::Connect { node, port, from, .. } => {
-                        state.gesture.set(Some(Gesture::Connect { node, port, from, to: world }));
-                    }
-                    Gesture::Band { a, .. } => state.gesture.set(Some(Gesture::Band { a, b: world })),
-                }
-            },
-            onpointerup: move |event: PointerEvent| {
-                let Some(gesture) = state.gesture.take() else {
-                    // A press that began elsewhere: a request carried out of the sidebar.
-                    let mut carried = session.flow_carried;
-                    if let Some(request) = carried.take() {
-                        let client = event.client_coordinates();
-                        let mut flow_drop = session.flow_drop;
-                        flow_drop.set(Some(FlowDrop { x: client.x, y: client.y, ..request }));
-                    }
-                    return;
-                };
-                match gesture {
-                    Gesture::Move { origins, moved: true, .. } => {
-                        let draft = state.draft.peek();
-                        let Some(doc) = draft.as_ref().map(|draft| &draft.doc) else {
-                            return;
-                        };
-                        let ops = origins
-                            .iter()
-                            .filter_map(|(node, _)| Some(FlowEditOp::MoveNode { node: node.clone(), pos: node_position(doc, node)? }))
-                            .collect();
-                        let inverse = origins
-                            .iter()
-                            .map(|(node, pos)| FlowEditOp::MoveNode { node: node.clone(), pos: *pos })
-                            .collect();
-                        drop(draft);
-                        state.commit(session, workspace, ops, inverse);
-                    }
-                    Gesture::Connect { node, port, to, .. } => {
-                        let hit = scene.peek().hit(to, state.viewport.peek().zoom);
-                        if let Some(Hit::Input(target, target_port)) = hit
-                            && target != node
-                        {
-                            let id = state.new_id();
-                            state.edit(session, workspace, vec![FlowEditOp::Connect {
-                                id: Some(id),
-                                source: node,
-                                source_port: port,
-                                target,
-                                target_port,
-                            }]);
-                        }
-                    }
-                    Gesture::Band { a, b } => {
-                        let nodes = scene.peek().within(a, b);
-                        state.selected.set(if nodes.is_empty() { Selection::None } else { Selection::Nodes(nodes) });
-                    }
-                    _ => {}
-                }
-            },
-            onpointercancel: move |_| state.gesture.set(None),
-            onkeydown: move |event: KeyboardEvent| canvas_key(state, session, key_workspace, &event),
-            div {
-                class: "absolute top-0 left-0 origin-top-left",
-                style: "transform: translate({viewport.x}px, {viewport.y}px) scale({viewport.zoom})",
-                SceneLayer { scene, row }
-            }
-            if let Some(d) = preview {
-                svg { class: "pointer-events-none absolute inset-0 size-full overflow-visible",
-                    path { d, fill: "none", class: "stroke-accent", stroke_width: "1" }
-                }
-            }
-            if let Some(style) = band {
-                div { class: "pointer-events-none absolute rounded-xs border border-accent", style }
-            }
-            if empty {
-                div { class: "pointer-events-none absolute inset-0 flex items-center justify-center",
-                    p { class: "text-xs text-ink-faint", "Drag a node from the palette, or a request from the sidebar." }
-                }
-            }
-            div { class: OVERLAY,
-                button {
-                    r#type: "button",
-                    class: OVERLAY_BUTTON,
-                    "aria-label": "Zoom out",
-                    title: "Zoom out",
-                    onpointerdown: move |event| event.stop_propagation(),
-                    onclick: move |_| {
-                        let (width, height) = *state.size.peek();
-                        let current = *state.viewport.peek();
-                        state.viewport.set(current.zoomed_at(Point::new(width / 2.0, height / 2.0), 1.0 / ZOOM_STEP));
-                        state.touched.set(true);
-                    },
-                    {glyph(icons::ZOOM_OUT, ICON_SIZE, "")}
-                }
-                span { id: "flow-zoom", class: "w-10 text-center font-mono text-2xs text-ink-dim tabular-nums", "{zoom}%" }
-                button {
-                    r#type: "button",
-                    class: OVERLAY_BUTTON,
-                    "aria-label": "Zoom in",
-                    title: "Zoom in",
-                    onpointerdown: move |event| event.stop_propagation(),
-                    onclick: move |_| {
-                        let (width, height) = *state.size.peek();
-                        let current = *state.viewport.peek();
-                        state.viewport.set(current.zoomed_at(Point::new(width / 2.0, height / 2.0), ZOOM_STEP));
-                        state.touched.set(true);
-                    },
-                    {glyph(icons::ZOOM_IN, ICON_SIZE, "")}
-                }
-                button {
-                    id: "flow-fit",
-                    r#type: "button",
-                    class: OVERLAY_BUTTON,
-                    "aria-label": "Fit the flow",
-                    title: "Fit the flow",
-                    onpointerdown: move |event| event.stop_propagation(),
-                    onclick: move |_| {
-                        let (width, height) = *state.size.peek();
-                        if let Some(bounds) = scene.peek().bounds() {
-                            state.viewport.set(Viewport::fit(bounds, width, height));
-                        }
-                        state.touched.set(false);
-                    },
-                    {glyph(icons::FIT, ICON_SIZE, "")}
-                }
-            }
-        }
-    }
-}
-
-fn canvas_key(mut state: FlowState, session: SessionStore, workspace: WorkspaceStore, event: &KeyboardEvent) {
-    let modifiers = event.modifiers();
-    let command = modifiers.meta() || modifiers.ctrl();
-    let key = event.key();
-    if command && key == Key::Character("z".to_owned()) {
-        event.prevent_default();
-        state.undo(session, workspace);
-        return;
-    }
-    let selected = state.selected.peek().clone();
-    let nudge = match key {
-        Key::ArrowLeft => Some((-GRID, 0.0)),
-        Key::ArrowRight => Some((GRID, 0.0)),
-        Key::ArrowUp => Some((0.0, -GRID)),
-        Key::ArrowDown => Some((0.0, GRID)),
-        _ => None,
-    };
-    match (key, &selected) {
-        (Key::Delete | Key::Backspace, Selection::Nodes(nodes)) => {
-            event.prevent_default();
-            let ops = nodes
-                .iter()
-                .map(|node| FlowEditOp::DeleteNode { node: node.clone() })
-                .collect();
-            state.selected.set(Selection::None);
-            state.edit(session, workspace, ops);
-        }
-        (Key::Delete | Key::Backspace, Selection::Edge(edge)) => {
-            event.prevent_default();
-            let op = FlowEditOp::Disconnect {
-                connection: edge.clone(),
-            };
-            state.selected.set(Selection::None);
-            state.edit(session, workspace, vec![op]);
-        }
-        (Key::Escape, _) => {
-            let file = state.node_id.peek().clone();
-            if session.flow_runs.peek().live(&file).is_some() {
-                cancel_flow(session, &file);
-            } else {
-                state.selected.set(Selection::None);
-                state.lineage.set(None);
-            }
-        }
-        (Key::Enter, Selection::Nodes(nodes)) if nodes.len() == 1 => {
-            event.prevent_default();
-            dom::focus("#flow-inspector");
-        }
-        (_, Selection::Nodes(nodes)) if nudge.is_some() => {
-            event.prevent_default();
-            let (dx, dy) = nudge.unwrap_or_default();
-            let draft = state.draft.peek();
-            let Some(doc) = draft.as_ref().map(|draft| &draft.doc) else {
-                return;
-            };
-            let ops = nodes
-                .iter()
-                .filter_map(|node| {
-                    let pos = node_position(doc, node)?;
-                    Some(FlowEditOp::MoveNode {
-                        node: node.clone(),
-                        pos: Position {
-                            x: pos.x + dx,
-                            y: pos.y + dy,
-                        },
-                    })
-                })
-                .collect();
-            drop(draft);
-            state.edit(session, workspace, ops);
-        }
-        _ => {}
-    }
-}
-
-/// The world layer's contents: edges under nodes. It reads no viewport, so a pan repaints only
-/// the transform above it.
-#[component]
-fn SceneLayer(scene: Memo<Scene>, row: f64) -> Element {
-    let state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
-    let look = use_memo(move || {
-        let runs = session.flow_runs.read();
-        let replayed = state.replayed.read();
-        let file = state.node_id.read();
-        let run = shown_run(&runs, &replayed, &state.pick.read(), &file)?;
-        let look = match *state.scrub.read() {
-            Some(seq) => run.at(seq).look(),
-            None => run.fold.look(),
-        };
-        Some((look, run.live, run.started))
-    });
-    let scene = scene.read();
-    let draft = state.draft.read();
-    let Some(Draft {
-        doc, view: Some(view), ..
-    }) = draft.as_ref()
-    else {
-        return rsx! {};
-    };
-    let selected = state.selected.read().clone();
-    let lineage = state.lineage.read();
-    let look = look.read();
-    let clock = (state.clock)();
-    let (look, live, started) = match look.as_ref() {
-        Some((look, live, started)) => (Some(look), *live, *started),
-        None => (None, false, 0.0),
-    };
-    let now = if live {
-        (clock - started).max(look.map_or(0.0, |look| look.t_ms))
-    } else {
-        look.map_or(0.0, |look| look.t_ms)
-    };
-    let order = scene.reading_order(row);
-
-    // The edge layer is as large as what it draws, so a click on a line lands on it.
-    let bounds = scene.bounds().unwrap_or_default();
-    let (left, top) = (bounds.x - EDGE_PAD, bounds.y - EDGE_PAD);
-    let (width, height) = (bounds.width + EDGE_PAD * 2.0, bounds.height + EDGE_PAD * 2.0);
-
-    let present: HashSet<&str> = view.nodes.iter().map(|node| node.id.as_str()).collect();
-    let ghosts: Vec<String> = {
-        let runs = session.flow_runs.read();
-        let replayed = state.replayed.read();
-        let file = state.node_id.read();
-        shown_run(&runs, &replayed, &state.pick.read(), &file)
-            .filter(|run| run.graph_hash().is_some_and(|hash| hash != view.graph_hash))
-            .map(|run| run.ghosts(&present))
-            .unwrap_or_default()
-    };
-
-    rsx! {
-        svg {
-            class: "pointer-events-none absolute overflow-visible",
-            style: "left: {left}px; top: {top}px",
-            width: "{width}",
-            height: "{height}",
-            view_box: "{left} {top} {width} {height}",
-            for edge in scene.edges.iter() {
-                {
-                    let d = path(&edge.points);
-                    let lit = lineage.as_ref().is_some_and(|lineage| lineage.lights(&edge.source, &edge.source_port, &edge.target));
-                    let chosen = selected == Selection::Edge(edge.id.clone());
-                    let carried_last = look
-                        .and_then(|look| look.last_emit.as_ref())
-                        .is_some_and(|(node, port)| *node == edge.source && *port == edge.source_port);
-                    let stroke = if chosen || lit {
-                        "stroke-accent"
-                    } else if lineage.is_some() {
-                        "stroke-line"
-                    } else if carried_last {
-                        "stroke-ink-dim"
-                    } else {
-                        "stroke-line-strong"
-                    };
-                    rsx! {
-                        g { key: "{edge.id}",
-                            path {
-                                d: "{d}",
-                                fill: "none",
-                                class: "{stroke}",
-                                stroke_width: "1",
-                                vector_effect: "non-scaling-stroke",
-                                "data-edge": "{edge.id}",
-                            }
-                            path {
-                                d: "{d}",
-                                fill: "none",
-                                stroke: "transparent",
-                                stroke_width: "{PORT_DOT}",
-                                pointer_events: "stroke",
-                                "data-edge-hit": "{edge.id}",
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for edge in scene.edges.iter() {
-            if let Some(count) = look.and_then(|look| look.carried.get(&(edge.source.clone(), edge.source_port.clone()))).filter(|count| **count > 1) {
-                {
-                    let at = crate::model::flow::geometry::midpoint(&edge.points);
-                    rsx! {
-                        span {
-                            key: "count-{edge.id}",
-                            class: "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 bg-canvas px-0.5 font-mono text-2xs text-ink-faint tabular-nums",
-                            style: "left: {at.x}px; top: {at.y}px",
-                            "{count}"
-                        }
-                    }
-                }
-            }
-        }
-        for id in order {
-            {
-                let Some(shape) = scene.node(&id) else {
-                    return rsx! {};
-                };
-                let Some(node) = view.nodes.iter().find(|node| node.id == id) else {
-                    return rsx! {};
-                };
-                let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
-                let config = doc.pointer(&format!("/flow/nodes/{id}/config")).cloned().unwrap_or(Value::Null);
-                let request = kind.and_then(|kind| request_summary(kind, &config));
-                let node_look = look.and_then(|look| look.nodes.get(&id));
-                let dim = lineage.as_ref().is_some_and(|lineage| !lineage.nodes.contains(&id))
-                    || (look.is_some() && node_look.is_none());
-                let is_selected = selected.has(&id);
-                let failed = node_look.and_then(|look| look.summary.as_ref()).is_some_and(|summary| summary.failed);
-                let edge_class = if is_selected {
-                    "border-accent"
-                } else if !node.known {
-                    "border-dashed border-line-strong"
-                } else {
-                    "border-line"
-                };
-                let rect = shape.rect;
-                let rows = node.inputs.len().max(node.outputs.len());
-                let state_name = match node_look.map(|look| &look.phase) {
-                    _ if failed => "failed",
-                    Some(Phase::Running { .. }) => "running",
-                    Some(Phase::Waiting { .. }) => "waiting",
-                    Some(Phase::Done { .. }) => "done",
-                    _ => "idle",
-                };
-                let status = match node_look {
-                    Some(NodeLook { phase: Phase::Running { .. }, .. }) => rsx! { span { class: "shrink-0 text-xs text-ink-dim", "running" } },
-                    Some(NodeLook { phase: Phase::Waiting { since, .. }, .. }) => {
-                        let text = waited(*since, now);
-                        rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{text}" } }
-                    }
-                    Some(NodeLook { summary: Some(summary), .. }) => match (&summary.status, summary.failed) {
-                        (_, true) => tone_tag(&summary.text, Tone::Danger),
-                        (Some(status), false) => rsx! {
-                            span { class: "flex shrink-0 items-center gap-1",
-                                {status_tag(status)}
-                            }
-                        },
-                        (None, false) => rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-dim", "{summary.text}" } },
-                    },
-                    _ => rsx! {},
-                };
-                let took = node_look
-                    .and_then(|look| look.summary.as_ref())
-                    .filter(|summary| summary.status.is_some() && !summary.failed)
-                    .and_then(|summary| summary.text.split_once(" · ").map(|(_, took)| took.to_owned()));
-                let (glyph_path, tint) = kind.map_or((icons::REQUEST, "text-ink-faint"), |kind| group_glyph(kind.group));
-                let title = if node.known { node.title.clone() } else { node.type_id.clone() };
-                let mut select = state.selected;
-                let focus_id = id.clone();
-                rsx! {
-                    div {
-                        key: "{id}",
-                        class: if dim { format!("{NODE} opacity-40") } else { NODE.to_owned() },
-                        style: "left: {rect.x}px; top: {rect.y}px; width: {rect.width}px; height: {rect.height}px",
-                        tabindex: "0",
-                        role: "group",
-                        "aria-label": "{title}",
-                        "data-node": "{id}",
-                        "data-state": state_name,
-                        "data-selected": "{is_selected}",
-                        onfocus: move |_| {
-                            if !select.peek().has(&focus_id) {
-                                select.set(Selection::Nodes(vec![focus_id.clone()]));
-                            }
-                        },
-                        div { class: "flex h-row shrink-0 items-center gap-1.5 px-2",
-                            {glyph(glyph_path, ICON_SIZE, &format!("shrink-0 {tint}"))}
-                            if node.known {
-                                span { class: "min-w-0 flex-1 truncate text-sm text-ink", "{title}" }
-                            } else {
-                                span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
-                            }
-                            {status}
-                            if let Some(took) = took {
-                                span { class: "shrink-0 font-mono text-2xs text-ink-faint tabular-nums", "{took}" }
-                            }
-                        }
-                        if shape.summary {
-                            div { class: "flex h-row shrink-0 items-center gap-1.5 px-2 font-mono text-2xs",
-                                if let Some((method, _, path)) = request.clone() {
-                                    span { class: "shrink-0 uppercase {method_class(method.as_deref())}", "{method.clone().unwrap_or_default()}" }
-                                    span { class: "min-w-0 truncate text-ink-faint", title: "{path}", "{path}" }
-                                }
-                            }
-                        }
-                        for index in 0..rows {
-                            div { key: "{index}", class: PORT_ROW,
-                                span { class: "min-w-0 truncate", {node.inputs.get(index).map(|port| port.label.clone()).unwrap_or_default()} }
-                                span { class: "min-w-0 truncate text-right", {node.outputs.get(index).map(|port| port.label.clone()).unwrap_or_default()} }
-                            }
-                        }
-                        for (index, port) in node.inputs.iter().enumerate() {
-                            {
-                                let (_, at) = &shape.inputs[index];
-                                let top = at.y - rect.y - PORT_DOT / 2.0;
-                                let fill = if port.role == PortRole::Trigger { "border border-glyph bg-panel" } else { "bg-glyph" };
-                                rsx! {
-                                    span {
-                                        key: "in-{port.id}",
-                                        class: "{DOT} {fill}",
-                                        style: "left: -4px; top: {top}px",
-                                        "data-port": "{port.id}",
-                                        "data-side": "input",
-                                    }
-                                }
-                            }
-                        }
-                        for (index, port) in node.outputs.iter().enumerate() {
-                            {
-                                let (_, at) = &shape.outputs[index];
-                                let top = at.y - rect.y - PORT_DOT / 2.0;
-                                let fill = if port.role == PortRole::Trigger { "border border-glyph bg-panel" } else { "bg-glyph" };
-                                rsx! {
-                                    span {
-                                        key: "out-{port.id}",
-                                        class: "{DOT} {fill}",
-                                        style: "right: -4px; top: {top}px",
-                                        "data-port": "{port.id}",
-                                        "data-side": "output",
-                                    }
-                                }
-                            }
-                        }
-                        span { class: "{NODE_EDGE} {edge_class}" }
-                    }
-                }
-            }
-        }
-        for (index, ghost) in ghosts.iter().enumerate() {
-            {
-                let x = bounds.right() + GHOST_GAP;
-                let y = bounds.y + index as f64 * (row + GHOST_GAP / 2.0);
-                rsx! {
-                    div {
-                        key: "ghost-{ghost}",
-                        class: "pointer-events-none absolute flex h-row items-center rounded-md border border-dashed border-line-strong px-2 font-mono text-xs text-ink-faint",
-                        style: "left: {x}px; top: {y}px; width: {NODE_WIDTH}px",
-                        "data-ghost": "{ghost}",
-                        "{ghost}"
-                    }
-                }
             }
         }
     }
