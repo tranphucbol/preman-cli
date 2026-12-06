@@ -481,34 +481,54 @@ theme's colours (`FLOW_TOKENS` in `theme.rs`; `generate.rs` derives it for the v
 canvas, panel, control and the two lines, and `audit_flow` holds every bundled theme to its
 contrasts):
 
-| Token              | What it paints                                                   |
-| ------------------ | ---------------------------------------------------------------- |
-| `flow-ground`      | the canvas under the cards, a step below `canvas`                |
-| `flow-dot`         | the dot grid on the ground, barely there                         |
-| `node`             | a card, and the hollow of a free port handle                     |
-| `node-head`        | a card's header band, one neutral step from `node` toward ink    |
-| `node-border`      | a card's 1px border at rest                                      |
-| `wire`             | a wire, a port handle's ring, a wired handle's fill              |
-| `shadow-node`      | a card at rest                                                   |
-| `shadow-node-lift` | a selected or dragged card                                       |
-| `radius-node` 10px | a card's corners; off the island ladder, a card is not a control |
+| Token              | What it paints                                                    |
+| ------------------ | ----------------------------------------------------------------- |
+| `flow-ground`      | the canvas under the cards, a step below `canvas`                 |
+| `flow-dot`         | the dot grid on the ground, barely there                          |
+| `flow-handle`      | a port handle, the short bar on a card's edge                     |
+| `flow-data`        | the dot on a port that carried a packet, and the panel's tab line |
+| `node`             | a card's body                                                     |
+| `node-head`        | a card's header band, one neutral step from `node` toward ink     |
+| `node-well`        | the inset box that names a card's request                         |
+| `node-border`      | a card's 1px border at rest                                       |
+| `node-halo`        | the 7px ring around every card, drawn with its shadow             |
+| `wire`             | a wire                                                            |
+| `shadow-node`      | a card at rest, its halo included                                 |
+| `shadow-node-lift` | a selected or dragged card, and its Input and Output panel        |
+| `radius-node` 10px | a card's corners; off the island ladder, a card is not a control  |
+| `text-card` 15px   | a card's title, and nothing else                                  |
 
-A dark card is a small step above its ground and its shadow does the lifting; a light card is
-white on a grey ground with a soft shadow. The header row sits on `node-head`, a tone and never a
-hue (never the kind's colour; the glyph keeps that), rounded at the top, square at the bottom over a
-`line` hairline, inside the card's one border; it brightens to `hover` only while editing. Below it
-nothing is boxed: no well, no footer. Areas part by spacing, and the other line is the `line`
-hairline between a node's inputs and its outputs. Every part comes from the kind's descriptor and the run, never from a type id:
-the title row (16px group glyph tinted with the data's colour, the title, the status on the right),
-one line naming the request or the descriptor's `summary_field`, one row per port, and an error
-line when the node failed. A setting that is not one of those is edited in the side panel's Config
-tab, never on the card. Its height is `geometry.rs`'s `Layout::of` from the density row and the
-row count, never measured.
+A card follows Postman Flows' block. A dark card is a small step above its ground and its shadow
+and halo do the lifting; a light card is white on a grey ground. Every part comes from the kind's
+descriptor and the run, never from a type id, and its height is `geometry.rs`'s `Layout::of` from
+the density row, never measured:
 
-State never tints a card, its header included. The status words carry it (`status_tone` for an HTTP code, `ok` for a
-done node, `danger` for a failure, `accent` for running, `ink-faint` for waiting and never ran);
-the border turns `accent` when selected and `danger` when failed, and a node a replayed run never
-reached fades to 42%. Lineage lights wires and handles in `accent` and nothing else.
+- the header band on `node-head` over a `line` hairline, rounded at the top inside the card's one
+  border: the 18px group glyph in the data's colour, the title, and on the right the status or, for a
+  sink with a choice, its mode (`Auto ⌄`). The band is a tone, never the kind's hue, and brightens to
+  `hover` only while editing. Start (an entry kind: no inputs) has no band: a 12px `accent` trigger
+  stripe on its left edge, its title row, then a row per input with an output handle;
+- the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
+  the method in its colour and the request's name. Never the URL, never a `{{variable}}`;
+- the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
+  signal glyph, a data port with its shape in mono `ink-faint` (`()` object, `[]` list, `Aa` text,
+  `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;
+- the variables, any grown input ports, under a folding header on `node-head` (`⌄ 2 request
+variables`), a 40px row each with its handle on the left and on the right an inline value, a chip
+  naming the wire's source (`Start user`) or the path read from it (`⌖ body.token Aa`);
+- a sink's value: the status as a bordered chip, then the JSON tree.
+
+Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target around them. Wires are
+2px `wire`, orthogonal, with 10px rounded corners. Values are never written on a card: the selected
+card's Input and Output panel, 8px under it at its width, shows the packets as a JSON tree in the
+syntax colours, and its pin keeps it open after the card is deselected. Anything else is edited in
+the side panel's Config tab.
+
+State never tints a card, its header included. The status words carry it (`status_tone` for an
+HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `ink-faint` for
+waiting and never ran); the border turns 2px `accent` when selected and `danger` when failed, and a
+node a run never reached fades to 42%. Lineage lights wires and handles in `accent` and nothing
+else.
 
 ## Saying something went wrong
 
