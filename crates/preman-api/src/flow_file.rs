@@ -1,0 +1,179 @@
+//! A new `.flow` file, written the way Postman's Local Mode exports one (decision 103): the same
+//! keys in the same order, tab-indented, every map empty until the canvas fills it.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use preman_errors::PremanError;
+use preman_workspace::atomic::write_file_atomic;
+use preman_workspace::paths::{flow_path_for, flows_dir_for, sanitise_segment};
+use serde::Serialize;
+use serde_json::json;
+use serde_json::ser::{PrettyFormatter, Serializer};
+
+use crate::fs::{io_error, usage};
+
+const FLOW_INDENT: &[u8] = b"\t";
+const EXPORTED_USING: &str = "Postman/Local Mode";
+const FLOW_VERSION: u32 = 1;
+const SECONDS_PER_DAY: u64 = 86_400;
+const SECONDS_PER_HOUR: u64 = 3600;
+const SECONDS_PER_MINUTE: u64 = 60;
+const MS_PER_SECOND: u64 = 1000;
+const UUID_BYTES: usize = 16;
+/// RFC 4122 version 4: the version nibble and the variant bits.
+const UUID_VERSION: u8 = 0x40;
+const UUID_VARIANT: u8 = 0x80;
+const LOW_NIBBLE: u8 = 0x0f;
+const LOW_SIX_BITS: u8 = 0x3f;
+
+/// Writes `<name>.flow` into `postman/flows` and answers its path.
+pub fn create_flow_file(root: &str, name: &str) -> Result<String, PremanError> {
+    let clean = sanitise_segment(name)?;
+    let dir = flows_dir_for(root);
+    std::fs::create_dir_all(&dir).map_err(|e| io_error(&e, "mkdir", &dir))?;
+    let file = flow_path_for(&dir, &clean)?;
+    write_file_atomic(&file, &skeleton(&clean, &uuid()?, &now_iso()))?;
+    Ok(file)
+}
+
+/// Postman's empty flow, as `flow-file` reads it back.
+#[must_use]
+pub fn skeleton(name: &str, id: &str, exported_at: &str) -> String {
+    let doc = json!({
+        "version": FLOW_VERSION,
+        "name": name,
+        "description": "",
+        "flow": {
+            "description": "",
+            "nodes": {},
+            "connections": {},
+            "annotations": {},
+            "groups": {},
+            "webhook": { "payloadContent": "body-only", "responseType": "default" },
+            "forms": {},
+            "modules": {},
+            "io": {},
+            "ports": {},
+            "meta": {},
+            "scenes": {},
+            "scenarios": {},
+            "config": { "definitions": {}, "constants": {} }
+        },
+        "lockbox": {},
+        "info": { "_postman_id": id },
+        "_postman_exported_at": exported_at,
+        "_postman_exported_using": EXPORTED_USING,
+    });
+    let mut out = Vec::new();
+    let mut serializer =
+        Serializer::with_formatter(&mut out, PrettyFormatter::with_indent(FLOW_INDENT));
+    doc.serialize(&mut serializer)
+        .expect("a JSON value always serializes");
+    let mut text = String::from_utf8(out).expect("serde_json writes UTF-8");
+    text.push('\n');
+    text
+}
+
+fn uuid() -> Result<String, PremanError> {
+    let mut bytes = [0u8; UUID_BYTES];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| usage("cannot draw a flow id", [error.to_string()]))?;
+    bytes[6] = (bytes[6] & LOW_NIBBLE) | UUID_VERSION;
+    bytes[8] = (bytes[8] & LOW_SIX_BITS) | UUID_VARIANT;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+/// `new Date().toISOString()`.
+fn now_iso() -> String {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(0));
+    iso_from_ms(ms)
+}
+
+fn iso_from_ms(ms: u64) -> String {
+    let seconds = ms / MS_PER_SECOND;
+    let days = seconds / SECONDS_PER_DAY;
+    let of_day = seconds % SECONDS_PER_DAY;
+    let (year, month, day) = civil_from_days(i64::try_from(days).unwrap_or(0));
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        of_day / SECONDS_PER_HOUR,
+        of_day / SECONDS_PER_MINUTE % SECONDS_PER_MINUTE,
+        of_day % SECONDS_PER_MINUTE,
+        ms % MS_PER_SECOND
+    )
+}
+
+/// Howard Hinnant's `civil_from_days`: the proleptic Gregorian date `days` after 1970-01-01.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (
+        year,
+        u32::try_from(month).unwrap_or(1),
+        u32::try_from(day).unwrap_or(1),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    #[test]
+    fn given_a_time_when_formatted_then_it_reads_like_to_iso_string() {
+        assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_from_ms(1_764_493_964_512), "2025-11-30T09:12:44.512Z");
+    }
+
+    #[test]
+    fn given_a_drawn_id_when_formatted_then_it_is_a_version_four_uuid() {
+        let id = uuid().expect("an id");
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+    }
+
+    #[test]
+    fn given_the_skeleton_when_parsed_then_it_has_postmans_keys_in_order() {
+        let text = skeleton("Checkout", "id", "2026-01-01T00:00:00.000Z");
+        let doc: Value = serde_json::from_str(&text).expect("JSON");
+        let keys: Vec<&str> = doc
+            .as_object()
+            .expect("an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "version",
+                "name",
+                "description",
+                "flow",
+                "lockbox",
+                "info",
+                "_postman_exported_at",
+                "_postman_exported_using"
+            ]
+        );
+        assert!(text.starts_with("{\n\t\"version\": 1,\n\t\"name\": \"Checkout\","));
+        assert_eq!(doc["flow"]["nodes"], json!({}));
+    }
+}

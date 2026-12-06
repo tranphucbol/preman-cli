@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::flow::{FlowEnvelope, FlowRunRequest};
 use crate::run::{FailureLocation, RunArgs, RunEvent, double_option};
 use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
@@ -417,6 +418,19 @@ pub enum EngineCall {
     BodyRelease {
         handle: String,
     },
+    /// Every node kind preman runs, as the palette and the inspector draw them: a
+    /// `Vec<KindDescriptor>`.
+    FlowKinds,
+    /// Compiles the flow and starts it; a flow that does not compile is this call's error. The
+    /// answer is a `RunAcknowledgement`; the run's events arrive as `flow-event` pushes and end
+    /// with one `flow-done`.
+    FlowRun {
+        args: FlowRunRequest,
+    },
+    /// Stops a flow run; its `run-end` says the user cancelled it.
+    FlowCancel {
+        run_id: String,
+    },
 }
 
 /// The answer to one request: `{id, ok: true, data}` or `{id, ok: false, error}`. `data`'s shape
@@ -501,6 +515,17 @@ pub enum EnginePush {
         run_id: String,
         warnings: Vec<String>,
         cancelled: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<EngineError>,
+    },
+    /// A flow run's events in order, gathered for up to 50 ms so a busy run paints once a frame.
+    FlowEvent {
+        events: Vec<FlowEnvelope>,
+    },
+    /// The terminal signal for a flow run, after its last `flow-event`; `error` only when the run
+    /// failed before it could say why in a `run-end`.
+    FlowDone {
+        run_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<EngineError>,
     },

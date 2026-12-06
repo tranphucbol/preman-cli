@@ -4551,6 +4551,7 @@ dependencies = [
  "inquire",
  "preman-api",
  "preman-errors",
+ "preman-flow",
  "preman-grpc",
  "preman-history",
  "preman-http",
@@ -4575,6 +4576,7 @@ name = "preman-api"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "getrandom 0.3.4",
  "indexmap 2.14.2",
  "notify",
  "preman-auth",
@@ -4641,6 +4643,7 @@ dependencies = [
  "objc2-foundation",
  "preman-api",
  "preman-appearance",
+ "preman-flow",
  "preman-history",
  "preman-postman",
  "preman-protocol",

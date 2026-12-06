@@ -19,6 +19,7 @@
 pub mod catalog;
 pub mod command;
 pub mod environments;
+pub mod flow_file;
 mod fs;
 pub mod git;
 pub mod grep;

@@ -21,17 +21,19 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::interpolate::DynamicSource;
+use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::js;
 use preman_workspace::path;
 use preman_workspace::paths::{
-    ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, definition_path_for, node_id_for, path_for_personal_id,
-    personal_environments_dir_for,
+    ENVIRONMENT_SUFFIX, FLOW_SUFFIX, REQUEST_SUFFIX, definition_path_for, node_id_for,
+    path_for_personal_id, personal_environments_dir_for,
 };
 use preman_workspace::text::exists;
 use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, NodeKind, build_catalog, refresh_catalog};
+use crate::flow_file::create_flow_file;
 use crate::fs::{is_dir, usage};
 use crate::git::{GitStatus, read_git_status};
 use crate::grep::{GrepResult, grep_workspace};
@@ -63,6 +65,8 @@ pub enum DocumentKind {
     Folder,
     Request,
     Environment,
+    /// A `.flow` file: `text` is its JSON, `data` what the engine makes of it.
+    Flow,
 }
 
 impl From<NodeKind> for DocumentKind {
@@ -71,6 +75,7 @@ impl From<NodeKind> for DocumentKind {
             NodeKind::Collection => DocumentKind::Collection,
             NodeKind::Folder => DocumentKind::Folder,
             NodeKind::Request => DocumentKind::Request,
+            NodeKind::Flow => DocumentKind::Flow,
         }
     }
 }
@@ -126,6 +131,10 @@ pub enum MutateOp {
         name: String,
         #[serde(default)]
         personal: Option<bool>,
+    },
+    /// An empty flow in `postman/flows`, in Postman's own shape.
+    CreateFlow {
+        name: String,
     },
     DuplicateEnvironment {
         target_id: String,
@@ -443,6 +452,9 @@ impl EngineHost {
         if target.ends_with(ENVIRONMENT_SUFFIX) {
             return Ok(DocumentKind::Environment);
         }
+        if target.ends_with(FLOW_SUFFIX) {
+            return Ok(DocumentKind::Flow);
+        }
         match self
             .ensure_catalog(state)?
             .nodes
@@ -483,9 +495,16 @@ impl EngineHost {
             std::fs::read_to_string(&file)
                 .map_err(|e| usage(format!("cannot read {node_id}"), [format!("Error: {e}")]))?
         };
+        // A flow is JSON, which the engine reads itself: `data` is its parse, or null when it
+        // does not parse, so the tab still opens on the text and says why.
+        let data = if kind == DocumentKind::Flow {
+            serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
+        } else {
+            parsed(&text)?
+        };
         Ok(NodeDocument {
             node_id: node_id.to_string(),
-            data: parsed(&text)?,
+            data,
             file,
             kind,
             text,
@@ -513,6 +532,12 @@ impl EngineHost {
                     Vec::<String>::new(),
                 ));
             }
+            DocumentKind::Flow => {
+                return Err(usage(
+                    "a flow is edited through flow edits, not through field edits",
+                    Vec::<String>::new(),
+                ));
+            }
             DocumentKind::Request => mutate::edit_request_file(&file, edits)?,
             _ => mutate::edit_definition_file(&file, edits)?,
         }
@@ -526,6 +551,32 @@ impl EngineHost {
         let mut state = self.lock()?;
         let (file, kind) = self.locate(&mut state, node_id)?;
         mutate::replace_file_text(&file, text)?;
+        let document = Self::read_located(node_id, file.clone(), kind)?;
+        state.written.insert(file, document.text.clone());
+        Ok(document)
+    }
+
+    /// A flow's text rewritten by `edit` under the write lock, answered with the re-read: the
+    /// caller owns what the edit is (the canvas's splices), the host owns when and how it lands.
+    pub fn edit_flow(
+        &self,
+        node_id: &str,
+        edit: impl FnOnce(&str) -> Result<String, PremanError>,
+    ) -> Result<NodeDocument, PremanError> {
+        let mut state = self.lock()?;
+        let (file, kind) = self.locate(&mut state, node_id)?;
+        if kind != DocumentKind::Flow {
+            return Err(usage(
+                format!("\"{node_id}\" is not a flow"),
+                ["flow edits apply to postman/flows/*.flow files"],
+            ));
+        }
+        let text = std::fs::read_to_string(&file)
+            .map_err(|e| usage(format!("cannot read {node_id}"), [format!("Error: {e}")]))?;
+        let next = edit(&text)?;
+        if next != text {
+            write_file_atomic(&file, &next)?;
+        }
         let document = Self::read_located(node_id, file.clone(), kind)?;
         state.written.insert(file, document.text.clone());
         Ok(document)
@@ -587,6 +638,7 @@ impl EngineHost {
                 }
                 Some(created)
             }
+            MutateOp::CreateFlow { name } => Some(create_flow_file(root, name)?),
             MutateOp::DuplicateEnvironment {
                 target_id,
                 name,

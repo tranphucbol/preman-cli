@@ -302,7 +302,8 @@ impl SessionStore {
             EnginePush::ExternalChange { node_ids } => external_change(workspace, &node_ids),
             EnginePush::GitStatus { status } => workspace.apply_git(Some(status)),
             EnginePush::Degraded { message } => self.degraded.set(Some(message)),
-            EnginePush::Catalog { .. } => {}
+            // The flow canvas (plan 034, phase 3) reads these; until it exists nothing does.
+            EnginePush::Catalog { .. } | EnginePush::FlowEvent { .. } | EnginePush::FlowDone { .. } => {}
         }
     }
 

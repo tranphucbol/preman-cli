@@ -84,12 +84,14 @@ pub enum CatalogNodeKind {
     Collection,
     Folder,
     Request,
+    /// A `.flow` file in `postman/flows`: a top-level row of its own, never inside a collection.
+    Flow,
 }
 
 impl CatalogNodeKind {
     /// A collection or a folder: something that holds other nodes.
     pub fn is_group(self) -> bool {
-        self != Self::Request
+        matches!(self, Self::Collection | Self::Folder)
     }
 }
 
@@ -184,6 +186,8 @@ pub enum DocumentKind {
     Folder,
     Request,
     Environment,
+    /// A flow: `data` is a [`flow::FlowDocument`].
+    Flow,
 }
 
 impl From<CatalogNodeKind> for DocumentKind {
@@ -192,6 +196,7 @@ impl From<CatalogNodeKind> for DocumentKind {
             CatalogNodeKind::Collection => Self::Collection,
             CatalogNodeKind::Folder => Self::Folder,
             CatalogNodeKind::Request => Self::Request,
+            CatalogNodeKind::Flow => Self::Flow,
         }
     }
 }
@@ -223,6 +228,10 @@ pub enum MutateOp {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         personal: Option<bool>,
+    },
+    /// An empty flow in `postman/flows`, in the shape Postman writes one.
+    CreateFlow {
+        name: String,
     },
     DuplicateEnvironment {
         target_id: String,

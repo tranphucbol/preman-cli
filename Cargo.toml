@@ -19,6 +19,7 @@ preman-appearance = { path = "crates/preman-appearance", default-features = fals
 preman-auth = { path = "crates/preman-auth" }
 preman-data = { path = "crates/preman-data" }
 preman-errors = { path = "crates/preman-errors" }
+preman-flow = { path = "crates/preman-flow" }
 preman-golden = { path = "crates/preman-golden" }
 preman-grpc = { path = "crates/preman-grpc" }
 preman-http = { path = "crates/preman-http" }

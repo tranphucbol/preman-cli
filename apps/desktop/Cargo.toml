@@ -28,6 +28,8 @@ preman-postman.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
 # Runs (ADR-039): `run_selection` on a warm run thread, and the one `BodyStore` every run publishes into.
 preman-history.workspace = true
+# Flows: compiling, editing and running `.flow` files (plan 034).
+preman-flow.workspace = true
 preman-runner.workspace = true
 # The JSON and JUnit writers a run is exported with, the ones the CLI's reporters use.
 preman-report.workspace = true

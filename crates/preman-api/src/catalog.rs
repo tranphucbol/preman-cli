@@ -13,8 +13,8 @@ use preman_workspace::environments::list_environments;
 use preman_workspace::js;
 use preman_workspace::path;
 use preman_workspace::paths::{
-    COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, PERSONAL_ID_PREFIX, REQUEST_SUFFIX,
-    RESOURCES_DIR, RESOURCES_FILE, node_id_for,
+    COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, FLOW_SUFFIX, FLOWS_DIR, PERSONAL_ID_PREFIX,
+    POSTMAN_DIR, REQUEST_SUFFIX, RESOURCES_DIR, RESOURCES_FILE, node_id_for,
 };
 use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
 use preman_workspace::resources::load_resources_file;
@@ -34,6 +34,8 @@ pub enum NodeKind {
     Collection,
     Folder,
     Request,
+    /// A `postman/flows/*.flow` file, listed after the collections (decision 19 of plan 034).
+    Flow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,7 +290,61 @@ impl Emit<'_> {
     }
 }
 
+/// A flow's row: its `name`, or its file's stem when the file has none or does not parse, so
+/// a broken flow still opens and shows why.
+fn flow_node(root: &str, file: &str) -> CatalogNode {
+    let stem = path::basename(file)
+        .strip_suffix(FLOW_SUFFIX)
+        .unwrap_or_default()
+        .to_owned();
+    let name = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|doc| doc.get("name")?.as_str().map(str::to_owned))
+        .filter(|name| !name.is_empty())
+        .unwrap_or(stem);
+    CatalogNode {
+        id: node_id_for(root, file),
+        kind: NodeKind::Flow,
+        name,
+        file: file.to_owned(),
+        parent_id: None,
+        depth: COLLECTION_DEPTH,
+        order: ORDER_ABSENT,
+        protocol: None,
+        label: None,
+        auth: None,
+    }
+}
+
+/// Every `*.flow` directly in `postman/flows`, by file name: a rename inside the file moves no
+/// row, so a change to one flow re-reads only its own.
+fn flow_nodes(ws: &Workspace) -> Result<Vec<CatalogNode>, PremanError> {
+    let dir = path::join(&[&ws.postman_dir, FLOWS_DIR]);
+    if !exists(&dir) {
+        return Ok(Vec::new());
+    }
+    let mut files: Vec<String> = read_dir(&dir)?
+        .into_iter()
+        .filter(|(name, kind)| kind.is_file() && name.ends_with(FLOW_SUFFIX))
+        .map(|(name, _)| path::join(&[&dir, &name]))
+        .collect();
+    files.sort();
+    Ok(files.iter().map(|file| flow_node(&ws.root, file)).collect())
+}
+
+fn is_flow_file(id: &str) -> bool {
+    id.strip_prefix(&format!("{POSTMAN_DIR}/{FLOWS_DIR}/"))
+        .is_some_and(|rest| rest.ends_with(FLOW_SUFFIX) && !rest.contains('/'))
+}
+
 fn build_nodes(ws: &Workspace) -> Result<Vec<CatalogNode>, PremanError> {
+    let mut nodes = build_collection_nodes(ws)?;
+    nodes.extend(flow_nodes(ws)?);
+    Ok(nodes)
+}
+
+fn build_collection_nodes(ws: &Workspace) -> Result<Vec<CatalogNode>, PremanError> {
     let collections_dir = path::join(&[&ws.postman_dir, COLLECTIONS_DIR]);
     if !exists(&collections_dir) {
         return Ok(Vec::new());
@@ -373,6 +429,7 @@ pub fn build_catalog(dir: &str) -> Result<Catalog, PremanError> {
 struct Invalidation {
     surroundings: bool,
     requests: Vec<String>,
+    flows: Vec<String>,
     structure: bool,
 }
 
@@ -380,7 +437,7 @@ fn classify(prev: &Catalog, changed: &[String]) -> Invalidation {
     let by_file: HashMap<&str, &CatalogNode> = prev
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Request)
+        .filter(|n| matches!(n.kind, NodeKind::Request | NodeKind::Flow))
         .map(|n| (n.file.as_str(), n))
         .collect();
     let mut out = Invalidation::default();
@@ -393,6 +450,12 @@ fn classify(prev: &Catalog, changed: &[String]) -> Invalidation {
             || id.ends_with(RESOURCES_FILE)
         {
             out.surroundings = true;
+        } else if is_flow_file(&id) {
+            if by_file.contains_key(changed_path.as_str()) && exists(changed_path) {
+                out.flows.push(changed_path.clone());
+            } else {
+                out.structure = true;
+            }
         } else if id.ends_with(&format!("{RESOURCES_DIR}/{DEFINITION_FILE}"))
             || !id.ends_with(REQUEST_SUFFIX)
         {
@@ -425,6 +488,9 @@ pub fn refresh_catalog(prev: &Catalog, changed: &[String]) -> Result<Catalog, Pr
         node.protocol = Some(Protocol::of(&header.kind));
         node.label = header.label;
         rewritten.insert(file.clone(), node);
+    }
+    for file in &invalidation.flows {
+        rewritten.insert(file.clone(), flow_node(&prev.root, file));
     }
     if invalidation.structure {
         let mut catalog = build_catalog(&prev.root)?;

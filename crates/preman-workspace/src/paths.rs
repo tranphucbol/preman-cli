@@ -14,6 +14,9 @@ pub const RESOURCES_DIR: &str = ".resources";
 pub const DEFINITION_FILE: &str = "definition.yaml";
 pub const COLLECTIONS_DIR: &str = "collections";
 pub const ENVIRONMENTS_DIR: &str = "environments";
+/// Postman's flows live flat in `postman/flows`, one `<name>.flow` each (decision 103).
+pub const FLOWS_DIR: &str = "flows";
+pub const FLOW_SUFFIX: &str = ".flow";
 pub const POSTMAN_DIR: &str = "postman";
 pub const DOT_POSTMAN_DIR: &str = ".postman";
 pub const RESOURCES_FILE: &str = "resources.yaml";
@@ -222,6 +225,14 @@ pub fn definition_path_for(dir: &str) -> String {
 
 pub fn collections_dir_for(root: &str) -> String {
     path::join(&[root, POSTMAN_DIR, COLLECTIONS_DIR])
+}
+
+pub fn flows_dir_for(root: &str) -> String {
+    path::join(&[root, POSTMAN_DIR, FLOWS_DIR])
+}
+
+pub fn flow_path_for(dir: &str, name: &str) -> Result<String, PremanError> {
+    resolve_collision(dir, &sanitise_segment(name)?, FLOW_SUFFIX)
 }
 
 /// `collectionDirOf`.

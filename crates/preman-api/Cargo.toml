@@ -23,6 +23,7 @@ preman-tls.workspace = true
 preman-vars.workspace = true
 preman-workspace.workspace = true
 preman-yaml.workspace = true
+getrandom.workspace = true
 indexmap.workspace = true
 prost-reflect.workspace = true
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }

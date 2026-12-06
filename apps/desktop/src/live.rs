@@ -169,7 +169,13 @@ impl Live {
         Some(match &request.call {
             EngineCall::Catalog => respond(id, host.catalog().map_err(engine_error)),
             EngineCall::GitStatus => respond(id, host.git_status().map_err(engine_error)),
-            EngineCall::ReadNode { node_id } => respond(id, host.read_node(node_id).map_err(engine_error)),
+            EngineCall::ReadNode { node_id } => respond(
+                id,
+                host.read_node(node_id)
+                    .map(|document| crate::flows::with_flow_data(host.root(), document))
+                    .map_err(engine_error),
+            ),
+            EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
             EngineCall::WriteNode { node_id, edits } => {
                 respond(id, host.write_node(node_id, &field_edits(edits)).map_err(engine_error))
             }
@@ -326,6 +332,7 @@ impl Live {
                 .map_err(engine_error),
             )),
             Intent::Apply { ops } => Some(respond(INTENT_ID, self.mutate(host, ops))),
+            Intent::FlowEdit { node_id, ops } => Some(respond(INTENT_ID, crate::flows::edit_flow(host, node_id, ops))),
             _ => None,
         }
     }
@@ -382,7 +389,7 @@ pub(crate) mod tests {
         (dir, root)
     }
 
-    fn copy(from: &Path, to: &Path) {
+    pub(crate) fn copy(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for entry in std::fs::read_dir(from).unwrap() {
             let entry = entry.unwrap();
