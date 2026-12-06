@@ -155,6 +155,10 @@ pub mod flow {
     /// packet on the card: both are what a reader looks for, so both hold the non-text minimum.
     pub const HANDLE_ON_GROUND: f64 = 3.0;
     pub const DATA_ON_NODE: f64 = 3.0;
+    /// A wire runs over the ground, between cards: it has to read as a line, if a quiet one.
+    pub const WIRE_ON_GROUND: f64 = 2.5;
+    /// A card's edge where it meets the ground, as against the card it closes.
+    pub const BORDER_ON_GROUND: f64 = 1.3;
 }
 
 /// Every rule `flow` states, as the sentence a failing theme prints. Part of what ships a theme;
@@ -185,6 +189,8 @@ pub fn audit_flow(theme: &Theme) -> Vec<String> {
     at_least("ink", "node-well", flow::INK_ON_NODE);
     at_least("ink-dim", "node-well", flow::INK_DIM_ON_NODE);
     at_least("flow-handle", "flow-ground", flow::HANDLE_ON_GROUND);
+    at_least("wire", "flow-ground", flow::WIRE_ON_GROUND);
+    at_least("node-border", "flow-ground", flow::BORDER_ON_GROUND);
     at_least("flow-data", "node", flow::DATA_ON_NODE);
     for token in METHOD_TOKENS {
         at_least(token, "node", flow::METHOD_ON_NODE);

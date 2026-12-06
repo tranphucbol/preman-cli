@@ -618,7 +618,8 @@ pub fn flow_surfaces(
     let dot = stepped(line, ground, flow_step::DOT, lighter);
     let border = escalate(
         mix(line, line_strong, flow_step::MIDWAY),
-        &[node],
+        // The edge closes the card against the ground as much as it outlines it on the card.
+        &[node, ground],
         flow_step::BORDER,
         extreme,
     );

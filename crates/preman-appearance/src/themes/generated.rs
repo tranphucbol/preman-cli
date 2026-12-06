@@ -167,7 +167,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#eeecf2"),              // node-head
             B("#e4e2e7"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#dbd0ef"),              // node-border
+            B("#d2c8e6"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#968da5"),              // wire
         ],
@@ -335,7 +335,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f1f0ee"),              // node-head
             B("#e7e6e3"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#e4dccf"),              // node-border
+            B("#d6cec2"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#999289"),              // wire
         ],
@@ -503,7 +503,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2f2f2"),              // node-head
             B("#e7e7e7"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#dad9d9"),              // node-border
+            B("#d1d1d1"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#949494"),              // wire
         ],
@@ -671,7 +671,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2efee"),              // node-head
             B("#e7e4e3"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#ddcfd2"),              // node-border
+            B("#d9cbce"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#9d8f92"),              // wire
         ],
@@ -839,7 +839,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#efefed"),              // node-head
             B("#e5e5e3"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#ddded5"),              // node-border
+            B("#cecfc7"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#92938d"),              // wire
         ],
@@ -1007,7 +1007,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f0eeea"),              // node-head
             B("#e5e4e0"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#d3cfc4"),              // node-border
+            B("#d1cdc2"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#95928a"),              // wire
         ],
@@ -1175,7 +1175,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2f1ee"),              // node-head
             B("#e7e7e3"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#dad9cf"),              // node-border
+            B("#d2d0c7"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#95948d"),              // wire
         ],
@@ -2183,7 +2183,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f1efeb"),              // node-head
             B("#e7e5e0"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#e4dbc9"),              // node-border
+            B("#d7cebd"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#999286"),              // wire
         ],
@@ -2351,7 +2351,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f0f0f0"),              // node-head
             B("#e6e6e6"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#d6d6d6"),              // node-border
+            B("#cfcfcf"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#939393"),              // wire
         ],
@@ -2519,7 +2519,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#ebecee"),              // node-head
             B("#e0e1e3"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#ccd3df"),              // node-border
+            B("#c5ccd7"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#8b909a"),              // wire
         ],
@@ -2687,7 +2687,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#eeefef"),              // node-head
             B("#e4e4e5"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#d5d9e1"),              // node-border
+            B("#caced5"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#8f9299"),              // wire
         ],
@@ -2855,7 +2855,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f1f1f0"),              // node-head
             B("#e7e6e6"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#d8d4d0"),              // node-border
+            B("#d3cfcb"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#969390"),              // wire
         ],
@@ -3023,7 +3023,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f1efe7"),              // node-head
             B("#e7e4dd"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#ddd9c7"),              // node-border
+            B("#d1cebd"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#969286"),              // wire
         ],
@@ -3191,7 +3191,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#e6e7e9"),              // node-head
             B("#dcdddf"),              // node-head-hover
             B("#fcfcfd"),              // node-well
-            B("#c5c8d3"),              // node-border
+            B("#c4c7d2"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#8a8c95"),              // wire
         ],
@@ -3359,7 +3359,7 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2f2f2"),              // node-head
             B("#e7e7e7"),              // node-head-hover
             B("#ffffff"),              // node-well
-            B("#e0dddd"),              // node-border
+            B("#d3d0d0"),              // node-border
             B("rgb(16 24 40 / 0.05)"), // node-halo
             B("#949494"),              // wire
         ],
