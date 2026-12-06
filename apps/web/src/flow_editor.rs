@@ -130,8 +130,10 @@ pub struct FlowState {
     pub panel: Signal<Option<Panel>>,
     pub drawer: Signal<bool>,
     pub popup: Signal<Option<Popup>>,
-    /// The nodes whose additional settings are unfolded on the canvas.
+    /// The nodes whose additional settings are unfolded in the Config tab.
     pub expanded: Signal<HashSet<String>>,
+    /// A card is being dragged: the selection rides a little higher while it moves.
+    pub dragging: Signal<bool>,
     /// The field the inspector puts focus in when it opens.
     pub focus_field: Signal<Option<String>>,
     pub history: Resource<Vec<FlowRunRow>>,
@@ -512,6 +514,7 @@ pub fn FlowEditor(node_id: String) -> Element {
         drawer: Signal::new(false),
         popup: Signal::new(None),
         expanded: Signal::new(HashSet::new()),
+        dragging: Signal::new(false),
         focus_field: Signal::new(None),
         history,
     });
@@ -742,7 +745,9 @@ pub fn FlowEditor(node_id: String) -> Element {
                     Toolbar { bottom: if drawer_open { drawer_px } else { 0.0 } }
                     if drawer_open {
                         div {
-                            class: "absolute inset-x-0 bottom-0 z-chrome flex flex-col border-t border-line bg-panel",
+                            // Clips: nothing of the drawer may draw over the canvas above it.
+                            id: "flow-drawer-pane",
+                            class: "absolute inset-x-0 bottom-0 z-chrome flex min-w-0 flex-col overflow-hidden border-t border-line bg-panel",
                             style: "height: {drawer_px}px",
                             Handle {
                                 label: "Resize the run drawer",
@@ -795,6 +800,7 @@ fn Rail(panel: Option<Panel>) -> Element {
     ];
     rsx! {
         div {
+            id: "flow-rail",
             class: "{FLOATING} top-4 right-4 flex flex-col gap-0.5 p-1",
             role: "toolbar",
             "aria-label": "Side panels",

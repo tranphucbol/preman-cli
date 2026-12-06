@@ -12,9 +12,10 @@ use serde_json::{Map, Value, json};
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
 use crate::dom;
 use crate::flow_editor::{FlowState, InspectorTab, Selection, group_glyph, shown_run};
-use crate::icons::{ICON_SIZE, glyph};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::method_class;
 use crate::model::flow::run::{Run, lineage_of};
+use crate::model::flow::view::Sections;
 use crate::session::SessionStore;
 use crate::shell::FIELD;
 use crate::workspace::WorkspaceStore;
@@ -31,6 +32,8 @@ pub const PACKET: &str = "max-h-48 overflow-auto rounded-sm bg-control p-2 font-
 /// An unset choice: the engine applies the kind's own default.
 const DEFAULT_CHOICE: &str = "Default";
 pub const SECTION: &str = "pt-2 text-xs text-ink-dim";
+/// A Config section's heading: what the card's footer and settings row used to say.
+const CONFIG_HEADING: &str = "px-gutter pt-3 pb-1 text-xs font-semibold text-ink-dim";
 /// The `no environment` choice's value; the field is then absent.
 const NONE: &str = "";
 
@@ -92,29 +95,34 @@ pub fn Inspector() -> Element {
 fn NodeInspector(node: String) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
-    // A node that failed in the run on show opens on what went wrong, unless a field was asked for.
-    use_hook(|| {
-        if state.focus_field.peek().is_some() {
-            return;
-        }
-        let runs = session.flow_runs.peek();
-        let replayed = state.replayed.peek();
-        let file = state.node_id.peek();
-        let failed = shown_run(&runs, &replayed, &state.pick.peek(), &file)
-            .and_then(|run| run.fold.latest(&node))
-            .is_some_and(|firing| firing.status == Some(FiringStatus::Failed));
-        if failed {
+    // A node that failed in the run on show opens on what went wrong, unless a field was asked
+    // for; so does an open one the moment its run fails.
+    let watched = node.clone();
+    let failed = use_memo(move || {
+        let runs = session.flow_runs.read();
+        let replayed = state.replayed.read();
+        let file = state.node_id.read();
+        shown_run(&runs, &replayed, &state.pick.read(), &file)
+            .and_then(|run| run.fold.latest(&watched))
+            .is_some_and(|firing| firing.status == Some(FiringStatus::Failed))
+    });
+    use_effect(move || {
+        if failed() && state.focus_field.peek().is_none() {
             let mut tab = state.tab;
             tab.set(InspectorTab::LastRun);
         }
     });
     // A press on a field drawn on the card opens this with focus in that field.
+    let focused = node.clone();
     use_effect(move || {
         let Some(key) = state.focus_field.read().clone() else {
             return;
         };
         let mut focus_field = state.focus_field;
         focus_field.set(None);
+        // The field may be one of the folded additional settings.
+        let mut expanded = state.expanded;
+        expanded.write().insert(focused.clone());
         spawn(async move {
             dom::next_frame_within().await;
             dom::focus(&format!("#flow-field-{key}"));
@@ -140,9 +148,9 @@ fn NodeInspector(node: String) -> Element {
         .unwrap_or(Value::Null);
     let kind = kinds.iter().find(|kind| kind.type_id == view.type_id).cloned();
     let tab = (state.tab)();
-    let (path, tint) = kind.as_ref().map_or((crate::icons::REQUEST, "text-ink-faint"), |kind| {
-        group_glyph(kind.group)
-    });
+    let (path, tint) = kind
+        .as_ref()
+        .map_or((icons::REQUEST, "text-ink-faint"), |kind| group_glyph(kind.group));
     let mut tabs = state.tab;
     rsx! {
         div { class: "flex h-tab shrink-0 items-center gap-1.5 border-b border-line px-gutter",
@@ -173,18 +181,65 @@ fn NodeInspector(node: String) -> Element {
             match kind {
                 None => hint(&format!("preman does not know {}; the node stays as the file has it.", view.type_id)),
                 Some(kind) if kind.fields.is_empty() => hint("This node has no settings."),
-                Some(kind) => rsx! {
-                    div { class: "flex flex-col py-1",
-                        for field in kind.fields.iter() {
-                            FieldEditor {
-                                key: "{field.key}",
-                                node: node.clone(),
-                                field: field.clone(),
-                                value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
+                Some(kind) => {
+                    let sections = Sections::of(&kind);
+                    let editor = |field: &FieldSpec| rsx! {
+                        FieldEditor {
+                            key: "{field.key}",
+                            node: node.clone(),
+                            field: field.clone(),
+                            value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
+                        }
+                    };
+                    let count = |field: &FieldSpec| config.get(field.key.as_ref()).and_then(Value::as_array).map_or(0, Vec::len);
+                    let open = state.expanded.read().contains(&node);
+                    let fold_node = node.clone();
+                    let settings = sections.settings.len();
+                    rsx! {
+                        div { class: "flex flex-col py-1",
+                            if let Some(field) = sections.request {
+                                section { "data-config-section": "request", {editor(field)} }
+                            }
+                            if let Some(field) = sections.list {
+                                section { "data-config-section": "list",
+                                    h3 { class: CONFIG_HEADING, "{field.label} ({count(field)})" }
+                                    {editor(&FieldSpec { label: "".into(), ..field.clone() })}
+                                }
+                            }
+                            if let Some(field) = sections.environment {
+                                section { "data-config-section": "environment", {editor(field)} }
+                            }
+                            if settings > 0 && (sections.request.is_some() || sections.list.is_some() || sections.environment.is_some()) {
+                                section { "data-config-section": "settings",
+                                    button {
+                                        id: "flow-settings-toggle",
+                                        r#type: "button",
+                                        class: "{CONFIG_HEADING} flex w-full items-center gap-1.5 text-left hover:text-ink",
+                                        "aria-expanded": "{open}",
+                                        onclick: move |_| {
+                                            let mut expanded = state.expanded;
+                                            let mut folds = expanded.write();
+                                            if !folds.remove(&fold_node) {
+                                                folds.insert(fold_node.clone());
+                                            }
+                                        },
+                                        {glyph(if open { icons::CARET_DOWN } else { icons::CARET_RIGHT }, CARET_SIZE, "shrink-0 text-glyph")}
+                                        "Additional settings ({settings})"
+                                    }
+                                    if open {
+                                        for field in sections.settings.iter() {
+                                            {editor(field)}
+                                        }
+                                    }
+                                }
+                            } else {
+                                for field in sections.settings.iter() {
+                                    {editor(field)}
+                                }
                             }
                         }
                     }
-                },
+                }
             }
         } else {
             LastRun { node: node.clone(), type_id: view.type_id.clone() }

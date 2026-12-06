@@ -8,17 +8,24 @@ use protocol::flow::{FieldKind, FieldSpec, FlowView, KindDescriptor, Position};
 use serde_json::Value;
 
 use super::edit::{connections, node_position};
-use super::geometry::{GRID, HANDLE_HEIGHT, NODE_WIDTH, NodeShape, Parts, Point, Rect, route, snap};
+use super::geometry::{GRID, HANDLE_HIT, NODE_WIDTH, NodeShape, Parts, Point, Rect, route, snap};
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
+/// The smallest zoom `fit` picks: a card's text-xs labels still read at it.
+pub const FIT_MIN_ZOOM: f64 = 0.8;
 /// The space `fit` leaves around the flow, in screen pixels.
 const FIT_MARGIN: f64 = 96.0;
+/// The least space `fit` keeps before a flow too wide or tall for the canvas, so its start shows.
+const FIT_EDGE: f64 = 24.0;
+/// How far a wire moves aside of another source's vertical run, and how many places it tries.
+const LANE_STEP: f64 = 2.0 * GRID;
+const LANE_TRIES: u32 = 6;
 /// How far from a port's centre a pointer still picks the port, in world pixels.
-const PORT_REACH: f64 = HANDLE_HEIGHT;
+const PORT_REACH: f64 = HANDLE_HIT / 2.0;
 /// The room `arrange` leaves between columns and between the nodes of one column.
-const COLUMN_GAP: f64 = 96.0;
-const STACK_GAP: f64 = 48.0;
+const COLUMN_GAP: f64 = 128.0;
+const STACK_GAP: f64 = 64.0;
 
 /// Screen = world × zoom + (x, y).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -62,17 +69,20 @@ impl Viewport {
         }
     }
 
-    /// The viewport that shows all of `bounds` centred in a `width` × `height` canvas, never
-    /// zoomed in past 1.
+    /// The viewport that shows `bounds` centred in a `width` × `height` canvas, never zoomed in
+    /// past 1 nor out past `FIT_MIN_ZOOM`: a flow larger than that runs off the far edge, which
+    /// a pan reaches, rather than shrinking to text nobody can read. Along an axis it overflows
+    /// it starts `FIT_EDGE` in, so the flow's start stays in view instead of both ends being cut.
     pub fn fit(bounds: Rect, width: f64, height: f64) -> Self {
         let room_x = (width - FIT_MARGIN * 2.0).max(1.0);
         let room_y = (height - FIT_MARGIN * 2.0).max(1.0);
         let zoom = (room_x / bounds.width.max(1.0))
             .min(room_y / bounds.height.max(1.0))
-            .clamp(MIN_ZOOM, 1.0);
+            .clamp(FIT_MIN_ZOOM, 1.0);
+        let place = |extent: f64, space: f64| ((space - extent * zoom) / 2.0).max(FIT_EDGE);
         Self {
-            x: (width - bounds.width * zoom) / 2.0 - bounds.x * zoom,
-            y: (height - bounds.height * zoom) / 2.0 - bounds.y * zoom,
+            x: place(bounds.width, width) - bounds.x * zoom,
+            y: place(bounds.height, height) - bounds.y * zoom,
             zoom,
         }
     }
@@ -99,8 +109,8 @@ pub struct Scene {
 impl Scene {
     /// Shape every node of `view` where `doc` puts it, and route every connection whose two
     /// ports exist; one to a port the view lacks is the engine's problem to report, not a line.
-    /// `expanded` names the nodes whose additional settings are open.
-    pub fn of(doc: &Value, view: &FlowView, kinds: &[KindDescriptor], row: f64, expanded: &HashSet<String>) -> Self {
+    /// `failed` names the nodes the shown run failed, whose cards carry an error line.
+    pub fn of(doc: &Value, view: &FlowView, kinds: &[KindDescriptor], row: f64, failed: &HashSet<String>) -> Self {
         let nodes: Vec<NodeShape> = view
             .nodes
             .iter()
@@ -111,8 +121,11 @@ impl Scene {
                 let parts = kinds
                     .iter()
                     .find(|kind| kind.type_id == node.type_id)
-                    .map(|kind| Sections::of(kind).parts(expanded.contains(&node.id)))
-                    .unwrap_or_default();
+                    .map(|kind| Sections::of(kind).parts(failed.contains(&node.id)))
+                    .unwrap_or(Parts {
+                        summary: false,
+                        error: failed.contains(&node.id),
+                    });
                 NodeShape::of(node, at, parts, row)
             })
             .collect();
@@ -128,6 +141,10 @@ impl Scene {
                 Some((id, source, source_port, target, target_port, from, to))
             })
             .collect();
+        // Runs already drawn, by source: another source's run on the same line reads as a
+        // junction, so a wire that would land on one moves a grid step aside. A run is
+        // (source, vertical, across, from, to): `across` is its x when vertical, its y when not.
+        let mut runs: Vec<(&str, bool, f64, f64, f64)> = Vec::new();
         let edges = ends
             .iter()
             .map(|(id, source, source_port, target, target_port, from, to)| {
@@ -150,13 +167,40 @@ impl Scene {
                     .collect();
                 let rank = into.iter().filter(|y| **y < to.y).count() as f64;
                 let lane = (rank - (into.len() as f64 - 1.0) / 2.0) * GRID;
+                let clashes = |points: &[Point]| {
+                    segments(points).iter().any(|(vertical, across, start, end)| {
+                        runs.iter()
+                            .any(|(owner, other_vertical, other, other_start, other_end)| {
+                                // Two verticals keep a grid step apart end to end too, or one reads as
+                                // the other's continuation; two horizontals only may not overlap.
+                                let gap = if *vertical { GRID } else { 0.0 };
+                                owner != source
+                                    && vertical == other_vertical
+                                    && (across - other).abs() < GRID
+                                    && *start < other_end + gap
+                                    && *other_start < end + gap
+                            })
+                    })
+                };
+                let points = (0..=LANE_TRIES)
+                    .map(|step| {
+                        let aside = (step.div_ceil(2) as f64) * if step % 2 == 0 { -LANE_STEP } else { LANE_STEP };
+                        route(*from, *to, below, &others, lane + aside)
+                    })
+                    .find(|points| !clashes(points))
+                    .unwrap_or_else(|| route(*from, *to, below, &others, lane));
+                runs.extend(
+                    segments(&points)
+                        .into_iter()
+                        .map(|(vertical, across, start, end)| (source.as_str(), vertical, across, start, end)),
+                );
                 EdgeShape {
                     id: id.clone(),
                     source: source.clone(),
                     source_port: source_port.clone(),
                     target: target.clone(),
                     target_port: target_port.clone(),
-                    points: route(*from, *to, below, &others, lane),
+                    points,
                 }
             })
             .collect();
@@ -232,12 +276,15 @@ pub enum Hit {
     Output(String, String),
 }
 
-/// Which of a kind's fields a card shows where: the first request reference as the selector box,
-/// the first list's count and the environment in the footer, every other field under
-/// "Additional settings". Decided by field kind alone, so a new node kind needs no canvas code.
+/// Where a kind's fields show: the card writes one of them under its title (the kind's
+/// `summary_field`, else the first request reference), and the side panel's Config tab groups
+/// them as the request, the first list, the environment and every other field as additional
+/// settings. Decided by field kind and the descriptor alone, so a new node kind needs no canvas
+/// code.
 #[derive(Debug, Clone, Default)]
 pub struct Sections<'a> {
-    pub selector: Option<&'a FieldSpec>,
+    pub summary: Option<&'a FieldSpec>,
+    pub request: Option<&'a FieldSpec>,
     pub list: Option<&'a FieldSpec>,
     pub environment: Option<&'a FieldSpec>,
     pub settings: Vec<&'a FieldSpec>,
@@ -248,23 +295,45 @@ impl<'a> Sections<'a> {
         let mut sections = Self::default();
         for field in kind.fields.iter() {
             match field.kind {
-                FieldKind::RequestRef if sections.selector.is_none() => sections.selector = Some(field),
+                FieldKind::RequestRef if sections.request.is_none() => sections.request = Some(field),
                 FieldKind::KeyValues if sections.list.is_none() => sections.list = Some(field),
                 FieldKind::EnvironmentRef if sections.environment.is_none() => sections.environment = Some(field),
                 _ => sections.settings.push(field),
             }
         }
+        sections.summary = match kind.summary_field.as_deref() {
+            Some(key) => kind.fields.iter().find(|field| field.key == key),
+            None => sections.request,
+        };
         sections
     }
 
-    pub fn parts(&self, expanded: bool) -> Parts {
+    pub fn parts(&self, failed: bool) -> Parts {
         Parts {
-            selector: self.selector.is_some(),
-            footer: self.list.is_some() || self.environment.is_some(),
-            settings: self.settings.len(),
-            expanded,
+            summary: self.summary.is_some(),
+            error: failed,
         }
     }
+}
+
+/// A straight run of a route: (vertical, across, start, end), `start` < `end` along the run.
+type Segment = (bool, f64, f64, f64);
+
+/// A route's straight runs.
+fn segments(points: &[Point]) -> Vec<Segment> {
+    points
+        .windows(2)
+        .filter_map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            if a.x == b.x && a.y != b.y {
+                Some((true, a.x, a.y.min(b.y), a.y.max(b.y)))
+            } else if a.y == b.y && a.x != b.x {
+                Some((false, a.y, a.x.min(b.x), a.x.max(b.x)))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Where "Auto layout" puts every node: a column per step from the nodes nothing feeds, each
@@ -326,6 +395,10 @@ mod tests {
     const ROW: f64 = 28.0;
 
     fn scene() -> Scene {
+        laid_out(&HashSet::new())
+    }
+
+    fn laid_out(failed: &HashSet<String>) -> Scene {
         let catalog = sample::named("flows").unwrap_or_else(|| unreachable!());
         let document = sample::document(&catalog, sample::SAMPLE_FLOW_ID).unwrap_or_else(|| unreachable!());
         let data: FlowDocument = serde_json::from_value(document.data).unwrap_or_else(|_| unreachable!());
@@ -334,7 +407,7 @@ mod tests {
             data.view.as_ref().unwrap_or_else(|| unreachable!()),
             &sample::flow_kinds(),
             ROW,
-            &HashSet::new(),
+            failed,
         )
     }
 
@@ -357,20 +430,92 @@ mod tests {
     }
 
     #[test]
-    fn given_a_request_node_when_laid_out_then_its_card_has_a_selector_a_footer_and_settings() {
+    fn given_the_fixture_flow_when_laid_out_then_every_edge_is_a_straight_line_or_one_s() {
         let scene = scene();
 
-        let login = scene.node("l0gin001").map(|shape| shape.parts);
+        for edge in &scene.edges {
+            assert!(
+                edge.points.len() <= 4,
+                "{} turns {} times",
+                edge.id,
+                edge.points.len() - 2
+            );
+        }
+        let straight = scene.edges.iter().filter(|edge| edge.points.len() == 2).count();
+        assert!(straight >= 2, "only {straight} straight edges");
+    }
+
+    #[test]
+    fn given_wires_from_two_sources_when_laid_out_then_no_two_share_a_run() {
+        let scene = scene();
+        let runs: Vec<(&str, Segment)> = scene
+            .edges
+            .iter()
+            .flat_map(|edge| {
+                segments(&edge.points)
+                    .into_iter()
+                    .map(|run| (edge.source.as_str(), run))
+            })
+            .collect();
+
+        for (i, (owner, a)) in runs.iter().enumerate() {
+            for (other, b) in &runs[i + 1..] {
+                let gap = if a.0 { GRID } else { 0.0 };
+                let touching = a.0 == b.0 && (a.1 - b.1).abs() < GRID && a.2 < b.3 + gap && b.2 < a.3 + gap;
+                assert!(owner == other || !touching, "{a:?} and {b:?} share a run");
+            }
+        }
+    }
+
+    #[test]
+    fn given_a_request_node_when_laid_out_then_its_card_has_a_summary_and_its_fields_go_to_the_panel() {
+        let scene = scene();
+        let kinds = sample::flow_kinds();
+        let request = kinds
+            .iter()
+            .find(|kind| kind.type_id == "task/http-request@2")
+            .unwrap_or_else(|| unreachable!());
+        let sections = Sections::of(request);
+
         assert_eq!(
-            login,
+            scene.node("l0gin001").map(|shape| shape.parts),
             Some(Parts {
-                selector: true,
-                footer: true,
-                settings: 2,
-                expanded: false
+                summary: true,
+                error: false
             })
         );
-        assert!(scene.node("st4rt001").is_some_and(|shape| !shape.parts.selector));
+        assert!(scene.node("st4rt001").is_some_and(|shape| !shape.parts.summary));
+        assert_eq!(sections.summary.map(|field| field.key.as_ref()), Some("element"));
+        assert_eq!(sections.list.map(|field| field.key.as_ref()), Some("requestVariables"));
+        assert_eq!(
+            sections.environment.map(|field| field.key.as_ref()),
+            Some("environment")
+        );
+        assert_eq!(sections.settings.len(), 2);
+    }
+
+    #[test]
+    fn given_a_kind_with_a_summary_field_when_sectioned_then_the_card_writes_that_field() {
+        let kinds = sample::flow_kinds();
+        let value = kinds
+            .iter()
+            .find(|kind| kind.type_id == "value/reference@2")
+            .unwrap_or_else(|| unreachable!());
+
+        assert_eq!(
+            Sections::of(value).summary.map(|field| field.key.as_ref()),
+            Some("value")
+        );
+    }
+
+    #[test]
+    fn given_a_failed_node_when_laid_out_then_its_card_grows_by_the_error_line() {
+        let calm = scene();
+        let failed = laid_out(&HashSet::from(["l0gin001".to_owned()]));
+        let height = |scene: &Scene| scene.node("l0gin001").map(|shape| shape.rect.height);
+
+        assert!(failed.node("l0gin001").is_some_and(|shape| shape.parts.error));
+        assert!(height(&failed) > height(&calm));
     }
 
     #[test]
@@ -443,7 +588,7 @@ mod tests {
         let scene = scene();
 
         assert_eq!(
-            scene.within(Point::new(880.0, -10.0), Point::new(1300.0, 400.0)),
+            scene.within(Point::new(1150.0, -10.0), Point::new(1500.0, 400.0)),
             vec!["0utput01".to_owned(), "v1ewer01".to_owned()]
         );
     }
@@ -468,7 +613,22 @@ mod tests {
             1000.0,
             600.0,
         );
-        assert!(wide.zoom < 1.0 && wide.zoom >= MIN_ZOOM);
+        assert!(wide.zoom < 1.0 && wide.zoom >= FIT_MIN_ZOOM);
+    }
+
+    #[test]
+    fn given_a_flow_wider_than_readable_when_fitted_then_it_stays_readable_and_starts_in_view() {
+        let bounds = Rect {
+            x: 100.0,
+            y: 0.0,
+            width: 4000.0,
+            height: 200.0,
+        };
+        let viewport = Viewport::fit(bounds, 800.0, 600.0);
+
+        assert_eq!(viewport.zoom, FIT_MIN_ZOOM);
+        let start = viewport.to_world(Point::new(FIT_EDGE, 300.0));
+        assert!((start.x - 100.0).abs() < 1e-9 && (start.y - 100.0).abs() < 1e-9);
     }
 
     #[test]
@@ -489,7 +649,7 @@ mod tests {
     fn given_nodes_when_tabbed_then_the_order_reads_top_to_bottom_then_left_to_right() {
         assert_eq!(
             scene().reading_order(ROW),
-            ["l0gin001", "st4rt001", "pr0f1le1", "0utput01", "v1ewer01"]
+            ["l0gin001", "pr0f1le1", "st4rt001", "v1ewer01", "0utput01"]
         );
     }
 }

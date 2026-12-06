@@ -14,8 +14,10 @@ use crate::dom;
 use crate::flow_editor::{FlowState, InspectorTab, Pick, Selection, shown_run};
 use crate::flow_inspector::{firing_detail, log_tone_class, title_of};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::run::log_text;
 use crate::model::stream::row_window;
+use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 
@@ -29,6 +31,16 @@ const SESSION_PREFIX: &str = "s:";
 const HISTORY_PREFIX: &str = "h:";
 const LOG_ROW: &str = "absolute inset-x-0 flex h-row cursor-default items-center gap-3 px-2 text-left text-xs";
 const LANE_LABEL: &str = "flex h-row w-40 shrink-0 items-center truncate px-2 text-xs text-ink";
+/// Below this drawer width Follow and Copy log fold into "More", so the header's controls fit
+/// beside a run picker and a line of the stop sentence.
+const FOLD_BELOW: f64 = 720.0;
+
+/// What the header's "More" menu does.
+#[derive(Clone, Copy, PartialEq)]
+enum More {
+    Follow,
+    Copy,
+}
 
 fn picker_label(started: f64, verdict: &str, ms: Option<f64>) -> String {
     let clock = dom::local_clock(started);
@@ -96,6 +108,8 @@ pub fn RunDrawer() -> Element {
     let mut state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
     let mut view = use_signal(|| "log".to_owned());
+    let mut width = use_signal(|| f64::INFINITY);
+    let mut more = use_signal(|| None::<Anchor>);
 
     let (choices, value) = run_choices(state, session);
     let runs = session.flow_runs.read();
@@ -126,68 +140,140 @@ pub fn RunDrawer() -> Element {
     drop(runs);
     drop(replayed);
 
+    let folded = width() < FOLD_BELOW;
+    let toggle_follow = move || {
+        let mut following = state.follow;
+        let on = !*following.peek();
+        following.set(on);
+        if on {
+            dom::scroll_to_bottom(LOG);
+        }
+    };
+    let mut entries = Vec::new();
+    if folded && live {
+        let label = if follow { "Stop following" } else { "Follow" };
+        entries.push(Entry::item(label, glyph(icons::INBOUND, ICON_SIZE, ""), More::Follow));
+    }
+    if folded && has_run {
+        entries.push(Entry::item("Copy log", glyph(icons::COPY, ICON_SIZE, ""), More::Copy));
+    }
+    let more_copy = copy;
+
     rsx! {
         section {
             id: "flow-drawer",
             "aria-label": "Runs",
-            class: "flex min-h-0 flex-1 flex-col bg-panel",
-            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
-                if choices.is_empty() {
-                    span { class: "shrink-0 text-xs text-ink-faint", "No runs yet" }
-                } else {
-                    Select {
-                        id: "flow-run-picker",
-                        label: "Run",
-                        tier: Tier::Chrome,
-                        value,
-                        choices,
-                        on_change: move |value: String| pick_run(state, session, &value),
-                    }
+            class: "flex min-h-0 min-w-0 flex-1 flex-col bg-panel",
+            onresize: move |event| {
+                if let Ok(size) = event.data().get_content_box_size() {
+                    width.set(size.width);
                 }
-                span { id: "flow-stop", class: "min-w-0 flex-1 truncate text-xs {sentence_class}", title: "{sentence}", "{sentence}" }
-                if scrubbed {
-                    Button {
-                        variant: Variant::Quiet,
-                        tier: Tier::Chrome,
-                        id: "flow-unscrub".to_owned(),
-                        onclick: move |_| state.scrub.set(None),
-                        "Show the end"
-                    }
-                }
-                Segmented {
-                    name: "flow-drawer-view",
-                    label: "Run view",
-                    segments: vec![
-                        Segment { id: "flow-view-timeline".to_owned(), value: "timeline".to_owned(), label: "Timeline".to_owned() },
-                        Segment { id: "flow-view-log".to_owned(), value: "log".to_owned(), label: "Log".to_owned() },
-                    ],
-                    selected: view(),
-                    on_pick: move |picked| view.set(picked),
-                }
-                if live {
-                    Button {
-                        variant: Variant::Quiet,
-                        tier: Tier::Chrome,
-                        id: "flow-follow".to_owned(),
-                        class: if follow { "text-ink".to_owned() } else { "text-ink-faint".to_owned() },
-                        onclick: move |_| {
-                            let on = !*state.follow.peek();
-                            state.follow.set(on);
-                            if on {
-                                dom::scroll_to_bottom(LOG);
+            },
+            // The run and why it stopped take the free width and give way; the controls at the
+            // right never shrink, and fold into "More" when the drawer is narrow.
+            div { id: "flow-drawer-header", class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                div { class: "flex min-w-0 flex-1 items-center gap-2",
+                    if choices.is_empty() {
+                        span { class: "shrink-0 text-xs text-ink-faint", "No runs yet" }
+                    } else {
+                        div { class: "min-w-0 max-w-64 shrink",
+                            Select {
+                                id: "flow-run-picker",
+                                label: "Run",
+                                tier: Tier::Chrome,
+                                full: true,
+                                value,
+                                choices,
+                                on_change: move |value: String| pick_run(state, session, &value),
                             }
-                        },
-                        "Follow"
+                        }
+                    }
+                    if !folded {
+                        span {
+                            id: "flow-stop",
+                            class: "line-clamp-2 min-w-0 flex-1 text-xs leading-tight break-words {sentence_class}",
+                            title: "{sentence}",
+                            "{sentence}"
+                        }
                     }
                 }
-                if has_run {
-                    CopyButton { label: "Copy log".to_owned(), read: copy }
+                div { class: "flex shrink-0 items-center gap-1",
+                    if scrubbed {
+                        Button {
+                            variant: Variant::Quiet,
+                            tier: Tier::Chrome,
+                            id: "flow-unscrub".to_owned(),
+                            onclick: move |_| state.scrub.set(None),
+                            "Show the end"
+                        }
+                    }
+                    Segmented {
+                        name: "flow-drawer-view",
+                        label: "Run view",
+                        tier: Tier::Chrome,
+                        segments: vec![
+                            Segment { id: "flow-view-timeline".to_owned(), value: "timeline".to_owned(), label: "Timeline".to_owned() },
+                            Segment { id: "flow-view-log".to_owned(), value: "log".to_owned(), label: "Log".to_owned() },
+                        ],
+                        selected: view(),
+                        on_pick: move |picked| view.set(picked),
+                    }
+                    if live && !folded {
+                        Button {
+                            variant: Variant::Quiet,
+                            tier: Tier::Chrome,
+                            id: "flow-follow".to_owned(),
+                            class: if follow { "text-ink".to_owned() } else { "text-ink-faint".to_owned() },
+                            onclick: move |_| toggle_follow(),
+                            if follow { "Following" } else { "Follow" }
+                        }
+                    }
+                    if has_run && !folded {
+                        CopyButton { label: "Copy log".to_owned(), read: copy }
+                    }
+                    if !entries.is_empty() {
+                        IconButton {
+                            id: "flow-drawer-more".to_owned(),
+                            label: "More".to_owned(),
+                            active: Some(more.read().is_some()),
+                            onclick: move |_| more.set(Anchor::below_element("#flow-drawer-more", Align::End)),
+                            {glyph(icons::MORE, ICON_SIZE, "")}
+                        }
+                    }
+                    IconButton {
+                        id: "flow-drawer-close".to_owned(),
+                        label: "Close the run drawer".to_owned(),
+                        onclick: move |_| state.drawer.set(false),
+                        {glyph(icons::CLOSE, ICON_SIZE, "")}
+                    }
                 }
-                IconButton {
-                    id: "flow-drawer-close".to_owned(),
-                    label: "Close the run drawer".to_owned(),
-                    onclick: move |_| state.drawer.set(false),
-                    {glyph(icons::CLOSE, ICON_SIZE, "")}
+            }
+            // A narrow drawer has no width left beside the picker: why the run stopped gets a
+            // line of its own under the header.
+            if folded {
+                p {
+                    id: "flow-stop",
+                    class: "line-clamp-2 shrink-0 border-b border-line px-gutter py-1 text-xs leading-tight break-words {sentence_class}",
+                    title: "{sentence}",
+                    "{sentence}"
+                }
+            }
+            if let Some(anchor) = more().filter(|_| !entries.is_empty()) {
+                ContextMenu {
+                    anchor,
+                    entries,
+                    on_pick: move |action| match action {
+                        More::Follow => toggle_follow(),
+                        More::Copy => {
+                            let read = more_copy;
+                            spawn(async move {
+                                if let Some(text) = read.call(()).await {
+                                    dom::copy_text(&text).await;
+                                }
+                            });
+                        }
+                    },
+                    on_dismiss: move |()| more.set(None),
                 }
             }
             div { class: "flex min-h-0 flex-1",

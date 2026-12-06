@@ -30,6 +30,9 @@ const NO_SCENARIO: &str = "";
 const NO_ENVIRONMENT: &str = "\u{0}none";
 const TAB_BAR_ENVIRONMENT: &str = "\u{0}unchosen";
 const MS_PER_SECOND: f64 = 1000.0;
+/// Below this canvas width the toolbar drops auto layout and the text tool and shows "+ Block"
+/// as its glyph, so it never runs past the canvas's edges.
+const COMPACT_BELOW: f64 = 560.0;
 
 /// The block menu's groups, in the order Postman's own menu lists them.
 const GROUPS: [(PaletteGroup, &str); 6] = [
@@ -60,6 +63,7 @@ pub fn Toolbar(bottom: f64) -> Element {
     let can_undo = !state.undo.read().is_empty();
     let can_redo = !state.redo.read().is_empty();
     let drawer = (state.drawer)();
+    let compact = state.size.read().0 < COMPACT_BELOW;
     let mut toggle = move |which: Popup| {
         let open = *state.popup.peek();
         state.popup.set(if open == Some(which) { None } else { Some(which) });
@@ -111,18 +115,20 @@ pub fn Toolbar(bottom: f64) -> Element {
                 onclick: move |_| fit(state, scene),
                 {glyph(icons::FIT, ICON_SIZE, "")}
             }
-            button {
-                id: "flow-arrange",
-                r#type: "button",
-                class: TOOL,
-                title: "Auto layout",
-                "aria-label": "Auto layout",
-                onclick: move |_| {
-                    let ops = arrange_ops(state, &scene.peek());
-                    state.edit(session, workspace, ops);
-                    fit(state, scene);
-                },
-                {glyph(icons::AUTO_LAYOUT, ICON_SIZE, "")}
+            if !compact {
+                button {
+                    id: "flow-arrange",
+                    r#type: "button",
+                    class: TOOL,
+                    title: "Auto layout",
+                    "aria-label": "Auto layout",
+                    onclick: move |_| {
+                        let ops = arrange_ops(state, &scene.peek());
+                        state.edit(session, workspace, ops);
+                        fit(state, scene);
+                    },
+                    {glyph(icons::AUTO_LAYOUT, ICON_SIZE, "")}
+                }
             }
             span { class: DIVIDER }
             if running {
@@ -183,21 +189,27 @@ pub fn Toolbar(bottom: f64) -> Element {
                     class: TOOL,
                     "aria-expanded": "{popup == Some(Popup::Blocks)}",
                     "aria-haspopup": "menu",
+                    "aria-label": "Add a block",
+                    title: "Add a block",
                     onclick: move |_| toggle(Popup::Blocks),
                     {glyph(icons::ADD, ICON_SIZE, "")}
-                    "Block"
+                    if !compact {
+                        "Block"
+                    }
                 }
                 if popup == Some(Popup::Blocks) {
                     Blocks {}
                 }
             }
-            button {
-                r#type: "button",
-                class: TOOL,
-                title: "Text annotations are not built yet",
-                "aria-label": "Text annotation",
-                disabled: true,
-                {glyph(icons::TEXT, ICON_SIZE, "")}
+            if !compact {
+                button {
+                    r#type: "button",
+                    class: TOOL,
+                    title: "Text annotations are not built yet",
+                    "aria-label": "Text annotation",
+                    disabled: true,
+                    {glyph(icons::TEXT, ICON_SIZE, "")}
+                }
             }
         }
     }

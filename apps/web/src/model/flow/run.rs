@@ -58,6 +58,8 @@ pub struct Fold {
     pub carried: HashMap<(NodeId, PortId), u32>,
     /// The output that carried the latest packet: its edges are drawn ink-dim.
     pub last_emit: Option<(NodeId, PortId)>,
+    /// The latest packet each output carried, as one line: what its handle's row previews.
+    pub packets: HashMap<(NodeId, PortId), String>,
     /// The seq after the last event folded: `0` before any.
     pub next: u64,
     pub t_ms: f64,
@@ -100,9 +102,10 @@ impl Fold {
                 state.phase = Phase::Running { since: at };
                 state.firings += 1;
             }
-            FlowEvent::Emit { node, port, .. } => {
+            FlowEvent::Emit { node, port, packet, .. } => {
                 let key = (node.clone(), port.clone());
                 *self.carried.entry(key.clone()).or_default() += 1;
+                self.packets.insert(key.clone(), compact(&packet.preview));
                 self.last_emit = Some(key);
             }
             FlowEvent::FiringEnd { node, status, .. } => {
@@ -160,10 +163,10 @@ impl Fold {
             .nodes
             .iter()
             .map(|(id, state)| {
-                let summary = self.latest(id).and_then(summary);
+                let latest = self.latest(id);
                 let look = NodeLook {
                     phase: state.phase.clone(),
-                    summary,
+                    summary: latest.and_then(summary),
                 };
                 (id.clone(), look)
             })
@@ -172,6 +175,7 @@ impl Fold {
             nodes,
             carried: self.carried.clone(),
             last_emit: self.last_emit.clone(),
+            packets: self.packets.clone(),
             t_ms: self.t_ms,
         }
     }
@@ -183,6 +187,7 @@ pub struct Look {
     pub nodes: HashMap<NodeId, NodeLook>,
     pub carried: HashMap<(NodeId, PortId), u32>,
     pub last_emit: Option<(NodeId, PortId)>,
+    pub packets: HashMap<(NodeId, PortId), String>,
     pub t_ms: f64,
 }
 
@@ -193,51 +198,96 @@ pub struct NodeLook {
     pub summary: Option<Summary>,
 }
 
-/// What a node's header says of its latest firing: `200 · 182 ms`, or `failed`.
+/// What a node's header says of its latest firing: `200 · 182 ms`, `done · 2 ms` or
+/// `failed · 7 ms`, and the error a failed one ended with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub status: Option<Status>,
-    pub text: String,
+    /// The verdict before the time: the status code, `done`, `stopped` or `failed`.
+    pub verdict: String,
+    pub took: String,
     pub failed: bool,
+    pub error: Option<String>,
 }
+
+const DONE: &str = "done";
+const STOPPED: &str = "stopped";
+const FAILED: &str = "failed";
 
 /// The header's account of one finished firing: its HTTP status when it sent a request.
 pub fn summary(firing: &Firing) -> Option<Summary> {
     let status = firing.status?;
     let failed = status == FiringStatus::Failed || firing.requests.iter().any(|request| request.failed > 0);
-    let took = protocol::flow::duration(firing.ms);
     let request = firing.requests.last();
     let code = request.and_then(|request| request.status.clone());
-    let Some(code) = code else {
-        let text = if failed {
-            "failed".to_owned()
-        } else if status == FiringStatus::Stopped {
-            "stopped".to_owned()
-        } else {
-            took
-        };
-        return Some(Summary {
-            status: None,
-            text,
-            failed,
-        });
-    };
-    let parsed = code
-        .parse::<u16>()
-        .map_or_else(|_| Status::Name(code.clone()), Status::Code);
     let took = request
         .and_then(|request| request.duration_ms)
-        .map_or(took, protocol::flow::duration);
+        .filter(|_| code.is_some())
+        .map_or_else(|| protocol::flow::duration(firing.ms), protocol::flow::duration);
+    let error = failed.then(|| {
+        firing
+            .error
+            .clone()
+            .or_else(|| firing.requests.iter().find_map(|request| request.failure.clone()))
+            .unwrap_or_else(|| firing.outcome().0)
+    });
+    let (verdict, status) = match code {
+        _ if failed => (FAILED.to_owned(), None),
+        Some(code) => {
+            let parsed = code
+                .parse::<u16>()
+                .map_or_else(|_| Status::Name(code.clone()), Status::Code);
+            (code, Some(parsed))
+        }
+        None if status == FiringStatus::Stopped => (STOPPED.to_owned(), None),
+        None => (DONE.to_owned(), None),
+    };
     Some(Summary {
-        status: Some(parsed),
-        text: format!("{code} · {took}"),
+        status,
+        verdict,
+        took,
         failed,
+        error,
     })
 }
 
-/// `waiting 2.4 s`: how long a node has waited at `now` ms into the run.
-pub fn waited(since: f64, now: f64) -> String {
-    format!("waiting {}", protocol::flow::duration((now - since).max(0.0)))
+/// How long one preview value may run before it is cut.
+const PREVIEW_TEXT: usize = 10;
+const ELLIPSIS: char = '…';
+
+/// A packet's preview on one line, the way a port row shows it: `{ token: "eyJhbGciOi…" }`,
+/// `"admin"`. A preview the engine cut mid-value is not JSON, so it keeps its own text with its
+/// whitespace folded.
+pub fn compact(preview: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(preview) {
+        Ok(value) => brief(&value, true),
+        Err(_) => preview.split_whitespace().collect::<Vec<_>>().join(" "),
+    }
+}
+
+fn brief(value: &serde_json::Value, top: bool) -> String {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let cut: String = text.chars().take(PREVIEW_TEXT).collect();
+            if cut.len() < text.len() {
+                format!("\"{cut}{ELLIPSIS}\"")
+            } else {
+                format!("\"{text}\"")
+            }
+        }
+        Value::Object(fields) if top && !fields.is_empty() => {
+            let inner: Vec<String> = fields
+                .iter()
+                .map(|(key, value)| format!("{key}: {}", brief(value, false)))
+                .collect();
+            format!("{{ {} }}", inner.join(", "))
+        }
+        Value::Object(fields) if fields.is_empty() => "{}".to_owned(),
+        Value::Object(_) => format!("{{{ELLIPSIS}}}"),
+        Value::Array(items) => format!("[{}]", items.len()),
+        other => other.to_string(),
+    }
 }
 
 /// One run of a flow: its events, its rows, and the folds a replay starts from.
@@ -593,8 +643,34 @@ pub(crate) mod tests {
         let firing = run.fold.latest("l0gin001").unwrap_or_else(|| unreachable!());
         let summary = summary(firing).unwrap_or_else(|| unreachable!());
         assert_eq!(summary.status, Some(Status::Code(200)));
-        assert!(summary.text.starts_with("200 · "), "{}", summary.text);
-        assert!(!summary.failed);
+        assert_eq!(summary.verdict, "200");
+        assert!(summary.took.ends_with("ms"), "{}", summary.took);
+        assert!(!summary.failed && summary.error.is_none());
+        let start = run.fold.latest("st4rt001").and_then(super::summary);
+        assert_eq!(start.map(|summary| summary.verdict), Some(DONE.to_owned()));
+    }
+
+    #[test]
+    fn given_a_packet_when_previewed_then_it_reads_on_one_line_with_long_text_cut() {
+        assert_eq!(
+            compact("{\n  \"token\": \"eyJhbGciOiJIUzI1NiJ9\",\n  \"n\": 2\n}"),
+            "{ token: \"eyJhbGciOi…\", n: 2 }"
+        );
+        assert_eq!(compact("\"admin\""), "\"admin\"");
+        assert_eq!(compact("{\"a\": {\"b\": 1}, \"c\": [1, 2]}"), "{ a: {…}, c: [2] }");
+        assert_eq!(compact("{\"cut\":  \"mid"), "{\"cut\": \"mid");
+    }
+
+    #[test]
+    fn given_the_recorded_run_when_folded_then_each_output_keeps_its_latest_packet() {
+        let run = recorded();
+        let look = run.fold.look();
+
+        assert!(
+            look.packets
+                .contains_key(&("l0gin001".to_owned(), "success".to_owned()))
+        );
+        assert!(look.packets.values().all(|preview| !preview.contains('\n')));
     }
 
     #[test]
