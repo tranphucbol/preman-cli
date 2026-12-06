@@ -13,7 +13,7 @@ use preman_flow::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use preman_flow::file::RawNode;
 use preman_flow::kind::{
     Behaviour, CompiledNode, FieldKind, FieldSpec, KindDescriptor, NodeKind, PaletteGroup,
-    PortRole, PortSpec, text,
+    PortRole, PortSpec, ValueShape, text,
 };
 use preman_flow::path::ValuePath;
 use preman_flow::wire::{ItemPreview, MissReason, Verdict};
@@ -84,6 +84,7 @@ static TICKS_DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("Tick"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Any,
     }]),
     dynamic_ports: Cow::Borrowed(&[]),
     fields: Cow::Borrowed(&[
@@ -180,6 +181,7 @@ static AWAIT_DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("Matched"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Any,
     }]),
     dynamic_ports: Cow::Borrowed(&[]),
     fields: Cow::Borrowed(&[

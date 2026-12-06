@@ -75,6 +75,37 @@ pub struct PortSpec {
     pub label: Text,
     pub role: PortRole,
     pub required: bool,
+    /// What its packets hold, for the type mark a card writes after the label.
+    #[serde(default)]
+    pub shape: ValueShape,
+}
+
+/// What a port's packet holds, as far as the descriptor knows before a run. A trigger's is
+/// whatever came; its card draws no mark for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ValueShape {
+    Object,
+    List,
+    Text,
+    Number,
+    #[default]
+    Any,
+}
+
+impl ValueShape {
+    /// A config list entry's own `typeDef.type`, as Postman writes it.
+    #[must_use]
+    pub fn of_type(name: &str) -> Option<Self> {
+        match name {
+            "object" => Some(Self::Object),
+            "array" => Some(Self::List),
+            "string" => Some(Self::Text),
+            "number" | "integer" => Some(Self::Number),
+            "any" => Some(Self::Any),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +130,9 @@ pub enum PortSide {
 pub struct DynamicPorts {
     pub side: PortSide,
     pub prefix: Text,
+    /// The shape of a port whose entry carries no `typeDef` of its own.
+    #[serde(default)]
+    pub shape: ValueShape,
     pub source: PortSource,
 }
 

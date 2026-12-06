@@ -34,8 +34,8 @@
 			"n0echo01": {
 				"type": "task/http-request@2",
 				"pos": {
-					"x": 416,
-					"y": -68
+					"x": 320,
+					"y": -162
 				},
 				"config": {
 					"element": {
@@ -66,8 +66,8 @@
 			"n0out001": {
 				"type": "ev/output@2",
 				"pos": {
-					"x": 832,
-					"y": 0
+					"x": 720,
+					"y": -30
 				},
 				"config": {
 					"outputs": [

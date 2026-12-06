@@ -13,7 +13,7 @@ use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, FlowPort, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, text,
+    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 use crate::wire::{Level, Record};
 
@@ -21,6 +21,9 @@ const OUTPUTS: &str = "outputs";
 const OUTPUT_PREFIX: &str = "outputs|";
 const KEY: &str = "key";
 const VIEWED: &str = "value";
+/// The viewer's display mode: only the page reads it.
+const DISPLAY: &str = "display";
+const DISPLAY_AUTO: &str = "auto";
 
 static OUTPUT: KindDescriptor = KindDescriptor {
     type_id: text("ev/output@2"),
@@ -32,6 +35,7 @@ static OUTPUT: KindDescriptor = KindDescriptor {
     dynamic_ports: Cow::Borrowed(&[DynamicPorts {
         side: PortSide::Input,
         prefix: text(OUTPUT_PREFIX),
+        shape: ValueShape::Any,
         source: PortSource::ConfigList {
             list: text(OUTPUTS),
             label: text(KEY),
@@ -61,10 +65,21 @@ static VIEWER: KindDescriptor = KindDescriptor {
         label: text("Value"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Any,
     }]),
     outputs: Cow::Borrowed(&[]),
     dynamic_ports: Cow::Borrowed(&[]),
-    fields: Cow::Borrowed(&[]),
+    fields: Cow::Borrowed(&[FieldSpec {
+        key: text(DISPLAY),
+        label: text("Show as"),
+        kind: FieldKind::Choice {
+            options: Cow::Borrowed(&[text(DISPLAY_AUTO), text("json"), text("text")]),
+        },
+        required: false,
+        help: Some(text(
+            "How the canvas shows the value; the run log prints it the same either way.",
+        )),
+    }]),
     feature: None,
     item_noun: None,
     summary_field: None,

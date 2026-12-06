@@ -34,8 +34,8 @@
 			"m0dule01": {
 				"type": "system/module@1",
 				"pos": {
-					"x": 416,
-					"y": 32
+					"x": 320,
+					"y": 0
 				},
 				"config": {
 					"flowId": "/Users/someone/Postman/flows/nested.flow",
@@ -56,8 +56,8 @@
 			"m0out001": {
 				"type": "ev/output@2",
 				"pos": {
-					"x": 832,
-					"y": 32
+					"x": 720,
+					"y": 0
 				},
 				"config": {
 					"outputs": [

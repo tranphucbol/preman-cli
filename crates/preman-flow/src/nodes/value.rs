@@ -11,7 +11,7 @@ use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, FieldKind, FieldSpec, KindDescriptor, NodeKind, PaletteGroup,
-    PortRole, PortSpec, text,
+    PortRole, PortSpec, ValueShape, text,
 };
 
 const VALUE: &str = "value";
@@ -27,12 +27,14 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("Send again"),
         role: PortRole::Trigger,
         required: false,
+        shape: ValueShape::Any,
     }]),
     outputs: Cow::Borrowed(&[PortSpec {
         id: text(VALUE),
         label: text("Value"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Any,
     }]),
     dynamic_ports: Cow::Borrowed(&[]),
     fields: Cow::Borrowed(&[

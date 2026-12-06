@@ -15,7 +15,7 @@ use crate::engine::{Compiled, Inputs, NodeCtx, NodeError, PortDef, Ports, Worksp
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, FlowPort, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, text,
+    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 
 const FLOW_ID: &str = "flowId";
@@ -34,11 +34,13 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("All outputs"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Object,
     }]),
     dynamic_ports: Cow::Borrowed(&[
         DynamicPorts {
             side: PortSide::Input,
             prefix: text(INPUT_PREFIX),
+            shape: ValueShape::Any,
             source: PortSource::ReferencedFlow {
                 field: text(FLOW_ID),
             },
@@ -46,6 +48,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         DynamicPorts {
             side: PortSide::Output,
             prefix: text(OUTPUT_PREFIX),
+            shape: ValueShape::Any,
             source: PortSource::ReferencedFlow {
                 field: text(FLOW_ID),
             },

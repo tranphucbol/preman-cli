@@ -10,13 +10,15 @@
         "id": "success",
         "label": "All inputs",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "object"
       }
     ],
     "dynamicPorts": [
       {
         "side": "output",
         "prefix": "output|",
+        "shape": "any",
         "source": {
           "from": "config-list",
           "list": "inputs",
@@ -49,7 +51,8 @@
         "id": "@",
         "label": "Run after",
         "role": "trigger",
-        "required": false
+        "required": false,
+        "shape": "any"
       }
     ],
     "outputs": [
@@ -57,19 +60,22 @@
         "id": "success",
         "label": "Response",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "object"
       },
       {
         "id": "failure",
         "label": "Failure",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "object"
       }
     ],
     "dynamicPorts": [
       {
         "side": "input",
         "prefix": "requestVariables|",
+        "shape": "text",
         "source": {
           "from": "config-list",
           "list": "requestVariables",
@@ -143,7 +149,8 @@
         "id": "@",
         "label": "Send again",
         "role": "trigger",
-        "required": false
+        "required": false,
+        "shape": "any"
       }
     ],
     "outputs": [
@@ -151,7 +158,8 @@
         "id": "value",
         "label": "Value",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "any"
       }
     ],
     "dynamicPorts": [],
@@ -189,7 +197,8 @@
         "id": "in",
         "label": "In",
         "role": "data",
-        "required": true
+        "required": true,
+        "shape": "any"
       }
     ],
     "outputs": [
@@ -197,7 +206,8 @@
         "id": "out",
         "label": "Out",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "any"
       }
     ],
     "dynamicPorts": [],
@@ -227,6 +237,7 @@
       {
         "side": "input",
         "prefix": "outputs|",
+        "shape": "any",
         "source": {
           "from": "config-list",
           "list": "outputs",
@@ -259,12 +270,28 @@
         "id": "value",
         "label": "Value",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "any"
       }
     ],
     "outputs": [],
     "dynamicPorts": [],
-    "fields": [],
+    "fields": [
+      {
+        "key": "display",
+        "label": "Show as",
+        "kind": {
+          "kind": "choice",
+          "options": [
+            "auto",
+            "json",
+            "text"
+          ]
+        },
+        "required": false,
+        "help": "How the canvas shows the value; the run log prints it the same either way."
+      }
+    ],
     "feature": null,
     "itemNoun": null,
     "summaryField": null
@@ -280,13 +307,15 @@
         "id": "success",
         "label": "All outputs",
         "role": "data",
-        "required": false
+        "required": false,
+        "shape": "object"
       }
     ],
     "dynamicPorts": [
       {
         "side": "input",
         "prefix": "inputs|",
+        "shape": "any",
         "source": {
           "from": "referenced-flow",
           "field": "flowId"
@@ -295,6 +324,7 @@
       {
         "side": "output",
         "prefix": "outputs|",
+        "shape": "any",
         "source": {
           "from": "referenced-flow",
           "field": "flowId"

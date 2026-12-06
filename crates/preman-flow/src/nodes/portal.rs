@@ -12,7 +12,7 @@ use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, FieldKind, FieldSpec, KindDescriptor, NodeKind, PaletteGroup,
-    PortRole, PortSpec, text,
+    PortRole, PortSpec, ValueShape, text,
 };
 
 const IN: &str = "in";
@@ -29,12 +29,14 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("In"),
         role: PortRole::Data,
         required: true,
+        shape: ValueShape::Any,
     }]),
     outputs: Cow::Borrowed(&[PortSpec {
         id: text(OUT),
         label: text("Out"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Any,
     }]),
     dynamic_ports: Cow::Borrowed(&[]),
     fields: Cow::Borrowed(&[FieldSpec {

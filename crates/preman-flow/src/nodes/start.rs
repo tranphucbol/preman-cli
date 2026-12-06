@@ -13,7 +13,7 @@ use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, FlowPort, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, text,
+    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 use crate::wire::Level;
 
@@ -34,10 +34,12 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("All inputs"),
         role: PortRole::Data,
         required: false,
+        shape: ValueShape::Object,
     }]),
     dynamic_ports: Cow::Borrowed(&[DynamicPorts {
         side: PortSide::Output,
         prefix: text(OUTPUT_PREFIX),
+        shape: ValueShape::Any,
         source: PortSource::ConfigList {
             list: text(INPUTS),
             label: text(KEY),

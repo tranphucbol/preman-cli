@@ -18,7 +18,7 @@ use crate::engine::{Inputs, NodeCtx, NodeError, Ports, RequestJob, WorkspaceView
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, KindDescriptor, NodeKind,
-    PaletteGroup, PortRole, PortSide, PortSource, PortSpec, text,
+    PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 use crate::path::ValuePath;
 use crate::wire::FailedTest;
@@ -48,6 +48,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         label: text("Run after"),
         role: PortRole::Trigger,
         required: false,
+        shape: ValueShape::Any,
     }]),
     outputs: Cow::Borrowed(&[
         PortSpec {
@@ -55,17 +56,20 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             label: text("Response"),
             role: PortRole::Data,
             required: false,
+            shape: ValueShape::Object,
         },
         PortSpec {
             id: text(FAILURE),
             label: text("Failure"),
             role: PortRole::Data,
             required: false,
+            shape: ValueShape::Object,
         },
     ]),
     dynamic_ports: Cow::Borrowed(&[DynamicPorts {
         side: PortSide::Input,
         prefix: text(VARIABLE_PREFIX),
+        shape: ValueShape::Text,
         source: PortSource::ConfigList {
             list: text(VARIABLES),
             label: text("key"),
