@@ -48,6 +48,7 @@ static OUTPUT: KindDescriptor = KindDescriptor {
     }]),
     feature: None,
     item_noun: None,
+    summary_field: None,
 };
 
 static VIEWER: KindDescriptor = KindDescriptor {
@@ -66,6 +67,7 @@ static VIEWER: KindDescriptor = KindDescriptor {
     fields: Cow::Borrowed(&[]),
     feature: None,
     item_noun: None,
+    summary_field: None,
 };
 
 pub struct Output;

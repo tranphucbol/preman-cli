@@ -36,7 +36,8 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": null
   },
   {
     "typeId": "task/http-request@2",
@@ -129,7 +130,8 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": null
   },
   {
     "typeId": "value/reference@2",
@@ -174,7 +176,8 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": "value"
   },
   {
     "typeId": "portal/in@1",
@@ -210,7 +213,8 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": "value"
   },
   {
     "typeId": "ev/output@2",
@@ -242,7 +246,8 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": null
   },
   {
     "typeId": "output/viewer@1",
@@ -261,7 +266,8 @@
     "dynamicPorts": [],
     "fields": [],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": null
   },
   {
     "typeId": "system/module@1",
@@ -307,6 +313,7 @@
       }
     ],
     "feature": null,
-    "itemNoun": null
+    "itemNoun": null,
+    "summaryField": "flowId"
   }
 ]

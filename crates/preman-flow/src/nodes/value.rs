@@ -53,6 +53,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     ]),
     feature: None,
     item_noun: None,
+    summary_field: Some(text(VALUE)),
 };
 
 pub struct Reference;

@@ -37,6 +37,10 @@ pub struct KindDescriptor {
     /// What an `Await` or a `Source` counts, singular (`callback`, `record`); read by the stop
     /// sentence ("timed out after 3 callbacks").
     pub item_noun: Option<Text>,
+    /// The key of the one field a card writes under its title, when the kind has one worth
+    /// reading at a glance; without it a card names the request a `RequestRef` field points at.
+    #[serde(default)]
+    pub summary_field: Option<Text>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

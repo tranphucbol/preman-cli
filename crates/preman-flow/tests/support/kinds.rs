@@ -104,6 +104,7 @@ static TICKS_DESCRIPTOR: KindDescriptor = KindDescriptor {
     ]),
     feature: None,
     item_noun: Some(text("record")),
+    summary_field: None,
 };
 
 pub struct Ticks;
@@ -206,6 +207,7 @@ static AWAIT_DESCRIPTOR: KindDescriptor = KindDescriptor {
     ]),
     feature: None,
     item_noun: Some(text("callback")),
+    summary_field: None,
 };
 
 pub struct Await;

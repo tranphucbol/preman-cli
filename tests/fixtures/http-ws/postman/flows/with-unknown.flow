@@ -34,8 +34,8 @@
 			"u0echo01": {
 				"type": "task/http-request@2",
 				"pos": {
-					"x": 300,
-					"y": 0
+					"x": 416,
+					"y": -68
 				},
 				"config": {
 					"element": {
@@ -66,7 +66,7 @@
 			"u0out001": {
 				"type": "ev/output@2",
 				"pos": {
-					"x": 900,
+					"x": 832,
 					"y": 0
 				},
 				"config": {
@@ -88,8 +88,8 @@
 			"a1b2c3d4": {
 				"type": "task/foo@1",
 				"pos": {
-					"x": 300,
-					"y": 300
+					"x": 416,
+					"y": 280
 				},
 				"config": {
 					"mystery": {
@@ -109,8 +109,8 @@
 			"u0view01": {
 				"type": "output/viewer@1",
 				"pos": {
-					"x": 600,
-					"y": 300
+					"x": 832,
+					"y": 280
 				},
 				"config": {},
 				"ui": {

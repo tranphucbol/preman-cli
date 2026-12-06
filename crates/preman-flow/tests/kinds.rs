@@ -115,6 +115,20 @@ fn given_every_kind_when_described_then_port_ids_are_unique() {
 }
 
 #[test]
+fn given_a_summary_field_when_described_then_it_names_one_of_the_kinds_fields() {
+    for kind in all_kinds() {
+        let descriptor = kind.descriptor();
+        if let Some(key) = &descriptor.summary_field {
+            assert!(
+                descriptor.fields.iter().any(|field| field.key == *key),
+                "{}: summary field {key} is not a field",
+                descriptor.type_id
+            );
+        }
+    }
+}
+
+#[test]
 fn given_every_kind_when_its_default_config_compiles_then_no_required_field_is_missing_from_the_error()
  {
     let ws = Ws::new();

@@ -54,6 +54,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     }]),
     feature: None,
     item_noun: None,
+    summary_field: None,
 };
 
 pub struct Start;

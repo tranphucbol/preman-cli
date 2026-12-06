@@ -42,8 +42,8 @@
 			"l0gin001": {
 				"type": "task/http-request@2",
 				"pos": {
-					"x": 300,
-					"y": -100
+					"x": 416,
+					"y": -200
 				},
 				"config": {
 					"element": {
@@ -74,8 +74,8 @@
 			"pr0f1le1": {
 				"type": "task/http-request@2",
 				"pos": {
-					"x": 600,
-					"y": 0
+					"x": 832,
+					"y": -28
 				},
 				"config": {
 					"element": {
@@ -113,8 +113,8 @@
 			"0utput01": {
 				"type": "ev/output@2",
 				"pos": {
-					"x": 900,
-					"y": 0
+					"x": 1248,
+					"y": 224
 				},
 				"config": {
 					"outputs": [
@@ -142,8 +142,8 @@
 			"v1ewer01": {
 				"type": "output/viewer@1",
 				"pos": {
-					"x": 900,
-					"y": 200
+					"x": 1248,
+					"y": 86
 				},
 				"config": {},
 				"ui": {

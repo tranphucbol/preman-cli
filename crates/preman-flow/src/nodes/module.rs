@@ -62,6 +62,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     }]),
     feature: None,
     item_noun: None,
+    summary_field: Some(text(FLOW_ID)),
 };
 
 pub struct Module;
