@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use axum::http::request::Parts;
 use protocol::flow::FlowRunRequest;
-use protocol::history::{FlowRunQuery, HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource, LAST_RUN};
+use protocol::history::{
+    FlowRunQuery, HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource, LAST_RUN, MASK, is_secret,
+};
 use protocol::mcp::McpSettings;
 use protocol::mcp::{McpActivity, McpOutcome};
 use protocol::scratch::ScratchItem;
@@ -47,21 +49,6 @@ const DEFAULT_WAIT_SECONDS: u64 = 60;
 /// The longest an agent may hold a call open; a longer run is waited on again with `wait_run`.
 const MAX_WAIT_SECONDS: u64 = 600;
 const DEFAULT_SEARCH_LIMIT: u64 = 50;
-/// Shown instead of a value whose key names a secret.
-const MASK: &str = "••••••";
-/// Key fragments that mark a variable as a secret. A heuristic: Postman's own `secret` type is
-/// not in the files, and an agent never needs a token's value to run the request that uses it.
-const SECRET_KEYS: [&str; 9] = [
-    "token",
-    "secret",
-    "password",
-    "passwd",
-    "apikey",
-    "api_key",
-    "authorization",
-    "credential",
-    "private",
-];
 /// The engine's request id; nothing here has two calls in flight on one request.
 const REQUEST_ID: u64 = 1;
 const LIST_WORKSPACES: &str = "list_workspaces";
@@ -1510,11 +1497,6 @@ pub(super) fn within(catalog: &Catalog, node: &CatalogNode, ancestor: &str) -> b
     false
 }
 
-fn secret(key: &str) -> bool {
-    let key = key.to_ascii_lowercase();
-    SECRET_KEYS.iter().any(|fragment| key.contains(fragment))
-}
-
 /// Masks secret-looking headers and metadata in a history entry's request as sent.
 fn mask_sent(entry: &mut Value) {
     let Some(sent) = entry.get_mut("sent") else {
@@ -1525,7 +1507,7 @@ fn mask_sent(entry: &mut Value) {
             continue;
         };
         for pair in pairs {
-            if pair.get(0).and_then(Value::as_str).is_some_and(secret) {
+            if pair.get(0).and_then(Value::as_str).is_some_and(is_secret) {
                 pair[1] = json!(MASK);
             }
         }
@@ -1541,7 +1523,7 @@ fn mask(view: &mut Value) {
             .filter_map(Value::as_object_mut)
         {
             for (key, value) in values.iter_mut() {
-                if secret(key) {
+                if is_secret(key) {
                     *value = json!(MASK);
                 }
             }
@@ -1549,7 +1531,7 @@ fn mask(view: &mut Value) {
     }
     if let Some(bindings) = view.get_mut("bindings").and_then(Value::as_array_mut) {
         for binding in bindings {
-            if binding["key"].as_str().is_some_and(secret) {
+            if binding["key"].as_str().is_some_and(is_secret) {
                 binding["value"] = json!(MASK);
             }
         }

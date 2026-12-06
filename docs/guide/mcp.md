@@ -91,7 +91,8 @@ its next call.
   stop explanation and every firing. `cancel_run` stops it. `read_flow_run` reads a kept run back
   by its run id, its number in [History](history.md) or `last`: the stop explanation, each firing
   and its outcome, the misses of each listening node grouped by reason, and a preview of every
-  packet.
+  packet. A long run answers its first and last firings and packets, with `truncated` saying how
+  many there were.
 - The tab tools act on the workspace open in the window, and are refused while the window is closed
   or shows another workspace. They find a request by `collection` (a name or id), `folder` (a path
   of names inside it, `Orders/Refunds`) and `request` (a name in that folder, an id or a whole
@@ -103,8 +104,9 @@ its next call.
   refuses text that changed since. It refuses a tab with unsaved changes made in the form.
   `send_tab` sends what the tab shows, like `run`, without writing it. `close_tab` closes only a tab
   the same agent opened, with nothing unsaved but its draft.
-- `get_variables`, `read_history` and `read_flow_run` hide the values of keys that look like credentials (`token`,
-  `secret`, `password`, …). That is a guess from the name; a run still sends the real values.
+- `get_variables`, `read_history`, `run_flow`, `wait_run` and `read_flow_run` hide the values of
+  keys that look like credentials (`token`, `secret`, `password`, …), in a flow's inputs and in
+  its packets' previews. That is a guess from the name; a run still sends the real values.
 
 ## What is protected, and what is not
 
