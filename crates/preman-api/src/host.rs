@@ -33,7 +33,7 @@ use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, NodeKind, build_catalog, refresh_catalog};
-use crate::flow_file::create_flow_file;
+use crate::flow_file::{create_flow_file, duplicate_flow_file};
 use crate::fs::{is_dir, usage};
 use crate::git::{GitStatus, read_git_status};
 use crate::grep::{GrepResult, grep_workspace};
@@ -652,7 +652,12 @@ impl EngineHost {
                 Some(created)
             }
             MutateOp::Duplicate { target_id, order } => {
-                Some(mutate::duplicate_request_file(&within(target_id)?, *order)?)
+                let target = within(target_id)?;
+                if target.ends_with(FLOW_SUFFIX) {
+                    Some(duplicate_flow_file(&target)?)
+                } else {
+                    Some(mutate::duplicate_request_file(&target, *order)?)
+                }
             }
             MutateOp::Rename { target_id, name } => {
                 Some(mutate::rename_node(&within(target_id)?, name)?)

@@ -5,10 +5,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_errors::PremanError;
 use preman_workspace::atomic::write_file_atomic;
-use preman_workspace::paths::{flow_path_for, flows_dir_for, sanitise_segment};
+use preman_workspace::path;
+use preman_workspace::paths::{FLOW_SUFFIX, flow_path_for, flows_dir_for, sanitise_segment};
 use serde::Serialize;
-use serde_json::json;
 use serde_json::ser::{PrettyFormatter, Serializer};
+use serde_json::{Value, json};
 
 use crate::fs::{io_error, usage};
 
@@ -25,6 +26,11 @@ const UUID_VERSION: u8 = 0x40;
 const UUID_VARIANT: u8 = 0x80;
 const LOW_NIBBLE: u8 = 0x0f;
 const LOW_SIX_BITS: u8 = 0x3f;
+const NAME_KEY: &str = "name";
+const INFO_KEY: &str = "info";
+const POSTMAN_ID_KEY: &str = "_postman_id";
+const COPY_SUFFIX: &str = "copy";
+const NOT_AN_OBJECT: &str = "a flow file is a JSON object";
 
 /// Writes `<name>.flow` into `postman/flows` and answers its path.
 pub fn create_flow_file(root: &str, name: &str) -> Result<String, PremanError> {
@@ -33,6 +39,34 @@ pub fn create_flow_file(root: &str, name: &str) -> Result<String, PremanError> {
     std::fs::create_dir_all(&dir).map_err(|e| io_error(&e, "mkdir", &dir))?;
     let file = flow_path_for(&dir, &clean)?;
     write_file_atomic(&file, &skeleton(&clean, &uuid()?, &now_iso()))?;
+    Ok(file)
+}
+
+/// Writes a copy of the flow at `target` beside it, `<name> copy.flow`, with its own name and id,
+/// and answers its path.
+pub fn duplicate_flow_file(target: &str) -> Result<String, PremanError> {
+    let text = std::fs::read_to_string(target).map_err(|e| io_error(&e, "read", target))?;
+    let base = path::basename(target);
+    let stem = base.strip_suffix(FLOW_SUFFIX).unwrap_or(&base);
+    let mut doc: Value = serde_json::from_str(&text)
+        .map_err(|error| usage(format!("{stem} is not a flow"), [error.to_string()]))?;
+    let Some(fields) = doc.as_object_mut() else {
+        return Err(usage(format!("{stem} is not a flow"), [NOT_AN_OBJECT]));
+    };
+    let name = fields
+        .get(NAME_KEY)
+        .and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(stem)
+        .to_owned();
+    let file = flow_path_for(&path::dirname(target), &format!("{name} {COPY_SUFFIX}"))?;
+    let copy = path::basename(&file);
+    let copy = copy.strip_suffix(FLOW_SUFFIX).unwrap_or(&copy).to_owned();
+    fields.insert(NAME_KEY.to_owned(), Value::String(copy));
+    if let Some(info) = fields.get_mut(INFO_KEY).and_then(Value::as_object_mut) {
+        info.insert(POSTMAN_ID_KEY.to_owned(), Value::String(uuid()?));
+    }
+    write_file_atomic(&file, &pretty(&doc))?;
     Ok(file)
 }
 
@@ -64,6 +98,11 @@ pub fn skeleton(name: &str, id: &str, exported_at: &str) -> String {
         "_postman_exported_at": exported_at,
         "_postman_exported_using": EXPORTED_USING,
     });
+    pretty(&doc)
+}
+
+/// Tab-indented with a final newline, as Postman writes a flow.
+fn pretty(doc: &Value) -> String {
     let mut out = Vec::new();
     let mut serializer =
         Serializer::with_formatter(&mut out, PrettyFormatter::with_indent(FLOW_INDENT));
@@ -134,8 +173,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
-
     use super::*;
 
     #[test]

@@ -623,6 +623,40 @@ fn given_create_flow_when_mutated_then_an_empty_postman_flow_is_written_and_list
 }
 
 #[test]
+fn given_a_flow_when_duplicated_then_a_copy_with_its_own_name_and_id_is_written_beside_it() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "Checkout".into(),
+    })
+    .unwrap();
+
+    let result = host
+        .mutate(&MutateOp::Duplicate {
+            target_id: "postman/flows/Checkout.flow".into(),
+            order: None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        result.node_id.as_deref(),
+        Some("postman/flows/Checkout copy.flow")
+    );
+    let original = host.read_node("postman/flows/Checkout.flow").unwrap();
+    let copy = host.read_node("postman/flows/Checkout copy.flow").unwrap();
+    assert_eq!(copy.data["name"], json!("Checkout copy"));
+    assert_ne!(
+        copy.data["info"]["_postman_id"],
+        original.data["info"]["_postman_id"]
+    );
+    assert_eq!(copy.data["flow"], original.data["flow"]);
+    assert!(
+        copy.text
+            .starts_with("{\n\t\"version\": 1,\n\t\"name\": \"Checkout copy\",")
+    );
+}
+
+#[test]
 fn given_a_flow_when_edited_through_the_host_then_the_edit_lands_and_reads_back() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);
