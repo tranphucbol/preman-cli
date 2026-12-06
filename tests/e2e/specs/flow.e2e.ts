@@ -206,7 +206,6 @@ describe("the flow canvas", () => {
     expect(await $$("#flow-outline [data-outline]").length).toBe(NODES);
     await $("#flow-rail-outline").click();
     await expect($("#flow-sidebar")).not.toBeExisting();
-
   });
 
   it("givenAConnection_whenSelectedAndDeleted_thenItIsDisconnected", async () => {
@@ -270,9 +269,11 @@ describe("the flow canvas", () => {
   });
 
   it("givenALogRow_whenSelected_thenTheDetailShowsItsFiringAndItsLineage", async () => {
-    const login = await $$("#flow-log [data-seq]").find(async (each) => (await each.getText()).includes("Profile"));
-    if (!login) throw new Error("no Profile row in the log");
-    await login.click();
+    const texts: string[] = [];
+    for (const row of await $$("#flow-log [data-seq]")) texts.push(await row.getText());
+    const profile = texts.findIndex((text) => text.includes("Profile"));
+    if (profile < 0) throw new Error(`no Profile row in the log: ${texts.join(" | ")}`);
+    await $$("#flow-log [data-seq]")[profile].click();
     await expect($("#flow-detail [data-firing]")).toBeDisplayed();
     await expect($("#flow-tab-last-run")).toHaveAttribute("aria-selected", "true");
     await $("#flow-detail #flow-lineage").click();

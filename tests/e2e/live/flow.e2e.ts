@@ -125,6 +125,23 @@ describe("a flow run by the real engine", () => {
     await expect($('[data-node="l0gin001"]')).toHaveAttribute("data-state", "failed");
     await expect($("#flow-stop")).toHaveElementClass("text-danger");
     await shoot("flow-live-failed");
+
+    const at = await browser.execute(() => {
+      const rect = document.querySelector('[data-node="l0gin001"]')!.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + 4) };
+    });
+    await browser.action("pointer").move(at).down().up().perform();
+    await expect($("#flow-inspector-title")).toHaveText("Login");
+    await expect($("#flow-tab-last-run")).toHaveAttribute("aria-selected", "true");
+    await expect($("#flow-inspector [data-firing]")).toHaveText(expect.stringContaining("ECONNREFUSED"));
+    // The side panel narrows the canvas; the page hears of it a frame later.
+    await browser.waitUntil(() =>
+      browser.execute(() => {
+        const canvas = document.querySelector<HTMLElement>("#flow-canvas");
+        return !!canvas && Math.abs(Number(canvas.dataset.width) - canvas.clientWidth) < 1;
+      }),
+    );
+    await shoot("flow-live-failed-inspector");
   });
 
   it("givenTwoRuns_whenThePickerIsOpened_thenBothAreThereNewestFirst", async () => {
