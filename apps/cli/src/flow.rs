@@ -2,7 +2,7 @@
 //! (plan 034, record 105). A run prints a line per firing as it ends, a heartbeat for a node
 //! that waits, and why it stopped last; its events go to history and, with `--log`, to a file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -40,6 +40,14 @@ use crate::reporters::{Reporter, has_human_reporter, resolve_reporter_targets};
 const HEARTBEAT: Duration = Duration::from_secs(5);
 /// How often the heartbeat looks.
 const HEARTBEAT_TICK: Duration = Duration::from_millis(250);
+/// The events of a whole run not printed yet: the ones the recorder wrote late, under the
+/// numbers they had when they happened.
+fn unread(all: Vec<FlowEnvelope>, seen: &HashSet<u64>) -> Vec<FlowEnvelope> {
+    all.into_iter()
+        .filter(|envelope| !seen.contains(&envelope.seq))
+        .collect()
+}
+
 /// How often `flow log --follow` reads what history has gained.
 const FOLLOW_TICK: Duration = Duration::from_millis(250);
 const JSON_INDENT: usize = 2;
@@ -574,6 +582,7 @@ fn run(
     sink.stop();
     let _ = heartbeat.join();
     if let Some(recording) = recording {
+        recording.flow_done(outcome.as_ref().err());
         recording.finish();
     }
     let outcome = outcome?;
@@ -589,10 +598,11 @@ fn run(
         ));
     }
 
+    // On stderr whatever the reporter: `--json` and a file-only reporter keep stdout their own.
+    for warning in &outcome.warnings {
+        err(&format!("{}\n", yellow(&format!("warn: {warning}"))));
+    }
     if human {
-        for warning in &outcome.warnings {
-            err(&format!("{}\n", yellow(&format!("warn: {warning}"))));
-        }
         for (key, value) in &outcome.outputs {
             let text = serde_json::to_string(value).unwrap_or_default();
             out(&format!(
@@ -704,10 +714,22 @@ fn read_log(
     out(&format!("{}\n", render_log_header(&row)));
     let mut reader = Reader::default();
     let mut after: Option<u64> = None;
+    // The recorder writes a source's last missed items and its `dropped` count when the run
+    // ends, under the numbers they had: the end reads the run again for those.
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut late = false;
     loop {
-        let events = history.flow_events(id, after).map_err(PremanError::new)?;
+        let events = if late {
+            unread(
+                history.flow_events(id, None).map_err(PremanError::new)?,
+                &seen,
+            )
+        } else {
+            history.flow_events(id, after).map_err(PremanError::new)?
+        };
         for envelope in &events {
-            after = Some(envelope.seq);
+            after = after.max(Some(envelope.seq));
+            seen.insert(envelope.seq);
             let Some(row) = reader.push(envelope) else {
                 continue;
             };
@@ -725,7 +747,8 @@ fn read_log(
             .as_ref()
             .and_then(|row| row.exit_code.map(|code| (row, code)));
         if let Some((row, code)) = ended {
-            if !events.is_empty() {
+            if !events.is_empty() || !late {
+                late = true;
                 continue;
             }
             let record = history.flow_run(id).map_err(PremanError::new)?;
@@ -743,5 +766,33 @@ fn read_log(
             return Ok(Exit::Ok);
         }
         std::thread::sleep(FOLLOW_TICK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use preman_flow::wire::{DropKind, FlowEvent};
+
+    use super::*;
+
+    fn dropped(seq: u64) -> FlowEnvelope {
+        FlowEnvelope {
+            run_id: "flow-1".to_owned(),
+            seq,
+            t_ms: 0.0,
+            event: FlowEvent::Dropped {
+                node: "s0urce01".to_owned(),
+                what: DropKind::Items,
+                count: 3,
+            },
+        }
+    }
+
+    #[test]
+    fn given_events_written_late_under_older_numbers_when_followed_to_the_end_then_they_are_read() {
+        let seen: HashSet<u64> = [0, 1, 2, 5, 6].into_iter().collect();
+        let all = (0..7).map(dropped).collect();
+        let late: Vec<u64> = unread(all, &seen).iter().map(|event| event.seq).collect();
+        assert_eq!(late, [3, 4]);
     }
 }

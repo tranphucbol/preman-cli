@@ -475,3 +475,21 @@ fn given_flow_list_and_kinds_when_asked_for_json_then_each_reads_back() {
     assert_eq!(code(&help), 0);
     assert!(stdout(&help).starts_with("preman flow — run Postman flows"));
 }
+
+#[test]
+fn given_a_flow_with_a_warning_when_run_with_json_then_the_warning_still_reaches_stderr() {
+    let case = Case::new();
+    let url = format!("http_url={}", origin());
+    let output = case.preman(&[
+        "flow",
+        "run",
+        "with-module",
+        "-e",
+        "QC",
+        "--input",
+        &url,
+        "--json",
+    ]);
+    serde_json::from_str::<Value>(&stdout(&output)).expect("stdout is the JSON alone");
+    assert!(stderr(&output).contains("warn: "), "{}", stderr(&output));
+}

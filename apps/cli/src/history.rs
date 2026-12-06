@@ -211,6 +211,16 @@ impl Recording {
         Arc::new(move |events: &[FlowEnvelope]| history.observe_flow(&root, events))
     }
 
+    /// The flow run this recorded is over: one that failed before its `run-end` ends cut off.
+    pub fn flow_done(&self, error: Option<&PremanError>) {
+        let code = |error: &PremanError| u8::try_from(error.exit_code.code()).unwrap_or(u8::MAX);
+        self.history.flow_done(
+            &self.root,
+            &self.run_id,
+            error.map(|error| (error.message.as_str(), code(error))),
+        );
+    }
+
     /// Waits until every entry of the run is written, so the process can exit.
     pub fn finish(self) {
         self.history.run_done(&self.root, &self.run_id);
