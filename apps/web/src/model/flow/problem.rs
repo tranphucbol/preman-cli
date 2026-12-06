@@ -9,6 +9,7 @@ use protocol::flow::{FieldKind, FlowView, KindDescriptor};
 const NODE_PREFIX: &str = "node ";
 const REQUIRED_PREFIX: &str = "required field \"";
 const REQUIRED_SUFFIX: &str = "\" is missing";
+const TITLE_END: &str = "): ";
 const PICK_A_REQUEST: &str = "pick a request to run";
 const PICK_A_FLOW: &str = "pick a flow to run";
 
@@ -23,11 +24,22 @@ pub fn plural(count: usize, noun: &str) -> String {
 
 /// One problem or warning, its node named by title and a missing field by what it asks.
 pub fn readable(problem: &str, view: &FlowView, kinds: &[KindDescriptor]) -> String {
-    let Some((id, title, rest)) = split(problem) else {
+    let Some((id, after)) = node_of(problem) else {
         return problem.to_owned();
     };
     let node = view.nodes.iter().find(|node| node.id == id);
-    let title = node.map_or(title, |node| node.title.as_str());
+    // The engine wrote the node's own title, so the known title says where it ends even when it
+    // holds `): ` itself; a node the view no longer has ends at the first.
+    let named = node.and_then(|node| {
+        after
+            .strip_prefix(node.title.as_str())
+            .and_then(|rest| rest.strip_prefix(TITLE_END))
+            .map(|rest| (node.title.as_str(), rest))
+    });
+    let Some((written, rest)) = named.or_else(|| after.split_once(TITLE_END)) else {
+        return problem.to_owned();
+    };
+    let title = node.map_or(written, |node| node.title.as_str());
     let kind = node.and_then(|node| kinds.iter().find(|kind| kind.type_id == node.type_id));
     let rest = match rest
         .strip_prefix(REQUIRED_PREFIX)
@@ -44,12 +56,11 @@ pub fn readable(problem: &str, view: &FlowView, kinds: &[KindDescriptor]) -> Str
     format!("{title}: {rest}")
 }
 
-/// `node {id} ({title}): {rest}` into its three parts; the title may hold parentheses itself.
-fn split(problem: &str) -> Option<(&str, &str, &str)> {
+/// `node {id} (` off the front: the id, and what follows the opening parenthesis.
+fn node_of(problem: &str) -> Option<(&str, &str)> {
     let after = problem.strip_prefix(NODE_PREFIX)?;
     let (id, after) = after.split_once(" (")?;
-    let (title, rest) = after.split_once("): ")?;
-    (!id.is_empty() && !id.contains(char::is_whitespace)).then_some((id, title, rest))
+    (!id.is_empty() && !id.contains(char::is_whitespace)).then_some((id, after))
 }
 
 #[cfg(test)]
@@ -106,6 +117,15 @@ mod tests {
             readable("the flow has no Start", &view, &kinds),
             "the flow has no Start"
         );
+    }
+
+    #[test]
+    fn given_a_title_holding_the_end_of_a_name_when_read_then_the_whole_title_is_kept() {
+        let (mut view, kinds) = view();
+        view.nodes[0].title = "Login (step): one".to_owned();
+        let id = view.nodes[0].id.clone();
+        let problem = format!("node {id} (Login (step): one): cannot read");
+        assert_eq!(readable(&problem, &view, &kinds), "Login (step): one: cannot read");
     }
 
     #[test]

@@ -8,11 +8,11 @@ use protocol::flow::{NodeId, PortId};
 pub const ENTRY_WIDTH: f64 = 220.0;
 pub const TASK_WIDTH: f64 = 300.0;
 pub const SINK_WIDTH: f64 = 320.0;
-/// A port's handle: a short bar centred on the card's edge, half of it outside.
 /// The accent stripe down an entry's left edge, Postman's mark for a trigger.
 pub const STRIPE_WIDTH: f64 = 12.0;
 /// A card's horizontal padding: where its title starts from its left border.
 pub const CARD_PAD: f64 = 12.0;
+/// A port's handle: a short bar centred on the card's edge, half of it outside.
 pub const HANDLE_WIDTH: f64 = 6.0;
 pub const HANDLE_HEIGHT: f64 = 18.0;
 /// The invisible box around a handle that still picks it.

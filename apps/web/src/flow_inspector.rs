@@ -515,8 +515,11 @@ fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Elemen
                         other => other.to_string(),
                     });
                     let (key_items, value_items, drop_items) = (items.clone(), items.clone(), items.clone());
+                    // An entry keeps its row by its own id, so removing one above does not hand its
+                    // half-typed text to the next.
+                    let row = item.get("id").and_then(Value::as_str).map_or_else(|| index.to_string(), str::to_owned);
                     rsx! {
-                        div { key: "{index}", class: "flex items-center gap-1",
+                        div { key: "{row}", class: "flex items-center gap-1",
                             input {
                                 class: "{FIELD} font-mono",
                                 "aria-label": "Key",

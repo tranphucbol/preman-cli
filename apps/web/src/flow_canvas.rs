@@ -64,12 +64,20 @@ pub const INSET: f64 = 16.0;
 /// bottom, the rail's at the right.
 const FLOAT_ROOM: f64 = 56.0;
 const RAIL_ROOM: f64 = 60.0;
+/// The zoom row under the minimap: a chrome control with the frame's padding and border.
+const MINIMAP_ZOOM_ROW: f64 = 33.0;
+/// The space kept between the minimap and a card above it.
+const MINIMAP_GAP: f64 = 8.0;
 /// The minimap's height with its zoom row, its inset and a gap above it.
-const MINIMAP_ROOM_HEIGHT: f64 = MINIMAP_HEIGHT + 33.0 + INSET + 8.0;
+const MINIMAP_ROOM_HEIGHT: f64 = MINIMAP_HEIGHT + MINIMAP_ZOOM_ROW + INSET + MINIMAP_GAP;
 /// What a selected card keeps clear above it for its toolbar and below it for its Input | Output
 /// panel when it is brought into view.
-const REVEAL_ABOVE: f64 = NODE_BAR_GAP + NODE_BAR_HEIGHT + 8.0;
-const REVEAL_BELOW: f64 = IO_GAP + 160.0;
+const REVEAL_ABOVE: f64 = NODE_BAR_GAP + NODE_BAR_HEIGHT + REVEAL_GAP;
+const REVEAL_BELOW: f64 = IO_GAP + IO_PANEL_SEEN;
+const REVEAL_GAP: f64 = 8.0;
+/// How much of the Input | Output panel a reveal keeps in view: its tabs and the first lines of
+/// the value, not its whole scrolling height.
+const IO_PANEL_SEEN: f64 = 160.0;
 const NONE_VALUE: &str = "—";
 const GLYPH_TINT: &str = "text-glyph";
 /// A card's kind glyph is a little larger than a chrome icon: it heads a 44px band.
@@ -114,7 +122,7 @@ const ENTRY_TITLE: &str = "absolute inset-x-0 top-0 flex items-center gap-2";
 const MODE: &str =
     "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 /// The inset box naming the request: one step down from the card, the faint separator round it.
-const REQUEST_BOX: &str = "absolute inset-x-2.5 flex flex-col items-start justify-center gap-0.5 rounded-[6px] border border-line bg-node-well px-2.5 text-left";
+const REQUEST_BOX: &str = "absolute inset-x-2.5 flex flex-col items-start justify-center gap-0.5 rounded-md border border-line bg-node-well px-2.5 text-left";
 const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center truncate px-3 text-xs text-danger";
 const PORT_ROW: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-3 px-3.5 text-xs text-ink-dim";
 const TYPE_MARK: &str = "relative shrink-0 font-mono text-2xs text-ink-faint";
@@ -125,10 +133,10 @@ const FOLD: &str = "absolute inset-x-0 flex items-center gap-1.5 border-y border
 const ITEM_ROW: &str = "absolute inset-x-0 flex items-center gap-2 px-3.5 text-xs";
 /// What feeds a wired variable, or the path it reads: a quiet bordered chip.
 const CHIP: &str =
-    "flex h-[26px] max-w-[60%] min-w-0 items-center gap-1.5 rounded-sm border border-line px-1.5 text-xs";
+    "flex h-control max-w-[60%] min-w-0 items-center gap-1.5 rounded-sm border border-line px-1.5 text-xs";
 /// An unwired variable's value, typed in place.
 const INLINE: &str =
-    "flex h-[26px] w-1/2 min-w-0 items-center rounded-sm border border-line bg-node-well focus-within:border-accent";
+    "flex h-control w-1/2 min-w-0 items-center rounded-sm border border-line bg-node-well focus-within:border-accent";
 const BODY: &str = "absolute inset-x-0 overflow-hidden px-3 py-2";
 const CHIP_STATUS: &str = "rounded-sm border px-1.5 font-mono text-xs font-semibold tabular-nums";
 const JSON_ROW: &str = "flex items-center gap-1 py-px font-mono text-2xs leading-5";
@@ -1793,7 +1801,7 @@ fn Handle(port: String, label: String, side: PortSide, centre: f64, joined: bool
             "data-joined": "{joined}",
             "data-lit": "{lit}",
             span {
-                class: "pointer-events-none rounded-[3px] transition-transform group-hover:scale-125 {paint}",
+                class: "pointer-events-none rounded-xs transition-transform group-hover:scale-125 {paint}",
                 style: "width: {HANDLE_WIDTH}px; height: {HANDLE_HEIGHT}px",
             }
         }

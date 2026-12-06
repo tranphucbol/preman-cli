@@ -51,6 +51,8 @@ const DEFAULT_WAIT_SECONDS: u64 = 60;
 const MAX_WAIT_SECONDS: u64 = 600;
 const DEFAULT_SEARCH_LIMIT: u64 = 50;
 const MS_PER_SECOND: u64 = 1000;
+/// The Start node's kind, whatever its version: its outputs are the flow's inputs.
+const START_KIND: &str = "ev/endpoint@";
 /// The engine's request id; nothing here has two calls in flight on one request.
 const REQUEST_ID: u64 = 1;
 const LIST_WORKSPACES: &str = "list_workspaces";
@@ -817,11 +819,9 @@ impl Server {
                     ) {
                         let view = &document["data"]["view"];
                         let start = view["nodes"].as_array().and_then(|nodes| {
-                            nodes.iter().find(|node| {
-                                node["typeId"]
-                                    .as_str()
-                                    .is_some_and(|kind| kind.starts_with("ev/endpoint"))
-                            })
+                            nodes
+                                .iter()
+                                .find(|node| node["typeId"].as_str().is_some_and(|kind| kind.starts_with(START_KIND)))
                         });
                         if let Some(start) = start {
                             entry["inputs"] = json!(

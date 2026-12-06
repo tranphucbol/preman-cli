@@ -690,12 +690,17 @@ pub fn FlowEditor(node_id: String) -> Element {
             state.drawer.set(true);
         }
     });
-    use_future(move || async move {
+    // The clock ticks only while a run is live; the resource starts again when one begins.
+    use_resource(move || async move {
+        if live().is_none() {
+            return;
+        }
         loop {
             dom::sleep(TICK_MS).await;
-            if live.peek().is_some() {
-                state.clock.set(dom::epoch_ms());
+            if live.peek().is_none() {
+                break;
             }
+            state.clock.set(dom::epoch_ms());
         }
     });
 
