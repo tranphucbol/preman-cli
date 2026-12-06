@@ -19,6 +19,9 @@ const FIXTURE = resolve(HERE, "..", "..", "tests", "fixtures", "http-ws");
 const WORKSPACE_NAME = "admin-api";
 const ENVIRONMENT_FILE = join("postman", "environments", "QC.environment.yaml");
 const EMPTY_ORIGIN = "key: http_url\n    value: ''";
+const FLOW_FILE = join("postman", "flows", "login-profile.flow");
+/** The flow's admin scenario comes first; its http_url points nowhere until the scene's server. */
+const ADMIN_ORIGIN = '"value": "http://127.0.0.1:9"';
 const PARENT_PREFIX = "preman-media-ws-";
 const LOCALHOST = "127.0.0.1";
 // What test/helpers.ts `startHttpServer` answers on the three routes the scenes send to.
@@ -76,6 +79,10 @@ function workspace(at: string): string {
   const source = readFileSync(file, "utf8");
   if (!source.includes(EMPTY_ORIGIN)) throw new Error(`${ENVIRONMENT_FILE} no longer has an empty http_url.`);
   writeFileSync(file, source.replace(EMPTY_ORIGIN, `key: http_url\n    value: '${at}'`));
+  const flow = join(root, FLOW_FILE);
+  const text = readFileSync(flow, "utf8");
+  if (!text.includes(ADMIN_ORIGIN)) throw new Error(`${FLOW_FILE} no longer has the admin scenario's dead origin.`);
+  writeFileSync(flow, text.replace(ADMIN_ORIGIN, `"value": "${at}"`));
   return root;
 }
 
