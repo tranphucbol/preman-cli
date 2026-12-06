@@ -362,6 +362,22 @@ fn given_a_packet_the_body_store_let_go_when_read_alone_then_the_history_has_it(
 }
 
 #[test]
+fn given_a_kept_event_this_preman_cannot_read_when_the_run_is_read_then_it_says_so() {
+    let (dir, _fake, history) = opened(HistorySettings::default());
+    let mut run = Run::new("flow-7");
+    run.end(Vec::new());
+    let kept = record(&history, &run);
+    let connection = Connection::open(dir.path().join(HISTORY_FILE)).unwrap();
+    connection
+        .execute(
+            "UPDATE flow_events SET event = '{\"type\":\"from-a-newer-preman\"}' WHERE run = ?1",
+            [kept.row.id],
+        )
+        .unwrap();
+    assert!(history.flow_run(kept.row.id).is_err());
+}
+
+#[test]
 fn given_a_flow_request_when_recorded_then_its_entry_names_the_flow_run_and_node() {
     let (_dir, _fake, history) = opened(HistorySettings::default());
     let mut run = Run::new("flow-7");

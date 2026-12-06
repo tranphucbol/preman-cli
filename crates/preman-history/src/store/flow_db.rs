@@ -408,7 +408,9 @@ pub fn find(connection: &Connection, root: &str, reference: &str) -> rusqlite::R
         .map(Option::flatten)
 }
 
-/// A run's kept events in order, those after `after` when it is given.
+/// A run's kept events in order, those after `after` when it is given. An event this preman
+/// cannot read (a newer one's kind, a damaged row) is an error naming it, never a silent gap in
+/// the run.
 pub fn events_of(
     connection: &Connection,
     run: i64,
@@ -417,14 +419,17 @@ pub fn events_of(
     let mut statement = connection
         .prepare("SELECT event FROM flow_events WHERE run = ?1 AND seq > ?2 ORDER BY seq")?;
     let after = after.map_or(-1, signed);
-    let rows = statement.query_map(params![run, after], |row| row.get::<_, String>(0))?;
-    let mut events = Vec::new();
-    for text in rows {
-        if let Ok(envelope) = serde_json::from_str(&text?) {
-            events.push(envelope);
-        }
-    }
-    Ok(events)
+    let rows = statement.query_map(params![run, after], |row| {
+        let text = row.get::<_, String>(0)?;
+        serde_json::from_str(&text).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })
+    })?;
+    rows.collect()
 }
 
 pub fn packets(connection: &Connection, run: i64) -> rusqlite::Result<Vec<FlowPacket>> {
