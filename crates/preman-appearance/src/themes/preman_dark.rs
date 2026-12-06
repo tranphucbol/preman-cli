@@ -72,4 +72,14 @@ pub static PREMAN_DARK: Theme = Theme {
         B("#ff92d0"), // template
     ],
     shadow_float: B("0 4px 12px rgb(6 8 14 / 0.55)"),
+    flow: [
+        B("#0a0c10"), // flow-ground
+        B("#1c202a"), // flow-dot
+        B("#171a25"), // node
+        B("#21242f"), // node-head
+        B("#2c3241"), // node-border
+        B("#4e5463"), // wire
+    ],
+    shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+    shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
 };

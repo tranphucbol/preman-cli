@@ -43,6 +43,11 @@ pub const COLOR_TOKENS: [&str; 21] = [
     "method-grpc",
 ];
 
+/// The flow canvas's `--color-*` tokens: its ground, the cards on it and the wires between them.
+/// A list of their own rather than more `COLOR_TOKENS`, because those are frozen against the
+/// TypeScript generator's output (record 066) and these never had a TypeScript side.
+pub const FLOW_TOKENS: [&str; 6] = ["flow-ground", "flow-dot", "node", "node-head", "node-border", "wire"];
+
 /// Every `--syntax-*` token a theme sets, in order; `template` is preman's own `{{variable}}`.
 pub const SYNTAX_TOKENS: [&str; 36] = [
     "comment",
@@ -97,10 +102,18 @@ pub struct Theme {
     pub colors: [Text; COLOR_TOKENS.len()],
     pub syntax: [Text; SYNTAX_TOKENS.len()],
     pub shadow_float: Text,
+    /// `flow[i]` is `FLOW_TOKENS[i]`.
+    pub flow: [Text; FLOW_TOKENS.len()],
+    /// A flow card at rest, and lifted: dragged or selected.
+    pub shadow_node: Text,
+    pub shadow_node_lift: Text,
 }
 
 impl Theme {
     pub fn color(&self, token: &str) -> Option<&str> {
+        if let Some(at) = FLOW_TOKENS.iter().position(|t| *t == token) {
+            return Some(&self.flow[at]);
+        }
         let at = COLOR_TOKENS.iter().position(|t| *t == token)?;
         Some(&self.colors[at])
     }

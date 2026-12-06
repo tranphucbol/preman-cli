@@ -7,10 +7,10 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use crate::color::{
-    BLACK, FLARE, Rgb, WHITE, contrast, flatten, js_round, luminance, mix, parse_color, target, to_hex,
+    BLACK, FLARE, Rgb, WHITE, contrast, flatten, js_round, luminance, mix, parse_color, rgb, target, to_hex,
 };
 use crate::oklab::{Lch, from_oklch, oklch, perceptual_distance};
-use crate::theme::{COLOR_TOKENS, SYNTAX_TOKENS, Theme, Variant};
+use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, Variant};
 
 const MARGIN: f64 = 1.02;
 const LADDER_STEP: f64 = 1.06;
@@ -499,6 +499,115 @@ fn shadow_for(canvas: Rgb, lighter: bool) -> String {
     )
 }
 
+/// The flow canvas's ratios, each the luminance step one surface keeps from the one it sits on.
+/// On a dark theme the ground drops a step below the canvas and the card is the panel-to-control
+/// midpoint, lifted only if that would sit too close to the ground; on a light theme the card goes
+/// toward white and the ground is the step below it. The audit in `audit::flow` holds every
+/// bundled theme to these.
+mod flow_step {
+    pub const GROUND: f64 = 1.03;
+    pub const CARD: f64 = 1.1;
+    pub const CARD_LIGHT: f64 = 1.16;
+    pub const CARD_LIFT: f64 = 0.6;
+    /// The header band: one step from the card toward ink, a tone and never a hue.
+    pub const HEAD: f64 = 1.12;
+    pub const DOT: f64 = 1.2;
+    pub const BORDER: f64 = 1.32;
+    pub const WIRE: f64 = 2.6;
+    pub const MIDWAY: f64 = 0.5;
+}
+
+/// A shadow recipe: its colour, then a contact and an ambient layer. A dark theme's card casts
+/// black, which is all a near-black ground can show; a light theme's casts a deep blue-grey that
+/// reads as shade rather than dirt.
+struct NodeShadow {
+    colour: (u8, u8, u8),
+    contact: (&'static str, f64),
+    ambient: (&'static str, f64),
+}
+const NODE_REST_DARK: NodeShadow = NodeShadow {
+    colour: (0, 0, 0),
+    contact: ("0 1px 2px", 0.55),
+    ambient: ("0 8px 24px", 0.38),
+};
+const NODE_LIFT_DARK: NodeShadow = NodeShadow {
+    colour: (0, 0, 0),
+    contact: ("0 2px 4px", 0.55),
+    ambient: ("0 16px 40px", 0.5),
+};
+const NODE_REST_LIGHT: NodeShadow = NodeShadow {
+    colour: (16, 24, 40),
+    contact: ("0 1px 2px", 0.10),
+    ambient: ("0 6px 18px", 0.09),
+};
+const NODE_LIFT_LIGHT: NodeShadow = NodeShadow {
+    colour: (16, 24, 40),
+    contact: ("0 2px 4px", 0.12),
+    ambient: ("0 16px 40px", 0.16),
+};
+
+fn node_shadow(recipe: &NodeShadow) -> String {
+    let (r, g, b) = recipe.colour;
+    format!(
+        "{} rgb({r} {g} {b} / {:.2}), {} rgb({r} {g} {b} / {:.2})",
+        recipe.contact.0, recipe.contact.1, recipe.ambient.0, recipe.ambient.1
+    )
+}
+
+/// `colour`'s hue at the luminance `ratio` away from `from`: above it when `up`, else below.
+fn stepped(colour: Rgb, from: Rgb, ratio: f64, up: bool) -> Rgb {
+    let base = luminance(from) + FLARE;
+    let goal = if up { base * ratio } else { base / ratio } - FLARE;
+    to_luminance(colour, goal.clamp(0.0, OPAQUE_WHITE_LUMINANCE))
+}
+
+/// The flow tokens and the two card shadows one theme derives from its surfaces and lines.
+pub struct FlowSurfaces {
+    pub colors: [Rgb; FLOW_TOKENS.len()],
+    pub shadow_node: String,
+    pub shadow_node_lift: String,
+}
+
+/// `lighter` is a dark theme, whose surfaces climb toward white.
+pub fn flow_surfaces(
+    canvas: Rgb,
+    panel: Rgb,
+    control: Rgb,
+    line: Rgb,
+    line_strong: Rgb,
+    lighter: bool,
+) -> FlowSurfaces {
+    let extreme = if lighter { WHITE } else { BLACK };
+    let (ground, node) = if lighter {
+        let ground = stepped(canvas, canvas, flow_step::GROUND, false);
+        let between = mix(panel, control, flow_step::MIDWAY);
+        let floor = (luminance(ground) + FLARE) * flow_step::CARD - FLARE;
+        (ground, to_luminance(between, luminance(between).max(floor)))
+    } else {
+        let node = mix(canvas, WHITE, flow_step::CARD_LIFT);
+        (stepped(canvas, node, flow_step::CARD_LIGHT, false), node)
+    };
+    let head = stepped(node, node, flow_step::HEAD, lighter);
+    let dot = stepped(line, ground, flow_step::DOT, lighter);
+    let border = escalate(
+        mix(line, line_strong, flow_step::MIDWAY),
+        &[node],
+        flow_step::BORDER,
+        extreme,
+    );
+    let wire = escalate(line_strong, &[ground], flow_step::WIRE, extreme);
+    let (rest, lift) = if lighter {
+        (NODE_REST_DARK, NODE_LIFT_DARK)
+    } else {
+        (NODE_REST_LIGHT, NODE_LIFT_LIGHT)
+    };
+    FlowSurfaces {
+        colors: [ground, dot, node, head, border, wire],
+        shadow_node: node_shadow(&rest),
+        shadow_node_lift: node_shadow(&lift),
+    }
+}
+
 fn family_of(id: &str) -> Result<(&'static str, &'static str), String> {
     ATTRIBUTION
         .iter()
@@ -594,6 +703,18 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         &mut color_hex,
         overrides.get(id).and_then(|o| o.get("colors")),
     );
+    let token = |name: &str| {
+        let at = COLOR_TOKENS.iter().position(|t| *t == name).unwrap_or_default();
+        rgb(&color_hex[at])
+    };
+    let flow = flow_surfaces(
+        token("canvas"),
+        token("panel"),
+        token("control"),
+        token("line"),
+        token("line-strong"),
+        lighter,
+    );
 
     let on_panel = |raw: &str| -> Result<String, String> {
         Ok(to_hex(escalate(
@@ -653,12 +774,34 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         colors: color_hex,
         syntax: syntax_hex,
         shadow_float: text(shadow_for(canvas, lighter)),
+        flow: flow.colors.map(|c| text(to_hex(c))),
+        shadow_node: text(flow.shadow_node),
+        shadow_node_lift: text(flow.shadow_node_lift),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_preman_dark_when_its_flow_is_derived_then_it_is_the_hand_written_one() {
+        let theme = crate::themes::preman_dark();
+        let token = |name: &str| rgb(theme.color(name).unwrap_or_default());
+        let flow = flow_surfaces(
+            token("canvas"),
+            token("panel"),
+            token("control"),
+            token("line"),
+            token("line-strong"),
+            true,
+        );
+        let derived: Vec<String> = flow.colors.iter().map(|c| to_hex(*c)).collect();
+        let written: Vec<&str> = theme.flow.iter().map(|c| c.as_ref()).collect();
+        assert_eq!(derived, written, "{} | {}", flow.shadow_node, flow.shadow_node_lift);
+        assert_eq!(flow.shadow_node, theme.shadow_node);
+        assert_eq!(flow.shadow_node_lift, theme.shadow_node_lift);
+    }
 
     #[test]
     fn given_family_prefixes_when_attributed_then_the_longest_wins() {
