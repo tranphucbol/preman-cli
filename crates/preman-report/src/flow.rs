@@ -15,6 +15,8 @@ use crate::{fixed_number, to_fixed};
 
 const SUITES_NAME: &str = "preman";
 const RUN_CASE_NAME: &str = "run";
+/// What a run's case says when its events stop before the run's end: the run cannot be green.
+const NO_END: &str = "The run ended before its last event.";
 const ASSERTION_ERROR_TYPE: &str = "AssertionError";
 const DURATION_DIGITS: usize = 3;
 const MS_PER_SECOND: f64 = 1000.0;
@@ -263,7 +265,15 @@ pub fn to_flow_junit_report(events: &[FlowEnvelope], names: &impl Names) -> Stri
         .any(|(result, _)| matches!(result, Case::Failed | Case::Error));
     // A run can fail with every firing passed (a timeout, an idle source, a stuck input): CI must
     // still see a failed case, so the stop explanation becomes one.
-    if found.exit_code.is_some_and(|code| code != EXIT_OK) && !failed_firing {
+    // A run whose log stops before its end (the engine died, the run was cut off) is not a pass
+    // either.
+    let unfinished = found.exit_code.is_none();
+    let sentence = if unfinished {
+        NO_END.to_owned()
+    } else {
+        sentence
+    };
+    if (unfinished || found.exit_code.is_some_and(|code| code != EXIT_OK)) && !failed_firing {
         cases.push((
             Case::Error,
             XmlElement::new("testcase")
@@ -274,7 +284,12 @@ pub fn to_flow_junit_report(events: &[FlowEnvelope], names: &impl Names) -> Stri
         ));
     }
     let count = |wanted: Case| cases.iter().filter(|(result, _)| *result == wanted).count();
-    let (tests, failures, errors) = (cases.len(), count(Case::Failed), count(Case::Error));
+    let (tests, failures, errors, skipped) = (
+        cases.len(),
+        count(Case::Failed),
+        count(Case::Error),
+        count(Case::Skipped),
+    );
     let time = seconds(found.ended_ms);
     let mut children: Vec<XmlElement> = cases.into_iter().map(|(_, element)| element).collect();
     children.push(XmlElement::new("system-out").text(sentence));
@@ -283,6 +298,7 @@ pub fn to_flow_junit_report(events: &[FlowEnvelope], names: &impl Names) -> Stri
         .attribute("tests", tests.to_string())
         .attribute("failures", failures.to_string())
         .attribute("errors", errors.to_string())
+        .attribute("skipped", skipped.to_string())
         .attribute("time", time.clone())
         .children(children);
     render_xml(
@@ -291,6 +307,7 @@ pub fn to_flow_junit_report(events: &[FlowEnvelope], names: &impl Names) -> Stri
             .attribute("tests", tests.to_string())
             .attribute("failures", failures.to_string())
             .attribute("errors", errors.to_string())
+            .attribute("skipped", skipped.to_string())
             .attribute("time", time)
             .children(vec![suite]),
     )
@@ -411,5 +428,14 @@ mod tests {
             passed.contains(r#"tests="1" failures="0" errors="0""#),
             "{passed}"
         );
+    }
+
+    #[test]
+    fn given_a_run_whose_log_stops_before_its_end_when_reported_as_junit_then_it_is_not_green() {
+        let mut events = run(false);
+        events.retain(|envelope| !matches!(envelope.event, FlowEvent::RunEnd { .. }));
+        let xml = to_flow_junit_report(&events, &());
+        assert!(xml.contains(r#"errors="1" skipped="0""#), "{xml}");
+        assert!(xml.contains(&format!("<error>{NO_END}</error>")), "{xml}");
     }
 }
