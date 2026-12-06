@@ -494,8 +494,8 @@ What is not:
 ## Flows
 
 A flow is a Postman Flows file, `postman/flows/<name>.flow`, kept beside the collections it calls
-(record 103). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
-the runs that history kept (record 104).
+(record 104). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
+the runs that history kept (record 105).
 
 | Command                           | Behavior                                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

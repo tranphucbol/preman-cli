@@ -1,4 +1,4 @@
-//! A flow run's reports (plan 034, record 104), read from its events alone so a live run and one
+//! A flow run's reports (plan 034, record 105), read from its events alone so a live run and one
 //! read back from history report the same: the json document carries the stop reason and every
 //! firing, the JUnit XML makes each firing a test case and puts the stop explanation in the
 //! suite's `system-out`.

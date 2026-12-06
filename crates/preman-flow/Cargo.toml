@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Postman Flows (`postman/flows/*.flow`) read, spliced and run: the node-kind registry, the dataflow scheduler on the existing request runner, and the run log's wire types (decision 103)."
+description = "Postman Flows (`postman/flows/*.flow`) read, spliced and run: the node-kind registry, the dataflow scheduler on the existing request runner, and the run log's wire types (decision 104)."
 
 [lib]
 crate-type = ["rlib"]

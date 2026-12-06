@@ -141,7 +141,7 @@ impl Recording {
         Self::open_as(root, environment, verbose, RUN_TOOL, RUN_ID_PREFIX)
     }
 
-    /// The same, for a `preman flow run`: its requests and its event log (record 104).
+    /// The same, for a `preman flow run`: its requests and its event log (record 105).
     pub fn open_flow(root: &str, environment: Option<String>, verbose: bool) -> Option<Self> {
         Self::open_as(
             root,

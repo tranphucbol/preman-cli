@@ -80,7 +80,7 @@ pub trait Backend: Send + Sync + 'static {
     fn history_body(&self, _id: i64, _length: u64) -> Option<String> {
         None
     }
-    /// A workspace's flow runs, newest first (record 104).
+    /// A workspace's flow runs, newest first (record 105).
     fn flow_runs(&self, _query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, String> {
         Ok(Vec::new())
     }

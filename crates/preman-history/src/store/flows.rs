@@ -1,4 +1,4 @@
-//! The flow recorder (record 104): a front end hands it the flow events it sees, as it hands
+//! The flow recorder (record 105): a front end hands it the flow events it sees, as it hands
 //! [`History::observe`] a request run's. A run's row is written at its first event and its
 //! events as they come, so `preman flow log --follow` reads a run the app is still running. A
 //! source's missed items are kept from the start and the end of the run; the ones between are

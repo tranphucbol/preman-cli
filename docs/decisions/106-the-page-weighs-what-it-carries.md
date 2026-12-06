@@ -1,4 +1,4 @@
-# 105: The page's size budget is raised to what it carries
+# 106: The page's size budget is raised to what it carries
 
 Status: Accepted; amends 079 (the size of the embedded page only)
 

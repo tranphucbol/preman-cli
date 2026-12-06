@@ -43,7 +43,7 @@ pub struct Collected {
     pub root: String,
     pub run_id: String,
     pub events: Vec<RunEvent>,
-    /// A flow run's events (record 104); empty for a request run.
+    /// A flow run's events (record 105); empty for a request run.
     pub flow: Vec<FlowEnvelope>,
     pub dropped: usize,
     pub done: Option<Done>,

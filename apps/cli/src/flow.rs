@@ -1,5 +1,5 @@
 //! `preman flow`: run, list, lint and describe Postman flows, and read the runs history kept
-//! (plan 034, records 104). A run prints a line per firing as it ends, a heartbeat for a node
+//! (plan 034, record 105). A run prints a line per firing as it ends, a heartbeat for a node
 //! that waits, and why it stopped last; its events go to history and, with `--log`, to a file.
 
 use std::collections::HashMap;

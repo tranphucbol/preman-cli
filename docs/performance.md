@@ -89,7 +89,7 @@ transform on the layer that holds every node and the one SVG of edges
 it against.
 
 † Raised with the flow canvas, 2026-12-06
-([decision 105](decisions/105-the-page-weighs-what-it-carries.md)). Before it, at `64e7452`, the
+([decision 106](decisions/106-the-page-weighs-what-it-carries.md)). Before it, at `64e7452`, the
 page weighed 3,169,154B of wasm (1.20MB gzip) and 4,052,352B in all (1.48MB gzip), already over
 the 2.5MiB and 3.5MiB this table held; the canvas adds 588,651B of wasm (+18.6%).
 

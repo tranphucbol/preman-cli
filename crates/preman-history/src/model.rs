@@ -192,7 +192,7 @@ pub struct HistoryEntry {
 
 /// The reference `preman flow log` and `read_flow_run` take for the newest run.
 pub const LAST_RUN: &str = "last";
-/// Flow runs kept per workspace; the oldest go first (plan 034, record 104).
+/// Flow runs kept per workspace; the oldest go first (plan 034, record 105).
 pub const KEPT_FLOW_RUNS: u32 = 100;
 /// A source's missed items kept from the start of a run, and as many from its end; the ones
 /// between are counted by one `dropped` event.

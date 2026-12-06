@@ -22,7 +22,7 @@ use crate::model::{
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
 const SCHEMA_VERSION: i64 = 2;
-/// The version that added flow runs (record 104).
+/// The version that added flow runs (record 105).
 const FLOWS_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The MCP activity kept, across every workspace; the oldest go first.

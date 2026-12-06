@@ -558,7 +558,7 @@ struct ListFlowRuns<'a> {
     query: &'a FlowRunQuery,
 }
 
-/// A workspace's recorded flow runs, newest first (record 104).
+/// A workspace's recorded flow runs, newest first (record 105).
 pub async fn flow_runs(query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, EngineError> {
     let args = to_js(&ListFlowRuns { query }).map_err(unreachable)?;
     invoke_json("flow_runs", args).await

@@ -782,7 +782,7 @@ fn history_entry(history: State<'_, Arc<History>>, id: i64) -> Result<Option<His
     history.entry(id)
 }
 
-/// A workspace's flow runs, newest first; one still running has no exit code (record 104).
+/// A workspace's flow runs, newest first; one still running has no exit code (record 105).
 #[tauri::command(async)]
 fn flow_runs(
     history: State<'_, Arc<History>>,

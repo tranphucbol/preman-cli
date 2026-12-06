@@ -1,4 +1,4 @@
-//! Flow runs in the history file (record 104): one row per run, its events in order, and the
+//! Flow runs in the history file (record 105): one row per run, its events in order, and the
 //! packets they carried. The events are the record; the canvas replays them as it showed them
 //! live.
 

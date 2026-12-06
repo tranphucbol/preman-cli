@@ -14,7 +14,7 @@ pub const RESOURCES_DIR: &str = ".resources";
 pub const DEFINITION_FILE: &str = "definition.yaml";
 pub const COLLECTIONS_DIR: &str = "collections";
 pub const ENVIRONMENTS_DIR: &str = "environments";
-/// Postman's flows live flat in `postman/flows`, one `<name>.flow` each (decision 103).
+/// Postman's flows live flat in `postman/flows`, one `<name>.flow` each (decision 104).
 pub const FLOWS_DIR: &str = "flows";
 pub const FLOW_SUFFIX: &str = ".flow";
 pub const POSTMAN_DIR: &str = "postman";

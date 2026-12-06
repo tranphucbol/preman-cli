@@ -1,4 +1,4 @@
-//! What an agent reads of a flow run (record 104): how it stopped, every firing and what it
+//! What an agent reads of a flow run (record 105): how it stopped, every firing and what it
 //! did, the items its sources saw and missed grouped by why, and the start of each packet. Built
 //! from the run's events alone, the live ones `run_flow` collected or the ones history kept.
 

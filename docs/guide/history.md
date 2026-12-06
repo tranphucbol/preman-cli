@@ -84,7 +84,7 @@ The oldest entries go first when a limit is reached. All three are set in **Sett
 which also lists each workspace's entries and size, with **Clear** for one workspace and **Clear
 all history**. Forgetting a workspace in the app clears its history too.
 
-A flow run is kept as the ordered log of its events (record 104): every firing, every packet a
+A flow run is kept as the ordered log of its events (record 105): every firing, every packet a
 node sent (cut at the body limit), and what each listening node received. Each such node keeps
 every item that matched, and the first and last 200 that did not; a line says how many in between
 were not kept. The newest 100 flow runs of a workspace are kept, inside the same 256 MB. Headers
