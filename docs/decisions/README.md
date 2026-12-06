@@ -117,6 +117,8 @@ code, each naming the ADRs it came from.
 | [101](101-a-request-resolves-once-after-the-scripts.md)                    | A request resolves once, after the pre-request scripts                                     |
 | [102](102-the-app-carries-the-cli-and-keeps-it-updated.md)                 | The desktop app carries the CLI, puts it on the PATH when asked and keeps it up to date    |
 | [103](103-a-form-body-lives-in-body-content.md)                            | A form body lives in `body.content`, as the Postman format writes it                       |
+| [103](103-a-flow-is-postmans-flow-file.md)                                 | A flow is Postman's `.flow` file                                                           |
+| [104](104-a-flow-run-is-an-event-log-in-the-history-file.md)               | A flow run is an event log in the history file                                             |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -638,5 +640,10 @@ keeps every other node and key byte for byte, writes by splicing one value, and 
 in `flow.nodes` under the `preman/` namespace. The format comes from public sample files, not from
 the Postman app; whether Postman keeps `preman/` nodes on save is unverified, and if it does not the
 cost is a move to `flow.modules["preman"]`.
+
+104 records a flow run as the events it emitted, in the history file beside the requests: three
+tables and a migration, a replay that is the live run's own code path, and a run bounded by a
+kept-items rule rather than by how long it ran, so the middle of a long unmatched stream is lost
+unless `--log` kept it.
 
 `TEMPLATE.md` is the shape of a new one.
