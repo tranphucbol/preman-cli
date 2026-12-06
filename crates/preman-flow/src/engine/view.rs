@@ -1,0 +1,253 @@
+//! What a kind may ask of the workspace while it compiles: the requests (decision 15), other flow
+//! files (decision 16), and a place to leave warnings.
+
+use std::cell::{OnceCell, RefCell};
+use std::path::{Component, Path, PathBuf};
+
+use preman_errors::PremanError;
+use preman_workspace::collections::{RequestEntry, list_requests};
+use preman_workspace::discover::Workspace;
+use serde_json::Value;
+
+use super::graph::{Compiled, compile_with};
+use crate::file::read_flow;
+use crate::kind::NodeKind;
+
+const DOT_POSTMAN: &str = ".postman";
+const RESOURCES_FILE: &str = "resources.yaml";
+/// Where Postman keeps the cloud ids of local files; its shape is not documented, so every
+/// `path: id` string pair under it is read, at any depth.
+const CLOUD_RESOURCES_KEY: &str = "cloudResources";
+const FLOWS_DIR: &str = "postman/flows";
+
+pub struct WorkspaceView<'a> {
+    pub workspace: &'a Workspace,
+    /// The flow being compiled; relative references start from its directory.
+    pub flow_path: &'a Path,
+    kinds: &'a [&'a dyn NodeKind],
+    /// The module chain that led here, outermost first, so flows that include each other fail.
+    stack: Vec<PathBuf>,
+    requests: OnceCell<Result<Vec<RequestEntry>, PremanError>>,
+    cloud: OnceCell<Vec<(String, String)>>,
+    warnings: RefCell<Vec<String>>,
+}
+
+impl<'a> WorkspaceView<'a> {
+    pub(crate) fn new(
+        workspace: &'a Workspace,
+        flow_path: &'a Path,
+        kinds: &'a [&'a dyn NodeKind],
+        stack: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            workspace,
+            flow_path,
+            kinds,
+            stack,
+            requests: OnceCell::new(),
+            cloud: OnceCell::new(),
+            warnings: RefCell::new(Vec::new()),
+        }
+    }
+
+    pub fn warn(&self, warning: impl Into<String>) {
+        self.warnings.borrow_mut().push(warning.into());
+    }
+
+    pub(crate) fn take_warnings(&self) -> Vec<String> {
+        std::mem::take(&mut self.warnings.borrow_mut())
+    }
+
+    pub fn requests(&self) -> Result<&[RequestEntry], PremanError> {
+        self.requests
+            .get_or_init(|| list_requests(self.workspace))
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(Clone::clone)
+    }
+
+    /// A request element, as `task/http-request@2` writes it: by `path` first, then by its cloud
+    /// `id`, then by `name` (narrowed by `collection` and `method`). The first that finds one
+    /// wins; a name two requests share is an error listing both, never a guess.
+    pub fn resolve_request(&self, element: &Value) -> Result<RequestEntry, PremanError> {
+        let requests = self.requests()?;
+        let text = |key: &str| {
+            element
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+        };
+        if let Some(path) = text("path") {
+            let wanted = self.relative(path);
+            if let Some(entry) = requests.iter().find(|entry| entry.file == wanted) {
+                return Ok(entry.clone());
+            }
+        }
+        if let Some(id) = text("id")
+            && let Some(file) = self.cloud_path(id)
+            && let Some(entry) = requests.iter().find(|entry| entry.file == file)
+        {
+            return Ok(entry.clone());
+        }
+        if let Some(name) = text("name") {
+            let mut candidates: Vec<&RequestEntry> =
+                requests.iter().filter(|entry| entry.name == name).collect();
+            if candidates.len() > 1
+                && let Some(dir) = text("collection").and_then(|id| self.cloud_path(id))
+            {
+                let prefix = format!("{dir}/");
+                candidates.retain(|entry| entry.file.starts_with(&prefix));
+            }
+            if candidates.len() > 1
+                && let Some(method) = text("method")
+            {
+                candidates.retain(|entry| {
+                    entry
+                        .label
+                        .as_deref()
+                        .is_some_and(|label| label.eq_ignore_ascii_case(method))
+                });
+            }
+            match candidates.as_slice() {
+                [only] => return Ok((*only).clone()),
+                [] => {}
+                many => {
+                    return Err(PremanError::new(format!(
+                        "request \"{name}\" matches {} requests",
+                        many.len()
+                    ))
+                    .with_details(many.iter().map(|entry| entry.file.clone())));
+                }
+            }
+        }
+        Err(PremanError::new(format!("no request matches {element}")))
+    }
+
+    /// A module's `flowId`: the path as written (relative to this flow), then a file of the same
+    /// name under `postman/flows/`, which Postman's absolute paths from another machine need.
+    pub fn resolve_flow(&self, flow_id: &str) -> Result<PathBuf, PremanError> {
+        let written = Path::new(flow_id);
+        let as_given = if written.is_absolute() {
+            written.to_path_buf()
+        } else {
+            self.flow_path
+                .parent()
+                .unwrap_or(Path::new(""))
+                .join(written)
+        };
+        if as_given.is_file() {
+            return Ok(as_given);
+        }
+        if let Some(name) = written.file_name() {
+            let by_name = Path::new(&self.workspace.root).join(FLOWS_DIR).join(name);
+            if by_name.is_file() {
+                self.warn(format!(
+                    "module flow \"{flow_id}\" not found; using {FLOWS_DIR}/{}",
+                    name.to_string_lossy()
+                ));
+                return Ok(by_name);
+            }
+        }
+        Err(PremanError::new(format!(
+            "module flow \"{flow_id}\" not found"
+        )))
+    }
+
+    /// Reads and compiles another flow with the same kinds, for a module node.
+    pub fn compile_flow(&self, path: &Path) -> Result<Compiled, PremanError> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if self.stack.contains(&canonical) {
+            let chain: Vec<String> = self
+                .stack
+                .iter()
+                .chain(std::iter::once(&canonical))
+                .map(|step| {
+                    step.file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+                })
+                .collect();
+            return Err(PremanError::new(format!(
+                "module flows include each other: {}",
+                chain.join(" → ")
+            )));
+        }
+        let raw = read_flow(path)?;
+        let mut stack = self.stack.clone();
+        stack.push(canonical);
+        let compiled = compile_with(&raw, self.workspace, self.kinds, stack)?;
+        for warning in &compiled.warnings {
+            self.warn(warning.clone());
+        }
+        Ok(compiled)
+    }
+
+    /// `path` as a workspace-relative posix path, the form [`RequestEntry::file`] has.
+    fn relative(&self, path: &str) -> String {
+        let posix = path.replace('\\', "/");
+        let root = Path::new(&self.workspace.root);
+        let written = Path::new(&posix);
+        let absolute = if written.is_absolute() {
+            written.to_path_buf()
+        } else {
+            root.join(written)
+        };
+        let normal = normalize(&absolute);
+        normal
+            .strip_prefix(normalize(root))
+            .map_or(posix.clone(), |rest| {
+                rest.to_string_lossy().replace('\\', "/")
+            })
+    }
+
+    fn cloud_path(&self, id: &str) -> Option<String> {
+        self.cloud
+            .get_or_init(|| self.read_cloud_map())
+            .iter()
+            .find(|(cloud_id, _)| cloud_id == id)
+            .map(|(_, path)| path.clone())
+    }
+
+    fn read_cloud_map(&self) -> Vec<(String, String)> {
+        let dot_postman = Path::new(&self.workspace.root).join(DOT_POSTMAN);
+        let Ok(text) = std::fs::read_to_string(dot_postman.join(RESOURCES_FILE)) else {
+            return Vec::new();
+        };
+        let Ok(doc) = preman_yaml::parse::parse(&text, preman_yaml::parse::Mode::Strict) else {
+            return Vec::new();
+        };
+        let mut pairs = Vec::new();
+        if let Some(cloud) = doc.get(CLOUD_RESOURCES_KEY) {
+            collect_pairs(cloud, &mut |key, id| {
+                let file = self.relative(&dot_postman.join(key).to_string_lossy());
+                pairs.push((id.to_owned(), file));
+            });
+        }
+        pairs
+    }
+}
+
+fn collect_pairs(value: &preman_yaml::Value, found: &mut dyn FnMut(&str, &str)) {
+    if let preman_yaml::Value::Map(map) = value {
+        for (key, inner) in map.iter() {
+            match inner.as_str() {
+                Some(id) => found(key, id),
+                None => collect_pairs(inner, found),
+            }
+        }
+    }
+}
+
+/// `a/./b/../c` as `a/c`, without touching the disk.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}

@@ -4672,6 +4672,24 @@ name = "preman-errors"
 version = "0.1.0"
 
 [[package]]
+name = "preman-flow"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "indexmap 2.14.2",
+ "preman-errors",
+ "preman-runner",
+ "preman-scripts",
+ "preman-workspace",
+ "preman-yaml",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "preman-golden"
 version = "0.1.0"
 dependencies = [
@@ -4814,6 +4832,7 @@ dependencies = [
 name = "preman-protocol"
 version = "0.1.0"
 dependencies = [
+ "preman-flow",
  "preman-history",
  "preman-runner",
  "serde",
