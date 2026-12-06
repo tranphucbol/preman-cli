@@ -128,16 +128,50 @@ impl NodeShape {
     }
 }
 
-/// The orthogonal route from an output at `from` to an input at `to`. A forward edge turns once
-/// halfway; an edge into a node left of its source leaves right, runs under `below` (the lower of
-/// the two nodes' bottoms) and comes back in from the left, so it never crosses either node.
-pub fn route(from: Point, to: Point, below: f64) -> Vec<Point> {
+/// The orthogonal route from an output at `from` to an input at `to`, around the boxes in `others`
+/// (every node but the two it joins). A forward edge turns once, halfway and `lane` aside so the
+/// edges into one node never share a vertical run, or else nearer an end; when every single turn
+/// crosses a node it leaves and arrives on short stubs and runs above or below the nodes in its
+/// way. An edge into a node left of its source runs under `below` (the lower of the two nodes'
+/// bottoms) and comes back in from the left, so it never crosses either node.
+pub fn route(from: Point, to: Point, below: f64, others: &[Rect], lane: f64) -> Vec<Point> {
+    let clear = |points: &[Point]| {
+        points
+            .windows(2)
+            .all(|pair| others.iter().all(|rect| !crosses(pair[0], pair[1], rect)))
+    };
     if to.x - from.x >= STUB * 2.0 {
-        if (to.y - from.y).abs() < f64::EPSILON {
+        if (to.y - from.y).abs() < f64::EPSILON && clear(&[from, to]) {
             return vec![from, to];
         }
-        let middle = ((from.x + to.x) / 2.0).round();
-        return vec![from, Point::new(middle, from.y), Point::new(middle, to.y), to];
+        let (first, last) = (from.x + STUB, to.x - STUB);
+        let middle = ((from.x + to.x) / 2.0 + lane).round().clamp(first, last);
+        for turn in [middle, last, first] {
+            let points = vec![from, Point::new(turn, from.y), Point::new(turn, to.y), to];
+            if clear(&points) {
+                return points;
+            }
+        }
+        let blocking: Vec<&Rect> = others
+            .iter()
+            .filter(|rect| rect.x < last && rect.right() > first)
+            .collect();
+        let above = blocking.iter().map(|rect| rect.y).fold(from.y.min(to.y), f64::min) - CLEARANCE;
+        let under = blocking
+            .iter()
+            .map(|rect| rect.bottom())
+            .fold(from.y.max(to.y), f64::max)
+            + CLEARANCE;
+        let travel = |y: f64| (from.y - y).abs() + (to.y - y).abs();
+        let run = if travel(above) < travel(under) { above } else { under } + lane;
+        return vec![
+            from,
+            Point::new(first, from.y),
+            Point::new(first, run),
+            Point::new(last, run),
+            Point::new(last, to.y),
+            to,
+        ];
     }
     let under = below + CLEARANCE;
     vec![
@@ -187,6 +221,12 @@ pub fn midpoint(points: &[Point]) -> Point {
         left -= length;
     }
     points.first().copied().unwrap_or_default()
+}
+
+/// Whether the straight segment `a`-`b` passes through the inside of `rect`; running along its
+/// edge or ending on it does not count.
+fn crosses(a: Point, b: Point, rect: &Rect) -> bool {
+    a.x.min(b.x) < rect.right() && rect.x < a.x.max(b.x) && a.y.min(b.y) < rect.bottom() && rect.y < a.y.max(b.y)
 }
 
 fn distance(a: Point, b: Point) -> f64 {
@@ -271,7 +311,7 @@ mod tests {
 
     #[test]
     fn given_a_target_to_the_right_when_routed_then_the_edge_turns_halfway() {
-        let points = route(Point::new(0.0, 0.0), Point::new(100.0, 40.0), 0.0);
+        let points = route(Point::new(0.0, 0.0), Point::new(100.0, 40.0), 0.0, &[], 0.0);
 
         assert_eq!(
             points,
@@ -285,13 +325,55 @@ mod tests {
     }
 
     #[test]
+    fn given_a_node_on_the_halfway_turn_when_routed_then_the_edge_turns_where_nothing_is() {
+        let between = Rect {
+            x: 40.0,
+            y: 20.0,
+            width: 20.0,
+            height: 40.0,
+        };
+
+        let points = route(Point::new(0.0, 0.0), Point::new(100.0, 40.0), 0.0, &[between], 0.0);
+
+        assert!(points.windows(2).all(|pair| !crosses(pair[0], pair[1], &between)));
+        assert_eq!(points[1], Point::new(84.0, 0.0));
+    }
+
+    #[test]
+    fn given_a_node_across_every_turn_when_routed_then_the_edge_runs_around_it() {
+        let wall = Rect {
+            x: 30.0,
+            y: -50.0,
+            width: 40.0,
+            height: 100.0,
+        };
+
+        let points = route(Point::new(0.0, 0.0), Point::new(100.0, 10.0), 0.0, &[wall], 0.0);
+
+        assert_eq!(points.len(), 6);
+        assert!(points.windows(2).all(|pair| !crosses(pair[0], pair[1], &wall)));
+        assert!(points[2].y < wall.y || points[2].y > wall.bottom());
+    }
+
+    #[test]
+    fn given_two_edges_into_one_node_when_routed_in_their_lanes_then_their_turns_differ() {
+        let a = route(Point::new(0.0, 0.0), Point::new(100.0, 40.0), 0.0, &[], -GRID / 2.0);
+        let b = route(Point::new(0.0, 80.0), Point::new(100.0, 50.0), 0.0, &[], GRID / 2.0);
+
+        assert_ne!(a[1].x, b[1].x);
+    }
+
+    #[test]
     fn given_a_level_target_when_routed_then_the_edge_is_one_straight_line() {
-        assert_eq!(route(Point::new(0.0, 5.0), Point::new(90.0, 5.0), 0.0).len(), 2);
+        assert_eq!(
+            route(Point::new(0.0, 5.0), Point::new(90.0, 5.0), 0.0, &[], 0.0).len(),
+            2
+        );
     }
 
     #[test]
     fn given_a_target_to_the_left_when_routed_then_the_edge_runs_under_both_nodes() {
-        let points = route(Point::new(200.0, 10.0), Point::new(0.0, 10.0), 80.0);
+        let points = route(Point::new(200.0, 10.0), Point::new(0.0, 10.0), 80.0, &[], 0.0);
 
         assert_eq!(points.len(), 6);
         assert!(points.iter().skip(1).take(4).any(|point| point.y > 80.0));

@@ -6,7 +6,7 @@ use protocol::flow::{FlowView, KindDescriptor, NodeView};
 use serde_json::Value;
 
 use super::edit::{connections, node_position, summary};
-use super::geometry::{NodeShape, PORT_DOT, Point, Rect, route};
+use super::geometry::{GRID, NodeShape, PORT_DOT, Point, Rect, route};
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
@@ -106,24 +106,47 @@ impl Scene {
             })
             .collect();
         let find = |id: &str| nodes.iter().find(|shape| shape.id == id);
-        let edges = connections(doc)
+        let ends: Vec<_> = connections(doc)
             .into_iter()
             .filter_map(|(id, link)| {
                 let end = |key: &str| link.get(key).and_then(Value::as_str).map(str::to_owned);
                 let (source, source_port) = (end("source")?, end("sourcePort")?);
                 let (target, target_port) = (end("target")?, end("targetPort")?);
-                let from_shape = find(&source)?;
-                let to_shape = find(&target)?;
-                let below = from_shape.rect.bottom().max(to_shape.rect.bottom());
-                let points = route(from_shape.output(&source_port)?, to_shape.input(&target_port)?, below);
-                Some(EdgeShape {
-                    id,
-                    source,
-                    source_port,
-                    target,
-                    target_port,
-                    points,
-                })
+                let from = find(&source)?.output(&source_port)?;
+                let to = find(&target)?.input(&target_port)?;
+                Some((id, source, source_port, target, target_port, from, to))
+            })
+            .collect();
+        let edges = ends
+            .iter()
+            .map(|(id, source, source_port, target, target_port, from, to)| {
+                let (from_shape, to_shape) = (find(source), find(target));
+                let below = [from_shape, to_shape]
+                    .into_iter()
+                    .flatten()
+                    .map(|shape| shape.rect.bottom())
+                    .fold(f64::MIN, f64::max);
+                let others: Vec<Rect> = nodes
+                    .iter()
+                    .filter(|shape| shape.id != *source && shape.id != *target)
+                    .map(|shape| shape.rect)
+                    .collect();
+                // The edges into one node, top port first, each a grid step aside of the next.
+                let into: Vec<f64> = ends
+                    .iter()
+                    .filter(|other| other.3 == *target)
+                    .map(|other| other.6.y)
+                    .collect();
+                let rank = into.iter().filter(|y| **y < to.y).count() as f64;
+                let lane = (rank - (into.len() as f64 - 1.0) / 2.0) * GRID;
+                EdgeShape {
+                    id: id.clone(),
+                    source: source.clone(),
+                    source_port: source_port.clone(),
+                    target: target.clone(),
+                    target_port: target_port.clone(),
+                    points: route(*from, *to, below, &others, lane),
+                }
             })
             .collect();
         Self { nodes, edges }

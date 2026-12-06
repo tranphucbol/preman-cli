@@ -4,17 +4,16 @@
 //! looks at a type id.
 
 use dioxus::prelude::*;
-use protocol::flow::log::{Firing, Tone as LogTone};
+use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
 use protocol::flow::{FieldKind, FieldSpec, FlowEditOp, PacketRef};
 use protocol::{CatalogNodeKind, Status};
 use serde_json::{Map, Value, json};
 
-use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag, tone_tag};
+use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, group_glyph, shown_run};
 use crate::icons::{ICON_SIZE, glyph};
 use crate::method::method_class;
 use crate::model::flow::run::{Run, lineage_of};
-use crate::model::response::Tone;
 use crate::session::SessionStore;
 use crate::shell::FIELD;
 use crate::workspace::WorkspaceStore;
@@ -27,8 +26,9 @@ const ROW: &str = "flex flex-col gap-1 px-gutter py-1.5";
 const LABEL: &str = "text-xs text-ink-dim";
 const HELP: &str = "text-2xs text-ink-faint";
 const AREA: &str = "min-h-20 w-full min-w-0 resize-y rounded-sm border border-line-strong bg-control p-2 font-mono text-xs text-ink outline-none focus:border-accent";
-pub const PACKET: &str =
-    "max-h-48 overflow-auto rounded-sm bg-control p-2 font-mono text-2xs break-all whitespace-pre-wrap text-ink";
+pub const PACKET: &str = "max-h-48 overflow-auto rounded-sm bg-control p-2 font-mono text-2xs whitespace-pre text-ink";
+/// An unset choice: the engine applies the kind's own default.
+const DEFAULT_CHOICE: &str = "Default";
 pub const SECTION: &str = "pt-2 text-xs text-ink-dim";
 /// The `no environment` choice's value; the field is then absent.
 const NONE: &str = "";
@@ -242,8 +242,10 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
                 label: field.label.to_string(),
                 full: true,
                 value: text.clone(),
-                choices: options.iter().map(|option| Choice::new(option.to_string(), option.to_string())).collect::<Vec<_>>(),
-                on_change: move |value: String| set(Value::String(value)),
+                choices: std::iter::once(Choice::new(String::new(), DEFAULT_CHOICE.to_owned()))
+                    .chain(options.iter().map(|option| Choice::new(option.to_string(), option.to_string())))
+                    .collect::<Vec<_>>(),
+                on_change: move |value: String| set(if value.is_empty() { Value::Null } else { Value::String(value) }),
             }
         },
         FieldKind::RequestRef => {
@@ -606,7 +608,7 @@ fn request_exchange(firing: &Firing) -> Element {
                     if let Some(method) = request.method.as_ref() {
                         span { class: "shrink-0 font-mono text-2xs uppercase {method_class(Some(method))}", "{method}" }
                     }
-                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-faint", {request.target.clone().unwrap_or_else(|| request.name.clone())} }
+                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-faint", {address(request)} }
                     if let Some(code) = request.status.as_ref() {
                         {status_tag(&code.parse::<u16>().map_or_else(|_| Status::Name(code.clone()), Status::Code))}
                     }
@@ -614,16 +616,22 @@ fn request_exchange(firing: &Firing) -> Element {
                 if let Some(failure) = request.failure.as_ref() {
                     p { class: "text-danger", "{failure}" }
                 }
-                if request.failed > 0 {
-                    {tone_tag(&format!("{} of {} tests failed", request.failed, request.passed + request.failed), Tone::Danger)}
-                    if let Some((name, message)) = request.first_failed.as_ref() {
-                        p { class: "text-ink-dim", "{name}: {message.clone().unwrap_or_default()}" }
-                    }
-                } else if request.passed > 0 {
-                    p { class: "text-ok", "{request.passed} tests passed" }
+                if let Some((name, message)) = request.first_failed.as_ref() {
+                    p { class: "text-ink-dim", "{name}: {message.clone().unwrap_or_default()}" }
                 }
             }
         }
+    }
+}
+
+/// Where a request went, without the verb its target starts with: the verb is drawn beside it.
+fn address(request: &RequestDigest) -> String {
+    match (request.target.as_deref(), request.method.as_deref()) {
+        (Some(target), Some(method)) => target
+            .strip_prefix(method)
+            .map_or_else(|| target.to_owned(), |rest| rest.trim_start().to_owned()),
+        (Some(target), None) => target.to_owned(),
+        (None, _) => request.name.clone(),
     }
 }
 

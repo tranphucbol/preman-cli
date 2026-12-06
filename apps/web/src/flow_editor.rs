@@ -743,7 +743,13 @@ fn FlowCanvas() -> Element {
     let preview = match &gesture {
         Some(Gesture::Connect { from, to, .. }) => {
             let screen = |p: &Point| Point::new(p.x * viewport.zoom + viewport.x, p.y * viewport.zoom + viewport.y);
-            Some(path(&route(screen(from), screen(to), screen(from).y.max(screen(to).y))))
+            Some(path(&route(
+                screen(from),
+                screen(to),
+                screen(from).y.max(screen(to).y),
+                &[],
+                0.0,
+            )))
         }
         _ => None,
     };
