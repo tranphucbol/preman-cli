@@ -1,0 +1,55 @@
+{
+  "plan": {
+    "format": "curl",
+    "kind": "http-request",
+    "name": "documents",
+    "request": {
+      "$kind": "http-request",
+      "name": "documents",
+      "url": "https://upload.example.test/v2/documents",
+      "method": "POST",
+      "headers": [
+        {
+          "key": "authorization",
+          "value": "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig"
+        }
+      ],
+      "body": {
+        "type": "formdata",
+        "content": [
+          {
+            "key": "title",
+            "type": "text",
+            "value": "Q3 report"
+          },
+          {
+            "key": "document",
+            "type": "file",
+            "src": "/tmp/report.pdf",
+            "contentType": "application/pdf"
+          }
+        ]
+      }
+    },
+    "contents": "$kind: http-request\nname: documents\nmethod: POST\nurl: https://upload.example.test/v2/documents\nheaders:\n  - key: authorization\n    value: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\nbody:\n  type: formdata\n  content:\n    - key: title\n      type: text\n      value: Q3 report\n    - key: document\n      type: file\n      src: /tmp/report.pdf\n      contentType: application/pdf\n",
+    "dropped": [
+      {
+        "flag": "-s",
+        "reason": "output only"
+      },
+      {
+        "flag": "-S",
+        "reason": "output only"
+      },
+      {
+        "flag": "-k",
+        "reason": "preman layers TLS through --ssl-*, --insecure and .postman/preman.yaml"
+      }
+    ],
+    "warnings": [],
+    "specs": null
+  },
+  "name": "documents",
+  "destination": "admin",
+  "file": null
+}

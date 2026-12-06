@@ -5,7 +5,7 @@
 //! dry run show exactly what [`apply_import_plan`] writes. The parsers are `preman-import`.
 
 use preman_errors::PremanError;
-use preman_import::curl::{ParsedCurl, name_for_url, parse_curl};
+use preman_import::curl::{ParsedBody, ParsedCurl, name_for_url, parse_curl};
 use preman_import::grpcurl::{IMPORT_PATH_FLAG, ParsedGrpcurl, name_for_method, parse_grpcurl};
 use preman_import::plan::DroppedFlag;
 use preman_import::shell::split_words;
@@ -31,6 +31,8 @@ const NAME_KEY: &str = "name";
 const PATH_SEPARATOR: char = '/';
 const EXE_SUFFIX: &str = ".exe";
 const ROOT_PATH: &str = "<root>";
+const BODY_CONTENT_KEY: &str = "content";
+const LEGACY_FORM_KEYS: [&str; 2] = ["urlencoded", "formdata"];
 /// The only `schema.source` preman reads; the other one addresses Postman's servers (ADR 033).
 const FILE_SOURCE: &str = "file";
 const SCHEMA_KEY: &str = "schema";
@@ -262,6 +264,26 @@ fn non_empty<T: Serialize>(items: &[T]) -> Option<Value> {
     (!items.is_empty()).then(|| json(items))
 }
 
+/// The parser names a form's fields after the TypeScript's own `urlencoded` and `formdata` keys;
+/// a request file holds them under `content`, the one key the Postman format reads (record 103).
+fn curl_body(body: &ParsedBody) -> Value {
+    match json(body) {
+        Value::Map(map) => Value::Map(
+            map.iter()
+                .map(|(key, value)| {
+                    let key = if LEGACY_FORM_KEYS.contains(&key.as_str()) {
+                        BODY_CONTENT_KEY
+                    } else {
+                        key
+                    };
+                    (key.to_owned(), value.clone())
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 fn curl_document(parsed: &ParsedCurl, name: &str) -> Value {
     // The body and auth serialize as the document holds them: `undefined` keys left out.
     Value::Map(shape(
@@ -272,7 +294,7 @@ fn curl_document(parsed: &ParsedCurl, name: &str) -> Value {
             entry("url", Some(Value::Str(parsed.url.clone()))),
             entry("headers", non_empty(&parsed.headers)),
             entry("queryParams", non_empty(&parsed.query_params)),
-            entry("body", parsed.body.as_ref().map(json)),
+            entry("body", parsed.body.as_ref().map(curl_body)),
             entry("auth", parsed.auth.as_ref().map(json)),
         ],
         &HTTP_KEY_ORDER,

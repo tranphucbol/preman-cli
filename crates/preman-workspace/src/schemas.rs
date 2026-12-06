@@ -111,6 +111,18 @@ static FORM_DATA_ENTRY: Schema = Object(&[
     optional("disabled", Bool),
 ]);
 
+/// A `body.content` row is a urlencoded field or a formdata part (record 103). Unlike
+/// `FORM_DATA_ENTRY` it gives `type` no default, so a urlencoded field never gains one, and a
+/// file part's `src` may name several files.
+static BODY_CONTENT_ROW: Schema = Object(&[
+    field("key", Str),
+    optional("type", Str),
+    optional("value", Union(&[Str, Num, Bool, Null])),
+    optional("src", Union(&[Str, Array(&Str)])),
+    optional("contentType", Str),
+    optional("disabled", Bool),
+]);
+
 pub static HTTP_REQUEST: Schema = Object(&[
     field("$kind", Literal("http-request")),
     optional("name", Str),
@@ -123,7 +135,10 @@ pub static HTTP_REQUEST: Schema = Object(&[
         "body",
         Object(&[
             optional("type", Str),
-            optional("content", Union(&[Str, key_value_source!()])),
+            optional(
+                "content",
+                Union(&[Str, Record(&SCALAR), Array(&BODY_CONTENT_ROW)]),
+            ),
             optional("formdata", Array(&FORM_DATA_ENTRY)),
             optional("urlencoded", key_value_source!()),
             optional("file", Object(&[field("src", Str)])),
