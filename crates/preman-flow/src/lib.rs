@@ -8,6 +8,8 @@ pub mod kind;
 pub mod wire;
 
 #[cfg(feature = "engine")]
+pub mod edit;
+#[cfg(feature = "engine")]
 pub mod engine;
 #[cfg(feature = "engine")]
 pub mod file;
@@ -19,9 +21,11 @@ pub mod path;
 pub mod splice;
 
 #[cfg(feature = "engine")]
+pub use edit::apply_edits;
+#[cfg(feature = "engine")]
 pub use engine::{
     Compiled, FlowEventSink, FlowOutcome, FlowPorts, FlowRunArgs, NodeCtx, NodeError, Resource,
-    compile, run_flow,
+    compile, inspect, run_flow,
 };
 #[cfg(feature = "engine")]
 pub use file::{RawFlow, read_flow};

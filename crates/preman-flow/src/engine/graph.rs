@@ -14,6 +14,7 @@ use super::view::WorkspaceView;
 use crate::file::{RawFlow, RawNode, Scenario};
 use crate::kind::{Behaviour, CompiledNode, KindDescriptor, NodeKind};
 use crate::nodes::KINDS;
+use crate::wire::{FlowView, NodeView, PortView, ScenarioView};
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -96,6 +97,98 @@ pub fn compile_with(
     kinds: &[&dyn NodeKind],
     stack: Vec<PathBuf>,
 ) -> Result<Compiled, PremanError> {
+    let built = build(flow, ws, kinds, stack);
+    let errors = built.errors();
+    if !errors.is_empty() {
+        let message = if errors.len() == 1 {
+            errors[0].clone()
+        } else {
+            format!("flow \"{}\" has {} problems", flow.name(), errors.len())
+        };
+        return Err(PremanError::new(message).with_details(errors));
+    }
+    Ok(Compiled {
+        path: flow.path.clone(),
+        name: flow.name(),
+        workspace: ws.clone(),
+        nodes: built.nodes,
+        connections: built.connections,
+        scenarios: flow.scenarios(),
+        graph_hash: graph_hash(&flow.doc),
+        warnings: built.warnings,
+    })
+}
+
+/// What the canvas draws for `flow`, problems included: every node with the ports it resolved
+/// to (a module's from the flow it names), each node's own problems, and the flow's. Never an
+/// error, so a broken flow still draws.
+#[must_use]
+pub fn inspect(flow: &RawFlow, ws: &Workspace) -> FlowView {
+    let built = build(flow, ws, KINDS, Vec::new());
+    let problems = built.errors();
+    let nodes = built
+        .nodes
+        .iter()
+        .zip(&built.problems)
+        .map(|(node, own)| NodeView {
+            id: node.id.clone(),
+            type_id: node.type_id.clone(),
+            title: node.title.clone(),
+            known: node.kind.is_some(),
+            inputs: node.ports.inputs.iter().map(port_view).collect(),
+            outputs: node.ports.outputs.iter().map(port_view).collect(),
+            problems: own.clone(),
+        })
+        .collect();
+    FlowView {
+        name: flow.name(),
+        graph_hash: graph_hash(&flow.doc),
+        nodes,
+        problems,
+        warnings: built.warnings,
+        scenarios: flow
+            .scenarios()
+            .into_iter()
+            .map(|scenario| ScenarioView {
+                id: scenario.id,
+                name: scenario.name,
+            })
+            .collect(),
+    }
+}
+
+fn port_view(port: &super::PortDef) -> PortView {
+    PortView {
+        id: port.id.clone(),
+        label: port.label.clone(),
+        role: port.role,
+        required: port.required,
+        has_default: port.default.is_some(),
+    }
+}
+
+/// A compile's parts, its problems kept apart: by node, then the flow's own.
+struct Built {
+    nodes: Vec<CompiledEntry>,
+    connections: Vec<Connection>,
+    problems: Vec<Vec<String>>,
+    flow_problems: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl Built {
+    /// Every problem in the order `compile` reports them: by node, then the flow's.
+    fn errors(&self) -> Vec<String> {
+        self.problems
+            .iter()
+            .flatten()
+            .chain(&self.flow_problems)
+            .cloned()
+            .collect()
+    }
+}
+
+fn build(flow: &RawFlow, ws: &Workspace, kinds: &[&dyn NodeKind], stack: Vec<PathBuf>) -> Built {
     let mut stack = stack;
     if stack.is_empty() {
         stack.push(
@@ -164,27 +257,15 @@ pub fn compile_with(
             }
         }
     }
-    let mut errors: Vec<String> = problems.into_iter().flatten().collect();
-    errors.extend(dangling);
-    errors.extend(cycle_problems(&nodes, &connections));
-    if !errors.is_empty() {
-        let message = if errors.len() == 1 {
-            errors[0].clone()
-        } else {
-            format!("flow \"{}\" has {} problems", flow.name(), errors.len())
-        };
-        return Err(PremanError::new(message).with_details(errors));
-    }
-    Ok(Compiled {
-        path: flow.path.clone(),
-        name: flow.name(),
-        workspace: ws.clone(),
+    let mut flow_problems = dangling;
+    flow_problems.extend(cycle_problems(&nodes, &connections));
+    Built {
         nodes,
         connections,
-        scenarios: flow.scenarios(),
-        graph_hash: graph_hash(&flow.doc),
+        problems,
+        flow_problems,
         warnings: view.take_warnings(),
-    })
+    }
 }
 
 /// The title the node gives itself in the file, if any.

@@ -72,6 +72,35 @@ pub fn insert_entry(
     Ok(format!("{}{entry}{}", &text[..at], &text[at..]))
 }
 
+/// `text` without the entry `key` of the object at `map_pointer`: the entry's bytes and one of
+/// the separators around it go, the rest of the file stays. The map's last entry leaves `{}`.
+pub fn remove_entry(text: &str, map_pointer: &[&str], key: &str) -> Result<String, PremanError> {
+    let span = spans::locate(text, map_pointer).ok_or_else(|| missing(map_pointer))?;
+    let members = spans::object_members(text, span.start).ok_or_else(|| {
+        PremanError::new(format!(
+            "the flow file's {} is not an object",
+            pointer_text(map_pointer)
+        ))
+    })?;
+    let index = members
+        .iter()
+        .position(|member| member.key == key)
+        .ok_or_else(|| {
+            PremanError::new(format!(
+                "the flow file's {} has no \"{key}\"",
+                pointer_text(map_pointer)
+            ))
+        })?;
+    let cut = match index {
+        _ if members.len() == 1 => {
+            return Ok(format!("{}{{}}{}", &text[..span.start], &text[span.end..]));
+        }
+        0 => members[0].key_start..members[1].key_start,
+        _ => members[index - 1].value.end..members[index].value.end,
+    };
+    Ok(format!("{}{}", &text[..cut.start], &text[cut.end..]))
+}
+
 /// The whitespace a line holds before its first character.
 fn line_indent(text: &str, at: usize) -> &str {
     let line_start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);

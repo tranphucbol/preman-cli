@@ -442,6 +442,119 @@ fn counted(count: u64, noun: &str) -> String {
     }
 }
 
+/// A flow as the canvas draws it: what the file says (`doc`, the parsed JSON) and what compiling
+/// it found (`view`). The `data` of a flow's `NodeDocument`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowDocument {
+    /// `null` when the file is not JSON or not a flow; `error` then says why.
+    pub doc: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<FlowView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Every node with the ports it resolved to and its problems; the flow's problems are every
+/// node's, then the ones no node owns (a dangling connection, a cycle), the order `flow lint`
+/// prints them in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowView {
+    pub name: String,
+    pub graph_hash: String,
+    pub nodes: Vec<NodeView>,
+    pub problems: Vec<String>,
+    pub warnings: Vec<String>,
+    pub scenarios: Vec<ScenarioView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeView {
+    pub id: NodeId,
+    pub type_id: String,
+    pub title: String,
+    /// `false` for a type no kind claims: drawn, kept, never run.
+    pub known: bool,
+    pub inputs: Vec<PortView>,
+    pub outputs: Vec<PortView>,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortView {
+    pub id: PortId,
+    pub label: String,
+    pub role: crate::kind::PortRole,
+    pub required: bool,
+    pub has_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenarioView {
+    pub id: String,
+    pub name: String,
+}
+
+/// Where a node sits on the canvas, as the file writes it in `pos`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    #[serde(serialize_with = "number")]
+    pub x: f64,
+    #[serde(serialize_with = "number")]
+    pub y: f64,
+}
+
+/// One change the canvas makes to a `.flow` file. The engine writes each as a splice: only the
+/// bytes of the value it changes move (decision 4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum FlowEditOp {
+    /// Rewrites the node's `pos`.
+    MoveNode { node: NodeId, pos: Position },
+    /// Adds a connection; `id` is chosen by the engine when absent.
+    Connect {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        source: NodeId,
+        source_port: PortId,
+        target: NodeId,
+        target_port: PortId,
+    },
+    /// Removes one connection.
+    Disconnect { connection: String },
+    /// Adds a node of `type_id`; `id` is chosen by the engine when absent, `config` defaults to
+    /// an empty object.
+    AddNode {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        type_id: String,
+        pos: Position,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        config: Option<Value>,
+    },
+    /// Removes a node and every connection that touches it.
+    DeleteNode { node: NodeId },
+    /// Sets one value under the node's `config`, `path` being its keys (array indexes as
+    /// numbers in text). A missing last key is added to its object.
+    SetField {
+        node: NodeId,
+        path: Vec<String>,
+        value: Value,
+    },
+}
+
+/// What a batch of edits did: the ids the engine chose for added nodes and connections, in the
+/// order of the ops that added them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowEditResult {
+    pub created: Vec<String>,
+}
+
 /// `850 ms`, `2.73 s`, `4.1 s`, `30 s`, `5 min`, `1 min 30 s`.
 #[must_use]
 pub fn duration(ms: f64) -> String {

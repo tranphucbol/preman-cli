@@ -18,7 +18,7 @@ use preman_runner::{AbortSignal, BodyStore, EnvironmentChoice};
 use serde_json::Value;
 
 pub use ctx::{NodeCtx, Resource};
-pub use graph::{Compiled, CompiledEntry, Connection, compile, compile_with};
+pub use graph::{Compiled, CompiledEntry, Connection, compile, compile_with, inspect};
 pub use requests::RequestJob;
 pub use schedule::run_flow;
 pub use stop::nearest_miss;

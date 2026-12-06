@@ -125,3 +125,50 @@ fn given_an_unknown_node_type_when_the_file_is_written_then_the_node_is_kept() {
         Some("task/foo@1")
     );
 }
+
+#[test]
+fn given_a_flow_with_a_dangling_connection_when_inspected_then_the_view_names_it_and_still_lists_every_node()
+ {
+    let ws = support::Ws::new();
+    let path = ws.flow_path("login-profile.flow");
+    let text = std::fs::read_to_string(&path).expect("the flow");
+    std::fs::write(
+        &path,
+        text.replacen("\"target\": \"pr0f1le1\"", "\"target\": \"n0wh3re1\"", 1),
+    )
+    .expect("write the flow");
+    let flow = read_flow(&path).expect("the flow");
+    let view = preman_flow::inspect(&flow, &ws.workspace);
+    assert_eq!(view.name, "Login then profile");
+    assert_eq!(view.nodes.len(), 5);
+    assert!(view.nodes.iter().all(|node| node.known));
+    assert!(
+        view.problems
+            .iter()
+            .any(|problem| problem.contains("n0wh3re1")),
+        "{:?}",
+        view.problems
+    );
+    let scenarios: Vec<&str> = view
+        .scenarios
+        .iter()
+        .map(|scenario| scenario.name.as_str())
+        .collect();
+    assert_eq!(scenarios, ["admin", "guest"]);
+}
+
+#[test]
+fn given_a_flow_that_compiles_when_inspected_then_it_has_no_problems_and_the_compiled_hash() {
+    let ws = support::Ws::new();
+    let flow = read_flow(&ws.flow_path("login-profile.flow")).expect("the flow");
+    let view = preman_flow::inspect(&flow, &ws.workspace);
+    let compiled = ws.compile("login-profile.flow").expect("it compiles");
+    assert!(view.problems.is_empty(), "{:?}", view.problems);
+    assert_eq!(view.graph_hash, compiled.graph_hash);
+    let login = view
+        .nodes
+        .iter()
+        .find(|node| node.id == "l0gin001")
+        .expect("login");
+    assert!(login.inputs.iter().any(|port| port.label == "http_url"));
+}
