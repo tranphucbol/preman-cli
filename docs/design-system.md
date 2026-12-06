@@ -228,7 +228,9 @@ not the markup: one component with a layout prop puts "which one" back in the ca
 A radio group in a **row** of two to four words is `Segmented` in `controls.rs`: one control-tier
 frame, the current segment in `bg-selected`. It is for a mode that changes how the content under it
 is shown (MCP's transport); a choice of which document or section is open is a `TabTrigger`, and a
-choice that is a value worth a picture is a `Choice`.
+choice that is a value worth a picture is a `Choice`. In an `h-tab` row it takes `tier:
+Tier::Chrome`, which draws the 26px frame with a 1px inset, so a `rounded-xs` segment stays
+concentric with the `rounded-sm` frame around it (the flow run drawer's Timeline / Log).
 
 A choice among more values than a grid can show at once is a `Select`, and a value worth a picture
 there carries it on its row: `swatches` on a `select::Choice` draws them at the row's end, and
@@ -429,7 +431,8 @@ theme casts three to five times as dark as a light one because a stock black sha
 dark canvas. A rung keeps its shadow wherever it opens — over the frame, over an island — and both
 styles changed when it arrived, on purpose. Only what floats casts a shadow at all: a pane, a card or
 a control has none. The drag preview is the one exception, and it keeps the theme's own `shadow-float`
-because it is a row, not a surface.
+because it is a row, not a surface. A flow card is the one surface inside a pane that casts a
+shadow, `shadow-node`, because on the canvas it is what floats; the Flow canvas section says why.
 
 So the page never writes `rounded-lg`, a step of Tailwind's shadow scale, a literal
 `shadow-black/…`, or a `shadow-dialog` that is not `rounded-dialog`. `preman-appearance` is exempt,
@@ -469,6 +472,43 @@ child that painted `bg-accent/40` across the grab band, which put a full-width n
 translucent accent bar directly under the code editor — read by everyone who saw it as that
 editor's horizontal scrollbar. It is the sharpest illustration in this document of why the accent
 has no dimmed variant and is a fill exactly once per pane.
+
+## The flow canvas
+
+The flow tab draws a graph, and a graph is the one place in the app where surfaces sit on a ground
+rather than in a pane. It has its own short ladder, written by `preman-appearance` next to every
+theme's colours (`FLOW_TOKENS` in `theme.rs`; `generate.rs` derives it for the vendored palettes from
+canvas, panel, control and the two lines, and `audit_flow` holds every bundled theme to its
+contrasts):
+
+| Token              | What it paints                                                   |
+| ------------------ | ---------------------------------------------------------------- |
+| `flow-ground`      | the canvas under the cards, a step below `canvas`                |
+| `flow-dot`         | the dot grid on the ground, barely there                         |
+| `node`             | a card, and the hollow of a free port handle                     |
+| `node-head`        | a card's header band, one neutral step from `node` toward ink    |
+| `node-border`      | a card's 1px border at rest                                      |
+| `wire`             | a wire, a port handle's ring, a wired handle's fill              |
+| `shadow-node`      | a card at rest                                                   |
+| `shadow-node-lift` | a selected or dragged card                                       |
+| `radius-node` 10px | a card's corners; off the island ladder, a card is not a control |
+
+A dark card is a small step above its ground and its shadow does the lifting; a light card is
+white on a grey ground with a soft shadow. The header row sits on `node-head`, a tone and never a
+hue (never the kind's colour; the glyph keeps that), rounded at the top, square at the bottom over a
+`line` hairline, inside the card's one border; it brightens to `hover` only while editing. Below it
+nothing is boxed: no well, no footer. Areas part by spacing, and the other line is the `line`
+hairline between a node's inputs and its outputs. Every part comes from the kind's descriptor and the run, never from a type id:
+the title row (16px group glyph tinted with the data's colour, the title, the status on the right),
+one line naming the request or the descriptor's `summary_field`, one row per port, and an error
+line when the node failed. A setting that is not one of those is edited in the side panel's Config
+tab, never on the card. Its height is `geometry.rs`'s `Layout::of` from the density row and the
+row count, never measured.
+
+State never tints a card, its header included. The status words carry it (`status_tone` for an HTTP code, `ok` for a
+done node, `danger` for a failure, `accent` for running, `ink-faint` for waiting and never ran);
+the border turns `accent` when selected and `danger` when failed, and a node a replayed run never
+reached fades to 42%. Lineage lights wires and handles in `accent` and nothing else.
 
 ## Saying something went wrong
 
