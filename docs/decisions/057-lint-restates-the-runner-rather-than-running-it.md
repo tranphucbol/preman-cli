@@ -1,6 +1,6 @@
 # 057: Lint restates the runner rather than running it
 
-Status: Accepted
+Status: Accepted, amended by 103
 
 ## Decision
 

@@ -35,6 +35,7 @@ pub mod rules {
     pub const BODY_PARTS_MISSING: &str = "body-parts-missing";
     pub const BODY_PARTS_DISABLED: &str = "body-parts-disabled";
     pub const BODY_PARTS_IGNORED: &str = "body-parts-ignored";
+    pub const BODY_PARTS_LEGACY: &str = "body-parts-legacy";
     pub const BODY_CONTENT_IGNORED: &str = "body-content-ignored";
     pub const BODY_CONTENT_NOT_TEXT: &str = "body-content-not-text";
     pub const BODY_TYPE_UNKNOWN: &str = "body-type-unknown";
@@ -276,17 +277,41 @@ fn is_disabled(entry: &Value) -> bool {
     matches!(entry.get("disabled"), Some(Value::Bool(true)))
 }
 
+/// Where a form body's parts live: the v3 `body.content`, or preman's own `body.formdata` or
+/// `body.urlencoded`, which wins when both are present, as it does in `buildBody`.
+fn form_parts_field<'a>(
+    body: &'a Value,
+    legacy: &'static str,
+) -> Option<(&'static str, &'a Value)> {
+    body.get(legacy)
+        .map(|parts| (legacy, parts))
+        .or_else(|| body.get(CONTENT_FIELD).map(|parts| (CONTENT_FIELD, parts)))
+}
+
+/// The `src` paths of a file part: one path, or a list that sends a part per path.
+fn file_sources(src: Option<&Value>) -> Vec<String> {
+    let sources = match src {
+        Some(Value::Seq(paths)) => paths.iter().map(|p| shown(Some(p))).collect(),
+        Some(path) => vec![path.as_str().unwrap_or_default().to_string()],
+        None => Vec::new(),
+    };
+    sources.into_iter().filter(|s| !s.is_empty()).collect()
+}
+
 /// The formdata parts themselves; disabled entries are skipped, as `multipartBody` skips them.
 fn lint_form_data_entries(body: &Value, base: &str) -> Vec<LintFinding> {
     let mut findings = Vec::new();
-    for entry in items(body.get("formdata")) {
+    let Some((home, parts)) = form_parts_field(body, FORM_DATA_MODE) else {
+        return findings;
+    };
+    for entry in items(Some(parts)) {
         if is_disabled(entry) || entry.get("type").and_then(Value::as_str) != Some("file") {
             continue;
         }
         let key = shown(entry.get("key"));
-        let field = format!("body.formdata.{key}.src");
-        let src = entry.get("src").and_then(Value::as_str).unwrap_or_default();
-        if src.is_empty() {
+        let field = format!("body.{home}.{key}.src");
+        let sources = file_sources(entry.get("src"));
+        if sources.is_empty() {
             findings.push(finding(
                 rules::BODY_FILE_MISSING,
                 LintSeverity::Error,
@@ -296,68 +321,101 @@ fn lint_form_data_entries(body: &Value, base: &str) -> Vec<LintFinding> {
             ));
             continue;
         }
-        if is_templated(src) || exists(&resolve_against(base, src)) {
-            continue;
+        for src in sources {
+            if is_templated(&src) || exists(&resolve_against(base, &src)) {
+                continue;
+            }
+            findings.push(finding(
+                rules::BODY_FILE_ABSENT,
+                LintSeverity::Error,
+                Some(&field),
+                format!("formdata part \"{key}\" names \"{src}\", which is not on disk"),
+                "correct the path, or set disabled: true until the file exists",
+            ));
         }
-        findings.push(finding(
-            rules::BODY_FILE_ABSENT,
-            LintSeverity::Error,
-            Some(&field),
-            format!("formdata part \"{key}\" names \"{src}\", which is not on disk"),
-            "correct the path, or set disabled: true until the file exists",
-        ));
     }
     findings
 }
 
-/// `type: formdata` reads its parts from `body.formdata` and from nowhere else.
-fn lint_form_data_body(body: &Value) -> Vec<LintFinding> {
-    let has_content = body.get("content").is_some();
-    let Some(formdata) = body.get("formdata") else {
-        // The likeliest cause by far: parts written under `content`, the key every other mode
-        // uses. Say so rather than only that parts are absent.
-        let (message, remedy) = if has_content {
-            (
-                "body.content is not read by type formdata, and body.formdata is absent: no body is sent",
-                "rename body.content to body.formdata",
-            )
-        } else {
-            (
-                "body.type is formdata but body.formdata is absent: no body is sent",
-                "add body.formdata with the parts to send",
-            )
-        };
-        return vec![finding(
-            rules::BODY_PARTS_MISSING,
-            LintSeverity::Error,
-            Some("body.formdata"),
-            message,
-            remedy,
-        )];
-    };
-
+/// The v3 schema has one home for a form's parts, `body.content`. preman still reads its own
+/// `body.formdata` and `body.urlencoded`, but Postman drops both keys and sends no body, so a
+/// request that only works in preman is worth a warning.
+fn lint_form_home(body: &Value, legacy: &'static str, noun: &str) -> Vec<LintFinding> {
+    if body.get(legacy).is_none() {
+        return Vec::new();
+    }
     let mut findings = Vec::new();
-    if has_content {
+    if body.get(CONTENT_FIELD).is_some() {
         findings.push(finding(
             rules::BODY_CONTENT_IGNORED,
             LintSeverity::Warning,
             Some("body.content"),
-            "body.content is ignored because body.formdata is present",
+            format!("body.content is ignored because body.{legacy} is present"),
             "delete body.content",
         ));
     }
-    let parts = items(Some(formdata));
+    findings.push(finding(
+        rules::BODY_PARTS_LEGACY,
+        LintSeverity::Warning,
+        Some(&format!("body.{legacy}")),
+        format!(
+            "body.{legacy} is preman's own key; Postman reads the {noun} from body.content and sends no body"
+        ),
+        format!("rename body.{legacy} to body.content"),
+    ));
+    findings
+}
+
+/// `type: formdata` reads its parts from `body.content`, or from preman's own `body.formdata`.
+fn lint_form_data_body(body: &Value) -> Vec<LintFinding> {
+    let mut findings = lint_form_home(body, FORM_DATA_MODE, "parts");
+    let Some((home, parts)) = form_parts_field(body, FORM_DATA_MODE) else {
+        findings.push(finding(
+            rules::BODY_PARTS_MISSING,
+            LintSeverity::Error,
+            Some("body.content"),
+            "body.type is formdata but body.content is absent: no body is sent",
+            "add body.content with the parts to send",
+        ));
+        return findings;
+    };
+    if !matches!(parts, Value::Seq(_)) {
+        // `readRequestBody` throws on a structured `content` it cannot read; anything else is
+        // simply not a list, and the request goes out with no body.
+        let throws = home == CONTENT_FIELD && matches!(parts, Value::Map(_));
+        let shape = if matches!(parts, Value::Map(_)) {
+            "a map"
+        } else {
+            "not a list"
+        };
+        let outcome = if throws {
+            "the request throws before it is sent"
+        } else {
+            "no body is sent"
+        };
+        findings.push(finding(
+            rules::BODY_PARTS_MISSING,
+            LintSeverity::Error,
+            Some(&format!("body.{home}")),
+            format!("body.{home} is {shape}, but type formdata reads a list of parts: {outcome}"),
+            format!("write body.{home} as a list of {{ key, type, value }} parts"),
+        ));
+        return findings;
+    }
+    let parts = items(Some(parts));
     if !parts.is_empty() && parts.iter().all(is_disabled) {
         findings.push(finding(
             rules::BODY_PARTS_DISABLED,
             LintSeverity::Warning,
-            Some("body.formdata"),
+            Some(&format!("body.{home}")),
             "every formdata part is disabled: no body is sent",
             "enable a part, or set body.type: none",
         ));
     }
     findings
 }
+
+const CONTENT_FIELD: &str = "content";
 
 fn lint_body(request: &Value, base: &str) -> Vec<LintFinding> {
     let Some(body) = request.get("body") else {
@@ -378,25 +436,14 @@ fn lint_body(request: &Value, base: &str) -> Vec<LintFinding> {
             findings.extend(lint_form_data_entries(body, base));
         }
         URLENCODED_MODE => {
-            // Unlike formdata, `content` is a legal second home for these parts, so its presence
-            // is only worth saying when `urlencoded` is there to beat it.
-            let urlencoded = body.get("urlencoded");
-            if urlencoded.is_some() && content.is_some() {
-                findings.push(finding(
-                    rules::BODY_CONTENT_IGNORED,
-                    LintSeverity::Warning,
-                    Some("body.content"),
-                    "body.content is ignored because body.urlencoded is present",
-                    "delete body.content",
-                ));
-            }
-            if urlencoded.is_none() && content.is_none() {
+            findings.extend(lint_form_home(body, URLENCODED_MODE, "fields"));
+            if body.get(URLENCODED_MODE).is_none() && content.is_none() {
                 findings.push(finding(
                     rules::BODY_PARTS_MISSING,
                     LintSeverity::Error,
-                    Some("body.urlencoded"),
+                    Some("body.content"),
                     "body.type is urlencoded but no fields are declared: no body is sent",
-                    "add body.urlencoded with the fields to send",
+                    "add body.content with the fields to send",
                 ));
             }
         }

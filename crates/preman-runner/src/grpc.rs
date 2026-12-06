@@ -133,6 +133,7 @@ pub(crate) fn run_grpc_request(
             disabled: entry.disabled == Some(true),
             key: entry.key,
             value: entry.value,
+            part: None,
         })
         .collect();
     let content = field(request, "message")

@@ -3777,17 +3777,33 @@ ${frames}` : value.message;
     const response = makeGrpcResponse(info);
     return { response, message: response.messages.idx(0) };
   };
-  const copyEntry = (e) => e.disabled === true ? { key: e.key, value: e.value, disabled: true } : { key: e.key, value: e.value };
-  const entryArgs = (entry, value) => {
+  const PART_FIELDS = ["type", "src", "contentType"];
+  const copyEntry = (e) => {
+    const copy = e.disabled === true ? { key: e.key, value: e.value, disabled: true } : { key: e.key, value: e.value };
+    for (const name of PART_FIELDS) {
+      if (e[name] !== undefined)
+        copy[name] = Array.isArray(e[name]) ? [...e[name]] : e[name];
+    }
+    return copy;
+  };
+  const partArg = (e) => {
+    if (PART_FIELDS.every((name) => e[name] === undefined))
+      return;
+    const text = (v) => v === undefined || v === null ? undefined : String(v);
+    const src = Array.isArray(e.src) ? e.src.map((p) => String(p)) : text(e.src);
+    return { type: text(e.type), src, contentType: text(e.contentType) };
+  };
+  const entryArgs = (target, entry, value) => {
     const e = typeof entry === "string" ? { key: entry, value: value ?? "" } : { ...entry };
     const raw = e.value ?? "";
-    return [typeof e.key === "string" ? e.key : null, String(raw), e.disabled === true];
+    const args = [typeof e.key === "string" ? e.key : null, String(raw), e.disabled === true];
+    return target === "formdata" ? [...args, partArg(e)] : args;
   };
   const makeList = (target) => {
     const op = (method, ...args) => host.req("list", target, method, ...args);
     return {
-      add: (entry, value) => void op("add", ...entryArgs(entry, value)),
-      upsert: (entry, value) => void op("upsert", ...entryArgs(entry, value)),
+      add: (entry, value) => void op("add", ...entryArgs(target, entry, value)),
+      upsert: (entry, value) => void op("upsert", ...entryArgs(target, entry, value)),
       remove: (key) => void op("remove", String(key)),
       get: (key) => op("get", String(key)),
       has: (key) => op("has", String(key)),
@@ -3877,6 +3893,7 @@ ${frames}` : value.message;
       toString: () => host.req("url.toString")
     };
     const urlencoded = makeList("urlencoded");
+    const formdata = makeList("formdata");
     const body = {
       get mode() {
         return host.req("body.get", "mode");
@@ -3895,6 +3912,12 @@ ${frames}` : value.message;
       },
       set urlencoded(_value) {
         host.req("refuse", "urlencoded");
+      },
+      get formdata() {
+        return formdata;
+      },
+      set formdata(_value) {
+        host.req("refuse", "formdata");
       },
       get changed() {
         return host.req("body.get", "changed");
@@ -3945,7 +3968,7 @@ ${frames}` : value.message;
       enumerable: true
     });
     if (host.req("frozen"))
-      [url, body, query, urlencoded, headers, request].forEach((o) => Object.freeze(o));
+      [url, body, query, urlencoded, formdata, headers, request].forEach((o) => Object.freeze(o));
     return request;
   };
   const badInput = (detail) => new PremanError("pm.sendRequest could not read the request", { details: [detail, MODE_CONTENT_HINT] });

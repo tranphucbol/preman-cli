@@ -44,6 +44,7 @@ pub fn apply_grpc_auth(
         key: Some(lower),
         value,
         disabled: false,
+        part: None,
     })?;
     if let Some(existing) = existing {
         let declared = match auth.and_then(|a| a.get("type")) {

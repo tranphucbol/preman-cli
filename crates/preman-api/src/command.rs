@@ -60,6 +60,7 @@ const FILE_BODY_LABEL: &str = "file body";
 const HEADERS_LABEL: &str = "headers";
 const QUERY_LABEL: &str = "queryParams";
 const CONTENT_LABEL: &str = "body.content";
+const CONTENT_KEY: &str = "content";
 const URLENCODED_LABEL: &str = "body.urlencoded";
 const METADATA_LABEL: &str = "metadata";
 const COPY_ONE_DETAIL: &str = "copy one request at a time";
@@ -329,7 +330,7 @@ fn curl_body(
 
     if mode == FORM_DATA_MODE {
         let mut entries = Vec::new();
-        if let Some(Yaml::Seq(formdata)) = body.and_then(|body| body.get("formdata")) {
+        if let Some(formdata) = body.and_then(form_parts) {
             for entry in formdata {
                 if matches!(entry.get("disabled"), Some(Yaml::Bool(true))) {
                     continue;
@@ -337,13 +338,18 @@ fn curl_body(
                 let key = text_of(entry, "key").unwrap_or_default();
                 let label = format!("formdata field \"{key}\"");
                 if text_of(entry, "type") == Some(FORM_FILE_TYPE) {
-                    let src = text_of(entry, "src").unwrap_or_default();
-                    let src = strict(src, &format!("{label} source"))?;
-                    entries.push(CurlFormEntry {
-                        name: key.to_owned(),
-                        value: file_path(src, &label, files)?,
-                        file: true,
-                    });
+                    let mut sources = file_sources(entry);
+                    if sources.is_empty() {
+                        sources.push(String::new());
+                    }
+                    for src in sources {
+                        let src = strict(&src, &format!("{label} source"))?;
+                        entries.push(CurlFormEntry {
+                            name: key.to_owned(),
+                            value: file_path(src, &label, files)?,
+                            file: true,
+                        });
+                    }
                     continue;
                 }
                 entries.push(CurlFormEntry {
@@ -381,6 +387,29 @@ fn curl_body(
     })
 }
 
+/// The multipart parts: preman's own `body.formdata` when it is there, which the runner prefers,
+/// and otherwise the v3 home, a `body.content` list.
+fn form_parts(body: &Yaml) -> Option<&Vec<Yaml>> {
+    match body.get("formdata").or_else(|| body.get(CONTENT_KEY)) {
+        Some(Yaml::Seq(parts)) => Some(parts),
+        _ => None,
+    }
+}
+
+/// A file part's `src`: one path, or a list of paths that each become a part of the same name.
+fn file_sources(entry: &Yaml) -> Vec<String> {
+    match entry.get("src") {
+        Some(Yaml::Str(src)) if !src.is_empty() => vec![src.clone()],
+        Some(Yaml::Seq(sources)) => sources
+            .iter()
+            .filter_map(Yaml::as_str)
+            .filter(|src| !src.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// `normalizeProperties` over a YAML field, as `KeyValue` pairs.
 fn properties(
     value: Option<&Yaml>,
@@ -401,8 +430,12 @@ fn http_authored_strings(request: &Yaml) -> Result<Vec<String>, PremanError> {
     let Some(body) = request.get("body") else {
         return Ok(texts);
     };
+    let parts_in_content = body.get("formdata").is_none()
+        && text_of(body, "type")
+            .is_some_and(|mode| mode.trim_matches(is_js_space).to_lowercase() == FORM_DATA_MODE);
     match body.get("content") {
         Some(Yaml::Str(content)) => texts.push(content.clone()),
+        Some(Yaml::Seq(_)) if parts_in_content => {}
         Some(content) => {
             for entry in properties(Some(content), CONTENT_LABEL)? {
                 texts.push(entry.value);
@@ -413,11 +446,19 @@ fn http_authored_strings(request: &Yaml) -> Result<Vec<String>, PremanError> {
     for entry in properties(body.get("urlencoded"), URLENCODED_LABEL)? {
         texts.push(entry.value);
     }
-    if let Some(Yaml::Seq(formdata)) = body.get("formdata") {
-        for entry in formdata {
-            texts.push(shown(entry.get("value")));
-            texts.push(text_of(entry, "src").unwrap_or_default().to_owned());
+    let formdata = match body.get("formdata") {
+        Some(Yaml::Seq(formdata)) => Some(formdata),
+        Some(_) => None,
+        None if parts_in_content => form_parts(body),
+        None => None,
+    };
+    for entry in formdata.into_iter().flatten() {
+        texts.push(shown(entry.get("value")));
+        let sources = file_sources(entry);
+        if sources.is_empty() {
+            texts.push(String::new());
         }
+        texts.extend(sources);
     }
     if let Some(src) = body.get("file").and_then(|file| text_of(file, "src")) {
         texts.push(src.to_owned());

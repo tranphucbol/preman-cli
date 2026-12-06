@@ -444,3 +444,68 @@ fn given_interpolated_file_src_when_build_then_token_resolved_before_read() {
         Some(BodyBytes::Binary(FILE_BYTES.to_vec()))
     );
 }
+
+#[test]
+fn given_form_data_parts_under_content_when_build_then_sent_as_multipart() {
+    let result = ok(build(
+        json!({ "type": "formdata", "content": [{ "key": "note", "type": "text", "value": "{{value}}" }] }),
+        Some(BOUNDARY),
+        None,
+    ));
+    assert_eq!(
+        as_string(&result.wire),
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\na+b\r\n--{BOUNDARY}--\r\n"
+        )
+    );
+    assert_eq!(result.warnings, Vec::<String>::new());
+}
+
+#[test]
+fn given_form_data_under_both_content_and_formdata_when_build_then_formdata_wins_with_warning() {
+    let result = ok(build(
+        json!({
+            "type": "formdata",
+            "content": [{ "key": "old", "type": "text", "value": "1" }],
+            "formdata": [{ "key": "current", "type": "text", "value": "2" }],
+        }),
+        Some(BOUNDARY),
+        None,
+    ));
+    let sent = as_string(&result.wire);
+    assert!(sent.contains("name=\"current\""), "{sent}");
+    assert!(!sent.contains("name=\"old\""), "{sent}");
+    assert_eq!(
+        result.warnings,
+        ["body.content ignored because body.formdata is present"]
+    );
+}
+
+#[test]
+fn given_a_file_part_with_a_list_of_sources_when_build_then_one_part_per_file() {
+    let result = ok(build(
+        json!({ "type": "formdata", "content": [{ "key": "docs", "type": "file", "src": ["receipt.pdf", "data.bin"] }] }),
+        Some(BOUNDARY),
+        None,
+    ));
+    let sent = as_string(&result.wire);
+    assert!(
+        sent.contains("name=\"docs\"; filename=\"receipt.pdf\""),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("name=\"docs\"; filename=\"data.bin\""),
+        "{sent}"
+    );
+    assert_eq!(sent.matches(&format!("--{BOUNDARY}\r\n")).count(), 2);
+}
+
+#[test]
+fn given_a_file_part_with_an_empty_list_of_sources_when_build_then_no_file_source_error() {
+    let error = failure(build(
+        json!({ "type": "formdata", "content": [{ "key": "docs", "type": "file", "src": [] }] }),
+        Some(BOUNDARY),
+        None,
+    ));
+    assert_eq!(error.message, "formdata field \"docs\" has no file source");
+}

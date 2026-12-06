@@ -24,6 +24,8 @@ const COLLECTION_ID = "postman/collections/admin";
 const LOGIN_ID = `${COLLECTION_ID}/Login.request.yaml`;
 const LOGIN_URL = "{{http_url}}/login";
 const EDITED_URL = "{{http_url}}/sign-in";
+/** `Signed Form` writes its fields as a map under `body.content`, as the Postman format does. */
+const SIGNED_FORM_FIELDS = ["clientid", "note", "sig"];
 // The picker's "No environment" option; a NUL never appears in an environment's name.
 const NO_ENVIRONMENT = "\u0000none";
 
@@ -68,6 +70,17 @@ describe("the request editor", () => {
       expect.stringContaining('"user_name": "admin"'),
     );
     await expect($("#request-save")).toBeDisabled();
+  });
+
+  it("givenAFormBodyUnderContent_whenItsBodyTabOpens_thenTheGridListsItsFields", async () => {
+    await open("Signed Form");
+    await $("#request-tab-body").click();
+    await expect($("#body-type")).toHaveValue("urlencoded");
+    const keys = $$("input[aria-label='field key']");
+    await browser.waitUntil(async () => (await keys.length) === SIGNED_FORM_FIELDS.length, {
+      timeoutMsg: "the grid never listed the fields of body.content",
+    });
+    expect(await keys.map((key) => key.getValue())).toEqual(SIGNED_FORM_FIELDS);
   });
 
   it("givenAnEditedUrl_whenSaved_thenTheSaveIntentCarriesTheEdit", async () => {

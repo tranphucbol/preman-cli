@@ -4,7 +4,7 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
+use preman_scripts::live::{FormPart, FormSource, LiveBody, LiveRequest, Property, Url};
 use preman_scripts::send::HeaderValue;
 use preman_scripts::{Sandbox, ScriptOrigin, ScriptOutcome, ScriptResponse, ScriptRun, TestStatus};
 use preman_vars::store::{Scope, VariableStore};
@@ -680,6 +680,8 @@ fn given_frozen_request_when_replacing_nested_object_then_throws_frozen_error() 
         "pm.request.headers = {};",
         "pm.request.protocol = \"grpc\";",
         "pm.request.body.urlencoded = {};",
+        "pm.request.body.formdata = {};",
+        "pm.request.body.formdata.upsert({ key: \"late\", value: \"1\" });",
         "pm.request.url.path.push(\"late\");",
         "pm.request.url.host[0] = \"other\";",
         "Object.setPrototypeOf(pm.request.url.path, null);",
@@ -979,6 +981,111 @@ fn given_no_urlencoded_body_when_script_reads_it_then_the_list_is_empty_rather_t
     )
     .run(&mut VariableStore::new());
     assert_eq!(texts(&outcome.unwrap()), ["0 {\"a\":1}"]);
+}
+
+fn form_part(key: &str, value: &str, part: FormPart) -> Property {
+    Property {
+        part: Some(part),
+        ..Property::new(key, value)
+    }
+}
+
+fn text_part() -> FormPart {
+    FormPart {
+        kind: Some("text".to_owned()),
+        ..FormPart::default()
+    }
+}
+
+fn form_data_request() -> LiveRequest {
+    let parts = vec![
+        form_part("clientid", "1", text_part()),
+        form_part(
+            "receipt",
+            "",
+            FormPart {
+                kind: Some("file".to_owned()),
+                src: Some(FormSource::One("receipt.pdf".to_owned())),
+                content_type: Some("application/pdf".to_owned()),
+            },
+        ),
+    ];
+    LiveRequest::http(
+        Url::parse("http://host/pay", Vec::new()).unwrap(),
+        "POST",
+        Vec::new(),
+        LiveBody::new(Some("formdata"), "", Vec::new()).with_formdata(parts),
+    )
+}
+
+#[test]
+fn given_a_form_data_body_when_script_reads_it_then_every_part_is_visible() {
+    let outcome = Case::http(
+        "console.log(pm.request.body.mode, pm.request.body.formdata.count(), pm.request.body.formdata.get(\"clientid\"));
+       console.log(JSON.stringify(pm.request.body.formdata.toJSON()));",
+        Some(form_data_request()),
+    )
+    .run(&mut VariableStore::new());
+    assert_eq!(
+        texts(&outcome.unwrap()),
+        [
+            "formdata 2 1",
+            "[{\"key\":\"clientid\",\"value\":\"1\",\"type\":\"text\"},{\"key\":\"receipt\",\"value\":\"\",\"type\":\"file\",\"src\":\"receipt.pdf\",\"contentType\":\"application/pdf\"}]",
+        ]
+    );
+}
+
+#[test]
+fn given_a_script_editing_form_data_when_run_then_the_request_holds_the_edited_parts() {
+    let mut case = Case::http(
+        "pm.request.body.formdata.upsert({ key: \"clientid\", value: \"2\", type: \"text\" });
+       pm.request.body.formdata.remove(\"receipt\");
+       pm.request.body.formdata.add({ key: \"docs\", type: \"file\", src: [\"a.pdf\", \"b.pdf\"] });",
+        Some(form_data_request()),
+    );
+    case.run_in(&mut Sandbox::new().unwrap(), &mut VariableStore::new())
+        .unwrap();
+    let body = case.request.body();
+    assert!(body.changed());
+    assert_eq!(
+        body.formdata().all(),
+        [
+            form_part("clientid", "2", text_part()),
+            form_part(
+                "docs",
+                "",
+                FormPart {
+                    kind: Some("file".to_owned()),
+                    src: Some(FormSource::Many(vec![
+                        "a.pdf".to_owned(),
+                        "b.pdf".to_owned()
+                    ])),
+                    content_type: None,
+                },
+            ),
+        ]
+    );
+}
+
+#[test]
+fn given_no_form_data_body_when_script_reads_it_then_the_list_is_empty_rather_than_undefined() {
+    let outcome = Case::http("console.log(pm.request.body.formdata.count());", None)
+        .run(&mut VariableStore::new());
+    assert_eq!(texts(&outcome.unwrap()), ["0"]);
+}
+
+#[test]
+fn given_a_script_assigning_form_data_when_run_then_it_is_told_to_use_the_list() {
+    let error = Case::http("pm.request.body.formdata = [];", Some(form_data_request()))
+        .run(&mut VariableStore::new())
+        .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("pm.request.body.formdata must be edited through its PropertyList methods"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

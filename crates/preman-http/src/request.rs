@@ -13,7 +13,8 @@ use url::Url;
 use super::auth::apply_auth;
 use super::body::{
     BodyBytes, BuildBodyOptions, FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE,
-    URLENCODED_MODE, WireBody, body_content_type, build_body, read_request_body,
+    URLENCODED_MODE, WireBody, body_content_type, build_body, form_body_of, form_part_properties,
+    read_request_body,
 };
 use super::headers::{
     KeyValue, find_header, js_trim, normalize_properties, set_header_if_absent, yaml_to_json,
@@ -95,6 +96,7 @@ fn property(entry: &KeyValue) -> Property {
         key: entry.key.clone(),
         value: entry.value.clone(),
         disabled: entry.disabled == Some(true),
+        part: None,
     }
 }
 
@@ -348,9 +350,15 @@ fn build_live(
 
     let body_source = field(request, "body").map(yaml_to_json);
     let parsed = read_request_body(body_source.as_ref(), &raw_url)?;
-    // A structured body is materialised after the scripts; they see its mode, not its bytes.
+    // A structured body is materialised after the scripts; they see its mode, not its bytes, and
+    // a form's parts, which they may edit.
     let body = if STRUCTURED_BODY_MODES.contains(&parsed.mode.as_str()) {
-        LiveBody::new(Some(parsed.mode.as_str()), "", Vec::new())
+        let parts = if parsed.mode == FORM_DATA_MODE {
+            form_part_properties(body_source.as_ref())
+        } else {
+            Vec::new()
+        };
+        LiveBody::new(Some(parsed.mode.as_str()), "", Vec::new()).with_formdata(parts)
     } else {
         LiveBody::new(
             Some(parsed.mode.as_str()),
@@ -458,9 +466,16 @@ fn resolve(
     let edited = scripted.body();
     let structured = STRUCTURED_BODY_MODES.contains(&parsed.mode.as_str());
     let mut prepared = None;
-    let body = if structured && !edited.changed() {
+    // Parts a script edited are still a multipart form, so they are encoded as authored ones are.
+    let parts_edited = parsed.mode == FORM_DATA_MODE
+        && edited.formdata().changed()
+        && edited.mode() == Some(FORM_DATA_MODE)
+        && edited.raw().is_empty()
+        && !edited.urlencoded().changed();
+    let body = if structured && (!edited.changed() || parts_edited) {
+        let scripted_parts = parts_edited.then(|| form_body_of(edited.formdata().all()));
         let built = build_body(BuildBodyOptions {
-            body: body_source.as_ref(),
+            body: scripted_parts.as_ref().or(body_source.as_ref()),
             store,
             files: options.files,
             dynamic: &mut *options.dynamic,
@@ -475,6 +490,7 @@ fn resolve(
         };
         prepared = Some(built.wire);
         LiveBody::new(Some(parsed.mode.as_str()), raw, Vec::new())
+            .with_formdata(edited.formdata().all().to_vec())
     } else {
         if !structured {
             let authored_body = body_source.as_ref().and_then(|b| b.as_object());

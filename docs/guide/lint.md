@@ -1,9 +1,9 @@
 # Linting
 
 A Postman request file can be valid and still be wrong in a way nothing tells you about. Write
-multipart parts under `body.content` instead of `body.formdata` and the file parses, the app paints
-an empty grid, and a run sends no body and no `Content-Type` — silently, because preman only raises
-that class of warning while a request is going out.
+multipart parts under preman's old `body.formdata` key instead of `body.content` and the file
+parses, preman sends it, and Postman drops the key and sends no body and no `Content-Type` —
+silently, because nothing reads the file until a request is going out.
 
 `preman lint` reads every request and reports those fields without sending anything:
 
@@ -15,8 +15,8 @@ preman lint --json           # the same findings, machine-readable
 
 ```text
   Paparazzi/Instances/Create Instance  postman/collections/Paparazzi/Instances/Create Instance.request.yaml
-    error body.formdata  body.content is not read by type formdata, and body.formdata is absent: no body is sent
-           rename body.content to body.formdata
+    warn  body.formdata  body.formdata is preman's own key; Postman reads the parts from body.content and sends no body
+           rename body.formdata to body.content
 ```
 
 An **error** means the request cannot do what it says — no body is sent, a named file is not on
