@@ -6,9 +6,10 @@ Status: Accepted; amends 079 (the size of the embedded page only)
 
 The embedded page is held to 3.75 MiB of wasm (3,932,160 B) and 4.75 MiB in all, wasm, JavaScript,
 CSS and HTML (4,980,736 B), in place of the 2.5 MiB and 3.5 MiB that
-[079](079-the-budget-is-measured-on-the-rust-app.md) set. Both are the first quarter MiB about 5% over
-the page with the flow canvas, weighed as `tests/e2e/perf/launch.e2e.ts` weighs it, on a release web build
-through `wasm-opt` with no debug symbols:
+[079](079-the-budget-is-measured-on-the-rust-app.md) set. Each is the first quarter MiB at least 4% over
+the page with the flow canvas (4.6% for the wasm, 7.2% for the whole page), weighed as
+`tests/e2e/perf/launch.e2e.ts` weighs it, on a release web build through `wasm-opt` with no debug
+symbols, which is what `cargo xtask web` builds:
 
 | Build                        | wasm                       | whole page                 |
 | ---------------------------- | -------------------------- | -------------------------- |
@@ -22,7 +23,7 @@ Every other budget of 079 stands as it was.
 
 The page was over both budgets before the flow canvas existed: 3.17 MB of wasm against 2.5 MiB.
 No CI workflow runs the perf spec (030 keeps the clock rows out of CI, and the weight row went with
-them), and `cargo xtask web` builds with debug symbols and skips `wasm-opt`, so nobody weighed the
+them), and `cargo xtask web` built with debug symbols and skipped `wasm-opt`, so nobody weighed the
 shipped page between 079's measurement (2,358,340 B) and this one.
 
 The flow canvas (034's phase 3: the canvas, its cards, inspector, run drawer and the run model)
@@ -41,8 +42,9 @@ discarded first launch: spawn to first row 377 ms before the canvas and 376 ms w
 caches compiled wasm, so the timed launches do not pay for the compile; the discarded first
 launches were 387 and 399 ms. No launch budget moved.
 
-The weight row is still gated only where someone runs `cargo xtask perf`, and `cargo xtask web`
-still weighs about 4.5 MB because it keeps debug symbols; `docs/performance.md` says which build to
-weigh. This is reopened by a size pass on the page (the flow wire types' deserialisers alone are
+The weight row is still gated only where someone runs `cargo xtask perf`. `cargo xtask web` now
+builds without debug symbols, so dx runs `wasm-opt` (fetching binaryen when it has none) and every
+build weighs what ships; it used to keep them and weigh about 4.5 MB. A wasm panic's stack trace
+loses its function names; its message stays. This is reopened by a size pass on the page (the flow wire types' deserialisers alone are
 about 220 KB before `wasm-opt`) or by splitting the page so the canvas loads only when a flow tab
 opens, either of which should bring the budget back down.

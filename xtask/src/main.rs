@@ -197,6 +197,8 @@ fn web() -> Result {
     run(tool("node").args([VITE, "build", "-c", ISLAND_CONFIG]))?;
     // dx keeps every hashed asset it ever wrote, and Tauri embeds the whole directory.
     remove_dir(&root().join(WEB_OUT))?;
+    // Without debug symbols dx runs wasm-opt over the page, fetching binaryen when it has none:
+    // the page the app ships, and the one the size budget weighs (decision 106).
     run(tool("dx").args([
         "build",
         "--release",
@@ -204,6 +206,8 @@ fn web() -> Result {
         "web",
         "-p",
         "preman-web",
+        "--debug-symbols",
+        "false",
     ]))
 }
 

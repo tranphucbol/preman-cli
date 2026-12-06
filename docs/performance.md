@@ -135,10 +135,9 @@ budget holds at the median and the longest single task is held to 50ms, as
 [decision 017](decisions/017-interaction-budgets-measure-blocking-at-the-median.md) reads them.
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
-the build the shell embeds. Weigh a build that went through `wasm-opt` with no debug symbols
-(`dx build --release --platform web -p preman-web --debug-symbols false`, which runs the binaryen
-dx downloads): `cargo xtask web` keeps the symbols, skips `wasm-opt` and weighs about 4.5MB of
-wasm.
+the build the shell embeds. `cargo xtask web` builds it without debug symbols, so dx runs
+`wasm-opt` over it with the binaryen it downloads; a plain `dx build --release` keeps the symbols,
+skips `wasm-opt` and weighs about 4.5MB of wasm.
 
 ## What it weighs
 
