@@ -418,6 +418,162 @@ fn given_a_flow_request_when_recorded_then_its_entry_names_the_flow_run_and_node
 }
 
 #[test]
+fn given_the_newest_run_deleted_when_the_next_takes_its_number_then_its_requests_are_not_the_next_ones()
+ {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let mut sent = Run::new("flow-8");
+    let run_id = sent.id.clone();
+    let node_id = "postman/collections/admin/Login.request.yaml".to_owned();
+    for event in [
+        RunEvent::RunStart {
+            run_id: run_id.clone(),
+            total: 1,
+        },
+        RunEvent::RequestStart {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            name: "Login".to_owned(),
+            iteration: 0,
+        },
+        RunEvent::ResponseHead {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            head: ResponseHead {
+                status: Status::Code(200),
+                headers: Vec::new(),
+                timings: Timings(vec![(DURATION_KEY.to_owned(), 5.0)]),
+            },
+            streaming: false,
+        },
+        RunEvent::RequestEnd {
+            run_id: run_id.clone(),
+            node_id,
+            exit_code: 0,
+            return_code: None,
+        },
+        RunEvent::RunEnd {
+            run_id,
+            exit_code: 0,
+        },
+    ] {
+        sent.push(FlowEvent::Request {
+            node: REQUEST_NODE.to_owned(),
+            firing: 1,
+            event,
+        });
+    }
+    sent.end(Vec::new());
+    let gone = record(&history, &sent);
+    history.delete_flow_run(gone.row.id).unwrap();
+    let mut next = Run::new("flow-9");
+    next.end(Vec::new());
+    let next = record(&history, &next);
+
+    let rows = history
+        .list(&HistoryQuery {
+            root: ROOT.to_owned(),
+            ..HistoryQuery::default()
+        })
+        .unwrap();
+    let entry = history.entry(rows[0].id).unwrap().unwrap();
+    assert_eq!(
+        next.row.id, gone.row.id,
+        "SQLite hands the number out again"
+    );
+    assert_eq!(entry.flow_run, None);
+    assert_eq!(entry.flow_node, None);
+}
+
+#[test]
+fn given_a_run_cut_off_before_its_end_when_the_engine_says_done_then_it_ends_cut_off() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let mut run = Run::new("flow-10");
+    run.firing("st4rt001", FiringStatus::Ok);
+    history.observe_flow(ROOT, &run.events);
+    history.flow_done(ROOT, &run.id, Some(("the engine stopped.", 2)));
+    history.flush();
+    let id = history.find_flow_run(ROOT, &run.id).unwrap().unwrap();
+    let row = history.flow_run_row(id).unwrap().unwrap();
+    assert_eq!(row.outcome.as_deref(), Some(flow_db::CUT_OFF));
+    assert_eq!(row.exit_code, Some(2));
+    assert_eq!(
+        row.stop.as_deref(),
+        Some("The run ended before its last event: the engine stopped.")
+    );
+    assert_eq!(row.duration_ms, Some(2.0));
+    // Said twice, or after a run that ended, the word changes nothing.
+    history.flow_done(ROOT, &run.id, None);
+    history.flows_stopped(ROOT, "gone");
+    history.flush();
+    assert_eq!(
+        history.flow_run_row(id).unwrap().unwrap().exit_code,
+        Some(2)
+    );
+}
+
+#[test]
+fn given_runs_going_when_their_engine_stops_then_each_ends_cut_off() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let first = Run::new("flow-11");
+    let second = Run::new("flow-12");
+    history.observe_flow(ROOT, &first.events);
+    history.observe_flow(ROOT, &second.events);
+    history.observe_flow("/elsewhere", &Run::new("flow-13").events);
+    history.flows_stopped(ROOT, "the engine stopped");
+    history.flush();
+    for run in [&first, &second] {
+        let id = history.find_flow_run(ROOT, &run.id).unwrap().unwrap();
+        let row = history.flow_run_row(id).unwrap().unwrap();
+        assert_eq!(row.outcome.as_deref(), Some(flow_db::CUT_OFF));
+        assert_eq!(row.exit_code, Some(1));
+    }
+    let id = history
+        .find_flow_run("/elsewhere", "flow-13")
+        .unwrap()
+        .unwrap();
+    assert_eq!(history.flow_run_row(id).unwrap().unwrap().exit_code, None);
+}
+
+#[test]
+fn given_a_run_going_when_more_than_the_kept_runs_end_after_it_then_it_stays() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let going = Run::new("flow-going");
+    history.observe_flow(ROOT, &going.events);
+    for at in 0..=KEPT_FLOW_RUNS {
+        let mut run = Run::new(&format!("flow-{at}"));
+        run.end(Vec::new());
+        history.observe_flow(ROOT, &run.events);
+    }
+    history.flush();
+    assert!(history.find_flow_run(ROOT, "flow-going").unwrap().is_some());
+    assert_eq!(history.find_flow_run(ROOT, "flow-0").unwrap(), None);
+}
+
+#[test]
+fn given_events_in_many_bytes_a_character_when_ended_then_the_run_weighs_their_bytes() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let mut run = Run::new("flow-14");
+    let wide = "流".repeat(1000);
+    run.push(FlowEvent::Note {
+        node: "st4rt001".to_owned(),
+        firing: 1,
+        level: preman_flow::wire::Level::Info,
+        text: wide.clone(),
+        record: None,
+    });
+    run.end(Vec::new());
+    let kept = record(&history, &run);
+    let usage = history.status(str::to_owned).workspaces;
+    let ours = usage
+        .iter()
+        .find(|usage| usage.root == ROOT)
+        .expect("listed");
+    assert!(ours.bytes >= wide.len() as u64, "{} bytes", ours.bytes);
+    assert_eq!(ours.entries, 0, "a flow run is no request entry");
+    assert!(kept.row.id > 0);
+}
+
+#[test]
 fn given_more_than_the_kept_flow_runs_when_recorded_then_the_oldest_go() {
     let (_dir, _fake, history) = opened(HistorySettings::default());
     let total = KEPT_FLOW_RUNS as usize + 3;

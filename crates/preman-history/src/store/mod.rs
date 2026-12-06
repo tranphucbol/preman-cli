@@ -767,7 +767,7 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
                 end,
                 settings,
             } => {
-                let ended = flow_db::end(&lock(db), &root, &key, &end, &settings);
+                let ended = flow_db::end(&lock(db), &root, &key, &end, &settings, now());
                 (Some(root), ended.map(|()| true))
             }
             Job::AttributeFlow { root, key, agent } => {

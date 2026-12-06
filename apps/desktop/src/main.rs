@@ -1160,6 +1160,11 @@ impl preman_history::Ports for HistoryPorts {
     }
 }
 
+/// Why a flow run that was going when its engine died ends cut off in History.
+const ENGINE_STOPPED: &str = "the engine stopped";
+/// A failure's exit code when the engine's does not fit one.
+const ENGINE_FAILURE_EXIT: u8 = 1;
+
 /// How often the shell looks for entries another process wrote: `preman run` in a terminal.
 const HISTORY_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -1193,8 +1198,21 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
             EnginePush::RunEvent { event } => history.observe(root, event),
             EnginePush::RunDone { run_id, .. } => history.run_done(root, run_id),
             EnginePush::FlowEvent { events } => history.observe_flow(root, events),
+            EnginePush::FlowDone { run_id, error } => history.flow_done(
+                root,
+                run_id,
+                error.as_ref().map(|error| {
+                    (
+                        error.message.as_str(),
+                        u8::try_from(error.exit_code).unwrap_or(ENGINE_FAILURE_EXIT),
+                    )
+                }),
+            ),
             _ => {}
         }
+    }
+    if let (HostEvent::Stopped { root }, Some(history)) = (&event, app.try_state::<Arc<History>>()) {
+        history.flows_stopped(root, ENGINE_STOPPED);
     }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);

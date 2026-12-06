@@ -80,13 +80,22 @@ pub struct NewFlowRun {
     pub graph_hash: String,
 }
 
-/// How a run ended, from its last event.
+/// How a run ended: from its last event, or `stop: None` when it was cut off before one and
+/// `sentence` says how.
 #[derive(Debug)]
 pub struct FlowEnd {
     pub duration_ms: f64,
     pub exit_code: u8,
-    pub stop: StopReason,
+    pub stop: Option<StopReason>,
+    pub sentence: String,
 }
+
+/// The outcome of a run that ended without its `run-end` event: the engine died or failed.
+pub const CUT_OFF: &str = "cut-off";
+
+/// A run with no end this young may still be running in another process, so retention leaves
+/// it; an older one was cut off by a process that died and goes like an ended one.
+pub const RUNNING_AT_MOST_MS: u64 = 24 * 60 * 60 * 1000;
 
 pub fn start(connection: &Connection, run: &NewFlowRun) -> rusqlite::Result<()> {
     connection.execute(
@@ -217,35 +226,39 @@ pub fn end(
     key: &str,
     end: &FlowEnd,
     settings: &HistorySettings,
+    now: u64,
 ) -> rusqlite::Result<()> {
     connection.execute(
         "UPDATE flow_runs SET duration_ms = ?2, outcome = ?3, exit_code = ?4, stop = ?5, stop_reason = ?6,
-            bytes = (SELECT COALESCE(SUM(length(event)), 0) FROM flow_events WHERE run = flow_runs.id)
+            bytes = (SELECT COALESCE(SUM(length(CAST(event AS BLOB))), 0) FROM flow_events WHERE run = flow_runs.id)
                 + (SELECT COALESCE(SUM(length(data)), 0) FROM flow_packets WHERE run = flow_runs.id)
          WHERE key = ?1",
         params![
             key,
             end.duration_ms,
-            outcome(&end.stop),
+            end.stop.as_ref().map_or_else(|| CUT_OFF.to_owned(), outcome),
             end.exit_code,
-            end.stop.sentence(),
-            json(&end.stop),
+            end.sentence,
+            end.stop.as_ref().map(json),
         ],
     )?;
-    retain(connection, root, settings)
+    retain(connection, root, settings, now)
 }
 
 /// The newest [`KEPT_FLOW_RUNS`] of a workspace, and fewer when they and its entries together
-/// pass its byte limit: flow runs go oldest first, the newest always stays.
+/// pass its byte limit: flow runs go oldest first, the newest always stays, and a run that may
+/// still be going never goes.
 pub fn retain(
     connection: &Connection,
     root: &str,
     settings: &HistorySettings,
+    now: u64,
 ) -> rusqlite::Result<()> {
+    let going = signed(now.saturating_sub(RUNNING_AT_MOST_MS));
     let mut removed = connection.execute(
-        "DELETE FROM flow_runs WHERE root = ?1 AND id NOT IN
+        "DELETE FROM flow_runs WHERE root = ?1 AND (exit_code IS NOT NULL OR started < ?3) AND id NOT IN
             (SELECT id FROM flow_runs WHERE root = ?1 ORDER BY id DESC LIMIT ?2)",
-        params![root, i64::from(KEPT_FLOW_RUNS)],
+        params![root, i64::from(KEPT_FLOW_RUNS), going],
     )?;
     let entries: i64 = connection.query_row(
         "SELECT COALESCE(SUM(bytes), 0) FROM entries WHERE root = ?1",
@@ -253,10 +266,12 @@ pub fn retain(
         |row| row.get(0),
     )?;
     let runs: Vec<(i64, i64)> = {
-        let mut statement =
-            connection.prepare("SELECT id, bytes FROM flow_runs WHERE root = ?1 ORDER BY id")?;
+        let mut statement = connection.prepare(
+            "SELECT id, bytes FROM flow_runs WHERE root = ?1 AND (exit_code IS NOT NULL OR started < ?2)
+             ORDER BY id",
+        )?;
         statement
-            .query_map(params![root], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map(params![root, going], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
     let mut total = unsigned(entries)
@@ -269,9 +284,20 @@ pub fn retain(
         total = total.saturating_sub(unsigned(*bytes));
     }
     if removed > 0 {
+        unlink(connection)?;
         vacuum(connection)?;
     }
     Ok(())
+}
+
+/// Requests sent by flow runs that are gone point at no run: a run's number is free again once
+/// the newest is deleted, and the next run must not take its requests.
+fn unlink(connection: &Connection) -> rusqlite::Result<usize> {
+    connection.execute(
+        "UPDATE entries SET flow_run = NULL, flow_node = NULL
+         WHERE flow_run IS NOT NULL AND flow_run NOT IN (SELECT id FROM flow_runs)",
+        [],
+    )
 }
 
 /// An agent's claim on a run: the run and the requests it sent are marked as the agent's.
@@ -462,6 +488,7 @@ pub fn delete(connection: &Connection, id: i64) -> rusqlite::Result<Option<Strin
         )
         .optional()?;
     if connection.execute("DELETE FROM flow_runs WHERE id = ?1", params![id])? > 0 {
+        unlink(connection)?;
         vacuum(connection)?;
     }
     Ok(root)

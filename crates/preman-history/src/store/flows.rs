@@ -40,6 +40,8 @@ struct Source {
 
 struct FlowLive {
     key: String,
+    /// The newest event's time, where a run cut off before its end stops.
+    t_ms: f64,
     agent: Option<HistoryAgent>,
     via: HistoryVia,
     environment: Option<String>,
@@ -88,6 +90,54 @@ impl Batch {
     }
 }
 
+impl FlowRuns {
+    fn finish(&mut self, id: (String, String), key: String) {
+        self.finished.push_back((id, key));
+        while self.finished.len() > KEPT_FINISHED_FLOW_RUNS {
+            self.finished.pop_front();
+        }
+    }
+}
+
+/// The exit code of a run cut off with no word why: preman's own failure.
+const CUT_OFF_EXIT: u8 = 1;
+const CUT_OFF_SENTENCE: &str = "The run ended before its last event";
+
+fn cut_sentence(message: &str) -> String {
+    if message.is_empty() {
+        format!("{CUT_OFF_SENTENCE}.")
+    } else {
+        format!("{CUT_OFF_SENTENCE}: {}.", message.trim_end_matches('.'))
+    }
+}
+
+/// A source's missed items kept from the end of the run, after the `dropped` event that stands
+/// where the ones between were.
+fn keep_missed(batch: &mut Batch, run_id: &str, key: &str, sources: HashMap<String, Source>) {
+    let mut nodes: Vec<_> = sources.into_iter().collect();
+    nodes.sort_by(|a, b| a.0.cmp(&b.0));
+    for (node, source) in nodes {
+        if let Some((seq, t_ms)) = source.first_dropped {
+            batch.event(
+                key,
+                FlowEnvelope {
+                    run_id: run_id.to_owned(),
+                    seq,
+                    t_ms,
+                    event: FlowEvent::Dropped {
+                        node,
+                        what: DropKind::Items,
+                        count: source.dropped,
+                    },
+                },
+            );
+        }
+        for kept in source.tail {
+            batch.event(key, kept);
+        }
+    }
+}
+
 /// A callback's credentials are not kept: the header stays, its value does not.
 fn masked(mut envelope: FlowEnvelope) -> FlowEnvelope {
     if let FlowEvent::Received { item, .. } = &mut envelope.event {
@@ -127,7 +177,8 @@ impl History {
                 } = &envelope.event
                 {
                     flows.next += 1;
-                    let key = format!("flow-{}-{}", now(), flows.next);
+                    // Another process numbers its own runs from one too: its id keeps them apart.
+                    let key = format!("flow-{}-{}-{}", now(), std::process::id(), flows.next);
                     let claim = {
                         let mut runs = lock(&self.runs);
                         let at = runs.pending.iter().position(|(claimed, ..)| *claimed == id);
@@ -159,6 +210,7 @@ impl History {
                         id.clone(),
                         FlowLive {
                             key,
+                            t_ms: envelope.t_ms,
                             agent,
                             via,
                             environment,
@@ -171,6 +223,7 @@ impl History {
                     continue;
                 };
                 let key = live.key.clone();
+                live.t_ms = live.t_ms.max(envelope.t_ms);
                 match &envelope.event {
                     FlowEvent::Received { node, verdict, .. } if missed(verdict) => {
                         let source = live.sources.entry(node.clone()).or_default();
@@ -209,28 +262,10 @@ impl History {
                         exit_code,
                         stop,
                     } => {
-                        let mut nodes: Vec<_> = live.sources.drain().collect();
-                        nodes.sort_by(|a, b| a.0.cmp(&b.0));
-                        for (node, source) in nodes {
-                            if let Some((seq, t_ms)) = source.first_dropped {
-                                batch.event(
-                                    &key,
-                                    FlowEnvelope {
-                                        run_id: envelope.run_id.clone(),
-                                        seq,
-                                        t_ms,
-                                        event: FlowEvent::Dropped {
-                                            node,
-                                            what: DropKind::Items,
-                                            count: source.dropped,
-                                        },
-                                    },
-                                );
-                            }
-                            for kept in source.tail {
-                                batch.event(&key, kept);
-                            }
-                        }
+                        let Some(live) = flows.live.remove(&id) else {
+                            continue;
+                        };
+                        keep_missed(&mut batch, &envelope.run_id, &key, live.sources);
                         batch.event(&key, envelope.clone());
                         for output in &outcome.outputs {
                             batch.job(packet_job(
@@ -246,15 +281,12 @@ impl History {
                             end: Box::new(flow_db::FlowEnd {
                                 duration_ms: envelope.t_ms,
                                 exit_code: *exit_code,
-                                stop: stop.clone(),
+                                stop: Some(stop.clone()),
+                                sentence: stop.sentence(),
                             }),
                             settings: settings.clone(),
                         });
-                        flows.live.remove(&id);
-                        flows.finished.push_back((id, key));
-                        while flows.finished.len() > KEPT_FINISHED_FLOW_RUNS {
-                            flows.finished.pop_front();
-                        }
+                        flows.finish(id, key);
                     }
                     _ => batch.event(&key, masked(envelope.clone())),
                 }
@@ -266,6 +298,58 @@ impl History {
         }
         for (event, link) in requests {
             self.observe_in(root, &event, Some(&link));
+        }
+    }
+
+    /// The engine's word that a run is over. A run that sent its `run-end` is already written;
+    /// one cut off before it, by a failure or a dying engine, ends here as cut off, so neither
+    /// History nor `flow log --follow` waits for it for ever.
+    pub fn flow_done(&self, root: &str, run_id: &str, error: Option<(&str, u8)>) {
+        self.cut_flows(root, Some(run_id), error);
+    }
+
+    /// Every run of `root` still going ends as cut off: its engine stopped.
+    pub fn flows_stopped(&self, root: &str, message: &str) {
+        self.cut_flows(root, None, Some((message, CUT_OFF_EXIT)));
+    }
+
+    fn cut_flows(&self, root: &str, run_id: Option<&str>, error: Option<(&str, u8)>) {
+        if !self.enabled() {
+            return;
+        }
+        let settings = self.settings();
+        let mut batch = Batch::default();
+        {
+            let mut flows = lock(&self.flows);
+            let cut: Vec<(String, String)> = flows
+                .live
+                .keys()
+                .filter(|(at, id)| at == root && run_id.is_none_or(|run_id| run_id == id))
+                .cloned()
+                .collect();
+            for id in cut {
+                let Some(live) = flows.live.remove(&id) else {
+                    continue;
+                };
+                keep_missed(&mut batch, &id.1, &live.key, live.sources);
+                let (message, exit_code) = error.unwrap_or(("", CUT_OFF_EXIT));
+                batch.job(Job::FlowEnd {
+                    root: root.to_owned(),
+                    key: live.key.clone(),
+                    end: Box::new(flow_db::FlowEnd {
+                        duration_ms: live.t_ms,
+                        exit_code,
+                        stop: None,
+                        sentence: cut_sentence(message),
+                    }),
+                    settings: settings.clone(),
+                });
+                flows.finish(id, live.key);
+            }
+        }
+        batch.flush();
+        for job in batch.jobs {
+            self.send(job);
         }
     }
 

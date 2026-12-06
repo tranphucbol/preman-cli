@@ -700,10 +700,16 @@ pub fn clear(connection: &Connection, root: Option<&str>) -> rusqlite::Result<()
     vacuum(connection)
 }
 
-/// Per workspace: entries, how many an agent sent, and the bytes they take.
+/// Per workspace: entries, how many an agent sent, and the bytes they and its flow runs take.
+/// A workspace with flow runs alone is listed too, after the ones with entries.
 pub fn usage(connection: &Connection) -> rusqlite::Result<Vec<(String, u64, u64, u64)>> {
     let mut statement = connection.prepare(
-        "SELECT root, COUNT(*), SUM(agent_tool IS NOT NULL), SUM(bytes) FROM entries GROUP BY root ORDER BY MAX(id) DESC",
+        "SELECT root, SUM(entry), SUM(agent), SUM(bytes) FROM (
+            SELECT root, 1 AS entry, agent_tool IS NOT NULL AS agent, bytes, id AS newest, 0 AS run
+                FROM entries
+            UNION ALL
+            SELECT root, 0, 0, bytes, 0, id FROM flow_runs
+         ) GROUP BY root ORDER BY MAX(newest) DESC, MAX(run) DESC",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
