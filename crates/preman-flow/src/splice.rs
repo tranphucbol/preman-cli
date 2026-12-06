@@ -12,13 +12,15 @@ use crate::file::spans;
 
 /// What a file with no indented line is assumed to use: Postman's exports indent with tabs.
 const DEFAULT_INDENT: &str = "\t";
+const LF: &str = "\n";
+const CRLF: &str = "\r\n";
 
 /// `text` with the value at `pointer` replaced by `value`, written at the indentation its line
 /// already has.
 pub fn replace_value(text: &str, pointer: &[&str], value: &Value) -> Result<String, PremanError> {
     let span = spans::locate(text, pointer).ok_or_else(|| missing(pointer))?;
     let indent = line_indent(text, span.start);
-    let rendered = render(value, &indent_unit(text), indent)?;
+    let rendered = render(value, &indent_unit(text), indent, newline(text))?;
     Ok(format!(
         "{}{rendered}{}",
         &text[..span.start],
@@ -48,13 +50,14 @@ pub fn insert_entry(
         )));
     }
     let unit = indent_unit(text);
+    let eol = newline(text);
     let quoted_key = serde_json::to_string(key).map_err(serialize_error)?;
     let Some(last) = members.last() else {
         let parent = line_indent(text, span.start);
         let indent = format!("{parent}{unit}");
-        let rendered = render(value, &unit, &indent)?;
+        let rendered = render(value, &unit, &indent, eol)?;
         return Ok(format!(
-            "{}{{\n{indent}{quoted_key}: {rendered}\n{parent}}}{}",
+            "{}{{{eol}{indent}{quoted_key}: {rendered}{eol}{parent}}}{}",
             &text[..span.start],
             &text[span.end..]
         ));
@@ -63,7 +66,10 @@ pub fn insert_entry(
     let on_own_lines = text[span.start..first.key_start].contains('\n');
     let entry = if on_own_lines {
         let indent = line_indent(text, first.key_start);
-        format!(",\n{indent}{quoted_key}: {}", render(value, &unit, indent)?)
+        format!(
+            ",{eol}{indent}{quoted_key}: {}",
+            render(value, &unit, indent, eol)?
+        )
     } else {
         let compact = serde_json::to_string(value).map_err(serialize_error)?;
         format!(", {quoted_key}: {compact}")
@@ -118,14 +124,20 @@ fn indent_unit(text: &str) -> String {
         .to_owned()
 }
 
-/// `value` pretty-printed with `unit`, its continuation lines shifted to `indent`.
-fn render(value: &Value, unit: &str, indent: &str) -> Result<String, PremanError> {
+/// The line ending the file already uses: a file saved on Windows keeps its CRLF (record 069).
+fn newline(text: &str) -> &'static str {
+    if text.contains(CRLF) { CRLF } else { LF }
+}
+
+/// `value` pretty-printed with `unit`, its continuation lines shifted to `indent` and ended
+/// with `eol`.
+fn render(value: &Value, unit: &str, indent: &str, eol: &str) -> Result<String, PremanError> {
     let mut out = Vec::new();
     let mut serializer =
         Serializer::with_formatter(&mut out, PrettyFormatter::with_indent(unit.as_bytes()));
     value.serialize(&mut serializer).map_err(serialize_error)?;
     let pretty = String::from_utf8(out).map_err(|error| PremanError::new(error.to_string()))?;
-    Ok(pretty.replace('\n', &format!("\n{indent}")))
+    Ok(pretty.replace(LF, &format!("{eol}{indent}")))
 }
 
 fn pointer_text(pointer: &[&str]) -> String {

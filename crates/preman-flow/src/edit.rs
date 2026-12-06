@@ -46,6 +46,7 @@ fn apply(
     match op {
         FlowEditOp::MoveNode { node, pos } => {
             require_node(text, node)?;
+            require_finite(node, *pos)?;
             let pointer = [NODES[0], NODES[1], node.as_str(), "pos"];
             if spans::locate(text, &pointer).is_some() {
                 replace_value(text, &pointer, &position(*pos))
@@ -62,7 +63,7 @@ fn apply(
         } => {
             require_node(text, source)?;
             require_node(text, target)?;
-            if connections(text).iter().any(|(_, connection)| {
+            if connections(text)?.iter().any(|(_, connection)| {
                 connection["source"] == source.as_str()
                     && connection["sourcePort"] == source_port.as_str()
                     && connection["target"] == target.as_str()
@@ -91,6 +92,7 @@ fn apply(
             config,
         } => {
             let id = chosen(id.as_deref(), ids, text, &NODES)?;
+            require_finite(&id, *pos)?;
             let entry = json!({
                 "type": type_id,
                 "pos": position(*pos),
@@ -104,7 +106,7 @@ fn apply(
         FlowEditOp::DeleteNode { node } => {
             require_node(text, node)?;
             let mut next = text.to_owned();
-            for (id, connection) in connections(text) {
+            for (id, connection) in connections(text)? {
                 if connection["source"] == node.as_str() || connection["target"] == node.as_str() {
                     next = remove_entry(&next, &CONNECTIONS, &id)?;
                 }
@@ -120,16 +122,44 @@ fn apply(
             }
             let mut pointer = vec![NODES[0], NODES[1], node.as_str(), "config"];
             pointer.extend(path.iter().map(String::as_str));
-            if spans::locate(text, &pointer).is_some() {
-                return replace_value(text, &pointer, value);
-            }
             let (key, parent) = pointer.split_last().expect("the pointer is never empty");
-            if spans::locate(text, parent).is_none() && parent.len() == NODES.len() + 2 {
-                let config = json!({ *key: value });
-                return insert_entry(text, &parent[..3], "config", &config);
+            let present = spans::locate(text, &pointer).is_some();
+            // A null clears the field: the page's "unset" and the undo of a set on a field that
+            // was absent both mean the key goes, never a `"key": null` written into the file.
+            match (present, value.is_null()) {
+                (true, true) => remove_entry(text, parent, key),
+                (false, true) => Ok(text.to_owned()),
+                (true, false) => replace_value(text, &pointer, value),
+                (false, false) => insert_nested(text, &pointer, value),
             }
-            insert_entry(text, parent, key, value)
         }
+    }
+}
+
+/// `text` with `value` at `pointer`, every missing object on the way created with it, so a
+/// field two levels under a config that has neither lands in one insert.
+fn insert_nested(text: &str, pointer: &[&str], value: &Value) -> Result<String, PremanError> {
+    let node = NODES.len() + 1;
+    let mut existing = pointer.len() - 1;
+    while existing > node && spans::locate(text, &pointer[..existing]).is_none() {
+        existing -= 1;
+    }
+    let nested = pointer[existing + 1..]
+        .iter()
+        .rev()
+        .fold(value.clone(), |inner, key| json!({ *key: inner }));
+    insert_entry(text, &pointer[..existing], pointer[existing], &nested)
+}
+
+/// A position the file can hold: JSON has no NaN or infinity, and serde would write `null`.
+fn require_finite(node: &str, pos: Position) -> Result<(), PremanError> {
+    if pos.x.is_finite() && pos.y.is_finite() {
+        Ok(())
+    } else {
+        Err(PremanError::new(format!(
+            "node {node} cannot move to ({}, {}): a position is a finite number",
+            pos.x, pos.y
+        )))
     }
 }
 
@@ -156,13 +186,20 @@ fn require_node(text: &str, node: &str) -> Result<(), PremanError> {
     }
 }
 
-/// Every connection as `(id, value)`, in file order.
-fn connections(text: &str) -> Vec<(String, Value)> {
+/// Every connection as `(id, value)`, in file order. One that does not parse is an error: a
+/// delete that skipped it would leave it pointing at a node that is gone.
+fn connections(text: &str) -> Result<Vec<(String, Value)>, PremanError> {
     spans::members(text, &CONNECTIONS)
         .into_iter()
-        .filter_map(|member| {
-            let value = serde_json::from_str(&text[member.value]).ok()?;
-            Some((member.key, value))
+        .map(|member| {
+            serde_json::from_str(&text[member.value.clone()])
+                .map(|value| (member.key.clone(), value))
+                .map_err(|error| {
+                    PremanError::new(format!(
+                        "the flow's connection {} cannot be read: {error}",
+                        member.key
+                    ))
+                })
         })
         .collect()
 }
