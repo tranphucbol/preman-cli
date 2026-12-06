@@ -94,8 +94,12 @@ pub fn render(themes: &[Theme]) -> String {
         let _ = writeln!(out, "        licence: B({:?}),", theme.licence);
         let list = |out: &mut String, field: &str, tokens: &[&str], values: &[Text]| {
             let _ = writeln!(out, "        {field}: [");
-            for (token, value) in tokens.iter().zip(values) {
-                let _ = writeln!(out, "            B({value:?}), // {token}");
+            let entries: Vec<String> = values.iter().map(|value| format!("B({value:?}),")).collect();
+            // rustfmt lines trailing comments up when the entries differ in length (the halo's rgb()
+            // beside hex), so the generator pads the same way or `cargo fmt` makes the file stale.
+            let width = entries.iter().map(String::len).max().unwrap_or(0);
+            for (token, entry) in tokens.iter().zip(entries) {
+                let _ = writeln!(out, "            {entry:width$} // {token}");
             }
             out.push_str("        ],\n");
         };

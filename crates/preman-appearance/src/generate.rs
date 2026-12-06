@@ -515,7 +515,30 @@ mod flow_step {
     pub const BORDER: f64 = 1.32;
     pub const WIRE: f64 = 2.6;
     pub const MIDWAY: f64 = 0.5;
+    /// The inset a card draws a request in: one step from the card away from ink.
+    pub const WELL: f64 = 1.08;
+    /// A port's handle on the card's edge, and the mark of a port that carried a packet: both
+    /// have to show against the ground and the card.
+    pub const HANDLE: f64 = 3.1;
+    pub const DATA: f64 = 3.1;
 }
+
+/// The mark of a port that carried a packet is Postman's orange in every theme, a hue of its own
+/// that no status or verb uses; only its lightness moves until it reads on the card.
+const FLOW_DATA_DARK: Rgb = Rgb {
+    r: 240.0,
+    g: 163.0,
+    b: 92.0,
+};
+const FLOW_DATA_LIGHT: Rgb = Rgb {
+    r: 232.0,
+    g: 113.0,
+    b: 31.0,
+};
+/// The faint ring around every card, the way Postman frames a block: light on a dark ground,
+/// shade on a light one.
+const NODE_HALO_DARK: &str = "rgb(255 255 255 / 0.035)";
+const NODE_HALO_LIGHT: &str = "rgb(16 24 40 / 0.05)";
 
 /// A shadow recipe: its colour, then a contact and an ambient layer. A dark theme's card casts
 /// black, which is all a near-black ground can show; a light theme's casts a deep blue-grey that
@@ -563,7 +586,8 @@ fn stepped(colour: Rgb, from: Rgb, ratio: f64, up: bool) -> Rgb {
 
 /// The flow tokens and the two card shadows one theme derives from its surfaces and lines.
 pub struct FlowSurfaces {
-    pub colors: [Rgb; FLOW_TOKENS.len()],
+    /// `colors[i]` is `FLOW_TOKENS[i]`: a `#rrggbb`, but the halo's translucent `rgb()`.
+    pub colors: [String; FLOW_TOKENS.len()],
     pub shadow_node: String,
     pub shadow_node_lift: String,
 }
@@ -596,13 +620,33 @@ pub fn flow_surfaces(
         extreme,
     );
     let wire = escalate(line_strong, &[ground], flow_step::WIRE, extreme);
+    let well = stepped(node, node, flow_step::WELL, !lighter);
+    let handle = escalate(wire, &[ground, node], flow_step::HANDLE, extreme);
+    let data = escalate(
+        if lighter { FLOW_DATA_DARK } else { FLOW_DATA_LIGHT },
+        &[node, head],
+        flow_step::DATA,
+        extreme,
+    );
+    let halo = if lighter { NODE_HALO_DARK } else { NODE_HALO_LIGHT };
     let (rest, lift) = if lighter {
         (NODE_REST_DARK, NODE_LIFT_DARK)
     } else {
         (NODE_REST_LIGHT, NODE_LIFT_LIGHT)
     };
     FlowSurfaces {
-        colors: [ground, dot, node, head, border, wire],
+        colors: [
+            to_hex(ground),
+            to_hex(dot),
+            to_hex(data),
+            to_hex(handle),
+            to_hex(node),
+            to_hex(head),
+            to_hex(well),
+            to_hex(border),
+            halo.to_owned(),
+            to_hex(wire),
+        ],
         shadow_node: node_shadow(&rest),
         shadow_node_lift: node_shadow(&lift),
     }
@@ -774,7 +818,7 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         colors: color_hex,
         syntax: syntax_hex,
         shadow_float: text(shadow_for(canvas, lighter)),
-        flow: flow.colors.map(|c| text(to_hex(c))),
+        flow: flow.colors.map(text),
         shadow_node: text(flow.shadow_node),
         shadow_node_lift: text(flow.shadow_node_lift),
     })
@@ -796,7 +840,7 @@ mod tests {
             token("line-strong"),
             true,
         );
-        let derived: Vec<String> = flow.colors.iter().map(|c| to_hex(*c)).collect();
+        let derived: Vec<&str> = flow.colors.iter().map(String::as_str).collect();
         let written: Vec<&str> = theme.flow.iter().map(|c| c.as_ref()).collect();
         assert_eq!(derived, written, "{} | {}", flow.shadow_node, flow.shadow_node_lift);
         assert_eq!(flow.shadow_node, theme.shadow_node);

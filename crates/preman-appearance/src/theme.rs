@@ -46,7 +46,18 @@ pub const COLOR_TOKENS: [&str; 21] = [
 /// The flow canvas's `--color-*` tokens: its ground, the cards on it and the wires between them.
 /// A list of their own rather than more `COLOR_TOKENS`, because those are frozen against the
 /// TypeScript generator's output (record 066) and these never had a TypeScript side.
-pub const FLOW_TOKENS: [&str; 6] = ["flow-ground", "flow-dot", "node", "node-head", "node-border", "wire"];
+pub const FLOW_TOKENS: [&str; 10] = [
+    "flow-ground",
+    "flow-dot",
+    "flow-data",
+    "flow-handle",
+    "node",
+    "node-head",
+    "node-well",
+    "node-border",
+    "node-halo",
+    "wire",
+];
 
 /// Every `--syntax-*` token a theme sets, in order; `template` is preman's own `{{variable}}`.
 pub const SYNTAX_TOKENS: [&str; 36] = [
