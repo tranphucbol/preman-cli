@@ -1143,7 +1143,7 @@ fn drag_press(event: &MouseEvent) -> Option<DragPress> {
 /// Which overlay is up, as `AnimatePresence` keys it: the runner of another node is the same pane.
 fn overlay_kind(overlay: &Overlay) -> &'static str {
     match overlay {
-        Overlay::Variables => "variables",
+        Overlay::Variables { .. } => "variables",
         Overlay::Protos { .. } => "protos",
         Overlay::Runner { .. } => "runner",
         Overlay::Settings => "settings",
@@ -1207,8 +1207,8 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     Overlay::Settings => rsx! {
                         SettingsPane { on_dismiss: move |_| overlay.set(None) }
                     },
-                    Overlay::Variables => rsx! {
-                        VariablesPane { on_dismiss: move |_| overlay.set(None) }
+                    Overlay::Variables { environment } => rsx! {
+                        VariablesPane { environment, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::History { focus } => rsx! {
                         HistoryPane { focus, on_dismiss: move |_| overlay.set(None) }
@@ -1468,7 +1468,7 @@ fn EnvironmentPicker() -> Element {
             label: "Variables",
             onclick: move |_| {
                 let mut overlay = session.overlay;
-                overlay.set(Some(Overlay::Variables));
+                overlay.set(Some(Overlay::Variables { environment: None }));
             },
             {glyph(icons::ENVIRONMENT, ICON_SIZE, "")} }
     }

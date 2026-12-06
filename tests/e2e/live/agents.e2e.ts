@@ -131,21 +131,35 @@ describe("agents driving the window", () => {
     await shoot("1-idle");
   });
 
-  it("givenTheEnvironmentsSection_whenARowIsClicked_thenTheWindowSendsWithItAndItsHoverActionShowsItsVariables", async () => {
+  it("givenTheEnvironmentsSection_whenARowIsClicked_thenItShowsItsVariablesAndOnlyItsRadioSendsWithIt", async () => {
+    await $("#sidebar-environments [data-environment='']").moveTo();
+    await $("#sidebar-environments [data-environment=''] [role=radio]").click();
+    await expect($("#environment-select")).toHaveText(expect.stringContaining("No environment"));
+    // The row shows the table and leaves the environment the window sends with alone.
+    await $("#sidebar-environments [data-environment='LOCAL'] [data-variables]").click();
+    await expect($("#variables-pane")).toBeDisplayed();
+    await expect($("#variables-environment")).toHaveText(expect.stringContaining("LOCAL"));
+    await expect($("#sidebar-environments [data-environment='LOCAL']")).toHaveAttribute("data-viewed", "");
+    await expect($("#sidebar-environments [data-environment='LOCAL'] [role=radio]")).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await expect($("#environment-select")).toHaveText(expect.stringContaining("No environment"));
+    await shoot("env-1-shown-not-chosen");
+    // The pane offers what the row did not do.
+    await $("#variables-use").click();
+    await expect($("#environment-select")).toHaveText(expect.stringContaining("LOCAL"));
+    await expect($("#variables-use")).not.toBeExisting();
+    await shoot("env-2-used-from-the-pane");
+    await $("#sidebar-environments [data-environment='']").moveTo();
+    await $("#sidebar-environments [data-environment=''] [role=radio]").click();
+    await $("#sidebar-environments [data-environment='LOCAL']").moveTo();
     await $("#sidebar-environments [data-environment='LOCAL'] [role=radio]").click();
     await expect($("#sidebar-environments [data-environment='LOCAL'] [role=radio]")).toHaveAttribute(
       "aria-checked",
       "true",
     );
     await expect($("#environment-select")).toHaveText(expect.stringContaining("LOCAL"));
-    // Choosing only chooses; the table is the row's hover action.
-    await expect($("#variables-pane")).not.toBeExisting();
-    await $("#sidebar-environments [data-environment='LOCAL']").moveTo();
-    await $("#sidebar-environments [data-environment='LOCAL'] [data-variables]").click();
-    await expect($("#variables-pane")).toBeDisplayed();
-    await expect($("#variables-environment")).toHaveText(expect.stringContaining("LOCAL"));
-    await $("#sidebar-environments [data-environment=''] [role=radio]").click();
-    await expect($("#environment-select")).toHaveText(expect.stringContaining("No environment"));
     await $("#variables-close").click();
     await expect($("#variables-pane")).not.toBeExisting();
   });

@@ -45,8 +45,10 @@ reads it once with `mcp_live` and follows.
   seen in the last 10 minutes, a dim `MCP` otherwise. A click shows the Agents section, or
   Settings → MCP when the server failed. Nothing opens on its own.
 - **The sidebar is three folding sections:** Collections, Environments and Agents. Environments
-  lists the workspace's environments; a click chooses one, and the row's **Variables** action
-  shows what it holds (the tab bar's picker stays). Agents lists each agent's last 20 calls grouped
+  lists the workspace's environments; a click shows what one holds without choosing it, and only
+  the check mark at the row's end, a radio to assistive tech, chooses the one requests are sent with (the tab bar's picker stays).
+  At first a click chose and a hover action showed the table, which made browsing an
+  environment's variables point the next Send at it. Agents lists each agent's last 20 calls grouped
   by the request they were about (an id, a path and a name of one request are one group; calls on
   no request, and environment, variable and run calls, group as Workspace); the same call made
   several times in a row is one row with its count; agents and requests fold, and a click on a

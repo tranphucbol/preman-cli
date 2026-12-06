@@ -169,7 +169,11 @@ pub struct ImportAsk {
 /// The panes that are not a file, one at a time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Overlay {
-    Variables,
+    /// `environment` is the one the table shows: `None` follows the one the window sends with,
+    /// a sidebar row names its own and shows it without choosing it.
+    Variables {
+        environment: Option<String>,
+    },
     /// `declare` is protos to stage for review on opening: the ones a request reads that the
     /// workspace does not declare (record 084).
     /// `focus` is the proto file a request reads, opened and scrolled to: the proto chip's

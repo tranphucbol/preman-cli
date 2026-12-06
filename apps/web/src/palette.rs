@@ -381,7 +381,7 @@ fn run_command(
             sidebar_open.set(true);
             search.go_to();
         }
-        "variables" => overlay.set(Some(Overlay::Variables)),
+        "variables" => overlay.set(Some(Overlay::Variables { environment: None })),
         "protos" => overlay.set(Some(Overlay::Protos {
             declare: Vec::new(),
             focus: None,
