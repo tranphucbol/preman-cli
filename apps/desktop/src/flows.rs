@@ -384,6 +384,51 @@ mod tests {
     }
 
     #[test]
+    fn given_a_request_block_added_empty_when_a_request_is_picked_then_its_problem_clears() {
+        let (_dir, root) = http_fixture();
+        let (host, _pushes) = host(&root);
+        let edit = |ops: Vec<FlowEditOp>| -> FlowEdited {
+            let answer = answer(
+                &host,
+                HostCall::Intent {
+                    intent: Intent::FlowEdit {
+                        node_id: FLOW.to_owned(),
+                        ops,
+                    },
+                },
+            );
+            serde_json::from_value(answer["data"].clone()).unwrap()
+        };
+        let problems = |edited: &FlowEdited| -> Vec<String> {
+            let document: FlowDocument = serde_json::from_value(edited.document.data.clone()).unwrap();
+            let view = document.view.unwrap();
+            view.nodes
+                .into_iter()
+                .find(|node| node.id == "n3wreq01")
+                .unwrap()
+                .problems
+        };
+        let added = edit(vec![FlowEditOp::AddNode {
+            id: Some("n3wreq01".to_owned()),
+            type_id: "task/http-request@2".to_owned(),
+            pos: Position { x: 0.0, y: 400.0 },
+            config: Some(serde_json::json!({})),
+        }]);
+        assert_eq!(problems(&added).len(), 1, "{:?}", problems(&added));
+        assert!(problems(&added)[0].contains("\"element\""));
+        let picked = edit(vec![FlowEditOp::SetField {
+            node: "n3wreq01".to_owned(),
+            path: vec!["element".to_owned()],
+            value: serde_json::json!({
+                "name": "Profile",
+                "method": "GET",
+                "path": "postman/collections/admin/Profile.request.yaml",
+            }),
+        }]);
+        assert!(problems(&picked).is_empty(), "{:?}", problems(&picked));
+    }
+
+    #[test]
     fn given_a_flow_run_when_its_request_fails_then_events_arrive_in_order_and_flow_done_is_last() {
         let (_dir, root) = http_fixture();
         let (host, pushes) = host(&root);

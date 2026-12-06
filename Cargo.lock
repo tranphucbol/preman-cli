@@ -4678,9 +4678,12 @@ version = "0.1.0"
 name = "preman-flow"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "futures",
  "indexmap 2.14.2",
  "preman-errors",
+ "preman-grpc",
+ "preman-protobuf",
  "preman-runner",
  "preman-scripts",
  "preman-workspace",
@@ -4689,6 +4692,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-stream",
+ "tonic",
  "url",
 ]
 

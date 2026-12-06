@@ -39,7 +39,12 @@ futures = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros"], optional = true }
 
 [dev-dependencies]
+bytes.workspace = true
+preman-grpc.workspace = true
+preman-protobuf.workspace = true
 tempfile.workspace = true
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["server", "router", "codegen"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 url.workspace = true
 
