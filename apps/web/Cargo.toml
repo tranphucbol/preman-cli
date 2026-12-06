@@ -27,6 +27,8 @@ web-sys = { version = "0.3", features = [
     "DomRect",
     "DomStringMap",
     "Element",
+    "Event",
+    "EventInit",
     "EventTarget",
     "FocusEvent",
     "HtmlCanvasElement",

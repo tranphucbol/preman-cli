@@ -52,6 +52,11 @@ const EDIT_REFUSED: i32 = 1;
 const TICK_MS: u32 = 250;
 /// How many recorded runs of a flow the picker and the Runs panel list.
 const HISTORY_LIMIT: u32 = 20;
+/// How long a run waits for the edits sent before it, at most; an engine that never answers
+/// does not hold the run back for good.
+const EDITS_WAIT_MS: u32 = 5_000;
+/// How often a waiting run looks again.
+const EDITS_POLL_MS: u32 = 20;
 const HISTORY_ERROR: &str = "The run history could not be read.";
 const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
 const RAIL_BUTTON: &str = "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
@@ -166,7 +171,10 @@ impl FlowState {
     }
 
     /// Applies `ops` here at once and sends them; the inverse goes on the undo stack.
-    pub fn edit(mut self, session: SessionStore, workspace: WorkspaceStore, ops: Vec<FlowEditOp>) {
+    pub fn edit(mut self, session: SessionStore, workspace: WorkspaceStore, mut ops: Vec<FlowEditOp>) {
+        if let Some(draft) = self.draft.peek().as_ref() {
+            ops.retain(|op| !draft.unchanged(op));
+        }
         if ops.is_empty() {
             return;
         }
@@ -286,6 +294,8 @@ impl FlowState {
     fn send(mut self, session: SessionStore, mut workspace: WorkspaceStore, ops: Vec<FlowEditOp>) {
         let node_id = self.node_id.peek().clone();
         *self.pending.write() += 1;
+        let mut sending = session.flow_sending;
+        *sending.write().entry(node_id.clone()).or_default() += 1;
         // Sent from outside the component that asked, which may be a menu already gone.
         spawn_forever(async move {
             let answer = bridge::intent_answer::<FlowEdited>(Intent::FlowEdit {
@@ -293,6 +303,9 @@ impl FlowState {
                 ops,
             })
             .await;
+            if let Some(count) = sending.write().get_mut(&node_id) {
+                *count = count.saturating_sub(1);
+            }
             // The tab may have closed meanwhile; the file is written all the same.
             if let Ok(mut pending) = self.pending.try_write() {
                 *pending = pending.saturating_sub(1);
@@ -450,12 +463,30 @@ pub fn run_flow(session: SessionStore, node_id: &str) {
     if session.flow_runs.peek().live(node_id).is_some() {
         return;
     }
-    let mut args = FlowRunRequest::new(node_id.to_owned());
-    args.environment = session.environment.peek().clone();
-    args.scenario = session.flow_scenarios.peek().get(node_id).cloned();
-    args.timeout_ms = session.flow_timeouts.peek().get(node_id).copied();
+    // A field still being typed in commits on blur; the run then waits for every edit the file
+    // has not taken yet, so it runs what the canvas shows.
+    dom::commit_active();
     let node_id = node_id.to_owned();
     spawn_forever(async move {
+        dom::next_frame_within().await;
+        let mut waited = 0;
+        while waited < EDITS_WAIT_MS
+            && session
+                .flow_sending
+                .peek()
+                .get(&node_id)
+                .is_some_and(|count| *count > 0)
+        {
+            dom::sleep(EDITS_POLL_MS).await;
+            waited += EDITS_POLL_MS;
+        }
+        if session.flow_runs.peek().live(&node_id).is_some() {
+            return;
+        }
+        let mut args = FlowRunRequest::new(node_id.clone());
+        args.environment = session.environment.peek().clone();
+        args.scenario = session.flow_scenarios.peek().get(&node_id).cloned();
+        args.timeout_ms = session.flow_timeouts.peek().get(&node_id).copied();
         match bridge::engine::<RunAcknowledgement>(EngineCall::FlowRun { args }).await {
             Ok(ack) => {
                 let mut runs = session.flow_runs;

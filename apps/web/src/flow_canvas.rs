@@ -33,6 +33,8 @@ use crate::workspace::WorkspaceStore;
 
 /// Pointer travel before a press on a node becomes a move.
 const DRAG_THRESHOLD_PX: f64 = 4.0;
+/// A card on the canvas: focused, it takes the canvas's keys.
+const CARD_SELECTOR: &str = "[data-node]";
 /// One click of the zoom buttons.
 pub const ZOOM_STEP: f64 = 1.25;
 /// How far one wheel unit zooms, as an exponent.
@@ -678,6 +680,11 @@ pub fn FlowCanvas() -> Element {
 }
 
 fn canvas_key(mut state: FlowState, session: SessionStore, workspace: WorkspaceStore, event: &KeyboardEvent) {
+    // A button, field or list inside the canvas keeps its own keys: Enter presses it,
+    // Backspace edits it, arrows move in it.
+    if !dom::key_on(event, CANVAS_SELECTOR, CARD_SELECTOR) {
+        return;
+    }
     let modifiers = event.modifiers();
     let command = modifiers.meta() || modifiers.ctrl();
     let key = event.key();

@@ -249,6 +249,18 @@ describe("the flow canvas", () => {
     await expect($("#flow-sidebar")).not.toBeExisting();
   });
 
+  it("givenAButtonOnTheCanvasFocused_whenKeysArePressed_thenTheyAreTheButtonsAndNotTheCanvass", async () => {
+    await press(await header("l0gin001"));
+    await expect($("#flow-node-copy")).toBeDisplayed();
+    const before = (await intents()).filter((intent) => intent.intent === "flow-edit").length;
+    await browser.execute(() => document.querySelector<HTMLElement>("#flow-node-copy")?.focus());
+    await browser.keys([Key.Backspace, Key.ArrowRight, Key.Delete]);
+    await expect($('[data-node="l0gin001"]')).toBeExisting();
+    expect((await intents()).filter((intent) => intent.intent === "flow-edit").length).toBe(before);
+    await $("#flow-rail-inspector").click();
+    await expect($("#flow-sidebar")).not.toBeExisting();
+  });
+
   it("givenAConnection_whenSelectedAndDeleted_thenItIsDisconnected", async () => {
     await press(await onEdge("c0nn0006"));
     await expect($("#flow-disconnect")).toBeDisplayed();
@@ -439,6 +451,28 @@ describe("the flow canvas", () => {
     } finally {
       await browser.setWindowSize(width, height);
     }
+  });
+
+  it("givenAFieldBeingTyped_whenTheFlowIsRunWithTheShortcut_thenTheFieldIsSavedFirst", async () => {
+    // An earlier test may have left the outline open; the rail toggles it.
+    if (!(await $("#flow-outline").isExisting())) await $("#flow-rail-outline").click();
+    await $('[data-outline="st4rt001"]').click();
+    if (!(await $("#flow-inspector").isExisting())) await $("#flow-rail-inspector").click();
+    await expect($("#flow-inspector-title")).toHaveText("Start");
+    await $("#flow-tab-config").click();
+    const field = $("#flow-field-inputs input");
+    await field.click();
+    await browser.keys([Key.End, "x"]);
+    await browser.keys([MOD, Key.Enter]);
+    await browser.waitUntil(
+      async () => {
+        const op = ((await lastFlowEdit())?.ops as Record<string, unknown>[] | undefined)?.[0];
+        return op?.op === "set-field" && op.node === "st4rt001" && JSON.stringify(op.value).includes('x"');
+      },
+      { timeoutMsg: "the field typed before Cmd+Enter was never saved" },
+    );
+    await expect($("#flow-cancel")).not.toBeExisting({ wait: RUN_TIMEOUT_MS });
+    await expect($("#flow-stop")).toHaveText(expect.stringContaining("Completed"));
   });
 });
 

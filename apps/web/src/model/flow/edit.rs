@@ -188,6 +188,24 @@ impl Draft {
     }
 }
 
+impl Draft {
+    /// Whether an op would leave the flow as it is: a field set to the value it holds, or a
+    /// field cleared that is not there. A field committed twice (by the page, then by leaving
+    /// it) is sent once.
+    pub fn unchanged(&self, op: &FlowEditOp) -> bool {
+        let FlowEditOp::SetField { node, path, value } = op else {
+            return false;
+        };
+        let Some(entry) = self.doc.pointer("/flow/nodes").and_then(|nodes| nodes.get(node)) else {
+            return false;
+        };
+        let held = entry
+            .get("config")
+            .and_then(|config| path.iter().try_fold(config, |at, key| at.get(key)));
+        held.unwrap_or(&Value::Null) == value
+    }
+}
+
 fn no_node(node: &str) -> String {
     format!("the flow has no node {node}")
 }
@@ -588,6 +606,25 @@ mod tests {
             after.doc.pointer("/flow/nodes/l0gin001/config/element/name"),
             before.doc.pointer("/flow/nodes/l0gin001/config/element/name")
         );
+    }
+
+    #[test]
+    fn given_a_field_set_to_what_it_holds_when_asked_then_the_edit_is_unchanged() {
+        let draft = fixture();
+        let set = |path: &[&str], value: Value| FlowEditOp::SetField {
+            node: "l0gin001".to_owned(),
+            path: path.iter().map(|key| (*key).to_owned()).collect(),
+            value,
+        };
+
+        assert!(draft.unchanged(&set(&["element", "name"], json!("Login"))));
+        assert!(draft.unchanged(&set(&["nothing"], Value::Null)));
+        assert!(!draft.unchanged(&set(&["element", "name"], json!("Sign in"))));
+        assert!(!draft.unchanged(&FlowEditOp::SetField {
+            node: "n0where1".to_owned(),
+            path: vec!["nothing".to_owned()],
+            value: Value::Null,
+        }));
     }
 
     #[test]

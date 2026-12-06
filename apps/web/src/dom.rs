@@ -17,6 +17,9 @@ pub async fn next_frame() {
 
 /// How long `next_frame_within` waits for a frame before going on without one.
 pub const FRAME_WAIT_MS: u32 = 250;
+/// The fields a person types into, which commit on `change`.
+const TYPED_FIELD: &str = "input, textarea";
+const CHANGE_EVENT: &str = "change";
 
 /// The next frame, or `FRAME_WAIT_MS` if none comes first: a hidden page (a locked screen, an
 /// occluded window) runs no animation frames at all, and a wait on one would never end.
@@ -140,6 +143,25 @@ pub fn blur_active() {
     }
 }
 
+/// Commits the field being typed in, as leaving it would, then leaves it. The page sends its
+/// `change` itself: a window without the system's focus gets no blur, so no change either.
+pub fn commit_active() {
+    let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.active_element())
+    else {
+        return;
+    };
+    if element.matches(TYPED_FIELD).unwrap_or(false) {
+        let init = web_sys::EventInit::new();
+        init.set_bubbles(true);
+        if let Ok(change) = web_sys::Event::new_with_event_init_dict(CHANGE_EVENT, &init) {
+            let _ = element.dispatch_event(&change);
+        }
+    }
+    blur_active();
+}
+
 /// The size, along one axis, of the element holding the focused one: a divider's group.
 pub fn focused_parent_extent(column: bool) -> Option<f64> {
     let parent = web_sys::window()?.document()?.active_element()?.parent_element()?;
@@ -209,6 +231,21 @@ pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Op
         .closest(&format!("[{name}]"))
         .ok()??
         .get_attribute(name)
+}
+
+/// Whether a key event was pressed on `selector`'s element itself or on an element matching
+/// `owner` (a card), rather than on a control inside them that has keys of its own.
+pub fn key_on(event: &dioxus::prelude::KeyboardEvent, selector: &str, owner: &str) -> bool {
+    let Some(native) = event.data().downcast::<web_sys::KeyboardEvent>().cloned() else {
+        return true;
+    };
+    let Some(target) = native
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+    else {
+        return true;
+    };
+    target.matches(selector).unwrap_or(false) || target.matches(owner).unwrap_or(false)
 }
 
 /// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;
