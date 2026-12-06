@@ -13,6 +13,7 @@ use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_
 use crate::dom;
 use crate::flow_canvas::node_glyph;
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
+use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::flow::problem::readable;
@@ -661,14 +662,14 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
             if !firing.inputs.is_empty() {
                 p { class: SECTION, "Inputs" }
                 for packet in firing.inputs.iter() {
-                    {packet_block(packet)}
+                    {packet_block(run, packet)}
                 }
             }
             if !firing.emitted.is_empty() {
                 p { class: SECTION, "Outputs" }
                 for (port, packet) in firing.emitted.iter() {
                     p { key: "{port}-{packet.id}", class: "font-mono text-2xs text-ink-faint", "{port}" }
-                    {packet_block(packet)}
+                    {packet_block(run, packet)}
                 }
             }
             for note in firing.notes.iter() {
@@ -698,14 +699,18 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
     }
 }
 
-fn packet_block(packet: &PacketRef) -> Element {
-    let text = packet.body.clone().unwrap_or_else(|| packet.preview.clone());
-    let shown = serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| serde_json::to_string_pretty(&value).ok())
-        .unwrap_or(text);
+/// A packet the firing took or gave, read whole the way the card's panel reads it.
+fn packet_block(run: &Run, packet: &PacketRef) -> Element {
+    let shown = packet_shown(
+        consume_context::<SessionStore>(),
+        consume_context::<WorkspaceStore>(),
+        run,
+        packet,
+    );
     rsx! {
-        pre { key: "{packet.id}", class: PACKET, "{shown}" }
+        div { key: "{packet.id}", class: PACKET, "data-packet": "{packet.id}",
+            PacketValue { shown }
+        }
     }
 }
 

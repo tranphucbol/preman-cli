@@ -22,6 +22,7 @@ mod flow_canvas;
 mod flow_drawer;
 mod flow_editor;
 mod flow_inspector;
+mod flow_packet;
 mod flow_panels;
 mod flow_toolbar;
 mod fold;

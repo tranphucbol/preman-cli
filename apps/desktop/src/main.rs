@@ -797,6 +797,18 @@ fn flow_run(history: State<'_, Arc<History>>, id: i64) -> Result<Option<protocol
     history.flow_run(id)
 }
 
+/// One packet of the flow run `run` names in `root` (its run id or its history number), as far as
+/// the history kept it: what the canvas reads when the body store no longer holds the packet.
+#[tauri::command(async)]
+fn flow_run_packet(
+    history: State<'_, Arc<History>>,
+    root: String,
+    run: String,
+    packet: u64,
+) -> Result<Option<protocol::history::FlowPacket>, String> {
+    history.flow_packet(&root, &run, packet)
+}
+
 /// A flow run's kept events after `after` (every one when absent).
 #[tauri::command(async)]
 fn flow_run_events(
@@ -1401,6 +1413,7 @@ fn main() {
             flow_runs,
             flow_run,
             flow_run_events,
+            flow_run_packet,
             flow_run_delete,
             history_body,
             history_body_search,
@@ -1479,6 +1492,7 @@ fn main() {
         flow_runs,
         flow_run,
         flow_run_events,
+        flow_run_packet,
         flow_run_delete,
         history_body,
         history_body_search,

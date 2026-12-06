@@ -298,13 +298,13 @@ fn given_a_long_packet_when_recorded_then_it_is_read_whole_from_the_body_store_a
         id: 1,
         bytes: whole.len() as u64,
         preview: whole[..512].to_owned(),
-        body: Some("packet-body".to_owned()),
+        body_handle: Some("packet-body".to_owned()),
     };
     let short = PacketRef {
         id: 2,
         bytes: 4,
         preview: "\"ok\"".to_owned(),
-        body: None,
+        body_handle: None,
     };
     for packet in [&long, &short] {
         run.push(FlowEvent::Emit {
@@ -325,6 +325,40 @@ fn given_a_long_packet_when_recorded_then_it_is_read_whole_from_the_body_store_a
     assert!(kept.packets[0].cut);
     assert_eq!(kept.packets[1].data, "\"ok\"");
     assert!(!kept.packets[1].cut);
+}
+
+#[test]
+fn given_a_packet_the_body_store_let_go_when_read_alone_then_the_history_has_it() {
+    let (_dir, fake, history) = opened(HistorySettings::default());
+    let whole = format!("{{\"token\":\"{}\"}}", "x".repeat(900));
+    lock(&fake.bodies).insert("body-5".to_owned(), whole.clone().into_bytes());
+    let mut run = Run::new("flow-7");
+    run.push(FlowEvent::Emit {
+        node: REQUEST_NODE.to_owned(),
+        firing: 1,
+        port: "success".to_owned(),
+        packet: PacketRef {
+            id: 1,
+            bytes: whole.len() as u64,
+            preview: whole[..512].to_owned(),
+            body_handle: Some("body-5".to_owned()),
+        },
+        parents: Vec::new(),
+    });
+    run.end(Vec::new());
+    let kept = record(&history, &run);
+    lock(&fake.bodies).clear();
+    let packet = history.flow_packet(ROOT, "flow-7", 1).unwrap().unwrap();
+    assert_eq!(packet.data, whole);
+    assert!(!packet.cut);
+    assert_eq!(
+        history
+            .flow_packet(ROOT, &kept.row.id.to_string(), 1)
+            .unwrap(),
+        Some(packet)
+    );
+    assert_eq!(history.flow_packet(ROOT, "flow-7", 2).unwrap(), None);
+    assert_eq!(history.flow_packet(ROOT, "flow-8", 1).unwrap(), None);
 }
 
 #[test]

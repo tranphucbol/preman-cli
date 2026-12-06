@@ -373,7 +373,8 @@ impl FlowState {
                         return;
                     }
                     let row = record.row;
-                    let mut run = Run::recorded(row.run_id, row.file, row.started as f64, id, &record.events);
+                    let mut run = Run::recorded(row.run_id, row.file, row.started as f64, id, &record.events)
+                        .with_kept(record.packets);
                     run.finish(None);
                     self.replayed.set(Some(run));
                     self.pick.set(Some(Pick::History(id)));

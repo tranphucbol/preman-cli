@@ -21,6 +21,11 @@ const FLOW_FILE = join(WORKSPACE, FLOW_ID);
 const UNREACHABLE = "http://127.0.0.1:9";
 const ADMIN_URL = '"value": "http://127.0.0.1:9"';
 const TOKEN = "jwt-123";
+/** Pads the profile past the 512 bytes a flow event carries, so its last key is only in the whole. */
+const ABOUT = "Keeps the payment core running. ".repeat(24);
+const SIGNATURE = "sig-0123456789abcdef";
+/** What a body handle looks like; a value never does. */
+const BODY_HANDLE = /"?body-\d+"?/;
 const NODES = 5;
 const RUN_TIMEOUT_MS = 30_000;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
@@ -43,7 +48,12 @@ function route(request: IncomingMessage, response: ServerResponse): void {
     if (url.pathname === "/login") {
       reply(response, 200, { reason_code: "SUCCESSFUL", data: { token: TOKEN } }, true);
     } else if (url.pathname === "/profile" && request.headers.authorization === `Bearer ${TOKEN}`) {
-      reply(response, 200, { return_code: "OK", query: Object.fromEntries(url.searchParams) });
+      reply(response, 200, {
+        return_code: "OK",
+        query: Object.fromEntries(url.searchParams),
+        about: ABOUT,
+        signature: SIGNATURE,
+      });
     } else if (url.pathname === "/profile") {
       reply(response, 401, { return_code: "UNAUTHENTICATED" });
     } else {
@@ -114,6 +124,21 @@ describe("a flow run by the real engine", () => {
     expect(await nodeStates()).toEqual(Array(NODES).fill("done"));
     await expect($$("#flow-log [data-seq]")).toBeElementsArrayOfSize(NODES);
     await shoot("flow-live-passed");
+
+    const at = await browser.execute(() => {
+      const rect = document.querySelector('[data-node="pr0f1le1"]')!.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + 4) };
+    });
+    await browser.action("pointer").move(at).down().up().perform();
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-output").click();
+    const panel = () => browser.execute(() => document.querySelector("#flow-io-panel")?.textContent ?? "");
+    await browser.waitUntil(async () => (await panel()).includes(SIGNATURE), {
+      timeoutMsg: "the Output panel never showed the whole profile",
+    });
+    expect(await panel()).toContain("signature");
+    expect(await panel()).not.toMatch(BODY_HANDLE);
+    await browser.keys("Escape");
   });
 
   it("givenTheGuestScenario_whenRun_thenLoginFailsAndTheStopSentenceNamesIt", async () => {

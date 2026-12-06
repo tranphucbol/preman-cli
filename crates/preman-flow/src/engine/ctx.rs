@@ -162,7 +162,7 @@ impl RunShared {
             cut -= 1;
         }
         let preview = text[..cut].to_owned();
-        let body = match &self.bodies {
+        let body_handle = match &self.bodies {
             Some(store) if text.len() > PACKET_PREVIEW_BYTES => Some(
                 store
                     .lock()
@@ -176,7 +176,7 @@ impl RunShared {
             id,
             bytes,
             preview,
-            body,
+            body_handle,
         }
     }
 

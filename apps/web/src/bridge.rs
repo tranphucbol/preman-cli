@@ -13,7 +13,8 @@ use futures_channel::oneshot;
 
 use protocol::cli::CliView;
 use protocol::history::{
-    FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus,
+    FlowPacket, FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings,
+    HistoryStatus,
 };
 use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
 use protocol::scratch::ScratchList;
@@ -568,6 +569,20 @@ pub async fn flow_runs(query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, EngineEr
 pub async fn flow_run(id: i64) -> Result<Option<FlowRunRecord>, EngineError> {
     let args = to_js(&HistoryId { id }).map_err(unreachable)?;
     invoke_json("flow_run", args).await
+}
+
+#[derive(Serialize)]
+struct FlowRunPacket<'a> {
+    root: &'a str,
+    run: &'a str,
+    packet: u64,
+}
+
+/// One packet of the flow run `run` names (its run id or its history number) as far as the
+/// history kept it; `None` when it kept no such run or packet.
+pub async fn flow_run_packet(root: &str, run: &str, packet: u64) -> Result<Option<FlowPacket>, EngineError> {
+    let args = to_js(&FlowRunPacket { root, run, packet }).map_err(unreachable)?;
+    invoke_json("flow_run_packet", args).await
 }
 
 #[derive(Serialize)]

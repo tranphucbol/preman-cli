@@ -18,6 +18,10 @@ const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
 /** The recorded run plays an event every 40 ms; a cancel sent right away lands before its end. */
 const RUN_TIMEOUT_MS = 10_000;
 const DRAG_STEP_MS = 60;
+/** A key only the whole of the recorded Profile response has: its preview ends before it. */
+const LATE_KEY = "signature";
+/** What a body handle looks like; a value never does. */
+const BODY_HANDLE = /"?body-\d+"?/;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 /** Fit never zooms below a readable 50%; at this size the whole fixture flow fits at full size. */
 const ROOMY_WINDOW = { width: 1600, height: 1000 };
@@ -112,6 +116,14 @@ async function edgeCount(count: number): Promise<void> {
 
 async function nodeState(node: string): Promise<string | null> {
   return $(`[data-node="${node}"]`).getAttribute("data-state");
+}
+
+async function textOf(selector: string): Promise<string> {
+  return browser.execute((selector) => document.querySelector(selector)?.textContent ?? "", selector);
+}
+
+async function ioText(): Promise<string> {
+  return textOf("#flow-io-panel");
 }
 
 async function shoot(name: string): Promise<void> {
@@ -332,6 +344,22 @@ describe("the flow canvas", () => {
       timeoutMsg: "the lineage never lit a connection",
     });
     await shoot("flow-lineage");
+  });
+
+  it("givenAPacketLongerThanItsPreview_whenItsPanelsOpen_thenTheyShowTheWholeValueAndNeverItsHandle", async () => {
+    // The recorded Profile response is longer than the 512 bytes an event carries; its last key
+    // is only in the whole value, which the page reads by the packet's body handle.
+    await browser.waitUntil(async () => (await textOf("#flow-detail")).includes(LATE_KEY), {
+      timeoutMsg: "the detail pane never showed the whole response",
+    });
+    await press(await header("pr0f1le1"));
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-output").click();
+    await browser.waitUntil(async () => (await ioText()).includes(LATE_KEY), {
+      timeoutMsg: "the output panel never showed the whole response",
+    });
+    expect(await ioText()).not.toMatch(BODY_HANDLE);
+    expect(await textOf("#flow-detail")).not.toMatch(BODY_HANDLE);
   });
 
   it("givenTheTimeline_whenScrubbedToItsStart_thenTheCanvasReplaysThatMoment", async () => {

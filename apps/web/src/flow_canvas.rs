@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::dom;
 use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, shown_run};
+use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, node_position};
@@ -20,8 +21,9 @@ use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
     TASK_WIDTH, midpoint, path, route, snap,
 };
+use crate::model::flow::packet::Shown;
 use crate::model::flow::problem::plural;
-use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, packet_text};
+use crate::model::flow::run::{Lineage, Look, NodeLook, Phase};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
@@ -820,6 +822,11 @@ fn SceneLayer(row: f64) -> Element {
     let selected = state.selected.read().clone();
     let dragging = (state.dragging)();
     let lineage = state.lineage.read();
+    let runs = session.flow_runs.read();
+    let replayed = state.replayed.read();
+    let file = state.node_id.read();
+    let pick = state.pick.read();
+    let run = shown_run(&runs, &replayed, &pick, &file);
     let look = look.read();
     let clock = (state.clock)();
     let (look, live, started) = match look.as_ref() {
@@ -975,7 +982,15 @@ fn SceneLayer(row: f64) -> Element {
                             kind: kind.cloned(),
                             config,
                             look: look.and_then(|look| look.nodes.get(&id)).cloned(),
-                            taken: look.and_then(|look| look.taken.get(&id)).cloned().unwrap_or_default(),
+                            taken: match (run, shape.plan.form) {
+                                (Some(run), Form::Sink) => look
+                                    .and_then(|look| look.taken.get(&id))
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|packet| packet_shown(session, workspace, run, packet))
+                                    .collect(),
+                                _ => Vec::new(),
+                            },
                             ran: look.is_some(),
                             ended: look.is_some() && !live,
                             now,
@@ -1136,7 +1151,7 @@ fn Card(
     kind: Option<KindDescriptor>,
     config: Value,
     look: Option<NodeLook>,
-    taken: Vec<String>,
+    taken: Vec<Shown>,
     ran: bool,
     ended: bool,
     now: f64,
@@ -1543,10 +1558,10 @@ fn capitalised(text: &str) -> String {
 }
 
 /// What a sink's card shows: the one value it took, or each it took under its port's label.
-fn sink_value(taken: &[String], plan: &Plan, label_of: &dyn Fn(&str) -> String) -> Option<Value> {
+fn sink_value(taken: &[Shown], plan: &Plan, label_of: &dyn Fn(&str) -> String) -> Option<Value> {
     match taken {
         [] => None,
-        [one] => Some(parsed(one)),
+        [one] => Some(one.json()),
         many => {
             let ports = plan.left.iter().chain(plan.list.iter()).collect::<Vec<_>>();
             if ports.len() == many.len() {
@@ -1554,19 +1569,14 @@ fn sink_value(taken: &[String], plan: &Plan, label_of: &dyn Fn(&str) -> String) 
                     ports
                         .iter()
                         .zip(many)
-                        .map(|(port, text)| (label_of(port), parsed(text)))
+                        .map(|(port, shown)| (label_of(port), shown.json()))
                         .collect(),
                 ))
             } else {
-                Some(Value::Array(many.iter().map(|text| parsed(text)).collect()))
+                Some(Value::Array(many.iter().map(Shown::json).collect()))
             }
         }
     }
-}
-
-/// A packet's text as JSON, or as the text it is when it is not (or was cut short).
-fn parsed(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
 }
 
 /// A sink's value: a response's status as a chip with its reason, then its body (or the whole
@@ -1663,7 +1673,7 @@ fn InlineValue(
 /// One value in a JSON tree: a key in the syntax theme's property colour, a scalar in its own,
 /// an object or a list folded to its count until opened.
 #[component]
-fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
+pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
     let mut open = use_signal(|| depth < OPEN_DEPTH);
     let indent = format!("padding-left: {}px", depth as f64 * JSON_INDENT);
     let key = name.map(|name| {
@@ -1770,6 +1780,7 @@ fn Handle(port: String, label: String, side: PortSide, centre: f64, joined: bool
 fn IoPanel(node: String) -> Element {
     let mut state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
     let scene = scene.read();
     let Some(shape) = scene.node(&node) else {
@@ -1813,7 +1824,7 @@ fn IoPanel(node: String) -> Element {
         (Some(fold), Some(firing)) => fold
             .inputs_of(firing, &feeds)
             .into_iter()
-            .map(|(port, packet)| (label(&port, false), packet_text(&packet)))
+            .map(|(port, packet)| (label(&port, false), packet))
             .collect(),
         _ => Vec::new(),
     };
@@ -1822,16 +1833,19 @@ fn IoPanel(node: String) -> Element {
             firing
                 .emitted
                 .iter()
-                .map(|(port, packet)| (label(port, true), packet_text(packet)))
+                .map(|(port, packet)| (label(port, true), packet.clone()))
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
     let side = (state.io)();
     let pinned = state.pinned.read().as_deref() == Some(node.as_str());
-    let shown = if side == Io::Input {
-        inputs.clone()
-    } else {
-        outputs.clone()
+    // Only the side on show reads its packets whole.
+    let shown = match run {
+        Some(run) => if side == Io::Input { &inputs } else { &outputs }
+            .iter()
+            .map(|(name, packet)| (name.clone(), packet_shown(session, workspace, run, packet)))
+            .collect::<Vec<_>>(),
+        None => Vec::new(),
     };
     let tab = |io: Io, name: &'static str, id: &'static str, has: bool| {
         let active = side == io;
@@ -1880,7 +1894,7 @@ fn IoPanel(node: String) -> Element {
                 } else if shown.is_empty() {
                     p { class: "px-3 py-2 text-xs text-ink-faint", if side == Io::Input { "It took nothing." } else { "It gave nothing." } }
                 }
-                for (name, text) in shown {
+                for (name, packet) in shown {
                     section { key: "{name}", "data-io-port": "{name}",
                         div { class: "flex h-7 items-center gap-2 px-3 text-xs",
                             {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
@@ -1888,7 +1902,7 @@ fn IoPanel(node: String) -> Element {
                             span { class: "shrink-0 font-mono text-2xs text-ink-faint", "JSON" }
                         }
                         div { class: "px-2 pb-1",
-                            JsonNode { name: None, value: parsed(&text), depth: 0 }
+                            PacketValue { shown: packet }
                         }
                     }
                 }

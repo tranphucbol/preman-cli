@@ -405,16 +405,34 @@ pub fn packets(connection: &Connection, run: i64) -> rusqlite::Result<Vec<FlowPa
     let mut statement = connection.prepare(
         "SELECT packet, bytes, cut, data FROM flow_packets WHERE run = ?1 ORDER BY packet",
     )?;
-    let rows = statement.query_map(params![run], |row| {
-        let data: Vec<u8> = row.get(3)?;
-        Ok(FlowPacket {
-            id: unsigned(row.get(0)?),
-            bytes: unsigned(row.get(1)?),
-            cut: row.get(2)?,
-            data: String::from_utf8_lossy(&data).into_owned(),
-        })
-    })?;
+    let rows = statement.query_map(params![run], kept_packet)?;
     rows.collect()
+}
+
+/// One kept packet of a run, read alone: what a canvas asks for when the body store no longer
+/// holds it.
+pub fn kept(
+    connection: &Connection,
+    run: i64,
+    packet: PacketId,
+) -> rusqlite::Result<Option<FlowPacket>> {
+    connection
+        .query_row(
+            "SELECT packet, bytes, cut, data FROM flow_packets WHERE run = ?1 AND packet = ?2",
+            params![run, signed(packet)],
+            kept_packet,
+        )
+        .optional()
+}
+
+fn kept_packet(row: &Row<'_>) -> rusqlite::Result<FlowPacket> {
+    let data: Vec<u8> = row.get(3)?;
+    Ok(FlowPacket {
+        id: unsigned(row.get(0)?),
+        bytes: unsigned(row.get(1)?),
+        cut: row.get(2)?,
+        data: String::from_utf8_lossy(&data).into_owned(),
+    })
 }
 
 pub fn record(connection: &Connection, id: i64) -> rusqlite::Result<Option<FlowRunRecord>> {

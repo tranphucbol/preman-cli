@@ -104,15 +104,18 @@ pub enum FlowEvent {
     },
 }
 
-/// A packet as an event carries it: its size and the start of its JSON; the whole of it is in
-/// the body store under `body` when the run had one.
+/// A packet as an event carries it: its size and the start of its JSON. When the JSON is longer
+/// than the preview and the run had a body store, the whole of it is there under `body_handle`:
+/// a handle to read it by (`body-5`), never the value itself. The store keeps a handful of
+/// bodies, so a handle can be gone by the time it is read; the run's history keeps the packet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PacketRef {
     pub id: PacketId,
     pub bytes: u64,
     pub preview: String,
-    pub body: Option<String>,
+    #[serde(default)]
+    pub body_handle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

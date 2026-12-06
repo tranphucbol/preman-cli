@@ -319,7 +319,7 @@ mod tests {
             id: 1,
             bytes: 2,
             preview: "{}".to_owned(),
-            body: None,
+            body_handle: None,
         };
         let events = vec![
             envelope(

@@ -20,7 +20,9 @@ use protocol::{
 };
 
 use preman_runner::BodyStore;
-use protocol::flow::{Canceller, FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowRunRequest, StopReason};
+use protocol::flow::{
+    Canceller, FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowRunRequest, PacketId, PacketRef, StopReason,
+};
 
 use crate::flows::FLOW_RUN_PREFIX;
 use crate::live::engine_error;
@@ -496,6 +498,7 @@ impl SampleFlows {
     fn play(&self, run_id: &str, cancelled: &AtomicBool) {
         let started = Instant::now();
         let mut firings = 0;
+        let mut handles = HashMap::new();
         for mut envelope in sample::recorded_flow_run(run_id) {
             std::thread::sleep(EVENT_GAP);
             if cancelled.load(Ordering::Relaxed) {
@@ -521,6 +524,12 @@ impl SampleFlows {
             }
             match &mut envelope.event {
                 FlowEvent::FiringEnd { .. } => firings += 1,
+                FlowEvent::Emit { packet, .. } => self.republish(packet, &mut handles),
+                FlowEvent::FiringStart { inputs, .. } => {
+                    for packet in inputs {
+                        self.republish(packet, &mut handles);
+                    }
+                }
                 FlowEvent::Request {
                     event: RunEvent::ResponseBody { body, .. },
                     ..
@@ -542,6 +551,19 @@ impl SampleFlows {
             run_id: run_id.to_owned(),
             error: None,
         });
+    }
+
+    /// A recorded packet longer than its preview gets its whole JSON into the body store, once
+    /// per run, so the page reads it by handle as it would a live run's.
+    fn republish(&self, packet: &mut PacketRef, handles: &mut HashMap<PacketId, String>) {
+        if packet.body_handle.is_none() {
+            return;
+        }
+        let handle = handles.entry(packet.id).or_insert_with(|| {
+            let whole = sample::recorded_flow_packet(packet.id).unwrap_or_else(|| packet.preview.clone());
+            lock(&self.bodies).put(whole.into_bytes(), Some(JSON_TYPE.to_owned()))
+        });
+        packet.body_handle = Some(handle.clone());
     }
 }
 
@@ -796,6 +818,38 @@ mod tests {
             events.last().map(|envelope| &envelope.event),
             Some(FlowEvent::RunEnd { exit_code: EXIT_OK, .. })
         ));
+    }
+
+    #[test]
+    fn given_a_long_packet_in_the_sample_flow_when_played_then_its_handle_reads_its_whole_json() {
+        let bodies = Arc::new(Mutex::new(BodyStore::default()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sender = Mutex::new(sender);
+        let post: Post = Arc::new(move |push| {
+            let _ = lock(&sender).send(push);
+        });
+        let flows = Arc::new(SampleFlows::new(Arc::clone(&bodies), post));
+        flows
+            .start(&FlowRunRequest::new(sample::SAMPLE_FLOW_ID.to_owned()))
+            .unwrap();
+        let events = until_done(&receiver);
+        let mut handles = Vec::new();
+        for envelope in &events {
+            match &envelope.event {
+                FlowEvent::Emit { packet, .. } => handles.extend(packet.body_handle.clone().map(|h| (packet.id, h))),
+                FlowEvent::FiringStart { inputs, .. } => {
+                    handles.extend(inputs.iter().filter_map(|p| p.body_handle.clone().map(|h| (p.id, h))));
+                }
+                _ => {}
+            }
+        }
+        assert!(!handles.is_empty());
+        for (id, handle) in handles {
+            let whole = sample::recorded_flow_packet(id).unwrap();
+            let window = lock(&bodies).window(&handle, 0, whole.len() as u64).unwrap();
+            assert!(window.eof);
+            assert_eq!(window.text, whole);
+        }
     }
 
     #[test]

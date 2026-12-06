@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use protocol::flow::KindDescriptor;
+use protocol::flow::{KindDescriptor, PacketId};
 use protocol::{
     EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestDraft,
     RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
@@ -22,6 +22,7 @@ use crate::dom;
 use crate::editor;
 use crate::model::command::draft_of;
 use crate::model::destination::Destination;
+use crate::model::flow::packet::Kept;
 use crate::model::flow::run::Runs as FlowRuns;
 use crate::model::order::plan_duplicate;
 use crate::model::request::{edit, field, lacks_method, node_lacks_method, steps};
@@ -166,6 +167,8 @@ pub struct SessionStore {
     /// The node kinds the engine knows, asked once: the palette and the inspector are built
     /// from them alone.
     pub flow_kinds: Signal<Option<Rc<Vec<KindDescriptor>>>>,
+    /// What was read of each long packet beyond its preview, by run id and packet id.
+    pub flow_packets: Signal<HashMap<(String, PacketId), Kept>>,
     /// A request dragged from the sidebar and let go over a flow's canvas.
     pub flow_drop: Signal<Option<FlowDrop>>,
     /// A request being dragged out of the sidebar. The canvas takes a release over it too, for
@@ -241,6 +244,7 @@ impl SessionStore {
             pick_method: Signal::new(None),
             flow_runs: Signal::new(FlowRuns::default()),
             flow_kinds: Signal::new(None),
+            flow_packets: Signal::new(HashMap::new()),
             flow_drop: Signal::new(None),
             flow_carried: Signal::new(None),
             flow_scenarios: Signal::new(HashMap::new()),
@@ -266,6 +270,7 @@ impl SessionStore {
         self.pick_method.set(None);
         self.flow_runs.set(FlowRuns::default());
         self.flow_kinds.set(None);
+        self.flow_packets.write().clear();
         self.flow_drop.set(None);
         self.flow_carried.set(None);
         self.flow_scenarios.write().clear();

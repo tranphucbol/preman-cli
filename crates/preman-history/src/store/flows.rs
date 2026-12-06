@@ -6,13 +6,13 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use preman_flow::wire::{DropKind, FlowEnvelope, FlowEvent, PacketRef, Verdict};
+use preman_flow::wire::{DropKind, FlowEnvelope, FlowEvent, PacketId, PacketRef, Verdict};
 use preman_runner::wire::RunEvent;
 
 use super::{History, Job, flow_db, lock, now};
 use crate::model::{
-    FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryAgent, HistoryVia, KEPT_MISSED_ITEMS, MASK,
-    is_secret,
+    FlowPacket, FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryAgent, HistoryVia,
+    KEPT_MISSED_ITEMS, MASK, is_secret,
 };
 
 /// Ended flow runs remembered, so an agent's claim that arrives late still finds its run.
@@ -323,6 +323,21 @@ impl History {
         self.read(|connection| flow_db::find(connection, root, reference))
     }
 
+    /// One packet of the run `reference` names in `root`, as far as it was kept.
+    pub fn flow_packet(
+        &self,
+        root: &str,
+        reference: &str,
+        packet: PacketId,
+    ) -> Result<Option<FlowPacket>, String> {
+        self.read(
+            |connection| match flow_db::find(connection, root, reference)? {
+                Some(run) => flow_db::kept(connection, run, packet),
+                None => Ok(None),
+            },
+        )
+    }
+
     /// Answers the workspace the run was in, so the change can be announced there.
     pub fn delete_flow_run(&self, id: i64) -> Result<Option<String>, String> {
         self.read(|connection| flow_db::delete(connection, id))
@@ -336,7 +351,7 @@ fn packet_job(root: &str, key: &str, packet: &PacketRef, limit: u64) -> Job {
         id: packet.id,
         bytes: packet.bytes,
         preview: packet.preview.clone(),
-        handle: packet.body.clone(),
+        handle: packet.body_handle.clone(),
         limit,
     }
 }

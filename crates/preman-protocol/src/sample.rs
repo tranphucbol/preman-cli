@@ -240,6 +240,25 @@ pub fn recorded_flow_run(run_id: &str) -> Vec<crate::flow::FlowEnvelope> {
         .filter_map(|line| serde_json::from_str(&line.replace(&quoted, &replaced)).ok())
         .collect()
 }
+
+/// The whole of each packet of the recorded run that is longer than its preview: the events
+/// name these by a body handle, which a player has to publish before the page reads it.
+const FLOW_PACKETS: &str = include_str!("../fixtures/flow-packets.jsonl");
+
+#[derive(serde::Deserialize)]
+struct RecordedPacket {
+    id: u64,
+    data: String,
+}
+
+/// The whole JSON of the recorded run's packet `id`, when the run kept it out of its events.
+pub fn recorded_flow_packet(id: u64) -> Option<String> {
+    FLOW_PACKETS
+        .lines()
+        .filter_map(|line| serde_json::from_str::<RecordedPacket>(line).ok())
+        .find(|packet| packet.id == id)
+        .map(|packet| packet.data)
+}
 const WS_DOCUMENTS: &str = include_str!("../fixtures/ws.documents.jsonl");
 const HTTP_WS_DOCUMENTS: &str = include_str!("../fixtures/http-ws.documents.jsonl");
 const HTTP_URL: &str = "{{http_url}}";
@@ -359,6 +378,21 @@ mod tests {
             events.last().map(|envelope| &envelope.event),
             Some(crate::flow::FlowEvent::RunEnd { exit_code: 0, .. })
         ));
+    }
+
+    #[test]
+    fn given_a_recorded_packet_longer_than_its_preview_when_read_then_its_whole_json_is_kept() {
+        let long = recorded_flow_run("flow-7")
+            .into_iter()
+            .find_map(|envelope| match envelope.event {
+                crate::flow::FlowEvent::Emit { packet, .. } if packet.body_handle.is_some() => Some(packet),
+                _ => None,
+            })
+            .unwrap();
+        let whole = recorded_flow_packet(long.id).unwrap();
+        assert_eq!(whole.len() as u64, long.bytes);
+        assert!(whole.starts_with(&long.preview) && whole.len() > long.preview.len());
+        assert!(serde_json::from_str::<serde_json::Value>(&whole).is_ok());
     }
 
     #[test]

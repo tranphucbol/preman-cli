@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use protocol::Status;
 use protocol::flow::log::{self, Firing, Reader, Row};
 use protocol::flow::{FiringStatus, FlowEnvelope, FlowEvent, NodeId, PacketId, PacketRef, PortId, StopReason, lineage};
+use protocol::history::FlowPacket;
 
 /// How many events lie between two cached folds: a replay at any seq replays at most this many.
 pub const CHECKPOINT_EVERY: usize = 1000;
@@ -201,19 +202,12 @@ impl Fold {
                 .keys()
                 .filter_map(|id| {
                     let latest = self.latest(id)?;
-                    let texts = latest.inputs.iter().map(packet_text).collect::<Vec<_>>();
-                    (!texts.is_empty()).then(|| (id.clone(), texts))
+                    (!latest.inputs.is_empty()).then(|| (id.clone(), latest.inputs.clone()))
                 })
                 .collect(),
             t_ms: self.t_ms,
         }
     }
-}
-
-/// A packet as far as the run kept it: its whole body when it was small enough, else the cut
-/// preview.
-pub fn packet_text(packet: &PacketRef) -> String {
-    packet.body.clone().unwrap_or_else(|| packet.preview.clone())
 }
 
 /// A run at one point as the canvas paints it: small, so a memo can compare it.
@@ -224,7 +218,7 @@ pub struct Look {
     pub last_emit: Option<(NodeId, PortId)>,
     pub packets: HashMap<(NodeId, PortId), String>,
     /// What each node's latest firing took, in the order it took it: a sink's card shows it.
-    pub taken: HashMap<NodeId, Vec<String>>,
+    pub taken: HashMap<NodeId, Vec<PacketRef>>,
     pub t_ms: f64,
 }
 
@@ -345,6 +339,9 @@ pub struct Run {
     pub error: Option<String>,
     /// The history row this was read from; `None` for a run of this launch.
     pub history: Option<i64>,
+    /// The packets the history kept of a run read from it: the body handles its events name
+    /// were the store's of a launch long gone.
+    pub kept: HashMap<PacketId, FlowPacket>,
 }
 
 impl Run {
@@ -360,6 +357,7 @@ impl Run {
             live: true,
             error: None,
             history: None,
+            kept: HashMap::new(),
         }
     }
 
@@ -370,6 +368,13 @@ impl Run {
         run.extend(events);
         run.live = false;
         run
+    }
+
+    /// The packets the history kept of it, to read instead of the handles its events name.
+    #[must_use]
+    pub fn with_kept(mut self, packets: Vec<FlowPacket>) -> Self {
+        self.kept = packets.into_iter().map(|packet| (packet.id, packet)).collect();
+        self
     }
 
     pub fn extend(&mut self, events: &[FlowEnvelope]) {
