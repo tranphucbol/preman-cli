@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
-use protocol::flow::{FieldKind, FieldSpec, FlowEditOp, PacketRef};
+use protocol::flow::{FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
 use protocol::{CatalogNodeKind, Status};
 use serde_json::{Map, Value, json};
 
@@ -92,6 +92,22 @@ pub fn Inspector() -> Element {
 fn NodeInspector(node: String) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
+    // A node that failed in the run on show opens on what went wrong, unless a field was asked for.
+    use_hook(|| {
+        if state.focus_field.peek().is_some() {
+            return;
+        }
+        let runs = session.flow_runs.peek();
+        let replayed = state.replayed.peek();
+        let file = state.node_id.peek();
+        let failed = shown_run(&runs, &replayed, &state.pick.peek(), &file)
+            .and_then(|run| run.fold.latest(&node))
+            .is_some_and(|firing| firing.status == Some(FiringStatus::Failed));
+        if failed {
+            let mut tab = state.tab;
+            tab.set(InspectorTab::LastRun);
+        }
+    });
     // A press on a field drawn on the card opens this with focus in that field.
     use_effect(move || {
         let Some(key) = state.focus_field.read().clone() else {
@@ -625,7 +641,8 @@ fn request_exchange(firing: &Firing) -> Element {
                         {status_tag(&code.parse::<u16>().map_or_else(|_| Status::Name(code.clone()), Status::Code))}
                     }
                 }
-                if let Some(failure) = request.failure.as_ref() {
+                // The firing's own error already says it when one request ended the node.
+                if let Some(failure) = request.failure.as_ref().filter(|failure| firing.error.as_ref() != Some(failure)) {
                     p { class: "text-danger", "{failure}" }
                 }
                 if let Some((name, message)) = request.first_failed.as_ref() {
