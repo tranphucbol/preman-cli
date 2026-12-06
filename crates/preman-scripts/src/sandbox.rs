@@ -30,7 +30,7 @@ use serde::Serialize;
 
 use crate::chain::ScriptOrigin;
 use crate::faker::FakerSource;
-use crate::live::{LiveRequest, NewProperty, Property, PropertyList};
+use crate::live::{FormPart, FormSource, LiveRequest, NewProperty, Property, PropertyList};
 use crate::modules::{PM_SOURCE, bundle_for, load_failure};
 use crate::send::{HeaderValue, HttpOutcome, HttpPort, NoHttp, SendInput, prepare_call};
 use crate::tests::{TestResult, TestStatus};
@@ -462,7 +462,48 @@ fn entry_value<'js>(ctx: &Ctx<'js>, entry: &Property) -> rquickjs::Result<Value<
     if entry.disabled {
         object.set("disabled", true)?;
     }
+    if let Some(part) = &entry.part {
+        if let Some(kind) = &part.kind {
+            object.set("type", kind.as_str())?;
+        }
+        match &part.src {
+            Some(FormSource::One(src)) => object.set("src", src.as_str())?,
+            Some(FormSource::Many(srcs)) => object.set("src", strings_value(ctx, srcs)?)?,
+            None => {}
+        }
+        if let Some(content_type) = &part.content_type {
+            object.set("contentType", content_type.as_str())?;
+        }
+    }
     Ok(object.into_value())
+}
+
+/// The `{ type, src, contentType }` the facade passes beside a formdata entry; anything that is
+/// not an object leaves the entry a plain field.
+fn form_part_arg(args: &[Value<'_>], index: usize) -> Option<FormPart> {
+    let object = args.get(index)?.as_object()?;
+    let text = |name: &str| -> Option<String> {
+        object
+            .get::<_, Value>(name)
+            .ok()
+            .and_then(|v| v.as_string().and_then(|s| s.to_string().ok()))
+    };
+    let src = object.get::<_, Value>("src").ok().and_then(|v| {
+        if let Some(list) = v.as_array() {
+            Some(FormSource::Many(
+                list.iter::<String>().filter_map(Result::ok).collect(),
+            ))
+        } else {
+            v.as_string()
+                .and_then(|s| s.to_string().ok())
+                .map(FormSource::One)
+        }
+    });
+    Some(FormPart {
+        kind: text("type"),
+        src,
+        content_type: text("contentType"),
+    })
 }
 
 /// `pm.request` operations from the facade in `js/pm.ts`; errors are the TypeScript's.
@@ -518,6 +559,7 @@ fn request_op<'js>(
             return Err(match field.as_str() {
                 "query" => request.url().refuse_query_assignment(),
                 "urlencoded" => request.body().refuse_urlencoded_assignment(),
+                "formdata" => request.body().refuse_formdata_assignment(),
                 other => request.refuse_assignment(other),
             });
         }
@@ -549,6 +591,7 @@ fn request_op<'js>(
             let list: &mut PropertyList = match field.as_str() {
                 "query" => request.url_mut().query_mut(),
                 "urlencoded" => request.body_mut().urlencoded_mut(),
+                "formdata" => request.body_mut().formdata_mut(),
                 _ => request.headers_mut(),
             };
             return list_op(
@@ -581,6 +624,7 @@ fn list_op<'js>(
         key: string_arg(args, 0),
         value: string_arg(args, 1).unwrap_or_default(),
         disabled: args.get(2).and_then(|v| v.as_bool()).unwrap_or(false),
+        part: form_part_arg(args, 3),
     };
     let key = string_arg(args, 0).unwrap_or_default();
     Ok(match method {

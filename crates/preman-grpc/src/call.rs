@@ -108,6 +108,7 @@ pub fn resolve_grpc_call(
         key: e.key,
         value: e.value,
         disabled: e.disabled == Some(true),
+        part: None,
     });
     let mut metadata = PropertyList::metadata(properties.collect());
 

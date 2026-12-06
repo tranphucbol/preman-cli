@@ -32,7 +32,7 @@ use preman_http::request::{
 use preman_http::target::{
     HttpTarget, ResolveHttpUrlOptions, ResolvedHttpUrl, path_portion, resolve_http_url, search,
 };
-use preman_scripts::live::{NewProperty, Property};
+use preman_scripts::live::{FormPart, FormSource, NewProperty, Property};
 use preman_scripts::send::HeaderValue;
 use preman_vars::interpolate::NoGenerators;
 use preman_vars::store::{Scope, VariableStore};
@@ -845,6 +845,7 @@ fn property(key: &str, value: &str, disabled: bool) -> Property {
         key: key.to_owned(),
         value: value.to_owned(),
         disabled,
+        part: None,
     }
 }
 
@@ -1049,6 +1050,85 @@ fn given_script_replacing_structured_body_when_resolved_then_script_body_wins() 
     );
 }
 
+fn form_parts_request() -> Value {
+    http_request(Some(json!({
+        "type": "formdata",
+        "content": [
+            { "key": "clientid", "type": "text", "value": "1" },
+            { "key": "receipt", "type": "file", "src": "receipt.txt" },
+        ],
+    })))
+}
+
+#[test]
+fn given_form_data_parts_under_content_when_read_then_no_error() {
+    let request = form_parts_request();
+    let parsed = ok(read_request_body(body_of(&request), "http://host/pay"));
+    assert_eq!(parsed.mode, "formdata");
+    assert_eq!(parsed.raw, "");
+}
+
+#[test]
+fn given_a_form_data_map_under_content_when_read_then_the_error_asks_for_a_list() {
+    let request = http_request(Some(json!({ "type": "formdata", "content": { "a": "1" } })));
+    let error = failure(read_request_body(body_of(&request), "http://host/pay"));
+    assert_eq!(
+        error.message,
+        "body.content in http://host/pay must be a list of parts when body.type is formdata"
+    );
+}
+
+#[test]
+fn given_form_data_parts_under_content_when_built_live_then_scripts_see_each_part() {
+    let files = files();
+    let run = Run::new(form_parts_request()).with_files(&files);
+    let live = ok(run.live(&body_store()));
+    let parts = live.request.body().formdata().all();
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| (part.key.as_str(), part.value.as_str()))
+            .collect::<Vec<_>>(),
+        [("clientid", "1"), ("receipt", "")]
+    );
+    let file = parts[1]
+        .part
+        .as_ref()
+        .expect("the file part keeps its type");
+    assert_eq!(file.kind.as_deref(), Some("file"));
+    assert_eq!(file.src, Some(FormSource::One("receipt.txt".to_owned())));
+}
+
+#[test]
+fn given_a_script_upserting_a_form_data_part_when_resolved_then_the_multipart_sends_it() {
+    let files = files();
+    let run = Run::new(form_parts_request()).with_files(&files);
+    let store = body_store();
+    let mut live = ok(run.live(&store));
+    ok(live.request.body_mut().formdata_mut().upsert(NewProperty {
+        part: Some(FormPart {
+            kind: Some("text".to_owned()),
+            ..FormPart::default()
+        }),
+        ..new_property("clientid", "2")
+    }));
+
+    let built = ok(run.send(&live, &store));
+    let sent = String::from_utf8_lossy(built.body.as_ref().unwrap().as_bytes()).into_owned();
+    assert!(sent.contains("name=\"clientid\"\r\n\r\n2\r\n"), "{sent}");
+    assert!(
+        sent.contains("name=\"receipt\"; filename=\"receipt.txt\""),
+        "{sent}"
+    );
+    assert!(
+        pairs(&built.headers)
+            .get("content-type")
+            .is_some_and(|value| value.starts_with("multipart/form-data; boundary=")),
+        "{:?}",
+        built.headers
+    );
+}
+
 #[test]
 fn given_disabled_authored_entries_when_built_live_then_scripts_see_them_but_the_wire_does_not() {
     let mut request = http_request(Some(json!({
@@ -1165,6 +1245,7 @@ fn new_property(key: &str, value: &str) -> NewProperty {
         key: Some(key.to_owned()),
         value: value.to_owned(),
         disabled: false,
+        part: None,
     }
 }
 

@@ -16,6 +16,8 @@ pub struct Property {
     pub key: String,
     pub value: String,
     pub disabled: bool,
+    /// What a multipart part carries besides its key and value; `None` on every other list.
+    pub part: Option<FormPart>,
 }
 
 impl Property {
@@ -24,8 +26,25 @@ impl Property {
             key: key.into(),
             value: value.into(),
             disabled: false,
+            part: None,
         }
     }
+}
+
+/// A `pm.request.body.formdata` entry's `type`, `src` and `contentType`, as the v3 schema
+/// writes a part. `src` is a list because one file part may name several files.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FormPart {
+    pub kind: Option<String>,
+    pub src: Option<FormSource>,
+    pub content_type: Option<String>,
+}
+
+/// A file part's `src`: one path, or several, kept in the shape the author wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormSource {
+    One(String),
+    Many(Vec<String>),
 }
 
 /// What a script passes to `add`/`upsert`: the key is `None` when it was not a string.
@@ -34,6 +53,7 @@ pub struct NewProperty {
     pub key: Option<String>,
     pub value: String,
     pub disabled: bool,
+    pub part: Option<FormPart>,
 }
 
 fn frozen_error() -> PremanError {
@@ -78,6 +98,10 @@ impl PropertyList {
         Self::new(entries, false, "request body fields")
     }
 
+    pub fn form_parts(entries: Vec<Property>) -> Self {
+        Self::new(entries, false, "request body parts")
+    }
+
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -113,6 +137,7 @@ impl PropertyList {
                 key,
                 value: entry.value,
                 disabled: entry.disabled,
+                part: entry.part,
             }),
             _ => Err(PremanError::new("add() needs a key")
                 .with_details([format!("Could not add to {}.", self.label)])),
@@ -652,6 +677,7 @@ pub struct LiveBody {
     mode: Option<String>,
     raw: String,
     urlencoded: PropertyList,
+    formdata: PropertyList,
     changed: bool,
     frozen: bool,
 }
@@ -662,9 +688,16 @@ impl LiveBody {
             mode: mode.filter(|m| !m.is_empty()).map(str::to_string),
             raw: raw.into(),
             urlencoded: PropertyList::form(urlencoded),
+            formdata: PropertyList::form_parts(Vec::new()),
             changed: false,
             frozen: false,
         }
+    }
+
+    /// The same body with its multipart parts, which only a formdata body has.
+    pub fn with_formdata(mut self, parts: Vec<Property>) -> Self {
+        self.formdata = PropertyList::form_parts(parts);
+        self
     }
 
     fn assert_mutable(&self) -> Result<(), PremanError> {
@@ -687,10 +720,16 @@ impl LiveBody {
     pub fn urlencoded_mut(&mut self) -> &mut PropertyList {
         &mut self.urlencoded
     }
+    pub fn formdata(&self) -> &PropertyList {
+        &self.formdata
+    }
+    pub fn formdata_mut(&mut self) -> &mut PropertyList {
+        &mut self.formdata
+    }
 
     /// Whether a script edited the body, so the caller re-encodes it.
     pub fn changed(&self) -> bool {
-        self.changed || self.urlencoded.changed()
+        self.changed || self.urlencoded.changed() || self.formdata.changed()
     }
 
     pub fn set_mode(&mut self, value: Option<&str>) -> Result<(), PremanError> {
@@ -711,6 +750,14 @@ impl LiveBody {
         self.assert_mutable().err().unwrap_or_else(|| {
             PremanError::new(
                 "pm.request.body.urlencoded must be edited through its PropertyList methods",
+            )
+        })
+    }
+
+    pub fn refuse_formdata_assignment(&self) -> PremanError {
+        self.assert_mutable().err().unwrap_or_else(|| {
+            PremanError::new(
+                "pm.request.body.formdata must be edited through its PropertyList methods",
             )
         })
     }
@@ -749,6 +796,7 @@ impl LiveBody {
     pub fn freeze(&mut self) {
         self.frozen = true;
         self.urlencoded.freeze();
+        self.formdata.freeze();
     }
 }
 
@@ -911,6 +959,7 @@ mod tests {
             key: Some(key.into()),
             value: value.into(),
             disabled: false,
+            part: None,
         }
     }
 
@@ -984,6 +1033,7 @@ mod tests {
             key: Some("off".into()),
             value: "x".into(),
             disabled: true,
+            part: None,
         })
         .unwrap();
         assert_eq!(list.enabled().count(), 1);

@@ -58,6 +58,7 @@ pub fn property_list(value: &Value) -> PropertyList {
                 key: js_string(&row["key"]),
                 value: js_string(&row["value"]),
                 disabled: row["disabled"] == Value::Bool(true),
+                part: None,
             })
             .collect(),
     )

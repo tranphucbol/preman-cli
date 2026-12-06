@@ -1,6 +1,7 @@
 //! `http/body.ts`: every authored body mode as wire bytes.
 
 use preman_errors::PremanError;
+use preman_scripts::live::{FormPart, FormSource, Property};
 use preman_vars::interpolate::{DynamicSource, interpolate_strict};
 use preman_vars::store::VariableStore;
 use preman_workspace::files::FileReader;
@@ -165,6 +166,90 @@ pub fn random_boundary() -> String {
     format!("{BOUNDARY_LEAD}{hex}")
 }
 
+/// The `src` of a file part: one path, or a list of paths that each become a part (the v3
+/// spec's multi-file field). Empty paths are dropped, so a list of blanks has no source.
+pub fn file_sources(src: Option<&Value>) -> Vec<String> {
+    let sources = match src {
+        Some(Value::Array(paths)) => paths.iter().map(|p| scalar_text(Some(p))).collect(),
+        other => vec![scalar_text(other)],
+    };
+    sources.into_iter().filter(|s| !s.is_empty()).collect()
+}
+
+/// The parts a formdata body sends. preman's own `body.formdata` wins, as `body.urlencoded`
+/// does; otherwise the parts are the v3 `body.content` list, the key Postman reads.
+pub fn form_parts(body: &Value) -> Option<&Value> {
+    field(Some(body), FORM_DATA_MODE)
+        .or_else(|| field(Some(body), CONTENT_KEY).filter(|content| content.is_array()))
+}
+
+/// A formdata body's parts as `pm.request.body.formdata` holds them, `{{variables}}` and all.
+pub fn form_part_properties(body: Option<&Value>) -> Vec<Property> {
+    let parts = body.and_then(form_parts).and_then(Value::as_array);
+    parts
+        .map(|parts| parts.iter().map(form_part_property).collect())
+        .unwrap_or_default()
+}
+
+fn form_part_property(entry: &Value) -> Property {
+    let src = match field(Some(entry), "src") {
+        Some(Value::Array(paths)) => Some(FormSource::Many(
+            paths.iter().map(|p| scalar_text(Some(p))).collect(),
+        )),
+        Some(path) => Some(FormSource::One(scalar_text(Some(path)))),
+        None => None,
+    };
+    Property {
+        key: text_field(Some(entry), "key").unwrap_or_default(),
+        value: scalar_text(field(Some(entry), "value")),
+        disabled: field(Some(entry), "disabled").and_then(Value::as_bool) == Some(true),
+        part: Some(FormPart {
+            kind: text_field(Some(entry), "type"),
+            src,
+            content_type: text_field(Some(entry), "contentType"),
+        }),
+    }
+}
+
+/// A formdata body whose parts are the ones a script left, for `build_body` to encode.
+pub fn form_body_of(parts: &[Property]) -> Value {
+    let parts = parts.iter().map(|part| {
+        let mut entry = serde_json::Map::new();
+        entry.insert("key".into(), Value::String(part.key.clone()));
+        entry.insert("value".into(), Value::String(part.value.clone()));
+        if part.disabled {
+            entry.insert("disabled".into(), Value::Bool(true));
+        }
+        let form = part.part.clone().unwrap_or_default();
+        if let Some(kind) = form.kind {
+            entry.insert("type".into(), Value::String(kind));
+        }
+        match form.src {
+            Some(FormSource::One(src)) => {
+                entry.insert("src".into(), Value::String(src));
+            }
+            Some(FormSource::Many(srcs)) => {
+                entry.insert(
+                    "src".into(),
+                    Value::Array(srcs.into_iter().map(Value::String).collect()),
+                );
+            }
+            None => {}
+        }
+        if let Some(content_type) = form.content_type {
+            entry.insert("contentType".into(), Value::String(content_type));
+        }
+        Value::Object(entry)
+    });
+    serde_json::json!({ "type": FORM_DATA_MODE, CONTENT_KEY: parts.collect::<Vec<_>>() })
+}
+
+/// Warned when a body declares parts under both keys.
+pub const FORM_DATA_CONTENT_IGNORED: &str = "body.content ignored because body.formdata is present";
+
+const CONTENT_KEY: &str = "content";
+const FILE_PART: &str = "file";
+
 fn multipart_body(
     options: &mut BuildBodyOptions<'_>,
     entries: Option<&Value>,
@@ -186,40 +271,43 @@ fn multipart_body(
     for entry in enabled {
         let key = text_field(Some(entry), "key").unwrap_or_default();
         let name = escape_disposition(&part_header_value(&key, "formdata field name")?);
-        out.extend_from_slice(format!("--{boundary}{CRLF}").as_bytes());
-        if text_field(Some(entry), "type").as_deref() == Some("file") {
-            let src = text_field(Some(entry), "src").unwrap_or_default();
-            if src.is_empty() {
+        if text_field(Some(entry), "type").as_deref() == Some(FILE_PART) {
+            let sources = file_sources(field(Some(entry), "src"));
+            if sources.is_empty() {
                 return Err(PremanError::new(format!(
                     "formdata field \"{key}\" has no file source"
                 )));
             }
             let label = format!("formdata field \"{key}\"");
-            let src = strict(
-                &src,
-                options.store,
-                &format!("{label} source"),
-                options.dynamic,
-            )?;
-            files(options.files)?.resolve(&src, &label)?;
-            let filename = escape_disposition(&part_header_value(
-                basename(&src),
-                &format!("{label} filename"),
-            )?);
-            let content_type = part_header_value(
-                &text_field(Some(entry), "contentType")
-                    .unwrap_or_else(|| file_type(&src).to_string()),
-                &format!("{label} contentType"),
-            )?;
-            out.extend_from_slice(
-                format!(
-                    "Content-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"{CRLF}Content-Type: {content_type}{CRLF}{CRLF}"
-                )
-                .as_bytes(),
-            );
-            out.extend_from_slice(&files(options.files)?.read(&src, &label)?);
-            out.extend_from_slice(CRLF.as_bytes());
+            for src in sources {
+                let src = strict(
+                    &src,
+                    options.store,
+                    &format!("{label} source"),
+                    options.dynamic,
+                )?;
+                files(options.files)?.resolve(&src, &label)?;
+                let filename = escape_disposition(&part_header_value(
+                    basename(&src),
+                    &format!("{label} filename"),
+                )?);
+                let content_type = part_header_value(
+                    &text_field(Some(entry), "contentType")
+                        .unwrap_or_else(|| file_type(&src).to_string()),
+                    &format!("{label} contentType"),
+                )?;
+                out.extend_from_slice(format!("--{boundary}{CRLF}").as_bytes());
+                out.extend_from_slice(
+                    format!(
+                        "Content-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"{CRLF}Content-Type: {content_type}{CRLF}{CRLF}"
+                    )
+                    .as_bytes(),
+                );
+                out.extend_from_slice(&files(options.files)?.read(&src, &label)?);
+                out.extend_from_slice(CRLF.as_bytes());
+            }
         } else {
+            out.extend_from_slice(format!("--{boundary}{CRLF}").as_bytes());
             let raw = scalar_text(field(Some(entry), "value"));
             let value = strict(
                 &raw,
@@ -273,7 +361,10 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
     let built = |wire: WireBody, warnings: Vec<String>| Ok(BuiltBody { wire, warnings });
 
     if mode == FORM_DATA_MODE {
-        let wire = multipart_body(&mut options, field(Some(body), "formdata"))?;
+        if field(Some(body), FORM_DATA_MODE).is_some() && field(Some(body), CONTENT_KEY).is_some() {
+            warnings.push(FORM_DATA_CONTENT_IGNORED.into());
+        }
+        let wire = multipart_body(&mut options, form_parts(body))?;
         return built(wire, warnings);
     }
     if mode == FILE_MODE {
@@ -409,6 +500,17 @@ pub fn read_request_body(body: Option<&Value>, url: &str) -> Result<RequestBody,
             raw: raw.clone(),
             urlencoded: None,
         }),
+        // The v3 formdata parts; build_body reads them, so the text and fields stay empty.
+        Some(Value::Array(_)) if mode == FORM_DATA_MODE => Ok(RequestBody {
+            mode,
+            ..RequestBody::default()
+        }),
+        Some(_) if mode == FORM_DATA_MODE => Err(PremanError::new(format!(
+            "body.content in {url} must be a list of parts when body.type is {FORM_DATA_MODE}"
+        ))
+        .with_details([
+            "each part is { key, type: text, value } or { key, type: file, src }".to_string(),
+        ])),
         // A structured payload under any other type would send bytes the author never wrote.
         Some(_) if mode != URLENCODED_MODE => {
             let named = if mode.is_empty() {

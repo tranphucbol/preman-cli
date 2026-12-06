@@ -354,7 +354,7 @@ accepted silently: `--timeout`, `--iteration-data` and the cookie jar appear und
 | `auth`                              | its resolved header or query parameter, from the request's own block or an inherited one |
 | a raw, urlencoded or GraphQL `body` | `--data-raw <text>`                                                                      |
 | `body.file`                         | `--data-binary '@<path>'`                                                                |
-| `body.formdata`                     | one `-F 'name=value'` or `-F 'name=@path'` per entry                                     |
+| a `formdata` body                   | one `-F 'name=value'` or `-F 'name=@path'` per part and file                             |
 | redirects                           | `-L`, always: `preman` follows them by default                                           |
 | `--ssl-*` and `-k`                  | `--cacert`, `--cert`, `--key`, `-k`                                                      |
 
@@ -630,23 +630,25 @@ because silent authentication is how a stale token turns into an unexplained `40
 A text body is sent verbatim. It is not parsed and serialized again, and a body on `GET` is not
 discarded. `content-type` is inferred from `body.type` only when the request does not provide one.
 
-| `body.type`                                                | Source                                                | Wire body                                         | Default content type                                              |
-| ---------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| absent, `raw`, `json`, `text`, `xml`, `html`, `javascript` | `content`                                             | Interpolated text                                 | Inferred for the named text types                                 |
-| `urlencoded`                                               | `urlencoded`, structured `content`, or text `content` | Percent-encoded fields, or authored text verbatim | `application/x-www-form-urlencoded`                               |
-| `formdata`                                                 | `formdata`                                            | Multipart bytes in authored order                 | `multipart/form-data` with a generated boundary                   |
-| `file`                                                     | `file.src`                                            | File bytes                                        | Inferred from the extension, otherwise `application/octet-stream` |
-| `graphql`                                                  | `graphql`                                             | JSON containing `query` and parsed `variables`    | `application/json`                                                |
+| `body.type`                                                | Source                                  | Wire body                                         | Default content type                                              |
+| ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
+| absent, `raw`, `json`, `text`, `xml`, `html`, `javascript` | `content`                               | Interpolated text                                 | Inferred for the named text types                                 |
+| `urlencoded`                                               | structured `content`, or text `content` | Percent-encoded fields, or authored text verbatim | `application/x-www-form-urlencoded`                               |
+| `formdata`                                                 | a list of parts in `content`            | Multipart bytes in authored order                 | `multipart/form-data` with a generated boundary                   |
+| `file`                                                     | `file.src`                              | File bytes                                        | Inferred from the extension, otherwise `application/octet-stream` |
+| `graphql`                                                  | `graphql`                               | JSON containing `query` and parsed `variables`    | `application/json`                                                |
 
 Unknown body types still send string `content`, but produce a warning and no generated
 `content-type`. A mode with no usable source sends no body.
 
-A `urlencoded` body may instead be authored as form fields, in either key/value shape:
+A body is `type` and `content`, as the
+[Postman collection format](https://github.com/postmanlabs/postman-plugin/blob/main/skills/collection-schema-v3/reference/http.md#request-body)
+writes it. A `urlencoded` body's `content` is a list of fields or a map of key to value:
 
 ```yaml
 body:
   type: urlencoded
-  urlencoded:
+  content:
     - key: clientid
       value: "11"
     - key: sig
@@ -655,18 +657,17 @@ body:
 
 Each value is interpolated on its own and then percent-encoded, so a resolved variable containing
 `+`, `/`, or `=` survives the trip. Fields keep their authored order, and `disabled: true` entries
-are dropped. A form with no fields sends no body at all. Structured `content` under any other
-`body.type` is an error. The earlier structured `content` form remains supported. When both
-`urlencoded` and `content` are present, `urlencoded` wins with a warning. A `urlencoded` body written
-as a string is still sent verbatim.
+are dropped. A form with no fields sends no body at all. Structured `content` under a text
+`body.type` is an error. A `urlencoded` body written as a string is still sent verbatim.
 
-Multipart bodies accept text and file entries:
+A `formdata` body's `content` is a list of text and file parts:
 
 ```yaml
 body:
   type: formdata
-  formdata:
+  content:
     - key: description
+      type: text
       value: "Receipt for {{customer}}"
     - key: receipt
       type: file
@@ -674,10 +675,15 @@ body:
       contentType: application/pdf
 ```
 
-Text values and file paths are interpolated. File parts infer their content type from common file
+Text values and file paths are interpolated. A file part's `src` may be a list of paths, which
+sends one part per file under the same key. File parts infer their content type from common file
 extensions when `contentType` is absent. Quotes and backslashes in field names and filenames are
 escaped. An explicit request `Content-Type` always wins; for multipart this produces a warning
 because an authored header without the generated boundary will break the request.
+
+Earlier versions of preman read the fields from `body.urlencoded` and the parts from
+`body.formdata`. Those keys still work and win over `content` with a warning, but Postman drops
+them and sends no body, so `preman lint` asks to rename them to `body.content`.
 
 A binary body uses the same path rules and sends the file unchanged:
 
@@ -1019,7 +1025,8 @@ pm.request.url = "https://api.example.com/v2/orders";
 pm.request.url.query.add({ key: "ts", value: Date.now().toString() });
 ```
 
-`headers`, `metadata`, `url.query`, and `body.urlencoded` are property lists with these methods:
+`headers`, `metadata`, `url.query`, `body.urlencoded`, and `body.formdata` are property lists with
+these methods:
 
 ```text
 add  upsert  remove  get  has  count  idx  all
@@ -1030,8 +1037,15 @@ each  map  filter  toObject  toJSON
 match. Header and metadata keys compare case-insensitively; query and form keys are case-sensitive.
 Entries with `disabled: true` remain visible to scripts but are omitted from the wire.
 
-`pm.request.body` exposes mutable `mode` and `raw` properties. `urlencoded` is always a property
-list, including for non-form bodies, so calling `pm.request.body.urlencoded.toJSON()` is safe.
+`pm.request.body` exposes mutable `mode` and `raw` properties. `urlencoded` and `formdata` are
+always property lists, including for other bodies, so calling `pm.request.body.formdata.toJSON()` is
+safe. A `formdata` entry also carries its part's `type`, `src`, and `contentType`, and `add` and
+`upsert` take them in the entry object:
+
+```js
+pm.request.body.formdata.upsert({ key: "clientid", value: "2", type: "text" });
+pm.request.body.formdata.add({ key: "receipt", type: "file", src: "./fixtures/receipt.pdf" });
+```
 
 ```js
 const fields = {};
