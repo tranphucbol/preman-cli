@@ -22,7 +22,7 @@ use preman_workspace::discover::find_workspace;
 use preman_workspace::paths::node_id_for;
 use regex::Regex;
 
-use crate::args::{Parsed, parse_args};
+use crate::args::{FLOW_COMMAND, Parsed, parse_args};
 use crate::color::{bold, yellow};
 use crate::desktop::open_in_app;
 use crate::history::Recording;
@@ -50,7 +50,6 @@ const TIMEOUT_DEPRECATION: &str =
     "--timeout now means the whole-run budget; use --timeout-request for the per-call deadline";
 const END_OF_FLAGS: &str = "--";
 const IMPORT_COMMAND: &str = "import";
-const FLOW_COMMAND: &str = "flow";
 const USAGE_HINT: &str = "run `preman --help` for usage";
 const HELP_TEMPLATE: &str = include_str!("help.txt");
 
