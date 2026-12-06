@@ -1,0 +1,44 @@
+$ preman flow run login-profile -e QC --scenario admin --input http_url=http://127.0.0.1:18765
++0.000  Start    http_url=http://127.0.0.1:18765 user=admin    ok
++0.022  Login    POST http://127.0.0.1:18765/login  200 · 4 ms  2 tests passed
++0.027  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 1 ms  1 test passed
++0.027  Output   "admin"                                       ok
++0.027  Viewer   {"status":200,"statusText":"OK","headers":{"content-type":"application/json","d…  ok
+output profile = {"status":200,"statusText":"OK","headers":{"content-type":"application/json","date":"Sun, 06 Dec 2026 15:19:53 GMT","co…
+output user = "admin"
+Completed in 27 ms. 5 nodes, 5 firings.
+(exit 0)
+$ preman flow run login-profile -e QC --scenario admin
++0.000  Start    http_url=http://127.0.0.1:9 user=admin        ok
++0.009  Login    POST http://127.0.0.1:9/login  connect ECONNREFUSED 127.0.0.1:9  failed
+Login failed: connect ECONNREFUSED 127.0.0.1:9.
+(exit 2)
+$ preman flow run login-profile -e QC --scenario admin --input http_url=http://127.0.0.1:18766
++0.000  Start    http_url=http://127.0.0.1:18766 user=admin    ok
++0.015  Login    POST http://127.0.0.1:18766/login  200 · 3 ms  2 tests passed
++0.019  Profile  GET http://127.0.0.1:18766/profile?tab=main&page=2  200 · 0 ms  1 of 1 test failed
+Profile failed 1 of 1 test. "bearer auth reached the server": expected undefined to equal 'main'.
+(exit 4)
+$ preman flow log last
+Login then profile · run #3 · 2026-12-06 15:19:53 · via cli · scenario admin · environment QC
++0.000  Start    http_url=http://127.0.0.1:18766 user=admin    ok
++0.015  Login    POST http://127.0.0.1:18766/login  200 · 3 ms  2 tests passed
++0.019  Profile  GET http://127.0.0.1:18766/profile?tab=main&page=2  200 · 0 ms  1 of 1 test failed
+Profile failed 1 of 1 test. "bearer auth reached the server": expected undefined to equal 'main'.
+(exit 0)
+$ preman flow list
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliev/admin-api
+
+flows
+  Login then profile           postman/flows/login-profile.flow  5 nodes   ok  inputs http_url, user  scenarios admin, guest
+  Echo                         postman/flows/nested.flow         3 nodes   ok  inputs http_url
+  Echo through a module        postman/flows/with-module.flow    3 nodes   ok  inputs http_url
+  Echo beside an unknown node  postman/flows/with-unknown.flow   5 nodes   ok  inputs http_url
+(exit 0)
+$ preman flow runs
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliev/admin-api
+
+  #3  2026-12-06 15:19:53  Login then profile  tests-failed (exit 4)  19 ms  cli · OpenCode · flow-cli-1796570393243
+  #2  2026-12-06 15:19:53  Login then profile  node-failed (exit 2)  9 ms  cli · OpenCode · flow-cli-1796570393219
+  #1  2026-12-06 15:19:53  Login then profile  completed  27 ms  cli · OpenCode · flow-cli-1796570393175
+(exit 0)
