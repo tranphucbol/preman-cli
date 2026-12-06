@@ -116,6 +116,7 @@ code, each naming the ADRs it came from.
 | [100](100-an-agents-requests-are-drafts-until-saved.md)                    | An agent's requests are drafts in the app's profile until the user saves them              |
 | [101](101-a-request-resolves-once-after-the-scripts.md)                    | A request resolves once, after the pre-request scripts                                     |
 | [102](102-the-app-carries-the-cli-and-keeps-it-updated.md)                 | The desktop app carries the CLI, puts it on the PATH when asked and keeps it up to date    |
+| [103](103-a-form-body-lives-in-body-content.md)                            | A form body lives in `body.content`, as the Postman format writes it                       |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -626,5 +627,10 @@ previous run's id; its cost is that a script reads templates where it used to re
 102 puts the CLI inside the desktop app: the release CLI is embedded in the app's binary, so every
 update carries it on every platform, Settings → Command line installs it on the PATH without an
 administrator, and each newer app that starts brings the installed copy up to date.
+
+103 reads a form body from `body.content`, as the Postman format writes it: `urlencoded` fields and
+`formdata` parts alike, in the runner, lint, the Body tab and `pm.request.body.formdata`. preman's
+own `body.urlencoded` and `body.formdata` keep working, but lint asks to move them, because Postman
+drops them and sends no body.
 
 `TEMPLATE.md` is the shape of a new one.
