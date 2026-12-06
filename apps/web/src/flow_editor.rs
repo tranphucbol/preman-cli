@@ -27,7 +27,7 @@ use crate::flow_toolbar::Toolbar;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::edit::{Draft, new_id};
-use crate::model::flow::geometry::{NODE_WIDTH, Point, snap};
+use crate::model::flow::geometry::{Point, TASK_WIDTH, snap};
 use crate::model::flow::run::{Lineage, Run, Runs};
 use crate::model::flow::view::Viewport;
 use crate::model::response::Tone;
@@ -89,6 +89,13 @@ pub enum Panel {
     Runs,
 }
 
+/// What a card's attached panel shows of its last firing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Io {
+    Input,
+    Output,
+}
+
 /// The floating surfaces the toolbar opens above itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Popup {
@@ -134,6 +141,12 @@ pub struct FlowState {
     pub expanded: Signal<HashSet<String>>,
     /// A card is being dragged: the selection rides a little higher while it moves.
     pub dragging: Signal<bool>,
+    /// The cards whose variables are folded to their header.
+    pub folded: Signal<HashSet<String>>,
+    /// The card whose Input | Output panel stays open after it is deselected.
+    pub pinned: Signal<Option<String>>,
+    /// The side of a firing that panel shows.
+    pub io: Signal<Io>,
     /// The field the inspector puts focus in when it opens.
     pub focus_field: Signal<Option<String>>,
     pub history: Resource<Vec<FlowRunRow>>,
@@ -303,7 +316,7 @@ impl FlowState {
             return;
         }
         let pos = Position {
-            x: snap(at.x - NODE_WIDTH / 2.0),
+            x: snap(at.x - TASK_WIDTH / 2.0),
             y: snap(at.y),
         };
         let op = FlowEditOp::AddNode {
@@ -515,6 +528,9 @@ pub fn FlowEditor(node_id: String) -> Element {
         popup: Signal::new(None),
         expanded: Signal::new(HashSet::new()),
         dragging: Signal::new(false),
+        folded: Signal::new(HashSet::new()),
+        pinned: Signal::new(None),
+        io: Signal::new(Io::Output),
         focus_field: Signal::new(None),
         history,
     });

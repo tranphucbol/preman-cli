@@ -2,26 +2,35 @@
 //! position and the density's row height. Nothing is measured from the DOM (plan 034, decision
 //! 21), so a hit test, a fit and an edge route agree with what is painted without a layout pass.
 
-use protocol::flow::{NodeId, NodeView, PortId};
+use protocol::flow::{NodeId, PortId};
 
-/// Every node is this wide; a title that does not fit is truncated.
-pub const NODE_WIDTH: f64 = 288.0;
-/// A port's handle: a data port's circle, a trigger's diamond a pixel smaller, centred on the
-/// card's edge.
-pub const HANDLE: f64 = 10.0;
-/// The invisible square around a handle that still picks it.
+/// A card's width by its form: an entry (Start) is narrow, a sink shows a value so it is widest.
+pub const ENTRY_WIDTH: f64 = 220.0;
+pub const TASK_WIDTH: f64 = 300.0;
+pub const SINK_WIDTH: f64 = 320.0;
+/// A port's handle: a short bar centred on the card's edge, half of it outside.
+pub const HANDLE_WIDTH: f64 = 6.0;
+pub const HANDLE_HEIGHT: f64 = 18.0;
+/// The invisible box around a handle that still picks it.
 pub const HANDLE_HIT: f64 = 20.0;
-/// How much taller than a list row a card's header is, and how much shorter a port row and the
-/// error line under the summary.
-const HEADER_EXTRA: f64 = 12.0;
-const PORT_LESS: f64 = 2.0;
+/// How much taller than a list row a card's parts are: the header band, an entry's title row (it
+/// has no band), a port row, a variables header and a variable row. The error line is shorter.
+const HEADER_EXTRA: f64 = 16.0;
+const TITLE_EXTRA: f64 = 20.0;
+const PORT_EXTRA: f64 = 4.0;
+const FOLD_EXTRA: f64 = 6.0;
+const ITEM_EXTRA: f64 = 12.0;
 const ERROR_LESS: f64 = 8.0;
-/// The gap between a card's inputs and its outputs, a hairline across its middle.
-const SEPARATOR: f64 = 8.0;
-/// The space under a card's last row.
+/// The inset summary box is two rows less a little, with this much room above and below it.
+const BOX_LESS: f64 = 4.0;
+pub const BOX_MARGIN: f64 = 8.0;
+/// A sink's value body is this many rows tall.
+const BODY_ROWS: f64 = 5.0;
+/// The space above a card's port rows, and under its last part.
+const GAP: f64 = 4.0;
 const END: f64 = 6.0;
 /// The radius an edge turns with.
-pub const ELBOW: f64 = 6.0;
+pub const ELBOW: f64 = 10.0;
 /// How far an arrow key nudges a node, and the step a dropped node snaps to.
 pub const GRID: f64 = 8.0;
 /// The straight run out of an output and into an input before an edge turns.
@@ -89,111 +98,207 @@ impl Rect {
     }
 }
 
-/// The lines a card has besides its header and ports: its kind and its last run decide them.
+/// What a card is drawn as, from its kind's behaviour and ports: an entry has nothing in and
+/// lists what it starts with, a sink shows the value it was given, a task is everything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Parts {
-    /// A line under the header naming the request, or the kind's one summary field.
-    pub summary: bool,
-    /// A line under that with the error the node failed with.
+pub enum Form {
+    Entry,
+    #[default]
+    Task,
+    Sink,
+}
+
+impl Form {
+    pub fn width(self) -> f64 {
+        match self {
+            Self::Entry => ENTRY_WIDTH,
+            Self::Task => TASK_WIDTH,
+            Self::Sink => SINK_WIDTH,
+        }
+    }
+}
+
+/// Which parts a card has and where each port's handle goes, by port id. The kind's descriptor
+/// and the shown run decide it (`view::plan`), so this module knows neither.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Plan {
+    pub form: Form,
+    /// The inset box naming the request, or the kind's summary field.
+    pub request: bool,
+    /// The line with the error the node failed with.
     pub error: bool,
+    /// The variables section folded to its header.
+    pub folded: bool,
+    /// Ports on an entry's title row, at its right edge.
+    pub title: Vec<PortId>,
+    /// Port rows: inputs on the left, outputs on the right, sharing rows.
+    pub left: Vec<PortId>,
+    pub right: Vec<PortId>,
+    /// Ports grown from a list (variables, an entry's inputs), one row each, under a header
+    /// except on an entry; `list_outputs` puts their handles on the right edge.
+    pub list: Vec<PortId>,
+    pub list_outputs: bool,
 }
 
 /// Where each part of a card starts, from the card's top, and the heights it is built from: all
 /// of them from the density's row, so a denser row makes a smaller card.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Layout {
+    pub width: f64,
+    /// The header band, or an entry's title row.
     pub header: f64,
-    pub summary: Option<f64>,
+    pub request: Option<f64>,
+    pub request_height: f64,
     pub error: Option<f64>,
-    /// The first input row and the first output row; outputs follow every input.
-    pub inputs: f64,
-    pub outputs: f64,
-    /// The hairline between inputs and outputs, when a card has both.
-    pub separator: Option<f64>,
+    pub error_height: f64,
+    /// The first port row, and how many there are.
+    pub ports: f64,
+    pub rows: usize,
     pub port: f64,
+    /// The variables header, when the list has one.
+    pub fold: Option<f64>,
+    pub fold_height: f64,
+    /// The first list row, and each one's height; none is drawn when folded.
+    pub list: f64,
+    pub item: f64,
+    pub body: Option<f64>,
+    pub body_height: f64,
     pub height: f64,
 }
 
 impl Layout {
-    /// The header, the summary and error lines, one row per input, the separator, one row per
-    /// output, then a little room: only as tall as the rows the card has.
-    pub fn of(parts: Parts, inputs: usize, outputs: usize, row: f64) -> Self {
-        let header = row + HEADER_EXTRA;
-        let port = row - PORT_LESS;
+    /// The header, the summary box, the error line, the port rows, the variables and a sink's
+    /// value, then a little room: only as tall as the parts the card has.
+    pub fn of(plan: &Plan, row: f64) -> Self {
+        let entry = plan.form == Form::Entry;
+        let header = row + if entry { TITLE_EXTRA } else { HEADER_EXTRA };
+        let request_height = row * 2.0 - BOX_LESS;
+        let error_height = row - ERROR_LESS;
+        let port = row + PORT_EXTRA;
+        let fold_height = row + FOLD_EXTRA;
+        let item = row + ITEM_EXTRA;
+        let body_height = row * BODY_ROWS;
         let mut y = header;
-        let mut line = |present: bool, height: f64| {
-            present.then(|| {
-                let top = y;
-                y += height;
-                top
-            })
-        };
-        let summary = line(parts.summary, row);
-        let error = line(parts.error, row - ERROR_LESS);
-        let first = y;
-        y += port * inputs as f64;
-        let separator = (inputs > 0 && outputs > 0).then(|| {
-            let middle = y + SEPARATOR / 2.0;
-            y += SEPARATOR;
-            middle
+        let request = plan.request.then(|| {
+            let top = y + BOX_MARGIN;
+            y = top + request_height + BOX_MARGIN;
+            top
         });
-        let outputs_top = y;
-        y += port * outputs as f64 + END;
+        let error = plan.error.then(|| {
+            let top = y;
+            y += error_height;
+            top
+        });
+        let rows = plan.left.len().max(plan.right.len());
+        if rows > 0 && request.is_none() {
+            y += GAP;
+        }
+        let ports = y;
+        y += port * rows as f64;
+        let fold = (!plan.list.is_empty() && !entry).then(|| {
+            let top = y;
+            y += fold_height;
+            top
+        });
+        let list = y;
+        if !(plan.folded && fold.is_some()) {
+            y += item * plan.list.len() as f64;
+        }
+        let body = (plan.form == Form::Sink).then(|| {
+            let top = y;
+            y += body_height;
+            top
+        });
         Self {
+            width: plan.form.width(),
             header,
-            summary,
+            request,
+            request_height,
             error,
-            inputs: first,
-            outputs: outputs_top,
-            separator,
+            error_height,
+            ports,
+            rows,
             port,
-            height: y,
+            fold,
+            fold_height,
+            list,
+            item,
+            body,
+            body_height,
+            height: y + END,
+        }
+    }
+
+    /// The centre of port row `index`.
+    pub fn port_centre(&self, index: usize) -> f64 {
+        self.ports + self.port * index as f64 + self.port / 2.0
+    }
+
+    /// The centre of list row `index`, or of the variables header when they are folded.
+    pub fn item_centre(&self, index: usize, folded: bool) -> f64 {
+        match self.fold {
+            Some(fold) if folded => fold + self.fold_height / 2.0,
+            _ => self.list + self.item * index as f64 + self.item / 2.0,
         }
     }
 }
 
-/// One node as drawn: its box, its parts and where each port's handle sits, in world coordinates.
+/// One node as drawn: its box, its plan and where each port's handle sits, in world coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeShape {
     pub id: NodeId,
     pub rect: Rect,
-    pub parts: Parts,
+    pub plan: Plan,
     pub layout: Layout,
     pub inputs: Vec<(PortId, Point)>,
     pub outputs: Vec<(PortId, Point)>,
 }
 
 impl NodeShape {
-    pub fn of(view: &NodeView, at: Point, parts: Parts, row: f64) -> Self {
-        let layout = Layout::of(parts, view.inputs.len(), view.outputs.len(), row);
-        let centre = |top: f64, index: usize| at.y + top + layout.port * index as f64 + layout.port / 2.0;
+    pub fn of(id: &str, plan: Plan, at: Point, row: f64) -> Self {
+        let layout = Layout::of(&plan, row);
+        let (left, right) = (at.x, at.x + layout.width);
+        let place = |x: f64, y: f64, port: &PortId| (port.clone(), Point::new(x, at.y + y));
+        let mut inputs: Vec<(PortId, Point)> = plan
+            .left
+            .iter()
+            .enumerate()
+            .map(|(index, port)| place(left, layout.port_centre(index), port))
+            .collect();
+        let mut outputs: Vec<(PortId, Point)> = plan
+            .title
+            .iter()
+            .map(|port| place(right, layout.header / 2.0, port))
+            .chain(
+                plan.right
+                    .iter()
+                    .enumerate()
+                    .map(|(index, port)| place(right, layout.port_centre(index), port)),
+            )
+            .collect();
+        let edge = if plan.list_outputs { right } else { left };
+        let listed = plan
+            .list
+            .iter()
+            .enumerate()
+            .map(|(index, port)| place(edge, layout.item_centre(index, plan.folded), port));
+        if plan.list_outputs {
+            outputs.extend(listed);
+        } else {
+            inputs.extend(listed);
+        }
         Self {
-            id: view.id.clone(),
+            id: id.to_owned(),
             rect: Rect {
                 x: at.x,
                 y: at.y,
-                width: NODE_WIDTH,
+                width: layout.width,
                 height: layout.height,
             },
-            parts,
+            plan,
             layout,
-            inputs: view
-                .inputs
-                .iter()
-                .enumerate()
-                .map(|(index, port)| (port.id.clone(), Point::new(at.x, centre(layout.inputs, index))))
-                .collect(),
-            outputs: view
-                .outputs
-                .iter()
-                .enumerate()
-                .map(|(index, port)| {
-                    (
-                        port.id.clone(),
-                        Point::new(at.x + NODE_WIDTH, centre(layout.outputs, index)),
-                    )
-                })
-                .collect(),
+            inputs,
+            outputs,
         }
     }
 
@@ -329,88 +434,132 @@ pub fn snap(value: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use protocol::flow::{PortRole, PortView};
-
     use super::*;
 
     const ROW: f64 = 28.0;
 
-    fn port(id: &str) -> PortView {
-        PortView {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            role: PortRole::Data,
-            required: false,
-            has_default: false,
-        }
+    fn ids(ids: &[&str]) -> Vec<PortId> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
     }
 
-    fn view(inputs: &[&str], outputs: &[&str]) -> NodeView {
-        NodeView {
-            id: "n".to_owned(),
-            type_id: "t@1".to_owned(),
-            title: "N".to_owned(),
-            known: true,
-            inputs: inputs.iter().map(|id| port(id)).collect(),
-            outputs: outputs.iter().map(|id| port(id)).collect(),
-            problems: Vec::new(),
+    fn task(left: &[&str], right: &[&str], list: &[&str]) -> Plan {
+        Plan {
+            left: ids(left),
+            right: ids(right),
+            list: ids(list),
+            ..Plan::default()
         }
     }
 
     #[test]
-    fn given_inputs_and_outputs_when_shaped_then_each_port_has_its_own_row_outputs_under_the_separator() {
+    fn given_inputs_and_outputs_when_shaped_then_they_share_rows_and_the_variables_follow() {
         let shape = NodeShape::of(
-            &view(&["a", "b", "c"], &["x"]),
+            "n",
+            Plan {
+                request: true,
+                ..task(&["send"], &["success", "fail"], &["v1", "v2"])
+            },
             Point::new(10.0, 20.0),
-            Parts::default(),
             ROW,
         );
 
-        // A 40 header, three 26 input rows, an 8 separator, one 26 output row, 6 under it.
-        assert_eq!(shape.rect.height, 40.0 + 78.0 + 8.0 + 26.0 + 6.0);
-        assert_eq!(shape.rect.width, NODE_WIDTH);
-        assert_eq!(shape.layout.separator, Some(40.0 + 78.0 + 4.0));
-        assert_eq!(shape.input("b"), Some(Point::new(10.0, 20.0 + 40.0 + 26.0 + 13.0)));
+        // A 44 header, an 8 + 52 + 8 request box, two 32 port rows, a 34 variables header,
+        // two 40 variable rows, 6 under them.
+        assert_eq!(shape.rect.height, 44.0 + 68.0 + 64.0 + 34.0 + 80.0 + 6.0);
+        assert_eq!(shape.rect.width, TASK_WIDTH);
+        assert_eq!(shape.layout.request, Some(44.0 + 8.0));
+        assert_eq!(shape.input("send"), Some(Point::new(10.0, 20.0 + 112.0 + 16.0)));
         assert_eq!(
-            shape.output("x"),
-            Some(Point::new(10.0 + NODE_WIDTH, 20.0 + 40.0 + 78.0 + 8.0 + 13.0))
+            shape.output("success").map(|at| at.y),
+            shape.input("send").map(|at| at.y)
         );
+        assert_eq!(
+            shape.output("fail"),
+            Some(Point::new(10.0 + TASK_WIDTH, 20.0 + 112.0 + 32.0 + 16.0))
+        );
+        assert_eq!(shape.input("v2"), Some(Point::new(10.0, 20.0 + 210.0 + 40.0 + 20.0)));
     }
 
     #[test]
-    fn given_a_node_with_only_outputs_when_shaped_then_it_has_no_empty_half_and_no_separator() {
-        let start = NodeShape::of(&view(&[], &["x", "y"]), Point::default(), Parts::default(), ROW);
+    fn given_folded_variables_when_shaped_then_their_handles_meet_on_the_header() {
+        let open = NodeShape::of("n", task(&["send"], &[], &["v1", "v2"]), Point::default(), ROW);
+        let folded = NodeShape::of(
+            "n",
+            Plan {
+                folded: true,
+                ..task(&["send"], &[], &["v1", "v2"])
+            },
+            Point::default(),
+            ROW,
+        );
 
-        assert_eq!(start.rect.height, 40.0 + 52.0 + 6.0);
-        assert_eq!(start.layout.separator, None);
-        assert_eq!(start.output("x").map(|at| at.y), Some(40.0 + 13.0));
+        let header = open.layout.fold.map(|top| top + 17.0);
+        assert_eq!(folded.input("v1").map(|at| at.y), header);
+        assert_eq!(folded.input("v2").map(|at| at.y), header);
+        assert_eq!(folded.rect.height, open.rect.height - 80.0);
     }
 
     #[test]
-    fn given_a_summary_and_an_error_when_shaped_then_the_ports_start_under_both_lines() {
-        let plain = NodeShape::of(&view(&["a"], &[]), Point::default(), Parts::default(), ROW);
-        let parts = Parts {
-            summary: true,
-            error: true,
-        };
-        let failed = NodeShape::of(&view(&["a"], &[]), Point::default(), parts, ROW);
-
-        assert_eq!(failed.layout.summary, Some(40.0));
-        assert_eq!(failed.layout.error, Some(40.0 + ROW));
-        let lower = ROW + ROW - ERROR_LESS;
-        assert_eq!(
-            failed.input("a").map(|at| at.y),
-            plain.input("a").map(|at| at.y + lower)
+    fn given_an_entry_when_shaped_then_it_is_narrow_and_its_inputs_are_output_rows() {
+        let start = NodeShape::of(
+            "s",
+            Plan {
+                form: Form::Entry,
+                title: ids(&["all"]),
+                list: ids(&["url", "user"]),
+                list_outputs: true,
+                ..Plan::default()
+            },
+            Point::default(),
+            ROW,
         );
-        assert_eq!(failed.rect.height, plain.rect.height + lower);
+
+        assert_eq!(start.rect.width, ENTRY_WIDTH);
+        assert_eq!(start.layout.fold, None);
+        assert_eq!(start.output("all"), Some(Point::new(ENTRY_WIDTH, 24.0)));
+        assert_eq!(start.output("user"), Some(Point::new(ENTRY_WIDTH, 48.0 + 40.0 + 20.0)));
+        assert_eq!(start.rect.height, 48.0 + 80.0 + 6.0);
+        assert!(start.inputs.is_empty());
+    }
+
+    #[test]
+    fn given_a_failed_sink_when_shaped_then_the_error_sits_above_its_ports_and_the_value_below() {
+        let plain = NodeShape::of(
+            "v",
+            Plan {
+                form: Form::Sink,
+                ..task(&["value"], &[], &[])
+            },
+            Point::default(),
+            ROW,
+        );
+        let failed = NodeShape::of(
+            "v",
+            Plan {
+                form: Form::Sink,
+                error: true,
+                ..task(&["value"], &[], &[])
+            },
+            Point::default(),
+            ROW,
+        );
+
+        assert_eq!(plain.rect.width, SINK_WIDTH);
+        assert_eq!(failed.layout.error, Some(44.0));
+        let lower = ROW - ERROR_LESS;
+        assert_eq!(
+            failed.input("value").map(|at| at.y),
+            plain.input("value").map(|at| at.y + lower)
+        );
+        assert_eq!(plain.layout.body, Some(44.0 + 4.0 + 32.0));
     }
 
     #[test]
     fn given_a_denser_row_when_shaped_then_every_coordinate_follows_the_token() {
-        let compact = NodeShape::of(&view(&["a", "b"], &[]), Point::default(), Parts::default(), 24.0);
+        let compact = NodeShape::of("n", task(&["a", "b"], &[], &[]), Point::default(), 24.0);
 
-        assert_eq!(compact.rect.height, 36.0 + 44.0 + 6.0);
-        assert_eq!(compact.input("b").map(|at| at.y), Some(36.0 + 22.0 + 11.0));
+        assert_eq!(compact.rect.height, 40.0 + 4.0 + 56.0 + 6.0);
+        assert_eq!(compact.input("b").map(|at| at.y), Some(40.0 + 4.0 + 28.0 + 14.0));
     }
 
     #[test]

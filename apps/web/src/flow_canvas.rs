@@ -6,26 +6,24 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use protocol::flow::{
-    FieldKind, FlowEditOp, FlowView, KindDescriptor, PortRole, PortSide, PortSource, Position, duration,
+    DynamicPorts, FieldKind, FlowEditOp, FlowView, KindDescriptor, NodeView, PortRole, PortSide, PortSource, PortView,
+    Position, ValueShape, duration,
 };
 use serde_json::Value;
 
 use crate::dom;
-use crate::flow_editor::{
-    CANVAS_SELECTOR, FlowState, InspectorTab, Panel, Selection, cancel_flow, group_glyph, shown_run,
-};
+use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, group_glyph, shown_run};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
-use crate::menu::{ContextMenu, Entry};
 use crate::method::{Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, node_position};
 use crate::model::flow::geometry::{
-    GRID, HANDLE, HANDLE_HIT, NODE_WIDTH, NodeShape, Point, Rect, midpoint, path, route, snap,
+    Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, TASK_WIDTH, midpoint, path,
+    route, snap,
 };
-use crate::model::flow::run::{Lineage, Look, NodeLook, Phase};
+use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, packet_text};
 use crate::model::flow::view::{EdgeShape, Hit, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
-use crate::popover::{Align, Anchor};
 use crate::session::{FlowDrop, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::WorkspaceStore;
@@ -39,12 +37,9 @@ const WHEEL_ZOOM: f64 = 0.01;
 /// The room the edge layer keeps round the nodes, so a route that leaves them stays drawn.
 const EDGE_PAD: f64 = 64.0;
 /// A wire's width on screen, at every zoom.
-const WIRE_WIDTH: f64 = 1.5;
-/// A trigger's diamond is a pixel smaller than a data port's circle, so both read the same size.
-const TRIGGER_HANDLE: f64 = HANDLE - 1.0;
-const HANDLE_BORDER: f64 = 1.5;
+const WIRE_WIDTH: f64 = 2.0;
 /// How wide a line is to the pointer.
-const EDGE_HIT: f64 = 8.0;
+const EDGE_HIT: f64 = 10.0;
 /// The gap between the flow and the ghosts of nodes an older run had.
 const GHOST_GAP: f64 = 48.0;
 /// The dot grid's pitch at zoom 1.
@@ -64,42 +59,87 @@ pub const INSET: f64 = 16.0;
 const FLOAT_ROOM: f64 = 56.0;
 const NONE_VALUE: &str = "—";
 const GLYPH_TINT: &str = "text-glyph";
+/// A card's kind glyph is a little larger than a chrome icon: it heads a 44px band.
+const GLYPH_SIZE: u32 = 18;
 const NO_REQUEST: &str = "Pick a request";
+const NO_VALUE: &str = "Run the flow to see the value here.";
+const NO_FIRING: &str = "Run the flow to see what this block took and gave.";
+/// What a variables header counts when the kind's list field has no label.
+const VARIABLES: &str = "variables";
+/// Words in a variable's key that make its inline value masked.
+const SECRET_WORDS: [&str; 5] = ["secret", "password", "token", "apikey", "api_key"];
+/// A status from here up is a failure: its chip is drawn in danger.
+const HTTP_FAILURE: u64 = 400;
+/// How deep a JSON tree opens by itself, how far each level steps in, how many children one
+/// level lists and the size of its carets.
+const OPEN_DEPTH: usize = 2;
+const JSON_INDENT: f64 = 14.0;
+const JSON_LIMIT: usize = 200;
+const JSON_CARET: u32 = 10;
+/// The attached panel's gap under its card.
+const IO_GAP: f64 = 8.0;
 
-/// A card is opaque and casts its own shadow: the one surface inside a pane that floats. Nothing
-/// in it is boxed or banded; spacing parts its areas, a hairline its inputs from its outputs.
-const NODE: &str = "absolute rounded-node bg-node shadow-node outline-none";
+/// A card is opaque and casts its own shadow and halo, the ring Postman frames every block with:
+/// the one surface inside a pane that floats.
+const NODE: &str = "group/card absolute rounded-node bg-node shadow-node outline-none";
 /// Selected or being dragged: lifted higher, and above its neighbours.
-const NODE_LIFTED: &str = "absolute z-drag rounded-node bg-node shadow-node-lift outline-none";
+const NODE_LIFTED: &str = "group/card absolute z-drag rounded-node bg-node shadow-node-lift outline-none";
 /// Dragged: the lifted card rides two pixels up while it moves.
-const NODE_DRAGGED: &str = "absolute z-drag -translate-y-0.5 rounded-node bg-node shadow-node-lift outline-none";
+const NODE_DRAGGED: &str =
+    "group/card absolute z-drag -translate-y-0.5 rounded-node bg-node shadow-node-lift outline-none";
 /// The border is drawn over the card, so a part's offset is the same with or without it.
-const NODE_EDGE: &str = "pointer-events-none absolute inset-0 rounded-node border";
+const NODE_EDGE: &str = "pointer-events-none absolute inset-0 rounded-node";
 /// The header band: its own neutral tone over the body, square at the bottom where a `line`
 /// hairline parts it from the body, the card's radius at the top so the card's border wraps both.
 const HEADER: &str =
     "absolute inset-x-0 top-0 flex items-center gap-2 rounded-t-node border-b border-line bg-node-head px-3";
 /// Only while editing: a run on the card makes the header a reading surface, not a handle.
 const HEADER_EDITING: &str = "hover:bg-hover";
-const SUMMARY: &str = "absolute inset-x-0 flex items-baseline gap-1.5 px-3 text-left text-xs";
-const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 truncate px-3 text-xs text-danger";
+/// An entry has no band: Postman marks a trigger with a stripe down its left edge instead.
+const STRIPE: &str = "pointer-events-none absolute inset-y-0 left-0 w-3 rounded-l-node bg-accent";
+const ENTRY_TITLE: &str = "absolute top-0 right-0 left-3 flex items-center gap-2 px-3";
+const MODE: &str =
+    "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
+/// The inset box naming the request: one step down from the card, the faint separator round it.
+const REQUEST_BOX: &str = "absolute inset-x-2.5 flex flex-col items-start justify-center gap-0.5 rounded-[6px] border border-line bg-node-well px-2.5 text-left";
+const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center truncate px-3 text-xs text-danger";
 const PORT_ROW: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-3 px-3.5 text-xs text-ink-dim";
-const PORT_LABEL: &str = "max-w-1/2 shrink-0 truncate";
-const PORT_VALUE: &str = "min-w-0 truncate font-mono text-2xs text-ink-faint";
-const SEPARATOR: &str = "pointer-events-none absolute inset-x-3.5 h-px bg-line";
-/// A handle's hit square: invisible, centred on the card's edge, the visible mark in its middle.
-const HANDLE_BOX: &str = "absolute flex items-center justify-center";
+const TYPE_MARK: &str = "relative shrink-0 font-mono text-2xs text-ink-faint";
+/// The data dot on a type mark: a packet went through the port in the run on show.
+const DATA_DOT: &str = "absolute -top-0.5 -right-1.5 size-1.5 rounded-full bg-flow-data";
+const DATA_DOT_INLINE: &str = "size-1.5 rounded-full bg-flow-data";
+const FOLD: &str = "absolute inset-x-0 flex items-center gap-1.5 border-y border-line bg-node-head px-3 text-xs text-ink-dim hover:text-ink";
+const ITEM_ROW: &str = "absolute inset-x-0 flex items-center gap-2 px-3.5 text-xs";
+/// What feeds a wired variable, or the path it reads: a quiet bordered chip.
+const CHIP: &str =
+    "flex h-[26px] max-w-[60%] min-w-0 items-center gap-1.5 rounded-sm border border-line px-1.5 text-xs";
+/// An unwired variable's value, typed in place.
+const INLINE: &str =
+    "flex h-[26px] w-1/2 min-w-0 items-center rounded-sm border border-line bg-node-well focus-within:border-accent";
+const BODY: &str = "absolute inset-x-0 overflow-hidden px-3 py-2";
+const CHIP_STATUS: &str = "rounded-sm border px-1.5 font-mono text-xs font-semibold tabular-nums";
+const JSON_ROW: &str = "flex items-center gap-1 py-px font-mono text-2xs leading-5";
+/// A handle's hit square: invisible, centred on the card's edge, the visible bar in its middle.
+const HANDLE_BOX: &str = "group absolute flex items-center justify-center";
 const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
 const MINI_BUTTON: &str =
     "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink";
-/// The bar that floats over the selected card: the menus' surface.
-const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-popover border border-line-strong bg-panel p-0.5 whitespace-nowrap shadow-float";
-const NODE_BAR_BUTTON: &str = "flex h-control shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs text-ink hover:bg-hover disabled:text-ink-faint disabled:hover:bg-transparent";
+/// The panel attached under the selected card: the same width, the selection's accent round it.
+const IO_PANEL: &str =
+    "absolute z-menu flex flex-col overflow-hidden rounded-node border-2 border-accent bg-node shadow-node-lift";
+const IO_TAB: &str =
+    "flex h-full items-center gap-1.5 border-b-2 border-transparent text-xs text-ink-dim hover:text-ink";
+const IO_TAB_ACTIVE: &str =
+    "flex h-full items-center gap-1.5 border-b-2 border-flow-data text-xs font-semibold text-ink";
+/// The pill that floats over the selected card: the menus' surface.
+const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-full border border-line-strong bg-panel px-1 whitespace-nowrap shadow-float";
+const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-full text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
 const NODE_BAR_SPLIT: &str = "mx-0.5 h-4 w-px bg-line";
 /// How high the bar is, and its gap above the card.
 const NODE_BAR_HEIGHT: f64 = 34.0;
 const NODE_BAR_GAP: f64 = 8.0;
-const RUN_FROM_HERE: &str = "The engine starts a flow at its start node; starting from one node is not built yet.";
+const RUN_FROM_HERE: &str =
+    "Run from here: the engine starts a flow at its start node; starting from one node is not built yet.";
 /// Where a duplicated node lands, from the original.
 const DUPLICATE_OFFSET: f64 = 32.0;
 
@@ -144,10 +184,11 @@ pub fn provide_scene(state: FlowState, session: SessionStore) -> Memo<Scene> {
         let draft = state.draft.read();
         let kinds = session.flow_kinds.read().clone().unwrap_or_default();
         let failed = failed.read();
+        let folded = state.folded.read();
         match draft.as_ref() {
             Some(Draft {
                 doc, view: Some(view), ..
-            }) => Scene::of(doc, view, &kinds, row, &failed),
+            }) => Scene::of(doc, view, &kinds, row, &failed, &folded),
             _ => Scene::default(),
         }
     });
@@ -213,6 +254,8 @@ enum Click {
     Field(String),
     /// The request a card's summary names.
     Open(String),
+    /// A card's variables header: folds them or unfolds them.
+    Fold,
 }
 
 /// A press on the canvas that became a drag.
@@ -396,7 +439,8 @@ pub fn FlowCanvas() -> Element {
                         };
                         let click = dom::target_attribute(&event, "data-open-field")
                             .map(Click::Field)
-                            .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open));
+                            .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open))
+                            .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold));
                         state.select(selected);
                         Gesture::Move { from: world, node, origins, moved: false, click }
                     }
@@ -492,6 +536,12 @@ pub fn FlowCanvas() -> Element {
                     }
                     Gesture::Move { moved: false, click: Some(Click::Open(request)), .. } => {
                         open_node(workspace, &request);
+                    }
+                    Gesture::Move { node, moved: false, click: Some(Click::Fold), .. } => {
+                        let mut folded = state.folded.write();
+                        if !folded.remove(&node) {
+                            folded.insert(node);
+                        }
                     }
                     Gesture::Connect { node, port, to, .. } => {
                         let hit = scene.peek().hit(to, state.viewport.peek().zoom);
@@ -663,8 +713,8 @@ fn shown(value: Option<&Value>) -> (String, bool) {
     }
 }
 
-/// The world layer's contents: edges under nodes. It reads no viewport, so a pan repaints only
-/// the transform above it.
+/// The world layer's contents: edges under cards, the selected card's Input | Output panel over
+/// them all. It reads no viewport, so a pan repaints only the transform above it.
 #[component]
 fn SceneLayer(row: f64) -> Element {
     let state = use_context::<FlowState>();
@@ -709,6 +759,12 @@ fn SceneLayer(row: f64) -> Element {
         look.map_or(0.0, |look| look.t_ms)
     };
     let order = scene.reading_order(row);
+    // The panel opens under the one selected card while nothing moves, and stays where pinned.
+    let panel = match (&selected, dragging) {
+        (Selection::Nodes(nodes), false) if nodes.len() == 1 => Some(nodes[0].clone()),
+        _ => state.pinned.read().clone(),
+    }
+    .filter(|node| scene.node(node).is_some());
 
     // The edge layer is as large as what it draws, so a click on a line lands on it.
     let bounds = scene.bounds().unwrap_or_default();
@@ -734,6 +790,17 @@ fn SceneLayer(row: f64) -> Element {
         into.0 |= lit;
         into.1 = Some((edge.source.as_str(), edge.source_port.as_str()));
     }
+    let carried = |node: &str, port: &str| {
+        look.is_some_and(|look| look.packets.contains_key(&(node.to_owned(), port.to_owned())))
+    };
+    let named = |node: &str, port: &str| {
+        let source = view.nodes.iter().find(|candidate| candidate.id == node);
+        let title = source.map_or_else(|| node.to_owned(), |source| source.title.clone());
+        let label = source
+            .and_then(|source| source.outputs.iter().find(|candidate| candidate.id == port))
+            .map_or_else(|| port.to_owned(), |port| port.label.clone());
+        (title, label)
+    };
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
     let tree = workspace.tree.read().clone();
 
@@ -802,37 +869,25 @@ fn SceneLayer(row: f64) -> Element {
                 {
                     let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
                     let config = doc.pointer(&format!("/flow/nodes/{id}/config")).cloned().unwrap_or(Value::Null);
-                    let paths = input_paths(kind, &config);
-                    let packet = |node: &str, port: &str| {
-                        look.map(|look| look.packets.get(&(node.to_owned(), port.to_owned())).cloned().unwrap_or_else(|| NONE_VALUE.to_owned()))
-                    };
-                    let inputs = node
-                        .inputs
-                        .iter()
-                        .map(|port| {
-                            let (lit, from) = wired.get(&(id.as_str(), port.id.as_str())).copied().unwrap_or_default();
-                            let path = paths.iter().find(|(port_id, _)| *port_id == port.id).map(|(_, path)| path.clone());
-                            PortLook {
-                                joined: from.is_some(),
-                                lit,
-                                path: path.is_some(),
-                                value: path.or_else(|| from.and_then(|(node, port)| packet(node, port)).or_else(|| look.map(|_| NONE_VALUE.to_owned()))),
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    let outputs = node
-                        .outputs
-                        .iter()
-                        .map(|port| {
-                            let wire = wired.get(&(id.as_str(), port.id.as_str())).copied();
-                            PortLook {
-                                joined: wire.is_some(),
-                                lit: wire.is_some_and(|(lit, _)| lit),
-                                path: false,
-                                value: packet(&id, &port.id),
-                            }
-                        })
-                        .collect::<Vec<_>>();
+                    let mut marks = HashMap::new();
+                    for port in &node.inputs {
+                        let (lit, from) = wired.get(&(id.as_str(), port.id.as_str())).copied().unwrap_or_default();
+                        marks.insert(port.id.clone(), PortMark {
+                            joined: from.is_some(),
+                            lit,
+                            carried: from.is_some_and(|(node, port)| carried(node, port)),
+                            from: from.map(|(node, port)| named(node, port)),
+                        });
+                    }
+                    for port in &node.outputs {
+                        let wire = wired.get(&(id.as_str(), port.id.as_str())).copied();
+                        marks.insert(port.id.clone(), PortMark {
+                            joined: wire.is_some(),
+                            lit: wire.is_some_and(|(lit, _)| lit),
+                            carried: carried(&id, &port.id),
+                            from: None,
+                        });
+                    }
                     let collection = kind
                         .and_then(|kind| Sections::of(kind).request)
                         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(|path| collection_of(&tree, path)))
@@ -846,14 +901,14 @@ fn SceneLayer(row: f64) -> Element {
                             kind: kind.cloned(),
                             config,
                             look: look.and_then(|look| look.nodes.get(&id)).cloned(),
+                            taken: look.and_then(|look| look.taken.get(&id)).cloned().unwrap_or_default(),
                             ran: look.is_some(),
                             ended: look.is_some() && !live,
                             now,
                             selected: selected.has(&id),
                             dragging: dragging && selected.has(&id),
                             dim: lineage.as_ref().is_some_and(|lineage: &Lineage| !lineage.nodes.contains(&id)),
-                            inputs,
-                            outputs,
+                            marks,
                             collection,
                             tint,
                         }
@@ -869,11 +924,16 @@ fn SceneLayer(row: f64) -> Element {
                     div {
                         key: "ghost-{ghost}",
                         class: "pointer-events-none absolute flex h-row items-center rounded-node border border-dashed border-line-strong px-3 font-mono text-xs text-ink-faint",
-                        style: "left: {x}px; top: {y}px; width: {NODE_WIDTH}px",
+                        style: "left: {x}px; top: {y}px; width: {TASK_WIDTH}px",
                         "data-ghost": "{ghost}",
                         "{ghost}"
                     }
                 }
+            }
+        }
+        if let Some(node) = panel {
+            for node in std::iter::once(node) {
+                IoPanel { key: "{node}", node }
             }
         }
     }
@@ -882,67 +942,141 @@ fn SceneLayer(row: f64) -> Element {
 /// A port's wires: whether one is lit, and the output that feeds an input.
 type Wired<'a> = (bool, Option<(&'a str, &'a str)>);
 
-/// The inputs a kind takes from a config list whose item names a path into what arrives (a
-/// request variable read from `body.token`): the path stands in that input's row.
-fn input_paths(kind: Option<&KindDescriptor>, config: &Value) -> Vec<(String, String)> {
-    let Some(kind) = kind else {
-        return Vec::new();
-    };
-    kind.dynamic_ports
-        .iter()
-        .filter(|ports| ports.side == PortSide::Input)
-        .filter_map(|ports| match &ports.source {
-            PortSource::ConfigList { list, .. } => {
-                Some((ports.prefix.as_ref(), config.get(list.as_ref())?.as_array()?))
-            }
-            _ => None,
-        })
-        .flat_map(|(prefix, items)| {
-            items.iter().filter_map(move |item| {
-                let id = item.get("id")?.as_str()?;
-                let path = item.get("value")?.as_str().filter(|path| !path.is_empty())?;
-                Some((format!("{prefix}{id}"), path.to_owned()))
-            })
-        })
-        .collect()
-}
-
 /// One port as its row and handle draw it.
 #[derive(Debug, Clone, PartialEq, Default)]
-struct PortLook {
+struct PortMark {
     joined: bool,
     lit: bool,
-    /// The value shows a path the input reads, not a packet.
-    path: bool,
-    /// What the row previews: the path, the latest packet, or `—`; nothing while no run shows.
-    value: Option<String>,
+    /// A packet went through it in the run on show: its type mark gets the data dot.
+    carried: bool,
+    /// What feeds an input: the source card's title and its port's label.
+    from: Option<(String, String)>,
 }
 
-/// One node card, drawn from its kind's descriptor and the run on show alone: a header, the one
-/// field the kind summarises, the error a failed firing ended with, then a row per input and a
-/// row per output. Every other field lives in the side panel's Config tab.
+/// The mark after a data port's label: what its packet holds, as the descriptor knows it.
+fn shape_mark(shape: ValueShape) -> &'static str {
+    match shape {
+        ValueShape::Object => "()",
+        ValueShape::List => "[]",
+        ValueShape::Text => "Aa",
+        ValueShape::Number => "123",
+        ValueShape::Any => "?",
+    }
+}
+
+/// The descriptor's port a port id came from, fixed or grown from a config list, and the list
+/// item it was grown from.
+fn grown_from<'a>(
+    kind: &'a KindDescriptor,
+    config: &'a Value,
+    port: &str,
+) -> Option<(&'a DynamicPorts, Option<(&'a str, &'a Value)>)> {
+    kind.dynamic_ports.iter().find_map(|ports| {
+        let id = port.strip_prefix(ports.prefix.as_ref())?;
+        let item = match &ports.source {
+            PortSource::ConfigList { list, .. } => config
+                .get(list.as_ref())
+                .and_then(Value::as_array)
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+                })
+                .map(|item| (list.as_ref(), item)),
+            _ => None,
+        };
+        Some((ports, item))
+    })
+}
+
+/// What a port's packet holds: its spec's shape, a grown port's item's own type, or the shape
+/// its list gives every item.
+fn shape_of(kind: Option<&KindDescriptor>, config: &Value, port: &str) -> ValueShape {
+    let Some(kind) = kind else {
+        return ValueShape::Any;
+    };
+    if let Some(spec) = kind
+        .inputs
+        .iter()
+        .chain(kind.outputs.iter())
+        .find(|spec| spec.id == port)
+    {
+        return spec.shape;
+    }
+    match grown_from(kind, config, port) {
+        Some((ports, item)) => item
+            .and_then(|(_, item)| item.pointer("/typeDef/type"))
+            .and_then(Value::as_str)
+            .and_then(ValueShape::of_type)
+            .unwrap_or(ports.shape),
+        None => ValueShape::Any,
+    }
+}
+
+/// A variable's key looks like it holds a secret, so its inline value is masked.
+fn secret(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|word| key.contains(word))
+}
+
+/// A port's label as a row writes it: a trigger with the signal glyph before it, a data port
+/// with its type mark after it, the mark dotted when a packet went through.
+fn port_label(port: &PortView, shape: ValueShape, carried: bool) -> Element {
+    if port.role == PortRole::Trigger {
+        return rsx! {
+            span { class: "flex min-w-0 items-center gap-1.5",
+                {glyph(icons::SIGNAL, MARK_SIZE, "shrink-0 text-glyph")}
+                span { class: "truncate", "{port.label}" }
+            }
+        };
+    }
+    rsx! {
+        span { class: "flex min-w-0 items-center gap-1.5",
+            span { class: "truncate", "{port.label}" }
+            {type_mark(shape, carried)}
+        }
+    }
+}
+
+fn type_mark(shape: ValueShape, carried: bool) -> Element {
+    rsx! {
+        span { class: TYPE_MARK, "data-carried": "{carried}",
+            "{shape_mark(shape)}"
+            if carried {
+                span { class: DATA_DOT }
+            }
+        }
+    }
+}
+
+/// One node card, drawn from its kind's descriptor and the run on show alone, the way Postman
+/// draws a block: a header band, the request it sends in an inset box, the error a failed
+/// firing ended with, rows where inputs and outputs share a line, its variables, and for a sink
+/// the value it was given. Every other field lives in the side panel's Config tab.
 #[component]
 fn Card(
     shape: NodeShape,
-    node: protocol::flow::NodeView,
+    node: NodeView,
     kind: Option<KindDescriptor>,
     config: Value,
     look: Option<NodeLook>,
+    taken: Vec<String>,
     ran: bool,
     ended: bool,
     now: f64,
     selected: bool,
     dragging: bool,
     dim: bool,
-    inputs: Vec<PortLook>,
-    outputs: Vec<PortLook>,
+    marks: HashMap<String, PortMark>,
     collection: String,
     tint: &'static str,
 ) -> Element {
     let state = use_context::<FlowState>();
     let id = node.id.clone();
     let layout = shape.layout;
+    let plan = &shape.plan;
     let rect = shape.rect;
+    let entry = plan.form == Form::Entry;
     let summary = look.as_ref().and_then(|look| look.summary.as_ref());
     let failed = summary.is_some_and(|summary| summary.failed);
     // A node still waiting when its run ended never fired either.
@@ -958,12 +1092,14 @@ fn Card(
         _ => "idle",
     };
     let sections = kind.as_ref().map(Sections::of).unwrap_or_default();
-    let label_of = |port: &str| {
+    let port_view = |port: &str| {
         node.inputs
             .iter()
+            .chain(node.outputs.iter())
             .find(|candidate| candidate.id == port)
-            .map_or_else(|| port.to_owned(), |port| port.label.clone())
     };
+    let label_of = |port: &str| port_view(port).map_or_else(|| port.to_owned(), |port| port.label.clone());
+    let mark = |port: &str| marks.get(port).cloned().unwrap_or_default();
     let status = match look.as_ref() {
         _ if never => rsx! { span { class: "shrink-0 text-xs text-ink-faint", "never ran" } },
         Some(NodeLook {
@@ -999,27 +1135,33 @@ fn Card(
                 }
             }
         }
-        _ if node.inputs.is_empty() && !ran => match sections.list {
-            Some(field) => {
-                let count = config
-                    .get(field.key.as_ref())
-                    .and_then(Value::as_array)
-                    .map_or(0, Vec::len);
-                let noun = field.label.to_lowercase();
-                rsx! { span { class: "shrink-0 text-xs text-ink-faint tabular-nums", "{count} {noun}" } }
-            }
-            None => rsx! {},
-        },
         _ => rsx! {},
     };
+    // A sink with a choice of how it shows its value puts that choice where the status goes,
+    // the way Postman's display block reads `Response (Auto)`.
+    let mode = (plan.form == Form::Sink)
+        .then(|| {
+            kind.as_ref()?.fields.iter().find_map(|field| match &field.kind {
+                FieldKind::Choice { options } => {
+                    let current = config
+                        .get(field.key.as_ref())
+                        .and_then(Value::as_str)
+                        .or_else(|| options.first().map(AsRef::as_ref))
+                        .unwrap_or_default();
+                    Some((field.key.to_string(), capitalised(current)))
+                }
+                _ => None,
+            })
+        })
+        .flatten();
     let edge_class = if selected {
-        "border-accent"
+        "border-2 border-accent"
     } else if failed {
-        "border-danger"
+        "border border-danger"
     } else if !node.known {
-        "border-dashed border-line-strong"
+        "border border-dashed border-line-strong"
     } else {
-        "border-node-border"
+        "border border-node-border"
     };
     let glyph_path = kind.as_ref().map_or(icons::REQUEST, |kind| group_glyph(kind.group).0);
     let title = if node.known {
@@ -1059,6 +1201,24 @@ fn Card(
         _ => NODE,
     };
     let opacity = if dim || never { "opacity-42" } else { "" };
+    let header_class = if ran {
+        HEADER.to_owned()
+    } else {
+        format!("{HEADER} {HEADER_EDITING}")
+    };
+    let list_noun = sections
+        .list
+        .map_or_else(|| VARIABLES.to_owned(), |field| field.label.to_lowercase());
+    let list_noun = match list_noun.strip_suffix('s') {
+        Some(one) if plan.list.len() == 1 => one.to_owned(),
+        _ => list_noun,
+    };
+    let folded = plan.folded;
+    // Rows of shared ports: an input on the left, an output on the right.
+    let rows = (0..layout.rows)
+        .map(|index| (plan.left.get(index).cloned(), plan.right.get(index).cloned()))
+        .collect::<Vec<_>>();
+    let value = sink_value(&taken, plan, &label_of);
 
     rsx! {
         div {
@@ -1075,35 +1235,55 @@ fn Card(
                     state.select(Selection::Nodes(vec![focus_id.clone()]));
                 }
             },
-            div {
-                class: if ran { HEADER.to_owned() } else { format!("{HEADER} {HEADER_EDITING}") },
-                style: "height: {layout.header}px",
-                {glyph(glyph_path, ICON_SIZE, &format!("shrink-0 {tint}"))}
-                if node.known {
-                    span { class: "min-w-0 flex-1 truncate text-sm font-semibold text-ink", "{title}" }
-                } else {
-                    span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
+            if entry {
+                span { class: STRIPE }
+                div { class: ENTRY_TITLE, style: "height: {layout.header}px",
+                    span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "{title}" }
+                    {status}
                 }
-                {status}
+            } else {
+                div { class: header_class, style: "height: {layout.header}px",
+                    {glyph(glyph_path, GLYPH_SIZE, &format!("shrink-0 {tint}"))}
+                    if node.known {
+                        span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "{title}" }
+                    } else {
+                        span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
+                    }
+                    if let Some((key, current)) = mode {
+                        button {
+                            r#type: "button",
+                            tabindex: "-1",
+                            class: MODE,
+                            "data-open-field": "{key}",
+                            "data-mode": "{current}",
+                            "{current}"
+                            {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
+                        }
+                    } else {
+                        {status}
+                    }
+                }
             }
-            if let (Some(top), Some(line)) = (layout.summary, line) {
+            if let (Some(top), Some(line)) = (layout.request, line) {
                 match line {
                     Line::Request { path, method, name } => rsx! {
                         button {
                             r#type: "button",
                             tabindex: "-1",
-                            class: "{SUMMARY} hover:underline",
-                            style: "top: {top}px; height: {shape.layout.port + 2.0}px",
+                            class: REQUEST_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px",
                             title: "Open the request",
                             "data-open-request": "{path}",
+                            span { class: "w-full truncate text-xs text-ink-faint", "{collection}" }
                             if name.is_empty() {
-                                span { class: "truncate text-ink-faint", "{NO_REQUEST}" }
+                                span { class: "truncate text-xs text-ink-faint", "{NO_REQUEST}" }
                             } else {
-                                if !method.is_empty() {
-                                    span { class: "shrink-0 font-mono text-2xs font-semibold uppercase {method_class(Some(method.as_str()))}", "{method}" }
+                                span { class: "flex w-full min-w-0 items-baseline gap-1.5",
+                                    if !method.is_empty() {
+                                        span { class: "shrink-0 font-mono text-2xs font-semibold uppercase {method_class(Some(method.as_str()))}", "{method}" }
+                                    }
+                                    span { class: "min-w-0 truncate text-xs text-ink", "{name}" }
                                 }
-                                span { class: "min-w-0 truncate text-ink-dim", "{name}" }
-                                span { class: "ml-auto max-w-1/3 shrink-0 truncate text-ink-faint", "{collection}" }
                             }
                         }
                     },
@@ -1111,65 +1291,145 @@ fn Card(
                         button {
                             r#type: "button",
                             tabindex: "-1",
-                            class: SUMMARY,
-                            style: "top: {top}px; height: {shape.layout.port + 2.0}px",
+                            class: REQUEST_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px",
                             "data-open-field": "{key}",
-                            span { class: "shrink-0 text-ink-faint", "{label}" }
-                            span { class: "min-w-0 truncate font-mono text-2xs text-ink-dim", "{text}" }
+                            span { class: "w-full truncate text-xs text-ink-faint", "{label}" }
+                            span { class: "w-full truncate font-mono text-2xs text-ink", "{text}" }
                         }
                     },
                 }
             }
             if let (Some(top), Some(error)) = (layout.error, error) {
-                p { class: ERROR_LINE, style: "top: {top}px", title: "{error}", "data-error": "{id}", "{error}" }
+                p { class: ERROR_LINE, style: "top: {top}px; height: {layout.error_height}px", title: "{error}", "data-error": "{id}", "{error}" }
             }
-            for (index, (port, look)) in node.inputs.iter().zip(&inputs).enumerate() {
+            for (index, (left, right)) in rows.into_iter().enumerate() {
                 div {
-                    key: "in-row-{port.id}",
+                    key: "row-{index}",
                     class: PORT_ROW,
-                    style: "top: {layout.inputs + layout.port * index as f64}px; height: {layout.port}px",
-                    span { class: PORT_LABEL, "{port.label}" }
-                    if let Some(value) = &look.value {
-                        span { class: "{PORT_VALUE} ml-auto", "data-value": if look.path { "path" } else { "packet" }, "{value}" }
+                    style: "top: {layout.ports + layout.port * index as f64}px; height: {layout.port}px",
+                    if let Some(port) = left.as_deref().and_then(port_view) {
+                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                    }
+                    span { class: "flex-1" }
+                    if let Some(port) = right.as_deref().and_then(port_view) {
+                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
                     }
                 }
             }
-            if let Some(top) = layout.separator {
-                div { class: SEPARATOR, style: "top: {top}px" }
+            if let Some(top) = layout.fold {
+                button {
+                    r#type: "button",
+                    tabindex: "-1",
+                    class: FOLD,
+                    style: "top: {top}px; height: {layout.fold_height}px",
+                    "aria-expanded": "{!folded}",
+                    "data-fold": "{id}",
+                    {glyph(icons::CARET_RIGHT, MARK_SIZE, if folded { "shrink-0 text-glyph" } else { "shrink-0 rotate-90 text-glyph" })}
+                    "{plan.list.len()} {list_noun}"
+                }
             }
-            for (index, (port, look)) in node.outputs.iter().zip(&outputs).enumerate() {
-                div {
-                    key: "out-row-{port.id}",
-                    class: PORT_ROW,
-                    style: "top: {layout.outputs + layout.port * index as f64}px; height: {layout.port}px",
-                    if let Some(value) = &look.value {
-                        span { class: PORT_VALUE, "data-value": "packet", "{value}" }
+            if !(folded && layout.fold.is_some()) {
+                for (index, port) in plan.list.iter().enumerate() {
+                    if let Some(view) = port_view(port) {
+                        {
+                            let top = layout.list + layout.item * index as f64;
+                            let shape = shape_of(kind.as_ref(), &config, port);
+                            let mark = mark(port);
+                            let item = kind.as_ref().and_then(|kind| grown_from(kind, &config, port)).and_then(|(_, item)| item);
+                            let reads = item
+                                .and_then(|(_, item)| item.get("value"))
+                                .and_then(Value::as_str)
+                                .filter(|path| !path.is_empty() && mark.joined)
+                                .map(str::to_owned);
+                            rsx! {
+                                div {
+                                    key: "item-{port}",
+                                    class: ITEM_ROW,
+                                    style: "top: {top}px; height: {layout.item}px",
+                                    "data-item": "{port}",
+                                    span { class: "min-w-0 shrink truncate text-ink-dim", "{view.label}" }
+                                    span { class: "flex-1" }
+                                    if plan.list_outputs {
+                                        {type_mark(shape, mark.carried)}
+                                    } else if let Some(path) = reads {
+                                        span { class: CHIP, title: "Read from {path}", "data-chip": "path",
+                                            {glyph(icons::TARGET, MARK_SIZE, "shrink-0 text-glyph")}
+                                            span { class: "min-w-0 truncate font-mono text-2xs text-ink", "{path}" }
+                                            {type_mark(shape, mark.carried)}
+                                        }
+                                    } else if let Some((source, label)) = &mark.from {
+                                        span { class: CHIP, "data-chip": "source",
+                                            span { class: "min-w-0 truncate text-ink-faint", "{source}" }
+                                            span { class: "min-w-0 truncate text-ink", "{label}" }
+                                        }
+                                    } else if let Some((list, item)) = item {
+                                        InlineValue {
+                                            node: id.clone(),
+                                            list: list.to_owned(),
+                                            item: item.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                                            value: item.get("value").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                                            mark: shape_mark(shape),
+                                            masked: secret(&view.label),
+                                            label: view.label.clone(),
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    span { class: "{PORT_LABEL} ml-auto text-right", "{port.label}" }
                 }
             }
-            for (index, (port, look)) in node.inputs.iter().zip(&inputs).enumerate() {
-                Handle {
-                    key: "in-{port.id}",
-                    port: port.id.clone(),
-                    label: port.label.clone(),
-                    side: PortSide::Input,
-                    role: port.role,
-                    centre: layout.inputs + layout.port * index as f64 + layout.port / 2.0,
-                    joined: look.joined,
-                    lit: look.lit,
+            if let Some(top) = layout.body {
+                div { class: BODY, style: "top: {top}px; height: {layout.body_height}px", "data-body": "{id}",
+                    match value {
+                        Some(value) => rsx! { SinkValue { value } },
+                        None => rsx! { p { class: "text-xs text-ink-faint", "{NO_VALUE}" } },
+                    }
                 }
             }
-            for (index, (port, look)) in node.outputs.iter().zip(&outputs).enumerate() {
+            for port in plan.title.iter() {
                 Handle {
-                    key: "out-{port.id}",
-                    port: port.id.clone(),
-                    label: port.label.clone(),
+                    key: "title-{port}",
+                    port: port.clone(),
+                    label: label_of(port),
                     side: PortSide::Output,
-                    role: port.role,
-                    centre: layout.outputs + layout.port * index as f64 + layout.port / 2.0,
-                    joined: look.joined,
-                    lit: look.lit,
+                    centre: layout.header / 2.0,
+                    joined: mark(port).joined,
+                    lit: mark(port).lit,
+                }
+            }
+            for (index, port) in plan.left.iter().enumerate() {
+                Handle {
+                    key: "in-{port}",
+                    port: port.clone(),
+                    label: label_of(port),
+                    side: PortSide::Input,
+                    centre: layout.port_centre(index),
+                    joined: mark(port).joined,
+                    lit: mark(port).lit,
+                }
+            }
+            for (index, port) in plan.right.iter().enumerate() {
+                Handle {
+                    key: "out-{port}",
+                    port: port.clone(),
+                    label: label_of(port),
+                    side: PortSide::Output,
+                    centre: layout.port_centre(index),
+                    joined: mark(port).joined,
+                    lit: mark(port).lit,
+                }
+            }
+            for (index, port) in plan.list.iter().enumerate() {
+                Handle {
+                    key: "list-{port}",
+                    port: port.clone(),
+                    label: label_of(port),
+                    side: if plan.list_outputs { PortSide::Output } else { PortSide::Input },
+                    centre: layout.item_centre(index, folded),
+                    joined: mark(port).joined,
+                    lit: mark(port).lit,
                 }
             }
             span { class: "{NODE_EDGE} {edge_class}" }
@@ -1177,38 +1437,226 @@ fn Card(
     }
 }
 
-/// What a card writes under its title.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// What a sink's card shows: the one value it took, or each it took under its port's label.
+fn sink_value(taken: &[String], plan: &Plan, label_of: &dyn Fn(&str) -> String) -> Option<Value> {
+    match taken {
+        [] => None,
+        [one] => Some(parsed(one)),
+        many => {
+            let ports = plan.left.iter().chain(plan.list.iter()).collect::<Vec<_>>();
+            if ports.len() == many.len() {
+                Some(Value::Object(
+                    ports
+                        .iter()
+                        .zip(many)
+                        .map(|(port, text)| (label_of(port), parsed(text)))
+                        .collect(),
+                ))
+            } else {
+                Some(Value::Array(many.iter().map(|text| parsed(text)).collect()))
+            }
+        }
+    }
+}
+
+/// A packet's text as JSON, or as the text it is when it is not (or was cut short).
+fn parsed(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
+}
+
+/// A sink's value: a response's status as a chip with its reason, then its body (or the whole
+/// value) as a tree.
+#[component]
+fn SinkValue(value: Value) -> Element {
+    let status = value.get("status").and_then(Value::as_u64);
+    let reason = value
+        .get("statusText")
+        .or_else(|| value.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let shown = match (status, value.get("body")) {
+        (Some(_), Some(body)) => body.clone(),
+        _ => value.clone(),
+    };
+    rsx! {
+        if let Some(code) = status {
+            div { class: "mb-1.5 flex items-center gap-2",
+                span {
+                    class: if code < HTTP_FAILURE { "{CHIP_STATUS} border-ok text-ok" } else { "{CHIP_STATUS} border-danger text-danger" },
+                    "data-status": "{code}",
+                    "{code}"
+                }
+                span { class: "truncate text-xs text-ink-dim", "{reason}" }
+            }
+        }
+        JsonNode { name: None, value: shown, depth: 0 }
+    }
+}
+
+/// An unwired variable's value, typed on the card: `Aa | value`, masked when its key looks
+/// secret. A change rewrites the list it belongs to, so undo puts the old list back.
+#[component]
+fn InlineValue(
+    node: String,
+    list: String,
+    item: String,
+    value: String,
+    mark: &'static str,
+    masked: bool,
+    label: String,
+) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    rsx! {
+        label { class: INLINE,
+            onpointerdown: move |event| event.stop_propagation(),
+            onkeydown: move |event| event.stop_propagation(),
+            span { class: "shrink-0 border-r border-line px-1.5 font-mono text-2xs text-ink-faint", "{mark}" }
+            input {
+                class: "h-full min-w-0 flex-1 bg-transparent px-1.5 font-mono text-2xs text-ink outline-none placeholder:text-ink-faint",
+                r#type: if masked { "password" } else { "text" },
+                "aria-label": "{label}",
+                placeholder: "value",
+                value: "{value}",
+                "data-inline": "{item}",
+                onchange: move |event| {
+                    let text = event.value();
+                    let draft = state.draft.peek();
+                    let Some(items) = draft
+                        .as_ref()
+                        .and_then(|draft| draft.doc.pointer(&format!("/flow/nodes/{node}/config/{list}")))
+                        .and_then(Value::as_array)
+                        .cloned()
+                    else {
+                        return;
+                    };
+                    drop(draft);
+                    let items = items
+                        .into_iter()
+                        .map(|mut entry| {
+                            if entry.get("id").and_then(Value::as_str) == Some(item.as_str())
+                                && let Some(entry) = entry.as_object_mut()
+                            {
+                                entry.insert("value".to_owned(), Value::String(text.clone()));
+                            }
+                            entry
+                        })
+                        .collect();
+                    state.edit(session, workspace, vec![FlowEditOp::SetField {
+                        node: node.clone(),
+                        path: vec![list.clone()],
+                        value: Value::Array(items),
+                    }]);
+                },
+            }
+        }
+    }
+}
+
+/// One value in a JSON tree: a key in the syntax theme's property colour, a scalar in its own,
+/// an object or a list folded to its count until opened.
+#[component]
+fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
+    let mut open = use_signal(|| depth < OPEN_DEPTH);
+    let indent = format!("padding-left: {}px", depth as f64 * JSON_INDENT);
+    let key = name.map(|name| {
+        rsx! {
+            span { class: "shrink-0 whitespace-nowrap", style: "color: var(--syntax-property)", "{name}" }
+            span { class: "shrink-0 text-ink-faint", ":" }
+        }
+    });
+    let (children, count, mark): (Vec<(String, Value)>, String, &str) = match &value {
+        Value::Object(map) => (
+            map.iter()
+                .take(JSON_LIMIT)
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            plural(map.len(), "key"),
+            "()",
+        ),
+        Value::Array(items) => (
+            items
+                .iter()
+                .take(JSON_LIMIT)
+                .enumerate()
+                .map(|(index, value)| (index.to_string(), value.clone()))
+                .collect(),
+            plural(items.len(), "item"),
+            "[]",
+        ),
+        scalar => {
+            let (text, colour) = match scalar {
+                Value::String(text) => (format!("\"{text}\""), "var(--syntax-string)"),
+                Value::Number(number) => (number.to_string(), "var(--syntax-number)"),
+                other => (other.to_string(), "var(--syntax-atom)"),
+            };
+            return rsx! {
+                div { class: JSON_ROW, style: indent,
+                    span { class: "w-3 shrink-0" }
+                    {key}
+                    span { class: "min-w-0 truncate", style: "color: {colour}", "{text}" }
+                }
+            };
+        }
+    };
+    let caret = if open() {
+        "shrink-0 rotate-90 text-glyph"
+    } else {
+        "shrink-0 text-glyph"
+    };
+    rsx! {
+        button {
+            r#type: "button",
+            class: "{JSON_ROW} w-full text-left hover:bg-hover",
+            style: indent,
+            "aria-expanded": "{open()}",
+            onclick: move |_| open.toggle(),
+            {glyph(icons::CARET_RIGHT, JSON_CARET, caret)}
+            {key}
+            span { class: "text-ink-faint", "{count} {mark}" }
+        }
+        if open() {
+            for (name, value) in children {
+                JsonNode { key: "{name}", name: Some(name), value, depth: depth + 1 }
+            }
+        }
+    }
+}
+
+fn plural(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
+/// What a card writes in its inset box.
 #[derive(Debug, Clone, PartialEq)]
 enum Line {
     Request { path: String, method: String, name: String },
     Field { key: String, label: String, text: String },
 }
 
-/// A port's handle on the card's edge: a data port a circle, a trigger a diamond; hollow while
-/// free, filled with the wire's colour once wired, accent on a lit path. Its box is the hit area.
+/// A port's handle on the card's edge: a short bar, half outside, accent on a lit path and a
+/// little larger under the pointer. Its box is the hit area.
 #[component]
-fn Handle(
-    port: String,
-    label: String,
-    side: PortSide,
-    role: PortRole,
-    centre: f64,
-    joined: bool,
-    lit: bool,
-) -> Element {
+fn Handle(port: String, label: String, side: PortSide, centre: f64, joined: bool, lit: bool) -> Element {
     let (edge, side_name) = match side {
         PortSide::Input => ("left", "input"),
         PortSide::Output => ("right", "output"),
     };
-    let paint = match (lit, joined) {
-        (true, _) => "border-accent bg-accent",
-        (false, true) => "border-wire bg-wire",
-        (false, false) => "border-wire bg-node hover:border-accent",
-    };
-    let (size, shape) = match role {
-        PortRole::Trigger => (TRIGGER_HANDLE, "rotate-45 rounded-xs"),
-        _ => (HANDLE, "rounded-full"),
-    };
+    let paint = if lit { "bg-accent" } else { "bg-flow-handle" };
     let reach = HANDLE_HIT / 2.0;
     rsx! {
         span {
@@ -1218,22 +1666,155 @@ fn Handle(
             "data-port": "{port}",
             "data-side": side_name,
             "data-joined": "{joined}",
+            "data-lit": "{lit}",
             span {
-                class: "pointer-events-none {shape} {paint}",
-                style: "width: {size}px; height: {size}px; border-width: {HANDLE_BORDER}px",
+                class: "pointer-events-none rounded-[3px] transition-transform group-hover:scale-125 {paint}",
+                style: "width: {HANDLE_WIDTH}px; height: {HANDLE_HEIGHT}px",
             }
         }
     }
 }
 
-/// The bar over the selected card: what a node can do next, from its descriptor.
+/// The panel attached under a selected (or pinned) card: what its latest firing in the run on
+/// show took and gave, port by port, as JSON trees.
+#[component]
+fn IoPanel(node: String) -> Element {
+    let mut state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let SceneMemo(scene) = use_context::<SceneMemo>();
+    let scene = scene.read();
+    let Some(shape) = scene.node(&node) else {
+        return rsx! {};
+    };
+    let rect = shape.rect;
+    let draft = state.draft.read();
+    let view = draft.as_ref().and_then(|draft| draft.view.as_ref());
+    let ports = view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == node));
+    let label = |port: &str, outputs: bool| {
+        ports
+            .and_then(|ports| {
+                if outputs { &ports.outputs } else { &ports.inputs }
+                    .iter()
+                    .find(|candidate| candidate.id == port)
+            })
+            .map_or_else(|| port.to_owned(), |port| port.label.clone())
+    };
+    let runs = session.flow_runs.read();
+    let replayed = state.replayed.read();
+    let file = state.node_id.read();
+    let run = shown_run(&runs, &replayed, &state.pick.read(), &file);
+    let fold = run.map(|run| match *state.scrub.read() {
+        Some(seq) => run.at(seq),
+        None => run.fold.clone(),
+    });
+    let feeds = scene
+        .edges
+        .iter()
+        .filter(|edge| edge.target == node)
+        .map(|edge| {
+            (
+                edge.target_port.as_str(),
+                edge.source.as_str(),
+                edge.source_port.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let firing = fold.as_ref().and_then(|fold| fold.latest(&node));
+    let inputs = match (&fold, firing) {
+        (Some(fold), Some(firing)) => fold
+            .inputs_of(firing, &feeds)
+            .into_iter()
+            .map(|(port, packet)| (label(&port, false), packet_text(&packet)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let outputs = firing
+        .map(|firing| {
+            firing
+                .emitted
+                .iter()
+                .map(|(port, packet)| (label(port, true), packet_text(packet)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let side = (state.io)();
+    let pinned = state.pinned.read().as_deref() == Some(node.as_str());
+    let shown = if side == Io::Input {
+        inputs.clone()
+    } else {
+        outputs.clone()
+    };
+    let tab = |io: Io, name: &'static str, id: &'static str, has: bool| {
+        let active = side == io;
+        rsx! {
+            button {
+                id,
+                r#type: "button",
+                role: "tab",
+                "aria-selected": "{active}",
+                class: if active { IO_TAB_ACTIVE } else { IO_TAB },
+                onclick: move |_| state.io.set(io),
+                "{name}"
+                if has {
+                    span { class: DATA_DOT_INLINE }
+                }
+            }
+        }
+    };
+    let pin_node = node.clone();
+    rsx! {
+        div {
+            id: "flow-io-panel",
+            class: IO_PANEL,
+            style: "left: {rect.x}px; top: {rect.bottom() + IO_GAP}px; width: {rect.width}px",
+            "data-io-node": "{node}",
+            onpointerdown: move |event| event.stop_propagation(),
+            onwheel: move |event| event.stop_propagation(),
+            div { class: "flex h-9 shrink-0 items-center gap-4 border-b border-line px-3", role: "tablist",
+                {tab(Io::Input, "Input", "flow-io-input", !inputs.is_empty())}
+                {tab(Io::Output, "Output", "flow-io-output", !outputs.is_empty())}
+                span { class: "flex-1" }
+                button {
+                    id: "flow-io-pin",
+                    r#type: "button",
+                    class: MINI_BUTTON,
+                    "aria-label": if pinned { "Unpin the panel" } else { "Pin the panel" },
+                    title: if pinned { "Unpin the panel" } else { "Pin the panel" },
+                    "aria-pressed": "{pinned}",
+                    onclick: move |_| state.pinned.set(if pinned { None } else { Some(pin_node.clone()) }),
+                    {glyph(if pinned { icons::PINNED } else { icons::PIN }, ICON_SIZE, "")}
+                }
+            }
+            div { class: "max-h-72 min-h-0 overflow-auto py-1",
+                if firing.is_none() {
+                    p { class: "px-3 py-2 text-xs text-ink-faint", "{NO_FIRING}" }
+                } else if shown.is_empty() {
+                    p { class: "px-3 py-2 text-xs text-ink-faint", if side == Io::Input { "It took nothing." } else { "It gave nothing." } }
+                }
+                for (name, text) in shown {
+                    section { key: "{name}", "data-io-port": "{name}",
+                        div { class: "flex h-7 items-center gap-2 px-3 text-xs",
+                            {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
+                            span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{name}" }
+                            span { class: "shrink-0 font-mono text-2xs text-ink-faint", "JSON" }
+                        }
+                        div { class: "px-2 pb-1",
+                            JsonNode { name: None, value: parsed(&text), depth: 0 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pill over the selected card: what a node can do next, from its descriptor, as icons.
 #[component]
 fn NodeToolbar(node: String) -> Element {
-    let mut state = use_context::<FlowState>();
+    let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
-    let mut more = use_signal(|| None::<Anchor>);
     let viewport = (state.viewport)();
     let Some(rect) = scene.read().node(&node).map(|shape| shape.rect) else {
         return rsx! {};
@@ -1269,7 +1850,9 @@ fn NodeToolbar(node: String) -> Element {
         format!("left: {}px; right: auto", left.max(INSET))
     };
     let top = (rect.y * viewport.zoom + viewport.y - NODE_BAR_GAP - NODE_BAR_HEIGHT).max(INSET);
-    let (response_node, more_node) = (node.clone(), node.clone());
+    let act = move |action: NodeAction, node: String| {
+        move |_: MouseEvent| node_action(state, session, workspace, &node, action)
+    };
     rsx! {
         div {
             id: "flow-node-toolbar",
@@ -1283,60 +1866,53 @@ fn NodeToolbar(node: String) -> Element {
                 r#type: "button",
                 class: NODE_BAR_BUTTON,
                 disabled: true,
+                "aria-label": "Run from here",
                 title: RUN_FROM_HERE,
-                {glyph(icons::PLAY, MARK_SIZE, "shrink-0")}
-                "Run from here"
+                {glyph(icons::PLAY, ICON_SIZE, "")}
             }
-            span { class: NODE_BAR_SPLIT }
             if has_request {
                 button {
                     id: "flow-node-open",
                     r#type: "button",
                     class: NODE_BAR_BUTTON,
                     disabled: request.is_none(),
+                    "aria-label": "Open request",
+                    title: "Open request",
                     onclick: move |_| {
                         if let Some(request) = &request {
                             open_node(workspace, request);
                         }
                     },
-                    "Open request"
+                    {glyph(icons::REQUEST, ICON_SIZE, "")}
                 }
             }
             button {
-                id: "flow-node-response",
+                id: "flow-node-duplicate",
                 r#type: "button",
                 class: NODE_BAR_BUTTON,
-                onclick: move |_| {
-                    state.select(Selection::Nodes(vec![response_node.clone()]));
-                    state.panel.set(Some(Panel::Inspector));
-                    state.tab.set(InspectorTab::LastRun);
-                },
-                if has_request { "Response" } else { "Last run" }
+                "aria-label": "Duplicate",
+                title: "Duplicate",
+                onclick: act(NodeAction::Duplicate, node.clone()),
+                {glyph(icons::DUPLICATE, ICON_SIZE, "")}
+            }
+            button {
+                id: "flow-node-copy",
+                r#type: "button",
+                class: NODE_BAR_BUTTON,
+                "aria-label": "Copy node id",
+                title: "Copy node id",
+                onclick: act(NodeAction::CopyId, node.clone()),
+                {glyph(icons::COPY, ICON_SIZE, "")}
             }
             span { class: NODE_BAR_SPLIT }
             button {
-                id: "flow-node-more",
+                id: "flow-node-delete",
                 r#type: "button",
-                class: "{NODE_BAR_BUTTON} px-1.5",
-                "aria-label": "More actions",
-                "aria-haspopup": "menu",
-                onclick: move |_| more.set(Anchor::below_element("#flow-node-more", Align::Start)),
-                {glyph(icons::MORE, ICON_SIZE, "shrink-0 text-glyph")}
-            }
-            if let Some(anchor) = more() {
-                ContextMenu {
-                    anchor,
-                    entries: vec![
-                        Entry::item("Duplicate", glyph(icons::DUPLICATE, ICON_SIZE, ""), NodeAction::Duplicate),
-                        Entry::item("Copy node id", glyph(icons::COPY, ICON_SIZE, ""), NodeAction::CopyId),
-                        Entry::item("Delete", glyph(icons::DELETE, ICON_SIZE, ""), NodeAction::Delete).danger(),
-                    ],
-                    on_pick: move |action: NodeAction| {
-                        more.set(None);
-                        node_action(state, session, workspace, &more_node, action);
-                    },
-                    on_dismiss: move |_| more.set(None),
-                }
+                class: "{NODE_BAR_BUTTON} text-danger hover:text-danger",
+                "aria-label": "Delete",
+                title: "Delete",
+                onclick: act(NodeAction::Delete, node.clone()),
+                {glyph(icons::DELETE, ICON_SIZE, "")}
             }
         }
     }

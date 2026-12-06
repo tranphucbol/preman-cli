@@ -4,11 +4,13 @@
 
 use std::collections::HashSet;
 
-use protocol::flow::{FieldKind, FieldSpec, FlowView, KindDescriptor, Position};
+use protocol::flow::{
+    Behaviour, FieldKind, FieldSpec, FlowView, KindDescriptor, NodeView, PortSide, PortSpec, PortView, Position,
+};
 use serde_json::Value;
 
 use super::edit::{connections, node_position};
-use super::geometry::{GRID, HANDLE_HIT, NODE_WIDTH, NodeShape, Parts, Point, Rect, route, snap};
+use super::geometry::{Form, GRID, HANDLE_HIT, NodeShape, Plan, Point, Rect, route, snap};
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
@@ -109,8 +111,16 @@ pub struct Scene {
 impl Scene {
     /// Shape every node of `view` where `doc` puts it, and route every connection whose two
     /// ports exist; one to a port the view lacks is the engine's problem to report, not a line.
-    /// `failed` names the nodes the shown run failed, whose cards carry an error line.
-    pub fn of(doc: &Value, view: &FlowView, kinds: &[KindDescriptor], row: f64, failed: &HashSet<String>) -> Self {
+    /// `failed` names the nodes the shown run failed, whose cards carry an error line; `folded`
+    /// the nodes whose variables are folded to their header.
+    pub fn of(
+        doc: &Value,
+        view: &FlowView,
+        kinds: &[KindDescriptor],
+        row: f64,
+        failed: &HashSet<String>,
+        folded: &HashSet<String>,
+    ) -> Self {
         let nodes: Vec<NodeShape> = view
             .nodes
             .iter()
@@ -118,15 +128,9 @@ impl Scene {
                 let at = node_position(doc, &node.id)
                     .map(|pos| Point::new(pos.x, pos.y))
                     .unwrap_or_default();
-                let parts = kinds
-                    .iter()
-                    .find(|kind| kind.type_id == node.type_id)
-                    .map(|kind| Sections::of(kind).parts(failed.contains(&node.id)))
-                    .unwrap_or(Parts {
-                        summary: false,
-                        error: failed.contains(&node.id),
-                    });
-                NodeShape::of(node, at, parts, row)
+                let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
+                let plan = plan(node, kind, failed.contains(&node.id), folded.contains(&node.id));
+                NodeShape::of(&node.id, plan, at, row)
             })
             .collect();
         let find = |id: &str| nodes.iter().find(|shape| shape.id == id);
@@ -307,12 +311,57 @@ impl<'a> Sections<'a> {
         };
         sections
     }
+}
 
-    pub fn parts(&self, failed: bool) -> Parts {
-        Parts {
-            summary: self.summary.is_some(),
+/// How a node's card is drawn, from its kind alone: a kind with nothing in is an entry, its
+/// grown outputs listed as rows; a sink shows its value; any other kind is a task whose fixed
+/// ports share rows and whose grown inputs are its variables. A node of a kind this build does
+/// not know is a task with every port on a row.
+pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded: bool) -> Plan {
+    let ids = |ports: &[PortView]| ports.iter().map(|port| port.id.clone()).collect::<Vec<_>>();
+    let Some(kind) = kind else {
+        return Plan {
             error: failed,
-        }
+            left: ids(&node.inputs),
+            right: ids(&node.outputs),
+            ..Plan::default()
+        };
+    };
+    let split = |ports: &[PortView], fixed: &[PortSpec]| {
+        ports
+            .iter()
+            .map(|port| port.id.clone())
+            .partition::<Vec<_>, _>(|id| fixed.iter().any(|spec| spec.id == *id))
+    };
+    let (fixed_in, grown_in) = split(&node.inputs, &kind.inputs);
+    let (fixed_out, grown_out) = split(&node.outputs, &kind.outputs);
+    let takes = !kind.inputs.is_empty() || kind.dynamic_ports.iter().any(|ports| ports.side == PortSide::Input);
+    let form = match kind.behaviour {
+        Behaviour::Sink => Form::Sink,
+        _ if !takes => Form::Entry,
+        _ => Form::Task,
+    };
+    let base = Plan {
+        form,
+        request: Sections::of(kind).summary.is_some(),
+        error: failed,
+        folded,
+        ..Plan::default()
+    };
+    if form == Form::Entry {
+        return Plan {
+            title: fixed_out,
+            left: fixed_in,
+            list: grown_out,
+            list_outputs: true,
+            ..base
+        };
+    }
+    Plan {
+        left: fixed_in,
+        right: fixed_out.into_iter().chain(grown_out).collect(),
+        list: grown_in,
+        ..base
     }
 }
 
@@ -362,6 +411,18 @@ pub fn arrange(scene: &Scene) -> Vec<(String, Position)> {
         return Vec::new();
     };
     let columns = column.iter().copied().max().map_or(0, |last| last + 1);
+    // Each column as wide as its widest card.
+    let widths: Vec<f64> = (0..columns)
+        .map(|at| {
+            scene
+                .nodes
+                .iter()
+                .zip(&column)
+                .filter(|(_, column)| **column == at)
+                .map(|(shape, _)| shape.rect.width)
+                .fold(0.0, f64::max)
+        })
+        .collect();
     let mut placed = Vec::with_capacity(scene.nodes.len());
     for at in 0..columns {
         let mut stack: Vec<&NodeShape> = scene
@@ -374,7 +435,7 @@ pub fn arrange(scene: &Scene) -> Vec<(String, Position)> {
         stack.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)));
         let height: f64 =
             stack.iter().map(|shape| shape.rect.height).sum::<f64>() + STACK_GAP * stack.len().saturating_sub(1) as f64;
-        let x = bounds.x + at as f64 * (NODE_WIDTH + COLUMN_GAP);
+        let x = bounds.x + widths[..at].iter().map(|width| width + COLUMN_GAP).sum::<f64>();
         let mut y =
             snap(bounds.y + (scene.nodes.iter().map(|shape| shape.rect.height).fold(0.0, f64::max) - height) / 2.0);
         for shape in stack {
@@ -408,6 +469,7 @@ mod tests {
             &sample::flow_kinds(),
             ROW,
             failed,
+            &HashSet::new(),
         )
     }
 
@@ -430,17 +492,12 @@ mod tests {
     }
 
     #[test]
-    fn given_the_fixture_flow_when_laid_out_then_every_edge_is_a_straight_line_or_one_s() {
+    fn given_the_fixture_flow_when_laid_out_then_its_edges_are_straight_lines_or_one_s() {
         let scene = scene();
 
-        for edge in &scene.edges {
-            assert!(
-                edge.points.len() <= 4,
-                "{} turns {} times",
-                edge.id,
-                edge.points.len() - 2
-            );
-        }
+        // Start's url feeds both requests, so one of its wires has to go round the other.
+        let around = scene.edges.iter().filter(|edge| edge.points.len() > 4).count();
+        assert!(around <= 1, "{around} edges go round a card");
         let straight = scene.edges.iter().filter(|edge| edge.points.len() == 2).count();
         assert!(straight >= 2, "only {straight} straight edges");
     }
@@ -477,14 +534,23 @@ mod tests {
             .unwrap_or_else(|| unreachable!());
         let sections = Sections::of(request);
 
-        assert_eq!(
-            scene.node("l0gin001").map(|shape| shape.parts),
-            Some(Parts {
-                summary: true,
-                error: false
-            })
-        );
-        assert!(scene.node("st4rt001").is_some_and(|shape| !shape.parts.summary));
+        let login = scene
+            .node("l0gin001")
+            .map(|shape| shape.plan.clone())
+            .unwrap_or_default();
+        assert!(login.request && !login.error);
+        assert_eq!(login.form, Form::Task);
+        assert_eq!(login.left, ["@"]);
+        assert_eq!(login.right, ["success", "failure"]);
+        assert_eq!(login.list, ["requestVariables|v0url001"]);
+        let start = scene
+            .node("st4rt001")
+            .map(|shape| shape.plan.clone())
+            .unwrap_or_default();
+        assert_eq!(start.form, Form::Entry);
+        assert!(!start.request && start.list_outputs);
+        assert_eq!(start.title, ["success"]);
+        assert_eq!(scene.node("v1ewer01").map(|shape| shape.plan.form), Some(Form::Sink));
         assert_eq!(sections.summary.map(|field| field.key.as_ref()), Some("element"));
         assert_eq!(sections.list.map(|field| field.key.as_ref()), Some("requestVariables"));
         assert_eq!(
@@ -514,7 +580,7 @@ mod tests {
         let failed = laid_out(&HashSet::from(["l0gin001".to_owned()]));
         let height = |scene: &Scene| scene.node("l0gin001").map(|shape| shape.rect.height);
 
-        assert!(failed.node("l0gin001").is_some_and(|shape| shape.parts.error));
+        assert!(failed.node("l0gin001").is_some_and(|shape| shape.plan.error));
         assert!(height(&failed) > height(&calm));
     }
 
@@ -542,7 +608,7 @@ mod tests {
                 Rect {
                     x: pos.x,
                     y: pos.y,
-                    width: NODE_WIDTH,
+                    width: scene.node(id).map_or(0.0, |shape| shape.rect.width),
                     height,
                 }
             })
@@ -588,7 +654,7 @@ mod tests {
         let scene = scene();
 
         assert_eq!(
-            scene.within(Point::new(1150.0, -10.0), Point::new(1500.0, 400.0)),
+            scene.within(Point::new(1150.0, -100.0), Point::new(1500.0, 400.0)),
             vec!["0utput01".to_owned(), "v1ewer01".to_owned()]
         );
     }
@@ -607,7 +673,7 @@ mod tests {
         assert_eq!((viewport.x, viewport.y), (450.0, 250.0));
         let wide = Viewport::fit(
             Rect {
-                width: 1900.0 + NODE_WIDTH,
+                width: 2200.0,
                 ..bounds
             },
             1000.0,
@@ -649,7 +715,7 @@ mod tests {
     fn given_nodes_when_tabbed_then_the_order_reads_top_to_bottom_then_left_to_right() {
         assert_eq!(
             scene().reading_order(ROW),
-            ["l0gin001", "pr0f1le1", "st4rt001", "v1ewer01", "0utput01"]
+            ["pr0f1le1", "v1ewer01", "l0gin001", "st4rt001", "0utput01"]
         );
     }
 }

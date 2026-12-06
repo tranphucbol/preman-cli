@@ -152,6 +152,26 @@ impl Fold {
             .filter(move |firing| firing.node == node)
     }
 
+    /// Which input port each packet a firing took arrived on. A firing names its packets, not
+    /// its ports, so each `(port, source, source port)` wire into the node is matched to the
+    /// packet its source emitted on it among those the firing took.
+    pub fn inputs_of(&self, firing: &Firing, feeds: &[(&str, &str, &str)]) -> Vec<(PortId, PacketRef)> {
+        feeds
+            .iter()
+            .filter_map(|(port, source, source_port)| {
+                let packet = self
+                    .firings_of(source)
+                    .flat_map(|fired| fired.emitted.iter())
+                    .filter(|(emitted_on, packet)| {
+                        emitted_on == source_port && firing.inputs.iter().any(|taken| taken.id == packet.id)
+                    })
+                    .map(|(_, packet)| packet.clone())
+                    .last()?;
+                Some(((*port).to_owned(), packet))
+            })
+            .collect()
+    }
+
     /// The nodes the run knew: every node an event named.
     pub fn known(&self) -> impl Iterator<Item = &NodeId> {
         self.nodes.keys()
@@ -176,9 +196,24 @@ impl Fold {
             carried: self.carried.clone(),
             last_emit: self.last_emit.clone(),
             packets: self.packets.clone(),
+            taken: self
+                .nodes
+                .keys()
+                .filter_map(|id| {
+                    let latest = self.latest(id)?;
+                    let texts = latest.inputs.iter().map(packet_text).collect::<Vec<_>>();
+                    (!texts.is_empty()).then(|| (id.clone(), texts))
+                })
+                .collect(),
             t_ms: self.t_ms,
         }
     }
+}
+
+/// A packet as far as the run kept it: its whole body when it was small enough, else the cut
+/// preview.
+pub fn packet_text(packet: &PacketRef) -> String {
+    packet.body.clone().unwrap_or_else(|| packet.preview.clone())
 }
 
 /// A run at one point as the canvas paints it: small, so a memo can compare it.
@@ -188,6 +223,8 @@ pub struct Look {
     pub carried: HashMap<(NodeId, PortId), u32>,
     pub last_emit: Option<(NodeId, PortId)>,
     pub packets: HashMap<(NodeId, PortId), String>,
+    /// What each node's latest firing took, in the order it took it: a sink's card shows it.
+    pub taken: HashMap<NodeId, Vec<String>>,
     pub t_ms: f64,
 }
 
@@ -671,6 +708,25 @@ pub(crate) mod tests {
                 .contains_key(&("l0gin001".to_owned(), "success".to_owned()))
         );
         assert!(look.packets.values().all(|preview| !preview.contains('\n')));
+    }
+
+    #[test]
+    fn given_a_firing_when_its_inputs_are_matched_to_wires_then_each_port_gets_the_packet_it_took() {
+        let run = recorded();
+        let firing = run.fold.latest("pr0f1le1").unwrap_or_else(|| unreachable!());
+        let feeds = [
+            ("requestVariables|v0url002", "st4rt001", "output|in0url01"),
+            ("requestVariables|v0tok001", "l0gin001", "success"),
+            ("@", "st4rt001", "output|in0usr01"),
+        ];
+
+        let inputs = run.fold.inputs_of(firing, &feeds);
+
+        let ports: Vec<(&str, u64)> = inputs.iter().map(|(port, packet)| (port.as_str(), packet.id)).collect();
+        assert_eq!(
+            ports,
+            [("requestVariables|v0url002", 1), ("requestVariables|v0tok001", 4)]
+        );
     }
 
     #[test]
