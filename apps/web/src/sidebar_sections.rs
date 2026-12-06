@@ -11,7 +11,7 @@ use protocol::mcp::{McpCall, McpState};
 use crate::agent_window::AgentsStore;
 use crate::dom;
 use crate::fold::use_fold;
-use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
 use crate::menu::{ContextMenu, Entry};
@@ -40,7 +40,14 @@ const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutte
 const LEAD: &str = "flex shrink-0 items-center justify-end gap-0.5 overflow-hidden font-mono text-2xs";
 const LEAD_WIDTH: &str = "width: 7ch";
 const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
+const NAME_CHOSEN: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
 const META: &str = "shrink-0 text-2xs tabular-nums text-ink-faint";
+/// An environment row's send-with control. Every row keeps its room, so the names and metas share
+/// one right edge; the ones not chosen show on hover or focus and stay in the tab order.
+const RADIO: &str =
+    "flex h-full shrink-0 items-center rounded-sm px-1 transition-[color,opacity] duration-(--duration-press) ease-out";
+const RADIO_CHOSEN: &str = "text-accent";
+const RADIO_IDLE: &str = "text-glyph opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100";
 const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
 /// What the sidebar and Settings → MCP both say before any agent called.
 pub const NO_AGENT_YET: &str = "No agent has called preman yet.";
@@ -137,10 +144,11 @@ fn environment_entries() -> Vec<Entry<EnvironmentAction>> {
     ]
 }
 
-/// The radio of the environment `name`, for focus to return to when its menu closes.
-fn environment_radio(name: &str) -> String {
+/// The row button of the environment `name`, for its menu to open below and focus to return to
+/// when the menu closes. The radio at the row's end is too narrow to anchor a menu.
+fn environment_row(name: &str) -> String {
     let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("#sidebar-environments [data-environment=\"{quoted}\"] [role=radio]")
+    format!("#sidebar-environments [data-environment=\"{quoted}\"] > button[data-variables]")
 }
 
 fn perform_environment(
@@ -198,6 +206,14 @@ pub fn EnvironmentsSection() -> Element {
     let chosen = session.environment.read().clone();
     let closed = workspace.root.read().is_none();
     let no_environment = chosen == Some(None);
+    // The environment whose table is open, as the pane resolves it.
+    let viewed = match &*session.overlay.read() {
+        Some(Overlay::Variables { environment }) => environment
+            .clone()
+            .filter(|named| environments.iter().any(|candidate| &candidate.name == named))
+            .or_else(|| chosen.clone().flatten()),
+        _ => None,
+    };
     rsx! {
         // The section keeps its open shape while its rows shut, so they fold inside it.
         section { id: "sidebar-environments", class: if fold.present() { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Environments",
@@ -218,6 +234,7 @@ pub fn EnvironmentsSection() -> Element {
                             name: None,
                             label: "No environment".to_owned(),
                             chosen: no_environment,
+                            viewed: false,
                             personal: false,
                             menu,
                         }
@@ -225,6 +242,7 @@ pub fn EnvironmentsSection() -> Element {
                             EnvironmentRow {
                                 key: "{environment.name}",
                                 chosen: chosen.as_ref().and_then(|chosen| chosen.as_deref()) == Some(environment.name.as_str()),
+                                viewed: viewed.as_deref() == Some(environment.name.as_str()),
                                 label: environment.name.clone(),
                                 id: Some(environment.id.clone()),
                                 name: Some(environment.name.clone()),
@@ -248,34 +266,51 @@ pub fn EnvironmentsSection() -> Element {
                 },
                 on_dismiss: move |()| {
                     menu.set(None);
-                    dom::focus(&environment_radio(&target.name));
+                    dom::focus(&environment_row(&target.name));
                 },
             }
         }
     }
 }
 
+/// A row opens its environment's table and only the radio at its end sends with it: browsing the
+/// variables of STAGING must not quietly point the next Send at STAGING. "No environment" has no
+/// table, so its row chooses it.
 #[component]
 fn EnvironmentRow(
     id: Option<String>,
     name: Option<String>,
     label: String,
     chosen: bool,
+    viewed: bool,
     personal: bool,
     menu: Signal<Option<EnvironmentMenu>>,
 ) -> Element {
     let session = use_context::<SessionStore>();
-    let shows_variables = name.is_some();
     let key = name.clone().unwrap_or_default();
     let chooses = name.clone();
     // "No environment" is not a file, so it has nothing to rename or delete.
     let target = id.zip(name.clone());
     let keyed_target = target.clone();
+    let opened = name.clone();
+    let has_table = name.is_some();
+    let (radio_tone, radio_path) = if chosen {
+        (RADIO_CHOSEN, icons::ACTIVE_ON)
+    } else {
+        (RADIO_IDLE, icons::ACTIVE_OFF)
+    };
+    let radio_title = if chosen {
+        format!("Sending with {label}")
+    } else {
+        format!("Send with {label}")
+    };
     rsx! {
-        // The check says which is chosen; a fill would be a second selected row beside the tree's.
+        // The fill says whose table is open, as the tree's says whose tab is; the check says
+        // which one requests are sent with.
         div {
-            class: "{ROW} hover:bg-hover",
+            class: if viewed { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
             "data-environment": key,
+            "data-viewed": viewed.then_some(""),
             oncontextmenu: move |event| {
                 event.prevent_default();
                 event.stop_propagation();
@@ -286,44 +321,44 @@ fn EnvironmentRow(
             },
             button {
                 r#type: "button",
-                role: "radio",
-                aria_checked: if chosen { "true" } else { "false" },
                 class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
-                onclick: move |_| session.choose_environment(chooses.clone()),
                 onkeydown: move |event| {
                     let shifted_f10 = event.key() == Key::F10 && event.modifiers().shift();
                     if event.key() != Key::ContextMenu && !shifted_f10 {
                         return;
                     }
                     let Some((id, name)) = keyed_target.clone() else { return };
-                    let Some(anchor) = Anchor::below_element(&environment_radio(&name), Align::Start) else {
+                    let Some(anchor) = Anchor::below_element(&environment_row(&name), Align::Start) else {
                         return;
                     };
                     event.prevent_default();
                     menu.set(Some(EnvironmentMenu { id, name, anchor }));
                 },
-                span { class: LEAD, style: LEAD_WIDTH,
-                    if chosen {
-                        {glyph(icons::CHECK, ICON_SIZE, "text-ink-dim")}
+                "data-variables": has_table.then_some(""),
+                aria_current: viewed.then_some("true"),
+                title: has_table.then(|| format!("Show the variables of {label}")),
+                onclick: move |_| match opened.clone() {
+                    Some(environment) => {
+                        let mut overlay = session.overlay;
+                        overlay.set(Some(Overlay::Variables { environment: Some(environment) }));
                     }
-                }
-                span { class: NAME, "{label}" }
+                    None => session.choose_environment(None),
+                },
+                span { class: LEAD, style: LEAD_WIDTH }
+                span { class: if chosen { NAME_CHOSEN } else { NAME }, "{label}" }
                 if personal {
                     span { class: META, "{PERSONAL}" }
                 }
             }
-            if shows_variables {
-                button {
-                    r#type: "button",
-                    class: HOVER_ACTION,
-                    "data-variables": "",
-                    onclick: move |_| {
-                        session.choose_environment(name.clone());
-                        let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Variables));
-                    },
-                    "Variables"
-                }
+            button {
+                r#type: "button",
+                role: "radio",
+                aria_checked: if chosen { "true" } else { "false" },
+                aria_label: "{label}",
+                title: radio_title,
+                class: "{RADIO} {radio_tone}",
+                onclick: move |_| session.choose_environment(chooses.clone()),
+                {glyph(radio_path, MARK_SIZE, "")}
             }
         }
     }

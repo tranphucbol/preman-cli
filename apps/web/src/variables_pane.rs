@@ -38,6 +38,7 @@ const COPY_SUFFIX: &str = " copy";
 const LOADING_HINT: &str = "Reading variables…";
 const NO_VARIABLES_HINT: &str = "This workspace defines no variables yet.";
 const HINT_CLASS: &str = "p-gutter text-xs text-ink-faint";
+const USE_CLASS: &str = "shrink-0 rounded-sm px-1 text-2xs text-ink-dim hover:bg-hover hover:text-ink";
 /// The viewport before the scroll container has reported one: enough rows for a tall window.
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 const ESCAPE: &str = "Escape";
@@ -115,13 +116,16 @@ pub(crate) fn use_escape(on_dismiss: EventHandler<()>) {
 }
 
 #[component]
-pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
+pub fn VariablesPane(environment: Option<String>, on_dismiss: EventHandler<()>) -> Element {
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
-    let environment = session_environment(session);
-    let source = workspace
-        .environments
-        .read()
+    let environments = workspace.environments.read().clone();
+    // A row's environment renamed or deleted while its table is up: the table goes back to the
+    // one the window sends with rather than asking the engine for a name it no longer has.
+    let environment = environment
+        .filter(|named| environments.iter().any(|candidate| &candidate.name == named))
+        .or_else(|| session_environment(session));
+    let source = environments
         .iter()
         .find(|candidate| Some(&candidate.name) == environment.as_ref())
         .cloned();
@@ -214,12 +218,27 @@ pub fn VariablesPane(on_dismiss: EventHandler<()>) -> Element {
         .as_ref()
         .and_then(|view| view.environment.clone())
         .unwrap_or_else(|| NO_ENVIRONMENT_LABEL.to_owned());
+    // Shown from its sidebar row, the table need not be the environment requests are sent with.
+    let unused = source
+        .as_ref()
+        .filter(|_| environment != session_environment(session))
+        .map(|source| source.name.clone());
 
     rsx! {
         div { id: "variables-pane", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
                 span { class: "text-xs font-medium text-ink", "Variables" }
                 span { id: "variables-environment", class: "truncate text-2xs text-ink-faint", "{label}" }
+                if let Some(name) = unused {
+                    button {
+                        r#type: "button",
+                        id: "variables-use",
+                        class: USE_CLASS,
+                        title: "Send requests with {name}",
+                        onclick: move |_| session.choose_environment(Some(name.clone())),
+                        "Use"
+                    }
+                }
                 div { class: "flex-1" }
                 if source.is_some() {
                     // Measured off the button itself: a wrapper with `display: contents` has no box,
