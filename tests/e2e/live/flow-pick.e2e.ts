@@ -22,6 +22,7 @@ const PICKER_LIST = `${PICKER}-list`;
 const EMPTY_HTTP_URL = "key: http_url\n    value: ''";
 const TOKEN = "jwt-123";
 const RUN_TIMEOUT_MS = 30_000;
+/** How often the press checks that the element has stopped moving. */
 const SETTLE_MS = 150;
 
 function reply(response: ServerResponse, status: number, body: unknown): void {
@@ -57,17 +58,30 @@ async function centre(selector: string): Promise<{ x: number; y: number }> {
 /**
  * A real press at an element's centre once it has stopped moving: the canvas acts on pointer
  * events, not clicks, and a new block opens the side panel, which narrows and refits the canvas.
+ * The canvas says the width it laid out for; past that, the element must hold still between two
+ * looks.
  */
 async function press(selector: string): Promise<void> {
-  let last = await centre(selector);
-  await browser.waitUntil(async () => {
-    await browser.pause(SETTLE_MS);
-    const now = await centre(selector);
-    const still = now.x === last.x && now.y === last.y;
-    last = now;
-    return still;
-  });
-  await browser.action("pointer").move(last).down().up().perform();
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const canvas = document.querySelector<HTMLElement>("#flow-canvas");
+        return !!canvas && Math.abs(Number(canvas.dataset.width) - canvas.clientWidth) < 1;
+      }),
+    { timeoutMsg: "the canvas never caught up with its width" },
+  );
+  // waitUntil looks at once, so the first look only records where the element is.
+  let last: { x: number; y: number } | undefined;
+  await browser.waitUntil(
+    async () => {
+      const now = await centre(selector);
+      const still = last !== undefined && now.x === last.x && now.y === last.y;
+      last = now;
+      return still;
+    },
+    { interval: SETTLE_MS, timeoutMsg: `${selector} never stopped moving` },
+  );
+  await browser.action("pointer").move(last!).down().up().perform();
 }
 
 async function optionTexts(): Promise<string[]> {
