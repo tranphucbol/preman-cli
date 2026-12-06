@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_channel::oneshot;
 
 use protocol::cli::CliView;
-use protocol::history::{HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus};
+use protocol::history::{
+    FlowRunQuery, FlowRunRecord, FlowRunRow, HistoryEntry, HistoryQuery, HistoryRow, HistorySettings, HistoryStatus,
+};
 use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
 use protocol::scratch::ScratchList;
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
@@ -549,6 +551,23 @@ struct HistoryId {
 pub async fn history_entry(id: i64) -> Result<Option<HistoryEntry>, EngineError> {
     let args = to_js(&HistoryId { id }).map_err(unreachable)?;
     invoke_json("history_entry", args).await
+}
+
+#[derive(Serialize)]
+struct ListFlowRuns<'a> {
+    query: &'a FlowRunQuery,
+}
+
+/// A workspace's recorded flow runs, newest first (record 104).
+pub async fn flow_runs(query: &FlowRunQuery) -> Result<Vec<FlowRunRow>, EngineError> {
+    let args = to_js(&ListFlowRuns { query }).map_err(unreachable)?;
+    invoke_json("flow_runs", args).await
+}
+
+/// One recorded flow run whole, to replay; `None` once it was deleted or pruned.
+pub async fn flow_run(id: i64) -> Result<Option<FlowRunRecord>, EngineError> {
+    let args = to_js(&HistoryId { id }).map_err(unreachable)?;
+    invoke_json("flow_run", args).await
 }
 
 #[derive(Serialize)]

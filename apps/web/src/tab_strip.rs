@@ -410,6 +410,7 @@ fn label(tab: &Tab, node: Option<&protocol::CatalogNode>) -> Element {
     let lead = match (tab.kind, node) {
         (DocumentKind::Collection, _) => rsx! { {glyph(icons::COLLECTION, ICON_SIZE, "shrink-0 text-ink-dim")} },
         (DocumentKind::Folder, _) => rsx! { {glyph(icons::FOLDER, ICON_SIZE, "shrink-0 text-ink-dim")} },
+        (DocumentKind::Flow, _) => rsx! { {glyph(icons::FLOW, ICON_SIZE, "shrink-0 text-ink-dim")} },
         (_, Some(node)) => match verb(node) {
             Verb::Unsupported => {
                 rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{UNSUPPORTED_LABEL}" } }

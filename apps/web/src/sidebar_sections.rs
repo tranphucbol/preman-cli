@@ -70,6 +70,7 @@ const PERSONAL: &str = "personal";
 #[derive(Clone, Copy, PartialEq)]
 pub enum Section {
     Collections,
+    Flows,
     Environments,
     Agents,
 }
@@ -78,6 +79,7 @@ impl Section {
     fn id(self) -> &'static str {
         match self {
             Section::Collections => "collections",
+            Section::Flows => "flows",
             Section::Environments => "environments",
             Section::Agents => "agents",
         }
@@ -87,6 +89,7 @@ impl Section {
         let sections = layout.sections.read();
         match self {
             Section::Collections => sections.collections,
+            Section::Flows => sections.flows,
             Section::Environments => sections.environments,
             Section::Agents => sections.agents,
         }
@@ -97,6 +100,7 @@ impl Section {
         let mut sections = sections.write();
         let open = match self {
             Section::Collections => &mut sections.collections,
+            Section::Flows => &mut sections.flows,
             Section::Environments => &mut sections.environments,
             Section::Agents => &mut sections.agents,
         };
@@ -118,6 +122,76 @@ pub fn SectionToggle(section: Section, label: String, #[props(default)] label_id
             onclick: move |_| section.toggle(layout),
             {glyph(icons::CARET_RIGHT, CARET_SIZE, if open { CARET_OPEN } else { CARET_FOLDED })}
             span { id: label_id, class: "truncate", "{label}" }
+        }
+    }
+}
+
+const NEW_FLOW: &str = "New flow";
+const NEW_FLOW_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink disabled:opacity-40";
+
+/// The workspace's flows, one row each, under Collections (plan 034, decision 19). A row opens
+/// the flow's canvas; the header's add button asks a name and makes an empty one.
+#[component]
+pub fn FlowsSection() -> Element {
+    let layout = use_context::<LayoutStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let fold = use_fold(Section::Flows.open(layout));
+    let closed = workspace.root.read().is_none();
+    let tree = workspace.tree.read().clone();
+    let active = workspace.tabs.read().active.clone();
+    let flows: Vec<(String, String)> = tree.flows().map(|node| (node.id.clone(), node.name.clone())).collect();
+    rsx! {
+        section { id: "sidebar-flows", class: if fold.present() { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Flows",
+            div { class: HEADER,
+                SectionToggle { section: Section::Flows, label: "Flows" }
+                div { class: "flex-1" }
+                button {
+                    r#type: "button",
+                    id: "sidebar-new-flow",
+                    class: NEW_FLOW_BUTTON,
+                    aria_label: NEW_FLOW,
+                    title: NEW_FLOW,
+                    disabled: closed,
+                    onclick: move |_| {
+                        session
+                            .ask_name(
+                                NEW_FLOW.to_owned(),
+                                "Create",
+                                String::new(),
+                                move |name| session.mutate_and_open(workspace, MutateOp::CreateFlow { name }),
+                            );
+                    },
+                    {glyph(icons::ADD, ICON_SIZE, "")}
+                }
+            }
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    role: "list",
+                    onmounted: move |event| fold.mounted(&event),
+                    if closed {
+                        p { class: EMPTY, "No workspace is open." }
+                    } else if flows.is_empty() {
+                        p { class: EMPTY, "No flows yet." }
+                    }
+                    for (id, name) in flows {
+                        div { key: "{id}", role: "listitem",
+                            button {
+                                r#type: "button",
+                                class: if active.as_deref() == Some(id.as_str()) { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
+                                "data-flow": "{id}",
+                                onclick: {
+                                    let id = id.clone();
+                                    move |_| open_node(workspace, &id)
+                                },
+                                span { class: LEAD, style: LEAD_WIDTH, {glyph(icons::FLOW, MARK_SIZE, "text-glyph")} }
+                                span { class: NAME, "{name}" }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

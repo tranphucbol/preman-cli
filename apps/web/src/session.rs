@@ -5,10 +5,12 @@
 //! Every engine call here runs in `spawn_forever`: the menu or the row that asked for it may be
 //! gone before the answer arrives, and a task owned by it would be dropped with it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use protocol::flow::KindDescriptor;
 use protocol::{
     EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestDraft,
     RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
@@ -20,6 +22,7 @@ use crate::dom;
 use crate::editor;
 use crate::model::command::draft_of;
 use crate::model::destination::Destination;
+use crate::model::flow::run::Runs as FlowRuns;
 use crate::model::order::plan_duplicate;
 use crate::model::request::{edit, field, lacks_method, node_lacks_method, steps};
 use crate::model::runs::Runs;
@@ -158,6 +161,28 @@ pub struct SessionStore {
     /// The gRPC request a Send found without a method, so its bar says "Pick a method first"
     /// rather than the engine's parse error for an empty `methodPath`.
     pub pick_method: Signal<Option<String>>,
+    /// The flow runs of this launch and the ones read back from history (plan 034).
+    pub flow_runs: Signal<FlowRuns>,
+    /// The node kinds the engine knows, asked once: the palette and the inspector are built
+    /// from them alone.
+    pub flow_kinds: Signal<Option<Rc<Vec<KindDescriptor>>>>,
+    /// A request dragged from the sidebar and let go over a flow's canvas.
+    pub flow_drop: Signal<Option<FlowDrop>>,
+    /// A request being dragged out of the sidebar. The canvas takes a release over it too, for
+    /// a pointer the sidebar could not capture.
+    pub flow_carried: Signal<Option<FlowDrop>>,
+    /// The scenario each flow runs with, by its node id; absent runs the flow's own inputs.
+    pub flow_scenarios: Signal<HashMap<String, String>>,
+}
+
+/// A request let go over the canvas, at a point on the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowDrop {
+    pub node_id: String,
+    pub name: String,
+    pub method: Option<String>,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
@@ -212,6 +237,11 @@ impl SessionStore {
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),
+            flow_runs: Signal::new(FlowRuns::default()),
+            flow_kinds: Signal::new(None),
+            flow_drop: Signal::new(None),
+            flow_carried: Signal::new(None),
+            flow_scenarios: Signal::new(HashMap::new()),
         }
     }
 
@@ -231,6 +261,11 @@ impl SessionStore {
         self.palette.set(false);
         self.degraded.set(None);
         self.pick_method.set(None);
+        self.flow_runs.set(FlowRuns::default());
+        self.flow_kinds.set(None);
+        self.flow_drop.set(None);
+        self.flow_carried.set(None);
+        self.flow_scenarios.write().clear();
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
@@ -302,8 +337,11 @@ impl SessionStore {
             EnginePush::ExternalChange { node_ids } => external_change(workspace, &node_ids),
             EnginePush::GitStatus { status } => workspace.apply_git(Some(status)),
             EnginePush::Degraded { message } => self.degraded.set(Some(message)),
-            // The flow canvas (plan 034, phase 3) reads these; until it exists nothing does.
-            EnginePush::Catalog { .. } | EnginePush::FlowEvent { .. } | EnginePush::FlowDone { .. } => {}
+            EnginePush::FlowEvent { events } => self.flow_runs.write().events(&events, dom::epoch_ms()),
+            EnginePush::FlowDone { run_id, error } => {
+                self.flow_runs.write().done(&run_id, error.map(|error| error.message))
+            }
+            EnginePush::Catalog { .. } => {}
         }
     }
 

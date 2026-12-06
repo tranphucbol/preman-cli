@@ -94,6 +94,14 @@ pub fn exists(selector: &str) -> bool {
         .is_some()
 }
 
+/// Whether a client point falls inside the element `selector` names.
+pub fn covers(selector: &str, x: f64, y: f64) -> bool {
+    query(selector).is_some_and(|element| {
+        let rect = element.get_bounding_client_rect();
+        x >= rect.left() && x <= rect.right() && y >= rect.top() && y <= rect.bottom()
+    })
+}
+
 /// The DOM element behind an `onmounted` event, for code that reads geometry synchronously.
 pub fn element_of(data: &MountedData) -> Option<web_sys::Element> {
     data.downcast::<web_sys::Element>().cloned()
@@ -183,6 +191,15 @@ pub async fn sleep(ms: u32) {
 
 /// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;
 /// the browser releases it on `pointerup`.
+/// An attribute of the element a pointer event landed on.
+pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Option<String> {
+    let native = event.data().downcast::<web_sys::PointerEvent>().cloned()?;
+    native
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?
+        .get_attribute(name)
+}
+
 pub fn capture_pointer(event: &dioxus::prelude::PointerEvent) {
     let Some(native) = event.data().downcast::<web_sys::PointerEvent>().cloned() else {
         return;

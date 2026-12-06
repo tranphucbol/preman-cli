@@ -1,0 +1,639 @@
+//! The flow tab's inspector: the selected node's settings, drawn from its kind's descriptor with
+//! one editor per field kind, and its firings in the run shown. A kind that needs more than the
+//! descriptor says registers in `CUSTOM_INSPECTORS`, keyed by its type id; nothing else in the page
+//! looks at a type id.
+
+use dioxus::prelude::*;
+use protocol::flow::log::{Firing, Tone as LogTone};
+use protocol::flow::{FieldKind, FieldSpec, FlowEditOp, PacketRef};
+use protocol::{CatalogNodeKind, Status};
+use serde_json::{Map, Value, json};
+
+use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag, tone_tag};
+use crate::flow_editor::{FlowState, InspectorTab, Selection, group_glyph, shown_run};
+use crate::icons::{ICON_SIZE, glyph};
+use crate::method::method_class;
+use crate::model::flow::run::{Run, lineage_of};
+use crate::model::response::Tone;
+use crate::session::SessionStore;
+use crate::shell::FIELD;
+use crate::workspace::WorkspaceStore;
+
+/// A section for a kind's firings beyond the generic one: the request node shows the exchange.
+type CustomInspector = fn(&Firing) -> Element;
+const CUSTOM_INSPECTORS: &[(&str, CustomInspector)] = &[("task/http-request@2", request_exchange)];
+
+const ROW: &str = "flex flex-col gap-1 px-gutter py-1.5";
+const LABEL: &str = "text-xs text-ink-dim";
+const HELP: &str = "text-2xs text-ink-faint";
+const AREA: &str = "min-h-20 w-full min-w-0 resize-y rounded-sm border border-line-strong bg-control p-2 font-mono text-xs text-ink outline-none focus:border-accent";
+pub const PACKET: &str =
+    "max-h-48 overflow-auto rounded-sm bg-control p-2 font-mono text-2xs break-all whitespace-pre-wrap text-ink";
+pub const SECTION: &str = "pt-2 text-xs text-ink-dim";
+/// The `no environment` choice's value; the field is then absent.
+const NONE: &str = "";
+
+pub fn log_tone_class(tone: LogTone) -> &'static str {
+    match tone {
+        LogTone::Ok => "text-ok",
+        LogTone::Danger => "text-danger",
+        LogTone::Dim => "text-ink-dim",
+        LogTone::Plain => "text-ink",
+    }
+}
+
+#[component]
+pub fn Inspector(width: f64) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let selected = state.selected.read().clone();
+    let body = match &selected {
+        Selection::None => hint("Select a node to see its settings. Drag one in from the palette."),
+        Selection::Nodes(nodes) if nodes.len() > 1 => hint(&format!(
+            "{} nodes selected. Delete removes them; the arrow keys move them.",
+            nodes.len()
+        )),
+        Selection::Edge(edge) => {
+            let edge = edge.clone();
+            rsx! {
+                div { class: "flex h-tab shrink-0 items-center border-b border-line px-gutter text-sm text-ink", "Connection" }
+                div { class: "p-gutter",
+                    Button {
+                        variant: Variant::Neutral,
+                        id: "flow-disconnect".to_owned(),
+                        onclick: move |_| {
+                            let mut selected = state.selected;
+                            selected.set(Selection::None);
+                            state.edit(session, workspace, vec![FlowEditOp::Disconnect { connection: edge.clone() }]);
+                        },
+                        "Disconnect"
+                    }
+                }
+            }
+        }
+        Selection::Nodes(nodes) => rsx! {
+            NodeInspector { key: "{nodes[0]}", node: nodes[0].clone() }
+        },
+    };
+    rsx! {
+        aside {
+            id: "flow-inspector",
+            "aria-label": "Inspector",
+            tabindex: "-1",
+            class: "flex min-h-0 shrink-0 flex-col overflow-y-auto bg-panel outline-none",
+            style: "width: {width}px",
+            {body}
+        }
+    }
+}
+
+#[component]
+fn NodeInspector(node: String) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
+    let draft = state.draft.read();
+    let Some(draft) = draft.as_ref() else {
+        return rsx! {};
+    };
+    let Some(view) = draft
+        .view
+        .as_ref()
+        .and_then(|view| view.nodes.iter().find(|view| view.id == node))
+        .cloned()
+    else {
+        return hint("This node is gone from the flow.");
+    };
+    let config = draft
+        .doc
+        .pointer(&format!("/flow/nodes/{node}/config"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let kind = kinds.iter().find(|kind| kind.type_id == view.type_id).cloned();
+    let tab = (state.tab)();
+    let (path, tint) = kind.as_ref().map_or((crate::icons::REQUEST, "text-ink-faint"), |kind| {
+        group_glyph(kind.group)
+    });
+    let mut tabs = state.tab;
+    rsx! {
+        div { class: "flex h-tab shrink-0 items-center gap-1.5 border-b border-line px-gutter",
+            {glyph(path, ICON_SIZE, &format!("shrink-0 {tint}"))}
+            span { id: "flow-inspector-title", class: "min-w-0 flex-1 truncate text-sm text-ink", "{view.title}" }
+            span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{view.type_id}" }
+        }
+        div { role: "tablist", class: "flex shrink-0 items-center border-b border-line px-gutter",
+            TabTrigger {
+                id: "flow-tab-config".to_owned(),
+                group: "flow-inspector",
+                label: "Config".to_owned(),
+                active: tab == InspectorTab::Config,
+                onclick: move |_| tabs.set(InspectorTab::Config),
+            }
+            TabTrigger {
+                id: "flow-tab-last-run".to_owned(),
+                group: "flow-inspector",
+                label: "Last run".to_owned(),
+                active: tab == InspectorTab::LastRun,
+                onclick: move |_| tabs.set(InspectorTab::LastRun),
+            }
+        }
+        if tab == InspectorTab::Config {
+            for problem in view.problems.iter() {
+                p { class: "px-gutter pt-2 text-xs text-danger", "{problem}" }
+            }
+            match kind {
+                None => hint(&format!("preman does not know {}; the node stays as the file has it.", view.type_id)),
+                Some(kind) if kind.fields.is_empty() => hint("This node has no settings."),
+                Some(kind) => rsx! {
+                    div { class: "flex flex-col py-1",
+                        for field in kind.fields.iter() {
+                            FieldEditor {
+                                key: "{field.key}",
+                                node: node.clone(),
+                                field: field.clone(),
+                                value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
+                            }
+                        }
+                    }
+                },
+            }
+        } else {
+            LastRun { node: node.clone(), type_id: view.type_id.clone() }
+        }
+    }
+}
+
+/// One descriptor field: its label, the editor its kind calls for, and its help.
+#[component]
+fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let mut invalid = use_signal(|| None::<String>);
+    let key = field.key.to_string();
+    let id = format!("flow-field-{key}");
+    let set = {
+        let node = node.clone();
+        let key = key.clone();
+        move |value: Value| {
+            state.edit(
+                session,
+                workspace,
+                vec![FlowEditOp::SetField {
+                    node: node.clone(),
+                    path: vec![key.clone()],
+                    value,
+                }],
+            );
+        }
+    };
+    let text = match &value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let editor = match &field.kind {
+        FieldKind::Text | FieldKind::Template | FieldKind::PathRef | FieldKind::ConnectionRef => rsx! {
+            input {
+                id: "{id}",
+                class: if matches!(field.kind, FieldKind::Template | FieldKind::PathRef) { format!("{FIELD} font-mono") } else { FIELD.to_owned() },
+                value: "{text}",
+                onchange: move |event| set(text_value(event.value())),
+            }
+        },
+        FieldKind::Number => rsx! {
+            input {
+                id: "{id}",
+                r#type: "number",
+                class: "{FIELD} font-mono",
+                value: "{text}",
+                onchange: move |event| set(number_value(&event.value())),
+            }
+        },
+        FieldKind::Duration => rsx! {
+            div { class: "flex items-center gap-2",
+                input {
+                    id: "{id}",
+                    r#type: "number",
+                    min: "0",
+                    class: "{FIELD} font-mono",
+                    value: "{text}",
+                    onchange: move |event| set(number_value(&event.value())),
+                }
+                span { class: HELP, "ms" }
+            }
+        },
+        FieldKind::Bool => {
+            let on = value.as_bool().unwrap_or(false);
+            rsx! {
+                input {
+                    id: "{id}",
+                    r#type: "checkbox",
+                    class: "size-4 self-start accent-accent",
+                    checked: on,
+                    onchange: move |_| set(Value::Bool(!on)),
+                }
+            }
+        }
+        FieldKind::Choice { options } => rsx! {
+            Select {
+                id: id.clone(),
+                label: field.label.to_string(),
+                full: true,
+                value: text.clone(),
+                choices: options.iter().map(|option| Choice::new(option.to_string(), option.to_string())).collect::<Vec<_>>(),
+                on_change: move |value: String| set(Value::String(value)),
+            }
+        },
+        FieldKind::RequestRef => {
+            let tree = workspace.tree.read().clone();
+            let current = value.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let requests: Vec<(String, String, Option<String>)> = tree
+                .nodes
+                .iter()
+                .filter(|node| node.kind == CatalogNodeKind::Request)
+                .map(|node| (node.id.clone(), node.name.clone(), node.label.clone()))
+                .collect();
+            let choices = requests
+                .iter()
+                .map(|(id, name, method)| {
+                    let label = method
+                        .as_ref()
+                        .map_or_else(|| name.clone(), |method| format!("{method} {name}"));
+                    Choice::new(id.clone(), label)
+                })
+                .collect::<Vec<_>>();
+            rsx! {
+                Select {
+                    id: id.clone(),
+                    label: field.label.to_string(),
+                    full: true,
+                    value: current,
+                    choices,
+                    on_change: move |picked: String| {
+                        if let Some((path, name, method)) = requests.iter().find(|(id, ..)| *id == picked) {
+                            set(json!({ "name": name, "method": method, "path": path }));
+                        }
+                    },
+                }
+            }
+        }
+        FieldKind::FlowRef => {
+            let tree = workspace.tree.read().clone();
+            let choices = tree
+                .flows()
+                .map(|flow| Choice::new(flow.id.clone(), flow.name.clone()))
+                .collect::<Vec<_>>();
+            rsx! {
+                Select {
+                    id: id.clone(),
+                    label: field.label.to_string(),
+                    full: true,
+                    value: text.clone(),
+                    choices,
+                    on_change: move |value: String| set(Value::String(value)),
+                }
+            }
+        }
+        FieldKind::EnvironmentRef => {
+            let choices = std::iter::once(Choice::new(NONE, "The run's environment"))
+                .chain(
+                    workspace
+                        .environments
+                        .read()
+                        .iter()
+                        .map(|environment| Choice::new(environment.name.clone(), environment.name.clone())),
+                )
+                .collect::<Vec<_>>();
+            rsx! {
+                Select {
+                    id: id.clone(),
+                    label: field.label.to_string(),
+                    full: true,
+                    value: text.clone(),
+                    choices,
+                    on_change: move |value: String| set(if value == NONE { Value::Null } else { Value::String(value) }),
+                }
+            }
+        }
+        FieldKind::Json => {
+            let shown = if value.is_null() {
+                String::new()
+            } else {
+                serde_json::to_string_pretty(&value).unwrap_or_default()
+            };
+            rsx! {
+                textarea {
+                    id: "{id}",
+                    class: AREA,
+                    spellcheck: false,
+                    value: "{shown}",
+                    onchange: move |event| {
+                        let raw = event.value();
+                        if raw.trim().is_empty() {
+                            invalid.set(None);
+                            set(Value::Null);
+                            return;
+                        }
+                        match serde_json::from_str::<Value>(&raw) {
+                            Ok(parsed) => {
+                                invalid.set(None);
+                                set(parsed);
+                            }
+                            Err(error) => invalid.set(Some(error.to_string())),
+                        }
+                    },
+                }
+            }
+        }
+        FieldKind::Code { lang } => rsx! {
+            textarea {
+                id: "{id}",
+                class: AREA,
+                spellcheck: false,
+                "data-lang": "{lang}",
+                value: "{text}",
+                onchange: move |event| set(Value::String(event.value())),
+            }
+        },
+        FieldKind::KeyValues => rsx! {
+            KeyValues { id: id.clone(), value: value.clone(), on_change: set }
+        },
+    };
+    let required = if field.required { " · required" } else { "" };
+    rsx! {
+        div { class: ROW,
+            label { r#for: "{id}", class: LABEL, "{field.label}{required}" }
+            {editor}
+            if let Some(error) = invalid() {
+                p { class: "text-2xs text-danger", "{error}" }
+            }
+            if let Some(help) = field.help.as_ref() {
+                p { class: HELP, "{help}" }
+            }
+        }
+    }
+}
+
+/// A list of keyed items, as a kind's `inputs`, `outputs` and `requestVariables` are: each item
+/// keeps the fields the page does not know, and a new one gets an id the ports are named after.
+#[component]
+fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Element {
+    let items: Vec<Value> = value.as_array().cloned().unwrap_or_default();
+    let has_values = items.iter().any(|item| item.get("value").is_some());
+    let add_items = items.clone();
+    rsx! {
+        div { id: "{id}", class: "flex flex-col gap-1",
+            for (index, item) in items.iter().enumerate() {
+                {
+                    let key = item.get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    let shown = item.get("value").map(|value| match value {
+                        Value::String(text) => text.clone(),
+                        Value::Null => String::new(),
+                        other => other.to_string(),
+                    });
+                    let (key_items, value_items, drop_items) = (items.clone(), items.clone(), items.clone());
+                    rsx! {
+                        div { key: "{index}", class: "flex items-center gap-1",
+                            input {
+                                class: "{FIELD} font-mono",
+                                "aria-label": "Key",
+                                value: "{key}",
+                                onchange: move |event| on_change.call(with_item(&key_items, index, "key", Value::String(event.value()))),
+                            }
+                            if has_values {
+                                input {
+                                    class: "{FIELD} font-mono",
+                                    "aria-label": "Value",
+                                    value: "{shown.clone().unwrap_or_default()}",
+                                    onchange: move |event| on_change.call(with_item(&value_items, index, "value", text_value(event.value()))),
+                                }
+                            }
+                            button {
+                                r#type: "button",
+                                class: "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink",
+                                "aria-label": "Remove",
+                                title: "Remove",
+                                onclick: move |_| {
+                                    let mut items = drop_items.clone();
+                                    items.remove(index);
+                                    on_change.call(Value::Array(items));
+                                },
+                                {glyph(crate::icons::CLOSE, ICON_SIZE, "")}
+                            }
+                        }
+                    }
+                }
+            }
+            div {
+                Button {
+                    variant: Variant::Quiet,
+                    onclick: move |_| {
+                        let mut items = add_items.clone();
+                        let taken: Vec<String> = items
+                            .iter()
+                            .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .collect();
+                        let mut entry = Map::new();
+                        entry.insert("id".to_owned(), Value::String(item_id(&taken)));
+                        entry.insert("key".to_owned(), Value::String(String::new()));
+                        if has_values {
+                            entry.insert("value".to_owned(), Value::String(String::new()));
+                        }
+                        items.push(Value::Object(entry));
+                        on_change.call(Value::Array(items));
+                    },
+                    "Add"
+                }
+            }
+        }
+    }
+}
+
+fn with_item(items: &[Value], index: usize, key: &str, value: Value) -> Value {
+    let mut items = items.to_vec();
+    if let Some(Value::Object(item)) = items.get_mut(index) {
+        item.insert(key.to_owned(), value);
+    }
+    Value::Array(items)
+}
+
+/// An item id as the engine writes them: eight of `[a-z0-9]`, not taken in this list.
+fn item_id(taken: &[String]) -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut seed = (crate::dom::epoch_ms() as u64) ^ ((taken.len() as u64) << 32);
+    loop {
+        let mut id = String::with_capacity(8);
+        for _ in 0..8 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            id.push(char::from(ALPHABET[(seed % ALPHABET.len() as u64) as usize]));
+        }
+        if !taken.contains(&id) {
+            return id;
+        }
+    }
+}
+
+fn text_value(text: String) -> Value {
+    if text.is_empty() {
+        Value::Null
+    } else {
+        Value::String(text)
+    }
+}
+
+fn number_value(text: &str) -> Value {
+    if let Ok(whole) = text.trim().parse::<i64>() {
+        return Value::from(whole);
+    }
+    text.trim().parse::<f64>().map_or(Value::Null, Value::from)
+}
+
+/// The selected node's firings in the run shown, at the point it is scrubbed to.
+#[component]
+fn LastRun(node: String, type_id: String) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let runs = session.flow_runs.read();
+    let replayed = state.replayed.read();
+    let file = state.node_id.read();
+    let Some(run) = shown_run(&runs, &replayed, &state.pick.read(), &file) else {
+        return hint("No run yet. Run the flow with Cmd+Enter.");
+    };
+    let fold = match *state.scrub.read() {
+        Some(seq) => run.at(seq),
+        None => run.fold.clone(),
+    };
+    let firings: Vec<Firing> = fold.firings_of(&node).cloned().collect();
+    if firings.is_empty() {
+        return hint("This node did not fire in the run shown.");
+    }
+    rsx! {
+        div { class: "flex flex-col gap-3 p-gutter",
+            for firing in firings.iter().rev() {
+                {firing_detail(state, run, firing, &type_id)}
+            }
+        }
+    }
+}
+
+/// One firing as the inspector and the drawer's detail pane show it.
+pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str) -> Element {
+    let (outcome, tone) = firing.outcome();
+    let took = protocol::flow::duration(firing.ms);
+    let custom = CUSTOM_INSPECTORS
+        .iter()
+        .find(|(id, _)| *id == type_id)
+        .map(|(_, render)| render(firing));
+    let lineage = lineage_of(&run.events, firing);
+    let mut lit = state.lineage;
+    let number = firing.firing;
+    let title = |id: &str| title_of(state, id);
+    rsx! {
+        section { class: "flex flex-col gap-1", "data-firing": "{firing.node}:{number}",
+            div { class: "flex items-center gap-2 text-xs",
+                span { class: "text-ink", "Firing {number}" }
+                span { class: "{log_tone_class(tone)}", "{outcome}" }
+                div { class: "flex-1" }
+                if firing.status.is_some() {
+                    span { class: "font-mono text-2xs text-ink-faint tabular-nums", "{took}" }
+                }
+            }
+            if let Some(error) = firing.error.as_ref() {
+                p { class: "text-xs text-danger", "{error}" }
+            }
+            {custom}
+            if !firing.inputs.is_empty() {
+                p { class: SECTION, "Inputs" }
+                for packet in firing.inputs.iter() {
+                    {packet_block(packet)}
+                }
+            }
+            if !firing.emitted.is_empty() {
+                p { class: SECTION, "Outputs" }
+                for (port, packet) in firing.emitted.iter() {
+                    p { key: "{port}-{packet.id}", class: "font-mono text-2xs text-ink-faint", "{port}" }
+                    {packet_block(packet)}
+                }
+            }
+            for note in firing.notes.iter() {
+                p { class: "text-xs text-ink-dim", "{note}" }
+            }
+            if !lineage.chain.is_empty() {
+                p { class: SECTION, "Where this came from" }
+                ol { class: "flex flex-col",
+                    for link in lineage.chain.iter() {
+                        li { key: "{link.packet.id}", class: "flex h-row items-center gap-2 text-xs",
+                            span { class: "min-w-0 truncate text-ink", {title(&link.node)} }
+                            span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{link.port}" }
+                            span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim", "{link.packet.preview}" }
+                        }
+                    }
+                }
+                div {
+                    Button {
+                        variant: Variant::Quiet,
+                        id: "flow-lineage".to_owned(),
+                        onclick: move |_| lit.set(Some(lineage.clone())),
+                        "Show the path"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn packet_block(packet: &PacketRef) -> Element {
+    let text = packet.body.clone().unwrap_or_else(|| packet.preview.clone());
+    let shown = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|value| serde_json::to_string_pretty(&value).ok())
+        .unwrap_or(text);
+    rsx! {
+        pre { key: "{packet.id}", class: PACKET, "{shown}" }
+    }
+}
+
+/// The request node's own section: each request it sent, its status and its tests.
+fn request_exchange(firing: &Firing) -> Element {
+    rsx! {
+        for (index, request) in firing.requests.iter().enumerate() {
+            div { key: "{index}", class: "flex flex-col gap-1 text-xs",
+                div { class: "flex min-w-0 items-center gap-1.5",
+                    if let Some(method) = request.method.as_ref() {
+                        span { class: "shrink-0 font-mono text-2xs uppercase {method_class(Some(method))}", "{method}" }
+                    }
+                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-faint", {request.target.clone().unwrap_or_else(|| request.name.clone())} }
+                    if let Some(code) = request.status.as_ref() {
+                        {status_tag(&code.parse::<u16>().map_or_else(|_| Status::Name(code.clone()), Status::Code))}
+                    }
+                }
+                if let Some(failure) = request.failure.as_ref() {
+                    p { class: "text-danger", "{failure}" }
+                }
+                if request.failed > 0 {
+                    {tone_tag(&format!("{} of {} tests failed", request.failed, request.passed + request.failed), Tone::Danger)}
+                    if let Some((name, message)) = request.first_failed.as_ref() {
+                        p { class: "text-ink-dim", "{name}: {message.clone().unwrap_or_default()}" }
+                    }
+                } else if request.passed > 0 {
+                    p { class: "text-ok", "{request.passed} tests passed" }
+                }
+            }
+        }
+    }
+}
+
+/// A node's title in the flow as drawn, its id when the file no longer has it.
+pub fn title_of(state: FlowState, id: &str) -> String {
+    state
+        .draft
+        .peek()
+        .as_ref()
+        .and_then(|draft| draft.view.as_ref())
+        .and_then(|view| view.nodes.iter().find(|node| node.id == id))
+        .map_or_else(|| id.to_owned(), |node| node.title.clone())
+}

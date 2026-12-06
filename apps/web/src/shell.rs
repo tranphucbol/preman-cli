@@ -23,6 +23,7 @@ use crate::controls::{
 use crate::diagnostics_pane::{LogStore, ResourcesStore, use_diagnostics_listeners};
 use crate::dialog::AskDialog;
 use crate::dom;
+use crate::flow_editor::FlowEditor;
 use crate::history_pane::{HistoryFeed, HistoryPane, use_history_listener};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::import_pane::ImportPane;
@@ -831,9 +832,21 @@ pub(crate) fn save_active(workspace: WorkspaceStore, session: SessionStore) {
     }
 }
 
-/// `sendActiveTab`: Cmd+Enter and the palette's Send, on a request tab only.
+/// `sendActiveTab`: Cmd+Enter and the palette's Send, on a request tab; on a flow tab it runs the
+/// flow.
 pub(crate) fn send_active(workspace: WorkspaceStore, session: SessionStore) {
     let active = workspace.tabs.peek().active.clone();
+    let flow = active.clone().filter(|id| {
+        workspace
+            .tabs
+            .peek()
+            .get(id)
+            .is_some_and(|tab| tab.kind == DocumentKind::Flow)
+    });
+    if let Some(node_id) = flow {
+        crate::flow_editor::run_flow(session, &node_id);
+        return;
+    }
     let request = active.filter(|id| {
         workspace
             .tabs
@@ -1260,6 +1273,11 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
             },
             (None, active) => match active {
             None => rsx! { VacantEditor {} },
+            Some((node_id, DocumentKind::Flow)) => rsx! {
+                for node_id in std::iter::once(node_id) {
+                    FlowEditor { key: "{node_id}", node_id: node_id.clone() }
+                }
+            },
             Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {
                 for node_id in std::iter::once(node_id) {
                     GroupEditor { key: "{node_id}", node_id: node_id.clone(), collection: kind == DocumentKind::Collection }

@@ -2,7 +2,7 @@
 //! the fold-everything button goes, the name filter and the keyboard. Port of the pure half of
 //! `stores/catalog.ts` and of `model/treeFilter.ts`.
 
-use protocol::CatalogNode;
+use protocol::{CatalogNode, CatalogNodeKind};
 use std::collections::{HashMap, HashSet};
 
 /// The catalog's nodes with an id-to-position index; rows refer to nodes by position.
@@ -52,6 +52,10 @@ impl Tree {
         let mut rows = Vec::with_capacity(self.nodes.len());
         let mut hidden_below: Option<u32> = None;
         for (at, node) in self.nodes.iter().enumerate() {
+            // Flows have a section of their own; the tree keeps them so tabs find them by id.
+            if node.kind == CatalogNodeKind::Flow {
+                continue;
+            }
             if hidden_below.is_some_and(|depth| node.depth > depth) {
                 continue;
             }
@@ -103,6 +107,9 @@ impl Tree {
         // (position, depth, covered): the open ancestors of the node being read.
         let mut chain: Vec<(usize, u32, bool)> = Vec::new();
         for (at, node) in self.nodes.iter().enumerate() {
+            if node.kind == CatalogNodeKind::Flow {
+                continue;
+            }
             while chain.last().is_some_and(|open| open.1 >= node.depth) {
                 chain.pop();
             }
@@ -128,6 +135,11 @@ impl Tree {
             .filter_map(|(at, kept)| kept.then_some(at))
             .collect();
         Some(Filtered { rows, matched })
+    }
+
+    /// The flows, in catalog order: the Flows section's rows.
+    pub fn flows(&self) -> impl Iterator<Item = &CatalogNode> {
+        self.nodes.iter().filter(|node| node.kind == CatalogNodeKind::Flow)
     }
 
     /// The groups above `id`, outermost first: what must be unfolded for its row to show.
@@ -298,6 +310,20 @@ mod tests {
         );
         assert_eq!(filtered.matched, HashSet::from([2]));
         assert_eq!(tree.holding(&held), HashSet::from([0, 1]));
+    }
+
+    #[test]
+    fn given_a_flow_row_when_visible_or_filtered_then_only_the_flows_section_lists_it() {
+        let mut nodes = sample().nodes;
+        let mut flow = collection("postman/flows/login.flow", 3000.0);
+        flow.kind = CatalogNodeKind::Flow;
+        flow.name = "Get login".to_owned();
+        nodes.push(flow);
+        let tree = Tree::new(nodes);
+        assert_eq!(tree.visible(&HashSet::new()).len(), 6);
+        assert_eq!(tree.filter("get").map(|filtered| filtered.rows), Some(vec![4, 5]));
+        assert_eq!(tree.flows().count(), 1);
+        assert!(tree.get("postman/flows/login.flow").is_some());
     }
 
     #[test]

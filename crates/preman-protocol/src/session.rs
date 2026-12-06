@@ -170,11 +170,12 @@ pub struct Layout {
 }
 
 /// Which of the sidebar's sections are open. A layout written before the sections existed opens
-/// all three, so nobody upgrades into a sidebar with something hidden.
+/// all of them, so nobody upgrades into a sidebar with something hidden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SidebarSections {
     pub collections: bool,
+    pub flows: bool,
     pub environments: bool,
     pub agents: bool,
 }
@@ -183,6 +184,7 @@ impl Default for SidebarSections {
     fn default() -> Self {
         Self {
             collections: true,
+            flows: true,
             environments: true,
             agents: true,
         }
