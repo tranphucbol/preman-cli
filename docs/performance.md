@@ -52,6 +52,7 @@ Measured on an M4, release builds.
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
+| a 20000-event flow run opened and replayed | ≤ 100ms         | 10ms                         | `apps/web/src/model/perf.rs`         |
 | sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`        |
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
@@ -65,6 +66,7 @@ Measured on an M4, release builds.
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
 | send to first response paint, above net    | ≤ 30ms          | not asserted\*\*\*           |                                      |
+| a 200-node flow panned, frames             | 60 fps          | not asserted\*\*\*           |                                      |
 
 \* The app runs no code of its own before its page, so the clock starts at spawn and also pays for
 the process, the webview and the engine coming up: about 270ms before the page's `timeOrigin`. The
@@ -81,7 +83,10 @@ measured: WebView2's processes are not visible to `ps`.
 theme and density switches write every token in one frame (`apps/web/src/style.rs`). The resource
 sampler in `apps/desktop/src/resources.rs` holds a thread only between `watch(true)` and
 `watch(false)` ([decision 040](decisions/040-the-app-measures-itself-only-while-watched.md)), but
-no test counts its reads. Send to first paint was never asserted.
+no test counts its reads. Send to first paint was never asserted. A flow pans by rewriting one
+transform on the layer that holds every node and the one SVG of edges
+(`apps/web/src/flow_canvas.rs`), so a pan re-lays nothing out; no fixture has 200 nodes yet to time
+it against.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
