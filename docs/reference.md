@@ -30,6 +30,12 @@ preman copy <collection/request>
 preman migrate --list
 preman migrate --workspace <id|name> --out <dir> [--dry-run]
 preman open [<dir>]
+preman flow run <file or name> [options]
+preman flow list
+preman flow lint [<file or name>]
+preman flow kinds
+preman flow runs [<file or name>]
+preman flow log <run-id | id | last> [--node <name>] [--follow]
 ```
 
 | Option                           | Behavior                                                                                                                                                             |
@@ -485,6 +491,68 @@ What is not:
   full path.
 - Monitors, mocks, APIs, and specifications are not migrated.
 
+## Flows
+
+A flow is a Postman Flows file, `postman/flows/<name>.flow`, kept beside the collections it calls
+(record 103). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
+the runs that history kept (record 104).
+
+| Command                           | Behavior                                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flow run <file or name>`         | Run a flow. Prints one line as each node's firing ends, a line every 5 s for a node still waiting, then the sentence that says why the run stopped. |
+| `flow list`                       | Every flow in the workspace with its file, node count, whether it wires, its Start inputs and its scenarios.                                        |
+| `flow lint [<file or name>]`      | Wire one flow, or every flow, without running it. Prints each problem and warning.                                                                  |
+| `flow kinds`                      | The node kinds preman runs, with their ports and fields; a node of any other kind is drawn but does not run.                                        |
+| `flow runs [<file or name>]`      | The kept runs, newest first: id, start, flow, how it stopped, exit code, duration, and who ran it.                                                  |
+| `flow log <run-id \| id \| last>` | One kept run's log, as `flow run` printed it. `last` is the newest run of the workspace.                                                            |
+
+A flow is named by its node id (`postman/flows/login-profile.flow`), its file name with or without
+`.flow`, or its `name` when exactly one flow has it. A name two flows share is an error that lists
+both.
+
+`flow run` takes these options, beside the shared `-d, --dir`:
+
+| Option                                                            | Behavior                                                                                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `-e, --environment <name>`                                        | The environment the requests resolve `{{variables}}` from.                                                               |
+| `--input <key=value>`                                             | A Start input, over the scenario's value. Repeatable.                                                                    |
+| `--scenario <name>`                                               | One of the flow's scenarios, the data row its Start inputs come from.                                                    |
+| `--var <key=value>`                                               | A variable every request in the run sees, at the highest precedence. Repeatable.                                         |
+| `--timeout <ms>`                                                  | The whole run's budget. The default is `300000`.                                                                         |
+| `--idle <ms>`                                                     | End the run once only listening nodes remain and none has heard anything for this long. The default is `30000`.          |
+| `--until output`                                                  | End the run as soon as an Output node has fired.                                                                         |
+| `--timeout-request <ms>`                                          | Each request's deadline. The default is `600000`.                                                                        |
+| `--timeout-script <ms>`                                           | Each script's budget. The default is `5000`.                                                                             |
+| `-r, --reporter <names>`                                          | `cli`, `json`, `junit`, comma-separated, as for a collection run.                                                        |
+| `--reporter-json-export <path>`, `--reporter-junit-export <path>` | Write that reporter's output to a file.                                                                                  |
+| `--log <file.ndjson>`                                             | Write every event of the run as one JSON line, as it happens.                                                            |
+| `--json`                                                          | JSON instead of text: the json reporter for `run`, and the listing itself for `list`, `lint`, `kinds`, `runs` and `log`. |
+
+`flow log` takes two of its own:
+
+| Option          | Behavior                                                              |
+| --------------- | --------------------------------------------------------------------- |
+| `--node <name>` | Only the lines of the node with this title or id.                     |
+| `--follow`      | Keep reading a run that is still going until it ends, like `tail -f`. |
+
+A run prints its rows the way the app's run drawer shows them, from the same code:
+
+```text
++0.000  Start    http_url=http://127.0.0.1:18765 user=admin    ok
++0.022  Login    POST http://127.0.0.1:18765/login  200 · 4 ms  2 tests passed
++0.027  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 1 ms  1 test passed
++0.027  Output   "admin"                                       ok
++0.027  Viewer   {"status":200,"statusText":"OK","headers":{"content-type":"application/json","d…  ok
+output profile = {"status":200,"statusText":"OK","headers":{"content-type":"application/json",…
+output user = "admin"
+Completed in 27 ms. 5 nodes, 5 firings.
+```
+
+The last line names how the run stopped: completed; a node that failed, and why; the tests a node
+failed, and the first one's message; a timeout or an idle end, and what was still waiting; a node
+stuck on an input nothing will feed; or a cancel, and who sent it. Every run is kept in the history
+file unless `PREMAN_HISTORY=off`.
+
 ## Exit codes
 
 | Code | Meaning                                                                     |
@@ -505,6 +573,13 @@ ambiguous `--into`, and a workspace with no collection are all `1`. Nothing is w
 `copy` uses only `0` and `1`, and for a stronger reason: it never sends, so there is no transport
 outcome for a `2`, `3` or `4` to describe. An ambiguous selector, a group selector, a request kind
 with no runner, an unresolved `{{token}}`, and a method whose schema will not load are all `1`.
+
+`flow run` uses all five, for the worst outcome of any node: `1` when the flow cannot be read or
+does not wire, or a node is stuck on an input nothing will feed; `2` a transport failure, which
+includes a run that timed out or was cancelled; `3` a business `return_code`; `4` a failed
+`pm.test`. A run that ends idle, with only listening nodes left, is `0`. `flow list`, `kinds`, `runs`
+and `log` use only `0` and `1`; `flow lint` is `1` when any flow it reads has a problem, and a
+warning alone keeps `0`.
 
 `migrate` uses only `0`, `1`, and `2`. Postman Desktop not running, a missing or ambiguous
 `--workspace`, a missing `--out`, a destination that is not empty, and a name no filesystem accepts

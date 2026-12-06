@@ -489,6 +489,7 @@ contrasts):
 | `flow-data`        | the dot on a port that carried a packet, and the panel's tab line |
 | `node`             | a card's body                                                     |
 | `node-head`        | a card's header band, one neutral step from `node` toward ink     |
+| `node-head-hover`  | that band under the pointer while editing, one step further       |
 | `node-well`        | the inset box that names a card's request                         |
 | `node-border`      | a card's 1px border at rest                                       |
 | `node-halo`        | the 7px ring around every card, drawn with its shadow             |
@@ -504,10 +505,12 @@ descriptor and the run, never from a type id, and its height is `geometry.rs`'s 
 the density row, never measured:
 
 - the header band on `node-head` over a `line` hairline, rounded at the top inside the card's one
-  border: the 18px group glyph in the data's colour, the title, and on the right the status or, for a
-  sink with a choice, its mode (`Auto ⌄`). The band is a tone, never the kind's hue, and brightens to
-  `hover` only while editing. Start (an entry kind: no inputs) has no band: a 12px `accent` trigger
-  stripe on its left edge, its title row, then a row per input with an output handle;
+  border: an 18px glyph, the title, and on the right the status or, for a sink with a choice, its
+  mode (`Auto ⌄`). A request block's glyph is a globe for HTTP or a plug for gRPC in its method's
+  colour; any other block has its palette group's glyph in `glyph`. The band is a tone, never the
+  kind's hue, and steps to `node-head-hover` only while editing. Start (an entry kind: no inputs)
+  has no band: a 12px `accent` trigger stripe on its left edge, then its title row and a row per
+  input with an output handle, both starting a card's 12px padding past the stripe;
 - the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
   the method in its colour and the request's name. Never the URL, never a `{{variable}}`;
 - the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
@@ -529,6 +532,13 @@ HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `
 waiting and never ran); the border turns 2px `accent` when selected and `danger` when failed, and a
 node a run never reached fades to 42%. Lineage lights wires and handles in `accent` and nothing
 else.
+
+The rail, the minimap, the toolbar and the run drawer float over the canvas, and the canvas treats
+the room they take as an inset: Fit places the flow in what is left, shrinking to 50% before a
+card would sit under one of them, and selecting a card pans just far enough to show it, its
+toolbar and its Input and Output panel clear of them. The drawer opens at the larger of 220px and
+30% of the tab and keeps the height it is dragged to; a log shorter than the drawer leaves room for
+the picked row's firing, or for how the run ended, beside it.
 
 ## Saying something went wrong
 
