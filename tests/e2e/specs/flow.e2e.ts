@@ -257,7 +257,10 @@ describe("the flow canvas", () => {
     await browser.keys([Key.Backspace, Key.ArrowRight, Key.Delete]);
     await expect($('[data-node="l0gin001"]')).toBeExisting();
     expect((await intents()).filter((intent) => intent.intent === "flow-edit").length).toBe(before);
-    await $("#flow-rail-inspector").click();
+    // Escape means nothing to a button, so the canvas still hears it and lets the card go.
+    await browser.keys(Key.Escape);
+    await expect($("#flow-node-toolbar")).not.toBeExisting();
+    if (await $("#flow-sidebar").isExisting()) await $("#flow-rail-inspector").click();
     await expect($("#flow-sidebar")).not.toBeExisting();
   });
 
