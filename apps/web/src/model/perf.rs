@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use protocol::{ConsoleLevel, ConsoleLine, ScriptLevel, ScriptOrigin, SideRequestRecord};
 
+use crate::model::flow::run::Run;
+use crate::model::flow::run::tests::synthetic;
 use crate::model::response::{Stamped, merge_console};
 use crate::model::tree::Tree;
 
@@ -23,6 +25,9 @@ const TREE_FILTER_BUDGET: Duration = Duration::from_millis(4);
 const TREE_FILTER_TEXT: &str = "e";
 const NODE_ID: &str = "postman/collections/payment/Ping.request.yaml";
 const RUN_ID: &str = "run-1";
+/// A long run (plan 034, "Run logs"): folded, its rows read and replayed half way.
+const FLOW_EVENTS: usize = 20_000;
+const FLOW_OPEN_BUDGET: Duration = Duration::from_millis(100);
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
@@ -121,4 +126,19 @@ fn given_thousand_request_workspace_when_filtered_by_name_then_it_stays_within_b
     });
     eprintln!("filter({BIG_WORKSPACE_REQUESTS} requests): {elapsed:?}");
     assert!(elapsed <= TREE_FILTER_BUDGET, "{elapsed:?} > {TREE_FILTER_BUDGET:?}");
+}
+
+#[test]
+fn given_a_twenty_thousand_event_run_when_opened_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let events = synthetic(FLOW_EVENTS);
+    let elapsed = best(|| {
+        let mut run = Run::new(RUN_ID.to_owned(), NODE_ID.to_owned(), 0.0);
+        run.extend(&events);
+        run.at(FLOW_EVENTS as u64 / 2);
+    });
+    eprintln!("open a run of {FLOW_EVENTS} events: {elapsed:?}");
+    assert!(elapsed <= FLOW_OPEN_BUDGET, "{elapsed:?} > {FLOW_OPEN_BUDGET:?}");
 }

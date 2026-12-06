@@ -6,6 +6,8 @@ pub use preman_flow::kind::{
     Behaviour, DynamicPorts, FieldKind, FieldSpec, KindDescriptor, PaletteGroup, PortRole, PortSide, PortSource,
     PortSpec,
 };
+/// The run log's rows and stop sentences, so the CLI and the window print the same words.
+pub use preman_flow::log;
 pub use preman_flow::wire::{
     Canceller, DropKind, FailedTest, FiringStatus, FlowDocument, FlowEditOp, FlowEditResult, FlowEnvelope, FlowEvent,
     FlowOutcomeWire, FlowView, ItemPreview, Level, Listening, MissReason, NamedPacket, NodeErrorWire, NodeId, NodeName,
