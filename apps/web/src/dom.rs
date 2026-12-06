@@ -56,6 +56,17 @@ pub fn focus(selector: &str) {
     }
 }
 
+/// Clicks the element when it is a closed combobox, so its list opens as a press would open it.
+pub fn open_combobox(selector: &str) {
+    if let Some(element) = query(selector)
+        .filter(|element| element.get_attribute("role").as_deref() == Some("combobox"))
+        .filter(|element| element.get_attribute("aria-expanded").as_deref() != Some("true"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        element.click();
+    }
+}
+
 fn query(selector: &str) -> Option<web_sys::Element> {
     web_sys::window()
         .and_then(|window| window.document())

@@ -238,6 +238,13 @@ there carries it on its row: `swatches` on a `select::Choice` draws them at the 
 cards were a wall to scroll past on the way to the rows below, and the list gives the same preview
 with typeahead and one separator between the dark themes and the light ones.
 
+A list too long to scan takes `filter: true`: the open list starts with a field that keeps the rows
+holding every typed word in their label or `detail`, in any order, while the arrows and Enter still
+work the rows. The list is then at most `max-w-md` wide and long rows truncate, so it stays on screen
+at the window's edge, and its height is capped to the room below the trigger so it scrolls. The flow
+inspector's request picker is the case: every request in the workspace, named, with its verb and
+the collection and folders it lives in as the detail (`Login  POST · admin`, `Echo  gRPC · payment`).
+
 An on/off setting that applies the moment it flips is `Switch` in `controls.rs`: a title, a line
 on what turning it on does, and the switch at the right on the title's line. `shell.css` draws it on
 the same checkbox, 28x16, and on is `ok`, because a column of switches in the accent would spend the
@@ -512,7 +519,9 @@ the density row, never measured:
   has no band: a 12px `accent` trigger stripe on its left edge, then its title row and a row per
   input with an output handle, both starting a card's 12px padding past the stripe;
 - the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
-  the method in its colour and the request's name. Never the URL, never a `{{variable}}`;
+  the catalog's verb in its colour (`gRPC` for a gRPC request) and the request's name. Never the
+  URL, never a `{{variable}}`. A press opens the request; an empty box says `Pick a request`, and a
+  press opens the side panel's picker with its list already open;
 - the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
   signal glyph, a data port with its shape in mono `ink-faint` (`()` object, `[]` list, `Aa` text,
   `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;

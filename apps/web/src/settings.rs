@@ -445,7 +445,7 @@ fn AppearanceSection() -> Element {
     let theme_choices: Vec<SelectChoice> = ordered
         .into_iter()
         .map(|theme| SelectChoice {
-            detail: variant_note(&theme.name, theme.variant),
+            detail: variant_note(&theme.name, theme.variant).map(str::to_owned),
             swatches: SWATCHES
                 .iter()
                 .map(|token| theme.color(token).unwrap_or_default().to_string())

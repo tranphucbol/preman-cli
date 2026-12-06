@@ -14,12 +14,13 @@ use serde_json::Value;
 use crate::dom;
 use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, shown_run};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
-use crate::method::{Verb, method_class, verb};
+use crate::method::{GRPC_LABEL, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, node_position};
 use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
     TASK_WIDTH, midpoint, path, route, snap,
 };
+use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, packet_text};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
@@ -231,6 +232,30 @@ pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) ->
         icons::HTTP_REQUEST,
         method.map_or(GLYPH_TINT, |method| method_class(Some(method))),
     )
+}
+
+/// The verb a request node's card writes before the request's name: the catalog's, so a gRPC
+/// request reads `gRPC` rather than its method's name, and the saved method when the request is
+/// not in the catalog.
+pub fn request_verb(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) -> Option<(String, &'static str)> {
+    let field = Sections::of(kind?).request?;
+    let element = config.get(field.key.as_ref())?;
+    if let Some(node) = element
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(|path| tree.get(path))
+    {
+        return match verb(node) {
+            Verb::Grpc => Some((GRPC_LABEL.to_owned(), "text-method-grpc")),
+            Verb::Http { label, class } if !label.is_empty() => Some((label.to_uppercase(), class)),
+            Verb::Http { .. } | Verb::Unsupported => None,
+        };
+    }
+    let method = element
+        .get("method")
+        .and_then(Value::as_str)
+        .filter(|method| !method.is_empty())?;
+    Some((method.to_uppercase(), method_class(Some(method))))
 }
 
 /// Shows the whole flow, and lets a resize fit it again until the user pans or zooms.
@@ -941,6 +966,7 @@ fn SceneLayer(row: f64) -> Element {
                         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(|path| collection_of(&tree, path)))
                         .unwrap_or_default();
                     let (icon, tint) = node_glyph(kind, &config, &tree);
+                    let verb = request_verb(kind, &config, &tree);
                     rsx! {
                         Card {
                             key: "{id}",
@@ -958,6 +984,7 @@ fn SceneLayer(row: f64) -> Element {
                             dim: lineage.as_ref().is_some_and(|lineage: &Lineage| !lineage.nodes.contains(&id)),
                             marks,
                             collection,
+                            verb,
                             icon,
                             tint,
                         }
@@ -1118,6 +1145,7 @@ fn Card(
     dim: bool,
     marks: HashMap<String, PortMark>,
     collection: String,
+    verb: Option<(String, &'static str)>,
     icon: &'static str,
     tint: &'static str,
 ) -> Element {
@@ -1241,8 +1269,8 @@ fn Card(
                         .to_owned()
                 };
                 Line::Request {
+                    key: field.key.to_string(),
                     path: text("path"),
-                    method: text("method"),
                     name: text("name"),
                 }
             }
@@ -1325,7 +1353,21 @@ fn Card(
             }
             if let (Some(top), Some(line)) = (layout.request, line) {
                 match line {
-                    Line::Request { path, method, name } => rsx! {
+                    // An empty box picks the request in the side panel; a picked one opens it.
+                    Line::Request { key, path, name } if path.is_empty() => rsx! {
+                        button {
+                            r#type: "button",
+                            tabindex: "-1",
+                            class: REQUEST_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px",
+                            title: "{NO_REQUEST}",
+                            "data-open-field": "{key}",
+                            "data-pick-request": "{id}",
+                            span { class: "w-full truncate text-xs text-ink-faint", "{name}" }
+                            span { class: "truncate text-xs text-ink-dim", "{NO_REQUEST}" }
+                        }
+                    },
+                    Line::Request { path, name, .. } => rsx! {
                         button {
                             r#type: "button",
                             tabindex: "-1",
@@ -1334,15 +1376,11 @@ fn Card(
                             title: "Open the request",
                             "data-open-request": "{path}",
                             span { class: "w-full truncate text-xs text-ink-faint", "{collection}" }
-                            if name.is_empty() {
-                                span { class: "truncate text-xs text-ink-faint", "{NO_REQUEST}" }
-                            } else {
-                                span { class: "flex w-full min-w-0 items-baseline gap-1.5",
-                                    if !method.is_empty() {
-                                        span { class: "shrink-0 font-mono text-2xs font-semibold uppercase {method_class(Some(method.as_str()))}", "{method}" }
-                                    }
-                                    span { class: "min-w-0 truncate text-xs text-ink", "{name}" }
+                            span { class: "flex w-full min-w-0 items-baseline gap-1.5",
+                                if let Some((verb, class)) = &verb {
+                                    span { class: "shrink-0 font-mono text-2xs font-semibold {class}", "{verb}" }
                                 }
+                                span { class: "min-w-0 truncate text-xs text-ink", "{name}" }
                             }
                         }
                     },
@@ -1692,18 +1730,10 @@ fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
     }
 }
 
-fn plural(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
-}
-
 /// What a card writes in its inset box.
 #[derive(Debug, Clone, PartialEq)]
 enum Line {
-    Request { path: String, method: String, name: String },
+    Request { key: String, path: String, name: String },
     Field { key: String, label: String, text: String },
 }
 

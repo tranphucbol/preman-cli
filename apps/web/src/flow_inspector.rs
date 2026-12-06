@@ -14,7 +14,8 @@ use crate::dom;
 use crate::flow_canvas::node_glyph;
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
-use crate::method::method_class;
+use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
+use crate::model::flow::problem::readable;
 use crate::model::flow::run::{Run, lineage_of};
 use crate::model::flow::view::Sections;
 use crate::session::SessionStore;
@@ -127,7 +128,10 @@ fn NodeInspector(node: String) -> Element {
         expanded.write().insert(focused.clone());
         spawn(async move {
             dom::next_frame_within().await;
-            dom::focus(&format!("#flow-field-{key}"));
+            let selector = format!("#flow-field-{key}");
+            dom::focus(&selector);
+            // A picker asked for from the card opens its list: the card's box said to pick.
+            dom::open_combobox(&selector);
         });
     });
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
@@ -150,6 +154,13 @@ fn NodeInspector(node: String) -> Element {
         .unwrap_or(Value::Null);
     let kind = kinds.iter().find(|kind| kind.type_id == view.type_id).cloned();
     let tab = (state.tab)();
+    // Named as the page says them: the engine's words name the node by id, the field by key.
+    let problems: Vec<String> = draft.view.as_ref().map_or_else(Vec::new, |flow| {
+        view.problems
+            .iter()
+            .map(|problem| readable(problem, flow, &kinds))
+            .collect()
+    });
     let (path, tint) = node_glyph(kind.as_ref(), &config, &workspace.tree.read());
     let mut tabs = state.tab;
     rsx! {
@@ -175,8 +186,8 @@ fn NodeInspector(node: String) -> Element {
             }
         }
         if tab == InspectorTab::Config {
-            for problem in view.problems.iter() {
-                p { class: "px-gutter pt-2 text-xs text-danger", "{problem}" }
+            for problem in problems.iter() {
+                p { class: "px-gutter pt-2 text-xs whitespace-pre-line text-danger", "{problem}" }
             }
             match kind {
                 None => hint(&format!("preman does not know {}; the node stays as the file has it.", view.type_id)),
@@ -340,13 +351,28 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
                 .filter(|node| node.kind == CatalogNodeKind::Request)
                 .map(|node| (node.id.clone(), node.name.clone(), node.label.clone()))
                 .collect();
-            let choices = requests
+            // Every request in the workspace, named, with its verb and where it lives: two
+            // requests of one name in two folders read apart, and the filter finds either.
+            let choices = tree
+                .nodes
                 .iter()
-                .map(|(id, name, method)| {
-                    let label = method
-                        .as_ref()
-                        .map_or_else(|| name.clone(), |method| format!("{method} {name}"));
-                    Choice::new(id.clone(), label)
+                .filter(|node| node.kind == CatalogNodeKind::Request)
+                .map(|node| {
+                    let verb = match verb(node) {
+                        Verb::Grpc => GRPC_LABEL.to_owned(),
+                        Verb::Http { label, .. } => label.to_uppercase(),
+                        Verb::Unsupported => UNSUPPORTED_LABEL.to_owned(),
+                    };
+                    let place = tree
+                        .ancestors(&node.id)
+                        .iter()
+                        .filter_map(|id| tree.get(id).map(|group| group.name.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(" / ");
+                    Choice {
+                        detail: Some(format!("{verb} · {place}")),
+                        ..Choice::new(node.id.clone(), node.name.clone())
+                    }
                 })
                 .collect::<Vec<_>>();
             rsx! {
@@ -354,6 +380,7 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
                     id: id.clone(),
                     label: field.label.to_string(),
                     full: true,
+                    filter: true,
                     value: current,
                     choices,
                     on_change: move |picked: String| {
