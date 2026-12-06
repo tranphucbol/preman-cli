@@ -269,9 +269,64 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     )
 }
 
+/// What a flow's reference names among the workspace's flows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FlowMatch {
+    One(usize),
+    None,
+    /// Every flow the reference could mean, in the order given: never a guess between them.
+    Many(Vec<usize>),
+}
+
+/// The flow `given` names among `flows` (each its catalog id and its name): its id, or else its
+/// file name with or without `.flow`, or its name. A file name and another flow's name that
+/// both fit are as ambiguous as two flows of one name.
+pub fn match_flow(flows: &[(&str, &str)], given: &str) -> FlowMatch {
+    if let Some(at) = flows.iter().position(|(id, _)| *id == given) {
+        return FlowMatch::One(at);
+    }
+    let bare = given.strip_suffix(FLOW_SUFFIX).unwrap_or(given);
+    let fits: Vec<usize> = flows
+        .iter()
+        .enumerate()
+        .filter(|(_, (id, name))| {
+            let stem = id
+                .rsplit('/')
+                .next()
+                .and_then(|file| file.strip_suffix(FLOW_SUFFIX));
+            stem == Some(bare) || *name == given
+        })
+        .map(|(at, _)| at)
+        .collect();
+    match fits.as_slice() {
+        [] => FlowMatch::None,
+        [one] => FlowMatch::One(*one),
+        _ => FlowMatch::Many(fits),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FLOWS: [(&str, &str); 3] = [
+        ("postman/flows/login.flow", "Login"),
+        ("postman/flows/checkout.flow", "login"),
+        ("postman/flows/refund.flow", "Refund"),
+    ];
+
+    #[test]
+    fn given_a_file_name_another_flow_is_named_when_matched_then_both_are_the_answer() {
+        assert_eq!(match_flow(&FLOWS, "login"), FlowMatch::Many(vec![0, 1]));
+        assert_eq!(match_flow(&FLOWS, "login.flow"), FlowMatch::One(0));
+        assert_eq!(match_flow(&FLOWS, "Refund"), FlowMatch::One(2));
+        assert_eq!(match_flow(&FLOWS, "refund"), FlowMatch::One(2));
+        assert_eq!(
+            match_flow(&FLOWS, "postman/flows/checkout.flow"),
+            FlowMatch::One(1)
+        );
+        assert_eq!(match_flow(&FLOWS, "pay"), FlowMatch::None);
+    }
 
     #[test]
     fn given_a_time_when_formatted_then_it_reads_like_to_iso_string() {

@@ -151,6 +151,9 @@ pub struct FlowRuns {
     bodies: Arc<Mutex<BodyStore>>,
     post: Post,
     next: AtomicU64,
+    /// When this engine began, in unix ms: part of every run id, so a run of an engine started
+    /// later never takes an id an agent still waits on.
+    began: u64,
     live: Mutex<HashMap<String, AbortSignal>>,
 }
 
@@ -161,6 +164,9 @@ impl FlowRuns {
             bodies,
             post,
             next: AtomicU64::new(0),
+            began: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX)),
             live: Mutex::new(HashMap::new()),
         }
     }
@@ -173,7 +179,7 @@ impl FlowRuns {
         let raw = read_flow(Path::new(&file)).map_err(engine_error)?;
         let compiled = compile(&raw, &workspace).map_err(engine_error)?;
         let args = run_args(request);
-        let run_id = format!("{FLOW_RUN_PREFIX}{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
+        let run_id = run_id(self.began, self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let signal = AbortSignal::new();
         lock(&self.live).insert(run_id.clone(), signal.clone());
         let sink = Arc::new(Sink {
@@ -226,6 +232,11 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .map(|text| (*text).to_owned())
         .or_else(|| panic.downcast_ref::<String>().cloned())
         .unwrap_or_default()
+}
+
+/// A run's id: the engine's start and the run's number in it.
+fn run_id(began: u64, number: u64) -> String {
+    format!("{FLOW_RUN_PREFIX}{began}-{number}")
 }
 
 fn run_args(request: &FlowRunRequest) -> FlowRunArgs {
@@ -305,6 +316,12 @@ mod tests {
                 return pushes;
             }
         }
+    }
+
+    #[test]
+    fn given_two_engines_when_each_starts_its_first_run_then_their_ids_differ() {
+        assert_ne!(run_id(1_000, 1), run_id(2_000, 1));
+        assert!(run_id(1_000, 1).starts_with(FLOW_RUN_PREFIX));
     }
 
     #[test]

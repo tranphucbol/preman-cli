@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use preman_api::catalog::{NodeKind, build_catalog};
+use preman_api::flow_file::{FlowMatch, match_flow};
 use preman_api::selection::EnvironmentChoice;
 use preman_errors::{Exit, PremanError};
 use preman_flow::log::{Names, Reader, Row};
@@ -201,13 +202,6 @@ fn flows(dir: &str) -> Result<(String, Vec<Chosen>), PremanError> {
     Ok((catalog.root, flows))
 }
 
-fn stem(node: &Chosen) -> Option<&str> {
-    node.id
-        .rsplit('/')
-        .next()
-        .and_then(|file| file.strip_suffix(FLOW_SUFFIX))
-}
-
 /// `<file or name>`: a path to a `.flow` file, a flow's id, its file name, or its name. A name two
 /// flows share is an error that lists them; nothing is guessed.
 fn resolve(root: &str, flows: &[Chosen], given: &str) -> Result<Chosen, PremanError> {
@@ -227,17 +221,13 @@ fn resolve(root: &str, flows: &[Chosen], given: &str) -> Result<Chosen, PremanEr
             file: absolute.to_string_lossy().into_owned(),
         });
     }
-    let bare = given.strip_suffix(FLOW_SUFFIX).unwrap_or(given);
-    if let Some(node) = flows
+    let pairs: Vec<(&str, &str)> = flows
         .iter()
-        .find(|node| node.id == given || stem(node) == Some(bare))
-    {
-        return Ok(node.clone());
-    }
-    let named: Vec<&Chosen> = flows.iter().filter(|node| node.name == given).collect();
-    match named.as_slice() {
-        [one] => Ok((*one).clone()),
-        [] => Err(
+        .map(|node| (node.id.as_str(), node.name.as_str()))
+        .collect();
+    match match_flow(&pairs, given) {
+        FlowMatch::One(at) => Ok(flows[at].clone()),
+        FlowMatch::None => Err(
             PremanError::new(format!("no flow \"{given}\" in this workspace")).with_details(
                 if flows.is_empty() {
                     vec!["postman/flows has no .flow files".to_owned()]
@@ -249,10 +239,14 @@ fn resolve(root: &str, flows: &[Chosen], given: &str) -> Result<Chosen, PremanEr
                 },
             ),
         ),
-        many => Err(
-            PremanError::new(format!("\"{given}\" names {} flows", many.len()))
-                .with_details(many.iter().map(|node| node.id.clone())),
-        ),
+        FlowMatch::Many(many) => {
+            Err(
+                PremanError::new(format!("\"{given}\" names {} flows", many.len())).with_details(
+                    many.iter()
+                        .map(|&at| format!("{} ({})", flows[at].id, flows[at].name)),
+                ),
+            )
+        }
     }
 }
 

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::request::Parts;
+use preman_api::flow_file::{FlowMatch, match_flow};
 use protocol::flow::FlowRunRequest;
 use protocol::history::{
     FlowRunQuery, HistoryAgent, HistoryOutcome, HistoryQuery, HistorySource, LAST_RUN, MASK, is_secret,
@@ -49,6 +50,7 @@ const DEFAULT_WAIT_SECONDS: u64 = 60;
 /// The longest an agent may hold a call open; a longer run is waited on again with `wait_run`.
 const MAX_WAIT_SECONDS: u64 = 600;
 const DEFAULT_SEARCH_LIMIT: u64 = 50;
+const MS_PER_SECOND: u64 = 1000;
 /// The engine's request id; nothing here has two calls in flight on one request.
 const REQUEST_ID: u64 = 1;
 const LIST_WORKSPACES: &str = "list_workspaces";
@@ -309,10 +311,10 @@ pub struct RunFlow {
     /// Input values by key, over the scenario's.
     #[serde(default)]
     inputs: Option<serde_json::Map<String, Value>>,
-    /// The run's whole budget in seconds; 300 when absent.
+    /// The run's whole budget in seconds, more than 0; 300 when absent.
     #[serde(default)]
     timeout_seconds: Option<u64>,
-    /// Stop once every Output node has received a value.
+    /// Stop as soon as an Output node receives a value, as `preman flow run --until output`.
     #[serde(default)]
     until_output: Option<bool>,
     /// How long to wait for the run before answering with what it has so far; 60 when absent,
@@ -885,7 +887,7 @@ impl Server {
             request.environment = args.environment.map(Some).or_else(|| shared.backend.environment(&root));
             request.inputs = args.inputs.unwrap_or_default();
             request.scenario = args.scenario;
-            request.timeout_ms = args.timeout_seconds.map(|seconds| seconds.saturating_mul(1000));
+            request.timeout_ms = budget(args.timeout_seconds)?;
             request.until_output = args.until_output.unwrap_or(false);
             let pending = shared.runs.begin();
             let acknowledged = engine(shared, &root, EngineCall::FlowRun { args: request })?;
@@ -1212,31 +1214,32 @@ impl Started {
     }
 }
 
-/// The flow `given` names: its id, its file name without `.flow`, or its name when only one
-/// flow has it.
+/// A run's budget in milliseconds; a budget of nothing is refused, as `preman flow run` refuses
+/// `--timeout 0`.
+fn budget(seconds: Option<u64>) -> Result<Option<u64>, Refusal> {
+    match seconds {
+        Some(0) => Err(Refusal::new(
+            "invalid timeout_seconds 0; expected a positive number of seconds",
+        )),
+        other => Ok(other.map(|seconds| seconds.saturating_mul(MS_PER_SECOND))),
+    }
+}
+
+/// The flow `given` names, as `preman flow` reads a name: its id, its file name with or without
+/// `.flow`, or its name; two flows it could mean are an error naming both.
 fn resolve_flow(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> {
     let flows: Vec<&CatalogNode> = catalog
         .nodes
         .iter()
         .filter(|node| node.kind == CatalogNodeKind::Flow)
         .collect();
-    let stem = |node: &CatalogNode| {
-        node.id
-            .rsplit('/')
-            .next()
-            .and_then(|file| file.strip_suffix(preman_workspace::paths::FLOW_SUFFIX))
-            .map(str::to_owned)
-    };
-    if let Some(node) = flows.iter().find(|node| node.id == given) {
-        return Ok((*node).clone());
-    }
-    if let Some(node) = flows.iter().find(|node| stem(node).as_deref() == Some(given)) {
-        return Ok((*node).clone());
-    }
-    let named: Vec<&&CatalogNode> = flows.iter().filter(|node| node.name == given).collect();
-    match named.as_slice() {
-        [one] => Ok((**one).clone()),
-        [] => Err(
+    let pairs: Vec<(&str, &str)> = flows
+        .iter()
+        .map(|node| (node.id.as_str(), node.name.as_str()))
+        .collect();
+    match match_flow(&pairs, given) {
+        FlowMatch::One(at) => Ok(flows[at].clone()),
+        FlowMatch::None => Err(
             Refusal::new(format!("no flow \"{given}\" in this workspace")).with_details(
                 flows
                     .iter()
@@ -1244,8 +1247,13 @@ fn resolve_flow(catalog: &Catalog, given: &str) -> Result<CatalogNode, Refusal> 
                     .collect(),
             ),
         ),
-        many => Err(Refusal::new(format!("\"{given}\" names {} flows", many.len()))
-            .with_details(many.iter().map(|node| node.id.clone()).collect())),
+        FlowMatch::Many(many) => Err(
+            Refusal::new(format!("\"{given}\" names {} flows", many.len())).with_details(
+                many.iter()
+                    .map(|&at| format!("{} ({})", flows[at].id, flows[at].name))
+                    .collect(),
+            ),
+        ),
     }
 }
 
@@ -1553,5 +1561,12 @@ mod tests {
         assert_eq!(view["layers"][0]["values"]["accessToken"], MASK);
         assert_eq!(view["bindings"][0]["value"], MASK);
         assert_eq!(view["bindings"][1]["value"], "h");
+    }
+
+    #[test]
+    fn given_a_budget_of_nothing_when_a_flow_is_run_then_it_is_refused_as_the_cli_refuses_it() {
+        assert!(budget(Some(0)).is_err());
+        assert_eq!(budget(Some(2)).ok(), Some(Some(2000)));
+        assert_eq!(budget(None).ok(), Some(None));
     }
 }
