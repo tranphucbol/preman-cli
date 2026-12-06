@@ -54,6 +54,9 @@ impl BodyType {
 
 pub const NO_BODY: BodyType = BodyType::None;
 
+/// The key under `body` that holds the payload, per the v3 format.
+const BODY_CONTENT_KEY: &str = "content";
+
 /// Every `type` spelling core's `scripts/chain.ts` accepts for each phase, lower-cased. Copied by
 /// hand (the renderer may not import core); without them an `afterResponse` script reads as empty.
 const PRE_SCRIPT_ALIASES: &[&str] = &["beforeinvoke", "beforerequest", "prerequest", "pre-request"];
@@ -317,6 +320,23 @@ pub fn read_body_type(data: &Value) -> BodyType {
         .into_iter()
         .find(|candidate| candidate.as_str() == raw)
         .unwrap_or(if raw.is_empty() { NO_BODY } else { BodyType::Raw })
+}
+
+/// Where a url-encoded or form-data body keeps its list, under `body`. The format puts it in
+/// `content`; preman's own `urlencoded` and `formdata` keys win when a file has them, as the engine
+/// reads them first, so the grid edits what is sent.
+pub fn form_field(data: &Value, kind: BodyType) -> &'static str {
+    let legacy = kind.as_str();
+    let has_legacy = matches!(kind, BodyType::Urlencoded | BodyType::Formdata)
+        && data.get("body").and_then(|body| body.get(legacy)).is_some();
+    if has_legacy { legacy } else { BODY_CONTENT_KEY }
+}
+
+/// A url-encoded body written as one text `content` is edited as text, not as a grid of nothing.
+pub fn is_text_form(data: &Value, kind: BodyType) -> bool {
+    kind == BodyType::Urlencoded
+        && form_field(data, kind) == BODY_CONTENT_KEY
+        && matches!(at(data, field::BODY_CONTENT), Some(Value::String(_)))
 }
 
 /// Decision 7: the app never regenerates `methodDescriptor`, it only reports whether one is there.
@@ -853,6 +873,70 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&edits[0].value).unwrap(),
             r#"[{"type":"file","src":"/a.png","key":"f","value":""},{"key":"t","value":"v"}]"#
+        );
+    }
+
+    #[test]
+    fn given_a_v3_form_body_when_its_field_is_read_then_the_grid_lists_body_content() {
+        let list = json!({ "body": { "type": "urlencoded", "content": [
+            { "key": "appid", "value": "{{app_id}}" },
+            { "key": "note", "value": "hello" }
+        ] } });
+        let map = json!({ "body": { "type": "urlencoded", "content": { "appid": "1", "note": "hello" } } });
+        let parts = json!({ "body": { "type": "formdata", "content": [
+            { "key": "clientid", "type": "text", "value": "1" },
+            { "key": "upload", "type": "file", "src": "a.png" }
+        ] } });
+        let read = |data: &Value, kind| {
+            let holder = data.get("body").cloned().unwrap_or(Value::Null);
+            let field = form_field(data, kind);
+            (field, read_pairs(&holder, field))
+        };
+        let (field, pairs) = read(&list, BodyType::Urlencoded);
+        assert_eq!(field, "content");
+        assert_eq!(pairs.shape, PairShape::Array);
+        assert_eq!(
+            pairs
+                .pairs
+                .iter()
+                .map(|pair| (pair.key.as_str(), pair.value.as_str()))
+                .collect::<Vec<_>>(),
+            [("appid", "{{app_id}}"), ("note", "hello")]
+        );
+        let (_, pairs) = read(&map, BodyType::Urlencoded);
+        assert_eq!(pairs.shape, PairShape::Map);
+        assert_eq!(pairs.pairs.len(), 2);
+        let (field, pairs) = read(&parts, BodyType::Formdata);
+        assert_eq!(field, "content");
+        assert_eq!(pairs.pairs.len(), 2);
+        assert!(!is_text_form(&list, BodyType::Urlencoded));
+    }
+
+    #[test]
+    fn given_a_legacy_form_key_when_its_field_is_read_then_the_legacy_key_wins() {
+        let data = json!({ "body": { "type": "formdata", "content": "ignored", "formdata": [] } });
+        assert_eq!(form_field(&data, BodyType::Formdata), "formdata");
+        let data = json!({ "body": { "type": "urlencoded", "urlencoded": { "a": "1" } } });
+        assert_eq!(form_field(&data, BodyType::Urlencoded), "urlencoded");
+    }
+
+    #[test]
+    fn given_text_urlencoded_content_when_checked_then_it_is_edited_as_text() {
+        let data = json!({ "body": { "type": "urlencoded", "content": "a=1&b=2" } });
+        assert!(is_text_form(&data, BodyType::Urlencoded));
+        assert!(!is_text_form(&data, BodyType::Formdata));
+    }
+
+    #[test]
+    fn given_an_empty_form_body_when_a_field_is_added_then_it_is_written_under_content() {
+        let data = json!({ "body": { "type": "urlencoded" } });
+        let field = form_field(&data, BodyType::Urlencoded);
+        let holder = data.get("body").cloned().unwrap_or(Value::Null);
+        let list = read_pairs(&holder, field);
+        let next = project(&holder, &edit_pair_added(field, &list, "appid", "1"));
+        assert_eq!(
+            next,
+            json!({ "type": "urlencoded", "content": [{ "key": "appid", "value": "1" }] })
         );
     }
 

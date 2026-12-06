@@ -36,8 +36,8 @@ use crate::model::palette::{
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
-    edit_pair_value, edit_script, field, has_descriptor, is_grpc, lacks_method, read_body_type, read_grpc_url,
-    read_method, read_pairs, read_scripts, read_settings, read_text, steps,
+    edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_text_form, lacks_method,
+    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, steps,
 };
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::open_file::open_file;
@@ -1547,11 +1547,19 @@ fn BodyPane(node_id: String, data: Value, view: BodyView) -> Element {
         .collect::<Vec<_>>();
     let content = match kind {
         BodyType::None => notice(NO_BODY_NOTICE),
+        BodyType::Urlencoded if is_text_form(&data, kind) => rsx! {
+            TemplateEditor {
+                node_id: node_id.clone(),
+                path: field::BODY_CONTENT,
+                value: read_text(&data, field::BODY_CONTENT),
+                view,
+            }
+        },
         BodyType::Urlencoded | BodyType::Formdata => rsx! {
             PairPane {
                 node_id: node_id.clone(),
                 data: data.clone(),
-                field: kind.as_str(),
+                field: form_field(&data, kind),
                 noun: "field",
                 nested: true,
             }
