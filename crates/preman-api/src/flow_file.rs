@@ -70,6 +70,104 @@ pub fn duplicate_flow_file(target: &str) -> Result<String, PremanError> {
     Ok(file)
 }
 
+/// Renames the flow at `target` to `<name>.flow` beside it and writes `name` into it, every other
+/// byte as it was (record 069), and answers its path.
+pub fn rename_flow_file(target: &str, name: &str) -> Result<String, PremanError> {
+    let clean = sanitise_segment(name)?;
+    let text = std::fs::read_to_string(target).map_err(|e| io_error(&e, "read", target))?;
+    let base = path::basename(target);
+    let stem = base.strip_suffix(FLOW_SUFFIX).unwrap_or(&base);
+    let span = top_level_string(&text, NAME_KEY)
+        .map_err(|reason| usage(format!("{stem} is not a flow"), [reason]))?;
+    let next = if base == format!("{clean}{FLOW_SUFFIX}") {
+        target.to_owned()
+    } else {
+        flow_path_for(&path::dirname(target), &clean)?
+    };
+    if let Some((start, end)) = span {
+        let quoted = serde_json::to_string(&clean).expect("a string always serializes");
+        let renamed = format!("{}{quoted}{}", &text[..start], &text[end..]);
+        // Write through the old path first: a failure then leaves one intact file, not two.
+        write_file_atomic(target, &renamed)?;
+    }
+    if next != target {
+        std::fs::rename(target, &next).map_err(|e| io_error(&e, "rename", target))?;
+    }
+    Ok(next)
+}
+
+/// The byte span of the string a top-level `key` holds, quotes included; `None` when the object
+/// has no such key or holds something else there.
+fn top_level_string(text: &str, key: &str) -> Result<Option<(usize, usize)>, String> {
+    serde_json::from_str::<Value>(text)
+        .map_err(|error| error.to_string())?
+        .as_object()
+        .ok_or_else(|| NOT_AN_OBJECT.to_owned())?;
+    let bytes = text.as_bytes();
+    let mut at = skip_space(bytes, 0) + 1;
+    loop {
+        at = skip_space(bytes, at);
+        if bytes.get(at) != Some(&b'"') {
+            return Ok(None);
+        }
+        let key_end = value_end(bytes, at);
+        let found: String = serde_json::from_str(&text[at..key_end]).map_err(|e| e.to_string())?;
+        at = skip_space(bytes, key_end) + 1;
+        let start = skip_space(bytes, at);
+        let end = value_end(bytes, start);
+        if found == key {
+            return Ok((bytes.get(start) == Some(&b'"')).then_some((start, end)));
+        }
+        at = skip_space(bytes, end) + 1;
+    }
+}
+
+fn skip_space(bytes: &[u8], mut at: usize) -> usize {
+    while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
+}
+
+/// Where the JSON value starting at `at` ends, in text serde already found valid.
+fn value_end(bytes: &[u8], mut at: usize) -> usize {
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    while let Some(&byte) = bytes.get(at) {
+        at += 1;
+        if quoted {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => {
+                    quoted = false;
+                    if depth == 0 {
+                        return at;
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => quoted = true,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' if depth == 0 => return at - 1,
+            b'}' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return at;
+                }
+            }
+            b',' if depth == 0 => return at - 1,
+            _ if depth == 0 && byte.is_ascii_whitespace() => return at - 1,
+            _ => {}
+        }
+    }
+    at
+}
+
 /// Postman's empty flow, as `flow-file` reads it back.
 #[must_use]
 pub fn skeleton(name: &str, id: &str, exported_at: &str) -> String {
@@ -179,6 +277,31 @@ mod tests {
     fn given_a_time_when_formatted_then_it_reads_like_to_iso_string() {
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(1_764_493_964_512), "2025-11-30T09:12:44.512Z");
+    }
+
+    #[test]
+    fn given_a_flow_when_renamed_then_only_its_name_and_file_change() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let from = dir.path().join("Checkout.flow");
+        let text = "{\r\n\t\"version\": 1,\r\n\t\"name\": \"Check\\\"out\",\r\n\t\"flow\": {\"name\": \"inner\"}\r\n}\r\n";
+        std::fs::write(&from, text).expect("written");
+        let to = rename_flow_file(&from.to_string_lossy(), "Pay now").expect("renamed");
+        assert!(to.ends_with("Pay now.flow"), "{to}");
+        assert!(!from.exists());
+        assert_eq!(
+            std::fs::read_to_string(&to).expect("read"),
+            text.replace("\"Check\\\"out\"", "\"Pay now\""),
+        );
+    }
+
+    #[test]
+    fn given_a_flow_without_a_name_when_renamed_then_only_its_file_moves() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let from = dir.path().join("Old.flow");
+        let text = "{ \"flow\": { \"name\": [1, 2] }, \"version\": 1 }\n";
+        std::fs::write(&from, text).expect("written");
+        let to = rename_flow_file(&from.to_string_lossy(), "New").expect("renamed");
+        assert_eq!(std::fs::read_to_string(&to).expect("read"), text);
     }
 
     #[test]

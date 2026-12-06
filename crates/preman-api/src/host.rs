@@ -33,7 +33,7 @@ use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, NodeKind, build_catalog, refresh_catalog};
-use crate::flow_file::{create_flow_file, duplicate_flow_file};
+use crate::flow_file::{create_flow_file, duplicate_flow_file, rename_flow_file};
 use crate::fs::{is_dir, usage};
 use crate::git::{GitStatus, read_git_status};
 use crate::grep::{GrepResult, grep_workspace};
@@ -48,6 +48,8 @@ use crate::watch::{DEFAULT_DEBOUNCE, WorkspaceWatch, watch_workspace};
 /// `GIT_STATUS_DEBOUNCE_MS`: a rebase is a burst of batches, and one status read follows it.
 pub const GIT_STATUS_DEBOUNCE: Duration = Duration::from_millis(400);
 const PARENT_SEGMENT: &str = "..";
+/// Why a flow cannot be moved: the catalog finds flows in one place only.
+const FLOW_STAYS: &str = "a flow lives in postman/flows, where preman finds it";
 
 /// What the host tells the window without being asked (`EnginePush`, minus the runs).
 #[derive(Clone, Debug, PartialEq)]
@@ -660,7 +662,17 @@ impl EngineHost {
                 }
             }
             MutateOp::Rename { target_id, name } => {
-                Some(mutate::rename_node(&within(target_id)?, name)?)
+                let target = within(target_id)?;
+                if target.ends_with(FLOW_SUFFIX) {
+                    Some(rename_flow_file(&target, name)?)
+                } else {
+                    Some(mutate::rename_node(&target, name)?)
+                }
+            }
+            MutateOp::Move { target_id, .. } if target_id.ends_with(FLOW_SUFFIX) => {
+                return Err(
+                    PremanError::new(format!("{target_id} is a flow")).with_details([FLOW_STAYS])
+                );
             }
             MutateOp::Move {
                 target_id,

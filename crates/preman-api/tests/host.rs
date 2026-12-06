@@ -657,6 +657,40 @@ fn given_a_flow_when_duplicated_then_a_copy_with_its_own_name_and_id_is_written_
 }
 
 #[test]
+fn given_a_flow_when_renamed_then_its_file_and_name_follow_and_a_move_is_refused() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "Checkout".into(),
+    })
+    .unwrap();
+
+    let renamed = host
+        .mutate(&MutateOp::Rename {
+            target_id: "postman/flows/Checkout.flow".into(),
+            name: "Pay".into(),
+        })
+        .unwrap();
+    let moved = host.mutate(&MutateOp::Move {
+        target_id: "postman/flows/Pay.flow".into(),
+        parent_id: "postman/collections/admin".into(),
+        order: None,
+    });
+
+    assert_eq!(renamed.node_id.as_deref(), Some("postman/flows/Pay.flow"));
+    let document = host.read_node("postman/flows/Pay.flow").unwrap();
+    assert_eq!(document.data["name"], json!("Pay"));
+    assert_eq!(document.kind, DocumentKind::Flow);
+    let error = moved.expect_err("a flow stays where flows are");
+    assert_eq!(error.message, "postman/flows/Pay.flow is a flow");
+    assert!(
+        std::path::Path::new(&clone.root)
+            .join("postman/flows/Pay.flow")
+            .exists()
+    );
+}
+
+#[test]
 fn given_a_flow_when_edited_through_the_host_then_the_edit_lands_and_reads_back() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);
