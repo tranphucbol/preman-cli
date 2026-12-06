@@ -99,7 +99,8 @@ fn now_iso() -> String {
     iso_from_ms(ms)
 }
 
-fn iso_from_ms(ms: u64) -> String {
+/// `new Date(ms).toISOString()`.
+pub fn iso_from_ms(ms: u64) -> String {
     let seconds = ms / MS_PER_SECOND;
     let days = seconds / SECONDS_PER_DAY;
     let of_day = seconds % SECONDS_PER_DAY;

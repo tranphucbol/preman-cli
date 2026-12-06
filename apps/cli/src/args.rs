@@ -91,6 +91,15 @@ pub const OPTIONS: &[OptionSpec] = &[
     flag("repoint", None),
     flag("strict", None),
     flag("check", None),
+    // `preman flow`'s own (plan 034): none has a short letter, so no older one changes meaning.
+    text("environment", None),
+    many("input", None),
+    text("scenario", None),
+    text("idle", None),
+    text("until", None),
+    text("log", None),
+    text("node", None),
+    flag("follow", None),
     flag("help", Some('h')),
     flag("version", None),
 ];

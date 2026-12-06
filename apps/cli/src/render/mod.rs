@@ -2,6 +2,7 @@
 
 pub mod command;
 pub mod env;
+pub mod flow;
 pub mod import;
 pub mod lint;
 pub mod list;

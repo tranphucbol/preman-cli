@@ -8,6 +8,7 @@ pub mod args;
 pub mod cli;
 pub mod color;
 pub mod desktop;
+pub mod flow;
 pub mod history;
 pub mod import;
 pub mod nodefs;

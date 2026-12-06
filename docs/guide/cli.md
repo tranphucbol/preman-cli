@@ -75,6 +75,38 @@ A collection run exits with the worst outcome it saw: `0` ok, `1` usage or confi
 `preman run` keeps each request it sends in the history the desktop app shows. A CI job has no use
 for it; set `PREMAN_HISTORY=off` to send without writing it. See [History](history.md#runs-from-the-command-line).
 
+## Flows
+
+A Postman flow saved in `postman/flows/*.flow` runs from the terminal too:
+
+```sh
+preman flow list                                   # each flow, its inputs, scenarios and problems
+preman flow lint                                   # exit 1 when a flow would not run
+preman flow run login-profile --input user=admin   # by file name, id, path or unique name
+preman flow run login-profile --scenario admin -r cli,junit --reporter-junit-export flow.xml
+preman flow run orders --until output --log run.ndjson
+preman flow runs                                   # the kept runs, newest first
+preman flow log last --node Login                  # one run read back, one node's lines
+preman flow kinds                                  # the node kinds preman runs
+```
+
+A run prints one line as each node's firing ends, a line every 5 s for a node that has waited
+longer, and the reason it stopped last:
+
+```text
++0.001  Start    http_url=http://127.0.0.1:18765 user=admin    ok
++0.019  Login    POST http://127.0.0.1:18765/login  200 · 2 ms  2 tests passed
++0.025  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 0 ms  1 test passed
+Completed in 25 ms. 5 nodes, 5 firings.
+```
+
+It exits as a collection run does: `1` when the flow does not compile or a node failed to read or
+wire, `2` transport (also a timeout or a cancel), `3` a business `return_code`, `4` a failed test.
+`--timeout` (5 minutes) bounds the run, `--idle` (30 s) ends a run whose listeners hear nothing,
+`--until output` ends it at the first packet an Output node gets. `--log` writes every event as one
+JSON line as it happens. The run is kept in [History](history.md) unless `PREMAN_HISTORY=off`.
+`preman flow --help` lists every option.
+
 ## gRPC protos
 
 A gRPC request is sent with the `.proto` its `schema.location` names. These commands work on that:
