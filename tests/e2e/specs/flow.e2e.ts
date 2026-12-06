@@ -19,7 +19,7 @@ const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
 const RUN_TIMEOUT_MS = 10_000;
 const DRAG_STEP_MS = 60;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
-/** Fit never zooms below a readable 80%; at this size the whole fixture flow is on the canvas. */
+/** Fit never zooms below a readable 50%; at this size the whole fixture flow fits at full size. */
 const ROOMY_WINDOW = { width: 1600, height: 1000 };
 
 type Point = { x: number; y: number };
@@ -163,6 +163,28 @@ describe("the flow canvas", () => {
     await shoot("flow-build");
   });
 
+  it("givenTheStartCard_whenMeasured_thenItsTitleAndLabelsClearTheStripeByACardsPadding", async () => {
+    const gaps = await browser.execute(() => {
+      const left = (selector: string): number => document.querySelector(selector)!.getBoundingClientRect().left;
+      const stripe = document.querySelector("[data-stripe=st4rt001]")!.getBoundingClientRect().right;
+      const labels = [...document.querySelectorAll("[data-node=st4rt001] [data-label]")].map(
+        (label) => label.getBoundingClientRect().left - stripe,
+      );
+      return {
+        // Login's header starts with its glyph, a card's padding in from its border.
+        padding:
+          document.querySelector("[data-title=l0gin001]")!.parentElement!.firstElementChild!.getBoundingClientRect()
+            .left - left("[data-node=l0gin001]"),
+        title: left("[data-title=st4rt001]") - stripe,
+        labels,
+      };
+    });
+    expect(gaps.padding).toBeGreaterThan(0);
+    expect(gaps.labels.length).toBeGreaterThan(0);
+    // Half a pixel for the zoom's rounding: the gaps are the same length in the flow's units.
+    for (const gap of [gaps.title, ...gaps.labels]) expect(gap).toBeGreaterThanOrEqual(gaps.padding - 0.5);
+  });
+
   it("givenTheBlockMenu_whenABlockIsPicked_thenItIsAddedAndUndoTakesItAway", async () => {
     await $("#flow-add-block").click();
     await expect($("#flow-blocks")).toBeDisplayed();
@@ -272,7 +294,29 @@ describe("the flow canvas", () => {
     }
     await expect($("[data-node=l0gin001]")).toHaveText(expect.stringContaining("200"));
     expect(await $$("#flow-log [data-seq]").length).toBeGreaterThanOrEqual(NODES);
+    // Before a row is picked the pane beside the log says how the run ended.
+    await expect($("#flow-detail-stop")).toHaveText(expect.stringContaining("Completed"));
     await shoot("flow-passed");
+  });
+
+  it("givenTheDrawerOpen_whenFitted_thenEveryCardIsClearOfTheRailTheToolbarAndTheDrawer", async () => {
+    await $("#flow-fit").click();
+    await settled();
+    const covered = await browser.execute(() => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      const rail = box("#flow-rail");
+      const toolbar = box("#flow-toolbar");
+      const drawer = box("#flow-drawer-pane");
+      const minimap = box("#flow-minimap");
+      const floor = Math.min(drawer?.top ?? Infinity, toolbar?.top ?? Infinity, minimap?.top ?? Infinity);
+      return [...document.querySelectorAll<HTMLElement>("[data-node]")]
+        .filter((card) => {
+          const at = card.getBoundingClientRect();
+          return at.right > (rail?.left ?? Infinity) || at.bottom > floor;
+        })
+        .map((card) => card.dataset.node);
+    });
+    expect(covered).toEqual([]);
   });
 
   it("givenALogRow_whenSelected_thenTheDetailShowsItsFiringAndItsLineage", async () => {
