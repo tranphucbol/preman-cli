@@ -144,6 +144,8 @@ pub fn audit_theme(theme: &Theme) -> Vec<String> {
 pub mod flow {
     pub const NODE_ON_GROUND: f64 = 1.08;
     pub const HEAD_ON_NODE: f64 = 1.08;
+    /// The band's hover has to show as a step of its own, not a repaint of the band.
+    pub const HOVER_ON_HEAD: f64 = 1.06;
     pub const BORDER_ON_NODE: f64 = 1.3;
     pub const DOT_ON_GROUND: (f64, f64) = (1.1, 1.5);
     pub const INK_ON_NODE: f64 = 7.0;
@@ -177,6 +179,9 @@ pub fn audit_flow(theme: &Theme) -> Vec<String> {
     at_least("node-head", "node", flow::HEAD_ON_NODE);
     at_least("ink", "node-head", flow::INK_ON_NODE);
     at_least("ink-dim", "node-head", flow::INK_DIM_ON_NODE);
+    at_least("node-head-hover", "node-head", flow::HOVER_ON_HEAD);
+    at_least("ink", "node-head-hover", flow::INK_ON_NODE);
+    at_least("ink-dim", "node-head-hover", flow::INK_DIM_ON_NODE);
     at_least("ink", "node-well", flow::INK_ON_NODE);
     at_least("ink-dim", "node-well", flow::INK_DIM_ON_NODE);
     at_least("flow-handle", "flow-ground", flow::HANDLE_ON_GROUND);
@@ -231,6 +236,12 @@ mod tests {
             assert!(
                 dim >= flow::INK_DIM_ON_NODE,
                 "{}: ink-dim {dim:.2} on node-head",
+                theme.id
+            );
+            let hover = contrast(colour("node-head-hover"), head);
+            assert!(
+                hover >= flow::HOVER_ON_HEAD,
+                "{}: node-head-hover {hover:.2} on node-head",
                 theme.id
             );
         }

@@ -511,6 +511,8 @@ mod flow_step {
     pub const CARD_LIFT: f64 = 0.6;
     /// The header band: one step from the card toward ink, a tone and never a hue.
     pub const HEAD: f64 = 1.12;
+    /// The header band under the pointer while the flow is being edited: one more step on.
+    pub const HEAD_HOVER: f64 = 1.1;
     pub const DOT: f64 = 1.2;
     pub const BORDER: f64 = 1.32;
     pub const WIRE: f64 = 2.6;
@@ -612,6 +614,7 @@ pub fn flow_surfaces(
         (stepped(canvas, node, flow_step::CARD_LIGHT, false), node)
     };
     let head = stepped(node, node, flow_step::HEAD, lighter);
+    let head_hover = stepped(head, head, flow_step::HEAD_HOVER, lighter);
     let dot = stepped(line, ground, flow_step::DOT, lighter);
     let border = escalate(
         mix(line, line_strong, flow_step::MIDWAY),
@@ -642,6 +645,7 @@ pub fn flow_surfaces(
             to_hex(handle),
             to_hex(node),
             to_hex(head),
+            to_hex(head_hover),
             to_hex(well),
             to_hex(border),
             halo.to_owned(),

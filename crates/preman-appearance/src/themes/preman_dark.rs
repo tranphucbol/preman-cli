@@ -79,6 +79,7 @@ pub static PREMAN_DARK: Theme = Theme {
         B("#636875"),                  // flow-handle
         B("#171a25"),                  // node
         B("#21242f"),                  // node-head
+        B("#282c36"),                  // node-head-hover
         B("#10121a"),                  // node-well
         B("#2c3241"),                  // node-border
         B("rgb(255 255 255 / 0.035)"), // node-halo
