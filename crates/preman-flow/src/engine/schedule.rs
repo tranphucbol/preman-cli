@@ -39,6 +39,8 @@ const MAX_QUEUED_PACKETS: usize = 1_000;
 /// and an instant that far ahead would overflow the clock (`--timeout 18446744073709551615`).
 const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 const RUN_ID_PREFIX: &str = "flow-";
+/// A node's firings count from one.
+const FIRST_FIRING: u32 = 1;
 
 /// One graph of a run: the flow itself, or a module's flow inside a firing.
 pub(crate) struct GraphRun {
@@ -531,7 +533,12 @@ pub(crate) async fn run_nested(
     flow: &Compiled,
     inputs: IndexMap<String, Value>,
 ) -> Result<IndexMap<String, Value>, NodeError> {
-    let prefix = format!("{}/", ctx.node_id());
+    // A later firing names its graph `<module>#<firing>/`: the inner counters restart with
+    // each graph, so without it two firings would log their nodes under the same ids.
+    let prefix = match ctx.firing() {
+        FIRST_FIRING => format!("{}/", ctx.node_id()),
+        firing => format!("{}#{firing}/", ctx.node_id()),
+    };
     let graph = Rc::new(GraphRun::new(flow, prefix, inputs));
     let end = run_graph(
         &ctx.shared,

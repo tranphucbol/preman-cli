@@ -243,6 +243,50 @@ fn given_a_module_node_when_run_then_the_nested_flow_outputs_become_its_ports() 
     );
 }
 
+#[test]
+fn given_a_module_fired_twice_when_run_then_each_firing_logs_its_nodes_under_its_own_ids() {
+    let ws = Ws::new();
+    let mut doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(ws.root().join("postman/flows/with-module.flow"))
+            .expect("the fixture"),
+    )
+    .expect("json");
+    doc["flow"]["nodes"]["m0start1"] = start(&[("m0url001", "http_url"), ("m0url002", "again")]);
+    doc["flow"]["connections"]["m0conn03"] =
+        connection("m0start1", "output|m0url002", "m0dule01", "inputs|n0url001");
+    ws.write_flow("twice.flow", &doc);
+    let compiled = ws.compile("twice.flow").expect("compiles");
+    let mut twice = args();
+    twice
+        .inputs
+        .insert("again".to_owned(), json!(support::http_origin()));
+
+    let outcome = run(&compiled, &twice);
+
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    let order = firing_order(&outcome.events);
+    assert!(
+        order.iter().any(|node| node == "m0dule01/n0echo01"),
+        "{order:?}"
+    );
+    assert!(
+        order.iter().any(|node| node == "m0dule01#2/n0echo01"),
+        "{order:?}"
+    );
+    let firings: Vec<(String, u32)> = outcome
+        .events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            FlowEvent::FiringStart { node, firing, .. } => Some((node.clone(), *firing)),
+            _ => None,
+        })
+        .collect();
+    let mut unique = firings.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), firings.len(), "{firings:?}");
+}
+
 fn two_ready(echo_first: bool) -> Value {
     let to_echo = connection(
         "st4rt001",
