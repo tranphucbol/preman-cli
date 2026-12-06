@@ -194,7 +194,10 @@ impl FlowRuns {
                 signal: Some(signal),
                 cancelled_by: Canceller::User,
             };
-            let result = run_flow(&compiled, &args, ports);
+            // A panic in the run must still end it: the sink closes and FlowDone goes out, or the
+            // page and an agent's wait_run would wait on a run that is gone.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_flow(&compiled, &args, ports)))
+                .unwrap_or_else(|panic| Err(PremanError::new(format!("{RUN_PANICKED} {}", panic_text(&*panic)))));
             sink.close();
             let _ = pump.join();
             lock(&runs.live).remove(&id);
@@ -212,6 +215,17 @@ impl FlowRuns {
             signal.abort();
         }
     }
+}
+
+/// What a run that panicked ends with, before the panic's own text.
+const RUN_PANICKED: &str = "the flow run stopped on an internal error:";
+
+fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_default()
 }
 
 fn run_args(request: &FlowRunRequest) -> FlowRunArgs {

@@ -401,6 +401,25 @@ fn given_an_await_that_times_out_when_the_run_ends_then_stop_names_the_nearest_m
 }
 
 #[test]
+fn given_a_timeout_and_idle_past_the_clock_when_run_then_the_flow_still_completes() {
+    let ws = Ws::new();
+    let outcome = run(
+        &ws.compile("login-profile.flow").expect("compiles"),
+        &FlowRunArgs {
+            timeout_ms: u64::MAX,
+            idle_ms: u64::MAX,
+            ..login_profile_args()
+        },
+    );
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    assert!(
+        matches!(outcome.stop, StopReason::Completed { .. }),
+        "{:?}",
+        outcome.stop
+    );
+}
+
+#[test]
 fn given_a_node_that_never_fired_when_the_run_ends_then_stop_names_the_first_missing_input() {
     let ws = Ws::new();
     ws.write_flow(

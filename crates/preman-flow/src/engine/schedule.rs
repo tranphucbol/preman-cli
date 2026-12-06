@@ -35,6 +35,9 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 /// Packets one input port holds before the oldest is dropped: a fast source must not grow a
 /// slow node's queue without bound.
 const MAX_QUEUED_PACKETS: usize = 1_000;
+/// The longest `--timeout` or `--idle` waits: a larger one is a run with no deadline in practice,
+/// and an instant that far ahead would overflow the clock (`--timeout 18446744073709551615`).
+const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 const RUN_ID_PREFIX: &str = "flow-";
 
 /// One graph of a run: the flow itself, or a module's flow inside a firing.
@@ -278,6 +281,11 @@ pub(crate) struct GraphEnd {
     pub(crate) busy_at_stop: Vec<usize>,
 }
 
+/// `by` after `at`, a wait no longer than [`MAX_WAIT`].
+fn later(at: tokio::time::Instant, by: Duration) -> tokio::time::Instant {
+    at + by.min(MAX_WAIT)
+}
+
 /// The top graph's extra ends: the run's own deadline, cancel and `--until output`.
 struct Top {
     external: Option<AbortSignal>,
@@ -334,7 +342,7 @@ fn run_graph<'c>(
                     .all(|&at| matches!(graph.behaviours[at], Some(Behaviour::Source)));
             let idle_at = top
                 .as_ref()
-                .map(|top| graph.state.borrow().last_activity + top.idle);
+                .map(|top| later(graph.state.borrow().last_activity, top.idle));
             let external = top.as_ref().and_then(|top| top.external.clone());
             tokio::select! {
                 Some(done) = running.next() => finish(shared, graph, &mut in_flight, done, false),
@@ -343,7 +351,7 @@ fn run_graph<'c>(
                 () = sleep_until_opt(idle_at), if only_sources && idle_at.is_some() => {
                     // Activity may have moved the line while this sleep was armed.
                     let state = graph.state.borrow();
-                    if let Some(top) = &top && state.last_activity + top.idle <= tokio::time::Instant::now() {
+                    if let Some(top) = &top && later(state.last_activity, top.idle) <= tokio::time::Instant::now() {
                         break EndCause::Idle;
                     }
                 }
@@ -586,7 +594,10 @@ pub fn run_flow(
     let local = tokio::task::LocalSet::new();
     let started = Instant::now();
     local.block_on(&runtime, async {
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(args.timeout_ms);
+        let deadline = later(
+            tokio::time::Instant::now(),
+            Duration::from_millis(args.timeout_ms),
+        );
         let shared = Rc::new(RunShared::new(
             Arc::clone(&emitter),
             RequestBridge::new(&compiled.workspace.root, args),
