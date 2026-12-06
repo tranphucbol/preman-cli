@@ -19,6 +19,8 @@ const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
 const RUN_TIMEOUT_MS = 10_000;
 const DRAG_STEP_MS = 60;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
+/** Fit never zooms below a readable 80%; at this size the whole fixture flow is on the canvas. */
+const ROOMY_WINDOW = { width: 1600, height: 1000 };
 
 type Point = { x: number; y: number };
 
@@ -119,14 +121,19 @@ async function shoot(name: string): Promise<void> {
 }
 
 describe("the flow canvas", () => {
+  let original = { width: 0, height: 0 };
+
   before(async () => {
     await closeSettings();
     await waitForTree(FIXTURE_ROW_COUNT);
     await loadSample("flows", FLOWS_NODES);
     await closeAll();
+    original = await browser.getWindowSize();
+    await browser.setWindowSize(ROOMY_WINDOW.width, ROOMY_WINDOW.height);
   });
 
   after(async () => {
+    await browser.setWindowSize(original.width, original.height);
     await closeAll();
     await loadSample("ws", FIXTURE_ROW_COUNT);
     await waitForTree(FIXTURE_ROW_COUNT);
@@ -317,4 +324,78 @@ describe("the flow canvas", () => {
     await expect($("#flow-drawer")).toBeDisplayed();
     await expect($("#flow-stop")).toHaveText(expect.stringContaining("ancel"));
   });
+
+  it("givenTheDrawerBesideTheSidePanel_whenARunStreams_thenItsHeaderStaysInsideTheDrawer", async () => {
+    await $("#flow-rail-outline").click();
+    await expect($("#flow-sidebar")).toBeDisplayed();
+    await $("#flow-run").click();
+    await expect($("#flow-cancel")).toBeDisplayed();
+    await expect($("#flow-follow")).toBeDisplayed();
+    expect(await drawerOverflow()).toEqual([]);
+    await shoot("flow-drawer-running-panel");
+    await expect($("#flow-cancel")).not.toBeExisting({ wait: RUN_TIMEOUT_MS });
+    await expect($("#flow-stop")).toHaveText(expect.stringContaining("Completed"));
+    expect(await drawerOverflow()).toEqual([]);
+    await shoot("flow-drawer-passed-panel");
+  });
+
+  it("givenTheNarrowestWindow_whenTheDrawerIsOpen_thenItsControlsFoldIntoAMenuAndNothingOverflows", async () => {
+    const { width, height } = await browser.getWindowSize();
+    try {
+      await browser.setWindowSize(MIN_WINDOW.width, MIN_WINDOW.height);
+      await settled();
+      await $("#flow-run").click();
+      await expect($("#flow-cancel")).toBeDisplayed();
+      await expect($("#flow-drawer-more")).toBeDisplayed();
+      await expect($("#flow-follow")).not.toBeExisting();
+      expect(await drawerOverflow()).toEqual([]);
+      await shoot("flow-drawer-narrow-running");
+      await expect($("#flow-cancel")).not.toBeExisting({ wait: RUN_TIMEOUT_MS });
+      await expect($("#flow-stop")).toHaveText(expect.stringContaining("Completed"));
+      expect(await drawerOverflow()).toEqual([]);
+      await $("#flow-drawer-more").click();
+      await browser.waitUntil(
+        async () => {
+          const items: string[] = [];
+          for (const item of await $$("[role=menuitem]")) items.push(await item.getText());
+          return items.includes("Copy log");
+        },
+        { timeoutMsg: "the drawer's menu never offered Copy log" },
+      );
+      await browser.keys(Key.Escape);
+      await shoot("flow-drawer-narrow-passed");
+    } finally {
+      await browser.setWindowSize(width, height);
+    }
+  });
 });
+
+/** The app's smallest window, `MIN_WIDTH` and `MIN_HEIGHT` in apps/desktop/src/window.rs. */
+const MIN_WINDOW = { width: 900, height: 560 };
+
+/**
+ * What of the run drawer leaves its box: a header button not wholly inside the drawer, or any
+ * element of it drawn above the drawer's top edge, over the canvas.
+ */
+async function drawerOverflow(): Promise<string[]> {
+  return browser.execute(() => {
+    const drawer = document.querySelector("#flow-drawer");
+    if (!drawer) return ["no #flow-drawer"];
+    const box = drawer.getBoundingClientRect();
+    const name = (element: Element) =>
+      element.id || element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName;
+    const out: string[] = [];
+    for (const button of drawer.querySelectorAll("#flow-drawer-header button")) {
+      const rect = button.getBoundingClientRect();
+      if (rect.width === 0) continue;
+      if (rect.left < box.left || rect.right > box.right || rect.top < box.top || rect.bottom > box.bottom) {
+        out.push(`button ${name(button)} at ${rect.left}..${rect.right} outside ${box.left}..${box.right}`);
+      }
+    }
+    for (const element of drawer.querySelectorAll("*")) {
+      const rect = element.getBoundingClientRect();
+      if (rect.height > 0 && rect.top < box.top - 0.5) out.push(`${name(element)} above the drawer`);
+    }
+    return out;
+  });
+}
