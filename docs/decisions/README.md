@@ -119,6 +119,7 @@ code, each naming the ADRs it came from.
 | [103](103-a-form-body-lives-in-body-content.md)                            | A form body lives in `body.content`, as the Postman format writes it                       |
 | [103](103-a-flow-is-postmans-flow-file.md)                                 | A flow is Postman's `.flow` file                                                           |
 | [104](104-a-flow-run-is-an-event-log-in-the-history-file.md)               | A flow run is an event log in the history file                                             |
+| [105](105-the-page-weighs-what-it-carries.md)                              | The page's size budget is raised to what it carries                                        |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -645,5 +646,11 @@ cost is a move to `flow.modules["preman"]`.
 tables and a migration, a replay that is the live run's own code path, and a run bounded by a
 kept-items rule rather than by how long it ran, so the middle of a long unmatched stream is lost
 unless `--log` kept it.
+
+105 raises 079's size budget for the embedded page to 3.75 MiB of wasm and 4.75 MiB in all. The
+page was already 3.17 MB of wasm against 2.5 MiB before flows, since no CI workflow weighs it; the
+flow canvas adds 589 KB, and getting back under would mean cutting more than the canvas weighs. The
+cost is 0.6 MB more wasm for the webview to compile; a size pass or a lazily loaded canvas reopens
+it.
 
 `TEMPLATE.md` is the shape of a new one.

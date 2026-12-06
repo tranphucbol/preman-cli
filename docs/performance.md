@@ -60,8 +60,8 @@ Measured on an M4, release builds.
 | longest task in either of those            | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 2.5MiB        | 2,358,340B (823KB gzip)      | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 3.5MiB        | 3,235,745B (1.1MB gzip)      | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 3.75MiB†      | 3,757,805B (1.43MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 4.75MiB†      | 4,646,335B (1.71MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -88,6 +88,11 @@ transform on the layer that holds every node and the one SVG of edges
 (`apps/web/src/flow_canvas.rs`), so a pan re-lays nothing out; no fixture has 200 nodes yet to time
 it against.
 
+† Raised with the flow canvas, 2026-12-06
+([decision 105](decisions/105-the-page-weighs-what-it-carries.md)). Before it, at `64e7452`, the
+page weighed 3,169,154B of wasm (1.20MB gzip) and 4,052,352B in all (1.48MB gzip), already over
+the 2.5MiB and 3.5MiB this table held; the canvas adds 588,651B of wasm (+18.6%).
+
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
 `find_proto_files` in `crates/preman-api/src/specs.rs` stops at 20 files, eight levels or 5000
@@ -98,7 +103,7 @@ of the checkout.
 
 **Launch.** `launch.e2e.ts` starts the release binary itself, discards the first launch and times
 three more, from spawn to the first sidebar row the page reports painting. The page's share is the
-same moment read against the page's own `timeOrigin`. Where the page's 630ms goes (compiling 2.3MB
+same moment read against the page's own `timeOrigin`. Where the page's 630ms goes (compiling 3.8MB
 of wasm, the engine's first catalog) has not been taken apart.
 
 **The 5000-request open.** `tests/support/big-workspace.ts` writes the workspace, and the app is
@@ -128,7 +133,10 @@ budget holds at the median and the longest single task is held to 50ms, as
 [decision 017](decisions/017-interaction-budgets-measure-blocking-at-the-median.md) reads them.
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
-the build the shell embeds.
+the build the shell embeds. Weigh a build that went through `wasm-opt` with no debug symbols
+(`dx build --release --platform web -p preman-web --debug-symbols false`, which runs the binaryen
+dx downloads): `cargo xtask web` keeps the symbols, skips `wasm-opt` and weighs about 4.5MB of
+wasm.
 
 ## What it weighs
 

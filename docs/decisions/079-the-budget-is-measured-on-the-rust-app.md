@@ -1,6 +1,7 @@
 # 079: The performance budget is measured on the Rust app
 
-Status: Accepted; amends 016 and 017; supersedes 027 and 029
+Status: Accepted; amends 016 and 017; supersedes 027 and 029; the size of the embedded page
+amended by 105
 
 Condenses ADR-020, ADR-034 and ADR-039 of the migration, and the packaging round's budget rows
 ([docs/migration/DECISIONS.md](../migration/DECISIONS.md)).
