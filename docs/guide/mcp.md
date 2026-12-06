@@ -13,11 +13,11 @@ listens on `127.0.0.1`, and it stops when the app quits.
 
 **Access** says what an agent may do:
 
-| Switch         | Tools                                                                                                                                                                                                                     | Default |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------ |
-| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history`, `open_request`, `reveal`, `list_tabs`, `read_tab`, `close_tab` | off     |
-| Run requests   | `run`, `wait_run`, `cancel_run`, `send_tab`                                                                                                                                                                               | on      |
-| Edit requests  | `write_request`, `import_request`, `set_variable`, `create_request`, `edit_tab`, `select_environment`                                                                                                                     | off     |
+| Switch         | Tools                                                                                                                                                                                                                                                    | Default |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history`, `list_flows`, `read_flow_run`, `open_request`, `reveal`, `list_tabs`, `read_tab`, `close_tab` | off     |
+| Run requests   | `run`, `wait_run`, `cancel_run`, `send_tab`, `run_flow`                                                                                                                                                                                                  | on      |
+| Edit requests  | `write_request`, `import_request`, `set_variable`, `create_request`, `edit_tab`, `select_environment`                                                                                                                                                    | off     |
 
 A tool that is switched off is not offered to the agent. A change applies to the agent's next call;
 it need not reconnect.
@@ -85,6 +85,13 @@ its next call.
 - `list_history` lists what was sent in a workspace, newest first, by the user and by agents, and
   filters by `request`, `text`, `source` (`all`, `you`, `agents`) and `outcome` (`any`, `ok`,
   `failed`); `read_history` reads one entry whole, with its body's first 32 KiB.
+- `list_flows` lists the workspace's flows (`postman/flows/*.flow`) with their inputs, scenarios,
+  problems and last run. `run_flow` runs one, named by its id, its file name or a unique name, with
+  `inputs`, `scenario`, `environment` and `timeout_seconds`, and waits like `run`; it answers the
+  stop explanation and every firing. `cancel_run` stops it. `read_flow_run` reads a kept run back
+  by its run id, its number in [History](history.md) or `last`: the stop explanation, each firing
+  and its outcome, the misses of each listening node grouped by reason, and a preview of every
+  packet.
 - The tab tools act on the workspace open in the window, and are refused while the window is closed
   or shows another workspace. They find a request by `collection` (a name or id), `folder` (a path
   of names inside it, `Orders/Refunds`) and `request` (a name in that folder, an id or a whole
@@ -96,7 +103,7 @@ its next call.
   refuses text that changed since. It refuses a tab with unsaved changes made in the form.
   `send_tab` sends what the tab shows, like `run`, without writing it. `close_tab` closes only a tab
   the same agent opened, with nothing unsaved but its draft.
-- `get_variables` and `read_history` hide the values of keys that look like credentials (`token`,
+- `get_variables`, `read_history` and `read_flow_run` hide the values of keys that look like credentials (`token`,
   `secret`, `password`, …). That is a guess from the name; a run still sends the real values.
 
 ## What is protected, and what is not
