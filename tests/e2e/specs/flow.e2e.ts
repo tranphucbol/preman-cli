@@ -474,6 +474,20 @@ describe("the flow canvas", () => {
     await expect($("#flow-cancel")).not.toBeExisting({ wait: RUN_TIMEOUT_MS });
     await expect($("#flow-stop")).toHaveText(expect.stringContaining("Completed"));
   });
+
+  it("givenARunningFlow_whenItsTabIsClosed_thenTheRunIsCancelled", async () => {
+    await $("#flow-run").click();
+    await expect($("#flow-cancel")).toBeDisplayed();
+    await closeAll();
+    await $(`#sidebar-flows [data-flow="${FLOW_ID}"]`).click();
+    await $("#flow-canvas").waitForExist();
+    if (!(await $("#flow-drawer").isExisting())) await $("#flow-history").click();
+    await $("#flow-drawer").waitForExist();
+    await browser.waitUntil(async () => (await $("#flow-stop").getText()).includes("ancel"), {
+      timeout: RUN_TIMEOUT_MS,
+      timeoutMsg: "the run of a closed tab went on",
+    });
+  });
 });
 
 /** The app's smallest window, `MIN_WIDTH` and `MIN_HEIGHT` in apps/desktop/src/window.rs. */

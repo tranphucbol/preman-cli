@@ -2,7 +2,7 @@
 //! them on screen, and what a pointer at a point is over. Pure, so the e2e suite and the perf
 //! budget can trust a coordinate without a browser.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use protocol::flow::{
     Behaviour, FieldKind, FieldSpec, FlowView, KindDescriptor, NodeView, PortSide, PortSpec, PortView, Position,
@@ -182,7 +182,8 @@ impl Scene {
                 NodeShape::of(&node.id, plan, at, row)
             })
             .collect();
-        let find = |id: &str| nodes.iter().find(|shape| shape.id == id);
+        let index: HashMap<&str, &NodeShape> = nodes.iter().map(|shape| (shape.id.as_str(), shape)).collect();
+        let find = |id: &str| index.get(id).copied();
         let ends: Vec<_> = connections(doc)
             .into_iter()
             .filter_map(|(id, link)| {
@@ -194,13 +195,28 @@ impl Scene {
                 Some((id, source, source_port, target, target_port, from, to))
             })
             .collect();
+        // The edges into one node, top port first and, into one port, by where they come from:
+        // each its own lane, a grid step aside of the next.
+        let mut into: HashMap<&str, Vec<(f64, f64, usize)>> = HashMap::new();
+        for (at, end) in ends.iter().enumerate() {
+            into.entry(end.3.as_str()).or_default().push((end.6.y, end.5.y, at));
+        }
+        let mut lanes = vec![0.0; ends.len()];
+        for arriving in into.values_mut() {
+            arriving.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+            let middle = (arriving.len() as f64 - 1.0) / 2.0;
+            for (rank, (.., at)) in arriving.iter().enumerate() {
+                lanes[*at] = (rank as f64 - middle) * GRID;
+            }
+        }
         // Runs already drawn, by source: another source's run on the same line reads as a
-        // junction, so a wire that would land on one moves a grid step aside. A run is
-        // (source, vertical, across, from, to): `across` is its x when vertical, its y when not.
-        let mut runs: Vec<(&str, bool, f64, f64, f64)> = Vec::new();
+        // junction, so a wire that would land on one moves a grid step aside. Runs are kept by
+        // orientation and grid line, so a wire only looks at the runs near its own.
+        let mut runs: Runs = HashMap::new();
         let edges = ends
             .iter()
-            .map(|(id, source, source_port, target, target_port, from, to)| {
+            .enumerate()
+            .map(|(at, (id, source, source_port, target, target_port, from, to))| {
                 let (from_shape, to_shape) = (find(source), find(target));
                 let below = [from_shape, to_shape]
                     .into_iter()
@@ -212,23 +228,18 @@ impl Scene {
                     .filter(|shape| shape.id != *source && shape.id != *target)
                     .map(|shape| shape.rect)
                     .collect();
-                // The edges into one node, top port first, each a grid step aside of the next.
-                let into: Vec<f64> = ends
-                    .iter()
-                    .filter(|other| other.3 == *target)
-                    .map(|other| other.6.y)
-                    .collect();
-                let rank = into.iter().filter(|y| **y < to.y).count() as f64;
-                let lane = (rank - (into.len() as f64 - 1.0) / 2.0) * GRID;
+                let lane = lanes[at];
                 let clashes = |points: &[Point]| {
                     segments(points).iter().any(|(vertical, across, start, end)| {
-                        runs.iter()
-                            .any(|(owner, other_vertical, other, other_start, other_end)| {
+                        let line = grid_line(*across);
+                        (line - 1..=line + 1)
+                            .filter_map(|near| runs.get(&(*vertical, near)))
+                            .flatten()
+                            .any(|(owner, other, other_start, other_end)| {
                                 // Two verticals keep a grid step apart end to end too, or one reads as
                                 // the other's continuation; two horizontals only may not overlap.
                                 let gap = if *vertical { GRID } else { 0.0 };
                                 owner != source
-                                    && vertical == other_vertical
                                     && (across - other).abs() < GRID
                                     && *start < other_end + gap
                                     && *other_start < end + gap
@@ -242,11 +253,11 @@ impl Scene {
                     })
                     .find(|points| !clashes(points))
                     .unwrap_or_else(|| route(*from, *to, below, &others, lane));
-                runs.extend(
-                    segments(&points)
-                        .into_iter()
-                        .map(|(vertical, across, start, end)| (source.as_str(), vertical, across, start, end)),
-                );
+                for (vertical, across, start, end) in segments(&points) {
+                    runs.entry((vertical, grid_line(across)))
+                        .or_default()
+                        .push((source.as_str(), across, start, end));
+                }
                 EdgeShape {
                     id: id.clone(),
                     source: source.clone(),
@@ -260,6 +271,8 @@ impl Scene {
         Self { nodes, edges }
     }
 
+    /// A node's shape by id: a scan, since the page asks for a handful per paint; a loop over every
+    /// node builds a map once instead.
     pub fn node(&self, id: &str) -> Option<&NodeShape> {
         self.nodes.iter().find(|shape| shape.id == id)
     }
@@ -417,6 +430,14 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded
 /// A straight run of a route: (vertical, across, start, end), `start` < `end` along the run.
 type Segment = (bool, f64, f64, f64);
 
+/// The runs drawn so far, by orientation and grid line: (source, across, start, end).
+type Runs<'a> = HashMap<(bool, i64), Vec<(&'a str, f64, f64, f64)>>;
+
+/// The grid line a run lies nearest: runs within a step of each other share one or neighbour.
+fn grid_line(across: f64) -> i64 {
+    (across / GRID).round() as i64
+}
+
 /// A route's straight runs.
 fn segments(points: &[Point]) -> Vec<Segment> {
     points
@@ -439,7 +460,13 @@ fn segments(points: &[Point]) -> Vec<Segment> {
 /// A node in a loop stays in the column its first path reaches.
 pub fn arrange(scene: &Scene) -> Vec<(String, Position)> {
     let mut column: Vec<usize> = vec![0; scene.nodes.len()];
-    let index = |id: &str| scene.nodes.iter().position(|shape| shape.id == id);
+    let positions: HashMap<&str, usize> = scene
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(at, shape)| (shape.id.as_str(), at))
+        .collect();
+    let index = |id: &str| positions.get(id).copied();
     // Longest path from a source, bounded by the node count so a loop cannot run forever.
     for _ in 0..scene.nodes.len() {
         let mut changed = false;
@@ -571,6 +598,64 @@ mod tests {
                 assert!(owner == other || !touching, "{a:?} and {b:?} share a run");
             }
         }
+    }
+
+    #[test]
+    fn given_two_wires_into_one_port_when_laid_out_then_each_turns_in_its_own_lane() {
+        let catalog = sample::named("flows").unwrap_or_else(|| unreachable!());
+        let document = sample::document(&catalog, sample::SAMPLE_FLOW_ID).unwrap_or_else(|| unreachable!());
+        let mut data: FlowDocument = serde_json::from_value(document.data).unwrap_or_else(|_| unreachable!());
+        // Login's right edge under Start's, and the viewer clear below everything: both wires
+        // would turn halfway on one line but for their lanes.
+        for (node, x, y) in [("l0gin001", -80, 400), ("v1ewer01", 1600, 1200)] {
+            if let Some(pos) = data.doc.pointer_mut(&format!("/flow/nodes/{node}/pos")) {
+                *pos = serde_json::json!({"x": x, "y": y});
+            }
+        }
+        let links = data
+            .doc
+            .pointer_mut("/flow/connections")
+            .and_then(Value::as_object_mut)
+            .unwrap_or_else(|| unreachable!());
+        for (id, source, port) in [
+            ("tw0in001", "st4rt001", "output|in0usr01"),
+            ("tw0in002", "l0gin001", "success"),
+        ] {
+            links.insert(
+                id.to_owned(),
+                serde_json::json!({"source": source, "sourcePort": port, "target": "v1ewer01", "targetPort": "value"}),
+            );
+        }
+
+        let scene = Scene::of(
+            &data.doc,
+            data.view.as_ref().unwrap_or_else(|| unreachable!()),
+            &sample::flow_kinds(),
+            ROW,
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+
+        let turns = |id: &str| -> Vec<f64> {
+            let edge = scene
+                .edges
+                .iter()
+                .find(|edge| edge.id == id)
+                .unwrap_or_else(|| unreachable!());
+            segments(&edge.points)
+                .into_iter()
+                .filter(|run| run.0)
+                .map(|run| run.1)
+                .collect()
+        };
+        let (start, login) = (turns("tw0in001"), turns("tw0in002"));
+        assert!(!start.is_empty() && !login.is_empty(), "{start:?} {login:?}");
+        assert!(
+            start
+                .iter()
+                .all(|x| login.iter().all(|other| (x - other).abs() >= GRID)),
+            "{start:?} and {login:?} turn on one line"
+        );
     }
 
     #[test]

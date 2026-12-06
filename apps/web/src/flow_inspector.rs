@@ -3,6 +3,8 @@
 //! descriptor says registers in `CUSTOM_INSPECTORS`, keyed by its type id; nothing else in the page
 //! looks at a type id.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
 use protocol::flow::{FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
@@ -19,6 +21,7 @@ use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::flow::problem::readable;
 use crate::model::flow::run::{Run, lineage_of};
 use crate::model::flow::view::Sections;
+use crate::model::tree::Tree;
 use crate::session::SessionStore;
 use crate::shell::FIELD;
 use crate::workspace::WorkspaceStore;
@@ -259,6 +262,32 @@ fn NodeInspector(node: String) -> Element {
     }
 }
 
+/// Every request in the workspace, named, with its verb and where it lives: two requests of one
+/// name in two folders read apart, and the filter finds either.
+fn request_choices(tree: &Tree) -> Vec<Choice> {
+    tree.nodes
+        .iter()
+        .filter(|node| node.kind == CatalogNodeKind::Request)
+        .map(|node| {
+            let verb = match verb(node) {
+                Verb::Grpc => GRPC_LABEL.to_owned(),
+                Verb::Http { label, .. } => label.to_uppercase(),
+                Verb::Unsupported => UNSUPPORTED_LABEL.to_owned(),
+            };
+            let place = tree
+                .ancestors(&node.id)
+                .iter()
+                .filter_map(|id| tree.get(id).map(|group| group.name.as_str()))
+                .collect::<Vec<_>>()
+                .join(" / ");
+            Choice {
+                detail: Some(format!("{verb} · {place}")),
+                ..Choice::new(node.id.clone(), node.name.clone())
+            }
+        })
+        .collect()
+}
+
 /// One descriptor field: its label, the editor its kind calls for, and its help.
 #[component]
 fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
@@ -266,6 +295,15 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let mut invalid = use_signal(|| None::<String>);
+    // A request field's choices, built once per catalog rather than once per paint.
+    let picks_request = matches!(field.kind, FieldKind::RequestRef);
+    let request_choices = use_memo(move || {
+        if picks_request {
+            Rc::new(request_choices(&workspace.tree.read()))
+        } else {
+            Rc::default()
+        }
+    });
     let key = field.key.to_string();
     let id = format!("flow-field-{key}");
     let set = {
@@ -344,38 +382,7 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
             }
         },
         FieldKind::RequestRef => {
-            let tree = workspace.tree.read().clone();
             let current = value.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
-            let requests: Vec<(String, String, Option<String>)> = tree
-                .nodes
-                .iter()
-                .filter(|node| node.kind == CatalogNodeKind::Request)
-                .map(|node| (node.id.clone(), node.name.clone(), node.label.clone()))
-                .collect();
-            // Every request in the workspace, named, with its verb and where it lives: two
-            // requests of one name in two folders read apart, and the filter finds either.
-            let choices = tree
-                .nodes
-                .iter()
-                .filter(|node| node.kind == CatalogNodeKind::Request)
-                .map(|node| {
-                    let verb = match verb(node) {
-                        Verb::Grpc => GRPC_LABEL.to_owned(),
-                        Verb::Http { label, .. } => label.to_uppercase(),
-                        Verb::Unsupported => UNSUPPORTED_LABEL.to_owned(),
-                    };
-                    let place = tree
-                        .ancestors(&node.id)
-                        .iter()
-                        .filter_map(|id| tree.get(id).map(|group| group.name.as_str()))
-                        .collect::<Vec<_>>()
-                        .join(" / ");
-                    Choice {
-                        detail: Some(format!("{verb} · {place}")),
-                        ..Choice::new(node.id.clone(), node.name.clone())
-                    }
-                })
-                .collect::<Vec<_>>();
             rsx! {
                 Select {
                     id: id.clone(),
@@ -383,10 +390,11 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
                     full: true,
                     filter: true,
                     value: current,
-                    choices,
+                    choices: request_choices.read().as_ref().clone(),
                     on_change: move |picked: String| {
-                        if let Some((path, name, method)) = requests.iter().find(|(id, ..)| *id == picked) {
-                            set(json!({ "name": name, "method": method, "path": path }));
+                        let tree = workspace.tree.peek();
+                        if let Some(request) = tree.get(&picked).filter(|node| node.kind == CatalogNodeKind::Request) {
+                            set(json!({ "name": request.name, "method": request.label, "path": request.id }));
                         }
                     },
                 }
@@ -760,4 +768,29 @@ pub fn title_of(state: FlowState, id: &str) -> String {
         .and_then(|draft| draft.view.as_ref())
         .and_then(|view| view.nodes.iter().find(|node| node.id == id))
         .map_or_else(|| id.to_owned(), |node| node.title.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::tests::{collection, folder, request};
+
+    #[test]
+    fn given_two_requests_of_one_name_when_offered_then_each_says_where_it_lives() {
+        let mut first = request("a/Login", "a", 1.0, 1);
+        first.name = "Login".to_owned();
+        let mut second = request("a/b/Login", "a/b", 1.0, 2);
+        second.name = "Login".to_owned();
+        let mut inner = folder("a/b", "a", 2.0, 1);
+        inner.name = "b".to_owned();
+        let tree = Tree::new(vec![collection("a", 0.0), first, inner, second]);
+
+        let choices = request_choices(&tree);
+
+        let shown: Vec<(&str, Option<&str>)> = choices
+            .iter()
+            .map(|choice| (choice.label.as_str(), choice.detail.as_deref()))
+            .collect();
+        assert_eq!(shown, [("Login", Some("GET · a")), ("Login", Some("GET · a / b"))]);
+    }
 }

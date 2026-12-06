@@ -55,6 +55,7 @@ Measured on an M4, release builds.
 | a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |
+| a 200-node flow laid out, one drag step    | ≤ 8ms           | 3ms                          | `apps/web/src/model/perf.rs`         |
 | sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`        |
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
@@ -87,8 +88,9 @@ sampler in `apps/desktop/src/resources.rs` holds a thread only between `watch(tr
 `watch(false)` ([decision 040](decisions/040-the-app-measures-itself-only-while-watched.md)), but
 no test counts its reads. Send to first paint was never asserted. A flow pans by rewriting one
 transform on the layer that holds every node and the one SVG of edges
-(`apps/web/src/flow_canvas.rs`), so a pan re-lays nothing out; no fixture has 200 nodes yet to time
-it against.
+(`apps/web/src/flow_canvas.rs`), so a pan re-lays nothing out; a drag lays the flow out again only
+when a card lands on a new grid step, and that layout is the cargo row above. The frames themselves
+are still not timed in a window.
 
 † Raised with the flow canvas, 2026-12-06
 ([decision 106](decisions/106-the-page-weighs-what-it-carries.md)). Before it, at `64e7452`, the

@@ -513,7 +513,7 @@ fn SelectList(
                     div { class: NO_MATCH, "Nothing matches." }
                 }
             }
-            for (at , choice) in choices.into_iter().enumerate().filter(|(at, _)| shown.contains(at)) {
+            for (at , choice) in shown.iter().map(|at| (*at, choices[*at].clone())) {
                 Fragment { key: "{at}",
                     if separator_before == Some(at) {
                         div { class: SEPARATOR, role: "separator" }

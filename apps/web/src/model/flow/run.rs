@@ -2,7 +2,7 @@
 //! into each node's state, the log's rows, the timeline's bars, the replay at any seq and the
 //! lineage of a packet. Pure: the session feeds it pushes or a history record.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use protocol::Status;
 use protocol::flow::log::{self, Digest, Firing, Reader, Row, Seen};
@@ -13,6 +13,11 @@ use protocol::history::FlowPacket;
 pub const CHECKPOINT_EVERY: usize = 1000;
 /// How many runs of one flow the session keeps from this launch.
 pub const KEPT_RUNS: usize = 20;
+/// How many run ids the page holds before their run shows up: acknowledged, ended, or seen
+/// only mid-run. Older ones are let go.
+const KEPT_WAITING: usize = 32;
+/// How many events of a run the page holds before it learns which flow the run is of.
+const KEPT_EARLY_EVENTS: usize = 1000;
 
 /// Where a node stands at one point of a run.
 #[derive(Debug, Clone, PartialEq)]
@@ -454,6 +459,11 @@ impl Run {
 
     pub fn extend(&mut self, events: &[FlowEnvelope]) {
         for envelope in events {
+            // The engine numbers a run's events in order: one at or before the last folded is a
+            // repeat, and folding it would move the run backwards.
+            if !self.events.is_empty() && envelope.seq < self.fold.next {
+                continue;
+            }
             if let Some(row) = self.fold.push(envelope) {
                 self.rows.push(row);
             }
@@ -550,8 +560,41 @@ impl Run {
 #[derive(Debug, Clone, Default)]
 pub struct Runs {
     pub runs: Vec<Run>,
-    pending: HashMap<String, (String, f64)>,
-    ended: HashMap<String, Option<String>>,
+    /// Acknowledged, not started: the run's flow and when it was asked for.
+    pending: Waiting<(String, f64)>,
+    /// Done before the page knew the run.
+    ended: Waiting<Option<String>>,
+    /// Events of a run whose start the page did not see, until it learns the run's flow.
+    early: Waiting<Vec<FlowEnvelope>>,
+}
+
+/// Run ids waiting for their run, oldest first, at most `KEPT_WAITING` of them.
+#[derive(Debug, Clone)]
+struct Waiting<T>(VecDeque<(String, T)>);
+
+impl<T> Default for Waiting<T> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<T> Waiting<T> {
+    fn insert(&mut self, id: &str, value: T) {
+        self.remove(id);
+        if self.0.len() == KEPT_WAITING {
+            self.0.pop_front();
+        }
+        self.0.push_back((id.to_owned(), value));
+    }
+
+    fn remove(&mut self, id: &str) -> Option<T> {
+        let at = self.0.iter().position(|(held, _)| held == id)?;
+        self.0.remove(at).map(|(_, value)| value)
+    }
+
+    fn get_mut(&mut self, id: &str) -> Option<&mut T> {
+        self.0.iter_mut().find(|(held, _)| held == id).map(|(_, value)| value)
+    }
 }
 
 impl Runs {
@@ -561,13 +604,18 @@ impl Runs {
         if self.find(run_id).is_some() {
             return;
         }
-        if let Some(error) = self.ended.remove(run_id) {
-            let mut run = Run::new(run_id.to_owned(), file.to_owned(), now);
-            run.finish(error);
-            self.insert(run);
+        let early = self.early.remove(run_id);
+        let ended = self.ended.remove(run_id);
+        if early.is_none() && ended.is_none() {
+            self.pending.insert(run_id, (file.to_owned(), now));
             return;
         }
-        self.pending.insert(run_id.to_owned(), (file.to_owned(), now));
+        let mut run = Run::new(run_id.to_owned(), file.to_owned(), now);
+        run.extend(&early.unwrap_or_default());
+        if let Some(error) = ended {
+            run.finish(error);
+        }
+        self.insert(run);
     }
 
     pub fn events(&mut self, events: &[FlowEnvelope], now: f64) {
@@ -588,6 +636,7 @@ impl Runs {
         if self.find(&id).is_none() {
             let FlowEvent::RunStart { file, .. } = &events[0].event else {
                 let Some((file, started)) = self.pending.remove(&id) else {
+                    self.hold(&id, events);
                     return;
                 };
                 self.insert(Run::new(id.clone(), file, started));
@@ -598,6 +647,17 @@ impl Runs {
         }
         if let Some(run) = self.find_mut(&id) {
             run.extend(events);
+        }
+    }
+
+    /// Keeps the events of a run the page cannot place yet, for when its acknowledgement comes.
+    fn hold(&mut self, id: &str, events: &[FlowEnvelope]) {
+        if self.early.get_mut(id).is_none() {
+            self.early.insert(id, Vec::new());
+        }
+        if let Some(held) = self.early.get_mut(id) {
+            let room = KEPT_EARLY_EVENTS.saturating_sub(held.len());
+            held.extend(events.iter().take(room).cloned());
         }
     }
 
@@ -612,7 +672,7 @@ impl Runs {
             self.insert(run);
             return;
         }
-        self.ended.insert(run_id.to_owned(), error);
+        self.ended.insert(run_id, error);
     }
 
     fn insert(&mut self, run: Run) {
@@ -903,6 +963,43 @@ pub(crate) mod tests {
         runs.done(RUN, None);
         assert!(runs.live(SAMPLE_FLOW_ID).is_none());
         assert_eq!(runs.find(RUN).map(Run::verdict), Some("passed"));
+    }
+
+    #[test]
+    fn given_a_repeated_batch_when_received_then_the_run_does_not_move_backwards() {
+        let mut runs = Runs::default();
+        let events = recorded_flow_run(RUN);
+        runs.events(&events[..20], 1.0);
+        runs.events(&events[10..20], 1.0);
+        let run = runs.find(RUN).unwrap_or_else(|| unreachable!());
+        assert_eq!(run.events.len(), 20);
+        assert_eq!(run.fold.next, 20);
+    }
+
+    #[test]
+    fn given_events_before_the_page_knows_the_run_when_acknowledged_then_they_are_its() {
+        let mut runs = Runs::default();
+        let events = recorded_flow_run(RUN);
+        runs.events(&events[1..5], 1.0);
+        assert!(runs.find(RUN).is_none());
+        runs.acknowledged(RUN, SAMPLE_FLOW_ID, 2.0);
+        runs.events(&events[5..], 3.0);
+        assert_eq!(runs.find(RUN).map(|run| run.events.len()), Some(events.len() - 1));
+    }
+
+    #[test]
+    fn given_many_runs_never_seen_when_they_end_then_the_page_holds_only_the_latest() {
+        let mut runs = Runs::default();
+        for number in 0..KEPT_WAITING * 3 {
+            runs.done(&format!("flow-{number}"), None);
+        }
+        assert_eq!(runs.ended.0.len(), KEPT_WAITING);
+        assert!(
+            runs.ended
+                .0
+                .iter()
+                .any(|(id, _)| id == &format!("flow-{}", KEPT_WAITING * 3 - 1))
+        );
     }
 
     #[test]

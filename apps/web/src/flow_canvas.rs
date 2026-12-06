@@ -559,6 +559,17 @@ pub fn FlowCanvas() -> Element {
                                 pos: Position { x: snap(origin.x + dx), y: snap(origin.y + dy) },
                             })
                             .collect();
+                        // Positions snap to the grid: a move inside one step changes nothing, so
+                        // the scene is laid out again only when a card lands on a new step.
+                        let still = state.draft.peek().as_ref().is_some_and(|draft| {
+                            ops.iter().all(|op| match op {
+                                FlowEditOp::MoveNode { node, pos } => node_position(&draft.doc, node) == Some(*pos),
+                                _ => false,
+                            })
+                        });
+                        if moved && still {
+                            return;
+                        }
                         let kinds = FlowState::kinds(session);
                         let applied = state.draft.write().as_mut().map(|draft| draft.apply(&ops, &kinds));
                         if let Some(Err(message)) = applied {
@@ -885,8 +896,11 @@ fn SceneLayer(row: f64) -> Element {
     let carried = |node: &str, port: &str| {
         look.is_some_and(|look| look.packets.contains_key(&(node.to_owned(), port.to_owned())))
     };
+    // By id, so a paint looks each node up once rather than scanning per card and per wire.
+    let views: HashMap<&str, &NodeView> = view.nodes.iter().map(|node| (node.id.as_str(), node)).collect();
+    let shapes: HashMap<&str, &NodeShape> = scene.nodes.iter().map(|shape| (shape.id.as_str(), shape)).collect();
     let named = |node: &str, port: &str| {
-        let source = view.nodes.iter().find(|candidate| candidate.id == node);
+        let source = views.get(node).copied();
         let title = source.map_or_else(|| node.to_owned(), |source| source.title.clone());
         let label = source
             .and_then(|source| source.outputs.iter().find(|candidate| candidate.id == port))
@@ -957,7 +971,7 @@ fn SceneLayer(row: f64) -> Element {
             }
         }
         for id in order {
-            if let (Some(shape), Some(node)) = (scene.node(&id), view.nodes.iter().find(|node| node.id == id)) {
+            if let (Some(shape), Some(node)) = (shapes.get(id.as_str()).copied(), views.get(id.as_str()).copied()) {
                 {
                     let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
                     let config = doc.pointer(&format!("/flow/nodes/{id}/config")).cloned().unwrap_or(Value::Null);

@@ -373,6 +373,12 @@ pub fn App() -> Element {
         });
     });
 
+    let mut open_flows = use_signal(std::collections::HashSet::<String>::new);
+    use_effect(move || {
+        let now = crate::flow_editor::cancel_closed(session, &open_flows.peek(), &workspace.tabs.read());
+        open_flows.set(now);
+    });
+
     // The top corner hangs from the editor's header, measured whenever an alert is up and the
     // layout under it may have moved: the window, the tabs, an overlay.
     let mut column = use_signal(|| None::<web_sys::Element>);

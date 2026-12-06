@@ -13,7 +13,7 @@ use protocol::flow::{
     FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, KindDescriptor, PaletteGroup, Position,
 };
 use protocol::history::{FlowRunQuery, FlowRunRow};
-use protocol::{EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
+use protocol::{DocumentKind, EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
 use serde_json::{Value, json};
 
 use crate::bridge;
@@ -32,6 +32,7 @@ use crate::model::flow::problem::{plural, readable};
 use crate::model::flow::run::{Lineage, Run, Runs};
 use crate::model::flow::view::{Sections, Viewport};
 use crate::model::response::Tone;
+use crate::model::tabs::Tabs;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore, load};
 use crate::shell::Handle;
@@ -506,6 +507,22 @@ pub fn cancel_flow(session: SessionStore, node_id: &str) {
             session.fail(error);
         }
     });
+}
+
+/// Cancels the live run of every flow whose tab was open and has closed, so a run nobody can see
+/// or stop is not left going; an agent's run on a flow never opened is the agent's. Answers the
+/// flows open now.
+pub fn cancel_closed(session: SessionStore, open: &HashSet<String>, tabs: &Tabs) -> HashSet<String> {
+    let now: HashSet<String> = tabs
+        .tabs
+        .iter()
+        .filter(|tab| tab.kind == DocumentKind::Flow)
+        .map(|tab| tab.node_id.clone())
+        .collect();
+    for closed in open.difference(&now) {
+        cancel_flow(session, closed);
+    }
+    now
 }
 
 /// The palette group's glyph, the one tinted mark a node carries.
