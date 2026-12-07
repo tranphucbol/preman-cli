@@ -183,15 +183,15 @@ const MINI_BUTTON: &str =
 /// The panel attached under the selected card: the same width, the selection's accent round it.
 const IO_PANEL: &str =
     "absolute z-menu flex flex-col overflow-hidden rounded-node border-2 border-accent bg-node shadow-node-lift";
-const IO_TAB: &str =
-    "flex h-full items-center gap-1.5 border-b-2 border-transparent text-xs text-ink-dim hover:text-ink";
-const IO_TAB_ACTIVE: &str =
-    "flex h-full items-center gap-1.5 border-b-2 border-flow-data text-xs font-semibold text-ink";
+/// The panel clips at its rounded edge, so a tab's focus ring draws inward, round padding of
+/// its own rather than over its label.
+const IO_TAB: &str = "flex h-full items-center gap-1.5 rounded-xs border-b-2 border-transparent px-1.5 text-xs text-ink-dim hover:text-ink focus-visible:-outline-offset-2";
+const IO_TAB_ACTIVE: &str = "flex h-full items-center gap-1.5 rounded-xs border-b-2 border-flow-data px-1.5 text-xs font-semibold text-ink focus-visible:-outline-offset-2";
 /// The pill that floats over the selected card: the menus' surface.
 /// The round button on a wire's middle that removes it.
 const WIRE_BUTTON: &str = "absolute z-chrome flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-panel text-ink-dim shadow-float hover:border-danger hover:text-danger";
 const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-full border border-line-strong bg-panel px-1 whitespace-nowrap shadow-float";
-const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-full text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
+const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-full text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent focus-visible:-outline-offset-2";
 const NODE_BAR_SPLIT: &str = "mx-0.5 h-4 w-px bg-line";
 /// How high the bar is, and its gap above the card.
 const NODE_BAR_HEIGHT: f64 = 34.0;
@@ -2223,7 +2223,7 @@ fn IoPanel(node: String) -> Element {
             "data-io-node": "{node}",
             onpointerdown: move |event| event.stop_propagation(),
             onwheel: move |event| event.stop_propagation(),
-            div { class: "flex h-9 shrink-0 items-center gap-4 border-b border-line px-3", role: "tablist",
+            div { class: "flex h-9 shrink-0 items-center gap-2 border-b border-line px-1.5", role: "tablist",
                 {tab(Io::Input, "Input", "flow-io-input", !inputs.is_empty())}
                 {tab(Io::Output, "Output", "flow-io-output", !outputs.is_empty())}
                 span { class: "flex-1" }
