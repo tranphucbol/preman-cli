@@ -151,6 +151,8 @@ pub struct Plan {
     /// except on an entry; `list_outputs` puts their handles on the right edge.
     pub list: Vec<PortId>,
     pub list_outputs: bool,
+    /// The row under the variables that adds one, for a kind whose variables read a path.
+    pub adds: bool,
 }
 
 /// Where each part of a card starts, from the card's top, and the heights it is built from: all
@@ -174,6 +176,8 @@ pub struct Layout {
     /// The first list row, and each one's height; none is drawn when folded.
     pub list: f64,
     pub item: f64,
+    /// The row that adds a variable, a port row tall; hidden with the variables when folded.
+    pub add: Option<f64>,
     pub body: Option<f64>,
     pub body_height: f64,
     pub height: f64,
@@ -214,9 +218,15 @@ impl Layout {
             top
         });
         let list = y;
-        if !(plan.folded && fold.is_some()) {
+        let open = !(plan.folded && fold.is_some());
+        if open {
             y += item * plan.list.len() as f64;
         }
+        let add = (plan.adds && open).then(|| {
+            let top = y;
+            y += port;
+            top
+        });
         let body = (plan.form == Form::Sink).then(|| {
             let top = y;
             y += body_height;
@@ -236,6 +246,7 @@ impl Layout {
             fold_height,
             list,
             item,
+            add,
             body,
             body_height,
             height: y + END,
@@ -510,6 +521,23 @@ mod tests {
         assert_eq!(folded.input("v1").map(|at| at.y), header);
         assert_eq!(folded.input("v2").map(|at| at.y), header);
         assert_eq!(folded.rect.height, open.rect.height - 80.0);
+    }
+
+    #[test]
+    fn given_variables_that_read_a_path_when_shaped_then_a_row_under_them_adds_one_and_folds_with_them() {
+        let adds = |folded| Plan {
+            adds: true,
+            folded,
+            ..task(&["send"], &[], &["v1"])
+        };
+        let open = NodeShape::of("n", adds(false), Point::default(), ROW);
+        let folded = NodeShape::of("n", adds(true), Point::default(), ROW);
+        let without = NodeShape::of("n", task(&["send"], &[], &["v1"]), Point::default(), ROW);
+
+        assert_eq!(open.layout.add, Some(open.layout.list + 40.0));
+        assert_eq!(open.rect.height, without.rect.height + 32.0);
+        assert_eq!(folded.layout.add, None);
+        assert_eq!(folded.rect.height, without.rect.height - 40.0);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::edit::{connections, node_position};
 use super::geometry::{Form, GRID, HANDLE_HIT, NodeShape, Plan, Point, Rect, route, snap};
+use super::pick::Reading;
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
@@ -452,6 +453,7 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded
         left: fixed_in,
         right: fixed_out.into_iter().chain(grown_out).collect(),
         list: grown_in,
+        adds: Reading::of(kind).is_some(),
         ..base
     }
 }
