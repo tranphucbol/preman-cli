@@ -9,10 +9,10 @@ use preman_errors::PremanError;
 use serde_json::Value;
 
 use super::script::{
-    self, DATA, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT_GRAMMAR, VARIABLE_PREFIX, VARIABLES,
+    self, Code, DATA, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT_GRAMMAR, VARIABLE_PREFIX, VARIABLES,
 };
 use super::vars::{self, Variables};
-use crate::engine::{Inputs, NodeCtx, NodeError, Ports, ScriptJob, WorkspaceView};
+use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, Glyph,
@@ -80,7 +80,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             },
             required: true,
             help: Some(text(
-                "True by JavaScript's rules takes Then. It reads data and the variables.",
+                "True takes Then: by JavaScript's rules, or $boolean's in FQL. It reads data and the variables.",
             )),
         },
         FieldSpec {
@@ -106,7 +106,7 @@ pub struct If;
 
 struct IfNode {
     ports: Ports,
-    code: String,
+    code: Code,
     variables: Variables,
 }
 
@@ -120,13 +120,13 @@ impl NodeKind for If {
         node: &RawNode,
         _ws: &WorkspaceView<'_>,
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
-        script::language(node)?;
+        let language = script::language(node)?;
         let source = node
             .config()
             .get(EXPRESSION)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let code = script::compile_code(source, "the expression")?;
+        let code = Code::compile(language, source, "the expression")?;
         let mut ports = Ports::of(&DESCRIPTOR);
         let (variable_ports, variables) =
             Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "variable")?;
@@ -157,16 +157,11 @@ impl CompiledNode for IfNode {
                     .entry(DATA.to_owned())
                     .or_insert_with(|| data.clone());
             }
-            let outcome = ctx
-                .eval(ScriptJob {
-                    code: self.code.clone(),
-                    globals,
-                })
-                .await?;
+            let outcome = ctx.eval(self.code.job(globals)).await?;
             if let Some(failed) = script::tests_failed(&outcome.tests) {
                 return Err(failed);
             }
-            let port = if script::truthy(&outcome.value) {
+            let port = if self.code.truthy(&outcome.value) {
                 THEN
             } else {
                 ELSE

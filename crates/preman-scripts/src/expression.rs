@@ -30,6 +30,7 @@ use crate::tests::{TestResult, TestStatus};
 
 const SUCRASE: &str = include_str!("js/sucrase.js");
 const CHAI: &str = include_str!("js/chai.js");
+const FQL: &str = include_str!("js/fql.js");
 /// The file name a script's errors and line numbers carry.
 const SCRIPT_FILE: &str = "script";
 /// Parses the script as a function body it never calls, on the script's own first line, so a
@@ -124,10 +125,21 @@ const PRELUDE: &str = r#"(function (loadExpect) {
   };
 })"#;
 
-/// One script to evaluate: plain JavaScript, as [`Expressions::strip_types`] returns it.
+/// What a job's code is written in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ScriptLanguage {
+    /// Plain JavaScript, as [`Expressions::strip_types`] returns it.
+    #[default]
+    Script,
+    /// An FQL query, as [`Expressions::check_query`] passed it.
+    Query,
+}
+
+/// One script to evaluate.
 #[derive(Debug, Clone)]
 pub struct ExpressionJob {
     pub code: String,
+    pub language: ScriptLanguage,
     /// The script's variables, set as globals before it runs.
     pub globals: IndexMap<String, serde_json::Value>,
     pub timeout_ms: u64,
@@ -180,6 +192,17 @@ impl std::fmt::Display for SyntaxError {
     }
 }
 
+/// Why an FQL query cannot run, at its 1-based line and column: a syntax error, or a call to a
+/// function FQL does not have, which `unknown` names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct QueryProblem {
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+    #[serde(default)]
+    pub unknown: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Recorded {
     #[serde(default)]
@@ -229,6 +252,7 @@ pub struct Expressions {
     interrupted: Rc<Cell<bool>>,
     sucrase: RefCell<Option<Persistent<Function<'static>>>>,
     expect: Rc<RefCell<Option<Persistent<Value<'static>>>>>,
+    fql: RefCell<Option<Persistent<Object<'static>>>>,
     library: Context,
     // Dropped last: every value above belongs to it.
     runtime: Runtime,
@@ -273,6 +297,7 @@ impl Expressions {
             interrupted,
             sucrase: RefCell::new(None),
             expect: Rc::new(RefCell::new(None)),
+            fql: RefCell::new(None),
             library,
             runtime,
         })
@@ -397,8 +422,119 @@ impl Expressions {
         })
     }
 
-    /// Runs `job` in a fresh realm and returns its value, tests and logs.
+    /// The FQL bundle's exports, loaded into the library realm the first time a query needs them.
+    fn fql<'js>(&self, ctx: &Ctx<'js>) -> Result<Object<'js>, String> {
+        if let Some(saved) = self.fql.borrow().clone() {
+            return saved.restore(ctx).map_err(|e| e.to_string());
+        }
+        let exports = Self::load(ctx, "fql", FQL)
+            .catch(ctx)
+            .map_err(|e| format!("FQL did not load: {}", caught_text(e)))?;
+        let exports = exports.into_object().ok_or("FQL did not load")?;
+        self.fql
+            .replace(Some(Persistent::save(ctx, exports.clone())));
+        Ok(exports)
+    }
+
+    /// Why `query` cannot run, if it cannot: it does not parse, or it calls a function FQL lacks.
+    pub fn check_query(&self, query: &str) -> Result<(), QueryProblem> {
+        let internal = |message: String| QueryProblem {
+            line: 1,
+            column: 1,
+            message,
+            unknown: None,
+        };
+        self.library.with(|ctx| {
+            let check: Function = self
+                .fql(&ctx)
+                .and_then(|fql| fql.get("check").map_err(|e| e.to_string()))
+                .map_err(internal)?;
+            let problem: Value = check
+                .call((query,))
+                .catch(&ctx)
+                .map_err(|e| internal(caught_text(e)))?;
+            if problem.is_null() || problem.is_undefined() {
+                return Ok(());
+            }
+            let json = ctx
+                .json_stringify(problem)
+                .ok()
+                .flatten()
+                .and_then(|s| s.to_string().ok())
+                .unwrap_or_default();
+            Err(serde_json::from_str(&json).unwrap_or_else(|e| internal(e.to_string())))
+        })
+    }
+
+    /// Evaluates an FQL query in the library realm, where JSONata stays loaded: a query reaches
+    /// nothing but its input, so jobs cannot see each other there.
+    fn query(&self, job: &ExpressionJob) -> Result<ExpressionOutcome, ExpressionError> {
+        let host = |e: String| {
+            ExpressionError::Host(PremanError::new(format!(
+                "the flow query could not start: {e}"
+            )))
+        };
+        let gathered = || Box::new(ExpressionOutcome::default());
+        let input = serde_json::to_string(&job.globals).map_err(|e| host(e.to_string()))?;
+        let timeout = Duration::from_millis(job.timeout_ms);
+        self.library.with(|ctx| {
+            let run: Function = self
+                .fql(&ctx)
+                .and_then(|fql| fql.get("run").map_err(|e| e.to_string()))
+                .map_err(host)?;
+            self.interrupted.set(false);
+            self.deadline.set(Some(Instant::now() + timeout));
+            let started = run
+                .call::<_, Object>((job.code.as_str(), input))
+                .catch(&ctx);
+            let done = |state: &Object| state.get::<_, bool>("done").unwrap_or(false);
+            let mut leftover = 0;
+            if let Ok(state) = &started {
+                while !done(state)
+                    && !self.interrupted.get()
+                    && leftover < MAX_LEFTOVER_JOBS
+                    && ctx.execute_pending_job()
+                {
+                    leftover += 1;
+                }
+            }
+            let timed_out = self.interrupted.get();
+            self.deadline.set(None);
+            self.interrupted.set(false);
+            if timed_out {
+                return Err(ExpressionError::TimedOut {
+                    after_ms: job.timeout_ms,
+                    gathered: gathered(),
+                });
+            }
+            let state = started.map_err(|e| ExpressionError::Threw {
+                message: caught_text(e),
+                gathered: gathered(),
+            })?;
+            if let Ok(message) = state.get::<_, String>("message") {
+                return Err(ExpressionError::Threw {
+                    message,
+                    gathered: gathered(),
+                });
+            }
+            let json: String = state.get("json").map_err(|_| ExpressionError::Threw {
+                message: "the query never finished".to_owned(),
+                gathered: gathered(),
+            })?;
+            let value = serde_json::from_str(&json).map_err(|e| host(e.to_string()))?;
+            Ok(ExpressionOutcome {
+                value,
+                ..ExpressionOutcome::default()
+            })
+        })
+    }
+
+    /// Runs `job` and returns its value, tests and logs: a script in a fresh realm, a query in
+    /// the library realm.
     pub fn eval(&self, job: &ExpressionJob) -> Result<ExpressionOutcome, ExpressionError> {
+        if job.language == ScriptLanguage::Query {
+            return self.query(job);
+        }
         // chai loads outside the job's realm: a realm cannot enter another while it runs.
         if job.code.contains("expect") {
             self.ensure_expect().map_err(ExpressionError::Host)?;
@@ -492,6 +628,7 @@ impl Drop for Expressions {
         // may still hold the `Rc` to chai.
         self.expect.borrow_mut().take();
         self.sucrase.borrow_mut().take();
+        self.fql.borrow_mut().take();
     }
 }
 
@@ -632,22 +769,53 @@ thread_local! {
     static STRIPPER: RefCell<Option<Expressions>> = const { RefCell::new(None) };
 }
 
-/// [`Expressions::strip_types`] on an engine this thread keeps, for compiling flows.
-pub fn strip_types(source: &str) -> Result<String, SyntaxError> {
+/// `use_engine` on an engine this thread keeps, for compiling flows.
+fn with_engine<T>(
+    failed: impl FnOnce(PremanError) -> T,
+    use_engine: impl FnOnce(&Expressions) -> T,
+) -> T {
     STRIPPER.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
-            *slot = Some(Expressions::new().map_err(|e| SyntaxError {
-                line: 1,
-                column: 1,
-                message: e.message,
-            })?);
+            match Expressions::new() {
+                Ok(engine) => *slot = Some(engine),
+                Err(error) => return failed(error),
+            }
         }
         match slot.as_ref() {
-            Some(engine) => engine.strip_types(source),
+            Some(engine) => use_engine(engine),
             None => unreachable!("set above"),
         }
     })
+}
+
+/// [`Expressions::strip_types`] on an engine this thread keeps, for compiling flows.
+pub fn strip_types(source: &str) -> Result<String, SyntaxError> {
+    with_engine(
+        |e| {
+            Err(SyntaxError {
+                line: 1,
+                column: 1,
+                message: e.message,
+            })
+        },
+        |engine| engine.strip_types(source),
+    )
+}
+
+/// [`Expressions::check_query`] on an engine this thread keeps, for compiling flows.
+pub fn check_query(query: &str) -> Result<(), QueryProblem> {
+    with_engine(
+        |e| {
+            Err(QueryProblem {
+                line: 1,
+                column: 1,
+                message: e.message,
+                unknown: None,
+            })
+        },
+        |engine| engine.check_query(query),
+    )
 }
 
 #[cfg(test)]
@@ -666,6 +834,7 @@ mod unit {
             .unwrap_or_default();
         engine.eval(&ExpressionJob {
             code,
+            language: ScriptLanguage::Script,
             globals,
             timeout_ms: TIMEOUT_MS,
         })
@@ -760,6 +929,7 @@ mod unit {
         let engine = Expressions::new().expect("engine");
         let job = |code: &str| ExpressionJob {
             code: code.to_owned(),
+            language: ScriptLanguage::Script,
             globals: IndexMap::new(),
             timeout_ms: TIMEOUT_MS,
         };
@@ -781,6 +951,7 @@ mod unit {
             host.submit(
                 ExpressionJob {
                     code: "n * 2".to_owned(),
+                    language: ScriptLanguage::Script,
                     globals: [("n".to_owned(), json!(n))].into_iter().collect(),
                     timeout_ms: TIMEOUT_MS,
                 },

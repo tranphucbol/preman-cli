@@ -8,6 +8,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_scripts::TestResult;
+pub use preman_scripts::expression::ScriptLanguage;
 use preman_scripts::expression::{ExpressionError, ExpressionJob, LogLine, ScriptHost};
 use serde_json::Value;
 
@@ -15,10 +16,12 @@ use super::NodeError;
 use super::ctx::NodeCtx;
 use crate::wire::{Level, duration};
 
-/// One script for the run's host: plain JavaScript, as the block compiled it, and its variables.
+/// One script for the run's host: plain JavaScript or an FQL query, as the block compiled it, and
+/// its variables.
 #[derive(Debug, Clone)]
 pub struct ScriptJob {
     pub code: String,
+    pub language: ScriptLanguage,
     pub globals: IndexMap<String, Value>,
 }
 
@@ -63,6 +66,7 @@ impl NodeCtx {
         host.submit(
             ExpressionJob {
                 code: job.code,
+                language: job.language,
                 globals: job.globals,
                 timeout_ms: self.shared.args.script_timeout_ms,
             },

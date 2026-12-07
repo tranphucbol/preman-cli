@@ -9,11 +9,11 @@ use preman_errors::PremanError;
 use serde_json::Value;
 
 use super::script::{
-    self, DATA, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT_GRAMMAR, VARIABLE_PREFIX, VARIABLES,
+    self, Code, DATA, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT_GRAMMAR, VARIABLE_PREFIX, VARIABLES,
 };
 use super::vars::{self, Variables};
 use super::{config_entries, entry_str, list_ports};
-use crate::engine::{Inputs, NodeCtx, NodeError, Ports, ScriptJob, WorkspaceView};
+use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, Glyph,
@@ -113,7 +113,7 @@ pub struct Condition;
 
 struct Case {
     port: String,
-    code: String,
+    code: Code,
 }
 
 struct ConditionNode {
@@ -132,7 +132,7 @@ impl NodeKind for Condition {
         node: &RawNode,
         _ws: &WorkspaceView<'_>,
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
-        script::language(node)?;
+        let language = script::language(node)?;
         let mut cases = Vec::new();
         for (at, entry) in config_entries(node, CONDITIONS).enumerate() {
             let id = entry_str(entry, "id").unwrap_or_default();
@@ -145,7 +145,7 @@ impl NodeKind for Condition {
             };
             cases.push(Case {
                 port: format!("{CONDITION_PREFIX}{id}"),
-                code: script::compile_code(source, &format!("condition \"{title}\""))?,
+                code: Code::compile(language, source, &format!("condition \"{title}\""))?,
             });
         }
         let mut ports = Ports::of(&DESCRIPTOR);
@@ -189,16 +189,11 @@ impl CompiledNode for ConditionNode {
                     .or_insert_with(|| data.clone());
             }
             for case in &self.cases {
-                let outcome = ctx
-                    .eval(ScriptJob {
-                        code: case.code.clone(),
-                        globals: globals.clone(),
-                    })
-                    .await?;
+                let outcome = ctx.eval(case.code.job(globals.clone())).await?;
                 if let Some(failed) = script::tests_failed(&outcome.tests) {
                     return Err(failed);
                 }
-                if script::truthy(&outcome.value) {
+                if case.code.truthy(&outcome.value) {
                     ctx.emit(&case.port, data.unwrap_or(outcome.value));
                     return Ok(());
                 }

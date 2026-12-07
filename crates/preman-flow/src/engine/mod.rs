@@ -23,7 +23,7 @@ pub use ctx::{FrameWriter, NodeCtx, Resource};
 pub use graph::{Compiled, CompiledEntry, Connection, compile, compile_with, inspect};
 pub use requests::RequestJob;
 pub use schedule::run_flow;
-pub use scripts::{ScriptJob, ScriptOutcome};
+pub use scripts::{ScriptJob, ScriptLanguage, ScriptOutcome};
 pub use stop::nearest_miss;
 pub use view::WorkspaceView;
 

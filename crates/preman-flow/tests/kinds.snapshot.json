@@ -339,7 +339,7 @@
           "shownFor": "fql"
         },
         "required": false,
-        "help": null
+        "help": "An FQL query over the variables; type $ for its functions."
       },
       {
         "key": "variables",
@@ -437,7 +437,7 @@
           "language": "language"
         },
         "required": true,
-        "help": "True by JavaScript's rules takes Then. It reads data and the variables."
+        "help": "True takes Then: by JavaScript's rules, or $boolean's in FQL. It reads data and the variables."
       },
       {
         "key": "variables",

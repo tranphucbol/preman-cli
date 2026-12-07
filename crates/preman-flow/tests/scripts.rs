@@ -200,7 +200,7 @@ fn given_a_condition_with_no_true_expression_when_it_fires_then_default_emits() 
 }
 
 /// `value` → If(`expression`) → Output `then` and `else`.
-fn if_flow(ws: &Ws, expression: &str, input: Value) {
+fn if_flow(ws: &Ws, expression: &str, input: Value) -> std::path::PathBuf {
     ws.write_flow(
         FLOW,
         &flow_doc(
@@ -217,7 +217,7 @@ fn if_flow(ws: &Ws, expression: &str, input: Value) {
                 "w3": connection("1f000001", "else", "0utput02", "outputs|o0els001"),
             }),
         ),
-    );
+    )
 }
 
 #[test]
@@ -308,4 +308,74 @@ fn given_a_script_that_logs_when_it_runs_then_each_line_is_a_note() {
         })
         .collect();
     assert_eq!(notes, ["n is 5", "careful"]);
+}
+
+/// `block` with its language switched to FQL and `field` holding `query`.
+fn in_fql(mut block: Value, field: &str, query: &str) -> Value {
+    let config = block["config"].as_object_mut().expect("config");
+    config.insert("language".to_owned(), json!("fql"));
+    config.insert(field.to_owned(), json!(query));
+    block
+}
+
+#[test]
+fn given_evaluate_in_fql_when_it_runs_then_the_query_reads_its_variables() {
+    let ws = Ws::new();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "fql",
+            json!({
+                "v4lue001": value(json!({ "payments": [{ "amount": 110.5 }, { "amount": 24.5 }] })),
+                "3val0001": in_fql(evaluate("", &[("vn", "n")]), "query", "$sum(n.payments.amount)"),
+                "0utput01": output(&[("o0res001", "result")]),
+            }),
+            json!({
+                "c1": connection("v4lue001", "value", "3val0001", "variables|vn"),
+                "c2": connection("3val0001", "out", "0utput01", "outputs|o0res001"),
+            }),
+        ),
+    );
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    assert_eq!(outcome.outputs["result"], json!(135));
+}
+
+#[test]
+fn given_an_if_in_fql_when_an_empty_list_comes_then_else_takes_it_as_boolean_says() {
+    let ws = Ws::new();
+    let flow = if_flow(&ws, "true", json!({ "items": [] }));
+    let mut doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(&flow).expect("flow")).expect("json");
+    let block = doc["flow"]["nodes"]["1f000001"].take();
+    doc["flow"]["nodes"]["1f000001"] = in_fql(block, "expression", "data.items");
+    std::fs::write(&flow, serde_json::to_string_pretty(&doc).expect("json")).expect("write");
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    assert_eq!(outcome.outputs["else"], json!({ "items": [] }));
+    assert!(outcome.outputs.get("then").is_none());
+}
+
+#[test]
+fn given_an_fql_query_calling_an_unknown_function_when_the_flow_compiles_then_it_names_it() {
+    let ws = Ws::new();
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "fql",
+            json!({
+                "v4lue001": value(json!(1)),
+                "3val0001": in_fql(evaluate("", &[("vn", "n")]), "query", "$sum([n]) +\n  $totalOf(n)"),
+            }),
+            json!({ "c1": connection("v4lue001", "value", "3val0001", "variables|vn") }),
+        ),
+    );
+    let error = ws.compile(FLOW).expect_err("does not compile");
+    assert!(
+        error
+            .message
+            .contains("the query calls $totalOf at line 2, column 3, and FQL has no such function"),
+        "{}",
+        error.message
+    );
 }

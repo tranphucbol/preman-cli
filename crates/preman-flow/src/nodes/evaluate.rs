@@ -9,11 +9,11 @@ use preman_errors::PremanError;
 use serde_json::Value;
 
 use super::script::{
-    self, FQL, FQL_GRAMMAR, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT, TYPESCRIPT_GRAMMAR,
+    self, Code, FQL, FQL_GRAMMAR, LANGUAGE, LANGUAGE_FIELD, TYPESCRIPT, TYPESCRIPT_GRAMMAR,
     VARIABLE_PREFIX, VARIABLES,
 };
 use super::vars::{self, Variables};
-use crate::engine::{Inputs, NodeCtx, NodeError, Ports, ScriptJob, WorkspaceView};
+use crate::engine::{Inputs, NodeCtx, NodeError, Ports, ScriptLanguage, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, Glyph,
@@ -88,7 +88,9 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
                 shown_for: Some(text(FQL)),
             },
             required: false,
-            help: None,
+            help: Some(text(
+                "An FQL query over the variables; type $ for its functions.",
+            )),
         },
         FieldSpec {
             key: text(VARIABLES),
@@ -115,7 +117,7 @@ pub struct Evaluate;
 
 struct EvaluateNode {
     ports: Ports,
-    code: String,
+    code: Code,
     variables: Variables,
 }
 
@@ -129,13 +131,17 @@ impl NodeKind for Evaluate {
         node: &RawNode,
         _ws: &WorkspaceView<'_>,
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
-        script::language(node)?;
+        let language = script::language(node)?;
+        let (field, what) = match language {
+            ScriptLanguage::Script => (SCRIPT, "the script"),
+            ScriptLanguage::Query => (QUERY, "the query"),
+        };
         let source = node
             .config()
-            .get(SCRIPT)
+            .get(field)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let code = script::compile_code(source, "the script")?;
+        let code = Code::compile(language, source, what)?;
         let mut ports = Ports::of(&DESCRIPTOR);
         let (variable_ports, variables) =
             Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "variable")?;
@@ -160,12 +166,7 @@ impl CompiledNode for EvaluateNode {
     ) -> LocalBoxFuture<'a, Result<(), NodeError>> {
         Box::pin(async move {
             let globals = self.variables.resolve(ctx, &inputs)?;
-            let outcome = ctx
-                .eval(ScriptJob {
-                    code: self.code.clone(),
-                    globals,
-                })
-                .await?;
+            let outcome = ctx.eval(self.code.job(globals)).await?;
             ctx.emit(TESTS, script::tests_packet(&outcome.tests));
             if let Some(failed) = script::tests_failed(&outcome.tests) {
                 return Err(failed);
