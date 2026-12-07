@@ -43,5 +43,38 @@ rename into a reading change that old files survive.
   first export that disagrees.
 - The page and the compiler never name a type id for these blocks: `flow kinds` and the palette
   come from the descriptors, and the fixtures `flow-kinds.json` is regenerated from them.
-- Phase 0 is still owed: each block's Postman id, config keys and ports, then an alias per block and
-  a record saying which spelling preman writes.
+- Phase 0 is skipped for now (2026-12-07): the blocks ship in pull request #58 under the ids below,
+  and preman writes them that way until a later change learns Postman's. Exporting each block from
+  the Postman app, adding its id as an alias, and a record saying which spelling preman writes are
+  that later change.
+
+## Ids still owed by Postman
+
+This is the one list of them; record 112 and the reference point here. Each is preman's own id
+today.
+
+| Block           | Id preman writes           | What is known                                                                                          |
+| --------------- | -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| If              | `preman/if@1`              | nothing                                                                                                |
+| Condition       | `preman/condition@1`       | nothing                                                                                                |
+| Validate        | `preman/validate@1`        | nothing                                                                                                |
+| Delay           | `preman/delay@1`           | the public samples hold `DELAY` with `config.delay` as text, ports `data` in and out; not switched yet |
+| OR              | `preman/or@1`              | nothing                                                                                                |
+| Repeat          | `preman/repeat@1`          | nothing                                                                                                |
+| For             | `preman/for@1`             | nothing                                                                                                |
+| Collect         | `preman/collect@1`         | nothing                                                                                                |
+| Bool            | `preman/bool@1`            | nothing                                                                                                |
+| Null            | `preman/null@1`            | nothing                                                                                                |
+| Now             | `preman/now@1`             | nothing                                                                                                |
+| Date            | `preman/date@1`            | nothing                                                                                                |
+| Date & Time     | `preman/date-time@1`       | nothing                                                                                                |
+| List            | `preman/list@1`            | nothing                                                                                                |
+| Record          | `preman/record@1`          | nothing                                                                                                |
+| Create Variable | `preman/create-variable@1` | nothing                                                                                                |
+| Get Variable    | `preman/get-variable@1`    | nothing                                                                                                |
+| Template        | `preman/template@1`        | nothing                                                                                                |
+
+Two Postman ids preman writes were inferred rather than exported, and an export should confirm
+them: `TYPE_NUMBER` (seen only as an inline variable entry, its node shape copied from
+`TYPE_STRING`) and `portal/config@1` (seen inline as `@global/<id>`; the node's output port name is
+preman's guess, `value`).

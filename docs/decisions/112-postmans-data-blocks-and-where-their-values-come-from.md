@@ -12,7 +12,7 @@ under `crates/preman-flow/src/nodes/`.
   taken the id for a constant. Select now owns it, and a constant is a String, Number, Bool, Null,
   List or Record. String (`TYPE_STRING`), Number (`TYPE_NUMBER`) and Get Configuration
   (`portal/config@1`) are written under Postman's ids, read from the public samples; the other ten
-  are `preman/<name>@1` and join record 107's list of ids to export.
+  are `preman/<name>@1` for now and are in record 107's one list of ids still owed.
 - **A Get Variable is wired to its Create Variable by the engine.** Get names the Create by node id
   in a field (`FieldKind::NodeRef`); compiling adds a hidden wire from Create to Get. The scheduler
   then gives a variable everything a wire has: Get never runs before Create, is skipped with it,

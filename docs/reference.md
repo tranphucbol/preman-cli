@@ -561,7 +561,9 @@ says which pass the innermost loop is on.
 
 Beside Postman's request, value, output and module blocks, preman runs nine blocks that branch,
 wait, compute and loop. Evaluate is Postman's own `logic/manipulate@1`; the other eight are written
-as `preman/<name>@1` until Postman's ids for them are known (record 107).
+as `preman/<name>@1`. Postman's ids for them are not known yet, so this is what preman writes for
+now: a Postman app that opens such a file does not know these blocks. Record 107 keeps the one list
+of ids still owed.
 
 | Block     | Inputs                | Outputs                 | What it does                                                                                                     |
 | --------- | --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -604,8 +606,8 @@ that listens. Any node on such a cycle may run `--max-loop` times; one more stop
 
 preman runs Postman's Data group in the order Postman lists it. String, Number, Select and Get
 Configuration are written with Postman's own ids (`TYPE_STRING`, `TYPE_NUMBER`,
-`value/reference@2`, `portal/config@1`); the other ten are `preman/<name>@1` until Postman's are
-known (records 107 and 112). A block with nothing wired in sends once, as the run starts.
+`value/reference@2`, `portal/config@1`); the other ten are `preman/<name>@1` for now, listed in
+record 107 with the ids still owed. A block with nothing wired in sends once, as the run starts.
 
 | Block             | Inputs           | Outputs        | What it does                                                                                                   |
 | ----------------- | ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------- |
