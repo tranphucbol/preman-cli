@@ -31,4 +31,6 @@ pub use engine::{
 #[cfg(feature = "engine")]
 pub use file::{RawFlow, read_flow};
 #[cfg(feature = "engine")]
+pub use nodes::validate::schema_from_example;
+#[cfg(feature = "engine")]
 pub use nodes::{KINDS, kinds};

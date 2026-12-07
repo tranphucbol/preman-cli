@@ -34,6 +34,7 @@ fn sample(kind: &FieldKind) -> Value {
         FieldKind::FlowRef => json!("nested.flow"),
         FieldKind::EnvironmentRef => json!("QC"),
         FieldKind::Json | FieldKind::KeyValues => json!([]),
+        FieldKind::Schema => json!({ "type": "object" }),
         FieldKind::Code { .. } => json!("true"),
         FieldKind::CodeList { title, code, .. } => {
             json!([{ "id": "case0001", title.as_ref(): "Sample", code.as_ref(): "true" }])

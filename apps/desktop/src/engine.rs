@@ -155,6 +155,7 @@ impl Engine {
             EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
             EngineCall::FlowKinds => EngineResponse::ok(id, &sample::flow_kinds()),
+            EngineCall::FlowSchemaFromExample { json } => answer(id, crate::flows::schema_from_example(&json)),
             EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle).map_err(engine_error)),
             EngineCall::BodyWindow { handle, offset, length } => answer(
                 id,

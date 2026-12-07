@@ -89,6 +89,18 @@ pub fn kinds() -> Vec<&'static preman_flow::kind::KindDescriptor> {
     preman_flow::kinds()
 }
 
+/// A JSON Schema the example validates against, for Validate's `Generate from example`. Both
+/// engines answer it the same: it reads no workspace.
+pub fn schema_from_example(json: &str) -> Result<serde_json::Value, EngineError> {
+    serde_json::from_str(json)
+        .map(|example| preman_flow::schema_from_example(&example))
+        .map_err(|error| EngineError {
+            message: format!("the example is not JSON: {error}"),
+            details: Vec::new(),
+            exit_code: 1,
+        })
+}
+
 /// The events waiting for their batch, and whether the run is over.
 #[derive(Default)]
 struct Batch {

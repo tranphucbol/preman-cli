@@ -12,6 +12,7 @@ mod portal;
 mod request;
 mod script;
 mod start;
+pub mod validate;
 mod value;
 mod vars;
 
@@ -29,6 +30,7 @@ pub static KINDS: &[&dyn NodeKind] = &[
     &evaluate::Evaluate,
     &if_::If,
     &condition::Condition,
+    &validate::Validate,
     &delay::Delay,
     &or::Or,
     &output::Output,

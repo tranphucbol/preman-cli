@@ -564,6 +564,58 @@
     "role": "router"
   },
   {
+    "typeId": "preman/validate@1",
+    "title": "Validate",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "data",
+        "label": "Data",
+        "role": "data",
+        "required": true,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "pass",
+        "label": "Pass",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      },
+      {
+        "id": "fail",
+        "label": "Fail",
+        "role": "data",
+        "required": false,
+        "shape": "object"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "schema",
+        "label": "Schema",
+        "kind": {
+          "kind": "schema"
+        },
+        "required": true,
+        "help": "A JSON Schema, drafts 4 to 2020-12. $ref reaches only this schema."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "schema",
+    "aliases": [],
+    "blurb": "Check data against a schema",
+    "glyph": "braces",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "router"
+  },
+  {
     "typeId": "preman/delay@1",
     "title": "Delay",
     "group": "logic",

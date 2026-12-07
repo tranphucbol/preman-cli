@@ -176,6 +176,7 @@ impl Live {
                     .map_err(engine_error),
             ),
             EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
+            EngineCall::FlowSchemaFromExample { json } => respond(id, crate::flows::schema_from_example(json)),
             EngineCall::WriteNode { node_id, edits } => {
                 respond(id, host.write_node(node_id, &field_edits(edits)).map_err(engine_error))
             }

@@ -373,7 +373,9 @@ fn compile_node(
 fn is_blank(kind: &FieldKind, value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => true,
-        Some(Value::String(text)) => text.is_empty() && !matches!(kind, FieldKind::Json),
+        Some(Value::String(text)) => {
+            text.is_empty() && !matches!(kind, FieldKind::Json | FieldKind::Schema)
+        }
         Some(_) => false,
     }
 }

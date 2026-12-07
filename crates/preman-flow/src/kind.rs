@@ -283,6 +283,9 @@ pub enum FieldKind {
     EnvironmentRef,
     ConnectionRef,
     Json,
+    /// A JSON Schema: JSON the page lists by its top-level properties and can infer from an
+    /// example (`FlowSchemaFromExample`).
+    Schema,
     /// A script or a query. `lang` is its grammar (`typescript`, `fql`, `json`) unless
     /// `language` names the Choice field that picks it (`ts` or `fql`); with `shown_for`, the
     /// field shows only while that Choice reads it, as Evaluate keeps a script and a query.

@@ -421,6 +421,11 @@ pub enum EngineCall {
     /// Every node kind preman runs, as the palette and the inspector draw them: a
     /// `Vec<KindDescriptor>`.
     FlowKinds,
+    /// A draft 2020-12 JSON Schema that the pasted example satisfies, for Validate's
+    /// `Generate from example`; an example that is not JSON is this call's error.
+    FlowSchemaFromExample {
+        json: String,
+    },
     /// Compiles the flow and starts it; a flow that does not compile is this call's error. The
     /// answer is a `RunAcknowledgement`; the run's events arrive as `flow-event` pushes and end
     /// with one `flow-done`.
