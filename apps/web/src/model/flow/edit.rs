@@ -430,6 +430,26 @@ pub fn configurations(doc: &Value) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// The config a new block of `kind` is added with: `config` with the kind's starting settings
+/// under it, as Postman writes them into a new block (record 114). A key `config` has wins.
+pub fn starting(kind: Option<&KindDescriptor>, config: Option<Value>) -> Option<Value> {
+    let starts = kind
+        .and_then(|kind| kind.starts.as_deref())
+        .and_then(|text| serde_json::from_str::<Map<String, Value>>(text).ok());
+    let Some(starts) = starts else {
+        return config;
+    };
+    let mut config = match config {
+        Some(Value::Object(config)) => config,
+        None => Map::new(),
+        other => return other,
+    };
+    for (key, value) in starts {
+        config.entry(key).or_insert(value);
+    }
+    Some(Value::Object(config))
+}
+
 /// The nodes of `type_id` as `(id, name)`, in file order: named by their `name`, else their id.
 pub fn named_nodes(doc: &Value, type_id: &str) -> Vec<(String, String)> {
     nodes(doc)
@@ -686,6 +706,27 @@ mod tests {
                 .flat_map(|view| &view.nodes)
                 .all(|node| node.id != "pr0f1le1")
         );
+    }
+
+    #[test]
+    fn given_a_new_request_block_when_added_then_it_starts_with_postmans_settings_under_its_own() {
+        let kinds = sample::flow_kinds();
+        let request = kinds.iter().find(|kind| kind.type_id == "task/http-request@2");
+        let element = json!({ "element": { "name": "Orders" }, "trackGlobalEnvironment": false });
+        assert_eq!(
+            starting(request, Some(element)),
+            Some(json!({
+                "element": { "name": "Orders" },
+                "trackGlobalEnvironment": false,
+                "scriptsModifyEnvVars": true
+            }))
+        );
+        assert_eq!(
+            starting(request, None),
+            Some(json!({ "scriptsModifyEnvVars": true, "trackGlobalEnvironment": true }))
+        );
+        let delay = kinds.iter().find(|kind| kind.type_id == "preman/delay@1");
+        assert_eq!(starting(delay, None), None);
     }
 
     #[test]

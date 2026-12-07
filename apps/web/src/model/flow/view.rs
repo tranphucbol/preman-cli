@@ -871,7 +871,8 @@ mod tests {
             sections.environment.map(|field| field.key.as_ref()),
             Some("environment")
         );
-        assert_eq!(sections.settings.len(), 2);
+        let settings: Vec<&str> = sections.settings.iter().map(|field| field.key.as_ref()).collect();
+        assert_eq!(settings, ["parseBody", "scriptsModifyEnvVars", "ignoreTestResults"]);
     }
 
     #[test]

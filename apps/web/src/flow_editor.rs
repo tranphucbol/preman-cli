@@ -27,7 +27,7 @@ use crate::flow_problems::{ProblemsPopover, try_run};
 use crate::flow_toolbar::Toolbar;
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::model::flow::edit::{Draft, new_id};
+use crate::model::flow::edit::{Draft, new_id, starting};
 use crate::model::flow::geometry::{Point, TASK_WIDTH, snap};
 use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Lineage, Run, Runs};
@@ -425,11 +425,13 @@ impl FlowState {
             x: snap(at.x - TASK_WIDTH / 2.0),
             y: snap(at.y),
         };
+        let kinds = Self::kinds(session);
+        let kind = kinds.iter().find(|kind| kind.reads(type_id));
         let op = FlowEditOp::AddNode {
             id: Some(id.clone()),
             type_id: type_id.to_owned(),
             pos,
-            config,
+            config: starting(kind, config),
         };
         self.edit(session, workspace, vec![op]);
         self.select(Selection::Nodes(vec![id]));
