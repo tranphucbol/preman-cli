@@ -24,6 +24,13 @@ const EMPTY_INSET = 24;
 const ALONG_WIRE = 0.3;
 /** Profile's request variable that Login's response feeds. */
 const PROFILE_TOKEN = "requestVariables|v0tok001";
+const PROFILE = "pr0f1le1";
+const VARIABLE_PREFIX = "requestVariables|";
+/** Profile's http_url variable, which reads Start's input. */
+const PROFILE_URL_ITEM = "v0url002";
+/** Where Login's recorded response keeps its token. */
+const TOKEN_PATH = "body.data.token";
+const TOKEN_HOLDER = "body.data";
 /** A key only the whole of the recorded Profile response has: its preview ends before it. */
 const LATE_KEY = "signature";
 /** What a body handle looks like; a value never does. */
@@ -145,6 +152,58 @@ async function menuItem(label: string): Promise<WebdriverIO.Element> {
   );
   if (!found) throw new Error(`no menu item "${label}"`);
   return found;
+}
+
+/** The open menu's first item that starts with `prefix`. */
+async function menuItemStarting(prefix: string): Promise<WebdriverIO.Element> {
+  let found: WebdriverIO.Element | undefined;
+  await browser.waitUntil(
+    async () => {
+      for (const item of await $$("[role=menuitem]")) {
+        if ((await item.getText()).trim().startsWith(prefix)) {
+          found = item;
+          return true;
+        }
+      }
+      return false;
+    },
+    { timeoutMsg: `no menu item starting "${prefix}"` },
+  );
+  if (!found) throw new Error(`no menu item starting "${prefix}"`);
+  return found;
+}
+
+/** Where Login's Response handle is, the output a wire is drawn from to feed a variable. */
+async function loginResponse(): Promise<Point> {
+  return centre('[data-node="l0gin001"] [data-side=output][data-port="success"]');
+}
+
+async function variableRows(node: string): Promise<number> {
+  return $$(`[data-node="${node}"] [data-item]`).length;
+}
+
+/** The centre of the chip on `node` that reads `path`. */
+async function chipReading(node: string, path: string): Promise<Point> {
+  await settled();
+  return browser.execute(
+    (id: string, wanted: string) => {
+      const chip = [...document.querySelectorAll(`[data-node="${id}"] [data-pick-path]`)].find((element) =>
+        element.textContent?.trim().startsWith(wanted),
+      );
+      if (!chip) throw new Error(`no chip reading ${wanted} on ${id}`);
+      const rect = chip.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    },
+    node,
+    path,
+  );
+}
+
+/** Lets the selected card go, and its Input | Output panel with it. */
+async function closeIoPanel(): Promise<void> {
+  await browser.execute(() => document.querySelector<HTMLElement>("#flow-canvas")?.focus());
+  await browser.keys(Key.Escape);
+  await expect($("#flow-io-panel")).not.toBeExisting();
 }
 
 async function lastFlowEdit(): Promise<Record<string, unknown> | undefined> {
@@ -494,6 +553,120 @@ describe("the flow canvas", () => {
     });
     expect(await ioText()).not.toMatch(BODY_HANDLE);
     expect(await textOf("#flow-detail")).not.toMatch(BODY_HANDLE);
+  });
+
+  it("givenAResponseDroppedOnARequestCard_whenAPathIsPicked_thenANewVariableReadsIt", async () => {
+    await closeIoPanel();
+    const before = await variableRows(PROFILE);
+    await drag(await loginResponse(), await header(PROFILE));
+    await expect($("#flow-pick")).toBeDisplayed();
+    await expect($("#flow-pick-title")).toHaveText("Select from Login");
+    const row = $(`#flow-pick [data-pick-row="${TOKEN_PATH}"]`);
+    await expect(row).toBeDisplayed();
+    await row.click();
+    await expect($("#flow-pick-path")).toHaveValue(TOKEN_PATH);
+    // The variable is named after the key it reads until a name is typed.
+    await expect($("#flow-pick-name")).toHaveValue(expect.stringContaining("token"));
+    await shoot("pick-popover");
+    await $("#flow-pick-confirm").click();
+    await expect($("#flow-pick")).not.toBeExisting();
+    await browser.waitUntil(async () => (await variableRows(PROFILE)) === before + 1, {
+      timeoutMsg: "the card never showed the new variable",
+    });
+    const edits = (await intents()).filter((intent) => intent.intent === "flow-edit");
+    const wired = edits.at(-2)?.ops as Record<string, unknown>[];
+    const item = (wired[1].targetPort as string).replace(VARIABLE_PREFIX, "");
+    // The chip ends with the type of the value it reads.
+    await expect($(`[data-node="${PROFILE}"] [data-pick-path="${item}"]`)).toHaveText(
+      expect.stringContaining(TOKEN_PATH),
+    );
+    expect(wired[1]).toMatchObject({ op: "connect", source: "l0gin001", sourcePort: "success", target: PROFILE });
+    const picked = (edits.at(-1)?.ops as Record<string, unknown>[])[0];
+    expect(picked).toMatchObject({ op: "set-field", node: PROFILE, path: ["requestVariables"] });
+    expect(picked.value).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: item, kind: "reference", value: TOKEN_PATH })]),
+    );
+    await shoot("card-variables");
+  });
+
+  it("givenAPickerOpenedByADrop_whenEscaped_thenTheWireAndItsVariableAreTakenBack", async () => {
+    const rows = await variableRows(PROFILE);
+    const wires = await $$("path[data-edge]").length;
+    await drag(await loginResponse(), await header(PROFILE));
+    await expect($("#flow-pick")).toBeDisplayed();
+    await edgeCount(wires + 1);
+    await browser.keys(Key.Escape);
+    await expect($("#flow-pick")).not.toBeExisting();
+    await edgeCount(wires);
+    expect(await variableRows(PROFILE)).toBe(rows);
+  });
+
+  it("givenAVariablesPathChip_whenPressed_thenThePickerOpensOnItsPath", async () => {
+    await press(await chipReading(PROFILE, TOKEN_PATH));
+    await expect($("#flow-pick")).toBeDisplayed();
+    await expect($("#flow-pick-path")).toHaveValue(TOKEN_PATH);
+    const wires = await $$("path[data-edge]").length;
+    await browser.keys(Key.Escape);
+    await expect($("#flow-pick")).not.toBeExisting();
+    // Opened on a variable that was already there, Escape takes nothing back.
+    expect(await $$("path[data-edge]").length).toBe(wires);
+  });
+
+  it("givenAFieldInTheOutputPanel_whenUsed_thenARequestAfterItReadsItThroughANewWire", async () => {
+    await press(await header("l0gin001"));
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-output").click();
+    const wires = await $$("path[data-edge]").length;
+    // The token is deeper than the tree opens by itself: open the object holding it.
+    await browser.waitUntil(async () => (await $$(`#flow-io-panel [data-use="${TOKEN_HOLDER}"]`).length) > 0, {
+      timeoutMsg: "the output panel never showed the token's object",
+    });
+    await browser.execute(
+      (path: string) =>
+        document
+          .querySelector(`#flow-io-panel [data-use="${path}"]`)
+          ?.parentElement?.querySelector<HTMLElement>("button[aria-expanded]")
+          ?.click(),
+      TOKEN_HOLDER,
+    );
+    await browser.waitUntil(async () => (await $$(`#flow-io-panel [data-use="${TOKEN_PATH}"]`).length) > 0, {
+      timeoutMsg: "the output panel never offered its token",
+    });
+    // The button shows on hover; a person points at the row first.
+    await browser.execute(
+      (path: string) => document.querySelector<HTMLElement>(`#flow-io-panel [data-use="${path}"]`)?.click(),
+      TOKEN_PATH,
+    );
+    const item = await menuItemStarting("Profile");
+    await shoot("use-menu");
+    await item.click();
+    await edgeCount(wires + 1);
+    const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[];
+    expect(ops[0]).toMatchObject({ op: "set-field", node: PROFILE, path: ["requestVariables"] });
+    expect(ops[1]).toMatchObject({ op: "connect", source: "l0gin001", sourcePort: "success", target: PROFILE });
+    await closeIoPanel();
+  });
+
+  it("givenARequestVariableInTheInspector_whenSwitchedToAValue_thenItHoldsItsOwnValue", async () => {
+    await press(await header(PROFILE));
+    if (!(await $("#flow-inspector").isExisting())) await $("#flow-rail-inspector").click();
+    await expect($("#flow-inspector-title")).toHaveText("Profile");
+    await $("#flow-tab-config").click();
+    const entry = `#flow-inspector [data-entry="${PROFILE_URL_ITEM}"]`;
+    await expect($(`${entry} [data-entry-mode=reference]`)).toHaveAttribute("aria-pressed", "true");
+    await $(`${entry} [data-entry-mode=literal]`).click();
+    await expect($(`${entry} [data-entry-mode=literal]`)).toHaveAttribute("aria-pressed", "true");
+    await shoot("inspector-variable-modes");
+    const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[];
+    expect(ops[0]).toMatchObject({ op: "set-field", node: PROFILE, path: ["requestVariables"] });
+    expect(ops[0].value).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: PROFILE_URL_ITEM, kind: "string", value: "" })]),
+    );
+    await focusCanvasAndUndo();
+    await expect($(`${entry} [data-entry-mode=reference]`)).toHaveAttribute("aria-pressed", "true");
+    await $("#flow-rail-inspector").click();
+    await expect($("#flow-sidebar")).not.toBeExisting();
+    await closeIoPanel();
   });
 
   it("givenTheTimeline_whenScrubbedToItsStart_thenTheCanvasReplaysThatMoment", async () => {
