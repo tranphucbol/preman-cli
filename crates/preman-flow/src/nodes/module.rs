@@ -45,6 +45,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             source: PortSource::ReferencedFlow {
                 field: text(FLOW_ID),
             },
+            modes: None,
         },
         DynamicPorts {
             side: PortSide::Output,
@@ -53,6 +54,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             source: PortSource::ReferencedFlow {
                 field: text(FLOW_ID),
             },
+            modes: None,
         },
     ]),
     fields: Cow::Borrowed(&[FieldSpec {

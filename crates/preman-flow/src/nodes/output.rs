@@ -40,6 +40,7 @@ static OUTPUT: KindDescriptor = KindDescriptor {
             list: text(OUTPUTS),
             label: text(KEY),
         },
+        modes: None,
     }]),
     fields: Cow::Borrowed(&[FieldSpec {
         key: text(OUTPUTS),

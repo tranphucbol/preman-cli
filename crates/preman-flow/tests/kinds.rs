@@ -6,7 +6,7 @@ mod support;
 use std::collections::HashSet;
 
 use preman_flow::FlowRunArgs;
-use preman_flow::kind::{Behaviour, FieldKind, KindDescriptor, NodeKind};
+use preman_flow::kind::{Behaviour, FieldKind, KindDescriptor, NodeKind, PortSource};
 use preman_flow::wire::{FiringStatus, FlowEvent, StopReason};
 use serde_json::{Value, json};
 use support::{Ws, all_kinds, flow_doc, node, run};
@@ -122,6 +122,27 @@ fn given_a_summary_field_when_described_then_it_names_one_of_the_kinds_fields() 
             assert!(
                 descriptor.fields.iter().any(|field| field.key == *key),
                 "{}: summary field {key} is not a field",
+                descriptor.type_id
+            );
+        }
+    }
+}
+
+#[test]
+fn given_entry_modes_when_described_then_they_belong_to_a_key_values_field() {
+    for kind in all_kinds() {
+        let descriptor = kind.descriptor();
+        for ports in descriptor.dynamic_ports.iter() {
+            let (Some(_), PortSource::ConfigList { list, .. }) = (&ports.modes, &ports.source)
+            else {
+                continue;
+            };
+            assert!(
+                descriptor
+                    .fields
+                    .iter()
+                    .any(|field| field.key == *list && field.kind == FieldKind::KeyValues),
+                "{}: entry modes on {list}, which is not a key-values field",
                 descriptor.type_id
             );
         }

@@ -17,8 +17,8 @@ use super::{as_text, config_entries, entry_str, list_ports};
 use crate::engine::{Inputs, NodeCtx, NodeError, Ports, RequestJob, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, KindDescriptor, NodeKind,
-    PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, DynamicPorts, EntryModes, FieldKind, FieldSpec, KindDescriptor,
+    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 use crate::path::ValuePath;
 use crate::wire::FailedTest;
@@ -34,6 +34,13 @@ const FAILURE: &str = "failure";
 const TRIGGER: &str = "@";
 /// A variable of this kind reads a path of its packet; any other takes the packet whole.
 const REFERENCE_KIND: &str = "reference";
+/// The kind the canvas writes for a variable holding its own value: anything but a reference is
+/// one.
+const LITERAL_KIND: &str = "string";
+const MODE: &str = "kind";
+const VALUE: &str = "value";
+/// The type Postman writes on every request variable.
+const VARIABLE_TYPE: &str = "value/reference@2";
 const PARSE_AUTO: &str = "auto";
 const PARSE_JSON: &str = "json";
 const PARSE_TEXT: &str = "text";
@@ -74,6 +81,13 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             list: text(VARIABLES),
             label: text("key"),
         },
+        modes: Some(EntryModes {
+            key: text(MODE),
+            reference: text(REFERENCE_KIND),
+            literal: text(LITERAL_KIND),
+            value: text(VALUE),
+            entry_type: text(VARIABLE_TYPE),
+        }),
     }]),
     fields: Cow::Borrowed(&[
         FieldSpec {
@@ -155,7 +169,7 @@ impl NodeKind for Request {
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
         let config = node.config();
         let entry = ws.resolve_request(&config[ELEMENT])?;
-        let is_reference = |entry: &Value| entry_str(entry, "kind") == Some(REFERENCE_KIND);
+        let is_reference = |entry: &Value| entry_str(entry, MODE) == Some(REFERENCE_KIND);
         let mut ports = Ports::of(&DESCRIPTOR);
         ports.inputs.extend(list_ports(
             node,
@@ -170,14 +184,14 @@ impl NodeKind for Request {
             let id = entry_str(entry, "id").unwrap_or_default();
             let key = entry_str(entry, "key").unwrap_or(id).to_owned();
             let reference = is_reference(entry);
-            let path = match entry_str(entry, "value") {
+            let path = match entry_str(entry, VALUE) {
                 Some(path) if reference => Some(ValuePath::parse(path)?),
                 _ => None,
             };
             let literal = if reference {
                 None
             } else {
-                entry.get("value").cloned()
+                entry.get(VALUE).cloned()
             };
             variables.push(Variable {
                 port: format!("{VARIABLE_PREFIX}{id}"),

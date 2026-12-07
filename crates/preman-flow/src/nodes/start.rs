@@ -44,6 +44,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             list: text(INPUTS),
             label: text(KEY),
         },
+        modes: None,
     }]),
     fields: Cow::Borrowed(&[FieldSpec {
         key: text(INPUTS),

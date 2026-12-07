@@ -134,6 +134,27 @@ pub struct DynamicPorts {
     #[serde(default)]
     pub shape: ValueShape,
     pub source: PortSource,
+    /// How an entry says whether it reads a path of its port's packet or holds a value of its
+    /// own, for lists whose entries can do either.
+    #[serde(default)]
+    pub modes: Option<EntryModes>,
+}
+
+/// The keys of a config list entry that reads a path of what its port receives, or, unwired,
+/// holds a value of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryModes {
+    /// The entry's key naming its mode.
+    pub key: Text,
+    /// The mode that reads `value` as a path of the port's packet.
+    pub reference: Text,
+    /// The mode whose `value` is the value itself.
+    pub literal: Text,
+    /// The entry's key holding the path or the value.
+    pub value: Text,
+    /// The `type` a new entry is written with.
+    pub entry_type: Text,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

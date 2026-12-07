@@ -23,7 +23,8 @@
           "from": "config-list",
           "list": "inputs",
           "label": "key"
-        }
+        },
+        "modes": null
       }
     ],
     "fields": [
@@ -80,6 +81,13 @@
           "from": "config-list",
           "list": "requestVariables",
           "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
         }
       }
     ],
@@ -242,7 +250,8 @@
           "from": "config-list",
           "list": "outputs",
           "label": "key"
-        }
+        },
+        "modes": null
       }
     ],
     "fields": [
@@ -319,7 +328,8 @@
         "source": {
           "from": "referenced-flow",
           "field": "flowId"
-        }
+        },
+        "modes": null
       },
       {
         "side": "output",
@@ -328,7 +338,8 @@
         "source": {
           "from": "referenced-flow",
           "field": "flowId"
-        }
+        },
+        "modes": null
       }
     ],
     "fields": [

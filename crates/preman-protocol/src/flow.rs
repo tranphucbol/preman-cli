@@ -3,8 +3,8 @@
 //! no front end.
 
 pub use preman_flow::kind::{
-    Behaviour, DynamicPorts, FieldKind, FieldSpec, KindDescriptor, PaletteGroup, PortRole, PortSide, PortSource,
-    PortSpec, ValueShape,
+    Behaviour, DynamicPorts, EntryModes, FieldKind, FieldSpec, KindDescriptor, PaletteGroup, PortRole, PortSide,
+    PortSource, PortSpec, ValueShape,
 };
 /// The run log's rows and stop sentences, so the CLI and the window print the same words.
 pub use preman_flow::log;
