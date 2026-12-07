@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use protocol::flow::{
-    DynamicPorts, FieldKind, FlowEditOp, FlowView, KindDescriptor, NodeView, PortRole, PortSide, PortSource, PortView,
-    Position, ValueShape, duration,
+    DynamicPorts, FieldKind, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PortRole, PortSide, PortSource,
+    PortView, Position, ValueShape, duration,
 };
 use serde_json::Value;
 
@@ -28,7 +28,7 @@ use crate::model::flow::geometry::{
 use crate::model::flow::packet::Shown;
 use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::plural;
-use crate::model::flow::run::{Lineage, Look, NodeLook, Phase};
+use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, Read, Reads, one_line};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
@@ -104,6 +104,13 @@ const GLYPH_SIZE: u32 = 18;
 const NO_REQUEST: &str = "Pick a request";
 const NO_VALUE: &str = "Run the flow to see the value here.";
 const NO_FIRING: &str = "Run the flow to see what this block took and gave.";
+/// An input whose firing ended before reading it: the Input tab and the card say so.
+const NOT_RESOLVED: &str = "not resolved";
+const WHOLE_PACKET: &str = "Whole response";
+/// A variable row's preview when its path found nothing; the miss itself is the tooltip.
+const NOTHING_THERE: &str = "nothing there";
+const READ_VALUE: &str = "min-w-0 flex-1 truncate text-right font-mono text-2xs text-ink-faint";
+const READ_MISS: &str = "min-w-0 flex-1 truncate text-right text-2xs text-danger";
 /// What a variables header counts when the kind's list field has no label.
 const VARIABLES: &str = "variables";
 /// Words in a variable's key that make its inline value masked.
@@ -1218,6 +1225,7 @@ fn SceneLayer(row: f64) -> Element {
                             kind: kind.cloned(),
                             config,
                             look: look.and_then(|look| look.nodes.get(&id)).cloned(),
+                            reads: look.and_then(|look| look.reads.get(&id)).cloned(),
                             taken: match (run, shape.plan.form) {
                                 (Some(run), Form::Sink) => look
                                     .and_then(|look| look.taken.get(&id))
@@ -1387,6 +1395,8 @@ fn Card(
     kind: Option<KindDescriptor>,
     config: Value,
     look: Option<NodeLook>,
+    /// What the shown run's latest firing read on each input: a variable row previews it.
+    reads: Option<Reads>,
     taken: Vec<Shown>,
     ran: bool,
     ended: bool,
@@ -1686,7 +1696,7 @@ fn Card(
                             let shape = shape_of(kind.as_ref(), &config, port);
                             let mark = mark(port);
                             let item = kind.as_ref().and_then(|kind| grown_from(kind, &config, port)).and_then(|(_, item)| item);
-                            let reads = item
+                            let held = item
                                 .and_then(|(_, item)| item.get("value"))
                                 .and_then(Value::as_str)
                                 .filter(|path| !path.is_empty() && mark.joined)
@@ -1698,6 +1708,17 @@ fn Card(
                                 let entry = reading.entry(&config, item)?;
                                 Some((item.to_owned(), reading.reads(&entry), reading.value(&entry)))
                             });
+                            // After a run a wired row says what its firing read, beside its
+                            // chip; while editing it says nothing.
+                            let read = reads
+                                .as_ref()
+                                .filter(|_| mark.joined && !plan.list_outputs && reading.is_some())
+                                .and_then(|reads| reads.of(port))
+                                .map(|read| match read {
+                                    Read::Value(value) => (one_line(&value.preview), value.preview, false),
+                                    Read::Miss(miss) => (NOTHING_THERE.to_owned(), miss, true),
+                                    Read::Unresolved => (NOT_RESOLVED.to_owned(), NOT_RESOLVED.to_owned(), false),
+                                });
                             rsx! {
                                 div {
                                     key: "item-{port}",
@@ -1705,7 +1726,16 @@ fn Card(
                                     style: "top: {top}px; height: {layout.item}px; {rows_inset}",
                                     "data-item": "{port}",
                                     span { class: "min-w-0 shrink truncate text-ink-dim", "data-label": "{port}", "{view.label}" }
-                                    span { class: "flex-1" }
+                                    if let Some((text, full, miss)) = read {
+                                        span {
+                                            class: if miss { READ_MISS } else { READ_VALUE },
+                                            title: "{full}",
+                                            "data-read": "{port}",
+                                            "{text}"
+                                        }
+                                    } else {
+                                        span { class: "flex-1" }
+                                    }
                                     if plan.list_outputs {
                                         {type_mark(shape, mark.carried)}
                                     } else if let Some((item, true, path)) = entry.clone() {
@@ -1726,7 +1756,7 @@ fn Card(
                                             }
                                             {type_mark(shape, mark.carried)}
                                         }
-                                    } else if let Some(path) = reads {
+                                    } else if let Some(path) = held {
                                         span { class: CHIP, title: "Read from {path}", "data-chip": "path",
                                             {glyph(icons::TARGET, MARK_SIZE, "shrink-0 text-glyph")}
                                             span { class: "min-w-0 truncate font-mono text-2xs text-ink", "{path}" }
@@ -2101,6 +2131,7 @@ fn Handle(port: String, label: String, side: PortSide, centre: f64, joined: bool
 #[component]
 fn IoPanel(node: String) -> Element {
     let mut state = use_context::<FlowState>();
+    let whole = use_signal(HashSet::<String>::new);
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
@@ -2142,11 +2173,40 @@ fn IoPanel(node: String) -> Element {
         })
         .collect::<Vec<_>>();
     let firing = fold.as_ref().and_then(|fold| fold.latest(&node));
-    let inputs = match (&fold, firing) {
+    let title = |id: &str| {
+        view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id))
+            .map_or_else(|| id.to_owned(), |found| found.title.clone())
+    };
+    let source_port = |id: &str, port: &str| {
+        view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id))
+            .and_then(|found| found.outputs.iter().find(|candidate| candidate.id == port))
+            .map_or_else(|| port.to_owned(), |found| found.label.clone())
+    };
+    // Only a kind whose entries read a path says what each input read; the others took the
+    // whole packet.
+    let kinds = FlowState::kinds(session);
+    let reads_paths = ports
+        .and_then(|ports| kinds.iter().find(|kind| kind.type_id == ports.type_id))
+        .is_some_and(|kind| Reading::of(kind).is_some());
+    // Each input with what it read: the value its path found, else the whole packet a run
+    // recorded before firings said what they read is all there is.
+    let inputs: Vec<Port> = match (&fold, firing) {
         (Some(fold), Some(firing)) => fold
             .inputs_of(firing, &feeds)
             .into_iter()
-            .map(|(port, packet)| (label(&port, false), port, packet))
+            .map(|(port, packet)| {
+                let read = fold.read(firing, &port).filter(|_| reads_paths);
+                let path = firing
+                    .resolved
+                    .iter()
+                    .find(|input| input.port == port)
+                    .and_then(|input| input.path.clone());
+                let from = feeds.iter().find(|(into, ..)| *into == port).map(|(_, source, out)| {
+                    let read = path.clone().unwrap_or_else(|| source_port(source, out));
+                    format!("from {} · {read}", title(source))
+                });
+                (label(&port, false), port, read, from, packet)
+            })
             .collect(),
         _ => Vec::new(),
     };
@@ -2155,22 +2215,35 @@ fn IoPanel(node: String) -> Element {
             firing
                 .emitted
                 .iter()
-                .map(|(port, packet)| (label(port, true), port.clone(), packet.clone()))
+                .map(|(port, packet)| (label(port, true), port.clone(), None, None, packet.clone()))
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
     let side = (state.io)();
     let pinned = state.pinned.read().as_deref() == Some(node.as_str());
-    // Only the side on show reads its packets whole.
+    let wholes = whole.read();
+    // Only the side on show reads its packets whole, and an input's whole packet only when
+    // it is opened under the value its path read.
     let shown = match run {
         Some(run) => if side == Io::Input { &inputs } else { &outputs }
             .iter()
-            .map(|(name, port, packet)| {
-                (
-                    name.clone(),
-                    port.clone(),
-                    packet_shown(session, workspace, run, packet),
-                )
+            .map(|(name, port, read, from, packet)| {
+                let body = match read {
+                    Some(Read::Value(value)) => IoBody::Value(packet_shown(session, workspace, run, value)),
+                    Some(Read::Miss(miss)) => IoBody::Note(miss.clone(), true),
+                    Some(Read::Unresolved) => IoBody::Note(NOT_RESOLVED.to_owned(), false),
+                    None => IoBody::Value(packet_shown(session, workspace, run, packet)),
+                };
+                let opened =
+                    (read.is_some() && wholes.contains(port)).then(|| packet_shown(session, workspace, run, packet));
+                IoEntry {
+                    name: name.clone(),
+                    port: port.clone(),
+                    from: from.clone(),
+                    reads: read.is_some(),
+                    body,
+                    whole: opened,
+                }
             })
             .collect::<Vec<_>>(),
         None => Vec::new(),
@@ -2241,17 +2314,39 @@ fn IoPanel(node: String) -> Element {
                 } else if shown.is_empty() {
                     p { class: "px-3 py-2 text-xs text-ink-faint", if side == Io::Input { "It took nothing." } else { "It gave nothing." } }
                 }
-                for (name, port, packet) in shown {
-                    section { key: "{name}", "data-io-port": "{name}",
+                for entry in shown {
+                    section { key: "{entry.name}", "data-io-port": "{entry.name}",
                         div { class: "flex h-7 items-center gap-2 px-3 text-xs",
                             {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
-                            span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{name}" }
-                            if packet.value.is_some() {
+                            span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{entry.name}" }
+                            if let IoBody::Value(value) = &entry.body && value.value.is_some() {
                                 span { class: "shrink-0 font-mono text-2xs text-ink-faint", "data-io-json": "true", "JSON" }
                             }
                         }
-                        div { class: "px-2 pb-1",
-                            PacketValue { shown: packet, on_use: offers.then(|| used(port)) }
+                        if let Some(from) = &entry.from {
+                            p { class: "-mt-1 truncate px-3 pb-1 text-2xs text-ink-faint", "data-io-from": "true", title: "{from}", "{from}" }
+                        }
+                        match entry.body {
+                            IoBody::Value(value) => rsx! {
+                                div { class: "px-2 pb-1", "data-io-value": "true",
+                                    PacketValue { shown: value, on_use: offers.then(|| used(entry.port.clone())) }
+                                }
+                            },
+                            IoBody::Note(text, miss) => rsx! {
+                                p {
+                                    class: if miss { "px-3 pb-1 text-xs text-danger" } else { "px-3 pb-1 text-xs text-ink-faint" },
+                                    "data-io-note": "true",
+                                    "{text}"
+                                }
+                            },
+                        }
+                        if entry.reads {
+                            {whole_toggle(whole, entry.port.clone(), entry.whole.is_some())}
+                        }
+                        if let Some(packet) = entry.whole {
+                            div { class: "px-2 pb-1", "data-io-whole": "true",
+                                PacketValue { shown: packet }
+                            }
                         }
                     }
                 }
@@ -2261,6 +2356,48 @@ fn IoPanel(node: String) -> Element {
 }
 
 /// The pill over the selected card: what a node can do next, from its descriptor, as icons.
+/// A port of the panel's firing: its label, id, what it read, where from, and its packet.
+type Port = (String, String, Option<Read>, Option<String>, PacketRef);
+
+/// One input or output as the Input | Output panel shows it.
+struct IoEntry {
+    name: String,
+    port: String,
+    /// Where an input's value came from: `from Login · body.data.token`.
+    from: Option<String>,
+    /// The firing said what this input read, so the packet it came from is one click away.
+    reads: bool,
+    body: IoBody,
+    /// The whole packet an input's path read from, when opened.
+    whole: Option<Shown>,
+}
+
+enum IoBody {
+    Value(Shown),
+    /// A sentence instead of a value: the miss (`true`, in danger) or that nothing was read.
+    Note(String, bool),
+}
+
+/// The switch under an input's value that shows the whole packet it was read from.
+fn whole_toggle(mut whole: Signal<HashSet<String>>, port: String, open: bool) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "flex h-6 items-center gap-1 px-3 text-2xs text-ink-dim hover:text-ink",
+            "aria-expanded": "{open}",
+            "data-io-whole-toggle": "{port}",
+            onclick: move |_| {
+                let mut opened = whole.write();
+                if !opened.remove(&port) {
+                    opened.insert(port.clone());
+                }
+            },
+            {glyph(if open { icons::CARET_DOWN } else { icons::CARET_RIGHT }, MARK_SIZE, "shrink-0 text-glyph")}
+            "{WHOLE_PACKET}"
+        }
+    }
+}
+
 #[component]
 fn NodeToolbar(node: String) -> Element {
     let state = use_context::<FlowState>();

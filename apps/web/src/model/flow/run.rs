@@ -74,6 +74,9 @@ pub struct Fold {
     pub ticks: Vec<Tick>,
     /// The firings started and not yet ended, by index.
     open: Vec<usize>,
+    /// A firing told what its inputs read: the run comes from an engine that says so, so a
+    /// firing that ended without saying it never read them.
+    resolves: bool,
 }
 
 /// What a replay keeps of one point of a run: the canvas's state there, and of the firings
@@ -88,6 +91,7 @@ struct Checkpoint {
     t_ms: f64,
     stop: Option<StopReason>,
     graph_hash: Option<String>,
+    resolves: bool,
     ticks: usize,
     firings: usize,
     open: Vec<(usize, Firing)>,
@@ -144,6 +148,7 @@ impl Fold {
                 matched: matches!(verdict, protocol::flow::Verdict::Matched { .. }),
             }),
             FlowEvent::RunEnd { stop, .. } => self.stop = Some(stop.clone()),
+            FlowEvent::Resolved { .. } => self.resolves = true,
             _ => {}
         }
         let before = self.reader.digest.firings.len();
@@ -177,6 +182,7 @@ impl Fold {
             t_ms: self.t_ms,
             stop: self.stop.clone(),
             graph_hash: self.graph_hash.clone(),
+            resolves: self.resolves,
             ticks: self.ticks.len(),
             firings: firings.len(),
             open: self
@@ -206,6 +212,7 @@ impl Fold {
             t_ms: mark.t_ms,
             stop: mark.stop.clone(),
             graph_hash: mark.graph_hash.clone(),
+            resolves: mark.resolves,
             ticks: ended.ticks[..mark.ticks.min(ended.ticks.len())].to_vec(),
             open: mark.open.iter().map(|(index, _)| *index).collect(),
         }
@@ -253,6 +260,20 @@ impl Fold {
             .collect()
     }
 
+    /// What `firing` read on its input `port`: the value its path found, the miss, or that it
+    /// ended before reading. `None` while it is still reading, and for a run recorded before
+    /// firings told what they read: the whole packet the wire carried is all there is.
+    pub fn read(&self, firing: &Firing, port: &str) -> Option<Read> {
+        match firing.resolved.iter().find(|input| input.port == port) {
+            Some(input) => Some(match (&input.value, &input.miss) {
+                (_, Some(miss)) => Read::Miss(miss.clone()),
+                (Some(value), None) => Read::Value(value.clone()),
+                (None, None) => Read::Unresolved,
+            }),
+            None => (self.resolves && firing.status.is_some()).then_some(Read::Unresolved),
+        }
+    }
+
     /// The nodes the run knew: every node an event named.
     pub fn known(&self) -> impl Iterator<Item = &NodeId> {
         self.nodes.keys()
@@ -285,9 +306,58 @@ impl Fold {
                     (!latest.inputs.is_empty()).then(|| (id.clone(), latest.inputs.clone()))
                 })
                 .collect(),
+            reads: self
+                .nodes
+                .keys()
+                .filter_map(|id| {
+                    let latest = self.latest(id)?;
+                    let ports: HashMap<PortId, Read> = latest
+                        .resolved
+                        .iter()
+                        .filter_map(|input| Some((input.port.clone(), self.read(latest, &input.port)?)))
+                        .collect();
+                    let unresolved = ports.is_empty() && self.resolves && latest.status.is_some();
+                    (!ports.is_empty() || unresolved).then(|| (id.clone(), Reads { ports, unresolved }))
+                })
+                .collect(),
             t_ms: self.t_ms,
         }
     }
+}
+
+/// What a firing's input read.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Read {
+    /// The value at the input's path, or the whole packet when it reads no path.
+    Value(PacketRef),
+    /// The path found nothing in the packet: the firing failed on it.
+    Miss(String),
+    /// The firing ended before it read its inputs.
+    Unresolved,
+}
+
+/// What a node's latest firing read on each input, for its card.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Reads {
+    pub ports: HashMap<PortId, Read>,
+    /// The firing ended without reading any input.
+    pub unresolved: bool,
+}
+
+impl Reads {
+    /// What the input `port` read, `None` when the firing says nothing of it.
+    pub fn of(&self, port: &str) -> Option<Read> {
+        self.ports
+            .get(port)
+            .cloned()
+            .or_else(|| self.unresolved.then_some(Read::Unresolved))
+    }
+}
+
+/// A packet's preview on one line with its whitespace folded: what a card shows of a value,
+/// cut by the card's width rather than by length.
+pub fn one_line(preview: &str) -> String {
+    preview.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A run at one point as the canvas paints it: small, so a memo can compare it.
@@ -299,6 +369,8 @@ pub struct Look {
     pub packets: HashMap<(NodeId, PortId), String>,
     /// What each node's latest firing took, in the order it took it: a sink's card shows it.
     pub taken: HashMap<NodeId, Vec<PacketRef>>,
+    /// What each node's latest firing read on its inputs.
+    pub reads: HashMap<NodeId, Reads>,
     pub t_ms: f64,
 }
 
@@ -836,6 +908,55 @@ pub(crate) mod tests {
         assert_eq!(compact("\"admin\""), "\"admin\"");
         assert_eq!(compact("{\"a\": {\"b\": 1}, \"c\": [1, 2]}"), "{ a: {…}, c: [2] }");
         assert_eq!(compact("{\"cut\":  \"mid"), "{\"cut\": \"mid");
+    }
+
+    #[test]
+    fn given_a_variable_reading_a_path_when_its_firing_is_folded_then_the_value_it_read_shows_not_the_packet() {
+        let run = recorded();
+        let look = run.fold.look();
+        let reads = look.reads.get("pr0f1le1").unwrap_or_else(|| unreachable!());
+
+        let Some(Read::Value(token)) = reads.of("requestVariables|v0tok001") else {
+            unreachable!("the token variable read a value")
+        };
+        assert_eq!(one_line(&token.preview), "\"jwt-123\"");
+        assert!(matches!(reads.of("requestVariables|v0url002"), Some(Read::Value(_))));
+        assert_eq!(reads.of("@"), None);
+    }
+
+    #[test]
+    fn given_a_run_recorded_before_firings_told_what_they_read_when_folded_then_nothing_is_said() {
+        let events: Vec<FlowEnvelope> = recorded_flow_run(RUN)
+            .into_iter()
+            .filter(|envelope| !matches!(envelope.event, FlowEvent::Resolved { .. }))
+            .collect();
+        let mut run = Run::new(RUN.to_owned(), SAMPLE_FLOW_ID.to_owned(), 0.0);
+        run.extend(&events);
+        let profile = run.fold.latest("pr0f1le1").unwrap_or_else(|| unreachable!()).clone();
+
+        assert_eq!(run.fold.read(&profile, "requestVariables|v0tok001"), None);
+        assert!(run.fold.look().reads.is_empty());
+    }
+
+    #[test]
+    fn given_a_firing_that_ended_before_reading_when_folded_then_its_inputs_are_not_resolved() {
+        let mut events: Vec<FlowEnvelope> = recorded_flow_run(RUN)
+            .into_iter()
+            .filter(|envelope| !matches!(&envelope.event, FlowEvent::Resolved { node, .. } if node == "pr0f1le1"))
+            .collect();
+        for (seq, envelope) in events.iter_mut().enumerate() {
+            envelope.seq = seq as u64;
+        }
+        let mut run = Run::new(RUN.to_owned(), SAMPLE_FLOW_ID.to_owned(), 0.0);
+        run.extend(&events);
+        let reads = run
+            .fold
+            .look()
+            .reads
+            .remove("pr0f1le1")
+            .unwrap_or_else(|| unreachable!());
+
+        assert_eq!(reads.of("requestVariables|v0tok001"), Some(Read::Unresolved));
     }
 
     #[test]
