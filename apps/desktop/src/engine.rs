@@ -530,6 +530,11 @@ impl SampleFlows {
                         self.republish(run_id, packet, &mut handles);
                     }
                 }
+                FlowEvent::Resolved { values, .. } => {
+                    for packet in values.iter_mut().filter_map(|value| value.value.as_mut()) {
+                        self.republish(run_id, packet, &mut handles);
+                    }
+                }
                 FlowEvent::Request {
                     event: RunEvent::ResponseBody { body, .. },
                     ..

@@ -139,6 +139,7 @@ fn place(event: &FlowEvent) -> (Option<&str>, Option<u32>) {
         | FlowEvent::Dropped { node, .. } => (Some(node), None),
         FlowEvent::FiringStart { node, firing, .. }
         | FlowEvent::Emit { node, firing, .. }
+        | FlowEvent::Resolved { node, firing, .. }
         | FlowEvent::Request { node, firing, .. }
         | FlowEvent::Note { node, firing, .. }
         | FlowEvent::FiringEnd { node, firing, .. } => (Some(node), Some(*firing)),

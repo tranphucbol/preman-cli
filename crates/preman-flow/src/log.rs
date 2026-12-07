@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::wire::{
     DropKind, FiringStatus, FlowEnvelope, FlowEvent, FlowView, ItemPreview, MissReason, NodeId,
-    PacketRef, PortId, Verdict, duration,
+    PacketRef, PortId, ResolvedInput, Verdict, duration,
 };
 
 const MS_PER_SECOND: f64 = 1000.0;
@@ -56,6 +56,10 @@ pub struct Firing {
     pub error: Option<String>,
     pub error_exit: Option<ExitCode>,
     pub inputs: Vec<PacketRef>,
+    /// What its list entries read from those inputs; empty for a kind that reads none, and for
+    /// a run recorded before preman told it.
+    #[serde(default)]
+    pub resolved: Vec<ResolvedInput>,
     pub emitted: Vec<(PortId, PacketRef)>,
     pub requests: Vec<RequestDigest>,
     pub notes: Vec<String>,
@@ -105,6 +109,7 @@ impl Digest {
                     error: None,
                     error_exit: None,
                     inputs: inputs.clone(),
+                    resolved: Vec::new(),
                     emitted: Vec::new(),
                     requests: Vec::new(),
                     notes: Vec::new(),
@@ -135,6 +140,16 @@ impl Digest {
                     if let Some(request) = entry.requests.last_mut() {
                         request.take(event);
                     }
+                }
+                None
+            }
+            FlowEvent::Resolved {
+                node,
+                firing,
+                values,
+            } => {
+                if let Some(entry) = self.firing_mut(node, *firing) {
+                    entry.resolved.extend(values.iter().cloned());
                 }
                 None
             }

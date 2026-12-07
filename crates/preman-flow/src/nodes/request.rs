@@ -21,7 +21,7 @@ use crate::kind::{
     NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
 };
 use crate::path::ValuePath;
-use crate::wire::FailedTest;
+use crate::wire::{FailedTest, ResolvedInput};
 
 const ELEMENT: &str = "element";
 const VARIABLES: &str = "requestVariables";
@@ -226,17 +226,45 @@ impl NodeKind for Request {
 }
 
 impl RequestNode {
-    fn variables(&self, inputs: &Inputs) -> Result<IndexMap<String, String>, PremanError> {
+    /// The request's variables, and what each wired one read, told before any miss fails the
+    /// firing so the reader sees every value the firing found.
+    fn variables(
+        &self,
+        ctx: &NodeCtx,
+        inputs: &Inputs,
+    ) -> Result<IndexMap<String, String>, PremanError> {
         let mut vars = IndexMap::new();
+        let mut read = Vec::new();
+        let mut first_miss = None;
         for variable in &self.variables {
             let value = match (inputs.get(&variable.port), &variable.path) {
-                (Some(packet), Some(path)) => path.lookup(packet).cloned().ok_or_else(|| {
-                    PremanError::new(format!(
-                        "request variable \"{}\": the packet has nothing at \"{}\"",
-                        variable.key, path.text
-                    ))
-                })?,
-                (Some(packet), None) => packet.clone(),
+                (Some(packet), path) => {
+                    let found = match path {
+                        Some(path) => path.lookup(packet).cloned(),
+                        None => Some(packet.clone()),
+                    };
+                    let miss = match (&found, path) {
+                        (None, Some(path)) => Some(format!(
+                            "request variable \"{}\": the packet has nothing at \"{}\"",
+                            variable.key, path.text
+                        )),
+                        _ => None,
+                    };
+                    read.push(ResolvedInput {
+                        port: variable.port.clone(),
+                        name: variable.key.clone(),
+                        path: path.as_ref().map(|path| path.text.clone()),
+                        value: found.clone().map(|value| ctx.packet_ref(value)),
+                        miss: miss.clone(),
+                    });
+                    match found {
+                        Some(value) => value,
+                        None => {
+                            first_miss = first_miss.or(miss);
+                            continue;
+                        }
+                    }
+                }
                 (None, _) => match &variable.literal {
                     Some(value) => value.clone(),
                     None => continue,
@@ -244,7 +272,13 @@ impl RequestNode {
             };
             vars.insert(variable.key.clone(), as_text(&value));
         }
-        Ok(vars)
+        if !read.is_empty() {
+            ctx.resolved(read);
+        }
+        match first_miss {
+            Some(miss) => Err(PremanError::new(miss)),
+            None => Ok(vars),
+        }
     }
 
     fn body(&self, raw: &str) -> Result<Value, PremanError> {
@@ -350,7 +384,7 @@ impl CompiledNode for RequestNode {
         inputs: Inputs,
     ) -> LocalBoxFuture<'a, Result<(), NodeError>> {
         Box::pin(async move {
-            let vars = self.variables(&inputs)?;
+            let vars = self.variables(ctx, &inputs)?;
             let result = ctx
                 .run_request(RequestJob {
                     file: self.file.clone(),

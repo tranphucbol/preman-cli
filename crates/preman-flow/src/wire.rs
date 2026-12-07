@@ -65,6 +65,14 @@ pub enum FlowEvent {
         /// The packets the firing consumed: the lineage walk follows these.
         parents: Vec<PacketId>,
     },
+    /// What the firing's list entries read from its inputs before it ran: a kind whose entries
+    /// read a path from an input sends one a firing, so a reader sees the value and not the
+    /// whole packet it came from.
+    Resolved {
+        node: NodeId,
+        firing: u32,
+        values: Vec<ResolvedInput>,
+    },
     Request {
         node: NodeId,
         firing: u32,
@@ -117,6 +125,19 @@ pub struct PacketRef {
     pub preview: String,
     #[serde(default)]
     pub body_handle: Option<String>,
+}
+
+/// One input a firing read a value from: the entry's name, the path it read, and what the path
+/// found there, or why it found nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedInput {
+    pub port: PortId,
+    pub name: String,
+    /// The path read from the packet; none when the entry takes the whole packet.
+    pub path: Option<String>,
+    pub value: Option<PacketRef>,
+    pub miss: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

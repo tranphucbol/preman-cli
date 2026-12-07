@@ -244,6 +244,12 @@ impl History {
                         batch.event(&key, envelope.clone());
                         batch.job(packet_job(root, &key, packet, settings.max_body_bytes));
                     }
+                    FlowEvent::Resolved { values, .. } => {
+                        batch.event(&key, envelope.clone());
+                        for packet in values.iter().filter_map(|value| value.value.as_ref()) {
+                            batch.job(packet_job(root, &key, packet, settings.max_body_bytes));
+                        }
+                    }
                     FlowEvent::Request { node, event, .. } => {
                         batch.event(&key, envelope.clone());
                         requests.push((

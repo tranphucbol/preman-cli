@@ -11,8 +11,8 @@ pub use preman_flow::log;
 pub use preman_flow::wire::{
     Canceller, DropKind, FailedTest, FiringStatus, FlowDocument, FlowEditOp, FlowEditResult, FlowEnvelope, FlowEvent,
     FlowOutcomeWire, FlowView, ItemPreview, Level, Listening, MissReason, NamedPacket, NodeErrorWire, NodeId, NodeName,
-    NodeView, PacketId, PacketRef, PortId, PortView, Position, Record, ScenarioView, StopReason, StuckCause, Verdict,
-    Waited, duration, emitted, lineage,
+    NodeView, PacketId, PacketRef, PortId, PortView, Position, Record, ResolvedInput, ScenarioView, StopReason,
+    StuckCause, Verdict, Waited, duration, emitted, lineage,
 };
 
 use serde::{Deserialize, Serialize};

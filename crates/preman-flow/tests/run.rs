@@ -1013,3 +1013,111 @@ fn given_more_requests_than_the_body_store_holds_when_run_then_every_long_packet
         assert_eq!(Some(&value), outcome.packets.get(&packet.id));
     }
 }
+
+/// The `Resolved` event of `node`'s first firing, and where it sits among the run's events.
+fn resolved_of<'a>(
+    events: &'a [preman_flow::wire::FlowEnvelope],
+    node: &str,
+) -> Option<(usize, &'a [preman_flow::wire::ResolvedInput])> {
+    events
+        .iter()
+        .enumerate()
+        .find_map(|(at, envelope)| match &envelope.event {
+            FlowEvent::Resolved {
+                node: seen, values, ..
+            } if seen == node => Some((at, values.as_slice())),
+            _ => None,
+        })
+}
+
+#[test]
+fn given_a_variable_reading_a_path_when_run_then_the_firing_tells_what_it_read_before_it_sends() {
+    let ws = Ws::new();
+    let outcome = run(
+        &ws.compile("login-profile.flow").expect("compiles"),
+        &login_profile_args(),
+    );
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    let (at, values) = resolved_of(&outcome.events, "pr0f1le1").expect("profile told its inputs");
+    let token = values
+        .iter()
+        .find(|value| value.name == "token")
+        .expect("the token variable");
+    assert_eq!(token.port, "requestVariables|v0tok001");
+    assert_eq!(token.path.as_deref(), Some("body.data.token"));
+    assert_eq!(token.miss, None);
+    let read: Value =
+        serde_json::from_str(&token.value.as_ref().expect("a value").preview).expect("json");
+    let login = outcome
+        .events
+        .iter()
+        .find_map(|envelope| match &envelope.event {
+            FlowEvent::Emit { node, packet, .. } if node == "l0gin001" => {
+                Some(packet.preview.clone())
+            }
+            _ => None,
+        })
+        .expect("login answered");
+    let login: Value = serde_json::from_str(&login).expect("json");
+    assert_eq!(read, login["body"]["data"]["token"]);
+    let url = values
+        .iter()
+        .find(|value| value.name == "http_url")
+        .expect("the url variable");
+    assert_eq!(url.path, None, "it takes the whole packet");
+    let sent = outcome
+        .events
+        .iter()
+        .position(|envelope| {
+            matches!(&envelope.event, FlowEvent::Request { node, .. } if node == "pr0f1le1")
+        })
+        .expect("profile sent");
+    assert!(at < sent, "told before the request went");
+}
+
+#[test]
+fn given_a_path_the_packet_lacks_when_run_then_the_firing_tells_the_miss_and_fails_on_it() {
+    let ws = Ws::new();
+    let doc = flow_doc(
+        "a path that finds nothing",
+        json!({
+            "st4rt001": start(&[("in0url01", "http_url")]),
+            "l0gin001": request("Login", &[("v0url001", "http_url", "")]),
+            "pr0f1le1": request("Profile", &[
+                ("v0url002", "http_url", ""),
+                ("v0tok001", "token", "body.data.nothing"),
+            ]),
+        }),
+        json!({
+            "c1": connection("st4rt001", "output|in0url01", "l0gin001", "requestVariables|v0url001"),
+            "c2": connection("st4rt001", "output|in0url01", "pr0f1le1", "requestVariables|v0url002"),
+            "c3": connection("l0gin001", "success", "pr0f1le1", "requestVariables|v0tok001"),
+        }),
+    );
+    ws.write_flow(FLOW, &doc);
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    let (_, values) = resolved_of(&outcome.events, "pr0f1le1").expect("profile told its inputs");
+    let token = values
+        .iter()
+        .find(|value| value.name == "token")
+        .expect("the token variable");
+    assert_eq!(token.value, None);
+    let miss = token.miss.clone().expect("the miss");
+    assert_eq!(
+        miss,
+        "request variable \"token\": the packet has nothing at \"body.data.nothing\""
+    );
+    assert!(
+        values
+            .iter()
+            .any(|value| value.name == "http_url" && value.value.is_some()),
+        "the variable it found is told too"
+    );
+    match &outcome.stop {
+        StopReason::NodeFailed { node, error, .. } => {
+            assert_eq!(node, "pr0f1le1");
+            assert_eq!(error, &miss);
+        }
+        other => panic!("{other:?}"),
+    }
+}

@@ -271,6 +271,24 @@ pub fn summary(events: &[FlowEnvelope], packets: &[FlowPacket], titles: &Titles)
                     cut || packet.bytes > packet.preview.len() as u64,
                 ));
             }
+            FlowEvent::Resolved { node, firing, values } => {
+                if let Some(entry) = at.get(&(node.clone(), *firing)).map(|index| &mut firings[*index]) {
+                    let read: Vec<Value> = values
+                        .iter()
+                        .map(|value| {
+                            let shown = value.value.as_ref().map(|packet| {
+                                if is_secret(&value.name) {
+                                    json!(MASK)
+                                } else {
+                                    json!(mask_json_text(&clip(&packet.preview).0))
+                                }
+                            });
+                            json!({ "name": value.name, "path": value.path, "value": shown, "miss": value.miss })
+                        })
+                        .collect();
+                    entry.insert("resolved".into(), json!(read));
+                }
+            }
             FlowEvent::Request { node, firing, event } => {
                 if let Some(entry) = at.get(&(node.clone(), *firing)).map(|index| &mut firings[*index]) {
                     let list = entry.entry("requests").or_insert_with(|| Value::Array(Vec::new()));
@@ -461,7 +479,7 @@ fn weight(answer: &Map<String, Value>) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use protocol::flow::{FiringStatus, FlowOutcomeWire, ItemPreview, PacketRef, StopReason};
+    use protocol::flow::{FiringStatus, FlowOutcomeWire, ItemPreview, PacketRef, ResolvedInput, StopReason};
 
     use super::*;
 
@@ -620,6 +638,48 @@ mod tests {
             mask_json_text(r#"{"token":"abc","n":{"secret":"def"},"plain":"x","password":"cut-sh"#),
             format!(r#"{{"token":"{MASK}","n":{{"secret":"{MASK}"}},"plain":"x","password":"{MASK}""#)
         );
+    }
+
+    #[test]
+    fn given_what_a_firing_read_when_summarised_then_each_value_shows_and_a_credential_is_masked() {
+        let mut events = vec![envelope(
+            0,
+            FlowEvent::FiringStart {
+                node: "pr0f1le1".to_owned(),
+                firing: 1,
+                inputs: Vec::new(),
+            },
+        )];
+        events.push(envelope(
+            1,
+            FlowEvent::Resolved {
+                node: "pr0f1le1".to_owned(),
+                firing: 1,
+                values: vec![
+                    ResolvedInput {
+                        port: "requestVariables|v1".to_owned(),
+                        name: "order_no".to_owned(),
+                        path: Some("body.order_no".to_owned()),
+                        value: Some(packet(2, r#""ZP123""#)),
+                        miss: None,
+                    },
+                    ResolvedInput {
+                        port: "requestVariables|v2".to_owned(),
+                        name: "token".to_owned(),
+                        path: Some("body.token".to_owned()),
+                        value: Some(packet(3, r#""jwt-1""#)),
+                        miss: None,
+                    },
+                ],
+            },
+        ));
+        let summary = summary(&events, &[], &Titles::new());
+        let read = &summary["firings"][0]["resolved"];
+        assert_eq!(read[0]["name"], "order_no");
+        assert_eq!(read[0]["path"], "body.order_no");
+        assert_eq!(read[0]["value"], r#""ZP123""#);
+        assert_eq!(read[1]["value"], MASK);
+        assert!(!summary.to_string().contains("jwt-1"));
     }
 
     #[test]

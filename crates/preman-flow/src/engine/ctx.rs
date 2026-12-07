@@ -20,7 +20,7 @@ use super::schedule::{GraphRun, run_nested};
 use super::{FlowEventSink, FlowRunArgs, NodeError};
 use crate::wire::{
     FlowEnvelope, FlowEvent, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId, PacketRef, Record,
-    Verdict,
+    ResolvedInput, Verdict,
 };
 
 const PACKET_CONTENT_TYPE: &str = "application/json";
@@ -281,6 +281,15 @@ impl NodeCtx {
             level,
             text: text.into(),
             record,
+        });
+    }
+
+    /// What the firing's list entries read from its inputs before it ran.
+    pub fn resolved(&self, values: Vec<ResolvedInput>) {
+        self.shared.emitter.emit(FlowEvent::Resolved {
+            node: self.node_id(),
+            firing: self.firing,
+            values,
         });
     }
 

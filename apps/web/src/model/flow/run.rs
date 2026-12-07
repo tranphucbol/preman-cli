@@ -1007,7 +1007,7 @@ pub(crate) mod tests {
         let run = recorded();
         assert_eq!(run.seq_at(0.1), None);
         assert_eq!(run.seq_at(1.0), Some(6));
-        assert_eq!(run.seq_at(1_000.0), Some(36));
+        assert_eq!(run.seq_at(1_000.0), Some(38));
     }
 
     /// `count` events of a run whose firings each start, emit and end on one of 200 nodes.
