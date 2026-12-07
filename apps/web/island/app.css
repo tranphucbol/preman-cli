@@ -245,7 +245,7 @@
    * `generate.rs` derives them for every theme and `audit_flow` holds each to its ratio. See
    * docs/design-system.md. */
   --color-flow-ground: #0a0c10;
-  --color-flow-dot: #1c202a;
+  --color-flow-dot: #222632;
   --color-flow-data: #f0a35c;
   --color-flow-handle: #636875;
   --color-node: #171a25;

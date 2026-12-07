@@ -513,7 +513,7 @@ mod flow_step {
     pub const HEAD: f64 = 1.12;
     /// The header band under the pointer while the flow is being edited: one more step on.
     pub const HEAD_HOVER: f64 = 1.1;
-    pub const DOT: f64 = 1.2;
+    pub const DOT: f64 = 1.3;
     pub const BORDER: f64 = 1.32;
     pub const WIRE: f64 = 2.6;
     pub const MIDWAY: f64 = 0.5;
