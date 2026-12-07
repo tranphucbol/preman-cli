@@ -794,6 +794,28 @@ describe("the flow canvas", () => {
     await shoot("flow-drawer-passed-panel");
   });
 
+  it("givenALargeTextSize_whenTheStopSentenceTakesTwoLines_thenTheHeaderGrowsAndTheLogStartsBelowIt", async () => {
+    const spill = await browser.execute(() => {
+      const root = document.documentElement;
+      const stop = document.querySelector<HTMLElement>("#flow-stop");
+      const header = document.querySelector("#flow-drawer-header");
+      if (!stop || !header) return "no stop sentence or header";
+      const size = root.style.fontSize;
+      const text = stop.textContent;
+      root.style.fontSize = "20px";
+      stop.textContent = "Confirm Pay - WBL failed: FAILED_PRECONDITION fee amount is not match. ".repeat(4);
+      const words = stop.getBoundingClientRect();
+      const row = header.getBoundingClientRect();
+      const next = header.nextElementSibling?.getBoundingClientRect();
+      root.style.fontSize = size;
+      stop.textContent = text;
+      if (words.top < row.top || words.bottom > row.bottom) return "the sentence spills out of the header";
+      if (next && next.top < row.bottom - 0.5) return "what follows the header starts under it";
+      return null;
+    });
+    expect(spill).toBeNull();
+  });
+
   it("givenTheNarrowestWindow_whenTheDrawerIsOpen_thenItsControlsFoldIntoAMenuAndNothingOverflows", async () => {
     const { width, height } = await browser.getWindowSize();
     try {

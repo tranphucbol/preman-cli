@@ -172,8 +172,10 @@ pub fn RunDrawer() -> Element {
                 }
             },
             // The run and why it stopped take the free width and give way; the controls at the
-            // right never shrink, and fold into "More" when the drawer is narrow.
-            div { id: "flow-drawer-header", class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+            // right never shrink, and fold into "More" when the drawer is narrow. The header is at
+            // least a tab row high and grows with a two-line stop sentence: at a large text size
+            // two lines are taller than the row, and a fixed height let them spill over the log.
+            div { id: "flow-drawer-header", class: "flex min-h-tab shrink-0 items-center gap-2 border-b border-line px-gutter py-0.5",
                 div { class: "flex min-w-0 flex-1 items-center gap-2",
                     if choices.is_empty() {
                         span { class: "shrink-0 text-xs text-ink-faint", "No runs yet" }
