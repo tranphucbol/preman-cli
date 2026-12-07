@@ -191,6 +191,14 @@ and gave.
 
 <img src="docs/media/flow.gif" alt="Running a flow on the canvas, reading the Login block's output and the run log" width="900">
 
+Beside requests, a flow can branch and loop. If and Condition pick a path with a TypeScript or FQL
+expression, Evaluate computes a value, Validate checks one against a JSON Schema, Delay waits and OR
+joins two branches. For and Repeat run the blocks after them once per item, and Collect gathers the
+answers back into a list in order. A branch not taken is skipped, so a run ends when its work is
+done, and a wire may lead back to poll a request until its answer changes, bounded by `--max-loop`.
+
+<img src="docs/media/polling.gif" alt="A flow polling an order's status: the request runs four times, its pass picker steps back through the answers, and the timeline shows each wait" width="900">
+
 Every run, from the app, the CLI or an agent, is kept as an event log in the history file. The run
 drawer under the canvas reads it as a log or a timeline; scrubbing the timeline replays the canvas
 at that moment, and a packet's **Where this came from** lights its path back to the start.

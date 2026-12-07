@@ -33,6 +33,19 @@ if (!process.env.PREMAN_README_MEDIA) {
   process.exit(0);
 }
 
+// The polling scene's order: pending until its fourth status call, then paid, and pending again
+// after, so a second recording polls the same way.
+const ORDERS_PREFIX = "/orders/";
+const POLLS_UNTIL_PAID = 4;
+const polls = new Map<string, number>();
+
+function poll(path: string): { order: string; status: string } {
+  const order = path.slice(ORDERS_PREFIX.length).split("/")[0] ?? "";
+  const count = (polls.get(order) ?? 0) + 1;
+  polls.set(order, count % POLLS_UNTIL_PAID);
+  return { order, status: count >= POLLS_UNTIL_PAID ? "paid" : "pending" };
+}
+
 function reply(res: ServerResponse, status: number, payload: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "content-type": "application/json", ...headers });
   res.end(JSON.stringify(payload));
@@ -49,6 +62,8 @@ function route(req: IncomingMessage, res: ServerResponse, body: string): void {
     else reply(res, 401, { return_code: "UNAUTHENTICATED", message: "bad token" });
   } else if (url.pathname === "/echo") {
     reply(res, 200, { method: req.method, query, body, cookie });
+  } else if (url.pathname.startsWith(ORDERS_PREFIX)) {
+    reply(res, 200, poll(url.pathname));
   } else {
     reply(res, 404, { return_code: "NOT_FOUND", message: `no route for ${url.pathname}` });
   }
