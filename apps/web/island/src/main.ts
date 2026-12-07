@@ -225,7 +225,9 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
     switch (command.type) {
       case "setDoc": {
         const current = view.state.doc.toString();
-        if (command.doc === current) return;
+        // The page echoes each commit back as its doc. An echo that lands after more was typed
+        // would take the newer keystrokes away, so the text this editor last committed is never news.
+        if (command.doc === current || command.doc === committed) return;
         committed = command.doc;
         // Growth at the end is an append, so the windowed body viewer keeps its scroll position;
         // anything else is a different text, read from its top.
