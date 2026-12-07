@@ -219,7 +219,7 @@ fn build(flow: &RawFlow, ws: &Workspace, kinds: &[&dyn NodeKind], stack: Vec<Pat
                 .unwrap_or_else(|_| flow.path.clone()),
         );
     }
-    let view = WorkspaceView::new(ws, &flow.path, kinds, stack);
+    let view = WorkspaceView::new(ws, &flow.path, &flow.doc, kinds, stack);
     let mut problems: Vec<Vec<String>> = Vec::new();
     let mut nodes = Vec::with_capacity(flow.nodes.len());
     for raw in &flow.nodes {
@@ -263,6 +263,11 @@ fn build(flow: &RawFlow, ws: &Workspace, kinds: &[&dyn NodeKind], stack: Vec<Pat
         }
         connections.push(connection);
     }
+    for (at, raw) in flow.nodes.iter().enumerate() {
+        for problem in references(raw, at, &nodes, &index, kinds, &mut connections) {
+            problems[at].push(problem);
+        }
+    }
     for (at, node) in nodes.iter().enumerate() {
         if node.node.is_none() {
             continue;
@@ -295,6 +300,65 @@ fn build(flow: &RawFlow, ws: &Workspace, kinds: &[&dyn NodeKind], stack: Vec<Pat
         warnings,
         loops,
     }
+}
+
+/// The wires a node's [`FieldKind::NodeRef`] fields ask for: from the named node's hidden output
+/// to this node's hidden input named after the field (decision 112). They are not in the file
+/// and have no handles; they order the two nodes and carry the value, frames and skips included.
+fn references(
+    raw: &RawNode,
+    at: usize,
+    nodes: &[CompiledEntry],
+    index: &HashMap<&str, usize>,
+    kinds: &[&dyn NodeKind],
+    connections: &mut Vec<Connection>,
+) -> Vec<String> {
+    let node = &nodes[at];
+    let (Some(kind), Some(_)) = (node.kind, &node.node) else {
+        return Vec::new();
+    };
+    let mut problems = Vec::new();
+    for field in kind.fields.iter() {
+        let FieldKind::NodeRef { of: wanted, port } = &field.kind else {
+            continue;
+        };
+        let Some(named) = raw
+            .config()
+            .get(field.key.as_ref())
+            .and_then(Value::as_str)
+            .filter(|named| !named.is_empty())
+        else {
+            continue;
+        };
+        let wanted_title = kinds
+            .iter()
+            .map(|kind| kind.descriptor())
+            .find(|kind| kind.reads(wanted))
+            .map_or_else(|| wanted.to_string(), |kind| kind.title.to_string());
+        let Some(&source) = index.get(named) else {
+            problems.push(format!(
+                "node {} ({}): \"{}\" names node {named}, which the flow does not have",
+                node.id, node.title, field.key
+            ));
+            continue;
+        };
+        let target = &nodes[source];
+        if !target.kind.is_some_and(|kind| kind.reads(wanted)) {
+            problems.push(format!(
+                "node {} ({}): \"{}\" names node {named} ({}), which is not a {wanted_title}",
+                node.id, node.title, field.key, target.title
+            ));
+            continue;
+        }
+        connections.push(Connection {
+            id: format!("{}:{}", node.id, field.key),
+            source,
+            source_port: port.to_string(),
+            target: at,
+            target_port: field.key.to_string(),
+        });
+    }
+    problems
 }
 
 /// The title the node gives itself in the file, if any.

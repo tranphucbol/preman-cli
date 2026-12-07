@@ -1427,6 +1427,7 @@ pub fn run_flow(
             ports.bodies.clone(),
             args.clone(),
             deadline,
+            compiled.workspace.clone(),
         ));
         emitter.emit(FlowEvent::RunStart {
             flow: compiled.name.clone(),

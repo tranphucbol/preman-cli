@@ -21,11 +21,30 @@ const RESOURCES_FILE: &str = "resources.yaml";
 /// `path: id` string pair under it is read, at any depth.
 const CLOUD_RESOURCES_KEY: &str = "cloudResources";
 const FLOWS_DIR: &str = "postman/flows";
+const CONFIG_KEY: &str = "config";
+const DEFINITIONS_KEY: &str = "definitions";
+const CONSTANTS_KEY: &str = "constants";
+const LOCKBOX_KEY: &str = "lockbox";
+const STRING_TYPE: &str = "string";
+
+/// A flow configuration: a named value the flow's settings keep, often a `{{variable}}` of the
+/// environment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Configuration {
+    pub id: String,
+    pub name: String,
+    /// The JSON Schema type its definition gives: `string`, `number`, `boolean`.
+    pub schema_type: String,
+    pub secret: bool,
+    pub value: Option<Value>,
+}
 
 pub struct WorkspaceView<'a> {
     pub workspace: &'a Workspace,
     /// The flow being compiled; relative references start from its directory.
     pub flow_path: &'a Path,
+    /// The flow file's document, for what a node reads beyond its own config: configurations.
+    doc: &'a Value,
     kinds: &'a [&'a dyn NodeKind],
     /// The module chain that led here, outermost first, so flows that include each other fail.
     stack: Vec<PathBuf>,
@@ -40,12 +59,14 @@ impl<'a> WorkspaceView<'a> {
     pub(crate) fn new(
         workspace: &'a Workspace,
         flow_path: &'a Path,
+        doc: &'a Value,
         kinds: &'a [&'a dyn NodeKind],
         stack: Vec<PathBuf>,
     ) -> Self {
         Self {
             workspace,
             flow_path,
+            doc,
             kinds,
             stack,
             requests: OnceCell::new(),
@@ -53,6 +74,51 @@ impl<'a> WorkspaceView<'a> {
             warnings: RefCell::new(Vec::new()),
             modules: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// One of the flow's configurations, by definition id: its name and type from
+    /// `flow.config.definitions`, its value from the file's `lockbox`, else from
+    /// `flow.config.constants`, as Postman keeps them.
+    #[must_use]
+    pub fn configuration(&self, id: &str) -> Option<Configuration> {
+        let config = self.doc.get("flow").and_then(|flow| flow.get(CONFIG_KEY));
+        let definition = config
+            .and_then(|config| config.get(DEFINITIONS_KEY))
+            .and_then(|definitions| definitions.get(id))?;
+        let name = definition
+            .pointer("/ui/name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(id)
+            .to_owned();
+        let def = definition.get("def");
+        let schema_type = def
+            .and_then(|def| def.pointer("/schema/type"))
+            .and_then(Value::as_str)
+            .unwrap_or(STRING_TYPE)
+            .to_owned();
+        let secret = def
+            .and_then(|def| def.get("secret"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let value = self
+            .doc
+            .get(LOCKBOX_KEY)
+            .and_then(|lockbox| lockbox.get(id))
+            .and_then(|entry| entry.get("value"))
+            .or_else(|| {
+                config
+                    .and_then(|config| config.get(CONSTANTS_KEY))
+                    .and_then(|constants| constants.get(id))
+            })
+            .cloned();
+        Some(Configuration {
+            id: id.to_owned(),
+            name,
+            schema_type,
+            secret,
+            value,
+        })
     }
 
     pub fn warn(&self, warning: impl Into<String>) {

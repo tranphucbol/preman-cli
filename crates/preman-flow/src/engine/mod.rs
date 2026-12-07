@@ -25,7 +25,7 @@ pub use requests::RequestJob;
 pub use schedule::run_flow;
 pub use scripts::{ScriptJob, ScriptLanguage, ScriptOutcome};
 pub use stop::nearest_miss;
-pub use view::WorkspaceView;
+pub use view::{Configuration, WorkspaceView};
 
 use crate::kind::PortRole;
 use crate::wire::{Canceller, FailedTest, FlowEnvelope, PacketId, StopReason, Waited};

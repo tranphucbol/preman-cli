@@ -312,6 +312,48 @@ fn given_a_set_field_on_a_missing_key_when_applied_then_the_key_is_added_to_conf
 }
 
 #[test]
+fn given_a_set_configuration_when_applied_then_the_definition_and_its_value_are_where_postman_keeps_them()
+ {
+    let flow = fixture();
+    let definition = json!({
+        "def": { "schema": { "type": "string" }, "required": false, "secret": false },
+        "ui": { "name": "domain" },
+    });
+    let (text, _) = edited(
+        &flow,
+        &[FlowEditOp::SetConfiguration {
+            id: "c0nf1g01".into(),
+            definition: definition.clone(),
+            value: json!("{{host}}"),
+        }],
+    );
+
+    let doc = parsed(&text);
+    assert_eq!(doc["flow"]["config"]["definitions"]["c0nf1g01"], definition);
+    assert_eq!(
+        doc["lockbox"]["c0nf1g01"],
+        json!({ "def": definition["def"], "value": "{{host}}" })
+    );
+    assert_eq!(doc["flow"]["nodes"], flow.doc["flow"]["nodes"]);
+
+    let (again, _) = edited(
+        &RawFlow::parse(&flow.path, text.clone()).expect("still a flow"),
+        &[FlowEditOp::SetConfiguration {
+            id: "c0nf1g01".into(),
+            definition: Value::Null,
+            value: Value::Null,
+        }],
+    );
+    let doc = parsed(&again);
+    assert!(
+        doc["flow"]["config"]["definitions"]
+            .get("c0nf1g01")
+            .is_none()
+    );
+    assert!(doc["lockbox"].get("c0nf1g01").is_none());
+}
+
+#[test]
 fn given_a_batch_with_a_bad_op_when_applied_then_it_fails_naming_the_node() {
     let flow = fixture();
     let error = apply_edits(

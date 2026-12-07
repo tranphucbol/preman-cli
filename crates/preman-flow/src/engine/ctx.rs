@@ -2,7 +2,7 @@
 //! for a run's long-lived resources (decision 9).
 
 use std::any::Any;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,7 +11,9 @@ use std::time::Instant;
 use futures::future::LocalBoxFuture;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_runner::{AbortSignal, BodyStore, RunSelectionResult};
+use preman_runner::{AbortSignal, BodyStore, EnvironmentChoice, RunSelectionResult};
+use preman_workspace::discover::Workspace;
+use preman_workspace::environments::{find_environment, list_environments};
 use serde_json::Value;
 
 use super::graph::Compiled;
@@ -173,6 +175,9 @@ pub(crate) struct RunShared {
     pub(crate) args: FlowRunArgs,
     pub(crate) deadline: tokio::time::Instant,
     pub(crate) scripts: Scripts,
+    workspace: Workspace,
+    /// The run's environment values, read the first time a node asks.
+    environment: OnceCell<Result<IndexMap<String, String>, PremanError>>,
     next_packet: Cell<PacketId>,
     /// The latest [`KEPT_PACKETS`] values, oldest first.
     packets: RefCell<VecDeque<(PacketId, Value)>>,
@@ -185,6 +190,7 @@ impl RunShared {
         bodies: Option<Arc<Mutex<BodyStore>>>,
         args: FlowRunArgs,
         deadline: tokio::time::Instant,
+        workspace: Workspace,
     ) -> Self {
         Self {
             emitter,
@@ -194,9 +200,36 @@ impl RunShared {
             args,
             deadline,
             scripts: Scripts::default(),
+            workspace,
+            environment: OnceCell::new(),
             next_packet: Cell::new(1),
             packets: RefCell::new(VecDeque::new()),
         }
+    }
+
+    /// The values of the run's environment: the one named, else the workspace's only one, as the
+    /// runner adopts it; none when the run said none or there are several to choose from.
+    fn environment(&self) -> Result<&IndexMap<String, String>, PremanError> {
+        self.environment
+            .get_or_init(|| {
+                let entry = match &self.args.environment {
+                    EnvironmentChoice::Named(name) => find_environment(&self.workspace, name)?
+                        .ok_or_else(|| {
+                            PremanError::new(format!("environment \"{name}\" was not found"))
+                        })?,
+                    EnvironmentChoice::Unchosen => {
+                        let mut all = list_environments(&self.workspace)?;
+                        if all.len() != 1 {
+                            return Ok(IndexMap::new());
+                        }
+                        all.remove(0)
+                    }
+                    EnvironmentChoice::NoEnvironment => return Ok(IndexMap::new()),
+                };
+                Ok(entry.values)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// Numbers `value` and keeps it; the event gets its size and preview, and the body store the
@@ -356,6 +389,15 @@ impl NodeCtx {
     #[must_use]
     pub fn vars(&self) -> &IndexMap<String, String> {
         &self.shared.args.vars
+    }
+
+    /// A variable as a request would read it outside its own variables: `--var`, then the run's
+    /// environment.
+    pub fn variable(&self, name: &str) -> Result<Option<String>, PremanError> {
+        if let Some(value) = self.shared.args.vars.get(name) {
+            return Ok(Some(value.clone()));
+        }
+        Ok(self.shared.environment()?.get(name).cloned())
     }
 
     /// Runs one request on the runner. Requests wait their turn: one at a time, in the order

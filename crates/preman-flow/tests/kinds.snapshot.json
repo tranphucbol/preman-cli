@@ -1,54 +1,5 @@
 [
   {
-    "typeId": "ev/endpoint@3",
-    "title": "Start",
-    "group": "data",
-    "behaviour": "task",
-    "inputs": [],
-    "outputs": [
-      {
-        "id": "success",
-        "label": "All inputs",
-        "role": "data",
-        "required": false,
-        "shape": "object"
-      }
-    ],
-    "dynamicPorts": [
-      {
-        "side": "output",
-        "prefix": "output|",
-        "shape": "any",
-        "source": {
-          "from": "config-list",
-          "list": "inputs",
-          "label": "key"
-        },
-        "modes": null
-      }
-    ],
-    "fields": [
-      {
-        "key": "inputs",
-        "label": "Inputs",
-        "kind": {
-          "kind": "key-values"
-        },
-        "required": false,
-        "help": "What the flow takes; a scenario or --input gives each a value."
-      }
-    ],
-    "feature": null,
-    "itemNoun": null,
-    "summaryField": null,
-    "aliases": [],
-    "blurb": "The flow's inputs",
-    "glyph": "group",
-    "fire": "all",
-    "concurrency": "serial",
-    "role": "plain"
-  },
-  {
     "typeId": "task/http-request@2",
     "title": "Request",
     "group": "requests",
@@ -158,60 +109,6 @@
     "fire": "all",
     "concurrency": "serial",
     "role": "router"
-  },
-  {
-    "typeId": "value/reference@2",
-    "title": "Value",
-    "group": "data",
-    "behaviour": "task",
-    "inputs": [
-      {
-        "id": "@",
-        "label": "Send again",
-        "role": "trigger",
-        "required": false,
-        "shape": "any"
-      }
-    ],
-    "outputs": [
-      {
-        "id": "value",
-        "label": "Value",
-        "role": "data",
-        "required": false,
-        "shape": "any"
-      }
-    ],
-    "dynamicPorts": [],
-    "fields": [
-      {
-        "key": "value",
-        "label": "Value",
-        "kind": {
-          "kind": "json"
-        },
-        "required": true,
-        "help": null
-      },
-      {
-        "key": "type",
-        "label": "Type",
-        "kind": {
-          "kind": "text"
-        },
-        "required": false,
-        "help": "Postman's type name; kept as written."
-      }
-    ],
-    "feature": null,
-    "itemNoun": null,
-    "summaryField": "value",
-    "aliases": [],
-    "blurb": "A value of its own",
-    "glyph": "group",
-    "fire": "all",
-    "concurrency": "serial",
-    "role": "plain"
   },
   {
     "typeId": "portal/in@1",
@@ -827,6 +724,654 @@
     "fire": "all",
     "concurrency": "serial",
     "role": "loop-close"
+  },
+  {
+    "typeId": "TYPE_STRING",
+    "title": "String",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Text",
+        "role": "data",
+        "required": false,
+        "shape": "text"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Text",
+        "kind": {
+          "kind": "text"
+        },
+        "required": false,
+        "help": null
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs a string of text",
+    "glyph": "text",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/bool@1",
+    "title": "Bool",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Bool",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Value",
+        "kind": {
+          "kind": "bool"
+        },
+        "required": false,
+        "help": null
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs a true or false value",
+    "glyph": "toggle",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "TYPE_NUMBER",
+    "title": "Number",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Number",
+        "role": "data",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Number",
+        "kind": {
+          "kind": "number"
+        },
+        "required": false,
+        "help": null
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs a numeric value",
+    "glyph": "hash",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/null@1",
+    "title": "Null",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Null",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Outputs a null value",
+    "glyph": "null",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "value/reference@2",
+    "title": "Select",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "in",
+        "label": "Data",
+        "role": "data",
+        "required": true,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Selected",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Path",
+        "kind": {
+          "kind": "path-ref"
+        },
+        "required": false,
+        "help": "As body.data.token or items[0].id; empty sends the whole packet."
+      },
+      {
+        "key": "type",
+        "label": "Type",
+        "kind": {
+          "kind": "text"
+        },
+        "required": false,
+        "help": "Postman's type name; kept as written."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Select data from the input using a path",
+    "glyph": "path",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/now@1",
+    "title": "Now",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Milliseconds",
+        "role": "data",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Outputs the current date and time",
+    "glyph": "clock",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/date@1",
+    "title": "Date",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Milliseconds",
+        "role": "data",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Date",
+        "kind": {
+          "kind": "date"
+        },
+        "required": true,
+        "help": "Midnight of this day, UTC, sent as milliseconds since 1970."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs a specified date",
+    "glyph": "calendar",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/date-time@1",
+    "title": "Date & Time",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Milliseconds",
+        "role": "data",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Date and time",
+        "kind": {
+          "kind": "date-time"
+        },
+        "required": true,
+        "help": "Read as UTC, sent as milliseconds since 1970."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs a specified date and time",
+    "glyph": "calendar-clock",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/list@1",
+    "title": "List",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "List",
+        "role": "data",
+        "required": false,
+        "shape": "list"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "items|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "items",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "key": "items",
+        "label": "Items",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": "Each item holds a value or reads a wired packet; the list keeps their order."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "items",
+    "aliases": [],
+    "blurb": "Outputs an ordered list of data",
+    "glyph": "brackets",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/record@1",
+    "title": "Record",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Record",
+        "role": "data",
+        "required": false,
+        "shape": "object"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "fields|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "fields",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "key": "fields",
+        "label": "Fields",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": "Each key holds a value or reads a wired packet; keys are unique."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "fields",
+    "aliases": [],
+    "blurb": "Outputs named data",
+    "glyph": "parens",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/create-variable@1",
+    "title": "Create Variable",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "data",
+        "label": "Data",
+        "role": "data",
+        "required": true,
+        "shape": "any"
+      }
+    ],
+    "outputs": [],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "name",
+        "label": "Name",
+        "kind": {
+          "kind": "text"
+        },
+        "required": false,
+        "help": "What Get Variable blocks list it as."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "name",
+    "aliases": [],
+    "blurb": "Creates a new variable",
+    "glyph": "variable-set",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/get-variable@1",
+    "title": "Get Variable",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Value",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "variable",
+        "label": "Variable",
+        "kind": {
+          "kind": "node-ref",
+          "of": "preman/create-variable@1",
+          "port": "value"
+        },
+        "required": true,
+        "help": "The Create Variable block it reads."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "variable",
+    "aliases": [],
+    "blurb": "Outputs the value of a variable",
+    "glyph": "variable-get",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/template@1",
+    "title": "Template",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Text",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "variables|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "variables",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "key": "language",
+        "label": "Sends",
+        "kind": {
+          "kind": "choice",
+          "options": [
+            "text",
+            "json"
+          ],
+          "labels": [
+            "Text",
+            "JSON"
+          ]
+        },
+        "required": false,
+        "help": null
+      },
+      {
+        "key": "template",
+        "label": "Template",
+        "kind": {
+          "kind": "code",
+          "lang": "text",
+          "language": "language"
+        },
+        "required": false,
+        "help": "{{name}} writes a variable; {{#list}}…{{/list}} repeats for each item."
+      },
+      {
+        "key": "variables",
+        "label": "Variables",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": "A connected port feeds each; the template reads it by its key."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "template",
+    "aliases": [],
+    "blurb": "Merge data into text templates with variables",
+    "glyph": "template",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "portal/config@1",
+    "title": "Get Configuration",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "value",
+        "label": "Value",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "value",
+        "label": "Configuration",
+        "kind": {
+          "kind": "config-ref"
+        },
+        "required": true,
+        "help": "Its {{variables}} come from --var, then the run's environment."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Outputs the value of a configuration",
+    "glyph": "sliders",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "ev/endpoint@3",
+    "title": "Start",
+    "group": "data",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "success",
+        "label": "All inputs",
+        "role": "data",
+        "required": false,
+        "shape": "object"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "output",
+        "prefix": "output|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "inputs",
+          "label": "key"
+        },
+        "modes": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "inputs",
+        "label": "Inputs",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": "What the flow takes; a scenario or --input gives each a value."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "The flow's inputs",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "ev/output@2",

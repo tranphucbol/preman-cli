@@ -44,7 +44,10 @@ fn given_for_over_ten_thousand_items_through_one_evaluate_then_the_run_finishes_
         &flow_doc(
             "perf",
             json!({
-                "l1st0001": node("value/reference@2", json!({ "value": items })),
+                "l1st0001": node(
+                    "preman/template@1",
+                    json!({ "language": "json", "template": Value::from(items).to_string() }),
+                ),
                 "f0r00001": node("preman/for@1", json!({})),
                 "3val0001": node(
                     "logic/manipulate@1",

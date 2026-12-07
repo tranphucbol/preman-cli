@@ -1,14 +1,16 @@
 //! A block's inserted variables, as Postman writes them on a request and on Evaluate: a config
 //! list of `{id, key, kind, value}`, each fed by the port `<prefix><id>` or holding its own value.
-//! A `reference` variable reads a path of its packet (empty: the whole packet); any other kind is
-//! a literal used when nothing is connected.
+//! A `reference` variable reads a path of its packet (empty: the whole packet); a
+//! `global-reference` reads one of the flow's configurations; any other kind is a literal used
+//! when nothing is connected, a `number` one read as a number.
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use serde_json::Value;
 
+use super::get_configuration::{configuration_id, configuration_value};
 use super::{config_entries, entry_str, list_ports};
-use crate::engine::{Inputs, NodeCtx, PortDef};
+use crate::engine::{Configuration, Inputs, NodeCtx, PortDef, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{EntryModes, PortRole, text};
 use crate::path::ValuePath;
@@ -23,6 +25,11 @@ pub(crate) const MODE: &str = "kind";
 pub(crate) const VALUE: &str = "value";
 /// The type Postman writes on every inserted variable.
 pub(crate) const VARIABLE_TYPE: &str = "value/reference@2";
+/// The kind Postman writes on a variable that reads a configuration, `@global/<id>`.
+const CONFIGURATION_KIND: &str = "global-reference";
+const NUMBER_KIND: &str = "number";
+const BOOLEAN_KIND: &str = "boolean";
+const NULL_KIND: &str = "null";
 
 /// How the canvas writes a new variable, the same on every block that has them.
 pub(crate) const MODES: EntryModes = EntryModes {
@@ -39,7 +46,49 @@ struct Variable {
     /// The path read from the port's packet, for a reference variable.
     path: Option<ValuePath>,
     /// The value when nothing is connected.
-    literal: Option<Value>,
+    literal: Option<Literal>,
+}
+
+enum Literal {
+    Value(Value),
+    Configuration(Configuration),
+}
+
+/// An entry's own value, by its kind: Postman keeps a number as text.
+fn literal(
+    entry: &Value,
+    ws: &WorkspaceView<'_>,
+    key: &str,
+) -> Result<Option<Literal>, PremanError> {
+    let value = entry.get(VALUE);
+    Ok(match entry_str(entry, MODE) {
+        Some(CONFIGURATION_KIND) => {
+            let reference = value.and_then(Value::as_str).unwrap_or_default();
+            let id = configuration_id(reference);
+            let configuration = ws.configuration(id).ok_or_else(|| {
+                PremanError::new(format!(
+                    "variable \"{key}\" reads configuration {id}, which this flow does not define"
+                ))
+            })?;
+            Some(Literal::Configuration(configuration))
+        }
+        Some(NUMBER_KIND) => value.map(|value| match value {
+            Value::String(text) => Literal::Value(
+                text.trim()
+                    .parse::<i64>()
+                    .map(Value::from)
+                    .or_else(|_| text.trim().parse::<f64>().map(Value::from))
+                    .unwrap_or_else(|_| value.clone()),
+            ),
+            other => Literal::Value(other.clone()),
+        }),
+        Some(BOOLEAN_KIND) => value.map(|value| match value {
+            Value::String(text) => Literal::Value(Value::Bool(text.trim() == "true")),
+            other => Literal::Value(other.clone()),
+        }),
+        Some(NULL_KIND) => Some(Literal::Value(Value::Null)),
+        _ => value.cloned().map(Literal::Value),
+    })
 }
 
 pub(crate) struct Variables {
@@ -56,6 +105,7 @@ impl Variables {
     /// The variables of `node`'s config list `list`, and the input port each reads.
     pub(crate) fn compile(
         node: &RawNode,
+        ws: &WorkspaceView<'_>,
         list: &str,
         prefix: &str,
         noun: &'static str,
@@ -73,7 +123,7 @@ impl Variables {
             let literal = if reference {
                 None
             } else {
-                entry.get(VALUE).cloned()
+                literal(entry, ws, &key)?
             };
             variables.push(Variable {
                 port: format!("{prefix}{id}"),
@@ -98,7 +148,21 @@ impl Variables {
         ctx: &NodeCtx,
         inputs: &Inputs,
     ) -> Result<IndexMap<String, Value>, PremanError> {
-        let mut vars = IndexMap::new();
+        Ok(self.resolve_entries(ctx, inputs)?.into_iter().collect())
+    }
+
+    /// The keys, in the config list's order.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
+        self.list.iter().map(|variable| variable.key.as_str())
+    }
+
+    /// [`Variables::resolve`], each entry kept in order even when two share a key: a List's.
+    pub(crate) fn resolve_entries(
+        &self,
+        ctx: &NodeCtx,
+        inputs: &Inputs,
+    ) -> Result<Vec<(String, Value)>, PremanError> {
+        let mut vars = Vec::new();
         let mut read = Vec::new();
         let mut first_miss = None;
         for variable in &self.list {
@@ -131,11 +195,14 @@ impl Variables {
                     }
                 }
                 (None, _) => match &variable.literal {
-                    Some(value) => value.clone(),
+                    Some(Literal::Value(value)) => value.clone(),
+                    Some(Literal::Configuration(configuration)) => {
+                        configuration_value(ctx, configuration)?
+                    }
                     None => continue,
                 },
             };
-            vars.insert(variable.key.clone(), value);
+            vars.push((variable.key.clone(), value));
         }
         if !read.is_empty() {
             ctx.resolved(read);

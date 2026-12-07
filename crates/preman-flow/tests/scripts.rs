@@ -12,7 +12,11 @@ const FLOW: &str = "scripts.flow";
 const SHORT_TIMEOUT_MS: u64 = 300;
 
 fn value(value: Value) -> Value {
-    node("value/reference@2", json!({ "value": value }))
+    // A JSON Template with no holes: a constant of any shape.
+    node(
+        "preman/template@1",
+        json!({ "language": "json", "template": value.to_string() }),
+    )
 }
 
 /// One variable `key` reading the whole packet on port `variables|<id>`.

@@ -40,6 +40,12 @@ fn sample(kind: &FieldKind) -> Value {
             json!([{ "id": "case0001", title.as_ref(): "Sample", code.as_ref(): "true" }])
         }
         FieldKind::PathRef => json!("body"),
+        FieldKind::Date => json!("2026-12-07"),
+        FieldKind::DateTime => json!("2026-12-07T09:30"),
+        // The node itself: not the kind the field wants, so the flow names that, never a
+        // missing field.
+        FieldKind::NodeRef { .. } => json!(NODE_ID),
+        FieldKind::ConfigRef => json!("@global/sample"),
     }
 }
 
@@ -64,6 +70,14 @@ fn one_node_flow(ws: &Ws, kind: &dyn NodeKind, skip: Option<&str>) {
     ws.write_flow(FLOW, &doc);
 }
 
+/// Postman's own built-in blocks are named in capitals, `TYPE_STRING`, with no namespace.
+fn is_postman_constant(type_id: &str) -> bool {
+    !type_id.is_empty()
+        && type_id
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
 fn is_name(part: &str) -> bool {
     part.chars()
         .next()
@@ -77,15 +91,19 @@ fn is_name(part: &str) -> bool {
 fn given_every_kind_when_described_then_the_type_id_is_namespace_name_at_version() {
     for kind in all_kinds() {
         let type_id = kind.descriptor().type_id.as_ref();
-        let valid = type_id.split_once('/').is_some_and(|(namespace, rest)| {
-            rest.split_once('@').is_some_and(|(name, version)| {
-                is_name(namespace)
-                    && is_name(name)
-                    && !version.is_empty()
-                    && version.chars().all(|c| c.is_ascii_digit())
-            })
-        });
-        assert!(valid, "{type_id} is not <namespace>/<name>@<version>");
+        let valid = is_postman_constant(type_id)
+            || type_id.split_once('/').is_some_and(|(namespace, rest)| {
+                rest.split_once('@').is_some_and(|(name, version)| {
+                    is_name(namespace)
+                        && is_name(name)
+                        && !version.is_empty()
+                        && version.chars().all(|c| c.is_ascii_digit())
+                })
+            });
+        assert!(
+            valid,
+            "{type_id} is neither <namespace>/<name>@<version> nor a Postman constant"
+        );
     }
 }
 

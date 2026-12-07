@@ -118,7 +118,7 @@ impl NodeKind for If {
     fn compile(
         &self,
         node: &RawNode,
-        _ws: &WorkspaceView<'_>,
+        ws: &WorkspaceView<'_>,
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
         let language = script::language(node)?;
         let source = node
@@ -129,7 +129,7 @@ impl NodeKind for If {
         let code = Code::compile(language, source, "the expression")?;
         let mut ports = Ports::of(&DESCRIPTOR);
         let (variable_ports, variables) =
-            Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "variable")?;
+            Variables::compile(node, ws, VARIABLES, VARIABLE_PREFIX, "variable")?;
         ports.inputs.extend(variable_ports);
         Ok(Box::new(IfNode {
             ports,

@@ -627,6 +627,14 @@ pub enum FlowEditOp {
         path: Vec<String>,
         value: Value,
     },
+    /// Sets one of the flow's configurations where Postman keeps it: `definition` under
+    /// `flow.config.definitions`, and `value` beside a copy of its `def` in the top-level
+    /// `lockbox`. A null definition removes both.
+    SetConfiguration {
+        id: String,
+        definition: Value,
+        value: Value,
+    },
 }
 
 /// What a batch of edits did: the ids the engine chose for added nodes and connections, in the

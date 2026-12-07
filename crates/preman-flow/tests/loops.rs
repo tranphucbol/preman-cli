@@ -20,7 +20,11 @@ const SLOW_ITEM_MS: u64 = 400;
 const DONE_ON_POLL: u32 = 4;
 
 fn value(value: Value) -> Value {
-    node("value/reference@2", json!({ "value": value }))
+    // A JSON Template with no holes: a constant of any shape.
+    node(
+        "preman/template@1",
+        json!({ "language": "json", "template": value.to_string() }),
+    )
 }
 
 fn variable(id: &str, key: &str) -> Value {

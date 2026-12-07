@@ -962,13 +962,13 @@ fn given_two_modules_on_one_flow_when_compiled_and_run_then_both_work() {
 }
 
 #[test]
-fn given_a_value_node_holding_empty_text_when_compiled_then_it_is_a_value_not_a_missing_field() {
+fn given_a_string_holding_empty_text_when_compiled_then_it_is_a_value_not_a_missing_field() {
     let ws = Ws::new();
     ws.write_flow(
         FLOW,
         &flow_doc(
             "empty value",
-            json!({ "v4lue001": node("value/reference@2", json!({ "value": "" })) }),
+            json!({ "v4lue001": node("TYPE_STRING", json!({ "value": "" })) }),
             json!({}),
         ),
     );

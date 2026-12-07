@@ -155,7 +155,7 @@ impl NodeKind for Request {
         let entry = ws.resolve_request(&config[ELEMENT])?;
         let mut ports = Ports::of(&DESCRIPTOR);
         let (variable_ports, variables) =
-            Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "request variable")?;
+            Variables::compile(node, ws, VARIABLES, VARIABLE_PREFIX, "request variable")?;
         ports.inputs.extend(variable_ports);
         let parse_body = config
             .get(PARSE_BODY)

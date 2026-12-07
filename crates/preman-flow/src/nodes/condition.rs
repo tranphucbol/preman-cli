@@ -130,7 +130,7 @@ impl NodeKind for Condition {
     fn compile(
         &self,
         node: &RawNode,
-        _ws: &WorkspaceView<'_>,
+        ws: &WorkspaceView<'_>,
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
         let language = script::language(node)?;
         let mut cases = Vec::new();
@@ -150,7 +150,7 @@ impl NodeKind for Condition {
         }
         let mut ports = Ports::of(&DESCRIPTOR);
         let (variable_ports, variables) =
-            Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "variable")?;
+            Variables::compile(node, ws, VARIABLES, VARIABLE_PREFIX, "variable")?;
         ports.inputs.extend(variable_ports);
         let case_ports = list_ports(
             node,

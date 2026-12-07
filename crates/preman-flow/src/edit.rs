@@ -14,6 +14,9 @@ use crate::wire::{FlowEditOp, FlowEditResult, Position};
 
 const NODES: [&str; 2] = ["flow", "nodes"];
 const CONNECTIONS: [&str; 2] = ["flow", "connections"];
+/// Where Postman keeps a flow's configurations, and where it keeps their values.
+const DEFINITIONS: [&str; 3] = ["flow", "config", "definitions"];
+const LOCKBOX: &str = "lockbox";
 /// Postman's node and connection ids are eight characters of this alphabet.
 const ID_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 const ID_LENGTH: usize = 8;
@@ -130,18 +133,52 @@ fn apply(
                 (true, true) => remove_entry(text, parent, key),
                 (false, true) => Ok(text.to_owned()),
                 (true, false) => replace_value(text, &pointer, value),
-                (false, false) => insert_nested(text, &pointer, value),
+                (false, false) => insert_nested(text, &pointer, value, NODES.len() + 1),
             }
+        }
+        FlowEditOp::SetConfiguration {
+            id,
+            definition,
+            value,
+        } => {
+            let defined = [DEFINITIONS[0], DEFINITIONS[1], DEFINITIONS[2], id.as_str()];
+            let kept = [LOCKBOX, id.as_str()];
+            if definition.is_null() {
+                let mut next = text.to_owned();
+                for pointer in [&defined[..], &kept[..]] {
+                    if spans::locate(&next, pointer).is_some() {
+                        let (key, parent) = pointer.split_last().expect("never empty");
+                        next = remove_entry(&next, parent, key)?;
+                    }
+                }
+                return Ok(next);
+            }
+            let def = definition.get("def").cloned().unwrap_or_else(|| json!({}));
+            let next = put(text, &defined, definition)?;
+            put(&next, &kept, &json!({ "def": def, "value": value }))
         }
     }
 }
 
-/// `text` with `value` at `pointer`, every missing object on the way created with it, so a
-/// field two levels under a config that has neither lands in one insert.
-fn insert_nested(text: &str, pointer: &[&str], value: &Value) -> Result<String, PremanError> {
-    let node = NODES.len() + 1;
+/// `text` with `value` at `pointer`: replaced where it is, else inserted.
+fn put(text: &str, pointer: &[&str], value: &Value) -> Result<String, PremanError> {
+    if spans::locate(text, pointer).is_some() {
+        replace_value(text, pointer, value)
+    } else {
+        insert_nested(text, pointer, value, 0)
+    }
+}
+
+/// `text` with `value` at `pointer`, every missing object below the first `floor` keys created
+/// with it, so a field two levels under a config that has neither lands in one insert.
+fn insert_nested(
+    text: &str,
+    pointer: &[&str],
+    value: &Value,
+    floor: usize,
+) -> Result<String, PremanError> {
     let mut existing = pointer.len() - 1;
-    while existing > node && spans::locate(text, &pointer[..existing]).is_none() {
+    while existing > floor && spans::locate(text, &pointer[..existing]).is_none() {
         existing -= 1;
     }
     let nested = pointer[existing + 1..]

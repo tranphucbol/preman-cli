@@ -81,6 +81,20 @@ pub enum Glyph {
     Repeat,
     ListNumbers,
     Tray,
+    Text,
+    Toggle,
+    Hash,
+    Null,
+    Path,
+    Clock,
+    Calendar,
+    CalendarClock,
+    Brackets,
+    Parens,
+    VariableSet,
+    VariableGet,
+    Template,
+    Sliders,
 }
 
 /// When a node's inputs are enough to fire it.
@@ -307,6 +321,20 @@ pub enum FieldKind {
     },
     KeyValues,
     PathRef,
+    /// A day, `YYYY-MM-DD`, read at midnight UTC.
+    Date,
+    /// A moment, `YYYY-MM-DDTHH:MM[:SS]`, read as UTC.
+    DateTime,
+    /// The id of another node of the flow, of type `of`. The engine wires that node's hidden
+    /// output `port` to this node's hidden input named after the field, so the named node fires
+    /// first and its packet arrives here: how Get Variable reads Create Variable.
+    NodeRef {
+        of: Text,
+        port: Text,
+    },
+    /// One of the flow's configurations, as `@global/<id>`: the definitions under
+    /// `flow.config.definitions`, their values in the file's `lockbox`.
+    ConfigRef,
 }
 
 fn is_empty(list: &List<Text>) -> bool {

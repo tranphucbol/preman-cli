@@ -28,7 +28,10 @@ fn validate_flow(ws: &Ws, schema: Value, data: Value) {
         &flow_doc(
             "validate",
             json!({
-                "v4lue001": node("value/reference@2", json!({ "value": data })),
+                "v4lue001": node(
+                    "preman/template@1",
+                    json!({ "language": "json", "template": data.to_string() }),
+                ),
                 "v4lid001": node("preman/validate@1", json!({ "schema": schema })),
                 "0utput01": output(&[("o0pass01", "passed")]),
                 "0utput02": output(&[("o0fail01", "failed")]),

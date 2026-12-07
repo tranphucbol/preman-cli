@@ -1,23 +1,38 @@
 //! Every node kind preman runs. Adding one is a file here and a line in [`KINDS`]; nothing else
 //! in the engine, the wire or the protocol names a type id (decision 6).
 
+mod bool_;
 mod collect;
 mod condition;
+mod create_variable;
+mod data;
+mod date;
+mod date_time;
 mod delay;
 mod evaluate;
 mod for_;
+mod get_configuration;
+mod get_variable;
 mod if_;
+mod list;
 mod loops;
 mod module;
+mod mustache;
+mod now;
+mod null;
+mod number;
 mod or;
 mod output;
 mod portal;
+mod record;
 mod repeat;
 mod request;
 mod script;
+mod select;
 mod start;
+mod string;
+mod template;
 pub mod validate;
-mod value;
 mod vars;
 
 use serde_json::Value;
@@ -27,9 +42,7 @@ use crate::file::RawNode;
 use crate::kind::{KindDescriptor, NodeKind, PortRole};
 
 pub static KINDS: &[&dyn NodeKind] = &[
-    &start::Start,
     &request::Request,
-    &value::Reference,
     &portal::In,
     &evaluate::Evaluate,
     &if_::If,
@@ -40,6 +53,21 @@ pub static KINDS: &[&dyn NodeKind] = &[
     &repeat::Repeat,
     &for_::For,
     &collect::Collect,
+    &string::Text,
+    &bool_::Bool,
+    &number::Number,
+    &null::Null,
+    &select::Select,
+    &now::Now,
+    &date::Date,
+    &date_time::DateTime,
+    &list::List,
+    &record::Record,
+    &create_variable::CreateVariable,
+    &get_variable::GetVariable,
+    &template::Template,
+    &get_configuration::GetConfiguration,
+    &start::Start,
     &output::Output,
     &output::Viewer,
     &module::Module,

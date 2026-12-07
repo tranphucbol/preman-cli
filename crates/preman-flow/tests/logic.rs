@@ -12,7 +12,11 @@ const FLOW: &str = "logic.flow";
 const DELAY_MS: u64 = 400;
 
 fn value(value: Value) -> Value {
-    node("value/reference@2", json!({ "value": value }))
+    // A JSON Template with no holes: a constant of any shape.
+    node(
+        "preman/template@1",
+        json!({ "language": "json", "template": value.to_string() }),
+    )
 }
 
 fn skipped(events: &[FlowEnvelope]) -> Vec<(String, Option<SkipCause>)> {
