@@ -24,6 +24,7 @@ mod flow_editor;
 mod flow_inspector;
 mod flow_packet;
 mod flow_panels;
+mod flow_pick;
 mod flow_toolbar;
 mod fold;
 mod history_pane;

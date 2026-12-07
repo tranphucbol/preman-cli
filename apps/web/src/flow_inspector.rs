@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
-use protocol::flow::{FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
+use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
 use protocol::{CatalogNodeKind, Status};
 use serde_json::{Map, Value, json};
 
@@ -18,6 +18,7 @@ use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
+use crate::model::flow::pick::Reading;
 use crate::model::flow::problem::readable;
 use crate::model::flow::run::{Run, lineage_of};
 use crate::model::flow::view::Sections;
@@ -42,6 +43,10 @@ pub const SECTION: &str = "pt-2 text-xs text-ink-dim";
 const CONFIG_HEADING: &str = "px-gutter pt-3 pb-1 text-xs font-semibold text-ink-dim";
 /// The `no environment` choice's value; the field is then absent.
 const NONE: &str = "";
+/// A variable's two ways to get its value, as two chrome-tier buttons in one frame.
+const MODE_SWITCH: &str =
+    "inline-flex h-control w-max shrink-0 items-center gap-px rounded-sm border border-line bg-control p-px";
+const MODE_BUTTON: &str = "flex h-full items-center rounded-xs px-2 text-2xs text-ink-dim hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
@@ -204,6 +209,7 @@ fn NodeInspector(node: String) -> Element {
                             node: node.clone(),
                             field: field.clone(),
                             value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
+                            modes: Reading::of(&kind).filter(|reading| reading.list == field.key.as_ref()).map(|reading| reading.modes.clone()),
                         }
                     };
                     let count = |field: &FieldSpec| config.get(field.key.as_ref()).and_then(Value::as_array).map_or(0, Vec::len);
@@ -290,7 +296,14 @@ fn request_choices(tree: &Tree) -> Vec<Choice> {
 
 /// One descriptor field: its label, the editor its kind calls for, and its help.
 #[component]
-fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
+fn FieldEditor(
+    node: String,
+    field: FieldSpec,
+    value: Value,
+    /// For a list whose entries read a path or hold a value: how to tell which.
+    #[props(default)]
+    modes: Option<EntryModes>,
+) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
@@ -479,7 +492,7 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
             }
         },
         FieldKind::KeyValues => rsx! {
-            KeyValues { id: id.clone(), value: value.clone(), on_change: set }
+            KeyValues { id: id.clone(), value: value.clone(), on_change: set, modes: modes.clone() }
         },
     };
     let required = if field.required { " · required" } else { "" };
@@ -500,10 +513,18 @@ fn FieldEditor(node: String, field: FieldSpec, value: Value) -> Element {
 /// A list of keyed items, as a kind's `inputs`, `outputs` and `requestVariables` are: each item
 /// keeps the fields the page does not know, and a new one gets an id the ports are named after.
 #[component]
-fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Element {
+fn KeyValues(
+    id: String,
+    value: Value,
+    on_change: EventHandler<Value>,
+    /// How an entry reads a path or holds its own value, for a list whose kind says so.
+    #[props(default)]
+    modes: Option<EntryModes>,
+) -> Element {
     let items: Vec<Value> = value.as_array().cloned().unwrap_or_default();
-    let has_values = items.iter().any(|item| item.get("value").is_some());
+    let has_values = modes.is_some() || items.iter().any(|item| item.get("value").is_some());
     let add_items = items.clone();
+    let add_modes = modes.clone();
     rsx! {
         div { id: "{id}", class: "flex flex-col gap-1",
             for (index, item) in items.iter().enumerate() {
@@ -518,34 +539,62 @@ fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Elemen
                     // An entry keeps its row by its own id, so removing one above does not hand its
                     // half-typed text to the next.
                     let row = item.get("id").and_then(Value::as_str).map_or_else(|| index.to_string(), str::to_owned);
-                    rsx! {
-                        div { key: "{row}", class: "flex items-center gap-1",
-                            input {
-                                class: "{FIELD} font-mono",
-                                "aria-label": "Key",
-                                value: "{key}",
-                                onchange: move |event| on_change.call(with_item(&key_items, index, "key", Value::String(event.value()))),
-                            }
-                            if has_values {
-                                input {
-                                    class: "{FIELD} font-mono",
-                                    "aria-label": "Value",
-                                    value: "{shown.clone().unwrap_or_default()}",
-                                    onchange: move |event| on_change.call(with_item(&value_items, index, "value", text_value(event.value()))),
+                    let reads = modes.as_ref().map(|modes| {
+                        item.get(modes.key.as_ref()).and_then(Value::as_str) == Some(modes.reference.as_ref())
+                    });
+                    let value_key = modes.as_ref().map_or_else(|| "value".to_owned(), |modes| modes.value.to_string());
+                    let switch = modes.clone().map(|modes| {
+                        let mode = |reads_path: bool, text: &'static str| {
+                            let items = items.clone();
+                            let modes = modes.clone();
+                            let pressed = reads == Some(reads_path);
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    class: MODE_BUTTON,
+                                    "aria-pressed": "{pressed}",
+                                    "data-entry-mode": if reads_path { "reference" } else { "literal" },
+                                    onclick: move |_| {
+                                        if !pressed {
+                                            let mode = if reads_path { &modes.reference } else { &modes.literal };
+                                            let switched = with_item(&items, index, &modes.key, Value::from(mode.as_ref()));
+                                            let switched = with_item(switched.as_array().map_or(&[][..], Vec::as_slice), index, &modes.value, Value::from(""));
+                                            on_change.call(switched);
+                                        }
+                                    },
+                                    "{text}"
                                 }
                             }
-                            button {
-                                r#type: "button",
-                                class: "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink",
-                                "aria-label": "Remove",
-                                title: "Remove",
-                                onclick: move |_| {
-                                    let mut items = drop_items.clone();
-                                    items.remove(index);
-                                    on_change.call(Value::Array(items));
-                                },
-                                {glyph(crate::icons::CLOSE, ICON_SIZE, "")}
+                        };
+                        rsx! {
+                            div { class: MODE_SWITCH, role: "group", "aria-label": "Where the value comes from",
+                                {mode(false, "Value")}
+                                {mode(true, "From input")}
                             }
+                        }
+                    });
+                    let placeholder = if reads == Some(true) { "path, as body.token" } else { "" };
+                    rsx! {
+                        div { key: "{row}", class: "flex flex-col gap-1", "data-entry": "{row}",
+                            div { class: "flex items-center gap-1",
+                                input {
+                                    class: "{FIELD} font-mono",
+                                    "aria-label": "Key",
+                                    value: "{key}",
+                                    onchange: move |event| on_change.call(with_item(&key_items, index, "key", Value::String(event.value()))),
+                                }
+                                if has_values {
+                                    input {
+                                        class: "{FIELD} font-mono",
+                                        "aria-label": if reads == Some(true) { "Path" } else { "Value" },
+                                        placeholder,
+                                        value: "{shown.clone().unwrap_or_default()}",
+                                        onchange: move |event| on_change.call(with_item(&value_items, index, &value_key, text_value(event.value()))),
+                                    }
+                                }
+                                {remove_button(on_change, index, drop_items)}
+                            }
+                            {switch}
                         }
                     }
                 }
@@ -561,9 +610,20 @@ fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Elemen
                             .collect();
                         let mut entry = Map::new();
                         entry.insert("id".to_owned(), Value::String(item_id(&taken)));
-                        entry.insert("key".to_owned(), Value::String(String::new()));
-                        if has_values {
-                            entry.insert("value".to_owned(), Value::String(String::new()));
+                        match &add_modes {
+                            // A new variable reads its port: that is what wiring it is for.
+                            Some(modes) => {
+                                entry.insert("type".to_owned(), Value::from(modes.entry_type.as_ref()));
+                                entry.insert(modes.key.to_string(), Value::from(modes.reference.as_ref()));
+                                entry.insert(modes.value.to_string(), Value::from(""));
+                                entry.insert("key".to_owned(), Value::String(String::new()));
+                            }
+                            None => {
+                                entry.insert("key".to_owned(), Value::String(String::new()));
+                                if has_values {
+                                    entry.insert("value".to_owned(), Value::String(String::new()));
+                                }
+                            }
                         }
                         items.push(Value::Object(entry));
                         on_change.call(Value::Array(items));
@@ -571,6 +631,23 @@ fn KeyValues(id: String, value: Value, on_change: EventHandler<Value>) -> Elemen
                     "Add"
                 }
             }
+        }
+    }
+}
+
+fn remove_button(on_change: EventHandler<Value>, index: usize, items: Vec<Value>) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink",
+            "aria-label": "Remove",
+            title: "Remove",
+            onclick: move |_| {
+                let mut items = items.clone();
+                items.remove(index);
+                on_change.call(Value::Array(items));
+            },
+            {glyph(crate::icons::CLOSE, ICON_SIZE, "")}
         }
     }
 }

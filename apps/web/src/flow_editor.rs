@@ -114,6 +114,30 @@ pub enum Popup {
     RunOptions,
 }
 
+/// A variable whose path is being picked from what its wire brings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picking {
+    pub node: String,
+    /// The list entry the variable is.
+    pub item: String,
+    /// The edit that wired it was made for this pick: cancelling takes that edit back.
+    pub fresh: bool,
+    /// The variable was made by that edit: its name follows the picked key until one is typed.
+    pub created: bool,
+}
+
+/// A field of an output's value offered to the requests after it, from the Output panel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Using {
+    pub node: String,
+    pub port: String,
+    pub path: String,
+    /// The key nearest the field: what a variable made from it is named after.
+    pub key: Option<String>,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// One flow tab's state, shared by its panes.
 #[derive(Clone, Copy, PartialEq)]
 pub struct FlowState {
@@ -165,6 +189,10 @@ pub struct FlowState {
     pub hovered_wire: Signal<Option<String>>,
     /// The wire whose end is being dragged off its input: it is not drawn while it moves.
     pub detaching: Signal<Option<String>>,
+    /// The variable the path picker is open on.
+    pub picking: Signal<Option<Picking>>,
+    /// The field whose Use menu is open.
+    pub using: Signal<Option<Using>>,
     /// The field the inspector puts focus in when it opens.
     pub focus_field: Signal<Option<String>>,
     pub history: Resource<Vec<FlowRunRow>>,
@@ -283,6 +311,27 @@ impl FlowState {
 
     pub fn redo(self, session: SessionStore, workspace: WorkspaceStore) {
         self.replay(session, workspace, true);
+    }
+
+    /// Undoes the newest edit as though it was never made: redo does not bring it back.
+    pub fn retract(mut self, session: SessionStore, workspace: WorkspaceStore) {
+        let before = self.redo.peek().len();
+        self.undo(session, workspace);
+        if self.redo.peek().len() > before {
+            self.redo.write().pop();
+        }
+    }
+
+    /// Makes the two newest edits one: undo takes both back at once.
+    pub fn join_last(mut self) {
+        let mut undo = self.undo.write();
+        if undo.len() < 2 {
+            return;
+        }
+        let (Some(newest), Some(older)) = (undo.pop(), undo.pop()) else {
+            return;
+        };
+        undo.push(newest.into_iter().chain(older).collect());
     }
 
     pub fn new_id(mut self) -> String {
@@ -638,6 +687,8 @@ pub fn FlowEditor(node_id: String) -> Element {
         io: Signal::new(Io::Output),
         hovered_wire: Signal::new(None),
         detaching: Signal::new(None),
+        picking: Signal::new(None),
+        using: Signal::new(None),
         focus_field: Signal::new(None),
         history,
     });

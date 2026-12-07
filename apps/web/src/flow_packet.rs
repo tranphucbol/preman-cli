@@ -8,7 +8,7 @@ use protocol::flow::PacketRef;
 use protocol::{BodyWindow, EngineCall};
 
 use crate::bridge;
-use crate::flow_canvas::JsonNode;
+use crate::flow_canvas::{JsonNode, UsedField};
 use crate::model::flow::packet::{Kept, Shown, shown, wanted};
 use crate::model::flow::run::Run;
 use crate::session::SessionStore;
@@ -81,11 +81,16 @@ async fn read(handle: Option<String>, bytes: u64, root: &str, reference: &str, i
 /// A packet as a JSON tree, or as the text it is when that is all the page has, with a line
 /// under it when what shows is not all of it.
 #[component]
-pub fn PacketValue(shown: Shown) -> Element {
+pub fn PacketValue(
+    shown: Shown,
+    /// When set, every field of the tree offers itself to other blocks.
+    #[props(default)]
+    on_use: Option<EventHandler<UsedField>>,
+) -> Element {
     let value = shown.json();
     rsx! {
         if shown.value.is_some() {
-            JsonNode { name: None, value, depth: 0 }
+            JsonNode { name: None, value, depth: 0, on_use }
         } else {
             pre { class: "font-mono text-2xs break-words whitespace-pre-wrap text-ink-dim", "data-packet-text": "true",
                 "{shown.text}"

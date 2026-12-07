@@ -12,8 +12,11 @@ use protocol::flow::{
 use serde_json::Value;
 
 use crate::dom;
-use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, refused, shown_run};
+use crate::flow_editor::{
+    CANVAS_SELECTOR, FlowState, Io, Selection, Using, cancel_flow, kind_glyph, refused, shown_run,
+};
 use crate::flow_packet::{PacketValue, packet_shown};
+use crate::flow_pick::{self, PathPicker, UseMenu};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
@@ -23,6 +26,7 @@ use crate::model::flow::geometry::{
     TASK_WIDTH, midpoint, path, route, snap,
 };
 use crate::model::flow::packet::Shown;
+use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Lineage, Look, NodeLook, Phase};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
@@ -51,6 +55,13 @@ const EDGE_HIT: f64 = 10.0;
 const WIRE_HIT: &str = "data-edge-hit";
 /// The attribute of the round button that removes a wire.
 const WIRE_REMOVE: &str = "data-edge-remove";
+/// A variable's path chip, naming the list entry it is.
+const PICK_PATH: &str = "data-pick-path";
+/// The row that adds a variable, naming its card.
+const ADD_VARIABLE: &str = "data-add-variable";
+/// A reading variable with a wire but no path takes the whole value.
+const WHOLE_VALUE: &str = "whole value";
+const NO_PATH: &str = "pick a path";
 /// The screen radius round a wire's middle that is its button: half its `size-5`, and a little.
 const WIRE_BUTTON_REACH: f64 = 12.0;
 /// The gap between the flow and the ghosts of nodes an older run had.
@@ -143,11 +154,17 @@ const ITEM_ROW: &str = "absolute inset-x-0 flex items-center gap-2 px-3.5 text-x
 const CHIP: &str =
     "flex h-control max-w-[60%] min-w-0 items-center gap-1.5 rounded-sm border border-line px-1.5 text-xs";
 /// An unwired variable's value, typed in place.
+/// The chip as a button: it reopens the path picker.
+const PICK_CHIP: &str = "flex h-control max-w-[60%] min-w-0 items-center gap-1.5 rounded-sm border border-line px-1.5 text-xs hover:border-accent";
+const ADD_ROW: &str = "absolute inset-x-0 flex items-center gap-1.5 px-3.5 text-xs text-ink-faint hover:text-ink";
 const INLINE: &str =
     "flex h-control w-1/2 min-w-0 items-center rounded-sm border border-line bg-node-well focus-within:border-accent";
 const BODY: &str = "absolute inset-x-0 overflow-hidden px-3 py-2";
 const CHIP_STATUS: &str = "rounded-sm border px-1.5 font-mono text-xs font-semibold tabular-nums";
 const JSON_ROW: &str = "flex items-center gap-1 py-px font-mono text-2xs leading-5";
+/// A tree row: it lights under the pointer and shows its Use button there.
+const JSON_FIELD: &str = "group/json w-full pr-1 hover:bg-hover";
+const USE_BUTTON: &str = "invisible ml-auto shrink-0 rounded-xs border border-line-strong bg-panel px-1.5 font-sans text-2xs text-ink-dim group-hover/json:visible hover:border-accent hover:text-ink";
 /// A handle's hit square: invisible, centred on the card's edge, the visible bar in its middle.
 const HANDLE_BOX: &str = "group absolute flex items-center justify-center";
 const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
@@ -347,6 +364,10 @@ enum Click {
     Open(String),
     /// A card's variables header: folds them or unfolds them.
     Fold,
+    /// A variable's path chip: reopens the picker on it.
+    Pick(String),
+    /// The row under a card's variables that adds one.
+    Add,
 }
 
 /// A press on the canvas that became a drag.
@@ -485,6 +506,10 @@ pub fn FlowCanvas() -> Element {
                 let mut carried = session.flow_carried;
                 carried.set(None);
                 state.popup.set(None);
+                // A press beside the picker keeps what it wired and lets it go.
+                if state.picking.peek().is_some() {
+                    state.picking.set(None);
+                }
                 if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                     return;
                 }
@@ -574,7 +599,9 @@ pub fn FlowCanvas() -> Element {
                         let click = dom::target_attribute(&event, "data-open-field")
                             .map(Click::Field)
                             .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open))
-                            .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold));
+                            .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold))
+                            .or_else(|| dom::target_attribute(&event, PICK_PATH).map(Click::Pick))
+                            .or_else(|| dom::target_attribute(&event, ADD_VARIABLE).map(|_| Click::Add));
                         state.select(selected);
                         Gesture::Move { from: world, node, origins, moved: false, click }
                     }
@@ -699,6 +726,12 @@ pub fn FlowCanvas() -> Element {
                     Gesture::Move { node, moved: false, click: None, .. } => {
                         reveal(state, &scene.peek(), &node);
                     }
+                    Gesture::Move { node, moved: false, click: Some(Click::Pick(item)), .. } => {
+                        flow_pick::repick(state, &node, &item);
+                    }
+                    Gesture::Move { node, moved: false, click: Some(Click::Add), .. } => {
+                        flow_pick::add_variable(state, session, workspace, &node);
+                    }
                     Gesture::Move { node, moved: false, click: Some(Click::Fold), .. } => {
                         let mut folded = state.folded.write();
                         if !folded.remove(&node) {
@@ -723,28 +756,24 @@ pub fn FlowCanvas() -> Element {
                             .iter()
                             .map(|edge| FlowEditOp::Disconnect { connection: edge.clone() })
                             .collect();
-                        if let Some(Hit::Input(target, target_port)) = hit
-                            && target != node
-                        {
+                        if let Some(Hit::Input(target, target_port)) = &hit {
                             let back = detach.as_ref().and_then(|edge| {
                                 scene.peek().edges.iter().find(|shape| shape.id == *edge).map(|shape| {
-                                    shape.target == target && shape.target_port == target_port
+                                    shape.target == *target && shape.target_port == *target_port
                                 })
                             });
                             if back == Some(true) {
                                 return;
                             }
-                            let id = state.new_id();
-                            ops.push(FlowEditOp::Connect {
-                                id: Some(id),
-                                source: node,
-                                source_port: port,
-                                target,
-                                target_port,
-                            });
+                        }
+                        let kinds = FlowState::kinds(session);
+                        let mut picking = None;
+                        if let Some((fed, opened)) = flow_pick::feed(state, &kinds, &node, &port, hit) {
+                            ops.extend(fed);
+                            picking = opened;
                         }
                         if !ops.is_empty() {
-                            state.edit(session, workspace, ops);
+                            flow_pick::wire(state, session, workspace, ops, picking);
                         }
                     }
                     Gesture::Band { a, b } => {
@@ -794,6 +823,8 @@ pub fn FlowCanvas() -> Element {
                     NodeToolbar { key: "{node}", node }
                 }
             }
+            PathPicker {}
+            UseMenu {}
             if let Some((edge, anchor)) = wire_menu() {
                 ContextMenu {
                     anchor,
@@ -881,7 +912,9 @@ fn canvas_key(mut state: FlowState, session: SessionStore, workspace: WorkspaceS
         }
         (Key::Escape, _) => {
             let file = state.node_id.peek().clone();
-            if state.popup.peek().is_some() {
+            if state.picking.peek().is_some() {
+                flow_pick::cancel(state, session, workspace);
+            } else if state.popup.peek().is_some() {
                 state.popup.set(None);
             } else if session.flow_runs.peek().live(&file).is_some() {
                 cancel_flow(session, &file);
@@ -1398,6 +1431,7 @@ fn Card(
         _ => "idle",
     };
     let sections = kind.as_ref().map(Sections::of).unwrap_or_default();
+    let reading = kind.as_ref().and_then(Reading::of);
     let port_view = |port: &str| {
         node.inputs
             .iter()
@@ -1657,6 +1691,13 @@ fn Card(
                                 .and_then(Value::as_str)
                                 .filter(|path| !path.is_empty() && mark.joined)
                                 .map(str::to_owned);
+                            // A kind whose variables read a path: a reading one shows its path as
+                            // a chip that reopens the picker, one that holds its value `= value`.
+                            let entry = reading.and_then(|reading| {
+                                let item = reading.id_of(port)?;
+                                let entry = reading.entry(&config, item)?;
+                                Some((item.to_owned(), reading.reads(&entry), reading.value(&entry)))
+                            });
                             rsx! {
                                 div {
                                     key: "item-{port}",
@@ -1667,6 +1708,24 @@ fn Card(
                                     span { class: "flex-1" }
                                     if plan.list_outputs {
                                         {type_mark(shape, mark.carried)}
+                                    } else if let Some((item, true, path)) = entry.clone() {
+                                        button {
+                                            r#type: "button",
+                                            tabindex: "-1",
+                                            class: PICK_CHIP,
+                                            title: if path.is_empty() { "Pick what it reads" } else { "Read from {path}" },
+                                            "data-chip": "path",
+                                            "data-pick-path": "{item}",
+                                            {glyph(icons::TARGET, MARK_SIZE, "shrink-0 text-glyph")}
+                                            if path.is_empty() {
+                                                span { class: "min-w-0 truncate text-ink-faint",
+                                                    if mark.joined { "{WHOLE_VALUE}" } else { "{NO_PATH}" }
+                                                }
+                                            } else {
+                                                span { class: "min-w-0 truncate font-mono text-2xs text-ink", "{path}" }
+                                            }
+                                            {type_mark(shape, mark.carried)}
+                                        }
                                     } else if let Some(path) = reads {
                                         span { class: CHIP, title: "Read from {path}", "data-chip": "path",
                                             {glyph(icons::TARGET, MARK_SIZE, "shrink-0 text-glyph")}
@@ -1679,6 +1738,9 @@ fn Card(
                                             span { class: "min-w-0 truncate text-ink", "{label}" }
                                         }
                                     } else if let Some((list, item)) = item {
+                                        if entry.is_some() {
+                                            span { class: "shrink-0 font-mono text-ink-faint", "=" }
+                                        }
                                         InlineValue {
                                             node: id.clone(),
                                             list: list.to_owned(),
@@ -1693,6 +1755,17 @@ fn Card(
                             }
                         }
                     }
+                }
+            }
+            if let Some(top) = layout.add {
+                button {
+                    r#type: "button",
+                    tabindex: "-1",
+                    class: ADD_ROW,
+                    style: "top: {top}px; height: {layout.port}px",
+                    "data-add-variable": "{id}",
+                    {glyph(icons::ADD, MARK_SIZE, "shrink-0")}
+                    "Add variable"
                 }
             }
             if let Some(top) = layout.body {
@@ -1876,7 +1949,17 @@ fn InlineValue(
 /// One value in a JSON tree: a key in the syntax theme's property colour, a scalar in its own,
 /// an object or a list folded to its count until opened.
 #[component]
-pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
+pub fn JsonNode(
+    name: Option<String>,
+    value: Value,
+    depth: usize,
+    /// Where this value sits in the packet, for a tree that offers its fields to other blocks.
+    #[props(default)]
+    steps: Vec<Step>,
+    /// Asked with the field's steps and the pointer, when the field's Use button is pressed.
+    #[props(default)]
+    on_use: Option<EventHandler<UsedField>>,
+) -> Element {
     let mut open = use_signal(|| depth < OPEN_DEPTH);
     let indent = format!("padding-left: {}px", depth as f64 * JSON_INDENT);
     let key = name.map(|name| {
@@ -1885,11 +1968,29 @@ pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
             span { class: "shrink-0 text-ink-faint", ":" }
         }
     });
-    let (children, count, mark): (Vec<(String, Value)>, String, &str) = match &value {
+    let path = pick::join(&steps);
+    let use_button = on_use.filter(|_| !steps.is_empty()).map(|on_use| {
+        let steps = steps.clone();
+        rsx! {
+            button {
+                r#type: "button",
+                class: USE_BUTTON,
+                "data-use": "{path}",
+                title: "Feed this field to a request",
+                onclick: move |event: MouseEvent| {
+                    event.stop_propagation();
+                    let at = event.client_coordinates();
+                    on_use.call(UsedField { steps: steps.clone(), x: at.x, y: at.y });
+                },
+                "Use"
+            }
+        }
+    });
+    let (children, count, mark): (Vec<(String, Step, Value)>, String, &str) = match &value {
         Value::Object(map) => (
             map.iter()
                 .take(JSON_LIMIT)
-                .map(|(key, value)| (key.clone(), value.clone()))
+                .map(|(key, value)| (key.clone(), Step::Key(key.clone()), value.clone()))
                 .collect(),
             plural(map.len(), "key"),
             "()",
@@ -1899,7 +2000,7 @@ pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
                 .iter()
                 .take(JSON_LIMIT)
                 .enumerate()
-                .map(|(index, value)| (index.to_string(), value.clone()))
+                .map(|(index, value)| (index.to_string(), Step::Index(index), value.clone()))
                 .collect(),
             plural(items.len(), "item"),
             "[]",
@@ -1911,10 +2012,11 @@ pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
                 other => (other.to_string(), "var(--syntax-atom)"),
             };
             return rsx! {
-                div { class: JSON_ROW, style: indent,
+                div { class: "{JSON_ROW} {JSON_FIELD}", style: indent,
                     span { class: "w-3 shrink-0" }
                     {key}
-                    span { class: "min-w-0 truncate", style: "color: {colour}", "{text}" }
+                    span { class: "min-w-0 flex-1 truncate", style: "color: {colour}", "{text}" }
+                    {use_button}
                 }
             };
         }
@@ -1925,22 +2027,39 @@ pub fn JsonNode(name: Option<String>, value: Value, depth: usize) -> Element {
         "shrink-0 text-glyph"
     };
     rsx! {
-        button {
-            r#type: "button",
-            class: "{JSON_ROW} w-full text-left hover:bg-hover",
-            style: indent,
-            "aria-expanded": "{open()}",
-            onclick: move |_| open.toggle(),
-            {glyph(icons::CARET_RIGHT, JSON_CARET, caret)}
-            {key}
-            span { class: "text-ink-faint", "{count} {mark}" }
+        div { class: "{JSON_ROW} {JSON_FIELD}", style: indent,
+            button {
+                r#type: "button",
+                class: "flex min-w-0 flex-1 items-center gap-1 text-left",
+                "aria-expanded": "{open()}",
+                onclick: move |_| open.toggle(),
+                {glyph(icons::CARET_RIGHT, JSON_CARET, caret)}
+                {key}
+                span { class: "text-ink-faint", "{count} {mark}" }
+            }
+            {use_button}
         }
         if open() {
-            for (name, value) in children {
-                JsonNode { key: "{name}", name: Some(name), value, depth: depth + 1 }
+            for (name, step, value) in children {
+                JsonNode {
+                    key: "{name}",
+                    name: Some(name),
+                    value,
+                    depth: depth + 1,
+                    steps: steps.iter().cloned().chain([step]).collect::<Vec<_>>(),
+                    on_use,
+                }
             }
         }
     }
+}
+
+/// A field of a packet's tree whose Use button was pressed, and where the pointer was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsedField {
+    pub steps: Vec<Step>,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// What a card writes in its inset box.
@@ -2027,7 +2146,7 @@ fn IoPanel(node: String) -> Element {
         (Some(fold), Some(firing)) => fold
             .inputs_of(firing, &feeds)
             .into_iter()
-            .map(|(port, packet)| (label(&port, false), packet))
+            .map(|(port, packet)| (label(&port, false), port, packet))
             .collect(),
         _ => Vec::new(),
     };
@@ -2036,7 +2155,7 @@ fn IoPanel(node: String) -> Element {
             firing
                 .emitted
                 .iter()
-                .map(|(port, packet)| (label(port, true), packet.clone()))
+                .map(|(port, packet)| (label(port, true), port.clone(), packet.clone()))
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -2046,9 +2165,34 @@ fn IoPanel(node: String) -> Element {
     let shown = match run {
         Some(run) => if side == Io::Input { &inputs } else { &outputs }
             .iter()
-            .map(|(name, packet)| (name.clone(), packet_shown(session, workspace, run, packet)))
+            .map(|(name, port, packet)| {
+                (
+                    name.clone(),
+                    port.clone(),
+                    packet_shown(session, workspace, run, packet),
+                )
+            })
             .collect::<Vec<_>>(),
         None => Vec::new(),
+    };
+    // What a block gave can feed a request after it; what it took came from elsewhere.
+    let offers = side == Io::Output;
+    let used = |port: String| {
+        let node = node.clone();
+        EventHandler::new(move |field: UsedField| {
+            let key = field.steps.iter().rev().find_map(|step| match step {
+                Step::Key(key) => Some(key.clone()),
+                Step::Index(_) => None,
+            });
+            state.using.set(Some(Using {
+                node: node.clone(),
+                port: port.clone(),
+                path: pick::join(&field.steps),
+                key,
+                x: field.x,
+                y: field.y,
+            }));
+        })
     };
     let tab = |io: Io, name: &'static str, id: &'static str, has: bool| {
         let active = side == io;
@@ -2097,7 +2241,7 @@ fn IoPanel(node: String) -> Element {
                 } else if shown.is_empty() {
                     p { class: "px-3 py-2 text-xs text-ink-faint", if side == Io::Input { "It took nothing." } else { "It gave nothing." } }
                 }
-                for (name, packet) in shown {
+                for (name, port, packet) in shown {
                     section { key: "{name}", "data-io-port": "{name}",
                         div { class: "flex h-7 items-center gap-2 px-3 text-xs",
                             {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
@@ -2107,7 +2251,7 @@ fn IoPanel(node: String) -> Element {
                             }
                         }
                         div { class: "px-2 pb-1",
-                            PacketValue { shown: packet }
+                            PacketValue { shown: packet, on_use: offers.then(|| used(port)) }
                         }
                     }
                 }
