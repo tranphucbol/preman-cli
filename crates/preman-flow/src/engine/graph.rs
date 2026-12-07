@@ -84,6 +84,23 @@ impl Compiled {
     pub fn index(&self, id: &str) -> Option<usize> {
         self.nodes.iter().position(|node| node.id == id)
     }
+
+    /// The wires whose two ends sit on one cycle.
+    pub(crate) fn cyclic_connections(&self) -> Vec<&Connection> {
+        let mut component = vec![usize::MAX; self.nodes.len()];
+        for (index, members) in strongly_connected(self.nodes.len(), &self.connections)
+            .iter()
+            .enumerate()
+        {
+            for &at in members {
+                component[at] = index;
+            }
+        }
+        self.connections
+            .iter()
+            .filter(|c| component[c.source] == component[c.target])
+            .collect()
+    }
 }
 
 /// Compiles `flow` with the registry's kinds.
@@ -291,7 +308,7 @@ fn compile_node(
 ) -> CompiledEntry {
     let kind = kinds
         .iter()
-        .find(|kind| kind.descriptor().type_id == raw.type_id);
+        .find(|kind| kind.descriptor().reads(&raw.type_id));
     let Some(kind) = kind else {
         return CompiledEntry {
             id: raw.id.clone(),

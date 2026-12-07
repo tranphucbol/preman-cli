@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::wire::{
-    DropKind, FiringStatus, FlowEnvelope, FlowEvent, FlowView, ItemPreview, MissReason, NodeId,
-    PacketRef, PortId, ResolvedInput, Verdict, duration,
+    DropKind, FiringStatus, FlowEnvelope, FlowEvent, FlowView, Frame, ItemPreview, MissReason,
+    NodeId, PacketRef, PortId, ResolvedInput, Verdict, duration,
 };
 
 const MS_PER_SECOND: f64 = 1000.0;
@@ -56,6 +56,9 @@ pub struct Firing {
     pub error: Option<String>,
     pub error_exit: Option<ExitCode>,
     pub inputs: Vec<PacketRef>,
+    /// The loop passes it ran for, outermost first; empty outside any loop.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frame: Frame,
     /// What its list entries read from those inputs; empty for a kind that reads none, and for
     /// a run recorded before preman told it.
     #[serde(default)]
@@ -97,6 +100,7 @@ impl Digest {
                 node,
                 firing,
                 inputs,
+                frame,
             } => {
                 self.at.insert((node.clone(), *firing), self.firings.len());
                 self.firings.push(Firing {
@@ -109,6 +113,7 @@ impl Digest {
                     error: None,
                     error_exit: None,
                     inputs: inputs.clone(),
+                    frame: frame.clone(),
                     resolved: Vec::new(),
                     emitted: Vec::new(),
                     requests: Vec::new(),
@@ -187,6 +192,7 @@ impl Digest {
             }
             FlowEvent::RunStart { .. }
             | FlowEvent::Waiting { .. }
+            | FlowEvent::Skipped { .. }
             | FlowEvent::Dropped { .. }
             | FlowEvent::RunEnd { .. } => None,
         }

@@ -12,8 +12,9 @@ use super::{as_text, config_entries, entry_str, list_ports};
 use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, FlowPort, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, FlowPort,
+    Glyph, KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
+    ValueShape, text,
 };
 use crate::wire::{Level, Record};
 
@@ -54,6 +55,12 @@ static OUTPUT: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: None,
     summary_field: None,
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("The flow's result"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 static VIEWER: KindDescriptor = KindDescriptor {
@@ -84,6 +91,12 @@ static VIEWER: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: None,
     summary_field: None,
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Show what arrives"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 pub struct Output;

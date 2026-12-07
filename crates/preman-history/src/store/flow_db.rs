@@ -136,6 +136,7 @@ fn place(event: &FlowEvent) -> (Option<&str>, Option<u32>) {
     match event {
         FlowEvent::Waiting { node, .. }
         | FlowEvent::Received { node, .. }
+        | FlowEvent::Skipped { node, .. }
         | FlowEvent::Dropped { node, .. } => (Some(node), None),
         FlowEvent::FiringStart { node, firing, .. }
         | FlowEvent::Emit { node, firing, .. }

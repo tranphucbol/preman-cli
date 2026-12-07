@@ -56,6 +56,10 @@ pub enum FlowEvent {
         node: NodeId,
         firing: u32,
         inputs: Vec<PacketRef>,
+        /// The loop passes the firing belongs to, outermost first; empty outside any loop, and
+        /// then not written, so a log of a flow without loops reads as it always did.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        frame: Frame,
     },
     Emit {
         node: NodeId,
@@ -64,6 +68,17 @@ pub enum FlowEvent {
         packet: PacketRef,
         /// The packets the firing consumed: the lineage walk follows these.
         parents: Vec<PacketId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        frame: Frame,
+    },
+    /// A node did not run for a pass because a path into it was not taken: a branch went the
+    /// other way, a request succeeded with its failure wired. Not a firing.
+    Skipped {
+        node: NodeId,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        frame: Frame,
+        /// The router output whose branch was not taken; `None` when nothing upstream named one.
+        because: Option<SkipCause>,
     },
     /// What the firing's list entries read from its inputs before it ran: a kind whose entries
     /// read a path from an input sends one a firing, so a reader sees the value and not the
@@ -110,6 +125,26 @@ pub enum FlowEvent {
         exit_code: ExitCode,
         stop: StopReason,
     },
+}
+
+/// One loop pass: the node that opened it, that node's firing, and the item's place in it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameKey {
+    pub node: NodeId,
+    pub firing: u32,
+    pub index: u32,
+}
+
+/// The passes a packet belongs to, outermost first.
+pub type Frame = Vec<FrameKey>;
+
+/// The output a skip started from: a router's port that its firing left without a packet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipCause {
+    pub node: NodeId,
+    pub port: PortId,
 }
 
 /// A packet as an event carries it: its size and the start of its JSON. When the JSON is longer

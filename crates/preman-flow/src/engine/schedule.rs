@@ -1,10 +1,15 @@
 //! The dataflow scheduler (decisions 11 and 12): a node fires when every connected input holds
-//! a packet, one firing per node at a time, in the order nodes became ready. A run ends when
-//! nothing is running and nothing can fire, when an Output fired under `--until output`, at
-//! `--timeout`, on cancel, or when only sources are left and `--idle` passes.
+//! a packet of the same pass, one firing per node at a time, in the order nodes became ready. A
+//! run ends when nothing is running and nothing can fire, when an Output fired under `--until
+//! output`, at `--timeout`, on cancel, or when only sources are left and `--idle` passes.
+//!
+//! A branch that is not taken still sends something down its wires: a skip (plan 035, decision
+//! 3). A node that gets a skip on any input for a pass does not fire for it and passes the skip
+//! on, so whatever joins the branches back hears from both, and a node that waits on a branch
+//! that went the other way is not left waiting.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,10 +29,10 @@ use super::graph::Compiled;
 use super::requests::RequestBridge;
 use super::stop::{GraphReport, nearest_miss, stop_reason, waited};
 use super::{FlowOutcome, FlowPorts, FlowRunArgs, Inputs, NodeError};
-use crate::kind::Behaviour;
+use crate::kind::{Behaviour, Concurrency, FireRule, Role};
 use crate::wire::{
-    DropKind, FiringStatus, FlowEvent, FlowOutcomeWire, MissReason, NamedPacket, NodeErrorWire,
-    NodeName, PacketRef, Verdict,
+    DropKind, FiringStatus, FlowEvent, FlowOutcomeWire, Frame, Level, MissReason, NamedPacket,
+    NodeErrorWire, NodeName, PacketId, PacketRef, SkipCause, Verdict,
 };
 
 /// How long firings get to notice a stop before they are dropped.
@@ -42,6 +47,26 @@ const RUN_ID_PREFIX: &str = "flow-";
 /// A node's firings count from one.
 const FIRST_FIRING: u32 = 1;
 
+/// What travels on a wire: a packet, or word that the path it would have come down was not
+/// taken this pass.
+#[derive(Debug, Clone)]
+pub(crate) enum Item {
+    Data(PacketRef, Value),
+    Skip(Option<SkipCause>),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Token {
+    pub(crate) frame: Frame,
+    pub(crate) item: Item,
+}
+
+impl Token {
+    pub(crate) fn is_data(&self) -> bool {
+        matches!(self.item, Item::Data(..))
+    }
+}
+
 /// One graph of a run: the flow itself, or a module's flow inside a firing.
 pub(crate) struct GraphRun {
     /// `<module>/` for a nested graph, so its nodes' ids are unique in the run's log.
@@ -50,7 +75,14 @@ pub(crate) struct GraphRun {
     type_ids: Vec<String>,
     known: Vec<bool>,
     behaviours: Vec<Option<Behaviour>>,
+    fire_rules: Vec<FireRule>,
+    concurrency: Vec<Concurrency>,
+    roles: Vec<Role>,
     routes: HashMap<(usize, String), Vec<(usize, String)>>,
+    /// Each node's outputs that something is connected to, in the file's connection order.
+    routed: Vec<Vec<String>>,
+    /// Wires that run inside a cycle: a skip never goes round one.
+    cyclic: HashSet<(usize, String, usize, String)>,
     /// Each node's connected inputs, in its port order.
     connected: Vec<Vec<String>>,
     pub(crate) inputs: IndexMap<String, Value>,
@@ -65,12 +97,60 @@ pub(crate) enum Failure {
     Unsupported { node: usize },
 }
 
+/// A pass of an any-input node: which firing took it, and how many of its inputs reported.
+#[derive(Debug, Default)]
+struct AnyPass {
+    arrived: usize,
+    taken: Option<u32>,
+    cause: Option<SkipCause>,
+}
+
+#[derive(Debug)]
+enum AnyEntry {
+    Fire {
+        port: String,
+        token: Token,
+        firing: u32,
+    },
+    Skip {
+        frame: Frame,
+        cause: Option<SkipCause>,
+    },
+}
+
+#[derive(Debug, Default)]
+struct AnyState {
+    /// Per frame and input, how many tokens came: the n-th of each input make one pass.
+    ordinals: HashMap<(Frame, String), u32>,
+    passes: HashMap<(Frame, u32), AnyPass>,
+    ready: VecDeque<AnyEntry>,
+}
+
+/// What one firing is doing: the pass it runs for and the outputs it sent on.
+#[derive(Debug)]
+struct FiringRecord {
+    frame: Frame,
+    emitted: Vec<String>,
+}
+
+/// What a firing of an overlapping node sent, held until every earlier firing's has gone.
+#[derive(Debug, Default)]
+struct Held {
+    sends: Vec<(String, Value)>,
+    parents: Vec<PacketId>,
+    frame: Frame,
+    done: bool,
+}
+
 pub(crate) struct GraphState {
-    pub(crate) queues: Vec<IndexMap<String, VecDeque<(PacketRef, Value)>>>,
+    pub(crate) queues: Vec<IndexMap<String, VecDeque<Token>>>,
     /// Per input, packets still owed to a drop on a sibling input (see [`enqueue`]).
     owed: Vec<IndexMap<String, usize>>,
-    pub(crate) busy: Vec<bool>,
+    /// Firings in flight per node: at most one, but for a node whose firings overlap.
+    busy: Vec<u32>,
     pub(crate) firings: Vec<u32>,
+    /// Passes each node sat out because a path into it was not taken.
+    pub(crate) skipped: Vec<u32>,
     pub(crate) emitted: Vec<Vec<String>>,
     /// Packets each node emitted, on any port.
     pub(crate) emits: Vec<u64>,
@@ -81,6 +161,9 @@ pub(crate) struct GraphState {
     pub(crate) inside: HashMap<usize, Vec<NodeName>>,
     pub(crate) failure: Option<Failure>,
     pub(crate) outputs: IndexMap<String, Value>,
+    any: Vec<AnyState>,
+    records: HashMap<(usize, u32), FiringRecord>,
+    held: HashMap<usize, BTreeMap<u32, Held>>,
     ready: VecDeque<usize>,
     output_fired: bool,
     last_activity: tokio::time::Instant,
@@ -99,16 +182,46 @@ pub(crate) enum EndCause {
     Interrupted,
 }
 
+/// What a ready node does next.
+enum Step {
+    Fire {
+        firing: u32,
+        frame: Frame,
+        inputs: Inputs,
+        refs: Vec<PacketRef>,
+    },
+    Skip {
+        frame: Frame,
+        cause: Option<SkipCause>,
+    },
+}
+
 impl GraphRun {
     fn new(compiled: &Compiled, prefix: String, inputs: IndexMap<String, Value>) -> Self {
         let count = compiled.nodes.len();
         let mut routes: HashMap<(usize, String), Vec<(usize, String)>> = HashMap::new();
+        let mut routed: Vec<Vec<String>> = vec![Vec::new(); count];
         for connection in &compiled.connections {
             routes
                 .entry((connection.source, connection.source_port.clone()))
                 .or_default()
                 .push((connection.target, connection.target_port.clone()));
+            if !routed[connection.source].contains(&connection.source_port) {
+                routed[connection.source].push(connection.source_port.clone());
+            }
         }
+        let cyclic = compiled
+            .cyclic_connections()
+            .into_iter()
+            .map(|c| {
+                (
+                    c.source,
+                    c.source_port.clone(),
+                    c.target,
+                    c.target_port.clone(),
+                )
+            })
+            .collect();
         let connected: Vec<Vec<String>> = compiled
             .nodes
             .iter()
@@ -148,6 +261,7 @@ impl GraphRun {
             .iter()
             .map(|ports| ports.iter().map(|port| (port.clone(), 0)).collect())
             .collect();
+        let kinds: Vec<_> = compiled.nodes.iter().map(|node| node.kind).collect();
         Self {
             prefix,
             ids: compiled.nodes.iter().map(|node| node.id.clone()).collect(),
@@ -166,15 +280,30 @@ impl GraphRun {
                 .iter()
                 .map(super::graph::CompiledEntry::behaviour)
                 .collect(),
+            fire_rules: kinds
+                .iter()
+                .map(|kind| kind.map_or(FireRule::All, |kind| kind.fire))
+                .collect(),
+            concurrency: kinds
+                .iter()
+                .map(|kind| kind.map_or(Concurrency::Serial, |kind| kind.concurrency))
+                .collect(),
+            roles: kinds
+                .iter()
+                .map(|kind| kind.map_or(Role::Plain, |kind| kind.role))
+                .collect(),
             routes,
+            routed,
+            cyclic,
             connected,
             inputs,
             stop: AbortSignal::new(),
             state: RefCell::new(GraphState {
                 queues,
                 owed,
-                busy: vec![false; count],
+                busy: vec![0; count],
                 firings: vec![0; count],
+                skipped: vec![0; count],
                 emitted: vec![Vec::new(); count],
                 emits: vec![0; count],
                 seen: vec![0; count],
@@ -182,6 +311,9 @@ impl GraphRun {
                 inside: HashMap::new(),
                 failure: None,
                 outputs: IndexMap::new(),
+                any: (0..count).map(|_| AnyState::default()).collect(),
+                records: HashMap::new(),
+                held: HashMap::new(),
                 ready: VecDeque::new(),
                 output_fired: false,
                 last_activity: tokio::time::Instant::now(),
@@ -214,8 +346,19 @@ impl GraphRun {
             .collect()
     }
 
+    /// The node may start another firing now: none is running, or its firings overlap.
+    fn free(&self, state: &GraphState, at: usize) -> bool {
+        state.busy[at] == 0 || self.concurrency[at] == Concurrency::Each
+    }
+
     fn can_fire(&self, state: &GraphState, at: usize) -> bool {
-        !self.connected[at].is_empty() && !state.busy[at] && Self::missing(state, at).is_empty()
+        if self.connected[at].is_empty() || !self.free(state, at) {
+            return false;
+        }
+        match self.fire_rules[at] {
+            FireRule::All => group(&state.queues[at]).is_some(),
+            FireRule::Any => !state.any[at].ready.is_empty(),
+        }
     }
 
     fn touch(&self, state: &mut GraphState) {
@@ -223,49 +366,127 @@ impl GraphRun {
         self.notify.notify_one();
     }
 
-    /// Delivers a packet `from` emitted on `port` to every input connected to it.
-    pub(crate) fn route(
+    fn overlaps(&self, at: usize) -> bool {
+        self.concurrency[at] == Concurrency::Each
+    }
+
+    /// Sends a firing's packet out of `port`: the event, then every connected input. A node
+    /// whose firings overlap holds it until its earlier firings' packets have gone.
+    pub(crate) fn send(&self, ctx: &NodeCtx, port: &str, value: Value) {
+        if self.overlaps(ctx.node) {
+            let mut state = self.state.borrow_mut();
+            let held = state.held.entry(ctx.node).or_default();
+            let slot = held.entry(ctx.firing).or_default();
+            slot.sends.push((port.to_owned(), value));
+            slot.parents.clone_from(&ctx.parents);
+            slot.frame.clone_from(&ctx.frame);
+            return;
+        }
+        self.send_now(
+            &ctx.shared,
+            ctx.node,
+            ctx.firing,
+            &ctx.frame,
+            &ctx.parents,
+            port,
+            value,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_now(
         &self,
         shared: &RunShared,
         from: usize,
+        firing: u32,
+        frame: &Frame,
+        parents: &[PacketId],
         port: &str,
-        packet: PacketRef,
         value: Value,
     ) {
-        let mut state = self.state.borrow_mut();
-        if !state.emitted[from].iter().any(|done| done == port) {
-            state.emitted[from].push(port.to_owned());
+        let packet = shared.packet(value.clone());
+        shared.emitter.emit(FlowEvent::Emit {
+            node: self.node_id(from),
+            firing,
+            port: port.to_owned(),
+            packet: packet.clone(),
+            parents: parents.to_vec(),
+            frame: frame.clone(),
+        });
+        if let Some(record) = self.state.borrow_mut().records.get_mut(&(from, firing))
+            && !record.emitted.iter().any(|done| done == port)
+        {
+            record.emitted.push(port.to_owned());
         }
-        state.emits[from] += 1;
+        self.route(
+            shared,
+            from,
+            port,
+            Token {
+                frame: frame.clone(),
+                item: Item::Data(packet, value),
+            },
+        );
+    }
+
+    /// Delivers a token `from` sent on `port` to every input connected to it.
+    pub(crate) fn route(&self, shared: &RunShared, from: usize, port: &str, token: Token) {
+        let mut state = self.state.borrow_mut();
+        let data = token.is_data();
+        if data {
+            if !state.emitted[from].iter().any(|done| done == port) {
+                state.emitted[from].push(port.to_owned());
+            }
+            state.emits[from] += 1;
+        }
         if let Some(targets) = self.routes.get(&(from, port.to_owned())) {
             for (target, target_port) in targets {
                 let target = *target;
                 if !self.known[target] {
-                    if state.failure.is_none() {
+                    if data && state.failure.is_none() {
                         state.failure = Some(Failure::Unsupported { node: target });
                     }
                     continue;
                 }
-                let GraphState { queues, owed, .. } = &mut *state;
-                let dropped = enqueue(
-                    &mut queues[target],
-                    &mut owed[target],
-                    target_port,
-                    (packet.clone(), value.clone()),
-                    MAX_QUEUED_PACKETS,
-                );
-                if dropped > 0 {
-                    shared.emitter.emit(FlowEvent::Dropped {
-                        node: self.node_id(target),
-                        what: DropKind::Packets,
-                        count: dropped,
-                    });
+                if !data
+                    && self
+                        .cyclic
+                        .contains(&(from, port.to_owned(), target, target_port.clone()))
+                {
+                    continue;
+                }
+                if self.fire_rules[target] == FireRule::Any {
+                    self.arrive_any(shared, &mut state, target, target_port, token.clone());
+                } else {
+                    let cap = if token.frame.is_empty() {
+                        MAX_QUEUED_PACKETS
+                    } else {
+                        usize::MAX
+                    };
+                    let GraphState { queues, owed, .. } = &mut *state;
+                    let dropped = enqueue(
+                        &mut queues[target],
+                        &mut owed[target],
+                        target_port,
+                        token.clone(),
+                        cap,
+                    );
+                    if dropped > 0 {
+                        shared.emitter.emit(FlowEvent::Dropped {
+                            node: self.node_id(target),
+                            what: DropKind::Packets,
+                            count: dropped,
+                        });
+                    }
                 }
                 if self.can_fire(&state, target) {
                     if !state.ready.contains(&target) {
                         state.ready.push_back(target);
                     }
-                } else if !state.busy[target] {
+                } else if state.busy[target] == 0
+                    && data
+                    && self.fire_rules[target] == FireRule::All
+                {
                     let missing = Self::missing(&state, target);
                     shared.emitter.emit(FlowEvent::Waiting {
                         node: self.node_id(target),
@@ -275,6 +496,171 @@ impl GraphRun {
             }
         }
         self.touch(&mut state);
+    }
+
+    /// A token reaches an any-input node: the pass's first packet fires it, a later one of the
+    /// same pass is dropped, and a pass in which every input was skipped is skipped.
+    fn arrive_any(
+        &self,
+        shared: &RunShared,
+        state: &mut GraphState,
+        at: usize,
+        port: &str,
+        token: Token,
+    ) {
+        let wired = self.connected[at].len();
+        let ordinal = {
+            let slot = state.any[at]
+                .ordinals
+                .entry((token.frame.clone(), port.to_owned()))
+                .or_insert(0);
+            *slot += 1;
+            *slot
+        };
+        let key = (token.frame.clone(), ordinal);
+        let taken = {
+            let pass = state.any[at].passes.entry(key.clone()).or_default();
+            pass.arrived += 1;
+            if let Item::Skip(cause) = &token.item
+                && pass.cause.is_none()
+            {
+                pass.cause.clone_from(cause);
+            }
+            pass.taken
+        };
+        if token.is_data() {
+            match taken {
+                None => {
+                    state.firings[at] += 1;
+                    let firing = state.firings[at];
+                    if let Some(pass) = state.any[at].passes.get_mut(&key) {
+                        pass.taken = Some(firing);
+                    }
+                    state.any[at].ready.push_back(AnyEntry::Fire {
+                        port: port.to_owned(),
+                        token,
+                        firing,
+                    });
+                }
+                Some(firing) => shared.emitter.emit(FlowEvent::Note {
+                    node: self.node_id(at),
+                    firing,
+                    level: Level::Info,
+                    text: format!(
+                        "input \"{port}\" came after this pass had gone out; it was dropped"
+                    ),
+                    record: None,
+                }),
+            }
+        }
+        let complete = state.any[at]
+            .passes
+            .get(&key)
+            .is_some_and(|pass| pass.arrived >= wired);
+        if complete
+            && let Some(pass) = state.any[at].passes.remove(&key)
+            && pass.taken.is_none()
+        {
+            state.any[at].ready.push_back(AnyEntry::Skip {
+                frame: key.0,
+                cause: pass.cause,
+            });
+        }
+    }
+
+    /// What `at` does next, taken off its inputs: a firing or a skipped pass.
+    fn next_step(&self, state: &mut GraphState, at: usize) -> Option<Step> {
+        if !self.free(state, at) {
+            return None;
+        }
+        match self.fire_rules[at] {
+            FireRule::Any => match state.any[at].ready.pop_front()? {
+                AnyEntry::Fire {
+                    port,
+                    token,
+                    firing,
+                } => {
+                    let mut inputs = Inputs::default();
+                    let mut refs = Vec::new();
+                    if let Item::Data(packet, value) = token.item {
+                        inputs.packets.insert(port, value);
+                        refs.push(packet);
+                    }
+                    Some(Step::Fire {
+                        firing,
+                        frame: token.frame,
+                        inputs,
+                        refs,
+                    })
+                }
+                AnyEntry::Skip { frame, cause } => Some(Step::Skip { frame, cause }),
+            },
+            FireRule::All => {
+                if self.connected[at].is_empty() {
+                    // A start node, queued once when the run began.
+                    state.firings[at] += 1;
+                    return Some(Step::Fire {
+                        firing: state.firings[at],
+                        frame: Frame::new(),
+                        inputs: Inputs::default(),
+                        refs: Vec::new(),
+                    });
+                }
+                let picks = group(&state.queues[at])?;
+                let mut tokens = Vec::with_capacity(picks.len());
+                for ((port, queue), pick) in state.queues[at].iter_mut().zip(picks) {
+                    if let Some(token) = queue.remove(pick) {
+                        tokens.push((port.clone(), token));
+                    }
+                }
+                let frame = tokens
+                    .first()
+                    .map(|(_, token)| token.frame.clone())
+                    .unwrap_or_default();
+                if let Some(cause) = tokens.iter().find_map(|(_, token)| match &token.item {
+                    Item::Skip(cause) => Some(cause.clone()),
+                    Item::Data(..) => None,
+                }) {
+                    return Some(Step::Skip { frame, cause });
+                }
+                let mut inputs = Inputs::default();
+                let mut refs = Vec::new();
+                for (port, token) in tokens {
+                    if let Item::Data(packet, value) = token.item {
+                        inputs.packets.insert(port, value);
+                        refs.push(packet);
+                    }
+                }
+                state.firings[at] += 1;
+                Some(Step::Fire {
+                    firing: state.firings[at],
+                    frame,
+                    inputs,
+                    refs,
+                })
+            }
+        }
+    }
+
+    /// `at` sat a pass out: say so, and send the skip on down every wire out of it.
+    fn skip(&self, shared: &RunShared, at: usize, frame: &Frame, cause: Option<SkipCause>) {
+        self.state.borrow_mut().skipped[at] += 1;
+        shared.emitter.emit(FlowEvent::Skipped {
+            node: self.node_id(at),
+            frame: frame.clone(),
+            because: cause.clone(),
+        });
+        for port in &self.routed[at] {
+            self.route(
+                shared,
+                at,
+                port,
+                Token {
+                    frame: frame.clone(),
+                    item: Item::Skip(cause.clone()),
+                },
+            );
+        }
     }
 
     pub(crate) fn saw(&self, at: usize, verdict: &Verdict) {
@@ -294,6 +680,27 @@ impl GraphRun {
         state.outputs.insert(key.to_owned(), value);
         self.touch(&mut state);
     }
+}
+
+/// The place in each of a node's input queues of the tokens it fires with next: the first token
+/// of its first input that every other input has a token of the same pass for, each the first of
+/// that pass. Outside loops every frame is empty, so this is the head of every queue.
+fn group(queues: &IndexMap<String, VecDeque<Token>>) -> Option<Vec<usize>> {
+    if queues.values().any(VecDeque::is_empty) {
+        return None;
+    }
+    let driver = queues.values().next()?;
+    'candidates: for (first, token) in driver.iter().enumerate() {
+        let mut picks = vec![first];
+        for queue in queues.values().skip(1) {
+            match queue.iter().position(|other| other.frame == token.frame) {
+                Some(pick) => picks.push(pick),
+                None => continue 'candidates,
+            }
+        }
+        return Some(picks);
+    }
+    None
 }
 
 /// What a graph run ends with, besides the state it leaves.
@@ -357,6 +764,9 @@ struct Done {
     ms: f64,
 }
 
+/// Firings in flight, by node and firing.
+type InFlight = HashSet<(usize, u32)>;
+
 /// Runs one graph to its end. Boxed: a module's firing runs a graph inside a graph.
 fn run_graph<'c>(
     shared: &'c Rc<RunShared>,
@@ -378,7 +788,7 @@ fn run_graph<'c>(
             }
         }
         let mut running: FuturesUnordered<LocalBoxFuture<'c, Done>> = FuturesUnordered::new();
-        let mut in_flight: HashMap<usize, u32> = HashMap::new();
+        let mut in_flight = InFlight::new();
         let cause = loop {
             dispatch(shared, graph, compiled, &mut running, &mut in_flight);
             {
@@ -395,8 +805,8 @@ fn run_graph<'c>(
             }
             let only_sources = !in_flight.is_empty()
                 && in_flight
-                    .keys()
-                    .all(|&at| matches!(graph.behaviours[at], Some(Behaviour::Source)));
+                    .iter()
+                    .all(|&(at, _)| matches!(graph.behaviours[at], Some(Behaviour::Source)));
             let idle_at = top
                 .as_ref()
                 .map(|top| later(graph.state.borrow().last_activity, top.idle));
@@ -416,8 +826,9 @@ fn run_graph<'c>(
                 () = cancelled_opt(parent.as_ref()), if parent.is_some() => break EndCause::Interrupted,
             }
         };
-        let mut busy_at_stop: Vec<usize> = in_flight.keys().copied().collect();
+        let mut busy_at_stop: Vec<usize> = in_flight.iter().map(|&(at, _)| at).collect();
         busy_at_stop.sort_unstable();
+        busy_at_stop.dedup();
         if !running.is_empty() {
             graph.stop.abort();
             let grace = tokio::time::sleep(STOP_GRACE);
@@ -472,10 +883,10 @@ fn dispatch<'c>(
     graph: &'c Rc<GraphRun>,
     compiled: &'c Compiled,
     running: &mut FuturesUnordered<LocalBoxFuture<'c, Done>>,
-    in_flight: &mut HashMap<usize, u32>,
+    in_flight: &mut InFlight,
 ) {
     loop {
-        let (at, firing, inputs, refs) = {
+        let (at, step) = {
             let mut state = graph.state.borrow_mut();
             if state.failure.is_some() {
                 return;
@@ -483,52 +894,67 @@ fn dispatch<'c>(
             let Some(at) = state.ready.pop_front() else {
                 return;
             };
-            if state.busy[at] {
-                continue;
-            }
-            let mut inputs = Inputs::default();
-            let mut refs = Vec::new();
             // A node queued at start has no inputs; one queued by a packet may have lost the
             // packet's sibling to a dropped queue entry since.
-            if state.queues[at].values().any(VecDeque::is_empty) {
+            let Some(step) = graph.next_step(&mut state, at) else {
                 continue;
-            }
-            for (port, queue) in &mut state.queues[at] {
-                if let Some((packet, value)) = queue.pop_front() {
-                    inputs.packets.insert(port.clone(), value);
-                    refs.push(packet);
-                }
-            }
-            state.busy[at] = true;
-            state.firings[at] += 1;
-            (at, state.firings[at], inputs, refs)
+            };
+            (at, step)
         };
-        let Some(node) = compiled.nodes[at].node.as_deref() else {
-            continue;
-        };
-        shared.emitter.emit(FlowEvent::FiringStart {
-            node: graph.node_id(at),
-            firing,
-            inputs: refs.clone(),
-        });
-        in_flight.insert(at, firing);
-        let ctx = NodeCtx {
-            shared: Rc::clone(shared),
-            graph: Rc::clone(graph),
-            node: at,
-            firing,
-            parents: refs.iter().map(|packet| packet.id).collect(),
-        };
-        running.push(Box::pin(async move {
-            let started = Instant::now();
-            let result = node.fire(&ctx, inputs).await;
-            Done {
-                node: at,
+        match step {
+            Step::Skip { frame, cause } => graph.skip(shared, at, &frame, cause),
+            Step::Fire {
                 firing,
-                result,
-                ms: started.elapsed().as_secs_f64() * 1000.0,
+                frame,
+                inputs,
+                refs,
+            } => {
+                let Some(node) = compiled.nodes[at].node.as_deref() else {
+                    continue;
+                };
+                {
+                    let mut state = graph.state.borrow_mut();
+                    state.busy[at] += 1;
+                    state.records.insert(
+                        (at, firing),
+                        FiringRecord {
+                            frame: frame.clone(),
+                            emitted: Vec::new(),
+                        },
+                    );
+                }
+                shared.emitter.emit(FlowEvent::FiringStart {
+                    node: graph.node_id(at),
+                    firing,
+                    inputs: refs.clone(),
+                    frame: frame.clone(),
+                });
+                in_flight.insert((at, firing));
+                let ctx = NodeCtx {
+                    shared: Rc::clone(shared),
+                    graph: Rc::clone(graph),
+                    node: at,
+                    firing,
+                    frame,
+                    parents: refs.iter().map(|packet| packet.id).collect(),
+                };
+                running.push(Box::pin(async move {
+                    let started = Instant::now();
+                    let result = node.fire(&ctx, inputs).await;
+                    Done {
+                        node: at,
+                        firing,
+                        result,
+                        ms: started.elapsed().as_secs_f64() * 1000.0,
+                    }
+                }));
             }
-        }));
+        }
+        // A node with more passes waiting, or whose firings overlap, goes again.
+        let mut state = graph.state.borrow_mut();
+        if graph.can_fire(&state, at) && !state.ready.contains(&at) {
+            state.ready.push_back(at);
+        }
     }
 }
 
@@ -539,11 +965,11 @@ fn exit_byte(exit: Exit) -> ExitCode {
 fn finish(
     shared: &RunShared,
     graph: &GraphRun,
-    in_flight: &mut HashMap<usize, u32>,
+    in_flight: &mut InFlight,
     done: Done,
     stopping: bool,
 ) {
-    in_flight.remove(&done.node);
+    in_flight.remove(&(done.node, done.firing));
     let (status, error) = match &done.result {
         Ok(()) => (FiringStatus::Ok, None),
         Err(NodeError::Stopped) if stopping || graph.stop.aborted() => {
@@ -557,6 +983,15 @@ fn finish(
             }),
         ),
     };
+    if graph.overlaps(done.node) {
+        release(
+            shared,
+            graph,
+            done.node,
+            done.firing,
+            status == FiringStatus::Ok,
+        );
+    }
     shared.emitter.emit(FlowEvent::FiringEnd {
         node: graph.node_id(done.node),
         firing: done.firing,
@@ -564,8 +999,37 @@ fn finish(
         ms: done.ms,
         error,
     });
+    let record = graph
+        .state
+        .borrow_mut()
+        .records
+        .remove(&(done.node, done.firing));
+    if status == FiringStatus::Ok
+        && !stopping
+        && graph.roles[done.node] == Role::Router
+        && let Some(record) = record
+    {
+        // The branches a router left: each ends its path with a skip, so what joins them back
+        // hears from both.
+        for port in &graph.routed[done.node] {
+            if !record.emitted.contains(port) {
+                graph.route(
+                    shared,
+                    done.node,
+                    port,
+                    Token {
+                        frame: record.frame.clone(),
+                        item: Item::Skip(Some(SkipCause {
+                            node: graph.node_id(done.node),
+                            port: port.clone(),
+                        })),
+                    },
+                );
+            }
+        }
+    }
     let mut state = graph.state.borrow_mut();
-    state.busy[done.node] = false;
+    state.busy[done.node] = state.busy[done.node].saturating_sub(1);
     if let Err(error) = done.result
         && status == FiringStatus::Failed
         && !stopping
@@ -580,6 +1044,47 @@ fn finish(
         state.ready.push_back(done.node);
     }
     graph.touch(&mut state);
+}
+
+/// Sends what an overlapping node's firings held, in firing order, as far as every earlier
+/// firing has finished: a firing that failed or stopped sends nothing.
+fn release(shared: &RunShared, graph: &GraphRun, at: usize, firing: u32, ok: bool) {
+    {
+        let mut state = graph.state.borrow_mut();
+        let held = state.held.entry(at).or_default();
+        let slot = held.entry(firing).or_default();
+        slot.done = true;
+        if !ok {
+            slot.sends.clear();
+        }
+    }
+    loop {
+        let next = {
+            let mut state = graph.state.borrow_mut();
+            let busy: Vec<u32> = state
+                .records
+                .keys()
+                .filter(|(node, _)| *node == at)
+                .map(|&(_, firing)| firing)
+                .filter(|&running| running != firing)
+                .collect();
+            let held = state.held.entry(at).or_default();
+            let Some((&first, slot)) = held.iter().next() else {
+                return;
+            };
+            // A firing still running before this one holds the line.
+            if !slot.done || busy.iter().any(|&running| running < first) {
+                return;
+            }
+            held.remove(&first).map(|slot| (first, slot))
+        };
+        let Some((first, slot)) = next else {
+            return;
+        };
+        for (port, value) in slot.sends {
+            graph.send_now(shared, at, first, &slot.frame, &slot.parents, &port, value);
+        }
+    }
 }
 
 /// Runs a module's flow inside the firing `ctx`; its Output keys come back.

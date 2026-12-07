@@ -19,8 +19,8 @@ use super::requests::{RequestBridge, RequestJob};
 use super::schedule::{GraphRun, run_nested};
 use super::{FlowEventSink, FlowRunArgs, NodeError};
 use crate::wire::{
-    FlowEnvelope, FlowEvent, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId, PacketRef, Record,
-    ResolvedInput, Verdict,
+    FlowEnvelope, FlowEvent, Frame, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId, PacketRef,
+    Record, ResolvedInput, Verdict,
 };
 
 const PACKET_CONTENT_TYPE: &str = "application/json";
@@ -244,6 +244,8 @@ pub struct NodeCtx {
     pub(crate) graph: Rc<GraphRun>,
     pub(crate) node: usize,
     pub(crate) firing: u32,
+    /// The loop passes the firing runs for, outermost first; empty outside any loop.
+    pub(crate) frame: Frame,
     /// The packets this firing consumed; every packet it emits names them as parents.
     pub(crate) parents: Vec<PacketId>,
 }
@@ -262,16 +264,7 @@ impl NodeCtx {
 
     /// Sends `value` out of `port` to every connected input.
     pub fn emit(&self, port: &str, value: Value) {
-        let packet = self.shared.packet(value.clone());
-        self.shared.emitter.emit(FlowEvent::Emit {
-            node: self.node_id(),
-            firing: self.firing,
-            port: port.to_owned(),
-            packet: packet.clone(),
-            parents: self.parents.clone(),
-        });
-        self.graph
-            .route(&self.shared, self.node, port, packet, value);
+        self.graph.send(self, port, value);
     }
 
     pub fn note(&self, level: Level, text: impl Into<String>, record: Option<Record>) {

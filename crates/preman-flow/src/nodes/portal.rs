@@ -11,8 +11,8 @@ use serde_json::Value;
 use crate::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, FieldKind, FieldSpec, KindDescriptor, NodeKind, PaletteGroup,
-    PortRole, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, Concurrency, FieldKind, FieldSpec, FireRule, Glyph, KindDescriptor,
+    NodeKind, PaletteGroup, PortRole, PortSpec, Role, ValueShape, text,
 };
 
 const IN: &str = "in";
@@ -49,6 +49,12 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: None,
     summary_field: Some(text(NAME)),
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Carry a wire across the canvas"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 pub struct In;

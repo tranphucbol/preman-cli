@@ -10,7 +10,7 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::flow::{
-    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, KindDescriptor, PaletteGroup, Position,
+    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, Glyph, KindDescriptor, PaletteGroup, Position,
 };
 use protocol::history::{FlowRunQuery, FlowRunRow};
 use protocol::{DocumentKind, EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
@@ -583,6 +583,7 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
     match group {
         PaletteGroup::Requests => (icons::REQUEST, "text-method-get"),
         PaletteGroup::Logic => (icons::LOGIC, "text-method-patch"),
+        PaletteGroup::Looping => (icons::REPEAT, "text-method-patch"),
         PaletteGroup::Data => (icons::DATA, "text-method-put"),
         PaletteGroup::Messaging => (icons::MESSAGING, "text-method-grpc"),
         PaletteGroup::Callbacks => (icons::CALLBACK, "text-method-post"),
@@ -594,10 +595,21 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
 /// until a picked request says otherwise; the card reads that request (`flow_canvas::node_glyph`).
 pub fn kind_glyph(kind: &KindDescriptor) -> (&'static str, &'static str) {
     let (path, tint) = group_glyph(kind.group);
+    let own = match kind.glyph {
+        Glyph::Group => path,
+        Glyph::Split => icons::SPLIT,
+        Glyph::Braces => icons::BRACES,
+        Glyph::Code => icons::CODE,
+        Glyph::Timer => icons::TIMER,
+        Glyph::Merge => icons::MERGE,
+        Glyph::Repeat => icons::REPEAT,
+        Glyph::ListNumbers => icons::LIST_NUMBERS,
+        Glyph::Tray => icons::TRAY,
+    };
     if Sections::of(kind).request.is_some() {
         (icons::HTTP_REQUEST, tint)
     } else {
-        (path, tint)
+        (own, tint)
     }
 }
 

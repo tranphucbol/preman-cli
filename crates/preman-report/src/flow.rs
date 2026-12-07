@@ -357,6 +357,7 @@ mod tests {
             envelope(
                 1,
                 FlowEvent::FiringStart {
+                    frame: Vec::new(),
                     node: "l0gin001".to_owned(),
                     firing: 1,
                     inputs: Vec::new(),

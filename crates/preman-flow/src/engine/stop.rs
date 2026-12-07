@@ -226,8 +226,11 @@ fn failed(report: &GraphReport<'_>) -> (StopReason, Exit) {
 fn stuck(report: &GraphReport<'_>) -> Option<StopReason> {
     let state = report.state;
     let partial = (0..report.compiled.nodes.len()).find(|&at| {
+        // A skip left over is not a wait: the path it came down was not taken.
         let queues = &state.queues[at];
-        queues.values().any(|queue| !queue.is_empty())
+        queues
+            .values()
+            .any(|queue| queue.iter().any(super::schedule::Token::is_data))
             && queues.values().any(std::collections::VecDeque::is_empty)
     });
     let target = partial.or_else(|| {
@@ -237,6 +240,7 @@ fn stuck(report: &GraphReport<'_>) -> Option<StopReason> {
         (0..report.compiled.nodes.len()).find(|&at| {
             report.compiled.nodes[at].is_output()
                 && state.firings[at] == 0
+                && state.skipped[at] == 0
                 && !report.graph.connected(at).is_empty()
         })
     })?;

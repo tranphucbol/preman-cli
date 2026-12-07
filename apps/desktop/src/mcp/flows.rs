@@ -216,6 +216,7 @@ pub fn summary(events: &[FlowEnvelope], packets: &[FlowPacket], titles: &Titles)
     let mut at: HashMap<(String, u32), usize> = HashMap::new();
     let mut misses: Vec<((String, &'static str), Misses)> = Vec::new();
     let mut dropped: Vec<Value> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
     let mut previews: Vec<(PacketId, u64, String, bool)> = Vec::new();
     for envelope in events {
         if answer.is_empty() {
@@ -357,6 +358,13 @@ pub fn summary(events: &[FlowEnvelope], packets: &[FlowPacket], titles: &Titles)
                     found.examples.push(example);
                 }
             }
+            FlowEvent::Skipped { node, because, .. } => {
+                let mut entry = json!({ "node": node, "title": title(titles, node) });
+                if let Some(because) = because {
+                    entry["because"] = json!({ "node": because.node, "port": because.port });
+                }
+                skipped.push(entry);
+            }
             FlowEvent::Dropped { node, what, count } => {
                 dropped.push(json!({ "node": node, "title": title(titles, node), "what": what, "count": count }));
             }
@@ -416,6 +424,13 @@ pub fn summary(events: &[FlowEnvelope], packets: &[FlowPacket], titles: &Titles)
                 .collect::<Vec<_>>()
         ),
     );
+    if !skipped.is_empty() {
+        let (skipped, total) = ends(skipped, DROPS_AT_EACH_END);
+        if let Some(total) = total {
+            truncated.insert("skipped".into(), json!({ "shown": skipped.len(), "total": total }));
+        }
+        answer.insert("skipped".into(), Value::Array(skipped));
+    }
     if !dropped.is_empty() {
         let (dropped, total) = ends(dropped, DROPS_AT_EACH_END);
         if let Some(total) = total {
@@ -520,6 +535,7 @@ mod tests {
             envelope(
                 0,
                 FlowEvent::FiringStart {
+                    frame: Vec::new(),
                     node: "l0gin001".to_owned(),
                     firing: 1,
                     inputs: Vec::new(),
@@ -528,6 +544,7 @@ mod tests {
             envelope(
                 1,
                 FlowEvent::Emit {
+                    frame: Vec::new(),
                     node: "l0gin001".to_owned(),
                     firing: 1,
                     port: "success".to_owned(),
@@ -589,11 +606,13 @@ mod tests {
     fn firing(node: &str, firing: u32, packet: PacketRef) -> [FlowEvent; 3] {
         [
             FlowEvent::FiringStart {
+                frame: Vec::new(),
                 node: node.to_owned(),
                 firing,
                 inputs: Vec::new(),
             },
             FlowEvent::Emit {
+                frame: Vec::new(),
                 node: node.to_owned(),
                 firing,
                 port: "success".to_owned(),
@@ -645,6 +664,7 @@ mod tests {
         let mut events = vec![envelope(
             0,
             FlowEvent::FiringStart {
+                frame: Vec::new(),
                 node: "pr0f1le1".to_owned(),
                 firing: 1,
                 inputs: Vec::new(),

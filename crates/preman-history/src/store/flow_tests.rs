@@ -53,6 +53,7 @@ impl Run {
 
     fn firing(&mut self, node: &str, status: FiringStatus) {
         self.push(FlowEvent::FiringStart {
+            frame: Vec::new(),
             node: node.to_owned(),
             firing: 1,
             inputs: Vec::new(),
@@ -308,6 +309,7 @@ fn given_a_long_packet_when_recorded_then_it_is_read_whole_from_the_body_store_a
     };
     for packet in [&long, &short] {
         run.push(FlowEvent::Emit {
+            frame: Vec::new(),
             node: REQUEST_NODE.to_owned(),
             firing: 1,
             port: "success".to_owned(),
@@ -334,6 +336,7 @@ fn given_a_packet_the_body_store_let_go_when_read_alone_then_the_history_has_it(
     lock(&fake.bodies).insert("body-5".to_owned(), whole.clone().into_bytes());
     let mut run = Run::new("flow-7");
     run.push(FlowEvent::Emit {
+        frame: Vec::new(),
         node: REQUEST_NODE.to_owned(),
         firing: 1,
         port: "success".to_owned(),

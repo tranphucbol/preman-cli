@@ -464,12 +464,13 @@ fn given_a_timeout_and_idle_past_the_clock_when_run_then_the_flow_still_complete
 }
 
 #[test]
-fn given_a_node_that_never_fired_when_the_run_ends_then_stop_names_the_first_missing_input() {
+fn given_a_branch_fed_only_by_a_failure_when_the_request_succeeds_then_the_branch_is_skipped_to_the_end()
+ {
     let ws = Ws::new();
     ws.write_flow(
         FLOW,
         &flow_doc(
-            "stuck",
+            "failure branch",
             json!({
                 "st4rt001": start(&[("in0url01", "http_url")]),
                 "ech00001": request("Echo Get Body", &[("ev1", "http_url", "")]),
@@ -487,7 +488,58 @@ fn given_a_node_that_never_fired_when_the_run_ends_then_stop_names_the_first_mis
         ),
     );
     let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
-    assert_eq!(outcome.exit_code, Exit::Cli);
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    let skipped: Vec<&str> = outcome
+        .events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            FlowEvent::Skipped { node, .. } => Some(node.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(skipped, ["l0gin001", "pr0f1le1", "0utput01"]);
+}
+
+#[test]
+fn given_a_node_that_never_fired_when_the_run_ends_then_stop_names_the_first_missing_input() {
+    let ws = Ws::new();
+    // The inner flow's Output sits on a failure branch: the request succeeds, so the module
+    // ends without a packet on its port and nothing downstream hears of it.
+    ws.write_flow(
+        "inner.flow",
+        &flow_doc(
+            "inner",
+            json!({
+                "n0start1": start(&[("n0url001", "http_url")]),
+                "n0ech001": request("Echo Get Body", &[("ev1", "http_url", "")]),
+                "n0out001": output(&[("n0echo01", "echo")]),
+            }),
+            json!({
+                "c1": connection("n0start1", "output|n0url001", "n0ech001", "requestVariables|ev1"),
+                "c2": connection("n0ech001", "failure", "n0out001", "outputs|n0echo01"),
+            }),
+        ),
+    );
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "stuck",
+            json!({
+                "st4rt001": start(&[("in0url01", "http_url")]),
+                "m0dule01": titled(module("inner.flow"), "Inner"),
+                "pr0f1le1": request("Profile", &[("pv1", "http_url", ""), ("pv2", "token", "body.data.token")]),
+                "0utput01": output(&[("o1", "profile")]),
+            }),
+            json!({
+                "c1": connection("st4rt001", "output|in0url01", "m0dule01", "inputs|n0url001"),
+                "c3": connection("st4rt001", "output|in0url01", "pr0f1le1", "requestVariables|pv1"),
+                "c4": connection("m0dule01", "outputs|n0echo01", "pr0f1le1", "requestVariables|pv2"),
+                "c5": connection("pr0f1le1", "success", "0utput01", "outputs|o1"),
+            }),
+        ),
+    );
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    assert_eq!(outcome.exit_code, Exit::Cli, "{}", outcome.sentence);
     match &outcome.stop {
         StopReason::Stuck { node, port, .. } => {
             assert_eq!(node, "pr0f1le1");
@@ -495,9 +547,12 @@ fn given_a_node_that_never_fired_when_the_run_ends_then_stop_names_the_first_mis
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        outcome.sentence,
-        "Profile never ran. Its input \"token\" got no packet because Echo Get Body never emitted \"Failure\"."
+    assert!(
+        outcome.sentence.starts_with(
+            "Profile never ran. Its input \"token\" got no packet because Inner never emitted "
+        ),
+        "{}",
+        outcome.sentence
     );
 }
 

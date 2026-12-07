@@ -40,7 +40,13 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": null
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "The flow's inputs",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "task/http-request@2",
@@ -145,7 +151,13 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": null
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Send a saved request",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "router"
   },
   {
     "typeId": "value/reference@2",
@@ -193,7 +205,13 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": "value"
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "A value of its own",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "portal/in@1",
@@ -232,7 +250,100 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": "value"
+    "summaryField": "value",
+    "aliases": [],
+    "blurb": "Carry a wire across the canvas",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/delay@1",
+    "title": "Delay",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "in",
+        "label": "In",
+        "role": "data",
+        "required": true,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Out",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [
+      {
+        "key": "ms",
+        "label": "Wait",
+        "kind": {
+          "kind": "duration"
+        },
+        "required": true,
+        "help": "How long each packet waits before it goes on."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "ms",
+    "aliases": [],
+    "blurb": "Wait, then pass the packet on",
+    "glyph": "timer",
+    "fire": "all",
+    "concurrency": "each",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/or@1",
+    "title": "OR",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "a",
+        "label": "A",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      },
+      {
+        "id": "b",
+        "label": "B",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Out",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Pass on whichever branch arrives",
+    "glyph": "merge",
+    "fire": "any",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "ev/output@2",
@@ -267,7 +378,13 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": null
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "The flow's result",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "output/viewer@1",
@@ -303,7 +420,13 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": null
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Show what arrives",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   },
   {
     "typeId": "system/module@1",
@@ -355,6 +478,12 @@
     ],
     "feature": null,
     "itemNoun": null,
-    "summaryField": "flowId"
+    "summaryField": "flowId",
+    "aliases": [],
+    "blurb": "Run another flow",
+    "glyph": "group",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
   }
 ]

@@ -12,8 +12,8 @@ use preman_flow::Resource;
 use preman_flow::engine::{Inputs, NodeCtx, NodeError, Ports, WorkspaceView};
 use preman_flow::file::RawNode;
 use preman_flow::kind::{
-    Behaviour, CompiledNode, FieldKind, FieldSpec, KindDescriptor, NodeKind, PaletteGroup,
-    PortRole, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, Concurrency, FieldKind, FieldSpec, FireRule, Glyph, KindDescriptor,
+    NodeKind, PaletteGroup, PortRole, PortSpec, Role, ValueShape, text,
 };
 use preman_flow::path::ValuePath;
 use preman_flow::wire::{ItemPreview, MissReason, Verdict};
@@ -106,6 +106,12 @@ static TICKS_DESCRIPTOR: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: Some(text("record")),
     summary_field: None,
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Ticks on a timer"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 pub struct Ticks;
@@ -210,6 +216,12 @@ static AWAIT_DESCRIPTOR: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: Some(text("callback")),
     summary_field: None,
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Wait for a callback"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 pub struct Await;

@@ -15,8 +15,9 @@ use serde_json::{Map, Value};
 use crate::engine::{Compiled, Inputs, NodeCtx, NodeError, PortDef, Ports, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, DynamicPorts, FieldKind, FieldSpec, FlowPort, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, FlowPort,
+    Glyph, KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
+    ValueShape, text,
 };
 
 const FLOW_ID: &str = "flowId";
@@ -69,6 +70,12 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: None,
     summary_field: Some(text(FLOW_ID)),
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Run another flow"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Plain,
 };
 
 pub struct Module;

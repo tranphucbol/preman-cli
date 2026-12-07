@@ -3,16 +3,16 @@
 //! no front end.
 
 pub use preman_flow::kind::{
-    Behaviour, DynamicPorts, EntryModes, FieldKind, FieldSpec, KindDescriptor, PaletteGroup, PortRole, PortSide,
-    PortSource, PortSpec, ValueShape,
+    Behaviour, Concurrency, DynamicPorts, EntryModes, FieldKind, FieldSpec, FireRule, Glyph, KindDescriptor,
+    PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role, ValueShape,
 };
 /// The run log's rows and stop sentences, so the CLI and the window print the same words.
 pub use preman_flow::log;
 pub use preman_flow::wire::{
     Canceller, DropKind, FailedTest, FiringStatus, FlowDocument, FlowEditOp, FlowEditResult, FlowEnvelope, FlowEvent,
-    FlowOutcomeWire, FlowView, ItemPreview, Level, Listening, MissReason, NamedPacket, NodeErrorWire, NodeId, NodeName,
-    NodeView, PacketId, PacketRef, PortId, PortView, Position, Record, ResolvedInput, ScenarioView, StopReason,
-    StuckCause, Verdict, Waited, duration, emitted, lineage,
+    FlowOutcomeWire, FlowView, Frame, FrameKey, ItemPreview, Level, Listening, MissReason, NamedPacket, NodeErrorWire,
+    NodeId, NodeName, NodeView, PacketId, PacketRef, PortId, PortView, Position, Record, ResolvedInput, ScenarioView,
+    SkipCause, StopReason, StuckCause, Verdict, Waited, duration, emitted, lineage,
 };
 
 use serde::{Deserialize, Serialize};

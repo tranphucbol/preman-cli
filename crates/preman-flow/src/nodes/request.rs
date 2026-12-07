@@ -17,8 +17,9 @@ use super::{as_text, config_entries, entry_str, list_ports};
 use crate::engine::{Inputs, NodeCtx, NodeError, Ports, RequestJob, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, DynamicPorts, EntryModes, FieldKind, FieldSpec, KindDescriptor,
-    NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, ValueShape, text,
+    Behaviour, CompiledNode, Concurrency, DynamicPorts, EntryModes, FieldKind, FieldSpec, FireRule,
+    Glyph, KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
+    ValueShape, text,
 };
 use crate::path::ValuePath;
 use crate::wire::{FailedTest, ResolvedInput};
@@ -135,6 +136,12 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     feature: None,
     item_noun: None,
     summary_field: None,
+    aliases: Cow::Borrowed(&[]),
+    blurb: text("Send a saved request"),
+    glyph: Glyph::Group,
+    fire: FireRule::All,
+    concurrency: Concurrency::Serial,
+    role: Role::Router,
 };
 
 pub struct Request;

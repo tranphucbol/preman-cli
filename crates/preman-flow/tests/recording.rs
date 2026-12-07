@@ -95,10 +95,9 @@ fn given_a_flow_without_logic_blocks_when_it_runs_then_its_events_match_the_phas
             std::fs::create_dir_all(&dir).expect("the recordings dir");
             std::fs::write(&path, &text).expect("write the recording");
         }
-        let committed: Value = serde_json::from_str(
-            &std::fs::read_to_string(&path).expect("the committed recording"),
-        )
-        .expect("the recording is JSON");
+        let committed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("the committed recording"))
+                .expect("the recording is JSON");
         let want = committed["events"].as_array().cloned().unwrap_or_default();
         if let Some(difference) = first_difference(&events, &want) {
             panic!(

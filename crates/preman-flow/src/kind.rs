@@ -41,6 +41,82 @@ pub struct KindDescriptor {
     /// reading at a glance; without it a card names the request a `RequestRef` field points at.
     #[serde(default)]
     pub summary_field: Option<Text>,
+    /// Older type ids the kind also reads, so a file written before a block's id settled still
+    /// opens; the file keeps the id it was written with.
+    #[serde(default)]
+    pub aliases: List<Text>,
+    /// One line the palette writes under the title.
+    #[serde(default)]
+    pub blurb: Text,
+    #[serde(default)]
+    pub glyph: Glyph,
+    #[serde(default)]
+    pub fire: FireRule,
+    #[serde(default)]
+    pub concurrency: Concurrency,
+    #[serde(default)]
+    pub role: Role,
+}
+
+impl KindDescriptor {
+    /// The kind reads nodes written with `type_id`: its own id or one of its aliases.
+    #[must_use]
+    pub fn reads(&self, type_id: &str) -> bool {
+        self.type_id == type_id || self.aliases.iter().any(|alias| alias == type_id)
+    }
+}
+
+/// The mark a block's tile and card draw. A closed set the page maps to its icons, so a new kind
+/// that picks one needs no page code; `Group` draws its palette group's mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Glyph {
+    #[default]
+    Group,
+    Split,
+    Braces,
+    Code,
+    Timer,
+    Merge,
+    Repeat,
+    ListNumbers,
+    Tray,
+}
+
+/// When a node's inputs are enough to fire it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FireRule {
+    /// Every connected input holds a packet of the same pass.
+    #[default]
+    All,
+    /// The first connected input to hold a packet fires it; the rest of the pass is dropped.
+    Any,
+}
+
+/// Whether a node's firings may overlap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Concurrency {
+    /// One firing at a time.
+    #[default]
+    Serial,
+    /// A firing per arrival, running together; what they emit leaves in arrival order.
+    Each,
+}
+
+/// What a node does to the run's path and passes, which the scheduler reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Role {
+    #[default]
+    Plain,
+    /// Emits on some of its outputs; the ones it leaves end their path with a skip.
+    Router,
+    /// Opens a pass per item and emits each on its outputs.
+    LoopOpen,
+    /// Gathers the passes the nearest loop opened back into one packet.
+    LoopClose,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +124,7 @@ pub struct KindDescriptor {
 pub enum PaletteGroup {
     Requests,
     Logic,
+    Looping,
     Data,
     Messaging,
     Callbacks,
