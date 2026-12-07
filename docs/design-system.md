@@ -531,7 +531,10 @@ variables`), a 40px row each with its handle on the left and on the right an inl
   kind says its entries can read a path (a request's variables), a reading entry always shows its
   chip (`whole value` when wired with no path, `pick a path` when not wired) and a press on it
   opens the path picker; an entry holding its own value reads `= value`; a last row, `+ Add
-variable`, adds a reading entry;
+variable`, adds a reading entry. After a run, a reading entry shows what it read beside its chip,
+  one line in `text-2xs` mono `ink-faint` (`danger` for a path that found nothing, `not resolved`
+  when the firing ended before reading), the whole value in its tooltip; while editing it shows
+  nothing;
 - a sink's value: the status as a bordered chip, then the JSON tree.
 
 Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target around them. Wires are
@@ -540,7 +543,9 @@ its middle (`bg-panel`, `border-line-strong`, `danger` on hover, the same size a
 right click offers `Delete connection`; a wire's end dragged off its input and dropped on empty
 canvas comes off. Values are never written on a card: the selected card's Input and Output panel,
 8px under it at its width, shows the packets as a JSON tree in the syntax colours, and its pin
-keeps it open after the card is deselected. On the Output side a field shows a quiet `Use` button
+keeps it open after the card is deselected. On the Input side an entry that reads a path shows the
+value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
+the packet it came from. On the Output side a field shows a quiet `Use` button
 on hover, which offers the request blocks after this one and wires the field to a new variable.
 Anything else is edited in the side panel's Config tab, where a request variable switches between
 `Value` and `From input` with a two-button switch in the chrome tier.
