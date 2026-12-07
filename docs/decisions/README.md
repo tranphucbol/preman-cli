@@ -124,6 +124,7 @@ code, each naming the ADRs it came from.
 | [108](108-a-branch-not-taken-sends-a-skip.md)                              | A branch not taken sends a skip                                                            |
 | [109](109-a-loop-is-a-frame-on-the-packet.md)                              | A loop is a frame on the packet                                                            |
 | [110](110-flow-expressions-run-in-preman-s-own-sandbox.md)                 | Flow expressions run in preman's own sandbox                                               |
+| [111](111-the-page-budget-takes-the-logic-blocks.md)                       | The page's size budget takes the logic blocks                                              |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -665,6 +666,7 @@ request's Failure output now completes where it used to stop. 109 puts a loop's 
 instead of running each pass as a sub-graph, so one card stays one node, and bounds a polling cycle
 with `--max-loop`. 110 runs TypeScript and FQL in the QuickJS preman already has, on a thread of its
 own, and accepts that its JSONata and Luxon subset may answer a query at an edge differently from
-Postman.
+Postman. 111 raises 106's page budgets to 4 MiB of wasm and 5 MiB in all: the rest of flows had
+used all but 6 KB of 106's headroom, and the blocks add 85 KB of wasm.
 
 `TEMPLATE.md` is the shape of a new one.

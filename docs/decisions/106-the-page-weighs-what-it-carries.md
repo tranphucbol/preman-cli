@@ -1,6 +1,7 @@
 # 106: The page's size budget is raised to what it carries
 
-Status: Accepted; amends 079 (the size of the embedded page only)
+Status: Accepted; amends 079 (the size of the embedded page only); its two budgets are raised by
+[111](111-the-page-budget-takes-the-logic-blocks.md)
 
 ## Decision
 
