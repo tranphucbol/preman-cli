@@ -522,7 +522,8 @@ both.
 | `--idle <ms>`                                                     | End the run once only listening nodes remain and none has heard anything for this long. The default is `30000`.          |
 | `--until output`                                                  | End the run as soon as an Output node has fired.                                                                         |
 | `--timeout-request <ms>`                                          | Each request's deadline. The default is `600000`.                                                                        |
-| `--timeout-script <ms>`                                           | Each script's budget. The default is `5000`.                                                                             |
+| `--timeout-script <ms>`                                           | Each script's budget, a flow script's included. The default is `5000`.                                                   |
+| `--max-loop <n>`                                                  | The most times a node on a cycle runs before the run stops. The default is `1000`.                                       |
 | `-r, --reporter <names>`                                          | `cli`, `json`, `junit`, comma-separated, as for a collection run.                                                        |
 | `--reporter-json-export <path>`, `--reporter-junit-export <path>` | Write that reporter's output to a file.                                                                                  |
 | `--log <file.ndjson>`                                             | Write every event of the run as one JSON line, as it happens.                                                            |
@@ -550,8 +551,54 @@ Completed in 27 ms. 5 nodes, 5 firings.
 
 The last line names how the run stopped: completed; a node that failed, and why; the tests a node
 failed, and the first one's message; a timeout or an idle end, and what was still waiting; a node
-stuck on an input nothing will feed; or a cancel, and who sent it. Every run is kept in the history
-file unless `PREMAN_HISTORY=off`.
+stuck on an input nothing will feed; a loop that reached `--max-loop`; or a cancel, and who sent it.
+Every run is kept in the history file unless `PREMAN_HISTORY=off`.
+
+A firing inside a loop ends its line with its pass, `[3/10]`, and the line for a node still waiting
+says which pass the innermost loop is on.
+
+### Logic and loop blocks
+
+Beside Postman's request, value, output and module blocks, preman runs nine blocks that branch,
+wait, compute and loop. Evaluate is Postman's own `logic/manipulate@1`; the other eight are written
+as `preman/<name>@1` until Postman's ids for them are known (record 107).
+
+| Block     | Inputs                | Outputs                 | What it does                                                                                                     |
+| --------- | --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Evaluate  | its variables         | `Result`, `Tests`       | Runs a TypeScript script or an FQL query over its variables. A script's last statement is the result.            |
+| If        | `Data`, its variables | `Then`, `Else`          | Sends `Data` to Then when its expression is true, to Else when not.                                              |
+| Condition | `Data`, its variables | one per case, `Default` | Sends `Data` out of the first case whose expression is true, or out of Default.                                  |
+| Validate  | `Data`                | `Pass`, `Fail`          | Checks `Data` against a JSON Schema. Fail carries `{ data, errors }`, each error as Ajv writes it.               |
+| Delay     | `In`                  | `Out`                   | Waits its `Wait`, then passes the packet on. Packets that arrive together leave together, in order.              |
+| OR        | `A`, `B`              | `Out`                   | Passes on whichever branch arrives first; a second packet in the same pass is dropped with a note.               |
+| Repeat    | `Count`, `Start`      | `Index`                 | Opens a loop of `Count` passes, sending `0` to `Count - 1`.                                                      |
+| For       | `List`, `Start`       | `Item`                  | Opens a loop of one pass for each item of `List`.                                                                |
+| Collect   | `Item`                | `List`, `Finish`        | Closes the loop its item comes from: once every pass has arrived, sends the items in pass order and their count. |
+
+**A branch not taken.** When If, Condition, Validate or a request sends nothing on a wired output,
+the blocks downstream of that output are skipped rather than left waiting, and the run completes.
+A skipped block reads `skipped` on the canvas and says which branch was not taken. So a request
+whose Failure output is wired, and which succeeds, ends that path skipped instead of stopping the
+run as stuck (record 108).
+
+**Scripts.** Evaluate, If and Condition read their variables as globals. A script may call
+`pm.test` and `pm.expect`; a failed test fails the block with exit `4`. `console` lines are the
+block's notes. A script has no `require`, no `fetch` and no files, and gives up after
+`--timeout-script` with `script timed out after 5 s`. TypeScript is checked when the flow compiles:
+a syntax error names its line and column. FQL is JSONata with Postman's added functions (`$uuid()`,
+`$datePlus`, `$diffDate`, `$base64encode` and the rest); calling a function FQL does not have is
+a compile error that names it (record 110).
+
+**Loops.** For and Repeat number each pass; a Collect wired from inside the loop gathers it again.
+Passes may overlap, so Collect puts the items back in pass order, leaves out a pass whose item was
+skipped, and sends `[]` at once for an empty list. A block inside the loop that also reads a wire
+from outside it reuses that value on every pass; `flow lint` warns that Postman will not draw such a
+wire. A Collect fed by no loop, or by two, does not compile (record 109).
+
+A wire may also lead back to an earlier block, for polling, when the cycle has a way out: a branch
+(If, Condition, Validate, a request with Failure wired) with an output that leaves it, or a block
+that listens. Any node on such a cycle may run `--max-loop` times; one more stops the run with
+`Stop after Poll ran 1000 times, the loop limit. Raise it with --max-loop.` and exit `1`.
 
 ## Exit codes
 
@@ -575,7 +622,7 @@ outcome for a `2`, `3` or `4` to describe. An ambiguous selector, a group select
 with no runner, an unresolved `{{token}}`, and a method whose schema will not load are all `1`.
 
 `flow run` uses all five, for the worst outcome of any node: `1` when the flow cannot be read or
-does not wire, or a node is stuck on an input nothing will feed; `2` a transport failure, which
+does not wire, a node is stuck on an input nothing will feed, or a loop reached `--max-loop`; `2` a transport failure, which
 includes a run that timed out or was cancelled; `3` a business `return_code`; `4` a failed
 `pm.test`. A run that ends idle, with only listening nodes left, is `0`. `flow list`, `kinds`, `runs`
 and `log` use only `0` and `1`; `flow lint` is `1` when any flow it reads has a problem, and a

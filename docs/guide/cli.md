@@ -103,8 +103,11 @@ Completed in 25 ms. 5 nodes, 5 firings.
 It exits as a collection run does: `1` when the flow does not compile or a node failed to read or
 wire, `2` transport (also a timeout or a cancel), `3` a business `return_code`, `4` a failed test.
 `--timeout` (5 minutes) bounds the run, `--idle` (30 s) ends a run whose listeners hear nothing,
-`--until output` ends it at the first packet an Output node gets. `--log` writes every event as one
-JSON line as it happens. The run is kept in [History](history.md) unless `PREMAN_HISTORY=off`.
+`--until output` ends it at the first packet an Output node gets, and `--max-loop` (1000) is how many
+times a block on a polling cycle may run. A firing inside a For or Repeat loop ends its line with its
+pass, `[3/10]`. `--log` writes every event as one JSON line as it happens. The run is kept in
+[History](history.md) unless `PREMAN_HISTORY=off`. The logic and loop blocks are in
+[the reference](../reference.md#logic-and-loop-blocks).
 `preman flow --help` lists every option.
 
 ## gRPC protos

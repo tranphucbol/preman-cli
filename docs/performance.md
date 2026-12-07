@@ -14,11 +14,12 @@ engine and page functions it leans on hardest.
 ```sh
 cargo test --release -p preman-api --test perf     # build_catalog and the warm switch
 cargo test --release -p preman-web perf            # the console merge and the sidebar filter
+cargo test --release -p preman-flow --test perf    # a 10000-item loop
 cargo xtask e2e sample                             # the in-page rows, with the default suite
 cargo xtask perf                                   # launch, the 5000-request open, memory, weight
 ```
 
-The two cargo suites skip their clock cases in a debug build, which measures the optimiser's
+The cargo suites skip their clock cases in a debug build, which measures the optimiser's
 absence, and under `PREMAN_SKIP_PERF=1`. Each case takes the best of three runs after a discarded
 first: the minimum is the least noisy estimate of the work, and the first attempt pays for a cold
 page cache.
@@ -46,6 +47,7 @@ Measured on an M4, release builds.
 | spawn to first row, 5000 requests          | ≤ 4000ms        | 1480-1810ms                  | `tests/e2e/perf/launch.e2e.ts`       |
 | 5600-node catalog arriving to first row    | ≤ 4000ms        | 24ms                         | `tests/e2e/specs/perf.e2e.ts`        |
 | `build_catalog`, 43 requests               | ≤ 50ms          | 2.7ms                        | `crates/preman-api/tests/perf.rs`    |
+| a For over 10000 items through Evaluate    | < 5s            | 1.36-1.59s                   | `crates/preman-flow/tests/perf.rs`   |
 | `build_catalog`, 1000 requests             | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`    |
 | proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |

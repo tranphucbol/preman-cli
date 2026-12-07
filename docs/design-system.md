@@ -535,7 +535,24 @@ variable`, adds a reading entry. After a run, a reading entry shows what it read
   one line in `text-2xs` mono `ink-faint` (`danger` for a path that found nothing, `not resolved`
   when the firing ended before reading), the whole value in its tooltip; while editing it shows
   nothing;
-- a sink's value: the status as a bordered chip, then the JSON tree.
+- a sink's value: the status as a bordered chip, then the JSON tree, and above the tree a `danger`
+  line per error (`/body: "refund_id" is a required property`) when the value is Validate's Fail
+  packet;
+- a block whose summary field is code (Evaluate, If) in a `node-well` box of mono `text-2xs`, at
+  most six lines with `…` after them, `Write the script` when empty. It is read-only: a press opens
+  the side panel's CodeMirror editor, where the language is picked and the script written. Before a
+  run, the header's right side names the language (`TypeScript ⌄`); after one, the status;
+- a schema (Validate) in the same box: a row per top-level key, the name left and its type right in
+  `ink-faint`, `?` after an optional key, and a last `Edit schema` line in `accent`. The side panel
+  holds the schema's editor and an example field with `Generate from example`;
+- a block with grown outputs (Condition) puts one per port row, before its fixed ones: the case's
+  name beside its handle and its expression in mono `ink-faint`, truncated, its whole text in the
+  tooltip. Cases are added and named in the side panel (`Add condition`); `Default` is the last row;
+- a duration (Delay) in a `node-well` row, the value and two 20px stepper buttons that move it one
+  step along a fixed ladder (0, 100 ms … 5 min), the shorter one disabled at 0.
+
+A loop's blocks carry their pass in the header, before the status: `3/10`, mono `text-2xs`,
+`ink-dim`, tabular figures on `bg-control`. Collect's verdict is what it gathered, `10 items`.
 
 Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target around them. Wires are
 2px `wire`, orthogonal, with 10px rounded corners. A wire pointed at shows a round remove button at
@@ -562,8 +579,24 @@ wire and the variable the drop made.
 State never tints a card, its header included. The status words carry it (`status_tone` for an
 HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `ink-faint` for
 waiting and never ran); the border turns 2px `accent` when selected and `danger` when failed, and a
-node a run never reached fades to 42%. Lineage lights wires and handles in `accent` and nothing
-else.
+node a run never reached fades to 42%. A skipped node, on a branch the run did not take, fades the
+same way and its header reads `skipped` in `ink-faint`; its tooltip names the branch (`Skipped: If
+did not take Else`). Lineage lights wires and handles in `accent` and nothing else.
+
+**+ Block** opens the palette as groups of tiles, Requests, Logic, Looping, Values, Output,
+Messaging and Callbacks: a tile is a control-sized `bg-control` square holding the block's glyph in its
+group's colour, then its title in `text-xs` and its one-line blurb in `text-2xs` `ink-faint`
+(`Wait, then pass the packet on`). A filter matches the blurb as well as the title. The glyph comes
+from the descriptor's `glyph`, a closed set the page maps to Phosphor marks (`arrows-split`,
+`brackets-curly`, `code`, `timer`, `git-merge`, `repeat`, `list-numbers`, `tray-arrow-down`); a kind
+with none takes its group's.
+
+The Input and Output panel of a block that fired more than once, a loop's, has a pass picker in its
+tab row: two mini buttons around `3 of 10`. A step moves the replay to that firing, so the canvas,
+the panel and every other card show the run as it was then. The run drawer's log folds a loop's
+rows under one line per pass (`⌄ For  pass 3/10  4 rows`), closed unless it holds the picked row,
+and the timeline draws a node's loop firings as one bar from the first pass's start to the last
+one's end, with a tick where each pass began.
 
 The rail, the minimap, the toolbar and the run drawer float over the canvas, and the canvas treats
 the room they take as an inset: Fit places the flow in what is left, shrinking to 50% before a

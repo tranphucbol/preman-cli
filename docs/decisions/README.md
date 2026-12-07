@@ -120,6 +120,10 @@ code, each naming the ADRs it came from.
 | [104](104-a-flow-is-postmans-flow-file.md)                                 | A flow is Postman's `.flow` file                                                           |
 | [105](105-a-flow-run-is-an-event-log-in-the-history-file.md)               | A flow run is an event log in the history file                                             |
 | [106](106-the-page-weighs-what-it-carries.md)                              | The page's size budget is raised to what it carries                                        |
+| [107](107-logic-blocks-take-preman-ids-until-postmans-are-known.md)        | Logic blocks take `preman/` ids until Postman's are known                                  |
+| [108](108-a-branch-not-taken-sends-a-skip.md)                              | A branch not taken sends a skip                                                            |
+| [109](109-a-loop-is-a-frame-on-the-packet.md)                              | A loop is a frame on the packet                                                            |
+| [110](110-flow-expressions-run-in-preman-s-own-sandbox.md)                 | Flow expressions run in preman's own sandbox                                               |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -652,5 +656,15 @@ page was already 3.17 MB of wasm against 2.5 MiB before flows, since no CI workf
 flow canvas adds 589 KB, and getting back under would mean cutting more than the canvas weighs. The
 cost is 0.6 MB more wasm for the webview to compile; a size pass or a lazily loaded canvas reopens
 it.
+
+107-110 came with the flow's logic and loop blocks. 107 writes Evaluate under Postman's own id and
+the other eight under `preman/`, because the export that would name Postman's ids was never made;
+each descriptor has `aliases` so the rename is a reading change first. 108 sends a skip down a
+branch not taken, so a run ends when the work is done rather than stuck, and a flow that wired a
+request's Failure output now completes where it used to stop. 109 puts a loop's frame on the packet
+instead of running each pass as a sub-graph, so one card stays one node, and bounds a polling cycle
+with `--max-loop`. 110 runs TypeScript and FQL in the QuickJS preman already has, on a thread of its
+own, and accepts that its JSONata and Luxon subset may answer a query at an edge differently from
+Postman.
 
 `TEMPLATE.md` is the shape of a new one.
