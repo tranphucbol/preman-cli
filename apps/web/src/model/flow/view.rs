@@ -402,7 +402,7 @@ impl<'a> Sections<'a> {
         });
         for field in kind.fields.iter() {
             match field.kind {
-                FieldKind::Code { .. } | FieldKind::CodeList { .. } => sections.code.push(field),
+                FieldKind::Code { .. } | FieldKind::CodeList { .. } | FieldKind::Schema => sections.code.push(field),
                 FieldKind::Choice { .. } if language == Some(field.key.as_ref()) => sections.language = Some(field),
                 FieldKind::RequestRef if sections.request.is_none() => sections.request = Some(field),
                 FieldKind::KeyValues if sections.list.is_none() => sections.list = Some(field),
@@ -486,6 +486,43 @@ pub fn code_lines(code: &str) -> (Vec<String>, bool) {
     (lines.into_iter().take(CODE_LINES).map(str::to_owned).collect(), more)
 }
 
+/// A schema's top-level properties a card lists, each with the type it asks for (`?` after an
+/// optional one), at most [`CODE_LINES`] of them, and whether there were more. A schema kept as
+/// text is read as the JSON it holds.
+pub fn schema_keys(schema: &Value) -> (Vec<(String, String)>, bool) {
+    let parsed;
+    let schema = match schema {
+        Value::String(text) => {
+            parsed = serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+            &parsed
+        }
+        other => other,
+    };
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return (Vec::new(), false);
+    };
+    let required = |key: &str| {
+        schema
+            .get("required")
+            .and_then(Value::as_array)
+            .is_some_and(|keys| keys.iter().any(|candidate| candidate == key))
+    };
+    let keys = properties
+        .iter()
+        .take(CODE_LINES)
+        .map(|(key, property)| {
+            let kind = match property.get("type") {
+                Some(Value::String(kind)) => kind.clone(),
+                Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | "),
+                _ => String::new(),
+            };
+            let name = if required(key) { key.clone() } else { format!("{key}?") };
+            (name, kind)
+        })
+        .collect();
+    (keys, properties.len() > CODE_LINES)
+}
+
 /// How a node's card is drawn, from its kind alone: a kind with nothing in is an entry, its
 /// grown outputs listed as rows; a sink shows its value; any other kind is a task whose fixed
 /// ports share rows and whose grown inputs are its variables. A node of a kind this build does
@@ -516,15 +553,21 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, config: &Value, fail
     };
     let sections = Sections::of(kind);
     let summary = sections.summary_in(config);
-    // A script shows in a box as tall as its lines; a list of cases shows on its output rows.
+    // A script shows in a box as tall as its lines, a schema as its keys and the line that opens
+    // it; a list of cases shows on its output rows.
     let code = summary
-        .filter(|field| matches!(field.kind, FieldKind::Code { .. }))
-        .map(|field| {
-            let text = config
-                .get(field.key.as_ref())
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            code_lines(text).0.len().max(1)
+        .and_then(|field| {
+            let value = config.get(field.key.as_ref());
+            match field.kind {
+                FieldKind::Code { .. } => Some(
+                    code_lines(value.and_then(Value::as_str).unwrap_or_default())
+                        .0
+                        .len()
+                        .max(1),
+                ),
+                FieldKind::Schema => Some(schema_keys(value.unwrap_or(&Value::Null)).0.len() + 1),
+                _ => None,
+            }
         })
         .unwrap_or(0);
     let base = Plan {
@@ -914,6 +957,36 @@ mod tests {
 
         assert_eq!(plan.right, ["conditions|c1", "conditions|c2", "default"]);
         assert!(!plan.request);
+    }
+
+    #[test]
+    fn given_a_validate_schema_when_planned_then_the_card_lists_its_top_level_keys_and_an_edit_line() {
+        let validate = kind_of("preman/validate@1");
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": { "pet": { "type": "object" }, "age": { "type": ["integer", "null"] } },
+            "required": ["pet"],
+        });
+        let config = serde_json::json!({ "schema": schema });
+        let node =
+            super::super::edit::provisional("v4lid001", &validate.type_id, &config, std::slice::from_ref(&validate));
+        let planned = plan(&node, Some(&validate), &config, false, false);
+
+        assert_eq!(
+            schema_keys(&schema),
+            (
+                vec![
+                    ("pet".to_owned(), "object".to_owned()),
+                    ("age?".to_owned(), "integer | null".to_owned())
+                ],
+                false
+            )
+        );
+        assert_eq!(schema_keys(&Value::String(schema.to_string())).0.len(), 2);
+        assert!(planned.request);
+        assert_eq!(planned.code, 3);
+        assert_eq!(plan(&node, Some(&validate), &Value::Null, false, false).code, 1);
+        assert_eq!(planned.right, ["pass", "fail"]);
     }
 
     #[test]

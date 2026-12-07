@@ -172,6 +172,26 @@ pub fn salvage(text: &str) -> Option<Value> {
     serde_json::from_str(&whole).ok()
 }
 
+/// A failed validation's errors, one line each as `instancePath: message`, when `value` is what
+/// Validate's Fail port sends: `{data, errors: [{instancePath, message, …}]}`. The whole value
+/// is `/`.
+pub fn validation_errors(value: &Value) -> Option<Vec<String>> {
+    let errors = value.get("errors")?.as_array()?;
+    value.get("data")?;
+    errors
+        .iter()
+        .map(|error| {
+            let path = error.get("instancePath")?.as_str()?;
+            let message = error.get("message")?.as_str()?;
+            let path = if path.is_empty() { ROOT_PATH } else { path };
+            Some(format!("{path}: {message}"))
+        })
+        .collect()
+}
+
+/// How a validation error names the whole value.
+const ROOT_PATH: &str = "/";
+
 fn first_of(shown: usize, bytes: u64) -> String {
     format!(
         "Showing the first {} of {}.",
@@ -183,6 +203,30 @@ fn first_of(shown: usize, bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_a_validate_fail_packet_when_read_then_each_error_is_its_path_and_message() {
+        let failed = serde_json::json!({
+            "data": { "age": -1 },
+            "errors": [
+                { "instancePath": "", "message": "\"pet\" is a required property" },
+                { "instancePath": "/age", "message": "-1 is less than the minimum of 0" },
+            ],
+        });
+
+        assert_eq!(
+            validation_errors(&failed),
+            Some(vec![
+                "/: \"pet\" is a required property".to_owned(),
+                "/age: -1 is less than the minimum of 0".to_owned()
+            ])
+        );
+        assert_eq!(validation_errors(&serde_json::json!({ "errors": [] })), None);
+        assert_eq!(
+            validation_errors(&serde_json::json!({ "data": 1, "errors": [{ "code": 1 }] })),
+            None
+        );
+    }
 
     fn long() -> PacketRef {
         PacketRef {

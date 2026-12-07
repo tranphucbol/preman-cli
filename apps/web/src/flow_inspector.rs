@@ -8,11 +8,10 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
 use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
-use protocol::{CatalogNodeKind, Status};
+use protocol::{CatalogNodeKind, EngineCall, Status};
 use serde_json::{Map, Value, json};
 
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
-use crate::dom;
 use crate::editor::{CodeEditor, EditorEvent};
 use crate::flow_canvas::{FiringInputs, node_glyph};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
@@ -28,6 +27,7 @@ use crate::model::tree::Tree;
 use crate::session::SessionStore;
 use crate::shell::{AppearanceStore, FIELD};
 use crate::workspace::WorkspaceStore;
+use crate::{bridge, dom};
 
 /// A section for a kind's firings beyond the generic one: the request node shows the exchange.
 type CustomInspector = fn(&Firing) -> Element;
@@ -55,6 +55,11 @@ const CODE_AREA: &str = "flex h-48 min-w-0 flex-col overflow-hidden rounded-sm b
 const CASE_AREA: &str = "flex h-16 min-w-0 flex-col overflow-hidden rounded-sm border border-line-strong bg-control outline-none focus-within:border-accent";
 /// What a case list's name box says.
 const CASE_NAME: &str = "Name";
+/// A schema field's example: a few lines of JSON to infer the schema from.
+const EXAMPLE_AREA: &str = "flex h-24 min-w-0 flex-col overflow-hidden rounded-sm border border-line-strong bg-control outline-none focus-within:border-accent";
+const EXAMPLE_LABEL: &str = "Example";
+const GENERATE_SCHEMA: &str = "Generate from example";
+const NO_EXAMPLE: &str = "Write an example first";
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
@@ -520,6 +525,9 @@ fn FieldEditor(
                 }
             }
         }
+        FieldKind::Schema => rsx! {
+            SchemaField { id: id.clone(), value: value.clone(), on_change: set }
+        },
         FieldKind::Code { lang, .. } => rsx! {
             CodeField {
                 id: id.clone(),
@@ -608,6 +616,100 @@ fn CodeField(
                     }
                 },
                 class: "flex flex-col",
+            }
+        }
+    }
+}
+
+/// A JSON Schema in the code island, and under it an example to infer one from: the example is
+/// the panel's alone and never written to the flow.
+#[component]
+fn SchemaField(id: String, value: Value, on_change: EventHandler<Value>) -> Element {
+    let mut invalid = use_signal(|| None::<String>);
+    let mut example = use_signal(String::new);
+    let mut failed = use_signal(|| None::<String>);
+    let shown = match &value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        other => serde_json::to_string_pretty(other).unwrap_or_default(),
+    };
+    // A press asks; the example may still be on its way from the island, committed by the blur
+    // the press caused, so an empty one waits for it rather than failing.
+    let mut asked = use_signal(|| false);
+    let generate = move |json: String| {
+        spawn(async move {
+            match bridge::engine::<Value>(EngineCall::FlowSchemaFromExample { json }).await {
+                Ok(schema) => {
+                    failed.set(None);
+                    invalid.set(None);
+                    on_change.call(schema);
+                }
+                Err(error) => failed.set(Some(error.message)),
+            }
+        });
+    };
+    use_effect(move || {
+        let text = example();
+        if *asked.peek() && !text.trim().is_empty() {
+            asked.set(false);
+            generate(text);
+        }
+    });
+    let press = move |_| {
+        let text = example.peek().clone();
+        if text.trim().is_empty() {
+            asked.set(true);
+            failed.set(Some(NO_EXAMPLE.to_owned()));
+        } else {
+            generate(text);
+        }
+    };
+    rsx! {
+        div { class: "flex flex-col gap-2",
+            CodeField {
+                id: id.clone(),
+                value: shown,
+                language: CodeLanguage::Json,
+                class: CODE_AREA,
+                on_change: move |text: String| {
+                    if text.trim().is_empty() {
+                        invalid.set(None);
+                        on_change.call(Value::Null);
+                        return;
+                    }
+                    match serde_json::from_str::<Value>(&text) {
+                        Ok(parsed) => {
+                            invalid.set(None);
+                            on_change.call(parsed);
+                        }
+                        Err(error) => invalid.set(Some(error.to_string())),
+                    }
+                },
+            }
+            if let Some(error) = invalid() {
+                p { class: "text-2xs text-danger", "{error}" }
+            }
+            label { r#for: "{id}-example", class: LABEL, "{EXAMPLE_LABEL}" }
+            CodeField {
+                id: format!("{id}-example"),
+                value: example(),
+                language: CodeLanguage::Json,
+                gutter: false,
+                class: EXAMPLE_AREA,
+                label: Some(EXAMPLE_LABEL.to_owned()),
+                on_change: move |text: String| example.set(text),
+            }
+            div { class: "flex items-center gap-2",
+                Button {
+                    variant: Variant::Neutral,
+                    // Never disabled: the example commits on the blur this very press causes.
+                    id: format!("{id}-generate"),
+                    onclick: press,
+                    "{GENERATE_SCHEMA}"
+                }
+                if let Some(error) = failed() {
+                    p { class: "min-w-0 truncate text-2xs text-danger", title: "{error}", "{error}" }
+                }
             }
         }
     }

@@ -25,11 +25,13 @@ use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
     TASK_WIDTH, midpoint, path, route, snap,
 };
-use crate::model::flow::packet::Shown;
+use crate::model::flow::packet::{Shown, validation_errors};
 use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Fold, Lineage, Look, NodeLook, Phase, Read, Reads, Run, one_line};
-use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label};
+use crate::model::flow::view::{
+    EdgeShape, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label, schema_keys,
+};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
 use crate::popover::Anchor;
@@ -161,6 +163,8 @@ const CASE_LABEL: &str = "flex min-w-0 max-w-1/3 shrink-0";
 const CASE_CODE: &str = "min-w-0 flex-1 truncate text-right font-mono text-2xs text-ink-faint";
 /// What an empty script's box says.
 const NO_CODE: &str = "Write the script";
+/// A schema box's last line, which opens it in the side panel.
+const EDIT_SCHEMA: &str = "Edit schema";
 /// The same box for a duration, its stepper at the right end.
 const DURATION_BOX: &str =
     "absolute inset-x-2.5 flex items-center gap-1 rounded-md border border-line bg-node-well pr-1 pl-2.5";
@@ -1604,6 +1608,14 @@ fn Card(
                     more,
                 }
             }
+            FieldKind::Schema => {
+                let (keys, more) = schema_keys(value.unwrap_or(&Value::Null));
+                Line::Schema {
+                    key: field.key.to_string(),
+                    keys,
+                    more,
+                }
+            }
             FieldKind::RequestRef => {
                 let text = |key: &str| {
                     value
@@ -1765,6 +1777,29 @@ fn Card(
                             }
                             if more {
                                 span { class: "absolute right-2 bottom-1 font-sans text-ink-faint", "…" }
+                            }
+                        }
+                    },
+                    Line::Schema { key, keys, more } => rsx! {
+                        button {
+                            r#type: "button",
+                            tabindex: "-1",
+                            class: CODE_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px; line-height: {layout.code_line}px",
+                            title: "Edit in the side panel",
+                            "data-open-field": "{key}",
+                            "data-schema": "{id}",
+                            for (index, (name, kind)) in keys.iter().enumerate() {
+                                span { key: "{index}", class: "flex min-w-0 gap-2", "data-schema-key": "{name}",
+                                    span { class: "min-w-0 truncate", "{name}" }
+                                    span { class: "ml-auto shrink-0 text-ink-faint", "{kind}" }
+                                }
+                            }
+                            span { class: "flex font-sans text-xs text-accent",
+                                span { class: "flex-1", "{EDIT_SCHEMA}" }
+                                if more {
+                                    span { class: "text-ink-faint", "…" }
+                                }
                             }
                         }
                     },
@@ -2055,11 +2090,21 @@ fn SinkValue(value: Value) -> Element {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let shown = match (status, value.get("body")) {
-        (Some(_), Some(body)) => body.clone(),
+    let errors = validation_errors(&value);
+    let shown = match (status, value.get("body"), &errors) {
+        (Some(_), Some(body), _) => body.clone(),
+        (_, _, Some(_)) => value.get("data").cloned().unwrap_or_default(),
         _ => value.clone(),
     };
     rsx! {
+        // What Validate's Fail port sent reads as its errors first, then the data they are about.
+        if let Some(errors) = errors {
+            ul { class: "mb-1.5 flex flex-col gap-0.5", "data-validation": "{errors.len()}",
+                for (index, error) in errors.iter().enumerate() {
+                    li { key: "{index}", class: "truncate font-mono text-2xs text-danger", title: "{error}", "{error}" }
+                }
+            }
+        }
         if let Some(code) = status {
             div { class: "mb-1.5 flex items-center gap-2",
                 span {
@@ -2274,6 +2319,12 @@ enum Line {
     Code {
         key: String,
         lines: Vec<String>,
+        more: bool,
+    },
+    /// A schema, as its top-level keys and their types, then the line that opens it.
+    Schema {
+        key: String,
+        keys: Vec<(String, String)>,
         more: bool,
     },
 }
