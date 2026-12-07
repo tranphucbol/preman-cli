@@ -8,7 +8,7 @@
 export type Variant = "dark" | "light";
 
 /** `CodeEditor.tsx`'s `CodeLanguage`. */
-export type Language = "json" | "json-template" | "yaml" | "javascript" | "xml" | "shell" | "text";
+export type Language = "json" | "json-template" | "yaml" | "javascript" | "typescript" | "xml" | "shell" | "text";
 
 /**
  * What a view is built from. Like `CodeEditor.tsx`'s mount effect, a change to any of these but

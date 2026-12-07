@@ -179,7 +179,10 @@ impl Scene {
                     .map(|pos| Point::new(pos.x, pos.y))
                     .unwrap_or_default();
                 let kind = kinds.iter().find(|kind| kind.reads(&node.type_id));
-                let plan = plan(node, kind, failed.contains(&node.id), folded.contains(&node.id));
+                let config = doc
+                    .pointer(&format!("/flow/nodes/{}/config", node.id))
+                    .unwrap_or(&Value::Null);
+                let plan = plan(node, kind, config, failed.contains(&node.id), folded.contains(&node.id));
                 NodeShape::of(&node.id, plan, at, row)
             })
             .collect();
@@ -374,12 +377,16 @@ pub enum Hit {
 
 /// Where a kind's fields show: the card writes one of them under its title (the kind's
 /// `summary_field`, else the first request reference), and the side panel's Config tab groups
-/// them as the request, the first list, the environment and every other field as additional
-/// settings. Decided by field kind and the descriptor alone, so a new node kind needs no canvas
-/// code.
+/// them as the code and the language it is in, the request, the first list, the environment and
+/// every other field as additional settings. Decided by field kind and the descriptor alone, so a
+/// new node kind needs no canvas code.
 #[derive(Debug, Clone, Default)]
 pub struct Sections<'a> {
     pub summary: Option<&'a FieldSpec>,
+    /// The Choice field a code field names as its language.
+    pub language: Option<&'a FieldSpec>,
+    /// Scripts, queries and lists of cases, in the descriptor's order.
+    pub code: Vec<&'a FieldSpec>,
     pub request: Option<&'a FieldSpec>,
     pub list: Option<&'a FieldSpec>,
     pub environment: Option<&'a FieldSpec>,
@@ -389,8 +396,14 @@ pub struct Sections<'a> {
 impl<'a> Sections<'a> {
     pub fn of(kind: &'a KindDescriptor) -> Self {
         let mut sections = Self::default();
+        let language = kind.fields.iter().find_map(|field| match &field.kind {
+            FieldKind::Code { language, .. } | FieldKind::CodeList { language, .. } => language.as_deref(),
+            _ => None,
+        });
         for field in kind.fields.iter() {
             match field.kind {
+                FieldKind::Code { .. } | FieldKind::CodeList { .. } => sections.code.push(field),
+                FieldKind::Choice { .. } if language == Some(field.key.as_ref()) => sections.language = Some(field),
                 FieldKind::RequestRef if sections.request.is_none() => sections.request = Some(field),
                 FieldKind::KeyValues if sections.list.is_none() => sections.list = Some(field),
                 FieldKind::EnvironmentRef if sections.environment.is_none() => sections.environment = Some(field),
@@ -403,13 +416,81 @@ impl<'a> Sections<'a> {
         };
         sections
     }
+
+    /// The code fields `config` shows: one kept for another language hides while it is not
+    /// the one picked, as Evaluate keeps a script and a query.
+    pub fn shown_code(&self, config: &Value) -> Vec<&'a FieldSpec> {
+        let picked = self.language.map(|field| chosen(field, config));
+        self.code
+            .iter()
+            .copied()
+            .filter(|field| match &field.kind {
+                FieldKind::Code {
+                    shown_for: Some(shown_for),
+                    ..
+                } => picked.as_deref().is_none_or(|picked| picked == shown_for.as_ref()),
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// The field the card writes for `config`: the summary field, or the code field shown in its
+    /// place when the summary is code kept for another language.
+    pub fn summary_in(&self, config: &Value) -> Option<&'a FieldSpec> {
+        let summary = self.summary?;
+        if !matches!(summary.kind, FieldKind::Code { .. }) {
+            return Some(summary);
+        }
+        let shown = self.shown_code(config);
+        if shown.iter().any(|field| field.key == summary.key) {
+            return Some(summary);
+        }
+        shown
+            .into_iter()
+            .find(|field| matches!(field.kind, FieldKind::Code { .. }))
+            .or(Some(summary))
+    }
+}
+
+/// What a Choice field reads in `config`: its value, else its first option, which is what the
+/// engine applies.
+pub fn chosen(field: &FieldSpec, config: &Value) -> String {
+    let FieldKind::Choice { options, .. } = &field.kind else {
+        return String::new();
+    };
+    config
+        .get(field.key.as_ref())
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .or_else(|| options.first().map(AsRef::as_ref))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// How the page names a Choice field's option: its label, when the descriptor gives one.
+pub fn option_label(field: &FieldSpec, option: &str) -> Option<String> {
+    let FieldKind::Choice { options, labels } = &field.kind else {
+        return None;
+    };
+    let at = options.iter().position(|candidate| candidate == option)?;
+    labels.get(at).map(ToString::to_string)
+}
+
+/// The most lines of code a card shows; the rest is in the side panel.
+pub const CODE_LINES: usize = 6;
+
+/// The lines of `code` a card shows, and whether there were more.
+pub fn code_lines(code: &str) -> (Vec<String>, bool) {
+    let lines: Vec<&str> = code.trim_end().lines().collect();
+    let more = lines.len() > CODE_LINES;
+    (lines.into_iter().take(CODE_LINES).map(str::to_owned).collect(), more)
 }
 
 /// How a node's card is drawn, from its kind alone: a kind with nothing in is an entry, its
 /// grown outputs listed as rows; a sink shows its value; any other kind is a task whose fixed
 /// ports share rows and whose grown inputs are its variables. A node of a kind this build does
 /// not know is a task with every port on a row.
-pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded: bool) -> Plan {
+pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, config: &Value, failed: bool, folded: bool) -> Plan {
     let ids = |ports: &[PortView]| ports.iter().map(|port| port.id.clone()).collect::<Vec<_>>();
     let Some(kind) = kind else {
         return Plan {
@@ -433,9 +514,23 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded
         _ if !takes => Form::Entry,
         _ => Form::Task,
     };
+    let sections = Sections::of(kind);
+    let summary = sections.summary_in(config);
+    // A script shows in a box as tall as its lines; a list of cases shows on its output rows.
+    let code = summary
+        .filter(|field| matches!(field.kind, FieldKind::Code { .. }))
+        .map(|field| {
+            let text = config
+                .get(field.key.as_ref())
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            code_lines(text).0.len().max(1)
+        })
+        .unwrap_or(0);
     let base = Plan {
         form,
-        request: Sections::of(kind).summary.is_some(),
+        request: summary.is_some_and(|field| !matches!(field.kind, FieldKind::CodeList { .. })),
+        code,
         error: failed,
         folded,
         ..Plan::default()
@@ -449,9 +544,10 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, failed: bool, folded
             ..base
         };
     }
+    // Outputs in the order the node lists them: Condition's cases come before its Default.
     Plan {
         left: fixed_in,
-        right: fixed_out.into_iter().chain(grown_out).collect(),
+        right: ids(&node.outputs),
         list: grown_in,
         adds: Reading::of(kind).is_some(),
         ..base
@@ -738,6 +834,86 @@ mod tests {
             Sections::of(value).summary.map(|field| field.key.as_ref()),
             Some("value")
         );
+    }
+
+    fn kind_of(type_id: &str) -> KindDescriptor {
+        sample::flow_kinds()
+            .into_iter()
+            .find(|kind| kind.type_id == type_id)
+            .unwrap_or_else(|| unreachable!())
+    }
+
+    #[test]
+    fn given_evaluate_when_its_language_changes_then_the_card_and_panel_show_that_languages_code() {
+        let evaluate = kind_of("logic/manipulate@1");
+        let sections = Sections::of(&evaluate);
+        let keys = |fields: Vec<&FieldSpec>| fields.iter().map(|field| field.key.to_string()).collect::<Vec<_>>();
+
+        assert_eq!(sections.language.map(|field| field.key.as_ref()), Some("language"));
+        assert_eq!(keys(sections.shown_code(&Value::Null)), ["tscript"]);
+        assert_eq!(
+            keys(sections.shown_code(&serde_json::json!({ "language": "fql" }))),
+            ["query"]
+        );
+        assert_eq!(
+            sections
+                .summary_in(&serde_json::json!({ "language": "fql" }))
+                .map(|field| field.key.as_ref()),
+            Some("query")
+        );
+        assert!(sections.settings.iter().all(|field| field.key != "language"));
+    }
+
+    #[test]
+    fn given_a_long_script_when_its_card_is_planned_then_the_box_shows_six_lines() {
+        let evaluate = kind_of("logic/manipulate@1");
+        let node = super::super::edit::provisional(
+            "3val0001",
+            &evaluate.type_id,
+            &Value::Null,
+            std::slice::from_ref(&evaluate),
+        );
+        let lines = |count: usize| {
+            let script = (0..count)
+                .map(|line| format!("const v{line} = {line};"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            plan(
+                &node,
+                Some(&evaluate),
+                &serde_json::json!({ "tscript": script }),
+                false,
+                false,
+            )
+            .code
+        };
+
+        assert_eq!(lines(0), 1);
+        assert_eq!(lines(3), 3);
+        assert_eq!(lines(20), CODE_LINES);
+        assert_eq!(
+            code_lines("a\nb\nc\nd\ne\nf\ng"),
+            (["a", "b", "c", "d", "e", "f"].map(str::to_owned).to_vec(), true)
+        );
+    }
+
+    #[test]
+    fn given_a_condition_when_planned_then_its_cases_come_before_default_and_no_box_is_drawn() {
+        let condition = kind_of("preman/condition@1");
+        let config = serde_json::json!({ "conditions": [
+            { "id": "c1", "title": "Paid", "expression": "data.paid" },
+            { "id": "c2", "title": "Late", "expression": "data.late" },
+        ] });
+        let node = super::super::edit::provisional(
+            "c0nd0001",
+            &condition.type_id,
+            &config,
+            std::slice::from_ref(&condition),
+        );
+        let plan = plan(&node, Some(&condition), &config, false, false);
+
+        assert_eq!(plan.right, ["conditions|c1", "conditions|c2", "default"]);
+        assert!(!plan.request);
     }
 
     #[test]

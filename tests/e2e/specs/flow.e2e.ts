@@ -925,6 +925,45 @@ describe("the flow canvas", () => {
       timeoutMsg: "the run of a closed tab went on",
     });
   });
+
+  it("givenAConditionBlock_whenACaseIsAdded_thenItsCardGrowsAnOutputBeforeDefault", async () => {
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="preman/condition@1"]').click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the Condition block never became a node",
+    });
+    const added = await browser.execute(
+      () => document.querySelector<HTMLElement>('[data-node][aria-label="Condition"]')?.dataset.node ?? "",
+    );
+    expect(added).not.toBe("");
+    await press(await header(added));
+    await expect($("#flow-inspector-title")).toHaveText("Condition");
+    await $("#flow-field-conditions").$("button=Add condition").click();
+    await browser.waitUntil(async () => {
+      const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[] | undefined;
+      return ops?.[0]?.op === "set-field" && (ops[0].path as string[])[0] === "conditions";
+    });
+    const outputs = () =>
+      browser.execute(
+        (id: string) =>
+          [...document.querySelectorAll<HTMLElement>(`[data-node="${id}"] [data-side="output"]`)].map(
+            (handle) => handle.dataset.port ?? "",
+          ),
+        added,
+      );
+    await browser.waitUntil(async () => (await outputs()).length === 2, {
+      timeoutMsg: "the new case never grew an output",
+    });
+    const [first, last] = await outputs();
+    expect(first).toMatch(/^conditions\|/);
+    expect(last).toBe("default");
+    await expect($("#flow-field-conditions [data-editor=typescript]")).toBeExisting();
+    await shoot("flow-condition");
+    for (let undo = 0; undo < 2; undo += 1) await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the Condition block away",
+    });
+  });
 });
 
 /** The app's smallest window, `MIN_WIDTH` and `MIN_HEIGHT` in apps/desktop/src/window.rs. */

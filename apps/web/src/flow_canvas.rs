@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use protocol::flow::{
-    DynamicPorts, FieldKind, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PortRole, PortSide, PortSource,
-    PortView, Position, ValueShape, duration,
+    DynamicPorts, FieldKind, FieldSpec, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PortRole, PortSide,
+    PortSource, PortView, Position, ValueShape, duration,
 };
 use serde_json::Value;
 
@@ -29,7 +29,7 @@ use crate::model::flow::packet::Shown;
 use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Fold, Lineage, Look, NodeLook, Phase, Read, Reads, Run, one_line};
-use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
+use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
 use crate::popover::Anchor;
@@ -154,6 +154,13 @@ const MODE: &str =
     "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 /// The inset box naming the request: one step down from the card, the faint separator round it.
 const REQUEST_BOX: &str = "absolute inset-x-2.5 flex flex-col items-start justify-center gap-0.5 rounded-md border border-line bg-node-well px-2.5 text-left";
+/// A script on its card: the summary box's frame, its lines in the code face, top-aligned.
+const CODE_BOX: &str = "absolute inset-x-2.5 overflow-hidden rounded-md border border-line bg-node-well px-2.5 py-1.5 text-left font-mono text-2xs whitespace-pre text-ink";
+/// A case row's labels keep a third of the row each; its expression takes what is left.
+const CASE_LABEL: &str = "flex min-w-0 max-w-1/3 shrink-0";
+const CASE_CODE: &str = "min-w-0 flex-1 truncate text-right font-mono text-2xs text-ink-faint";
+/// What an empty script's box says.
+const NO_CODE: &str = "Write the script";
 /// The same box for a duration, its stepper at the right end.
 const DURATION_BOX: &str =
     "absolute inset-x-2.5 flex items-center gap-1 rounded-md border border-line bg-node-well pr-1 pl-2.5";
@@ -1390,6 +1397,21 @@ fn shape_of(kind: Option<&KindDescriptor>, config: &Value, port: &str) -> ValueS
     }
 }
 
+/// The expression behind an output grown from a list of cases, as Condition's: its row says
+/// what sends a packet out of it.
+fn case_code(kind: Option<&KindDescriptor>, config: &Value, port: &str) -> Option<String> {
+    let kind = kind?;
+    let (_, (list, item)) = grown_from(kind, config, port).and_then(|(ports, item)| Some((ports, item?)))?;
+    let field = kind.fields.iter().find(|field| field.key == list)?;
+    let FieldKind::CodeList { code, .. } = &field.kind else {
+        return None;
+    };
+    item.get(code.as_ref())
+        .and_then(Value::as_str)
+        .filter(|code| !code.trim().is_empty())
+        .map(str::to_owned)
+}
+
 /// A variable's key looks like it holds a secret, so its inline value is masked.
 fn secret(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
@@ -1537,21 +1559,25 @@ fn Card(
     };
     // A sink with a choice of how it shows its value puts that choice where the status goes,
     // the way Postman's display block reads `Response (Auto)`.
-    let mode = (plan.form == Form::Sink)
-        .then(|| {
-            kind.as_ref()?.fields.iter().find_map(|field| match &field.kind {
-                FieldKind::Choice { options } => {
-                    let current = config
-                        .get(field.key.as_ref())
-                        .and_then(Value::as_str)
-                        .or_else(|| options.first().map(AsRef::as_ref))
-                        .unwrap_or_default();
-                    Some((field.key.to_string(), capitalised(current)))
-                }
-                _ => None,
+    // So does a script's language, the way Postman's Evaluate block reads `TypeScript`.
+    let choice = |field: &FieldSpec| {
+        let current = chosen(field, &config);
+        let label = option_label(field, &current).unwrap_or_else(|| capitalised(&current));
+        (field.key.to_string(), label)
+    };
+    let mode = match (plan.form, sections.language) {
+        (Form::Sink, _) => kind
+            .as_ref()
+            .and_then(|kind| {
+                kind.fields
+                    .iter()
+                    .find(|field| matches!(field.kind, FieldKind::Choice { .. }))
             })
-        })
-        .flatten();
+            .map(choice),
+        // Once a run is on show, the header says how the block's firing went instead.
+        (_, Some(field)) if !ran => Some(choice(field)),
+        _ => None,
+    };
     let edge_class = if selected {
         "border-2 border-accent"
     } else if failed {
@@ -1567,9 +1593,17 @@ fn Card(
         node.type_id.clone()
     };
     let error = summary.and_then(|summary| summary.error.clone());
-    let line = sections.summary.map(|field| {
+    let line = sections.summary_in(&config).map(|field| {
         let value = config.get(field.key.as_ref());
         match field.kind {
+            FieldKind::Code { .. } => {
+                let (lines, more) = code_lines(value.and_then(Value::as_str).unwrap_or_default());
+                Line::Code {
+                    key: field.key.to_string(),
+                    lines,
+                    more,
+                }
+            }
             FieldKind::RequestRef => {
                 let text = |key: &str| {
                     value
@@ -1714,6 +1748,26 @@ fn Card(
                             span { class: "w-full truncate font-mono text-2xs text-ink", "{text}" }
                         }
                     },
+                    Line::Code { key, lines, more } => rsx! {
+                        button {
+                            r#type: "button",
+                            tabindex: "-1",
+                            class: CODE_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px; line-height: {layout.code_line}px",
+                            title: "Edit in the side panel",
+                            "data-open-field": "{key}",
+                            "data-code": "{id}",
+                            if lines.is_empty() {
+                                span { class: "font-sans text-xs text-ink-faint", "{NO_CODE}" }
+                            }
+                            for (index, text) in lines.iter().enumerate() {
+                                span { key: "{index}", class: "block truncate", "{text}" }
+                            }
+                            if more {
+                                span { class: "absolute right-2 bottom-1 font-sans text-ink-faint", "…" }
+                            }
+                        }
+                    },
                     Line::Duration { key, label, ms } => rsx! {
                         div {
                             class: DURATION_BOX,
@@ -1757,12 +1811,27 @@ fn Card(
                     key: "row-{index}",
                     class: PORT_ROW,
                     style: "top: {layout.ports + layout.port * index as f64}px; height: {layout.port}px; {rows_inset}",
-                    if let Some(port) = left.as_deref().and_then(port_view) {
-                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
-                    }
-                    span { class: "flex-1" }
-                    if let Some(port) = right.as_deref().and_then(port_view) {
-                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                    {
+                        // A case's row also says its expression, in what room its labels leave.
+                        let code = right.as_deref().and_then(|port| case_code(kind.as_ref(), &config, port));
+                        let label_box = if code.is_some() { CASE_LABEL } else { "contents" };
+                        rsx! {
+                            if let Some(port) = left.as_deref().and_then(port_view) {
+                                span { class: label_box,
+                                    {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                                }
+                            }
+                            if let Some(code) = code {
+                                span { class: CASE_CODE, title: "{code}", "data-case": "{right.as_deref().unwrap_or_default()}", "{one_line(&code)}" }
+                            } else {
+                                span { class: "flex-1" }
+                            }
+                            if let Some(port) = right.as_deref().and_then(port_view) {
+                                span { class: label_box,
+                                    {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2200,6 +2269,12 @@ enum Line {
         key: String,
         label: String,
         ms: Option<u64>,
+    },
+    /// A script, its first lines read-only; a press opens it in the side panel.
+    Code {
+        key: String,
+        lines: Vec<String>,
+        more: bool,
     },
 }
 

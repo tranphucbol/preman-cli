@@ -1,0 +1,225 @@
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { $, $$, browser, expect } from "@wdio/globals";
+import { closeAll, closeSettings, pick, waitForTree } from "../support.js";
+
+// A flow that branches on what a request answered, run by the real engine: Login's answer goes
+// into an If, whose Then feeds an Evaluate with a test and whose Else feeds an Output of its own.
+// The server says the order is paid, so Then runs and everything on Else is skipped. The flow is
+// built from the HTTP fixture's login-profile.flow, its Profile, Viewer and wires taken out.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const HTTP_FIXTURE = resolve(HERE, "..", "..", "fixtures", "http-ws", "postman");
+const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
+const FIXTURE_ROW_COUNT = 7;
+const FLOW_ID = "postman/flows/logic.flow";
+const FLOW_FILE = join(WORKSPACE, FLOW_ID);
+const UNREACHABLE = "http://127.0.0.1:9";
+const NODES = 7;
+const RUN_TIMEOUT_MS = 30_000;
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
+const PAID = "paid";
+const TEST_NAME = "the order is paid";
+const SCRIPT = [
+  "const status: string = order.body.status;",
+  `pm.test("${TEST_NAME}", () => pm.expect(status).to.equal("${PAID}"));`,
+  "status",
+].join("\n");
+
+type Json = Record<string, unknown>;
+
+function reply(response: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(text),
+    "set-cookie": "sid=session-abc; Path=/",
+  });
+  response.end(text);
+}
+
+function route(request: IncomingMessage, response: ServerResponse): void {
+  request.resume();
+  request.on("end", () => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname === "/login") {
+      reply(response, 200, { reason_code: "SUCCESSFUL", status: PAID, data: { token: "jwt-123" } });
+    } else {
+      reply(response, 404, { return_code: "NOT_FOUND" });
+    }
+  });
+}
+
+function node(type: string, x: number, y: number, config: Json): Json {
+  return { type, pos: { x, y }, config, ui: { data: {}, namedInputsExpanded: false } };
+}
+
+function wire(source: string, sourcePort: string, target: string, targetPort: string): Json {
+  return { source, sourcePort, target, targetPort };
+}
+
+function output(id: string, key: string): Json {
+  return { outputs: [{ id, key, typeDef: { type: "any" } }] };
+}
+
+/** login-profile.flow, its Login branching on `status`. */
+function logicFlow(origin: string): string {
+  const doc = JSON.parse(readFileSync(join(HTTP_FIXTURE, "flows", "login-profile.flow"), "utf8")) as {
+    name: string;
+    flow: { nodes: Record<string, Json>; connections: Record<string, Json>; io: Record<string, Json> };
+  };
+  const start = doc.flow.nodes.st4rt001;
+  const login = doc.flow.nodes.l0gin001;
+  doc.name = "Logic";
+  doc.flow.nodes = {
+    st4rt001: start,
+    l0gin001: login,
+    "1f000001": node("preman/if@1", 720, -162, {
+      language: "ts",
+      expression: `data.body.status === "${PAID}"`,
+      variables: [],
+    }),
+    "3val0001": node("logic/manipulate@1", 1120, -304, {
+      language: "ts",
+      tscript: SCRIPT,
+      query: "",
+      variables: [{ id: "v0ord001", type: "value/reference@2", kind: "reference", value: "", key: "order" }],
+    }),
+    c0nd0001: node("preman/condition@1", 720, 120, {
+      language: "ts",
+      conditions: [
+        { id: "c0paid01", title: "Paid", expression: `data.body.status === "${PAID}"` },
+        { id: "c0rfnd01", title: "Refunded", expression: 'data.body.status === "refunded"' },
+      ],
+      variables: [],
+    }),
+    "0utput01": node("ev/output@2", 1520, -304, output("o0paid01", "paid")),
+    "0utput02": node("ev/output@2", 1120, 40, output("o0late01", "late")),
+  };
+  doc.flow.connections = {
+    c0nn0001: wire("st4rt001", "output|in0url01", "l0gin001", "requestVariables|v0url001"),
+    c0nn0002: wire("l0gin001", "success", "1f000001", "data"),
+    c0nn0003: wire("1f000001", "then", "3val0001", "variables|v0ord001"),
+    c0nn0004: wire("3val0001", "out", "0utput01", "outputs|o0paid01"),
+    c0nn0005: wire("1f000001", "else", "0utput02", "outputs|o0late01"),
+    c0nn0006: wire("l0gin001", "success", "c0nd0001", "data"),
+  };
+  doc.flow.io = {
+    in0url01: doc.flow.io.in0url01,
+    in0usr01: doc.flow.io.in0usr01,
+    o0paid01: { type: "output", name: "paid", typeDef: { type: "any" } },
+    o0late01: { type: "output", name: "late", typeDef: { type: "any" } },
+  };
+  // The first match is the admin scenario's.
+  return JSON.stringify(doc, null, "\t").replace(`"value": "${UNREACHABLE}"`, `"value": "${origin}"`);
+}
+
+async function shoot(name: string): Promise<void> {
+  if (!SCREENSHOT_DIR) return;
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
+}
+
+async function state(id: string): Promise<string> {
+  return (await $(`#flow-canvas [data-node="${id}"]`).getAttribute("data-state")) ?? "";
+}
+
+/** A press on a node's header, as a pointer: the canvas reads pointer gestures, not clicks. */
+async function pressHeader(id: string): Promise<void> {
+  const at = await browser.execute((node) => {
+    const rect = document.querySelector(`[data-node="${node}"]`)!.getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + 4) };
+  }, id);
+  await browser.action("pointer").move(at).down().up().perform();
+}
+
+describe("a flow that branches, run by the real engine", () => {
+  let server: Server;
+
+  before(async () => {
+    await closeSettings();
+    await waitForTree(FIXTURE_ROW_COUNT);
+    server = createServer(route);
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const postman = join(WORKSPACE, "postman");
+    cpSync(join(HTTP_FIXTURE, "collections", "admin"), join(postman, "collections", "admin"), { recursive: true });
+    cpSync(
+      join(HTTP_FIXTURE, "environments", "QC.environment.yaml"),
+      join(postman, "environments", "QC.environment.yaml"),
+    );
+    mkdirSync(join(postman, "flows"), { recursive: true });
+    writeFileSync(FLOW_FILE, logicFlow(origin));
+    await $(`[data-flow="${FLOW_ID}"]`).waitForExist({ timeoutMsg: "the logic flow never reached the Flows section" });
+  });
+
+  after(async () => {
+    await closeAll();
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+
+  it("givenAPaidOrder_whenRun_thenThenIsTakenAndElseIsSkipped", async () => {
+    await $(`[data-flow="${FLOW_ID}"]`).click();
+    await expect($$("#flow-canvas [data-node]")).toBeElementsArrayOfSize(NODES);
+    await expect($('[data-code="3val0001"]')).toHaveText(expect.stringContaining("order.body.status"));
+    await expect($('[data-node="3val0001"] [data-mode]')).toHaveText("TypeScript");
+    await pick("#environment-select", "QC");
+    await $("#flow-run-options").click();
+    await pick("#flow-scenario", "sc0admin");
+    await $("#flow-run-options").click();
+    await $("#flow-run").click();
+    await browser.waitUntil(async () => (await $("#flow-stop").getText()).startsWith("Completed"), {
+      timeout: RUN_TIMEOUT_MS,
+      timeoutMsg: "the run never completed",
+    });
+    expect(await state("1f000001")).toBe("done");
+    expect(await state("3val0001")).toBe("done");
+    expect(await state("0utput01")).toBe("done");
+    expect(await state("0utput02")).toBe("skipped");
+    expect(await state("c0nd0001")).toBe("done");
+    await expect($('[data-node="c0nd0001"] [data-case="conditions|c0rfnd01"]')).toHaveText(
+      'data.body.status === "refunded"',
+    );
+    await expect($('[data-skipped="0utput02"]')).toHaveAttribute("title", "Skipped: If did not take Else");
+    await expect($('[data-node="3val0001"] [data-mode]')).not.toBeExisting();
+    await shoot("flow-logic-branch");
+  });
+
+  it("givenTheRun_whenEvaluatesOutputIsOpened_thenItsTestsAreThere", async () => {
+    await pressHeader("3val0001");
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-output").click();
+    const panel = () => browser.execute(() => document.querySelector("#flow-io-panel")?.textContent ?? "");
+    await browser.waitUntil(async () => (await panel()).includes(TEST_NAME), {
+      timeoutMsg: "the Output panel never showed Evaluate's tests",
+    });
+    expect(await panel()).toContain(PAID);
+    await shoot("flow-logic-tests");
+    await browser.keys("Escape");
+  });
+
+  it("givenEvaluate_whenItsScriptIsPressed_thenTheSidePanelOpensItInTheCodeEditor", async () => {
+    await expect($("#flow-io-panel")).not.toBeExisting();
+    // The press on the header scrolled the card into view; press the script once it is still.
+    const centre = () =>
+      browser.execute(() => {
+        const rect = document.querySelector('[data-code="3val0001"]')!.getBoundingClientRect();
+        return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+      });
+    let at = await centre();
+    await browser.waitUntil(async () => {
+      const now = await centre();
+      const still = now.x === at.x && now.y === at.y;
+      at = now;
+      return still;
+    });
+    await browser.action("pointer").move(at).pause(100).down().up().perform();
+    await expect($("#flow-inspector-title")).toHaveText("Evaluate");
+    await expect($("#flow-field-tscript [data-editor=typescript]")).toBeExisting();
+    await expect($("#flow-field-tscript")).toHaveText(expect.stringContaining(TEST_NAME));
+    await shoot("flow-logic-script");
+  });
+});

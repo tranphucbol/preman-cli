@@ -27,6 +27,9 @@ const ITEM_EXTRA: f64 = 12.0;
 const ERROR_LESS: f64 = 8.0;
 /// The inset summary box is two rows less a little, with this much room above and below it.
 const BOX_LESS: f64 = 4.0;
+/// A script's line in the summary box, as a share of a row, and the box's padding around them.
+const CODE_LINE: f64 = 0.625;
+const CODE_PAD: f64 = 12.0;
 pub const BOX_MARGIN: f64 = 8.0;
 /// A sink's value body is this many rows tall.
 const BODY_ROWS: f64 = 5.0;
@@ -138,6 +141,8 @@ pub struct Plan {
     pub form: Form,
     /// The inset box naming the request, or the kind's summary field.
     pub request: bool,
+    /// The lines of code that box shows, when it holds a script; 0 when it does not.
+    pub code: usize,
     /// The line with the error the node failed with.
     pub error: bool,
     /// The variables section folded to its header.
@@ -164,6 +169,8 @@ pub struct Layout {
     pub header: f64,
     pub request: Option<f64>,
     pub request_height: f64,
+    /// One line of a script in the summary box.
+    pub code_line: f64,
     pub error: Option<f64>,
     pub error_height: f64,
     /// The first port row, and how many there are.
@@ -189,7 +196,12 @@ impl Layout {
     pub fn of(plan: &Plan, row: f64) -> Self {
         let entry = plan.form == Form::Entry;
         let header = row + if entry { TITLE_EXTRA } else { HEADER_EXTRA };
-        let request_height = row * 2.0 - BOX_LESS;
+        let code_line = (row * CODE_LINE).round();
+        let request_height = if plan.code > 0 {
+            code_line * plan.code as f64 + CODE_PAD
+        } else {
+            row * 2.0 - BOX_LESS
+        };
         let error_height = row - ERROR_LESS;
         let port = row + PORT_EXTRA;
         let fold_height = row + FOLD_EXTRA;
@@ -237,6 +249,7 @@ impl Layout {
             header,
             request,
             request_height,
+            code_line,
             error,
             error_height,
             ports,

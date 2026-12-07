@@ -13,18 +13,20 @@ use serde_json::{Map, Value, json};
 
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
 use crate::dom;
+use crate::editor::{CodeEditor, EditorEvent};
 use crate::flow_canvas::{FiringInputs, node_glyph};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
+use crate::model::body::CodeLanguage;
 use crate::model::flow::pick::Reading;
 use crate::model::flow::problem::readable;
 use crate::model::flow::run::{Run, lineage_of};
-use crate::model::flow::view::Sections;
+use crate::model::flow::view::{Sections, chosen, option_label};
 use crate::model::tree::Tree;
 use crate::session::SessionStore;
-use crate::shell::FIELD;
+use crate::shell::{AppearanceStore, FIELD};
 use crate::workspace::WorkspaceStore;
 
 /// A section for a kind's firings beyond the generic one: the request node shows the exchange.
@@ -47,6 +49,12 @@ const NONE: &str = "";
 const MODE_SWITCH: &str =
     "inline-flex h-control w-max shrink-0 items-center gap-px rounded-sm border border-line bg-control p-px";
 const MODE_BUTTON: &str = "flex h-full items-center rounded-xs px-2 text-2xs text-ink-dim hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
+/// A script's editor: the field frame around the code island, tall enough for a dozen lines.
+const CODE_AREA: &str = "flex h-48 min-w-0 flex-col overflow-hidden rounded-sm border border-line-strong bg-control outline-none focus-within:border-accent";
+/// One case's expression: a few lines, no gutter.
+const CASE_AREA: &str = "flex h-16 min-w-0 flex-col overflow-hidden rounded-sm border border-line-strong bg-control outline-none focus-within:border-accent";
+/// What a case list's name box says.
+const CASE_NAME: &str = "Name";
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
@@ -203,6 +211,7 @@ fn NodeInspector(node: String) -> Element {
                 Some(kind) if kind.fields.is_empty() => hint("This node has no settings."),
                 Some(kind) => {
                     let sections = Sections::of(&kind);
+                    let picked = sections.language.map(|field| chosen(field, &config));
                     let editor = |field: &FieldSpec| rsx! {
                         FieldEditor {
                             key: "{field.key}",
@@ -210,14 +219,26 @@ fn NodeInspector(node: String) -> Element {
                             field: field.clone(),
                             value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
                             modes: Reading::of(&kind).filter(|reading| reading.list == field.key.as_ref()).map(|reading| reading.modes.clone()),
+                            picked: picked.clone(),
                         }
                     };
+                    let shown_code = sections.shown_code(&config);
                     let count = |field: &FieldSpec| config.get(field.key.as_ref()).and_then(Value::as_array).map_or(0, Vec::len);
                     let open = state.expanded.read().contains(&node);
                     let fold_node = node.clone();
                     let settings = sections.settings.len();
                     rsx! {
                         div { class: "flex flex-col py-1",
+                            if !shown_code.is_empty() {
+                                section { "data-config-section": "code",
+                                    if let Some(field) = sections.language {
+                                        {editor(field)}
+                                    }
+                                    for field in shown_code.iter() {
+                                        {editor(field)}
+                                    }
+                                }
+                            }
                             if let Some(field) = sections.request {
                                 section { "data-config-section": "request", {editor(field)} }
                             }
@@ -230,7 +251,7 @@ fn NodeInspector(node: String) -> Element {
                             if let Some(field) = sections.environment {
                                 section { "data-config-section": "environment", {editor(field)} }
                             }
-                            if settings > 0 && (sections.request.is_some() || sections.list.is_some() || sections.environment.is_some()) {
+                            if settings > 0 && (sections.request.is_some() || sections.list.is_some() || sections.environment.is_some() || !shown_code.is_empty()) {
                                 section { "data-config-section": "settings",
                                     button {
                                         id: "flow-settings-toggle",
@@ -303,6 +324,9 @@ fn FieldEditor(
     /// For a list whose entries read a path or hold a value: how to tell which.
     #[props(default)]
     modes: Option<EntryModes>,
+    /// The option the kind's language field reads, for a code field written in it.
+    #[props(default)]
+    picked: Option<String>,
 ) -> Element {
     let state = use_context::<FlowState>();
     let session = use_context::<SessionStore>();
@@ -382,7 +406,22 @@ fn FieldEditor(
                 }
             }
         }
-        FieldKind::Choice { options } => rsx! {
+        // A choice whose options are named reads as the option the engine applies; one that is
+        // not keeps an unset Default.
+        FieldKind::Choice { options, labels } if !labels.is_empty() => rsx! {
+            Select {
+                id: id.clone(),
+                label: field.label.to_string(),
+                full: true,
+                value: chosen(&field, &json!({ field.key.to_string(): value.clone() })),
+                choices: options
+                    .iter()
+                    .map(|option| Choice::new(option.to_string(), option_label(&field, option).unwrap_or_else(|| option.to_string())))
+                    .collect::<Vec<_>>(),
+                on_change: move |value: String| set(Value::String(value)),
+            }
+        },
+        FieldKind::Choice { options, .. } => rsx! {
             Select {
                 id: id.clone(),
                 label: field.label.to_string(),
@@ -481,14 +520,24 @@ fn FieldEditor(
                 }
             }
         }
-        FieldKind::Code { lang } => rsx! {
-            textarea {
-                id: "{id}",
-                class: AREA,
-                spellcheck: false,
-                "data-lang": "{lang}",
-                value: "{text}",
-                onchange: move |event| set(Value::String(event.value())),
+        FieldKind::Code { lang, .. } => rsx! {
+            CodeField {
+                id: id.clone(),
+                value: text.clone(),
+                language: grammar(lang, picked.as_deref()),
+                class: CODE_AREA,
+                on_change: move |code: String| set(Value::String(code)),
+            }
+        },
+        FieldKind::CodeList { lang, title, code, .. } => rsx! {
+            CodeCases {
+                id: id.clone(),
+                value: value.clone(),
+                title: title.to_string(),
+                code: code.to_string(),
+                language: grammar(lang, picked.as_deref()),
+                noun: field.label.strip_suffix('s').unwrap_or(&field.label).to_owned(),
+                on_change: set,
             }
         },
         FieldKind::KeyValues => rsx! {
@@ -505,6 +554,134 @@ fn FieldEditor(
             }
             if let Some(help) = field.help.as_ref() {
                 p { class: HELP, "{help}" }
+            }
+        }
+    }
+}
+
+/// The grammar a code field is highlighted in: the option its language field picks, else its own.
+fn grammar(lang: &str, picked: Option<&str>) -> CodeLanguage {
+    match picked.unwrap_or(lang) {
+        "ts" | "typescript" => CodeLanguage::Typescript,
+        "json" => CodeLanguage::Json,
+        _ => CodeLanguage::Text,
+    }
+}
+
+/// A script in the code island. The island keeps the text it is typing; the field hears it when
+/// it commits, on blur or after a pause.
+#[component]
+fn CodeField(
+    id: String,
+    value: String,
+    language: CodeLanguage,
+    #[props(default = true)] gutter: bool,
+    class: &'static str,
+    #[props(default)] label: Option<String>,
+    on_change: EventHandler<String>,
+) -> Element {
+    let appearance = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (appearance.preferences)().theme().variant);
+    let mut focus = use_signal(|| 0_u32);
+    let shown = value.clone();
+    rsx! {
+        // Focusable, so a press on the card's script lands the caret in it.
+        div {
+            id: "{id}",
+            class,
+            tabindex: "-1",
+            role: "group",
+            "aria-label": label.unwrap_or_default(),
+            "data-code-field": "{id}",
+            onfocus: move |_| focus += 1,
+            CodeEditor {
+                doc: shown,
+                variant,
+                language,
+                gutter,
+                focus_requests: focus,
+                on_event: move |event| {
+                    if let EditorEvent::Commit { doc } = event
+                        && doc != value
+                    {
+                        on_change.call(doc);
+                    }
+                },
+                class: "flex flex-col",
+            }
+        }
+    }
+}
+
+/// A list of titled expressions, as Condition's cases: each a name, its code and a way out.
+#[component]
+fn CodeCases(
+    id: String,
+    value: Value,
+    title: String,
+    code: String,
+    language: CodeLanguage,
+    /// One entry, as the field's label names them: `Condition`.
+    noun: String,
+    on_change: EventHandler<Value>,
+) -> Element {
+    let items: Vec<Value> = value.as_array().cloned().unwrap_or_default();
+    let add_label = format!("Add {}", noun.to_lowercase());
+    let add_items = items.clone();
+    let (add_title, add_code) = (title.clone(), code.clone());
+    rsx! {
+        div { id: "{id}", class: "flex flex-col gap-2",
+            for (index, item) in items.iter().enumerate() {
+                {
+                    let row = item.get("id").and_then(Value::as_str).map_or_else(|| index.to_string(), str::to_owned);
+                    let name = item.get(title.as_str()).and_then(Value::as_str).unwrap_or_default().to_owned();
+                    let expression = item.get(code.as_str()).and_then(Value::as_str).unwrap_or_default().to_owned();
+                    let (name_items, code_items, drop_items) = (items.clone(), items.clone(), items.clone());
+                    let (title, code) = (title.clone(), code.clone());
+                    rsx! {
+                        div { key: "{row}", class: "flex flex-col gap-1", "data-entry": "{row}",
+                            div { class: "flex items-center gap-1",
+                                input {
+                                    class: FIELD,
+                                    "aria-label": CASE_NAME,
+                                    placeholder: CASE_NAME,
+                                    value: "{name}",
+                                    onchange: move |event| on_change.call(with_item(&name_items, index, &title, Value::String(event.value()))),
+                                }
+                                {remove_button(on_change, index, drop_items)}
+                            }
+                            CodeField {
+                                id: format!("{id}-{row}"),
+                                value: expression,
+                                language,
+                                gutter: false,
+                                class: CASE_AREA,
+                                label: Some(name.clone()),
+                                on_change: move |text: String| on_change.call(with_item(&code_items, index, &code, Value::String(text))),
+                            }
+                        }
+                    }
+                }
+            }
+            div {
+                Button {
+                    variant: Variant::Quiet,
+                    onclick: move |_| {
+                        let mut items = add_items.clone();
+                        let taken: Vec<String> = items
+                            .iter()
+                            .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .collect();
+                        let mut entry = Map::new();
+                        entry.insert("id".to_owned(), Value::String(item_id(&taken)));
+                        // Named as its port will read until it is renamed: `Condition 2`.
+                        entry.insert(add_title.clone(), Value::String(format!("{noun} {}", items.len() + 1)));
+                        entry.insert(add_code.clone(), Value::String(String::new()));
+                        items.push(Value::Object(entry));
+                        on_change.call(Value::Array(items));
+                    },
+                    "{add_label}"
+                }
             }
         }
     }

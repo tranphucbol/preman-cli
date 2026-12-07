@@ -383,7 +383,9 @@ pub fn provisional(id: &str, type_id: &str, config: &Value, kinds: &[KindDescrip
             .collect()
     };
     let mut inputs = fixed(&kind.inputs);
-    let mut outputs = fixed(&kind.outputs);
+    // Grown outputs come before the fixed ones, as the engine lists them: Condition's cases,
+    // then its Default.
+    let mut outputs = Vec::new();
     for dynamic in kind.dynamic_ports.iter() {
         let side = match dynamic.side {
             protocol::flow::PortSide::Input => &mut inputs,
@@ -391,6 +393,7 @@ pub fn provisional(id: &str, type_id: &str, config: &Value, kinds: &[KindDescrip
         };
         side.extend(listed(dynamic, config));
     }
+    outputs.extend(fixed(&kind.outputs));
     NodeView {
         id: id.to_owned(),
         type_id: type_id.to_owned(),

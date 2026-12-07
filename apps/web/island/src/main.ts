@@ -60,6 +60,7 @@ const LANGUAGE_EXTENSION: Record<Language, (unresolved?: StateField<UnresolvedNa
   "json-template": (unresolved) => jsonTemplate(unresolved),
   yaml: () => yaml(),
   javascript: () => javascript(),
+  typescript: () => javascript({ typescript: true }),
   xml: () => xml(),
   shell: () => shellCommand,
   text: () => [],
