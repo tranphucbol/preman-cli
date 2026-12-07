@@ -197,7 +197,7 @@ impl RunShared {
     }
 
     /// Numbers `value` and keeps it; the event gets its size and preview, and the body store the
-    /// whole of it when it does not fit the preview.
+    /// whole of it, kept with the run's other packets, when it does not fit the preview.
     pub(crate) fn packet(&self, value: Value) -> PacketRef {
         let id = self.next_packet.get();
         self.next_packet.set(id + 1);
@@ -209,12 +209,13 @@ impl RunShared {
         }
         let preview = text[..cut].to_owned();
         let body_handle = match &self.bodies {
-            Some(store) if text.len() > PACKET_PREVIEW_BYTES => Some(
-                store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .put(text.into_bytes(), Some(PACKET_CONTENT_TYPE.to_owned())),
-            ),
+            Some(store) if text.len() > PACKET_PREVIEW_BYTES => {
+                store.lock().unwrap_or_else(PoisonError::into_inner).keep(
+                    self.emitter.run_id(),
+                    text.into_bytes(),
+                    Some(PACKET_CONTENT_TYPE.to_owned()),
+                )
+            }
             _ => None,
         };
         let mut packets = self.packets.borrow_mut();

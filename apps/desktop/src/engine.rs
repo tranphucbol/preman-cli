@@ -524,10 +524,10 @@ impl SampleFlows {
             }
             match &mut envelope.event {
                 FlowEvent::FiringEnd { .. } => firings += 1,
-                FlowEvent::Emit { packet, .. } => self.republish(packet, &mut handles),
+                FlowEvent::Emit { packet, .. } => self.republish(run_id, packet, &mut handles),
                 FlowEvent::FiringStart { inputs, .. } => {
                     for packet in inputs {
-                        self.republish(packet, &mut handles);
+                        self.republish(run_id, packet, &mut handles);
                     }
                 }
                 FlowEvent::Request {
@@ -555,15 +555,15 @@ impl SampleFlows {
 
     /// A recorded packet longer than its preview gets its whole JSON into the body store, once
     /// per run, so the page reads it by handle as it would a live run's.
-    fn republish(&self, packet: &mut PacketRef, handles: &mut HashMap<PacketId, String>) {
+    fn republish(&self, run_id: &str, packet: &mut PacketRef, handles: &mut HashMap<PacketId, Option<String>>) {
         if packet.body_handle.is_none() {
             return;
         }
         let handle = handles.entry(packet.id).or_insert_with(|| {
             let whole = sample::recorded_flow_packet(packet.id).unwrap_or_else(|| packet.preview.clone());
-            lock(&self.bodies).put(whole.into_bytes(), Some(JSON_TYPE.to_owned()))
+            lock(&self.bodies).keep(run_id, whole.into_bytes(), Some(JSON_TYPE.to_owned()))
         });
-        packet.body_handle = Some(handle.clone());
+        packet.body_handle.clone_from(handle);
     }
 }
 

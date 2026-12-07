@@ -1,7 +1,8 @@
 //! A packet's value as the page can show it. An event carries a packet's first bytes and, when
 //! the JSON is longer, a body handle to read the rest by: a handle, never the value. The body
-//! store keeps a handful of bodies, so the rest comes from the store while it holds it, else from
-//! the run's history, else the preview stands with a note saying so.
+//! store keeps every packet of its last few runs, so the rest comes from the store while it holds
+//! the run, else from the run's history, else the preview stands with a note saying so. A start
+//! that is all there is still shows as a tree of what ended before the cut.
 
 use std::rc::Rc;
 
@@ -33,10 +34,11 @@ impl Kept {
     /// Parsed once here, so a panel that repaints on every event does not parse it again.
     pub fn read(text: String, cut: bool) -> Self {
         let value = if cut {
-            None
+            salvage(&text)
         } else {
-            serde_json::from_str(&text).ok().map(Rc::new)
-        };
+            serde_json::from_str(&text).ok()
+        }
+        .map(Rc::new);
         Self::Read {
             text: text.into(),
             value,
@@ -74,8 +76,9 @@ pub fn wanted(packet: &PacketRef) -> bool {
 }
 
 pub fn shown(packet: &PacketRef, kept: Option<&Kept>) -> Shown {
+    let start = || salvage(&packet.preview).map(Rc::new);
     let preview = |note: Option<String>| Shown {
-        value: None,
+        value: start(),
         text: packet.preview.as_str().into(),
         note,
     };
@@ -85,7 +88,7 @@ pub fn shown(packet: &PacketRef, kept: Option<&Kept>) -> Shown {
             value: if whole {
                 serde_json::from_str(&packet.preview).ok().map(Rc::new)
             } else {
-                None
+                start()
             },
             text: packet.preview.as_str().into(),
             note: (!whole).then(|| first_of(packet.preview.len(), packet.bytes)),
@@ -100,6 +103,73 @@ pub fn shown(packet: &PacketRef, kept: Option<&Kept>) -> Shown {
         Some(Kept::Gone) => preview(Some(GONE.to_owned())),
         Some(Kept::Loading) | None => preview(Some(LOADING.to_owned())),
     }
+}
+
+/// The JSON value the start of a cut text holds: every member and item that ended before the
+/// cut, its open objects and lists closed after them. `None` when not even one did, or when the
+/// text is not JSON at all.
+pub fn salvage(text: &str) -> Option<Value> {
+    if let Ok(value) = serde_json::from_str(text) {
+        return Some(value);
+    }
+    // Each open container: its closer, and whether it is an object waiting for a member's value.
+    let mut open: Vec<(u8, bool)> = Vec::new();
+    let mut safe: Option<(usize, Vec<u8>)> = None;
+    let mut scalar = false;
+    let mut bytes = text.bytes().enumerate().peekable();
+    let ended = |open: &mut Vec<(u8, bool)>, at: usize, safe: &mut Option<(usize, Vec<u8>)>| {
+        if let Some((_, waiting)) = open.last_mut() {
+            *waiting = false;
+        }
+        *safe = Some((at, open.iter().rev().map(|(closer, _)| *closer).collect()));
+    };
+    while let Some((at, byte)) = bytes.next() {
+        if scalar && matches!(byte, b',' | b'}' | b']' | b' ' | b'\n' | b'\r' | b'\t') {
+            scalar = false;
+            ended(&mut open, at, &mut safe);
+        }
+        match byte {
+            b'"' => {
+                let mut end = None;
+                while let Some((inner, byte)) = bytes.next() {
+                    match byte {
+                        b'\\' => {
+                            bytes.next();
+                        }
+                        b'"' => {
+                            end = Some(inner + 1);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                let Some(end) = end else {
+                    break;
+                };
+                let key = matches!(open.last(), Some((b'}', false)));
+                if !key {
+                    ended(&mut open, end, &mut safe);
+                }
+            }
+            b'{' => open.push((b'}', false)),
+            b'[' => open.push((b']', true)),
+            b'}' | b']' => {
+                open.pop()?;
+                ended(&mut open, at + 1, &mut safe);
+            }
+            b':' => {
+                if let Some((_, waiting)) = open.last_mut() {
+                    *waiting = true;
+                }
+            }
+            b',' | b' ' | b'\n' | b'\r' | b'\t' => {}
+            _ => scalar = true,
+        }
+    }
+    let (end, closers) = safe?;
+    let mut whole = text.get(..end)?.to_owned();
+    whole.push_str(std::str::from_utf8(&closers).ok()?);
+    serde_json::from_str(&whole).ok()
 }
 
 fn first_of(shown: usize, bytes: u64) -> String {
@@ -158,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn given_a_packet_the_history_cut_when_shown_then_it_is_text_and_says_how_much() {
+    fn given_a_packet_the_history_cut_in_its_first_value_when_shown_then_it_is_text_and_says_how_much() {
         let packet = FlowPacket {
             id: 5,
             bytes: 900,
@@ -187,5 +257,46 @@ mod tests {
         let shown = shown(&packet, None);
         assert_eq!(shown.note, None);
         assert_eq!(shown.value.as_deref(), Some(&Value::String("admin".to_owned())));
+    }
+
+    #[test]
+    fn given_json_cut_inside_a_later_member_when_salvaged_then_the_members_before_it_stand() {
+        let cut = r#"{"status": 200, "body": {"order_no": "A1", "items": [{"id": 7}, {"id": 8, "na"#;
+        assert_eq!(
+            salvage(cut),
+            Some(
+                serde_json::json!({ "status": 200, "body": { "order_no": "A1", "items": [{ "id": 7 }, { "id": 8 }] } })
+            )
+        );
+    }
+
+    #[test]
+    fn given_json_cut_after_a_number_or_an_escaped_quote_when_salvaged_then_they_are_kept() {
+        assert_eq!(salvage(r#"[1, 22, 3"#), Some(serde_json::json!([1, 22])));
+        assert_eq!(
+            salvage(r#"{"a": "say \"hi\"", "b": tr"#),
+            Some(serde_json::json!({ "a": "say \"hi\"" }))
+        );
+    }
+
+    #[test]
+    fn given_text_that_is_not_json_when_salvaged_then_there_is_nothing() {
+        assert_eq!(salvage("Showing the first 512 B"), None);
+    }
+
+    #[test]
+    fn given_a_long_packet_the_preview_cut_when_shown_then_its_start_is_a_tree_with_a_note() {
+        let packet = PacketRef {
+            id: 9,
+            bytes: 629,
+            preview: r#"{"status": "OK", "body": {"order_no": "A1", "pad": "xx"#.to_owned(),
+            body_handle: None,
+        };
+        let shown = shown(&packet, None);
+        assert_eq!(
+            shown.value.as_deref(),
+            Some(&serde_json::json!({ "status": "OK", "body": { "order_no": "A1" } }))
+        );
+        assert!(shown.note.is_some_and(|note| note.starts_with("Showing the first")));
     }
 }

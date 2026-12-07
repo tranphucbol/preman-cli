@@ -249,3 +249,44 @@ fn givenReleasedHandle_whenRead_thenPremanError() {
     assert_eq!(store.size(), 0);
     assert!(store.head(&handle).is_err());
 }
+
+const RUN: &str = "flow-1";
+/// More flow runs than the store keeps packets for.
+const RUNS_PAST_KEPT: usize = 5;
+
+#[test]
+fn given_a_flow_runs_packet_when_more_bodies_than_the_lru_holds_arrive_then_it_is_still_read()
+-> Result {
+    let mut store = BodyStore::new();
+    let kept = store
+        .keep(RUN, body("{\"order_no\":\"A1\"}"), json_type())
+        .unwrap_or_else(|| unreachable!());
+    for _ in 0..BODY_RETENTION * 2 {
+        store.put(body("a response"), None);
+    }
+    assert_eq!(store.window(&kept, 0, 1024)?.text, "{\"order_no\":\"A1\"}");
+    Ok(())
+}
+
+#[test]
+fn given_a_run_that_kept_its_share_when_one_more_packet_comes_then_it_is_not_kept() {
+    let mut store = BodyStore::new();
+    let half = preman_runner::bodies::KEPT_RUN_BYTES / 2 + 1;
+    assert!(store.keep(RUN, vec![b'x'; half], None).is_some());
+    assert!(store.keep(RUN, vec![b'x'; half], None).is_none());
+    assert!(store.keep("flow-2", vec![b'x'; half], None).is_some());
+}
+
+#[test]
+fn given_newer_runs_when_they_keep_packets_then_the_oldest_runs_go_first() {
+    let mut store = BodyStore::new();
+    let handles: Vec<String> = (0..RUNS_PAST_KEPT)
+        .map(|run| {
+            store
+                .keep(&format!("flow-{run}"), body("{}"), None)
+                .unwrap_or_else(|| unreachable!())
+        })
+        .collect();
+    assert!(store.head(&handles[0]).is_err());
+    assert!(handles[1..].iter().all(|handle| store.head(handle).is_ok()));
+}

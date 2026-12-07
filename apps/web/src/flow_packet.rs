@@ -87,7 +87,7 @@ pub fn PacketValue(shown: Shown) -> Element {
         if shown.value.is_some() {
             JsonNode { name: None, value, depth: 0 }
         } else {
-            pre { class: "font-mono text-2xs break-all whitespace-pre-wrap text-ink-dim", "data-packet-text": "true",
+            pre { class: "font-mono text-2xs break-words whitespace-pre-wrap text-ink-dim", "data-packet-text": "true",
                 "{shown.text}"
             }
         }

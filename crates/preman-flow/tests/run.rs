@@ -936,3 +936,80 @@ fn given_a_node_moved_when_compiled_then_the_graph_hash_holds_and_a_config_chang
     doc["flow"]["nodes"]["l0gin001"]["config"]["ignoreTestResults"] = json!(true);
     assert_ne!(hash(&doc), before, "a config change moves it");
 }
+
+/// More requests in one run than the body store's LRU holds responses.
+const MANY_REQUESTS: usize = 24;
+/// A request whose echo is longer than a packet's preview: the query comes back in the body.
+const LONG_ECHO: &str = "Long Echo";
+/// How much the long echo's query pads its answer.
+const LONG_ECHO_PAD: usize = 600;
+
+#[test]
+fn given_more_requests_than_the_body_store_holds_when_run_then_every_long_packet_reads_whole() {
+    let ws = Ws::new();
+    std::fs::write(
+        ws.root()
+            .join(format!("postman/collections/admin/{LONG_ECHO}.request.yaml")),
+        format!(
+            "$kind: http-request\nname: {LONG_ECHO}\nurl: \"{{{{http_url}}}}/echo?pad={}\"\nmethod: GET\n",
+            "x".repeat(LONG_ECHO_PAD)
+        ),
+    )
+    .expect("write the request");
+    let mut nodes = serde_json::Map::new();
+    let mut connections = serde_json::Map::new();
+    nodes.insert("st4rt001".to_owned(), start(&[("in0url01", "http_url")]));
+    for at in 0..MANY_REQUESTS {
+        let id = format!("req{at:05}");
+        nodes.insert(id.clone(), request(LONG_ECHO, &[("url", "http_url", "")]));
+        connections.insert(
+            format!("u{at:07}"),
+            connection("st4rt001", "output|in0url01", &id, "requestVariables|url"),
+        );
+        if at > 0 {
+            let before = format!("req{:05}", at - 1);
+            connections.insert(
+                format!("t{at:07}"),
+                connection(&before, "success", &id, "@"),
+            );
+        }
+    }
+    ws.write_flow(
+        FLOW,
+        &flow_doc("many", Value::Object(nodes), Value::Object(connections)),
+    );
+    let bodies = Arc::new(std::sync::Mutex::new(preman_runner::BodyStore::new()));
+    let ports = FlowPorts {
+        bodies: Some(Arc::clone(&bodies)),
+        ..FlowPorts::default()
+    };
+    let outcome = run_flow(&ws.compile(FLOW).expect("compiles"), &args(), ports).expect("runs");
+    assert_eq!(outcome.exit_code, Exit::Ok, "{}", outcome.sentence);
+    let long: Vec<_> = outcome
+        .events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            FlowEvent::Emit { port, packet, .. } if port == "success" => Some(packet),
+            _ => None,
+        })
+        .filter(|packet| packet.bytes > preman_flow::wire::PACKET_PREVIEW_BYTES as u64)
+        .collect();
+    assert_eq!(
+        long.len(),
+        MANY_REQUESTS,
+        "every response is longer than its preview"
+    );
+    let mut store = bodies.lock().expect("the store");
+    for packet in long {
+        let handle = packet
+            .body_handle
+            .as_deref()
+            .expect("a long packet has a handle");
+        let whole = store
+            .window(handle, 0, packet.bytes)
+            .expect("still kept")
+            .text;
+        let value: Value = serde_json::from_str(&whole).expect("whole JSON");
+        assert_eq!(Some(&value), outcome.packets.get(&packet.id));
+    }
+}

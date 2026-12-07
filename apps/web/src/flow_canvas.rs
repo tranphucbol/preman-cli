@@ -1933,7 +1933,9 @@ fn IoPanel(node: String) -> Element {
                         div { class: "flex h-7 items-center gap-2 px-3 text-xs",
                             {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
                             span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{name}" }
-                            span { class: "shrink-0 font-mono text-2xs text-ink-faint", "JSON" }
+                            if packet.value.is_some() {
+                                span { class: "shrink-0 font-mono text-2xs text-ink-faint", "data-io-json": "true", "JSON" }
+                            }
                         }
                         div { class: "px-2 pb-1",
                             PacketValue { shown: packet }
