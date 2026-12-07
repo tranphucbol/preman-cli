@@ -6,6 +6,7 @@ mod ctx;
 mod graph;
 mod requests;
 mod schedule;
+mod scripts;
 mod stop;
 mod view;
 
@@ -21,6 +22,7 @@ pub use ctx::{NodeCtx, Resource};
 pub use graph::{Compiled, CompiledEntry, Connection, compile, compile_with, inspect};
 pub use requests::RequestJob;
 pub use schedule::run_flow;
+pub use scripts::{ScriptJob, ScriptOutcome};
 pub use stop::nearest_miss;
 pub use view::WorkspaceView;
 

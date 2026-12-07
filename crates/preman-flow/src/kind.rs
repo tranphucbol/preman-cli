@@ -272,15 +272,42 @@ pub enum FieldKind {
     Number,
     Duration,
     Bool,
-    Choice { options: List<Text> },
+    /// One of `options`; `labels`, when given, is how the page names each, in the same order.
+    Choice {
+        options: List<Text>,
+        #[serde(default, skip_serializing_if = "is_empty")]
+        labels: List<Text>,
+    },
     RequestRef,
     FlowRef,
     EnvironmentRef,
     ConnectionRef,
     Json,
-    Code { lang: Text },
+    /// A script or a query. `lang` is its grammar (`typescript`, `fql`, `json`) unless
+    /// `language` names the Choice field that picks it (`ts` or `fql`); with `shown_for`, the
+    /// field shows only while that Choice reads it, as Evaluate keeps a script and a query.
+    Code {
+        lang: Text,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<Text>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shown_for: Option<Text>,
+    },
+    /// A list of entries `{id, <title>, <code>}`, each a titled expression with an output port
+    /// of its own: Condition's cases. The grammar is picked as [`FieldKind::Code`]'s.
+    CodeList {
+        lang: Text,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<Text>,
+        title: Text,
+        code: Text,
+    },
     KeyValues,
     PathRef,
+}
+
+fn is_empty(list: &List<Text>) -> bool {
+    list.is_empty()
 }
 
 #[cfg(feature = "engine")]

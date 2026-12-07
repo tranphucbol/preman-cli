@@ -13,16 +13,16 @@ use preman_runner::events::flatten_headers;
 use preman_scripts::TestStatus;
 use serde_json::{Map, Value, json};
 
-use super::{as_text, config_entries, entry_str, list_ports};
+use super::as_text;
+use super::vars::{self, Variables};
 use crate::engine::{Inputs, NodeCtx, NodeError, Ports, RequestJob, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
-    Behaviour, CompiledNode, Concurrency, DynamicPorts, EntryModes, FieldKind, FieldSpec, FireRule,
-    Glyph, KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
+    Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, Glyph,
+    KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
     ValueShape, text,
 };
-use crate::path::ValuePath;
-use crate::wire::{FailedTest, ResolvedInput};
+use crate::wire::FailedTest;
 
 const ELEMENT: &str = "element";
 const VARIABLES: &str = "requestVariables";
@@ -33,15 +33,6 @@ const SUCCESS: &str = "success";
 const FAILURE: &str = "failure";
 /// Postman's port for "run after": the samples connect it without a value.
 const TRIGGER: &str = "@";
-/// A variable of this kind reads a path of its packet; any other takes the packet whole.
-const REFERENCE_KIND: &str = "reference";
-/// The kind the canvas writes for a variable holding its own value: anything but a reference is
-/// one.
-const LITERAL_KIND: &str = "string";
-const MODE: &str = "kind";
-const VALUE: &str = "value";
-/// The type Postman writes on every request variable.
-const VARIABLE_TYPE: &str = "value/reference@2";
 const PARSE_AUTO: &str = "auto";
 const PARSE_JSON: &str = "json";
 const PARSE_TEXT: &str = "text";
@@ -82,13 +73,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             list: text(VARIABLES),
             label: text("key"),
         },
-        modes: Some(EntryModes {
-            key: text(MODE),
-            reference: text(REFERENCE_KIND),
-            literal: text(LITERAL_KIND),
-            value: text(VALUE),
-            entry_type: text(VARIABLE_TYPE),
-        }),
+        modes: Some(vars::MODES),
     }]),
     fields: Cow::Borrowed(&[
         FieldSpec {
@@ -112,6 +97,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             label: text("Parse body"),
             kind: FieldKind::Choice {
                 options: Cow::Borrowed(&[text(PARSE_AUTO), text(PARSE_JSON), text(PARSE_TEXT)]),
+                labels: Cow::Borrowed(&[]),
             },
             required: false,
             help: None,
@@ -146,20 +132,11 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
 
 pub struct Request;
 
-struct Variable {
-    port: String,
-    key: String,
-    /// The path read from the port's packet, for a reference variable.
-    path: Option<ValuePath>,
-    /// The value when nothing is connected.
-    literal: Option<Value>,
-}
-
 struct RequestNode {
     ports: Ports,
     file: String,
     name: String,
-    variables: Vec<Variable>,
+    variables: Variables,
     parse_body: String,
     ignore_tests: bool,
 }
@@ -176,37 +153,10 @@ impl NodeKind for Request {
     ) -> Result<Box<dyn CompiledNode>, PremanError> {
         let config = node.config();
         let entry = ws.resolve_request(&config[ELEMENT])?;
-        let is_reference = |entry: &Value| entry_str(entry, MODE) == Some(REFERENCE_KIND);
         let mut ports = Ports::of(&DESCRIPTOR);
-        ports.inputs.extend(list_ports(
-            node,
-            VARIABLES,
-            VARIABLE_PREFIX,
-            "key",
-            PortRole::Data,
-            is_reference,
-        ));
-        let mut variables = Vec::new();
-        for entry in config_entries(node, VARIABLES) {
-            let id = entry_str(entry, "id").unwrap_or_default();
-            let key = entry_str(entry, "key").unwrap_or(id).to_owned();
-            let reference = is_reference(entry);
-            let path = match entry_str(entry, VALUE) {
-                Some(path) if reference => Some(ValuePath::parse(path)?),
-                _ => None,
-            };
-            let literal = if reference {
-                None
-            } else {
-                entry.get(VALUE).cloned()
-            };
-            variables.push(Variable {
-                port: format!("{VARIABLE_PREFIX}{id}"),
-                key,
-                path,
-                literal,
-            });
-        }
+        let (variable_ports, variables) =
+            Variables::compile(node, VARIABLES, VARIABLE_PREFIX, "request variable")?;
+        ports.inputs.extend(variable_ports);
         let parse_body = config
             .get(PARSE_BODY)
             .and_then(Value::as_str)
@@ -233,59 +183,17 @@ impl NodeKind for Request {
 }
 
 impl RequestNode {
-    /// The request's variables, and what each wired one read, told before any miss fails the
-    /// firing so the reader sees every value the firing found.
+    /// The request's variables as the runner takes them, each as text.
     fn variables(
         &self,
         ctx: &NodeCtx,
         inputs: &Inputs,
     ) -> Result<IndexMap<String, String>, PremanError> {
-        let mut vars = IndexMap::new();
-        let mut read = Vec::new();
-        let mut first_miss = None;
-        for variable in &self.variables {
-            let value = match (inputs.get(&variable.port), &variable.path) {
-                (Some(packet), path) => {
-                    let found = match path {
-                        Some(path) => path.lookup(packet).cloned(),
-                        None => Some(packet.clone()),
-                    };
-                    let miss = match (&found, path) {
-                        (None, Some(path)) => Some(format!(
-                            "request variable \"{}\": the packet has nothing at \"{}\"",
-                            variable.key, path.text
-                        )),
-                        _ => None,
-                    };
-                    read.push(ResolvedInput {
-                        port: variable.port.clone(),
-                        name: variable.key.clone(),
-                        path: path.as_ref().map(|path| path.text.clone()),
-                        value: found.clone().map(|value| ctx.packet_ref(value)),
-                        miss: miss.clone(),
-                    });
-                    match found {
-                        Some(value) => value,
-                        None => {
-                            first_miss = first_miss.or(miss);
-                            continue;
-                        }
-                    }
-                }
-                (None, _) => match &variable.literal {
-                    Some(value) => value.clone(),
-                    None => continue,
-                },
-            };
-            vars.insert(variable.key.clone(), as_text(&value));
-        }
-        if !read.is_empty() {
-            ctx.resolved(read);
-        }
-        match first_miss {
-            Some(miss) => Err(PremanError::new(miss)),
-            None => Ok(vars),
-        }
+        let vars = self.variables.resolve(ctx, inputs)?;
+        Ok(vars
+            .into_iter()
+            .map(|(key, value)| (key, as_text(&value)))
+            .collect())
     }
 
     fn body(&self, raw: &str) -> Result<Value, PremanError> {

@@ -9,6 +9,7 @@
 //! - [`faker`]: `{{$random...}}` values from the bundled faker, as a `DynamicSource`.
 
 pub mod chain;
+pub mod expression;
 pub mod faker;
 pub mod live;
 pub mod modules;

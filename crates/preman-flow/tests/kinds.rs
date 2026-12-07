@@ -27,12 +27,17 @@ fn sample(kind: &FieldKind) -> Value {
         FieldKind::Number => json!(1),
         FieldKind::Duration => json!(SAMPLE_DURATION_MS),
         FieldKind::Bool => json!(false),
-        FieldKind::Choice { options } => json!(options.first().map(|option| option.to_string())),
+        FieldKind::Choice { options, .. } => {
+            json!(options.first().map(|option| option.to_string()))
+        }
         FieldKind::RequestRef => json!({ "path": "postman/collections/admin/Login.request.yaml" }),
         FieldKind::FlowRef => json!("nested.flow"),
         FieldKind::EnvironmentRef => json!("QC"),
         FieldKind::Json | FieldKind::KeyValues => json!([]),
-        FieldKind::Code { .. } => json!(""),
+        FieldKind::Code { .. } => json!("true"),
+        FieldKind::CodeList { title, code, .. } => {
+            json!([{ "id": "case0001", title.as_ref(): "Sample", code.as_ref(): "true" }])
+        }
         FieldKind::PathRef => json!("body"),
     }
 }

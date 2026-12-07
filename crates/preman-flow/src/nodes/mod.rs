@@ -1,14 +1,19 @@
 //! Every node kind preman runs. Adding one is a file here and a line in [`KINDS`]; nothing else
 //! in the engine, the wire or the protocol names a type id (decision 6).
 
+mod condition;
 mod delay;
+mod evaluate;
+mod if_;
 mod module;
 mod or;
 mod output;
 mod portal;
 mod request;
+mod script;
 mod start;
 mod value;
+mod vars;
 
 use serde_json::Value;
 
@@ -21,6 +26,9 @@ pub static KINDS: &[&dyn NodeKind] = &[
     &request::Request,
     &value::Reference,
     &portal::In,
+    &evaluate::Evaluate,
+    &if_::If,
+    &condition::Condition,
     &delay::Delay,
     &or::Or,
     &output::Output,

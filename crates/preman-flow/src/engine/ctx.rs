@@ -17,6 +17,7 @@ use serde_json::Value;
 use super::graph::Compiled;
 use super::requests::{RequestBridge, RequestJob};
 use super::schedule::{GraphRun, run_nested};
+use super::scripts::Scripts;
 use super::{FlowEventSink, FlowRunArgs, NodeError};
 use crate::wire::{
     FlowEnvelope, FlowEvent, Frame, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId, PacketRef,
@@ -171,6 +172,7 @@ pub(crate) struct RunShared {
     pub(crate) resources: ResourceTable,
     pub(crate) args: FlowRunArgs,
     pub(crate) deadline: tokio::time::Instant,
+    pub(crate) scripts: Scripts,
     next_packet: Cell<PacketId>,
     /// The latest [`KEPT_PACKETS`] values, oldest first.
     packets: RefCell<VecDeque<(PacketId, Value)>>,
@@ -191,6 +193,7 @@ impl RunShared {
             resources: ResourceTable::default(),
             args,
             deadline,
+            scripts: Scripts::default(),
             next_packet: Cell::new(1),
             packets: RefCell::new(VecDeque::new()),
         }

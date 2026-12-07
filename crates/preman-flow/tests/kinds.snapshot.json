@@ -259,6 +259,311 @@
     "role": "plain"
   },
   {
+    "typeId": "logic/manipulate@1",
+    "title": "Evaluate",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [],
+    "outputs": [
+      {
+        "id": "out",
+        "label": "Result",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      },
+      {
+        "id": "tests",
+        "label": "Tests",
+        "role": "data",
+        "required": false,
+        "shape": "list"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "variables|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "variables",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "key": "language",
+        "label": "Language",
+        "kind": {
+          "kind": "choice",
+          "options": [
+            "ts",
+            "fql"
+          ],
+          "labels": [
+            "TypeScript",
+            "FQL"
+          ]
+        },
+        "required": false,
+        "help": null
+      },
+      {
+        "key": "tscript",
+        "label": "Script",
+        "kind": {
+          "kind": "code",
+          "lang": "typescript",
+          "language": "language",
+          "shownFor": "ts"
+        },
+        "required": false,
+        "help": "Its last statement is the result. Variables are globals; pm.test records a test."
+      },
+      {
+        "key": "query",
+        "label": "Query",
+        "kind": {
+          "kind": "code",
+          "lang": "fql",
+          "language": "language",
+          "shownFor": "fql"
+        },
+        "required": false,
+        "help": null
+      },
+      {
+        "key": "variables",
+        "label": "Variables",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": "A connected port feeds each; the script reads it by its key."
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "tscript",
+    "aliases": [],
+    "blurb": "Compute a value with a script",
+    "glyph": "code",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "plain"
+  },
+  {
+    "typeId": "preman/if@1",
+    "title": "If",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "data",
+        "label": "Data",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "then",
+        "label": "Then",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      },
+      {
+        "id": "else",
+        "label": "Else",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "variables|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "variables",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "key": "language",
+        "label": "Language",
+        "kind": {
+          "kind": "choice",
+          "options": [
+            "ts",
+            "fql"
+          ],
+          "labels": [
+            "TypeScript",
+            "FQL"
+          ]
+        },
+        "required": false,
+        "help": null
+      },
+      {
+        "key": "expression",
+        "label": "Expression",
+        "kind": {
+          "kind": "code",
+          "lang": "typescript",
+          "language": "language"
+        },
+        "required": true,
+        "help": "True by JavaScript's rules takes Then. It reads data and the variables."
+      },
+      {
+        "key": "variables",
+        "label": "Variables",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": null
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "expression",
+    "aliases": [],
+    "blurb": "Take one of two branches",
+    "glyph": "split",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "router"
+  },
+  {
+    "typeId": "preman/condition@1",
+    "title": "Condition",
+    "group": "logic",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "data",
+        "label": "Data",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "default",
+        "label": "Default",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [
+      {
+        "side": "input",
+        "prefix": "variables|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "variables",
+          "label": "key"
+        },
+        "modes": {
+          "key": "kind",
+          "reference": "reference",
+          "literal": "string",
+          "value": "value",
+          "entryType": "value/reference@2"
+        }
+      },
+      {
+        "side": "output",
+        "prefix": "conditions|",
+        "shape": "any",
+        "source": {
+          "from": "config-list",
+          "list": "conditions",
+          "label": "title"
+        },
+        "modes": null
+      }
+    ],
+    "fields": [
+      {
+        "key": "language",
+        "label": "Language",
+        "kind": {
+          "kind": "choice",
+          "options": [
+            "ts",
+            "fql"
+          ],
+          "labels": [
+            "TypeScript",
+            "FQL"
+          ]
+        },
+        "required": false,
+        "help": null
+      },
+      {
+        "key": "conditions",
+        "label": "Conditions",
+        "kind": {
+          "kind": "code-list",
+          "lang": "typescript",
+          "language": "language",
+          "title": "title",
+          "code": "expression"
+        },
+        "required": false,
+        "help": "Tried in order; the first true one takes its port, none takes Default."
+      },
+      {
+        "key": "variables",
+        "label": "Variables",
+        "kind": {
+          "kind": "key-values"
+        },
+        "required": false,
+        "help": null
+      }
+    ],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": "conditions",
+    "aliases": [],
+    "blurb": "Take the first branch whose case is true",
+    "glyph": "split",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "router"
+  },
+  {
     "typeId": "preman/delay@1",
     "title": "Delay",
     "group": "logic",

@@ -82,6 +82,7 @@ static VIEWER: KindDescriptor = KindDescriptor {
         label: text("Show as"),
         kind: FieldKind::Choice {
             options: Cow::Borrowed(&[text(DISPLAY_AUTO), text("json"), text("text")]),
+            labels: Cow::Borrowed(&[]),
         },
         required: false,
         help: Some(text(

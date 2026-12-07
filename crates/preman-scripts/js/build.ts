@@ -43,6 +43,8 @@ const MODULES: Record<string, string> = {
   "csv-parse": "csv-parse/sync",
   lodash: "lodash",
   moment: "moment",
+  // Not a `require`-able module: flow scripts strip their TypeScript with it (record 110).
+  sucrase: "sucrase",
   tv4: "tv4",
   uuid: "uuid",
   xml2js: "xml2js",
