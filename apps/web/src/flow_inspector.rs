@@ -19,6 +19,9 @@ use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::body::CodeLanguage;
+use crate::model::flow::edit::{
+    GLOBAL_PREFIX, configuration, configuration_value, configurations, named_nodes, new_id,
+};
 use crate::model::flow::pick::Reading;
 use crate::model::flow::problem::readable;
 use crate::model::flow::run::{Run, lineage_of};
@@ -60,6 +63,10 @@ const EXAMPLE_AREA: &str = "flex h-24 min-w-0 flex-col overflow-hidden rounded-s
 const EXAMPLE_LABEL: &str = "Example";
 const GENERATE_SCHEMA: &str = "Generate from example";
 const NO_EXAMPLE: &str = "Write an example first";
+const NO_CONFIGURATION: &str = "Select a configuration";
+const STRING_TYPE: &str = "string";
+/// The types a configuration's value is read as, and how the panel names each.
+const CONFIGURATION_TYPES: [(&str, &str); 3] = [("string", "Text"), ("number", "Number"), ("boolean", "Bool")];
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
@@ -551,6 +558,43 @@ fn FieldEditor(
         FieldKind::KeyValues => rsx! {
             KeyValues { id: id.clone(), value: value.clone(), on_change: set, modes: modes.clone() }
         },
+        FieldKind::Date | FieldKind::DateTime => rsx! {
+            input {
+                id: "{id}",
+                r#type: if matches!(field.kind, FieldKind::Date) { "date" } else { "datetime-local" },
+                class: "{FIELD} font-mono",
+                value: "{text}",
+                onchange: move |event| set(text_value(event.value())),
+            }
+        },
+        FieldKind::NodeRef { of, .. } => {
+            let named = state
+                .draft
+                .read()
+                .as_ref()
+                .map(|draft| named_nodes(&draft.doc, of))
+                .unwrap_or_default();
+            // Unset, the list opens on what to do; once set, the blank choice is gone.
+            let unset = !named.iter().any(|(node, _)| *node == text);
+            let choices = unset
+                .then(|| Choice::new(String::new(), format!("Select a {}", field.label.to_lowercase())))
+                .into_iter()
+                .chain(named.into_iter().map(|(node, name)| Choice::new(node, name)))
+                .collect::<Vec<_>>();
+            rsx! {
+                Select {
+                    id: id.clone(),
+                    label: field.label.to_string(),
+                    full: true,
+                    value: if unset { String::new() } else { text.clone() },
+                    choices,
+                    on_change: move |value: String| set(Value::String(value)),
+                }
+            }
+        }
+        FieldKind::ConfigRef => rsx! {
+            ConfigField { node: node.clone(), id: id.clone(), value: text.clone() }
+        },
     };
     let required = if field.required { " · required" } else { "" };
     rsx! {
@@ -563,6 +607,164 @@ fn FieldEditor(
             if let Some(help) = field.help.as_ref() {
                 p { class: HELP, "{help}" }
             }
+        }
+    }
+}
+
+/// One of the flow's configurations, picked by `@global/<id>`, and under the pick its name, type
+/// and value, written where Postman keeps them. A new one is made and picked in one edit.
+#[component]
+fn ConfigField(node: String, id: String, value: String) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let doc = state
+        .draft
+        .read()
+        .as_ref()
+        .map(|draft| draft.doc.clone())
+        .unwrap_or_default();
+    let named = configurations(&doc);
+    let picked = value.strip_prefix(GLOBAL_PREFIX).unwrap_or_default().to_owned();
+    let definition = configuration(&doc, &picked).cloned();
+    let unset = definition.is_none();
+    let choices = unset
+        .then(|| Choice::new(String::new(), NO_CONFIGURATION))
+        .into_iter()
+        .chain(
+            named
+                .iter()
+                .map(|(config, name)| Choice::new(format!("{GLOBAL_PREFIX}{config}"), name.clone())),
+        )
+        .collect::<Vec<_>>();
+    let field = node.clone();
+    let key = id.strip_prefix("flow-field-").unwrap_or(&id).to_owned();
+    let pick = {
+        let key = key.clone();
+        move |chosen: String| {
+            state.edit(
+                session,
+                workspace,
+                vec![FlowEditOp::SetField {
+                    node: field.clone(),
+                    path: vec![key.clone()],
+                    value: Value::String(chosen),
+                }],
+            );
+        }
+    };
+    let create = {
+        let doc = doc.clone();
+        let count = named.len();
+        move |_| {
+            let config = new_id(&doc, count);
+            state.edit(
+                session,
+                workspace,
+                vec![
+                    FlowEditOp::SetConfiguration {
+                        id: config.clone(),
+                        definition: json!({
+                            "def": { "schema": { "type": STRING_TYPE }, "required": false, "secret": false },
+                            "ui": { "color": "grey", "description": "", "name": format!("configuration{}", count + 1) },
+                        }),
+                        value: json!(""),
+                    },
+                    FlowEditOp::SetField {
+                        node: node.clone(),
+                        path: vec![key.clone()],
+                        value: Value::String(format!("{GLOBAL_PREFIX}{config}")),
+                    },
+                ],
+            );
+        }
+    };
+    let details = definition.map(|definition| {
+        let held = configuration_value(&doc, &picked)
+            .map(|value| match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .unwrap_or_default();
+        let name = definition
+            .pointer("/ui/name")
+            .and_then(Value::as_str)
+            .unwrap_or(&picked)
+            .to_owned();
+        let kind = definition
+            .pointer("/def/schema/type")
+            .and_then(Value::as_str)
+            .unwrap_or(STRING_TYPE)
+            .to_owned();
+        let write = {
+            let picked = picked.clone();
+            move |definition: Value, value: String| {
+                state.edit(
+                    session,
+                    workspace,
+                    vec![FlowEditOp::SetConfiguration {
+                        id: picked.clone(),
+                        definition,
+                        value: Value::String(value),
+                    }],
+                );
+            }
+        };
+        let renamed = {
+            let (definition, held, write) = (definition.clone(), held.clone(), write.clone());
+            move |event: FormEvent| {
+                let mut next = definition.clone();
+                next["ui"]["name"] = Value::String(event.value());
+                write(next, held.clone());
+            }
+        };
+        let retyped = {
+            let (definition, held, write) = (definition.clone(), held.clone(), write.clone());
+            move |chosen: String| {
+                let mut next = definition.clone();
+                next["def"]["schema"]["type"] = Value::String(chosen);
+                write(next, held.clone());
+            }
+        };
+        let revalued = move |event: FormEvent| write(definition.clone(), event.value());
+        rsx! {
+            label { r#for: "{id}-name", class: LABEL, "Name" }
+            input { id: "{id}-name", class: FIELD, value: "{name}", onchange: renamed }
+            label { r#for: "{id}-type", class: LABEL, "Type" }
+            Select {
+                id: format!("{id}-type"),
+                label: "Type".to_owned(),
+                full: true,
+                value: kind,
+                choices: CONFIGURATION_TYPES.iter().map(|(kind, label)| Choice::new(*kind, *label)).collect::<Vec<_>>(),
+                on_change: retyped,
+            }
+            label { r#for: "{id}-value", class: LABEL, "Value" }
+            input {
+                id: "{id}-value",
+                class: "{FIELD} font-mono",
+                value: "{held}",
+                placeholder: "{{{{variable}}}}",
+                onchange: revalued,
+            }
+        }
+    });
+    rsx! {
+        div { class: "flex flex-col gap-1",
+            div { class: "flex items-center gap-1.5",
+                div { class: "min-w-0 flex-1",
+                    Select {
+                        id: id.clone(),
+                        label: "Configuration".to_owned(),
+                        full: true,
+                        value: if unset { String::new() } else { value.clone() },
+                        choices,
+                        on_change: pick,
+                    }
+                }
+                Button { variant: Variant::Neutral, id: format!("{id}-new"), onclick: create, "New" }
+            }
+            {details}
         }
     }
 }

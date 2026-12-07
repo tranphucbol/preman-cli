@@ -605,6 +605,20 @@ pub fn kind_glyph(kind: &KindDescriptor) -> (&'static str, &'static str) {
         Glyph::Repeat => icons::REPEAT,
         Glyph::ListNumbers => icons::LIST_NUMBERS,
         Glyph::Tray => icons::TRAY,
+        Glyph::Text => icons::TEXT_AA,
+        Glyph::Toggle => icons::TOGGLE,
+        Glyph::Hash => icons::HASH,
+        Glyph::Null => icons::NULL,
+        Glyph::Path => icons::PATH,
+        Glyph::Clock => icons::CLOCK,
+        Glyph::Calendar => icons::CALENDAR,
+        Glyph::CalendarClock => icons::CALENDAR_CLOCK,
+        Glyph::Brackets => icons::BRACKETS,
+        Glyph::Parens => icons::PARENS,
+        Glyph::VariableSet => icons::VARIABLE_SET,
+        Glyph::VariableGet => icons::VARIABLE_GET,
+        Glyph::Template => icons::TEMPLATE,
+        Glyph::Sliders => icons::SLIDERS,
     };
     if Sections::of(kind).request.is_some() {
         (icons::HTTP_REQUEST, tint)

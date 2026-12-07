@@ -546,9 +546,12 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, config: &Value, fail
     let (fixed_in, grown_in) = split(&node.inputs, &kind.inputs);
     let (fixed_out, grown_out) = split(&node.outputs, &kind.outputs);
     let takes = !kind.inputs.is_empty() || kind.dynamic_ports.iter().any(|ports| ports.side == PortSide::Input);
+    // An entry is a block whose outputs its config lists, as Start's are; a constant with one
+    // fixed output draws as any other block.
+    let grows_outputs = kind.dynamic_ports.iter().any(|ports| ports.side == PortSide::Output);
     let form = match kind.behaviour {
         Behaviour::Sink => Form::Sink,
-        _ if !takes => Form::Entry,
+        _ if !takes && grows_outputs => Form::Entry,
         _ => Form::Task,
     };
     let sections = Sections::of(kind);

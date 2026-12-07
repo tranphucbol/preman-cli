@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use protocol::flow::{
-    DynamicPorts, FieldKind, FieldSpec, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PortRole, PortSide,
-    PortSource, PortView, Position, Role, ValueShape, duration,
+    DynamicPorts, FieldKind, FieldSpec, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PaletteGroup,
+    PortRole, PortSide, PortSource, PortView, Position, Role, ValueShape, duration,
 };
 use serde_json::Value;
 
@@ -20,7 +20,7 @@ use crate::flow_pick::{self, PathPicker, UseMenu};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
-use crate::model::flow::edit::{Draft, node_position};
+use crate::model::flow::edit::{Draft, GLOBAL_PREFIX, configurations, named_nodes, node_position};
 use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
     TASK_WIDTH, midpoint, path, route, snap,
@@ -168,6 +168,15 @@ const EDIT_SCHEMA: &str = "Edit schema";
 /// The same box for a duration, its stepper at the right end.
 const DURATION_BOX: &str =
     "absolute inset-x-2.5 flex items-center gap-1 rounded-md border border-line bg-node-well pr-1 pl-2.5";
+/// A data block's value on its card: the summary box's frame around a field that edits it.
+const LITERAL_BOX: &str = "absolute inset-x-2.5 flex items-center gap-1 rounded-md border border-line bg-node-well pr-1 pl-2.5 focus-within:border-accent";
+const LITERAL_INPUT: &str =
+    "h-full min-w-0 flex-1 bg-transparent font-mono text-xs text-ink outline-none placeholder:text-ink-faint";
+/// A Bool block's switch: a track that fills with the accent when on.
+const SWITCH: &str = "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-line-strong px-0.5 aria-checked:justify-end aria-checked:bg-accent";
+const SWITCH_KNOB: &str = "size-3 rounded-full bg-node";
+/// A number literal steps with the card's own buttons, so the browser's spinner is hidden.
+const LITERAL_NUMBER: &str = "h-full min-w-0 flex-1 bg-transparent font-mono text-xs text-ink tabular-nums outline-none placeholder:text-ink-faint [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const STEPPER: &str = "inline-flex size-5 items-center justify-center rounded-sm text-ink-dim hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
 const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center truncate px-3 text-xs text-danger";
 const PORT_ROW: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-3 px-3.5 text-xs text-ink-dim";
@@ -1260,6 +1269,7 @@ fn SceneLayer(row: f64) -> Element {
                         .unwrap_or_default();
                     let (icon, tint) = node_glyph(kind, &config, &tree);
                     let verb = request_verb(kind, &config, &tree);
+                    let pointed = referenced(kind, &config, doc);
                     rsx! {
                         Card {
                             key: "{id}",
@@ -1280,6 +1290,8 @@ fn SceneLayer(row: f64) -> Element {
                             }),
                             reads: look.and_then(|look| look.reads.get(&id)).cloned(),
                             gathered: gathered(kind, look, &id),
+                            referenced: pointed,
+                            previews: previews(kind, look, &id, &node.outputs),
                             taken: match (run, shape.plan.form) {
                                 (Some(run), Form::Sink) => look
                                     .and_then(|look| look.taken.get(&id))
@@ -1454,6 +1466,46 @@ fn type_mark(shape: ValueShape, carried: bool) -> Element {
 }
 
 /// How many items a loop's close gathered: the count its trigger output carried last.
+/// What a data block sent on each output in the run on show: its card writes it on the row.
+fn previews(
+    kind: Option<&KindDescriptor>,
+    look: Option<&Look>,
+    id: &str,
+    outputs: &[PortView],
+) -> Vec<(String, String)> {
+    let (Some(_), Some(look)) = (kind.filter(|kind| kind.group == PaletteGroup::Data), look) else {
+        return Vec::new();
+    };
+    outputs
+        .iter()
+        .filter_map(|port| {
+            let preview = look.packets.get(&(id.to_owned(), port.id.clone()))?;
+            Some((port.id.clone(), preview.clone()))
+        })
+        .collect()
+}
+
+/// The name of what a block's summary field points at: the Create Variable block a Get Variable
+/// reads, the configuration a Get Configuration reads.
+fn referenced(kind: Option<&KindDescriptor>, config: &Value, doc: &Value) -> Option<String> {
+    let field = Sections::of(kind?).summary_in(config)?;
+    let value = config.get(field.key.as_ref())?.as_str()?;
+    match &field.kind {
+        FieldKind::NodeRef { of, .. } => named_nodes(doc, of)
+            .into_iter()
+            .find(|(id, _)| id == value)
+            .map(|(_, name)| name),
+        FieldKind::ConfigRef => {
+            let id = value.strip_prefix(GLOBAL_PREFIX).unwrap_or(value);
+            configurations(doc)
+                .into_iter()
+                .find(|(config, _)| config == id)
+                .map(|(_, name)| name)
+        }
+        _ => None,
+    }
+}
+
 fn gathered(kind: Option<&KindDescriptor>, look: Option<&Look>, id: &str) -> Option<usize> {
     let kind = kind.filter(|kind| kind.role == Role::LoopClose)?;
     let port = kind.outputs.iter().find(|port| port.role == PortRole::Trigger)?;
@@ -1477,6 +1529,10 @@ fn Card(
     reads: Option<Reads>,
     /// How many items a loop's close gathered on its latest firing: its header says so.
     gathered: Option<usize>,
+    /// The name of the block or configuration the summary field points at.
+    referenced: Option<String>,
+    /// What a data block sent on each output in the run on show.
+    previews: Vec<(String, String)>,
     taken: Vec<Shown>,
     ran: bool,
     ended: bool,
@@ -1659,6 +1715,24 @@ fn Card(
                 label: field.label.to_string(),
                 ms: value.and_then(Value::as_u64),
             },
+            // A data block's own value is typed on its card.
+            FieldKind::Text | FieldKind::Number | FieldKind::Bool | FieldKind::Date | FieldKind::DateTime
+                if kind.as_ref().is_some_and(|kind| kind.group == PaletteGroup::Data) =>
+            {
+                Line::Literal {
+                    key: field.key.to_string(),
+                    label: field.label.to_string(),
+                    kind: field.kind.clone(),
+                    value: value.cloned().unwrap_or(Value::Null),
+                }
+            }
+            FieldKind::NodeRef { .. } | FieldKind::ConfigRef => Line::Field {
+                key: field.key.to_string(),
+                label: field.label.to_string(),
+                text: referenced
+                    .clone()
+                    .unwrap_or_else(|| format!("Select a {}", field.label.to_lowercase())),
+            },
             _ => Line::Field {
                 key: field.key.to_string(),
                 label: field.label.to_string(),
@@ -1828,6 +1902,16 @@ fn Card(
                             }
                         }
                     },
+                    Line::Literal { key, label, kind, value } => rsx! {
+                        LiteralField {
+                            node: id.clone(),
+                            field: key,
+                            label,
+                            kind,
+                            value,
+                            style: format!("top: {top}px; height: {}px", layout.request_height),
+                        }
+                    },
                     Line::Duration { key, label, ms } => rsx! {
                         div {
                             class: DURATION_BOX,
@@ -1874,7 +1958,12 @@ fn Card(
                     {
                         // A case's row also says its expression, in what room its labels leave.
                         let code = right.as_deref().and_then(|port| case_code(kind.as_ref(), &config, port));
-                        let label_box = if code.is_some() { CASE_LABEL } else { "contents" };
+                        // A data block's row says what it sent, once a run is on show.
+                        let preview = right
+                            .as_deref()
+                            .and_then(|port| previews.iter().find(|(id, _)| id == port))
+                            .map(|(_, preview)| preview.clone());
+                        let label_box = if code.is_some() || preview.is_some() { CASE_LABEL } else { "contents" };
                         rsx! {
                             if let Some(port) = left.as_deref().and_then(port_view) {
                                 span { class: label_box,
@@ -1883,6 +1972,8 @@ fn Card(
                             }
                             if let Some(code) = code {
                                 span { class: CASE_CODE, title: "{code}", "data-case": "{right.as_deref().unwrap_or_default()}", "{one_line(&code)}" }
+                            } else if let Some(preview) = preview {
+                                span { class: CASE_CODE, title: "{preview}", "data-preview": "{right.as_deref().unwrap_or_default()}", "{one_line(&preview)}" }
                             } else {
                                 span { class: "flex-1" }
                             }
@@ -2205,6 +2296,131 @@ fn InlineValue(
     }
 }
 
+/// A data block's own value on its card: text, a number with a stepper, a switch, or a date,
+/// written as the inspector would write it. Pointer and keys stay with the field, not the canvas.
+#[component]
+fn LiteralField(node: String, field: String, label: String, kind: FieldKind, value: Value, style: String) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let set = {
+        let (node, field) = (node.clone(), field.clone());
+        move |value: Value| {
+            state.edit(
+                session,
+                workspace,
+                vec![FlowEditOp::SetField {
+                    node: node.clone(),
+                    path: vec![field.clone()],
+                    value,
+                }],
+            );
+        }
+    };
+    let text = match &value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let editor = match kind {
+        FieldKind::Bool => {
+            let on = value.as_bool().unwrap_or_else(|| text == "true");
+            rsx! {
+                button {
+                    r#type: "button",
+                    role: "switch",
+                    class: SWITCH,
+                    "aria-checked": "{on}",
+                    "aria-label": "{label}",
+                    "data-literal": "{node}",
+                    onclick: move |_| set(Value::Bool(!on)),
+                    span { class: SWITCH_KNOB }
+                }
+                span { class: "font-mono text-2xs text-ink", "{on}" }
+            }
+        }
+        FieldKind::Number => {
+            let number = if text.trim().is_empty() {
+                0.0
+            } else {
+                text.trim().parse::<f64>().unwrap_or(0.0)
+            };
+            let step = {
+                let set = set.clone();
+                move |by: f64| set(number_json(number + by))
+            };
+            let down = step.clone();
+            rsx! {
+                input {
+                    class: LITERAL_NUMBER,
+                    r#type: "number",
+                    "aria-label": "{label}",
+                    "data-literal": "{node}",
+                    value: "{text}",
+                    placeholder: "0",
+                    onchange: move |event| {
+                        let raw = event.value();
+                        set(if raw.trim().is_empty() { Value::Null } else { raw.trim().parse::<f64>().map_or(Value::String(raw.clone()), number_json) });
+                    },
+                }
+                button { r#type: "button", class: STEPPER, title: "Less", "aria-label": "Less", "data-literal-step": "down",
+                    onclick: move |_| down(-1.0),
+                    {glyph(icons::MINUS, MARK_SIZE, "")}
+                }
+                button { r#type: "button", class: STEPPER, title: "More", "aria-label": "More", "data-literal-step": "up",
+                    onclick: move |_| step(1.0),
+                    {glyph(icons::ADD, MARK_SIZE, "")}
+                }
+            }
+        }
+        FieldKind::Date | FieldKind::DateTime => rsx! {
+            input {
+                class: LITERAL_INPUT,
+                r#type: if matches!(kind, FieldKind::Date) { "date" } else { "datetime-local" },
+                "aria-label": "{label}",
+                "data-literal": "{node}",
+                value: "{text}",
+                onchange: move |event| {
+                    let raw = event.value();
+                    set(if raw.is_empty() { Value::Null } else { Value::String(raw) });
+                },
+            }
+            span { class: "shrink-0 text-2xs text-ink-faint", "UTC" }
+        },
+        _ => rsx! {
+            input {
+                class: LITERAL_INPUT,
+                "aria-label": "{label}",
+                "data-literal": "{node}",
+                value: "{text}",
+                placeholder: "{label}",
+                onchange: move |event| set(Value::String(event.value())),
+            }
+        },
+    };
+    rsx! {
+        div {
+            class: LITERAL_BOX,
+            style,
+            onpointerdown: move |event| event.stop_propagation(),
+            onkeydown: move |event| event.stop_propagation(),
+            {editor}
+        }
+    }
+}
+
+/// A whole number is written as one: `3`, never `3.0`.
+fn number_json(number: f64) -> Value {
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = number as i64;
+    #[allow(clippy::cast_precision_loss)]
+    if number.fract() == 0.0 && whole as f64 == number {
+        Value::from(whole)
+    } else {
+        serde_json::Number::from_f64(number).map_or(Value::Null, Value::Number)
+    }
+}
+
 /// One value in a JSON tree: a key in the syntax theme's property colour, a scalar in its own,
 /// an object or a list folded to its count until opened.
 #[component]
@@ -2351,6 +2567,13 @@ enum Line {
         key: String,
         keys: Vec<(String, String)>,
         more: bool,
+    },
+    /// A data block's own value, edited where it is drawn.
+    Literal {
+        key: String,
+        label: String,
+        kind: FieldKind,
+        value: Value,
     },
 }
 

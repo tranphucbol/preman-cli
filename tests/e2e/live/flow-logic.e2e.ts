@@ -167,6 +167,22 @@ async function pressWhenStill(selector: string): Promise<void> {
   await browser.action("pointer").move(at).pause(100).down().up().perform();
 }
 
+/**
+ * Presses what `selector` finds until the side panel inspects `title`: a press that lands while
+ * the canvas is still settling from the last one selects nothing, so it is tried again.
+ */
+async function openInSidePanel(selector: string, title: string): Promise<void> {
+  await browser.waitUntil(
+    async () => {
+      const shown = $("#flow-inspector-title");
+      if ((await shown.isExisting()) && (await shown.getText()) === title) return true;
+      await pressWhenStill(selector);
+      return false;
+    },
+    { interval: 500, timeoutMsg: `the side panel never opened ${title}` },
+  );
+}
+
 describe("a flow that branches, run by the real engine", () => {
   let server: Server;
 
@@ -234,8 +250,7 @@ describe("a flow that branches, run by the real engine", () => {
 
   it("givenEvaluate_whenItsScriptIsPressed_thenTheSidePanelOpensItInTheCodeEditor", async () => {
     await expect($("#flow-io-panel")).not.toBeExisting();
-    await pressWhenStill('[data-code="3val0001"]');
-    await expect($("#flow-inspector-title")).toHaveText("Evaluate");
+    await openInSidePanel('[data-code="3val0001"]', "Evaluate");
     await expect($("#flow-field-tscript [data-editor=typescript]")).toBeExisting();
     await expect($("#flow-field-tscript")).toHaveText(expect.stringContaining(TEST_NAME));
     await shoot("flow-logic-script");
@@ -256,8 +271,7 @@ describe("a flow that branches, run by the real engine", () => {
     // The run's drawer covers Validate: close it and fit the flow in what is left.
     await $("#flow-drawer-close").click();
     await $("#flow-fit").click();
-    await pressWhenStill('[data-schema="v4lid001"]');
-    await expect($("#flow-inspector-title")).toHaveText("Validate");
+    await openInSidePanel('[data-schema="v4lid001"]', "Validate");
     await expect($("#flow-field-schema [data-editor=json]")).toBeExisting();
     await $("#flow-field-schema-example .cm-content").click();
     for (const key of EXAMPLE) await browser.keys(key);
@@ -282,8 +296,7 @@ describe("a flow that branches, run by the real engine", () => {
     await browser.action("pointer").move(bare).down().up().perform();
     await expect($("#flow-inspector")).not.toBeExisting();
     await $("#flow-fit").click();
-    await pressWhenStill('[data-code="3val0001"]');
-    await expect($("#flow-inspector-title")).toHaveText("Evaluate");
+    await openInSidePanel('[data-code="3val0001"]', "Evaluate");
     await pick("#flow-field-language", "fql");
     await expect($("#flow-field-query [data-editor=fql]")).toBeExisting();
     await $("#flow-field-query .cm-content").click();

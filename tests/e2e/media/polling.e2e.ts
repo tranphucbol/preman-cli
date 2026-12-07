@@ -55,7 +55,7 @@ function pollingFlow(): string {
   };
   doc.name = "Order status";
   doc.flow.nodes = {
-    v4lue001: node("value/reference@2", 0, 0, { value: `${ORIGIN}/orders/42` }),
+    v4lue001: node("TYPE_STRING", 0, 0, { value: `${ORIGIN}/orders/42` }),
     p0ll0001: poll,
     c0nd0001: node("preman/condition@1", 780, 0, {
       language: "ts",

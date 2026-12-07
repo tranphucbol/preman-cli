@@ -12,6 +12,23 @@ const FIXTURE_ROW_COUNT = 7;
 const FLOW_FILES = 4;
 const FLOW_ID = "postman/flows/login-profile.flow";
 const NODES = 5;
+/** Postman's Data group, in the order its palette lists it. */
+const DATA_KINDS = [
+  "TYPE_STRING",
+  "preman/bool@1",
+  "TYPE_NUMBER",
+  "preman/null@1",
+  "value/reference@2",
+  "preman/now@1",
+  "preman/date@1",
+  "preman/date-time@1",
+  "preman/list@1",
+  "preman/record@1",
+  "preman/create-variable@1",
+  "preman/get-variable@1",
+  "preman/template@1",
+  "portal/config@1",
+];
 const EDGES = 6;
 const REQUEST_KIND = "task/http-request@2";
 const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
@@ -340,6 +357,74 @@ describe("the flow canvas", () => {
     await shoot("flow-blocks-logic");
     await browser.keys(Key.Escape);
     await expect($("#flow-blocks")).not.toBeExisting();
+  });
+
+  it("givenTheBlockMenu_whenOpened_thenDataTilesFollowPostmansOrder", async () => {
+    await $("#flow-add-block").click();
+    const kinds = await browser.execute(() =>
+      [...document.querySelectorAll('#flow-blocks [role="group"][aria-label="Data"] [data-kind]')].map((tile) =>
+        tile.getAttribute("data-kind"),
+      ),
+    );
+    expect(kinds.slice(0, DATA_KINDS.length)).toEqual(DATA_KINDS);
+    await expect($('#flow-blocks [data-kind="value/reference@2"]')).toHaveText(
+      expect.stringContaining("Select data from the input using a path"),
+    );
+    await $('#flow-blocks [data-kind="TYPE_STRING"]').scrollIntoView({ block: "start" });
+    await shoot("flow-blocks-data");
+    await browser.keys(Key.Escape);
+    await expect($("#flow-blocks")).not.toBeExisting();
+  });
+
+  it("givenANumberBlock_whenItsStepperIsPressed_thenItsValueGoesUpByOne", async () => {
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="TYPE_NUMBER"]').click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the Number block never became a node",
+    });
+    await settled();
+    await $('[data-literal-step="up"]').click();
+    await browser.waitUntil(async () => {
+      const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[] | undefined;
+      return ops?.[0]?.op === "set-field";
+    });
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toMatchObject({
+      op: "set-field",
+      path: ["value"],
+      value: 1,
+    });
+    await shoot("flow-number");
+    await $("#flow-undo").click();
+    await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the Number block away",
+    });
+  });
+
+  it("givenABoolBlock_whenItsSwitchIsPressed_thenItTurnsTrue", async () => {
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="preman/bool@1"]').click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the Bool block never became a node",
+    });
+    await settled();
+    const toggle = $('[role="switch"][data-literal]');
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    await browser.waitUntil(async () => {
+      const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[] | undefined;
+      return ops?.[0]?.op === "set-field";
+    });
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toMatchObject({
+      op: "set-field",
+      path: ["value"],
+      value: true,
+    });
+    await $("#flow-undo").click();
+    await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the Bool block away",
+    });
   });
 
   it("givenADelayBlock_whenItsStepperIsPressed_thenItsWaitIsSetOneStepLonger", async () => {

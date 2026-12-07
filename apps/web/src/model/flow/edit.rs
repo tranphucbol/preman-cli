@@ -13,6 +13,11 @@ use serde_json::{Map, Value, json};
 /// A node or connection id: what `preman_flow::edit` writes.
 const ID_LENGTH: usize = 8;
 const ID_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+/// Where Postman keeps a flow's configurations, and where it keeps their values.
+const DEFINITIONS: [&str; 3] = ["flow", "config", "definitions"];
+const LOCKBOX: &str = "lockbox";
+/// A configuration field's value: `@global/` and the configuration's id, as Postman writes it.
+pub const GLOBAL_PREFIX: &str = "@global/";
 
 /// The flow as the canvas holds it: the document, the engine's view of it, and the views of nodes
 /// deleted since it last answered, so undoing a delete draws the node with the ports it had.
@@ -184,6 +189,34 @@ impl Draft {
                     value: before,
                 }])
             }
+            FlowEditOp::SetConfiguration { id, definition, value } => {
+                let undo = FlowEditOp::SetConfiguration {
+                    id: id.clone(),
+                    definition: configuration(&self.doc, id).cloned().unwrap_or(Value::Null),
+                    value: self
+                        .doc
+                        .get(LOCKBOX)
+                        .and_then(|lockbox| lockbox.get(id))
+                        .and_then(|kept| kept.get("value"))
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                };
+                let defined: Vec<String> = DEFINITIONS
+                    .iter()
+                    .map(|key| (*key).to_owned())
+                    .chain([id.clone()])
+                    .collect();
+                let kept = vec![LOCKBOX.to_owned(), id.clone()];
+                if definition.is_null() {
+                    set_path(&mut self.doc, &defined, Value::Null)?;
+                    set_path(&mut self.doc, &kept, Value::Null)?;
+                } else {
+                    let def = definition.get("def").cloned().unwrap_or_else(|| json!({}));
+                    set_path(&mut self.doc, &defined, definition.clone())?;
+                    set_path(&mut self.doc, &kept, json!({ "def": def, "value": value }))?;
+                }
+                Ok(vec![undo])
+            }
         }
     }
 }
@@ -324,6 +357,50 @@ pub fn connections(doc: &Value) -> Map<String, Value> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
+}
+
+/// A configuration's definition, as `flow.config.definitions` holds it.
+pub fn configuration<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
+    DEFINITIONS.iter().try_fold(doc, |at, key| at.get(key))?.get(id)
+}
+
+/// The flow's configurations as `(id, name)`, in file order; one without a name reads as its id.
+pub fn configurations(doc: &Value) -> Vec<(String, String)> {
+    DEFINITIONS
+        .iter()
+        .try_fold(doc, |at, key| at.get(key))
+        .and_then(Value::as_object)
+        .map(|definitions| {
+            definitions
+                .iter()
+                .map(|(id, definition)| {
+                    let name = definition.pointer("/ui/name").and_then(Value::as_str).unwrap_or(id);
+                    (id.clone(), name.to_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The nodes of `type_id` as `(id, name)`, in file order: named by their `name`, else their id.
+pub fn named_nodes(doc: &Value, type_id: &str) -> Vec<(String, String)> {
+    nodes(doc)
+        .into_iter()
+        .filter(|(_, node)| node.get("type").and_then(Value::as_str) == Some(type_id))
+        .map(|(id, node)| {
+            let name = node
+                .pointer("/config/name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .map_or_else(|| id.clone(), str::to_owned);
+            (id, name)
+        })
+        .collect()
+}
+
+/// A configuration's value, as the `lockbox` keeps it.
+pub fn configuration_value<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
+    doc.get(LOCKBOX)?.get(id)?.get("value")
 }
 
 /// Where `node` sits in the document.

@@ -62,7 +62,15 @@ function loopFlow(origin: string): string {
   doc.name = "Loop";
   doc.flow.nodes = {
     st4rt001: start,
-    v4lue001: node("value/reference@2", 0, -400, { value: [1, 2, 3, 4] }),
+    v4lue001: node("preman/list@1", 0, -400, {
+      items: [1, 2, 3, 4].map((n) => ({
+        id: `n0000${n}00`,
+        key: `item${n}`,
+        type: "TYPE_NUMBER",
+        kind: "number",
+        value: `${n}`,
+      })),
+    }),
     f0r00001: node("preman/for@1", 360, -400, {}),
     l0gin001: login,
     c0llect1: node("preman/collect@1", 1120, -162, {}),

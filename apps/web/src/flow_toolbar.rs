@@ -43,7 +43,7 @@ const GROUPS: [(PaletteGroup, &str); 7] = [
     (PaletteGroup::Requests, "Requests"),
     (PaletteGroup::Logic, "Logic"),
     (PaletteGroup::Looping, "Looping"),
-    (PaletteGroup::Data, "Values"),
+    (PaletteGroup::Data, "Data"),
     (PaletteGroup::Output, "Output"),
     (PaletteGroup::Messaging, "Messaging"),
     (PaletteGroup::Callbacks, "Callbacks"),
