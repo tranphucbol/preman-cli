@@ -328,6 +328,50 @@ describe("the flow canvas", () => {
     await expect($("#flow-sidebar")).not.toBeExisting();
   });
 
+  it("givenTheBlockMenu_whenOpened_thenLogicTilesSayWhatEachBlockDoes", async () => {
+    await $("#flow-add-block").click();
+    await expect($('#flow-blocks [role="group"][aria-label="Logic"]')).toBeDisplayed();
+    await expect($('#flow-blocks [data-kind="preman/delay@1"]')).toHaveText(
+      expect.stringContaining("Wait, then pass the packet on"),
+    );
+    await expect($('#flow-blocks [data-kind="preman/or@1"]')).toHaveText(
+      expect.stringContaining("Pass on whichever branch arrives"),
+    );
+    await shoot("flow-blocks-logic");
+    await browser.keys(Key.Escape);
+    await expect($("#flow-blocks")).not.toBeExisting();
+  });
+
+  it("givenADelayBlock_whenItsStepperIsPressed_thenItsWaitIsSetOneStepLonger", async () => {
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="preman/delay@1"]').click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the Delay block never became a node",
+    });
+    await settled();
+    const longer = await browser.execute(() => {
+      const rect = document.querySelector('[data-step="ms up"]')?.getBoundingClientRect();
+      if (!rect) throw new Error("the Delay card has no stepper");
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    });
+    await press(longer);
+    await browser.waitUntil(async () => {
+      const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[] | undefined;
+      return ops?.[0]?.op === "set-field";
+    });
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toMatchObject({
+      op: "set-field",
+      path: ["ms"],
+      value: 100,
+    });
+    await shoot("flow-delay");
+    await $("#flow-undo").click();
+    await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the Delay block away",
+    });
+  });
+
   it("givenANode_whenDragged_thenAMoveNodeEditIsSent", async () => {
     const from = await header("st4rt001");
     await drag(from, { x: from.x + 40, y: from.y + 24 });

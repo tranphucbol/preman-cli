@@ -40,7 +40,7 @@ pub fn readable(problem: &str, view: &FlowView, kinds: &[KindDescriptor]) -> Str
         return problem.to_owned();
     };
     let title = node.map_or(written, |node| node.title.as_str());
-    let kind = node.and_then(|node| kinds.iter().find(|kind| kind.type_id == node.type_id));
+    let kind = node.and_then(|node| kinds.iter().find(|kind| kind.reads(&node.type_id)));
     let rest = match rest
         .strip_prefix(REQUIRED_PREFIX)
         .and_then(|key| key.strip_suffix(REQUIRED_SUFFIX))

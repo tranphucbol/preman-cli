@@ -178,7 +178,7 @@ impl Scene {
                 let at = node_position(doc, &node.id)
                     .map(|pos| Point::new(pos.x, pos.y))
                     .unwrap_or_default();
-                let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
+                let kind = kinds.iter().find(|kind| kind.reads(&node.type_id));
                 let plan = plan(node, kind, failed.contains(&node.id), folded.contains(&node.id));
                 NodeShape::of(&node.id, plan, at, row)
             })

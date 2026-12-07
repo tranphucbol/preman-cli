@@ -55,7 +55,7 @@ fn kind_and_config<'k>(
     let draft = state.draft.peek();
     let entry = draft.as_ref()?.doc.get("flow")?.get("nodes")?.get(node)?;
     let type_id = entry.get("type")?.as_str()?;
-    let kind = kinds.iter().find(|kind| kind.type_id == type_id)?;
+    let kind = kinds.iter().find(|kind| kind.reads(type_id))?;
     let config = entry
         .get("config")
         .cloned()

@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use protocol::Status;
 use protocol::flow::log::{self, Digest, Firing, Reader, Row, Seen};
-use protocol::flow::{FiringStatus, FlowEnvelope, FlowEvent, NodeId, PacketId, PacketRef, PortId, StopReason, lineage};
+use protocol::flow::{
+    FiringStatus, FlowEnvelope, FlowEvent, NodeId, PacketId, PacketRef, PortId, SkipCause, StopReason, lineage,
+};
 use protocol::history::FlowPacket;
 
 /// How many events lie between two cached folds: a replay at any seq replays at most this many.
@@ -34,6 +36,11 @@ pub enum Phase {
     },
     Done {
         status: FiringStatus,
+    },
+    /// Never fired because a branch upstream was not taken: `because` names the router and the
+    /// port it did not send on.
+    Skipped {
+        because: Option<SkipCause>,
     },
 }
 
@@ -149,6 +156,15 @@ impl Fold {
             }),
             FlowEvent::RunEnd { stop, .. } => self.stop = Some(stop.clone()),
             FlowEvent::Resolved { .. } => self.resolves = true,
+            // A node that fired on another pass keeps what that firing said.
+            FlowEvent::Skipped { node, because, .. } => {
+                let state = self.nodes.entry(node.clone()).or_default();
+                if state.firings == 0 {
+                    state.phase = Phase::Skipped {
+                        because: because.clone(),
+                    };
+                }
+            }
             _ => {}
         }
         let before = self.reader.digest.firings.len();

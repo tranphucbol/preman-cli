@@ -161,7 +161,7 @@ fn NodeInspector(node: String) -> Element {
         .pointer(&format!("/flow/nodes/{node}/config"))
         .cloned()
         .unwrap_or(Value::Null);
-    let kind = kinds.iter().find(|kind| kind.type_id == view.type_id).cloned();
+    let kind = kinds.iter().find(|kind| kind.reads(&view.type_id)).cloned();
     let tab = (state.tab)();
     // Named as the page says them: the engine's words name the node by id, the field by key.
     let problems: Vec<String> = draft.view.as_ref().map_or_else(Vec::new, |flow| {

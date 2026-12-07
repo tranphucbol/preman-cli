@@ -103,6 +103,8 @@ const GLYPH_TINT: &str = "text-glyph";
 /// A card's kind glyph is a little larger than a chrome icon: it heads a 44px band.
 const GLYPH_SIZE: u32 = 18;
 const NO_REQUEST: &str = "Pick a request";
+/// A skip whose cause the engine did not name: an older log, or a skip from a nested flow.
+const SKIPPED_UPSTREAM: &str = "Skipped: a branch upstream was not taken";
 const NO_VALUE: &str = "Run the flow to see the value here.";
 const NO_FIRING: &str = "Run the flow to see what this block took and gave.";
 /// An input whose firing ended before reading it: the Input tab and the card say so.
@@ -152,6 +154,10 @@ const MODE: &str =
     "flex h-control shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 /// The inset box naming the request: one step down from the card, the faint separator round it.
 const REQUEST_BOX: &str = "absolute inset-x-2.5 flex flex-col items-start justify-center gap-0.5 rounded-md border border-line bg-node-well px-2.5 text-left";
+/// The same box for a duration, its stepper at the right end.
+const DURATION_BOX: &str =
+    "absolute inset-x-2.5 flex items-center gap-1 rounded-md border border-line bg-node-well pr-1 pl-2.5";
+const STEPPER: &str = "inline-flex size-5 items-center justify-center rounded-sm text-ink-dim hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
 const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center truncate px-3 text-xs text-danger";
 const PORT_ROW: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-3 px-3.5 text-xs text-ink-dim";
 const TYPE_MARK: &str = "relative shrink-0 font-mono text-2xs text-ink-faint";
@@ -378,6 +384,8 @@ enum Click {
     Pick(String),
     /// The row under a card's variables that adds one.
     Add,
+    /// A duration's stepper: the field and whether it steps up.
+    Step(String, bool),
 }
 
 /// A press on the canvas that became a drag.
@@ -611,7 +619,12 @@ pub fn FlowCanvas() -> Element {
                             .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open))
                             .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold))
                             .or_else(|| dom::target_attribute(&event, PICK_PATH).map(Click::Pick))
-                            .or_else(|| dom::target_attribute(&event, ADD_VARIABLE).map(|_| Click::Add));
+                            .or_else(|| dom::target_attribute(&event, ADD_VARIABLE).map(|_| Click::Add))
+                            .or_else(|| {
+                                let step = dom::target_attribute(&event, "data-step")?;
+                                let (field, way) = step.rsplit_once(' ')?;
+                                Some(Click::Step(field.to_owned(), way == "up"))
+                            });
                         state.select(selected);
                         Gesture::Move { from: world, node, origins, moved: false, click }
                     }
@@ -741,6 +754,22 @@ pub fn FlowCanvas() -> Element {
                     }
                     Gesture::Move { node, moved: false, click: Some(Click::Add), .. } => {
                         flow_pick::add_variable(state, session, workspace, &node);
+                    }
+                    Gesture::Move { node, moved: false, click: Some(Click::Step(field, up)), .. } => {
+                        let now = state
+                            .draft
+                            .peek()
+                            .as_ref()
+                            .and_then(|draft| draft.doc.pointer(&format!("/flow/nodes/{node}/config/{field}"))?.as_u64())
+                            .unwrap_or(0);
+                        let next = stepped(now, up);
+                        if next != now {
+                            state.edit(session, workspace, vec![FlowEditOp::SetField {
+                                node,
+                                path: vec![field],
+                                value: Value::from(next),
+                            }]);
+                        }
                     }
                     Gesture::Move { node, moved: false, click: Some(Click::Fold), .. } => {
                         let mut folded = state.folded.write();
@@ -1193,7 +1222,7 @@ fn SceneLayer(row: f64) -> Element {
         for id in order {
             if let (Some(shape), Some(node)) = (shapes.get(id.as_str()).copied(), views.get(id.as_str()).copied()) {
                 {
-                    let kind = kinds.iter().find(|kind| kind.type_id == node.type_id);
+                    let kind = kinds.iter().find(|kind| kind.reads(&node.type_id));
                     let config = doc.pointer(&format!("/flow/nodes/{id}/config")).cloned().unwrap_or(Value::Null);
                     let mut marks = HashMap::new();
                     for port in &node.inputs {
@@ -1228,6 +1257,16 @@ fn SceneLayer(row: f64) -> Element {
                             kind: kind.cloned(),
                             config,
                             look: look.and_then(|look| look.nodes.get(&id)).cloned(),
+                            skipped: look.and_then(|look| look.nodes.get(&id)).and_then(|look| match &look.phase {
+                                Phase::Skipped { because } => Some(because.as_ref().map_or_else(
+                                    || SKIPPED_UPSTREAM.to_owned(),
+                                    |cause| {
+                                        let (title, label) = named(&cause.node, &cause.port);
+                                        format!("Skipped: {title} did not take {label}")
+                                    },
+                                )),
+                                _ => None,
+                            }),
                             reads: look.and_then(|look| look.reads.get(&id)).cloned(),
                             taken: match (run, shape.plan.form) {
                                 (Some(run), Form::Sink) => look
@@ -1398,6 +1437,8 @@ fn Card(
     kind: Option<KindDescriptor>,
     config: Value,
     look: Option<NodeLook>,
+    /// Why the shown run skipped this node, when it did: the branch upstream it was not on.
+    skipped: Option<String>,
     /// What the shown run's latest firing read on each input: a variable row previews it.
     reads: Option<Reads>,
     taken: Vec<Shown>,
@@ -1435,9 +1476,10 @@ fn Card(
     let fired = look
         .as_ref()
         .is_some_and(|look| look.summary.is_some() || matches!(look.phase, Phase::Running { .. } | Phase::Done { .. }));
-    let never = ran && (look.is_none() || (ended && !fired));
+    let never = ran && skipped.is_none() && (look.is_none() || (ended && !fired));
     let state_name = match look.as_ref().map(|look| &look.phase) {
         _ if failed => "failed",
+        _ if skipped.is_some() => "skipped",
         Some(Phase::Running { .. }) => "running",
         Some(Phase::Waiting { .. }) => "waiting",
         Some(Phase::Done { .. }) => "done",
@@ -1454,6 +1496,9 @@ fn Card(
     let label_of = |port: &str| port_view(port).map_or_else(|| port.to_owned(), |port| port.label.clone());
     let mark = |port: &str| marks.get(port).cloned().unwrap_or_default();
     let status = match look.as_ref() {
+        _ if let Some(why) = &skipped => {
+            rsx! { span { class: "shrink-0 text-xs text-ink-faint", title: "{why}", "data-skipped": "{id}", "skipped" } }
+        }
         _ if never => rsx! { span { class: "shrink-0 text-xs text-ink-faint", "never ran" } },
         Some(NodeLook {
             phase: Phase::Running { since },
@@ -1539,6 +1584,11 @@ fn Card(
                     name: text("name"),
                 }
             }
+            FieldKind::Duration => Line::Duration {
+                key: field.key.to_string(),
+                label: field.label.to_string(),
+                ms: value.and_then(Value::as_u64),
+            },
             _ => Line::Field {
                 key: field.key.to_string(),
                 label: field.label.to_string(),
@@ -1552,7 +1602,11 @@ fn Card(
         (true, false) => NODE_LIFTED,
         _ => NODE,
     };
-    let opacity = if dim || never { "opacity-42" } else { "" };
+    let opacity = if dim || never || skipped.is_some() {
+        "opacity-42"
+    } else {
+        ""
+    };
     let header_class = if ran {
         HEADER.to_owned()
     } else {
@@ -1658,6 +1712,39 @@ fn Card(
                             "data-open-field": "{key}",
                             span { class: "w-full truncate text-xs text-ink-faint", "{label}" }
                             span { class: "w-full truncate font-mono text-2xs text-ink", "{text}" }
+                        }
+                    },
+                    Line::Duration { key, label, ms } => rsx! {
+                        div {
+                            class: DURATION_BOX,
+                            style: "top: {top}px; height: {layout.request_height}px",
+                            span { class: "flex min-w-0 flex-1 flex-col gap-0.5 self-stretch justify-center", "data-open-field": "{key}",
+                                span { class: "w-full truncate text-xs text-ink-faint", "{label}" }
+                                span { class: "w-full truncate text-xs text-ink tabular-nums", "data-duration": "{id}",
+                                    {ms.map_or_else(|| "not set".to_owned(), |ms| duration(ms as f64))}
+                                }
+                            }
+                            span { class: "flex shrink-0 items-center gap-0.5",
+                                button {
+                                    r#type: "button",
+                                    tabindex: "-1",
+                                    class: STEPPER,
+                                    title: "Shorter",
+                                    "aria-label": "Shorter",
+                                    disabled: ms.unwrap_or(0) == 0,
+                                    "data-step": "{key} down",
+                                    {glyph(icons::MINUS, MARK_SIZE, "")}
+                                }
+                                button {
+                                    r#type: "button",
+                                    tabindex: "-1",
+                                    class: STEPPER,
+                                    title: "Longer",
+                                    "aria-label": "Longer",
+                                    "data-step": "{key} up",
+                                    {glyph(icons::ADD, MARK_SIZE, "")}
+                                }
+                            }
                         }
                     },
                 }
@@ -2098,8 +2185,39 @@ pub struct UsedField {
 /// What a card writes in its inset box.
 #[derive(Debug, Clone, PartialEq)]
 enum Line {
-    Request { key: String, path: String, name: String },
-    Field { key: String, label: String, text: String },
+    Request {
+        key: String,
+        path: String,
+        name: String,
+    },
+    Field {
+        key: String,
+        label: String,
+        text: String,
+    },
+    /// A duration reads as one, with a stepper that walks `DURATION_STEPS`.
+    Duration {
+        key: String,
+        label: String,
+        ms: Option<u64>,
+    },
+}
+
+/// The values a card's duration stepper walks: the waits a flow asks for most.
+const DURATION_STEPS: [u64; 11] = [0, 100, 250, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 300_000];
+
+/// The next step up or down from `ms`: a value between steps goes to the step it lies past.
+fn stepped(ms: u64, up: bool) -> u64 {
+    if up {
+        DURATION_STEPS.iter().copied().find(|step| *step > ms).unwrap_or(ms)
+    } else {
+        DURATION_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|step| *step < ms)
+            .unwrap_or(0)
+    }
 }
 
 /// A port's handle on the card's edge: a short bar, half outside, accent on a lit path and a
@@ -2290,7 +2408,7 @@ fn input_ports(
     let node_view = |id: &str| view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id));
     let ports = node_view(&firing.node);
     let reads_paths = ports
-        .and_then(|ports| kinds.iter().find(|kind| kind.type_id == ports.type_id))
+        .and_then(|ports| kinds.iter().find(|kind| kind.reads(&ports.type_id)))
         .is_some_and(|kind| Reading::of(kind).is_some());
     let feeds = scene
         .edges
@@ -2492,7 +2610,7 @@ fn NodeToolbar(node: String) -> Element {
         .cloned()
         .unwrap_or(Value::Null);
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
-    let kind = kinds.iter().find(|kind| kind.type_id == type_id);
+    let kind = kinds.iter().find(|kind| kind.reads(&type_id));
     let request = kind
         .and_then(|kind| Sections::of(kind).request)
         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(str::to_owned));

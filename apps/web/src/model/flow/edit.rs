@@ -174,7 +174,7 @@ impl Draft {
                     .view
                     .as_mut()
                     .and_then(|flow| flow.nodes.iter_mut().find(|view| &view.id == node))
-                    && kinds.iter().any(|kind| kind.type_id == type_id)
+                    && kinds.iter().any(|kind| kind.reads(&type_id))
                 {
                     *view = provisional(node, &type_id, &config, kinds);
                 }
@@ -359,7 +359,7 @@ pub fn new_id(doc: &Value, salt: usize) -> String {
 /// The view the engine would answer for a node, from its descriptor: its static ports, the ones
 /// its config lists add, and its title. Ports a referenced flow adds wait for the engine.
 pub fn provisional(id: &str, type_id: &str, config: &Value, kinds: &[KindDescriptor]) -> NodeView {
-    let Some(kind) = kinds.iter().find(|kind| kind.type_id == type_id) else {
+    let Some(kind) = kinds.iter().find(|kind| kind.reads(type_id)) else {
         return NodeView {
             id: id.to_owned(),
             type_id: type_id.to_owned(),

@@ -24,6 +24,10 @@ const CANCEL: &str = "inline-flex h-control items-center gap-1.5 rounded-sm bord
 const POPUP: &str =
     "absolute bottom-full mb-2 flex flex-col rounded-popover border border-line-strong bg-panel shadow-popover";
 const BLOCK_ROW: &str = "flex h-row w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-ink hover:bg-hover focus-visible:bg-hover outline-none";
+/// A block in the menu reads like Postman's tile: the glyph in its own square, the title, and one
+/// line saying what the block does.
+const BLOCK_TILE: &str = "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover outline-none disabled:hover:bg-transparent";
+const TILE_GLYPH: &str = "flex size-control shrink-0 items-center justify-center rounded-sm bg-control";
 const GROUP_LABEL: &str = "flex h-control items-center px-2 text-2xs text-ink-faint";
 const NOT_BUILT: &str = "Not built yet";
 const NO_SCENARIO: &str = "";
@@ -35,9 +39,10 @@ const MS_PER_SECOND: f64 = 1000.0;
 const COMPACT_BELOW: f64 = 560.0;
 
 /// The block menu's groups, in the order Postman's own menu lists them.
-const GROUPS: [(PaletteGroup, &str); 6] = [
+const GROUPS: [(PaletteGroup, &str); 7] = [
     (PaletteGroup::Requests, "Requests"),
-    (PaletteGroup::Logic, "Flow"),
+    (PaletteGroup::Logic, "Logic"),
+    (PaletteGroup::Looping, "Looping"),
     (PaletteGroup::Data, "Values"),
     (PaletteGroup::Output, "Output"),
     (PaletteGroup::Messaging, "Messaging"),
@@ -245,6 +250,7 @@ fn Blocks() -> Element {
         needle.is_empty()
             || kind.title.to_lowercase().contains(&needle)
             || kind.type_id.to_lowercase().contains(&needle)
+            || kind.blurb.to_lowercase().contains(&needle)
     };
     let groups: Vec<(PaletteGroup, &str, Vec<KindDescriptor>)> = GROUPS
         .iter()
@@ -304,23 +310,31 @@ fn BlockRow(kind: KindDescriptor) -> Element {
     let (path, tint) = kind_glyph(&kind);
     let type_id = kind.type_id.to_string();
     let title = kind.title.to_string();
+    let blurb = kind.blurb.to_string();
     let built = kind.feature.is_none();
     rsx! {
         button {
             r#type: "button",
             role: "menuitem",
-            class: if built { BLOCK_ROW.to_owned() } else { format!("{BLOCK_ROW} text-ink-faint") },
+            class: BLOCK_TILE,
             "data-kind": "{type_id}",
+            title: "{blurb}",
             disabled: !built,
             onclick: move |_| {
                 state.popup.set(None);
                 let at = state.centre();
                 state.add_node(session, workspace, &type_id, at, None);
             },
-            {glyph(path, ICON_SIZE, tint)}
-            span { class: "min-w-0 flex-1 truncate", "{title}" }
-            if !built {
-                span { class: "text-2xs text-ink-faint", "{NOT_BUILT}" }
+            span { class: TILE_GLYPH,
+                {glyph(path, ICON_SIZE, if built { tint } else { "text-ink-faint" })}
+            }
+            span { class: "flex min-w-0 flex-1 flex-col",
+                span { class: if built { "truncate text-xs text-ink" } else { "truncate text-xs text-ink-faint" }, "{title}" }
+                if !built {
+                    span { class: "truncate text-2xs text-ink-faint", "{NOT_BUILT}" }
+                } else if !blurb.is_empty() {
+                    span { class: "truncate text-2xs text-ink-faint", "{blurb}" }
+                }
             }
         }
     }
