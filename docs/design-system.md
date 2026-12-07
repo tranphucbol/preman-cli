@@ -545,7 +545,9 @@ canvas comes off. Values are never written on a card: the selected card's Input 
 8px under it at its width, shows the packets as a JSON tree in the syntax colours, and its pin
 keeps it open after the card is deselected. On the Input side an entry that reads a path shows the
 value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
-the packet it came from. On the Output side a field shows a quiet `Use` button
+the packet it came from; the side panel's Last run lists a firing's inputs with the same rendering.
+The panel clips its corners, so its tabs and its pin draw their focus ring inward, inside their own
+padding, as a toolbar pill's buttons do. On the Output side a field shows a quiet `Use` button
 on hover, which offers the request blocks after this one and wires the field to a new variable.
 Anything else is edited in the side panel's Config tab, where a request variable switches between
 `Value` and `From input` with a two-button switch in the chrome tier.
