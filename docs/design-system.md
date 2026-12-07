@@ -610,6 +610,20 @@ rows under one line per pass (`⌄ For  pass 3/10  4 rows`), closed unless it ho
 and the timeline draws a node's loop firings as one bar from the first pass's start to the last
 one's end, with a tick where each pass began.
 
+A flow being built is not a flow that went wrong, so what keeps it from running never takes a bar
+over the canvas. A required input nothing feeds turns its handle and label `warn`, with the
+sentence as their tooltip (`Connect a list to run this block`), and the card's header carries a
+`warning-fill` mark beside the title. The header's `N problems` tag is `warn`, never `danger`, and
+a button: it opens a popover listing each problem as the block's title over its sentence, and a
+row selects that block, pans to it and opens its side panel on Config, where the problem is a
+`warn` line under the field it is about (or at the top when it is about an input). Run with a
+problem left sends nothing: the same popover opens over Run, headed `Fix 1 problem to run`, and
+the first block is shown. Only a flow the engine cannot read at all is a `danger` tag
+(`does not compile`) and a banner. A run of
+an earlier version of the flow says so in a `warn` tag beside the run picker, `Earlier version`,
+its tooltip the whole sentence; the canvas keeps the nodes the file no longer has dashed, and a
+closed drawer says nothing.
+
 The rail, the minimap, the toolbar and the run drawer float over the canvas, and the canvas treats
 the room they take as an inset: Fit places the flow in what is left, shrinking to 50% before a
 card would sit under one of them, and selecting a card pans just far enough to show it, its
