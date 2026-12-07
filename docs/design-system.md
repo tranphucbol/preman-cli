@@ -527,14 +527,30 @@ the density row, never measured:
   `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;
 - the variables, any grown input ports, under a folding header on `node-head` (`⌄ 2 request
 variables`), a 40px row each with its handle on the left and on the right an inline value, a chip
-  naming the wire's source (`Start user`) or the path read from it (`⌖ body.token Aa`);
+  naming the wire's source (`Start user`) or the path read from it (`⌖ body.token Aa`). When the
+  kind says its entries can read a path (a request's variables), a reading entry always shows its
+  chip (`whole value` when wired with no path, `pick a path` when not wired) and a press on it
+  opens the path picker; an entry holding its own value reads `= value`; a last row, `+ Add
+variable`, adds a reading entry;
 - a sink's value: the status as a bordered chip, then the JSON tree.
 
 Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target around them. Wires are
-2px `wire`, orthogonal, with 10px rounded corners. Values are never written on a card: the selected
-card's Input and Output panel, 8px under it at its width, shows the packets as a JSON tree in the
-syntax colours, and its pin keeps it open after the card is deselected. Anything else is edited in
-the side panel's Config tab.
+2px `wire`, orthogonal, with 10px rounded corners. A wire pointed at shows a round remove button at
+its middle (`bg-panel`, `border-line-strong`, `danger` on hover, the same size at any zoom); a
+right click offers `Delete connection`; a wire's end dragged off its input and dropped on empty
+canvas comes off. Values are never written on a card: the selected card's Input and Output panel,
+8px under it at its width, shows the packets as a JSON tree in the syntax colours, and its pin
+keeps it open after the card is deselected. On the Output side a field shows a quiet `Use` button
+on hover, which offers the request blocks after this one and wires the field to a new variable.
+Anything else is edited in the side panel's Config tab, where a request variable switches between
+`Value` and `From input` with a two-button switch in the chrome tier.
+
+The path picker opens at the input a wire was dropped on, or at a chip pressed: a popover surface
+titled `Select from <block>`, a filter, the source port's last output as rows of the JSON tree
+(the picked row in `bg-selected`), the path field with its completions, the variable's name with
+the request's unset `{{variables}}` as quick picks, and Cancel and `Use` (primary). Before the
+source has run it shows the path field alone with a line saying to run first. Escape takes back the
+wire and the variable the drop made.
 
 State never tints a card, its header included. The status words carry it (`status_tone` for an
 HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `ink-faint` for
