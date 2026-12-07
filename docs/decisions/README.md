@@ -127,6 +127,7 @@ code, each naming the ADRs it came from.
 | [111](111-the-page-budget-takes-the-logic-blocks.md)                       | The page's size budget takes the logic blocks                                              |
 | [112](112-postmans-data-blocks-and-where-their-values-come-from.md)        | Postman's data blocks, and where their values come from                                    |
 | [113](113-a-request-block-takes-every-variable-its-request-uses.md)        | A Request block takes every variable its request uses                                      |
+| [114](114-request-blocks-write-the-environment-when-allowed.md)            | A Request block writes the environment when Postman's setting allows it                    |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -680,5 +681,10 @@ configuration's `{{variables}}` come from `--var` and the run's environment.
 when the flow compiles, instead of one per entry the flow wrote; a variable nothing binds still
 comes from the environment, and Postman's empty `{kind: null, value: null}` entry no longer sends
 `null`.
+
+114 makes a Request block write what its scripts set in the environment to the environment file
+when Postman's "Allow scripts to update environment variables" is on, as `preman run` does; a block
+without the setting does not write, a block preman adds starts with it on, and `--no-save` holds for
+a whole flow run.
 
 `TEMPLATE.md` is the shape of a new one.

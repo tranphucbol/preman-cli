@@ -524,6 +524,7 @@ both.
 | `--timeout-request <ms>`                                          | Each request's deadline. The default is `600000`.                                                                        |
 | `--timeout-script <ms>`                                           | Each script's budget, a flow script's included. The default is `5000`.                                                   |
 | `--max-loop <n>`                                                  | The most times a node on a cycle runs before the run stops. The default is `1000`.                                       |
+| `--no-save`                                                       | Write nothing to the environment file, whatever a Request block's setting allows.                                        |
 | `-r, --reporter <names>`                                          | `cli`, `json`, `junit`, comma-separated, as for a collection run.                                                        |
 | `--reporter-json-export <path>`, `--reporter-junit-export <path>` | Write that reporter's output to a file.                                                                                  |
 | `--log <file.ndjson>`                                             | Write every event of the run as one JSON line, as it happens.                                                            |
@@ -566,6 +567,15 @@ in `requestVariables`; the rest are read from the request when the flow compiles
 gains a variable gains an input. A variable nothing is wired to keeps its value from `--var` and the
 environment, as when the request runs on its own; a wire into it sends the whole packet. An entry
 Postman wrote with no value (`kind: null`, `value: null`) is read the same way (record 113).
+
+A Request block's "Allow scripts to update environment variables" (`scriptsModifyEnvVars`) decides
+what happens to what its scripts set with `pm.environment.set`. On, the values are written to the
+run's environment file when the request ends, as `preman run` writes them: the blocks after it send
+them, and so does the next run, and the log notes `saved order_no=o-42 → postman/environments/QC.environment.yaml`.
+Off, or not in the file, nothing is written and the next block reads the file as it was. A block
+the app adds starts with it on, as in Postman. Only environment values are written: request
+variables and `--var` never are. `--no-save` writes nothing for the whole run.
+`trackGlobalEnvironment` is kept for Postman and not read (record 114).
 
 ### Logic and loop blocks
 
