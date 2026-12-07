@@ -4837,6 +4837,7 @@ dependencies = [
  "preman-protobuf",
  "preman-runner",
  "preman-scripts",
+ "preman-vars",
  "preman-workspace",
  "preman-yaml",
  "serde",

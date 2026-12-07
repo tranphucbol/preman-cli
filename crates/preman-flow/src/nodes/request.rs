@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use super::as_text;
 use super::vars::{self, Variables};
-use crate::engine::{Inputs, NodeCtx, NodeError, Ports, RequestJob, WorkspaceView};
+use crate::engine::{Inputs, NodeCtx, NodeError, PortDef, Ports, RequestJob, WorkspaceView};
 use crate::file::RawNode;
 use crate::kind::{
     Behaviour, CompiledNode, Concurrency, DynamicPorts, FieldKind, FieldSpec, FireRule, Glyph,
@@ -36,6 +36,26 @@ const TRIGGER: &str = "@";
 const PARSE_AUTO: &str = "auto";
 const PARSE_JSON: &str = "json";
 const PARSE_TEXT: &str = "text";
+/// The parts of a request file that are sent, so whose `{{variables}}` it uses: not its scripts,
+/// docs or settings.
+const SENT_PARTS: [&str; 8] = [
+    "url",
+    "queryParams",
+    "pathVariables",
+    "headers",
+    "body",
+    "auth",
+    "metadata",
+    "message",
+];
+/// A row the request keeps but does not send.
+const DISABLED: &str = "disabled";
+/// The mark of a dynamic variable, `{{$guid}}`: it has no value to feed.
+const DYNAMIC: &str = "$";
+/// A used variable no entry names gets the port `requestVariables|{{name}}`: braces no entry id
+/// has, so the two never meet.
+const USED_OPEN: &str = "{{";
+const USED_CLOSE: &str = "}}";
 
 static DESCRIPTOR: KindDescriptor = KindDescriptor {
     type_id: text("task/http-request@2"),
@@ -154,9 +174,24 @@ impl NodeKind for Request {
         let config = node.config();
         let entry = ws.resolve_request(&config[ELEMENT])?;
         let mut ports = Ports::of(&DESCRIPTOR);
-        let (variable_ports, variables) =
+        let (variable_ports, mut variables) =
             Variables::compile(node, ws, VARIABLES, VARIABLE_PREFIX, "request variable")?;
         ports.inputs.extend(variable_ports);
+        // As in Postman, every variable the request uses is an input, set or not.
+        let listed: Vec<String> = variables.keys().map(str::to_owned).collect();
+        for name in used_variables(ws, &entry.file) {
+            if listed.contains(&name) {
+                continue;
+            }
+            let port = used_port(&name);
+            ports.inputs.push(PortDef::new(
+                port.clone(),
+                name.clone(),
+                PortRole::Data,
+                false,
+            ));
+            variables.imply(port, &name);
+        }
         let parse_body = config
             .get(PARSE_BODY)
             .and_then(Value::as_str)
@@ -179,6 +214,70 @@ impl NodeKind for Request {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         }))
+    }
+}
+
+/// The port of a variable the request uses that no entry of its list names.
+fn used_port(name: &str) -> String {
+    format!("{VARIABLE_PREFIX}{USED_OPEN}{name}{USED_CLOSE}")
+}
+
+/// The `{{variables}}` the request in `file` uses where it is sent from: its URL, params,
+/// headers, body in any mode, auth, and a gRPC call's metadata and message, but not a disabled
+/// row. Each once, in the file's order, without the dynamic ones. Text is scanned as text, so a raw body that is not
+/// JSON (`"id": {{id}}`) reads as well as one that is. A file that does not read gives none: the
+/// run says why.
+pub(crate) fn used_variables(ws: &WorkspaceView<'_>, file: &str) -> Vec<String> {
+    let path = std::path::Path::new(&ws.workspace.root).join(file);
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(doc) = preman_yaml::parse::parse(&text, preman_yaml::parse::Mode::Lenient) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    if let preman_yaml::Value::Map(parts) = &doc {
+        for (part, value) in parts.iter() {
+            if SENT_PARTS.contains(&part.as_str()) {
+                collect_used(value, &mut names);
+            }
+        }
+    }
+    names
+}
+
+fn tokens_used(text: &str, names: &mut Vec<String>) {
+    let mut rest = text;
+    while let Some((_, end, inner)) = preman_vars::interpolate::next_token(rest) {
+        let name = inner.trim();
+        if !name.is_empty() && !name.starts_with(DYNAMIC) && !names.iter().any(|seen| seen == name)
+        {
+            names.push(name.to_owned());
+        }
+        rest = &rest[end..];
+    }
+}
+
+fn collect_used(value: &preman_yaml::Value, names: &mut Vec<String>) {
+    match value {
+        preman_yaml::Value::Str(text) => tokens_used(text, names),
+        preman_yaml::Value::Seq(items) => {
+            for item in items {
+                let disabled = item
+                    .get(DISABLED)
+                    .is_some_and(|flag| matches!(flag, preman_yaml::Value::Bool(true)));
+                if !disabled {
+                    collect_used(item, names);
+                }
+            }
+        }
+        preman_yaml::Value::Map(map) => {
+            for (key, inner) in map.iter() {
+                tokens_used(key, names);
+                collect_used(inner, names);
+            }
+        }
+        _ => {}
     }
 }
 

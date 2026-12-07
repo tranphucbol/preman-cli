@@ -87,6 +87,9 @@ fn literal(
             other => Literal::Value(other.clone()),
         }),
         Some(NULL_KIND) => Some(Literal::Value(Value::Null)),
+        // Postman lists every variable a request uses, each `{kind: null, value: null}` until
+        // something sets it: such an entry holds nothing, so the environment's value stands.
+        None if value.is_none_or(Value::is_null) => None,
         _ => value.cloned().map(Literal::Value),
     })
 }
@@ -149,6 +152,17 @@ impl Variables {
         inputs: &Inputs,
     ) -> Result<IndexMap<String, Value>, PremanError> {
         Ok(self.resolve_entries(ctx, inputs)?.into_iter().collect())
+    }
+
+    /// A variable the config list does not have, read whole from `port` when a wire feeds it and
+    /// otherwise left to the environment.
+    pub(crate) fn imply(&mut self, port: String, key: &str) {
+        self.list.push(Variable {
+            port,
+            key: key.to_owned(),
+            path: None,
+            literal: None,
+        });
     }
 
     /// The keys, in the config list's order.

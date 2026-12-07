@@ -20,6 +20,7 @@ engine = [
     "dep:preman-scripts",
     "dep:preman-workspace",
     "dep:preman-yaml",
+    "dep:preman-vars",
     "dep:indexmap",
     "dep:jsonschema",
     "dep:futures",
@@ -35,6 +36,7 @@ preman-errors = { workspace = true, optional = true }
 preman-scripts = { workspace = true, optional = true }
 preman-workspace = { workspace = true, optional = true }
 preman-yaml = { workspace = true, optional = true }
+preman-vars = { workspace = true, optional = true }
 indexmap = { workspace = true, optional = true }
 # Validate's schemas. No defaults: a schema's $ref never reaches the network or the disk.
 jsonschema = { version = "0.64", default-features = false, optional = true }
