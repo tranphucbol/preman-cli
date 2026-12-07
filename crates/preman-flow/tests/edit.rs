@@ -290,6 +290,31 @@ fn given_a_set_field_when_applied_then_only_that_value_changes() {
 }
 
 #[test]
+fn given_the_environment_toggle_when_turned_on_then_only_its_word_changes() {
+    let flow = fixture();
+    let (text, _) = edited(
+        &flow,
+        &[FlowEditOp::SetField {
+            node: "l0gin001".into(),
+            path: vec!["scriptsModifyEnvVars".into()],
+            value: json!(true),
+        }],
+    );
+
+    let at = flow
+        .text
+        .find("\"scriptsModifyEnvVars\": false")
+        .expect("Login's setting");
+    let word = at + "\"scriptsModifyEnvVars\": ".len();
+    let expected = format!(
+        "{}true{}",
+        &flow.text[..word],
+        &flow.text[word + "false".len()..]
+    );
+    assert_eq!(text, expected);
+}
+
+#[test]
 fn given_a_set_field_on_a_missing_key_when_applied_then_the_key_is_added_to_config() {
     let flow = fixture();
     let (text, _) = edited(

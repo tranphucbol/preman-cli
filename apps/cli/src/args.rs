@@ -119,6 +119,7 @@ const FLOW_SHARED: &[&str] = &[
     "timeout",
     "timeout-request",
     "timeout-script",
+    "no-save",
     "reporter",
     "reporter-json-export",
     "reporter-junit-export",

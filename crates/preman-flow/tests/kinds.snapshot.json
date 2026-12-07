@@ -91,6 +91,15 @@
         "help": "Local scope for this request; a connected port feeds each."
       },
       {
+        "key": "scriptsModifyEnvVars",
+        "label": "Allow scripts to update environment variables",
+        "kind": {
+          "kind": "bool"
+        },
+        "required": false,
+        "help": "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are."
+      },
+      {
         "key": "ignoreTestResults",
         "label": "Ignore test results",
         "kind": {
@@ -108,7 +117,8 @@
     "glyph": "group",
     "fire": "all",
     "concurrency": "serial",
-    "role": "router"
+    "role": "router",
+    "starts": "{\"scriptsModifyEnvVars\":true,\"trackGlobalEnvironment\":true}"
   },
   {
     "typeId": "portal/in@1",

@@ -51,6 +51,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::LoopOpen,
+    starts: None,
 };
 
 pub struct Repeat;

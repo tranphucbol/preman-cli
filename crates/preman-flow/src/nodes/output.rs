@@ -61,6 +61,7 @@ static OUTPUT: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Plain,
+    starts: None,
 };
 
 static VIEWER: KindDescriptor = KindDescriptor {
@@ -98,6 +99,7 @@ static VIEWER: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Plain,
+    starts: None,
 };
 
 pub struct Output;

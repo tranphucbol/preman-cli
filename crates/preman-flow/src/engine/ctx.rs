@@ -4,6 +4,7 @@
 use std::any::Any;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
@@ -11,7 +12,7 @@ use std::time::Instant;
 use futures::future::LocalBoxFuture;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
-use preman_runner::{AbortSignal, BodyStore, EnvironmentChoice, RunSelectionResult};
+use preman_runner::{AbortSignal, BodyStore, EnvironmentChoice, RunOutcome, RunSelectionResult};
 use preman_workspace::discover::Workspace;
 use preman_workspace::environments::{find_environment, list_environments};
 use serde_json::Value;
@@ -176,8 +177,9 @@ pub(crate) struct RunShared {
     pub(crate) deadline: tokio::time::Instant,
     pub(crate) scripts: Scripts,
     workspace: Workspace,
-    /// The run's environment values, read the first time a node asks.
-    environment: OnceCell<Result<IndexMap<String, String>, PremanError>>,
+    /// The run's environment values, read the first time a node asks, then kept up with what
+    /// request blocks write to it (record 114).
+    environment: OnceCell<Result<RefCell<IndexMap<String, String>>, PremanError>>,
     next_packet: Cell<PacketId>,
     /// The latest [`KEPT_PACKETS`] values, oldest first.
     packets: RefCell<VecDeque<(PacketId, Value)>>,
@@ -209,7 +211,7 @@ impl RunShared {
 
     /// The values of the run's environment: the one named, else the workspace's only one, as the
     /// runner adopts it; none when the run said none or there are several to choose from.
-    fn environment(&self) -> Result<&IndexMap<String, String>, PremanError> {
+    fn environment(&self) -> Result<&RefCell<IndexMap<String, String>>, PremanError> {
         self.environment
             .get_or_init(|| {
                 let entry = match &self.args.environment {
@@ -220,16 +222,28 @@ impl RunShared {
                     EnvironmentChoice::Unchosen => {
                         let mut all = list_environments(&self.workspace)?;
                         if all.len() != 1 {
-                            return Ok(IndexMap::new());
+                            return Ok(RefCell::default());
                         }
                         all.remove(0)
                     }
-                    EnvironmentChoice::NoEnvironment => return Ok(IndexMap::new()),
+                    EnvironmentChoice::NoEnvironment => return Ok(RefCell::default()),
                 };
-                Ok(entry.values)
+                Ok(RefCell::new(entry.values))
             })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// What a request block wrote to the run's environment file, so a later read in this run
+    /// sees it as the next request does. Nothing read yet, the file has it.
+    fn saved(&self, values: &IndexMap<String, String>) {
+        if let Some(Ok(cached)) = self.environment.get() {
+            cached.borrow_mut().extend(
+                values
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            );
+        }
     }
 
     /// Numbers `value` and keeps it; the event gets its size and preview, and the body store the
@@ -397,13 +411,14 @@ impl NodeCtx {
         if let Some(value) = self.shared.args.vars.get(name) {
             return Ok(Some(value.clone()));
         }
-        Ok(self.shared.environment()?.get(name).cloned())
+        Ok(self.shared.environment()?.borrow().get(name).cloned())
     }
 
     /// Runs one request on the runner. Requests wait their turn: one at a time, in the order
     /// they were ready (decision 10).
     pub async fn run_request(&self, job: RequestJob) -> Result<RunSelectionResult, PremanError> {
-        self.shared
+        let result = self
+            .shared
             .requests
             .run(
                 job,
@@ -412,7 +427,27 @@ impl NodeCtx {
                 self.firing,
                 self.graph.stop.clone(),
             )
-            .await
+            .await?;
+        if let Some(report) = result.outcome.as_ref().map(RunOutcome::report)
+            && let Some(to) = report.saved_to.as_deref()
+            && !report.saved_vars.is_empty()
+        {
+            self.shared.saved(&report.saved_vars);
+            let pairs: Vec<String> = report
+                .saved_vars
+                .iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect();
+            let to = Path::new(to)
+                .strip_prefix(&self.shared.workspace.root)
+                .map_or_else(|_| to.to_owned(), |file| file.display().to_string());
+            self.note(
+                Level::Info,
+                format!("saved {} → {to}", pairs.join(" ")),
+                None,
+            );
+        }
+        Ok(result)
     }
 
     /// Runs `flow` inside this firing, with `inputs` as its Start values; its Output keys come

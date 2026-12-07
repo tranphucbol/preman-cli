@@ -56,6 +56,11 @@ pub struct KindDescriptor {
     pub concurrency: Concurrency,
     #[serde(default)]
     pub role: Role,
+    /// The config a block of this kind starts with, as a JSON object: what Postman writes into a
+    /// new block that the block would read differently without it. The page adds it under a new
+    /// block's own config; a block read from a file never gets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<Text>,
 }
 
 impl KindDescriptor {

@@ -85,6 +85,7 @@ Run options
   --timeout-request <ms>     each request's deadline (default: {request})
   --timeout-script <ms>      each script's budget (default: {script})
   --max-loop <n>             the most times a node on a cycle runs (default: {max_loop})
+  --no-save                  write no script-set value to the env file, whatever a block allows
   --reporter, -r <names>     cli, json, junit (comma-separated)
   --reporter-json-export <path>, --reporter-junit-export <path>
   --log <file.ndjson>        every event of the run as NDJSON, as it happens
@@ -342,6 +343,7 @@ fn run_args(values: &Parsed) -> Result<FlowRunArgs, PremanError> {
                     values.string("max-loop").unwrap_or_default()
                 ))
             })?,
+        save: !values.flag("no-save"),
     })
 }
 

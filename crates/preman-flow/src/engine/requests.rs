@@ -23,6 +23,9 @@ pub struct RequestJob {
     pub file: String,
     /// The node's request variables: local scope, over `--var`.
     pub vars: IndexMap<String, String>,
+    /// Postman's "Allow scripts to update environment variables": what the request's scripts set
+    /// with `pm.environment.set` is written to the run's environment file (record 114).
+    pub save: bool,
 }
 
 pub(crate) struct RequestBridge {
@@ -41,6 +44,7 @@ impl RequestBridge {
             timeout_ms: args.request_timeout_ms,
             script_timeout_ms: args.script_timeout_ms,
             vars: args.vars.clone(),
+            save: args.save,
             ..RunSelectionArgs::default()
         };
         Self {
@@ -65,6 +69,9 @@ impl RequestBridge {
         let mut args = self.base.clone();
         args.selector = Some(job.file);
         args.vars.extend(job.vars);
+        // `--no-save` holds for the whole run; the runner writes only the environment scope, so
+        // request variables and `--var`, both local, never reach the file.
+        args.save = job.save && self.base.save;
         let sink: Arc<dyn RunEventSink> = Arc::new(NodeSink {
             emitter: Arc::clone(&shared.emitter),
             node,

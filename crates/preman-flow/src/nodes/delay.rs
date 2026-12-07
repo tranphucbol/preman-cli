@@ -55,6 +55,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Each,
     role: Role::Plain,
+    starts: None,
 };
 
 pub struct Delay;

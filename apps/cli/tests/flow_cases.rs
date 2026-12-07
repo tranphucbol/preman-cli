@@ -493,3 +493,43 @@ fn given_a_flow_with_a_warning_when_run_with_json_then_the_warning_still_reaches
     serde_json::from_str::<Value>(&stdout(&output)).expect("stdout is the JSON alone");
     assert!(stderr(&output).contains("warn: "), "{}", stderr(&output));
 }
+
+/// Login's block allowed to update the environment: its script sets `token` (record 114).
+fn allow_login_to_save(case: &Case) -> PathBuf {
+    let flow = case.flow("login-profile.flow");
+    let text = std::fs::read_to_string(&flow).expect("the flow");
+    let allowed = text.replacen(
+        "\"scriptsModifyEnvVars\": false",
+        "\"scriptsModifyEnvVars\": true",
+        1,
+    );
+    std::fs::write(&flow, allowed).expect("the flow is written");
+    case.root.join("postman/environments/QC.environment.yaml")
+}
+
+#[test]
+fn given_a_block_allowed_to_update_the_environment_when_run_then_its_script_value_is_in_the_env_file()
+ {
+    let case = Case::new();
+    let environment = allow_login_to_save(&case);
+    let output = case.run(origin(), &[]);
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let after = std::fs::read_to_string(&environment).expect("the environment");
+    assert!(after.contains(&format!("value: '{TOKEN}'")), "{after}");
+    // The --input that fed http_url is the request's own variable: it stays out of the file.
+    assert!(!after.contains(origin()), "{after}");
+}
+
+#[test]
+fn given_no_save_when_a_block_allowed_to_update_the_environment_runs_then_the_env_file_is_unchanged()
+ {
+    let case = Case::new();
+    let environment = allow_login_to_save(&case);
+    let before = std::fs::read_to_string(&environment).expect("the environment");
+    let output = case.run(origin(), &["--no-save"]);
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        std::fs::read_to_string(&environment).expect("the environment"),
+        before
+    );
+}

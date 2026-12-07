@@ -29,6 +29,12 @@ const VARIABLES: &str = "requestVariables";
 const VARIABLE_PREFIX: &str = "requestVariables|";
 const PARSE_BODY: &str = "parseBody";
 const IGNORE_TESTS: &str = "ignoreTestResults";
+/// Postman's "Allow scripts to update environment variables". Postman writes it on every request
+/// block, on by default; a block without it, as preman wrote them before record 114, is off.
+const SCRIPTS_WRITE: &str = "scriptsModifyEnvVars";
+/// Postman's settings for a new request block, as its files have them. `trackGlobalEnvironment`
+/// is kept for Postman and read by nothing here (record 114).
+const STARTS: &str = r#"{"scriptsModifyEnvVars":true,"trackGlobalEnvironment":true}"#;
 const SUCCESS: &str = "success";
 const FAILURE: &str = "failure";
 /// Postman's port for "run after": the samples connect it without a value.
@@ -132,6 +138,15 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             )),
         },
         FieldSpec {
+            key: text(SCRIPTS_WRITE),
+            label: text("Allow scripts to update environment variables"),
+            kind: FieldKind::Bool,
+            required: false,
+            help: Some(text(
+                "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are.",
+            )),
+        },
+        FieldSpec {
             key: text(IGNORE_TESTS),
             label: text("Ignore test results"),
             kind: FieldKind::Bool,
@@ -148,6 +163,8 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Router,
+    // Postman's defaults for a new request block: scripts update the environment.
+    starts: Some(text(STARTS)),
 };
 
 pub struct Request;
@@ -159,6 +176,7 @@ struct RequestNode {
     variables: Variables,
     parse_body: String,
     ignore_tests: bool,
+    saves: bool,
 }
 
 impl NodeKind for Request {
@@ -211,6 +229,10 @@ impl NodeKind for Request {
             parse_body,
             ignore_tests: config
                 .get(IGNORE_TESTS)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            saves: config
+                .get(SCRIPTS_WRITE)
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         }))
@@ -403,6 +425,7 @@ impl CompiledNode for RequestNode {
                 .run_request(RequestJob {
                     file: self.file.clone(),
                     vars,
+                    save: self.saves,
                 })
                 .await;
             let result = match result {

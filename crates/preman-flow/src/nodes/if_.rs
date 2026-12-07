@@ -100,6 +100,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Router,
+    starts: None,
 };
 
 pub struct If;

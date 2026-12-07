@@ -56,6 +56,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::Any,
     concurrency: Concurrency::Serial,
     role: Role::Plain,
+    starts: None,
 };
 
 pub struct Or;

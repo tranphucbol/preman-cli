@@ -112,6 +112,7 @@ static TICKS_DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Plain,
+    starts: None,
 };
 
 pub struct Ticks;
@@ -222,6 +223,7 @@ static AWAIT_DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Plain,
+    starts: None,
 };
 
 pub struct Await;

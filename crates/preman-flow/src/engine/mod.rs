@@ -193,6 +193,9 @@ pub struct FlowRunArgs {
     pub script_timeout_ms: u64,
     /// `--max-loop`: the most times a node on a cycle runs before the run stops.
     pub max_loop: u32,
+    /// Off with `--no-save`: no request block writes the environment file, whatever its
+    /// "Allow scripts to update environment variables" says (record 114).
+    pub save: bool,
 }
 
 impl Default for FlowRunArgs {
@@ -208,6 +211,7 @@ impl Default for FlowRunArgs {
             request_timeout_ms: DEFAULT_REQUEST_TIMEOUT_MS,
             script_timeout_ms: DEFAULT_SCRIPT_TIMEOUT_MS,
             max_loop: DEFAULT_MAX_LOOP,
+            save: true,
         }
     }
 }
