@@ -162,7 +162,8 @@ impl Scene {
     /// Shape every node of `view` where `doc` puts it, and route every connection whose two
     /// ports exist; one to a port the view lacks is the engine's problem to report, not a line.
     /// `failed` names the nodes the shown run failed, whose cards carry an error line; `folded`
-    /// the nodes whose variables are folded to their header.
+    /// the nodes whose variables the reader turned from how they start: open, or folded to their
+    /// header past [`FOLD_ABOVE`].
     pub fn of(
         doc: &Value,
         view: &FlowView,
@@ -523,6 +524,9 @@ pub fn schema_keys(schema: &Value) -> (Vec<(String, String)>, bool) {
     (keys, properties.len() > CODE_LINES)
 }
 
+/// The most variables a card lists open before it starts folded.
+pub const FOLD_ABOVE: usize = 8;
+
 /// How a node's card is drawn, from its kind alone: a kind with nothing in is an entry, its
 /// grown outputs listed as rows; a sink shows its value; any other kind is a task whose fixed
 /// ports share rows and whose grown inputs are its variables. A node of a kind this build does
@@ -578,7 +582,9 @@ pub fn plan(node: &NodeView, kind: Option<&KindDescriptor>, config: &Value, fail
         request: summary.is_some_and(|field| !matches!(field.kind, FieldKind::CodeList { .. })),
         code,
         error: failed,
-        folded,
+        // A long list of variables starts folded to its "N variables" row, as Postman folds a
+        // request's named inputs; a press on that row turns it the other way.
+        folded: folded != (form == Form::Task && grown_in.len() > FOLD_ABOVE),
         ..Plan::default()
     };
     if form == Form::Entry {
@@ -941,6 +947,25 @@ mod tests {
             code_lines("a\nb\nc\nd\ne\nf\ng"),
             (["a", "b", "c", "d", "e", "f"].map(str::to_owned).to_vec(), true)
         );
+    }
+
+    #[test]
+    fn given_a_request_using_more_variables_than_fit_when_planned_then_its_list_starts_folded() {
+        let request = &kind_of("task/http-request@2");
+        let used = |count: usize| {
+            let entries = (0..count)
+                .map(|at| serde_json::json!({ "id": format!("v{at:07}"), "key": format!("var_{at}") }))
+                .collect::<Vec<_>>();
+            let config = serde_json::json!({ "requestVariables": entries });
+            let node =
+                super::super::edit::provisional("r3qst001", &request.type_id, &config, std::slice::from_ref(request));
+            move |pressed: bool| plan(&node, Some(request), &config, false, pressed).folded
+        };
+
+        assert!(!used(FOLD_ABOVE)(false));
+        assert!(used(FOLD_ABOVE + 1)(false));
+        assert!(!used(FOLD_ABOVE + 1)(true));
+        assert!(used(FOLD_ABOVE)(true));
     }
 
     #[test]

@@ -333,6 +333,13 @@ impl<'a> Reading<'a> {
         port.strip_prefix(self.prefix)
     }
 
+    /// The variable a port stands for when the request uses it and no entry names it yet: the
+    /// engine gives it the port `<prefix>{{name}}`.
+    #[must_use]
+    pub fn used<'p>(&self, port: &'p str) -> Option<&'p str> {
+        self.id_of(port)?.strip_prefix(OPEN)?.strip_suffix(CLOSE)
+    }
+
     #[must_use]
     pub fn reads(&self, entry: &Value) -> bool {
         entry.get(self.modes.key.as_ref()).and_then(Value::as_str) == Some(self.modes.reference.as_ref())
@@ -528,6 +535,20 @@ mod tests {
     fn given_a_request_text_when_its_variables_are_read_then_each_shows_once_without_dynamics() {
         let text = "url: '{{http_url}}/orders/{{ order_no }}?t={{$timestamp}}&again={{http_url}}'";
         assert_eq!(variables_of(text), vec!["http_url", "order_no"]);
+    }
+
+    #[test]
+    fn given_a_port_for_a_variable_the_request_uses_when_read_then_it_names_that_variable() {
+        let kinds = kinds();
+        let request = kinds
+            .iter()
+            .find(|kind| kind.type_id == REQUEST)
+            .unwrap_or_else(|| unreachable!());
+        let reading = Reading::of(request).unwrap_or_else(|| unreachable!());
+
+        assert_eq!(reading.used("requestVariables|{{ac_app_id}}"), Some("ac_app_id"));
+        assert_eq!(reading.used("requestVariables|v0url001"), None);
+        assert_eq!(reading.used("success"), None);
     }
 
     #[test]

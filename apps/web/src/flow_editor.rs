@@ -187,7 +187,7 @@ pub struct FlowState {
     pub expanded: Signal<HashSet<String>>,
     /// A card is being dragged: the selection rides a little higher while it moves.
     pub dragging: Signal<bool>,
-    /// The cards whose variables are folded to their header.
+    /// The cards whose variables the reader folded or opened, the other way from how they start.
     pub folded: Signal<HashSet<String>>,
     /// The card whose Input | Output panel stays open after it is deselected.
     pub pinned: Signal<Option<String>>,

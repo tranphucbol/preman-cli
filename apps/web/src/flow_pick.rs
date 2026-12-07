@@ -65,7 +65,9 @@ fn kind_and_config<'k>(
 
 /// The edit a wire dropped from `source`'s `port` makes, and the variable it opens the picker
 /// on. A drop on a variable's port wires it, turning a variable that holds its own value into
-/// one that reads; a drop on the card of a kind whose variables read makes a new one for it.
+/// one that reads; a drop on the card of a kind whose variables read makes a new one for it. A
+/// drop on a variable the request uses that the list has no entry for writes the entry, named
+/// after the variable, as Postman keeps it.
 pub fn feed(
     state: FlowState,
     kinds: &[KindDescriptor],
@@ -73,6 +75,31 @@ pub fn feed(
     port: &str,
     hit: Option<Hit>,
 ) -> Option<(Vec<FlowEditOp>, Option<Picking>)> {
+    if let Some(Hit::Input(target, target_port)) = &hit
+        && target != source
+        && let Some((kind, config)) = kind_and_config(state, kinds, target)
+        && let Some(reading) = Reading::of(kind)
+        && let Some(name) = reading.used(target_port)
+    {
+        let item = state.new_id();
+        let ops = vec![
+            reading.add(target, &config, &item, name, ""),
+            FlowEditOp::Connect {
+                id: Some(state.new_id()),
+                source: source.to_owned(),
+                source_port: port.to_owned(),
+                target: target.clone(),
+                target_port: reading.port(&item),
+            },
+        ];
+        let picking = Picking {
+            node: target.clone(),
+            item,
+            fresh: true,
+            created: false,
+        };
+        return Some((ops, Some(picking)));
+    }
     match hit {
         Some(Hit::Input(target, target_port)) if target != source => {
             let mut ops = Vec::new();

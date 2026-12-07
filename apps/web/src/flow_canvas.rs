@@ -116,6 +116,8 @@ const UNWIRED_INPUT: &str = "Input";
 const WHOLE_PACKET: &str = "Whole response";
 /// A variable row's preview when its path found nothing; the miss itself is the tooltip.
 const NOTHING_THERE: &str = "nothing there";
+/// A variable the request uses that no wire feeds: the run takes it from the environment.
+const FROM_ENVIRONMENT: &str = "Nothing feeds it; the run takes it from the environment";
 const READ_VALUE: &str = "min-w-0 flex-1 truncate text-right font-mono text-2xs text-ink-faint";
 const READ_MISS: &str = "min-w-0 flex-1 truncate text-right text-2xs text-danger";
 /// What a variables header counts when the kind's list field has no label.
@@ -2070,6 +2072,8 @@ fn Card(
                                     "data-item": "{port}",
                                     if let Some(why) = missing(port) {
                                         span { class: "min-w-0 shrink truncate text-warn", title: "{why}", "data-label": "{port}", "data-missing": "{port}", "{view.label}" }
+                                    } else if reading.and_then(|reading| reading.used(port)).is_some() && !mark.joined {
+                                        span { class: "min-w-0 shrink truncate text-ink-dim", title: "{FROM_ENVIRONMENT}", "data-label": "{port}", "data-used": "{port}", "{view.label}" }
                                     } else {
                                         span { class: "min-w-0 shrink truncate text-ink-dim", "data-label": "{port}", "{view.label}" }
                                     }

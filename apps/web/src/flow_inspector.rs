@@ -255,6 +255,21 @@ fn NodeInspector(node: String) -> Element {
                             .map(|(_, said)| said.clone())
                             .collect::<Vec<_>>()
                     };
+                    // The variables the request uses that no entry names: the card lists them, so
+                    // the list here says they are there too.
+                    let reading = Reading::of(&kind);
+                    let used = view
+                        .inputs
+                        .iter()
+                        .filter_map(|port| reading.as_ref()?.used(&port.id))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let used_under = |key: &str| {
+                        reading
+                            .as_ref()
+                            .filter(|reading| reading.list == key && !used.is_empty())
+                            .map(|_| format!("{USED_LINE}{used}"))
+                    };
                     let editor = |field: &FieldSpec| rsx! {
                         FieldEditor {
                             key: "{field.key}",
@@ -263,6 +278,9 @@ fn NodeInspector(node: String) -> Element {
                             value: config.get(field.key.as_ref()).cloned().unwrap_or(Value::Null),
                             modes: Reading::of(&kind).filter(|reading| reading.list == field.key.as_ref()).map(|reading| reading.modes.clone()),
                             picked: picked.clone(),
+                        }
+                        if let Some(line) = used_under(&field.key) {
+                            p { class: "px-gutter pb-1.5 text-2xs text-ink-faint", "data-used-list": "{node}", "{line}" }
                         }
                         for said in under(&field.key) {
                             {problem_line(&said)}
@@ -339,6 +357,9 @@ fn NodeInspector(node: String) -> Element {
 
 /// What keeps the block from running, under what it is about: a warning while the flow is being
 /// built, not an error.
+/// Before the variables a request uses that no entry names.
+const USED_LINE: &str = "The request also uses, from the environment until wired: ";
+
 fn problem_line(said: &str) -> Element {
     rsx! {
         p { class: "flex items-start gap-1.5 px-gutter pt-1 pb-1.5 text-xs text-warn", "data-problem-line": "",

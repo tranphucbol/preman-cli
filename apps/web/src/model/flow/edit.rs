@@ -19,6 +19,9 @@ const DEFINITIONS: [&str; 3] = ["flow", "config", "definitions"];
 const LOCKBOX: &str = "lockbox";
 /// A configuration field's value: `@global/` and the configuration's id, as Postman writes it.
 pub const GLOBAL_PREFIX: &str = "@global/";
+/// How the engine names the port of a variable a request uses that no entry names.
+const USED_OPEN: &str = "{{";
+const USED_CLOSE: &str = "}}";
 
 /// The flow as the canvas holds it: the document, the engine's view of it, and the views of nodes
 /// deleted since it last answered, so undoing a delete draws the node with the ports it had.
@@ -224,7 +227,9 @@ impl Draft {
                     .and_then(|flow| flow.nodes.iter_mut().find(|view| &view.id == node))
                     && kinds.iter().any(|kind| kind.reads(&type_id))
                 {
-                    *view = provisional(node, &type_id, &config, kinds);
+                    let mut next = provisional(node, &type_id, &config, kinds);
+                    keep_used(view, &mut next);
+                    *view = next;
                 }
                 Ok(vec![FlowEditOp::SetField {
                     node: node.clone(),
@@ -527,6 +532,25 @@ pub fn provisional(id: &str, type_id: &str, config: &Value, kinds: &[KindDescrip
     }
 }
 
+/// Whether a port is one the engine adds for a `{{variable}}` the request uses that no entry
+/// names: `requestVariables|{{name}}`.
+fn is_used_port(port: &str) -> bool {
+    port.split_once('|')
+        .is_some_and(|(_, rest)| rest.starts_with(USED_OPEN) && rest.ends_with(USED_CLOSE))
+}
+
+/// The ports a provisional view cannot know, carried over from the engine's last answer: the
+/// variables the request uses, but for one an entry now names.
+fn keep_used(previous: &NodeView, next: &mut NodeView) {
+    let kept: Vec<PortView> = previous
+        .inputs
+        .iter()
+        .filter(|port| is_used_port(&port.id) && !next.inputs.iter().any(|listed| listed.label == port.label))
+        .cloned()
+        .collect();
+    next.inputs.extend(kept);
+}
+
 fn listed(dynamic: &DynamicPorts, config: &Value) -> Vec<PortView> {
     let PortSource::ConfigList { list, label } = &dynamic.source else {
         return Vec::new();
@@ -754,6 +778,57 @@ mod tests {
             view.map(|node| node.inputs.iter().map(|port| port.id.clone()).collect::<Vec<_>>()),
             Some(vec!["outputs|o0one001".to_owned()])
         );
+    }
+
+    #[test]
+    fn given_a_variable_the_request_uses_when_its_list_changes_then_its_port_stays_until_an_entry_names_it() {
+        const USED: &str = "requestVariables|{{tenant}}";
+        let kinds = sample::flow_kinds();
+        let mut draft = fixture();
+        let login = |draft: &mut Draft| {
+            draft
+                .view
+                .as_mut()
+                .and_then(|view| view.nodes.iter_mut().find(|node| node.id == "l0gin001"))
+                .map(|node| &mut node.inputs)
+                .unwrap_or_else(|| unreachable!())
+                .clone()
+        };
+        if let Some(node) = draft
+            .view
+            .as_mut()
+            .and_then(|view| view.nodes.iter_mut().find(|node| node.id == "l0gin001"))
+        {
+            node.inputs.push(PortView {
+                id: USED.to_owned(),
+                label: "tenant".to_owned(),
+                role: protocol::flow::PortRole::Data,
+                required: false,
+                has_default: false,
+            });
+        }
+        let entry = |id: &str, key: &str| json!({ "id": id, "type": "value/reference@2", "kind": "reference", "value": "", "key": key });
+        let mut set = |entries: Value| {
+            draft
+                .apply(
+                    &[FlowEditOp::SetField {
+                        node: "l0gin001".to_owned(),
+                        path: vec!["requestVariables".to_owned()],
+                        value: entries,
+                    }],
+                    &kinds,
+                )
+                .expect("the edit");
+            login(&mut draft).into_iter().map(|port| port.id).collect::<Vec<_>>()
+        };
+
+        let kept = set(json!([entry("v0url001", "http_url"), entry("v0usr001", "user")]));
+        let named = set(json!([entry("v0url001", "http_url"), entry("v0tnt001", "tenant")]));
+
+        assert!(kept.iter().any(|id| id == USED));
+        assert!(kept.iter().any(|id| id == "requestVariables|v0usr001"));
+        assert!(!named.iter().any(|id| id == USED));
+        assert!(named.iter().any(|id| id == "requestVariables|v0tnt001"));
     }
 
     #[test]
