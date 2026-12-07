@@ -17,8 +17,9 @@ pub async fn next_frame() {
 
 /// How long `next_frame_within` waits for a frame before going on without one.
 pub const FRAME_WAIT_MS: u32 = 250;
-/// The fields a person types into, which commit on `change`.
-const TYPED_FIELD: &str = "input, textarea";
+/// The fields a person types into, which commit on `change`. Not a checkbox or a radio: those
+/// commit on their click, and a `change` sent again ran the handler twice, turning a toggle back.
+const TYPED_FIELD: &str = "input:not([type=checkbox]):not([type=radio]), textarea";
 const CHANGE_EVENT: &str = "change";
 
 /// The next frame, or `FRAME_WAIT_MS` if none comes first: a hidden page (a locked screen, an

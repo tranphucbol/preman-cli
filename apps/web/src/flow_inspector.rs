@@ -482,7 +482,7 @@ fn FieldEditor(
                     r#type: "checkbox",
                     class: "size-4 self-start accent-accent",
                     checked: on,
-                    onchange: move |_| set(Value::Bool(!on)),
+                    onchange: move |event| set(Value::Bool(event.checked())),
                 }
             }
         }
