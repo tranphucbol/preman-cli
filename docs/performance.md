@@ -65,8 +65,8 @@ Measured on an M4, release builds.
 | longest task in either of those            | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4MiB†         | 4,011,307B (1.53MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5MiB†         | 4,928,317B (1.82MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4MiB†         | 4,068,356B (1.55MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5MiB†         | 4,985,843B (1.84MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
