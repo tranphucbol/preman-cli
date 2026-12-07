@@ -600,6 +600,47 @@ A wire may also lead back to an earlier block, for polling, when the cycle has a
 that listens. Any node on such a cycle may run `--max-loop` times; one more stops the run with
 `Stop after Poll ran 1000 times, the loop limit. Raise it with --max-loop.` and exit `1`.
 
+### Data blocks
+
+preman runs Postman's Data group in the order Postman lists it. String, Number, Select and Get
+Configuration are written with Postman's own ids (`TYPE_STRING`, `TYPE_NUMBER`,
+`value/reference@2`, `portal/config@1`); the other ten are `preman/<name>@1` until Postman's are
+known (records 107 and 112). A block with nothing wired in sends once, as the run starts.
+
+| Block             | Inputs           | Outputs        | What it does                                                                                                   |
+| ----------------- | ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------- |
+| String            |                  | `Text`         | Sends its text.                                                                                                |
+| Bool              |                  | `Bool`         | Sends `true` or `false`.                                                                                       |
+| Number            |                  | `Number`       | Sends its number; Postman's file keeps it as text, `"1000"`, and preman reads either.                          |
+| Null              |                  | `Null`         | Sends `null`.                                                                                                  |
+| Select            | `Data`           | `Selected`     | Sends what `Data` holds at its path, written as a request variable's: `body.data.token`, `items[0]`.           |
+| Now               |                  | `Milliseconds` | Sends the time it fires, in milliseconds since 1970.                                                           |
+| Date              |                  | `Milliseconds` | Sends midnight UTC of its day, in milliseconds since 1970.                                                     |
+| Date & Time       |                  | `Milliseconds` | Sends its date and time, read as UTC, in milliseconds since 1970.                                              |
+| List              | its wired items  | `List`         | Sends its items in order, each its own value or read from a wire.                                              |
+| Record            | its wired fields | `Record`       | Sends an object of its fields, each its own value or read from a wire. Two fields with one key do not compile. |
+| Create Variable   | `Data`           |                | Keeps `Data` under its name for the Get Variable blocks that read it.                                          |
+| Get Variable      |                  | `Value`        | Sends what the Create Variable it names kept.                                                                  |
+| Template          | its variables    | `Text`         | Writes its variables into `{{name}}`, `{{a.b}}` and `{{#list}}…{{/list}}`; in JSON mode sends the parsed JSON. |
+| Get Configuration |                  | `Value`        | Sends one of the flow's configurations.                                                                        |
+
+**Dates are numbers.** Now, Date and Date & Time send milliseconds since 1970, as Postman does, so
+FQL's date functions and a script's `new Date(ms)` read them directly. A date or a time is UTC, never
+the machine's zone; the card says so beside the field.
+
+**Variables.** A Get Variable waits for the Create Variable it names, as if a wire joined them: it
+never runs first, it is skipped when the Create Variable is, and inside a loop it reads the value of
+its own pass. A Get Variable whose Create Variable is outside a loop sends once, and the loop reuses
+that value on every pass, the way a wire from outside a loop does. A Get Variable that names no
+block, or a block that is not a Create Variable, does not compile.
+
+**Configurations.** A configuration lives in the flow file where Postman keeps it: its name and type
+under `flow.config.definitions`, its value in the file's `lockbox`. A value may hold
+`{{variables}}`, which come from `--var`, then the run's environment; one neither has stops the run
+and names it. A Number or Bool configuration is read as one. The same configuration may be read
+inline, as a request variable or an Evaluate variable whose value is `@global/<id>`. preman does not
+hide a secret configuration's value.
+
 ## Exit codes
 
 | Code | Meaning                                                                     |

@@ -549,7 +549,14 @@ variable`, adds a reading entry. After a run, a reading entry shows what it read
   name beside its handle and its expression in mono `ink-faint`, truncated, its whole text in the
   tooltip. Cases are added and named in the side panel (`Add condition`); `Default` is the last row;
 - a duration (Delay) in a `node-well` row, the value and two 20px stepper buttons that move it one
-  step along a fixed ladder (0, 100 ms … 5 min), the shorter one disabled at 0.
+  step along a fixed ladder (0, 100 ms … 5 min), the shorter one disabled at 0;
+- a data block's own value (String, Number, Bool, Date, Date & Time) in the same `node-well` box,
+  editable where it sits: a text field in mono `text-xs`; a number with two 20px steppers that move
+  it by one (the browser's spinner hidden); a Bool as a switch, its track `line-strong` and `accent`
+  when on, with `true`/`false` beside it; a date or date and time as the native picker with a faint
+  `UTC` after it. A press inside the box edits and never drags the card;
+- a block that names another (Get Variable, Get Configuration) shows the name it points at, or
+  `Select a variable` while it points nowhere.
 
 A loop's blocks carry their pass in the header, before the status: `3/10`, mono `text-2xs`,
 `ink-dim`, tabular figures on `bg-control`. Collect's verdict is what it gathered, `10 items`.
@@ -558,7 +565,9 @@ Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target arou
 2px `wire`, orthogonal, with 10px rounded corners. A wire pointed at shows a round remove button at
 its middle (`bg-panel`, `border-line-strong`, `danger` on hover, the same size at any zoom); a
 right click offers `Delete connection`; a wire's end dragged off its input and dropped on empty
-canvas comes off. Values are never written on a card: the selected card's Input and Output panel,
+canvas comes off. Values are never written on a card, but for a Data block's last output: after a
+run its output row shows what it sent, one line of mono `ink-faint`, truncated. Otherwise the
+selected card's Input and Output panel,
 8px under it at its width, shows the packets as a JSON tree in the syntax colours, and its pin
 keeps it open after the card is deselected. On the Input side an entry that reads a path shows the
 value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
@@ -583,13 +592,16 @@ node a run never reached fades to 42%. A skipped node, on a branch the run did n
 same way and its header reads `skipped` in `ink-faint`; its tooltip names the branch (`Skipped: If
 did not take Else`). Lineage lights wires and handles in `accent` and nothing else.
 
-**+ Block** opens the palette as groups of tiles, Requests, Logic, Looping, Values, Output,
+**+ Block** opens the palette as groups of tiles, Requests, Logic, Looping, Data, Output,
 Messaging and Callbacks: a tile is a control-sized `bg-control` square holding the block's glyph in its
 group's colour, then its title in `text-xs` and its one-line blurb in `text-2xs` `ink-faint`
 (`Wait, then pass the packet on`). A filter matches the blurb as well as the title. The glyph comes
 from the descriptor's `glyph`, a closed set the page maps to Phosphor marks (`arrows-split`,
-`brackets-curly`, `code`, `timer`, `git-merge`, `repeat`, `list-numbers`, `tray-arrow-down`); a kind
-with none takes its group's.
+`brackets-curly`, `code`, `timer`, `git-merge`, `repeat`, `list-numbers`, `tray-arrow-down`, and
+for Data `text-aa`, `toggle-left`, `hash`, `empty`, `path`, `clock`, `calendar-blank`,
+`calendar-dots`, `brackets-square`, `brackets-round`, `arrow-square-in`, `arrow-square-out`,
+`textbox`, `sliders-horizontal`); a kind with none takes its group's. Data lists its blocks in
+Postman's order, String first and Get Configuration last.
 
 The Input and Output panel of a block that fired more than once, a loop's, has a pass picker in its
 tab row: two mini buttons around `3 of 10`. A step moves the replay to that firing, so the canvas,

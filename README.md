@@ -196,6 +196,10 @@ expression, Evaluate computes a value, Validate checks one against a JSON Schema
 joins two branches. For and Repeat run the blocks after them once per item, and Collect gathers the
 answers back into a list in order. A branch not taken is skipped, so a run ends when its work is
 done, and a wire may lead back to poll a request until its answer changes, bounded by `--max-loop`.
+Postman's Data blocks are there too: String, Number, Bool, Null, dates, List and Record hold values
+edited on the card, Select picks a path out of a packet, Template writes text from variables,
+Create and Get Variable carry a value across the canvas, and Get Configuration reads the flow's
+settings with `{{variables}}` from the environment.
 
 <img src="docs/media/polling.gif" alt="A flow polling an order's status: the request runs four times, its pass picker steps back through the answers, and the timeline shows each wait" width="900">
 

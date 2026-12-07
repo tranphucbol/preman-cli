@@ -125,6 +125,7 @@ code, each naming the ADRs it came from.
 | [109](109-a-loop-is-a-frame-on-the-packet.md)                              | A loop is a frame on the packet                                                            |
 | [110](110-flow-expressions-run-in-preman-s-own-sandbox.md)                 | Flow expressions run in preman's own sandbox                                               |
 | [111](111-the-page-budget-takes-the-logic-blocks.md)                       | The page's size budget takes the logic blocks                                              |
+| [112](112-postmans-data-blocks-and-where-their-values-come-from.md)        | Postman's data blocks, and where their values come from                                    |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -668,5 +669,10 @@ with `--max-loop`. 110 runs TypeScript and FQL in the QuickJS preman already has
 own, and accepts that its JSONata and Luxon subset may answer a query at an edge differently from
 Postman. 111 raises 106's page budgets to 4 MiB of wasm and 5 MiB in all: the rest of flows had
 used all but 6 KB of 106's headroom, and the blocks add 85 KB of wasm.
+
+112 brings Postman's Data group: `value/reference@2` becomes Select, the constant it used to be
+becomes String, Number, Bool, Null, List or Record, a Get Variable is wired to its Create Variable
+by the engine so that loops and skips treat it as a wire, dates are milliseconds in UTC, and a
+configuration's `{{variables}}` come from `--var` and the run's environment.
 
 `TEMPLATE.md` is the shape of a new one.
