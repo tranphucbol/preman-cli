@@ -30,6 +30,7 @@ const VARIABLE_PREFIX = "requestVariables|";
 const PROFILE_URL_ITEM = "v0url002";
 /** Where Login's recorded response keeps its token. */
 const TOKEN_PATH = "body.data.token";
+const TOKEN_VALUE = "jwt-123";
 const TOKEN_HOLDER = "body.data";
 /** A key only the whole of the recorded Profile response has: its preview ends before it. */
 const LATE_KEY = "signature";
@@ -553,6 +554,28 @@ describe("the flow canvas", () => {
     });
     expect(await ioText()).not.toMatch(BODY_HANDLE);
     expect(await textOf("#flow-detail")).not.toMatch(BODY_HANDLE);
+  });
+
+  it("givenAVariableReadingAPath_whenItsInputTabOpens_thenItShowsTheValueItReadAndWhereFrom", async () => {
+    // Profile's token reads body.data.token from Login's response: the tab shows what it read,
+    // and the whole response only on demand.
+    const token = `[data-io-port="token"]`;
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-input").click();
+    await browser.waitUntil(async () => (await textOf(`${token} [data-io-value]`)).includes(TOKEN_VALUE), {
+      timeoutMsg: "the input tab never showed the value the token read",
+    });
+    expect(await textOf(`${token} [data-io-from]`)).toBe(`from Login · ${TOKEN_PATH}`);
+    expect(await textOf(`${token} [data-io-value]`)).not.toContain("statusText");
+    await expect($(`${token} [data-io-whole]`)).not.toBeExisting();
+    await shoot("input-tab-read-value");
+    await $(`${token} [data-io-whole-toggle]`).click();
+    await browser.waitUntil(async () => (await textOf(`${token} [data-io-whole]`)).includes("statusText"), {
+      timeoutMsg: "the whole response never opened under the value",
+    });
+    await $(`${token} [data-io-whole-toggle]`).click();
+    await expect($(`${token} [data-io-whole]`)).not.toBeExisting();
+    expect(await textOf(`[data-node="${PROFILE}"] [data-read="${PROFILE_TOKEN}"]`)).toBe(`"${TOKEN_VALUE}"`);
   });
 
   it("givenAResponseDroppedOnARequestCard_whenAPathIsPicked_thenANewVariableReadsIt", async () => {

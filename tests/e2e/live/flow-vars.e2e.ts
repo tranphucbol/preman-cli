@@ -237,4 +237,26 @@ describe("a response's field fed to the next request", () => {
     await settled();
     await shoot("live-card-variables");
   });
+
+  it("givenTheRunThatReadTheToken_whenProfilesInputTabOpens_thenItShowsTheTokenNotTheWholeResponse", async () => {
+    const token = `#flow-io-panel [data-io-port="token"]`;
+    const text = (selector: string) =>
+      browser.execute((target: string) => document.querySelector(target)?.textContent ?? "", selector);
+    const reads = await browser.execute(
+      (node: string) =>
+        [...document.querySelectorAll(`[data-node="${node}"] [data-read]`)].map((read) => read.textContent ?? ""),
+      PROFILE,
+    );
+    expect(reads).toContain(`"${TOKEN}"`);
+    const press = await point(`[data-node="${PROFILE}"]`, 8);
+    await browser.action("pointer").move(press).down().up().perform();
+    await expect($("#flow-io-panel")).toBeExisting();
+    await $("#flow-io-input").click();
+    await browser.waitUntil(async () => (await text(`${token} [data-io-value]`)) === `"${TOKEN}"`, {
+      timeoutMsg: "the input tab never showed the token the variable read",
+    });
+    expect(await text(`${token} [data-io-from]`)).toBe(`from Login · ${TOKEN_PATH}`);
+    expect(await text(`${token} [data-io-value]`)).not.toContain("reason_code");
+    await shoot("live-input-tab");
+  });
 });
