@@ -247,6 +247,11 @@ impl Fold {
         self.state(node)?.latest.and_then(|index| self.firing(index))
     }
 
+    /// The node's firing numbered `firing`.
+    pub fn numbered(&self, node: &str, firing: u32) -> Option<&Firing> {
+        self.reader.digest.numbered(node, firing)
+    }
+
     /// The node's firings in the order they started.
     pub fn firings_of<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Firing> + 'a {
         self.reader
@@ -342,6 +347,7 @@ impl Fold {
                 let look = NodeLook {
                     phase: state.phase.clone(),
                     summary: latest.and_then(summary),
+                    pass: latest.and_then(|firing| protocol::flow::pass(&firing.frame)),
                 };
                 (id.clone(), look)
             })
@@ -445,6 +451,8 @@ pub struct NodeLook {
     pub phase: Phase,
     /// The latest finished firing's header text.
     pub summary: Option<Summary>,
+    /// The loop pass the latest firing ran for, `3/10`; `None` outside any loop.
+    pub pass: Option<String>,
 }
 
 /// What a node's header says of its latest firing: `200 · 182 ms`, `done · 2 ms` or
@@ -629,6 +637,32 @@ impl Run {
             fold.push(envelope);
         }
         fold
+    }
+
+    /// Where a replay stops to show `node`'s firing number `firing`: the event that ended it,
+    /// or the one that started it while it still runs.
+    pub fn seq_of_firing(&self, node: &str, firing: u32) -> Option<u64> {
+        let mut started = None;
+        for envelope in &self.events {
+            match &envelope.event {
+                FlowEvent::FiringStart {
+                    node: at,
+                    firing: number,
+                    ..
+                } if at == node && *number == firing => {
+                    started = Some(envelope.seq);
+                }
+                FlowEvent::FiringEnd {
+                    node: at,
+                    firing: number,
+                    ..
+                } if at == node && *number == firing => {
+                    return Some(envelope.seq);
+                }
+                _ => {}
+            }
+        }
+        started
     }
 
     /// The seq of the last event at or before `t_ms`: where a drag on the timeline lands.
@@ -917,6 +951,68 @@ pub fn log_text(run: &Run, names: &impl log::Names) -> String {
     text.push_str(&run.sentence());
     text.push('\n');
     text
+}
+
+/// A pass of an outermost loop: the loop node, its firing and the pass's index.
+pub type PassKey = (NodeId, u32, u32);
+
+/// One line of the drawer's log: a row, or the folded header of a loop pass whose rows follow
+/// it when it is open.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LogLine {
+    /// The row at this index of the rows given.
+    Row(usize),
+    Pass {
+        key: PassKey,
+        /// `3/10`.
+        pass: String,
+        rows: usize,
+        open: bool,
+    },
+}
+
+/// The log's rows with each pass of a loop folded under one line where its first row stood, so
+/// a loop of a thousand passes reads as a thousand lines and not as every firing in them. A pass
+/// is open when `open` holds it or when it holds the `picked` row.
+pub fn log_lines(rows: &[Row], fold: &Fold, open: &HashSet<PassKey>, picked: Option<u64>) -> Vec<LogLine> {
+    let passes: Vec<Option<(PassKey, u32)>> = rows
+        .iter()
+        .map(|row| {
+            let firing = fold.numbered(&row.node, row.firing?)?;
+            let outer = firing.frame.first()?;
+            Some(((outer.node.clone(), outer.firing, outer.index), outer.total))
+        })
+        .collect();
+    let mut members: HashMap<&PassKey, Vec<usize>> = HashMap::new();
+    for (index, pass) in passes.iter().enumerate() {
+        if let Some((key, _)) = pass {
+            members.entry(key).or_default().push(index);
+        }
+    }
+    let mut lines = Vec::with_capacity(rows.len());
+    for (index, pass) in passes.iter().enumerate() {
+        let Some((key, total)) = pass else {
+            lines.push(LogLine::Row(index));
+            continue;
+        };
+        let Some(inside) = members.get(key) else {
+            continue;
+        };
+        if inside.first() != Some(&index) {
+            continue;
+        }
+        let shown = open.contains(key) || inside.iter().any(|at| Some(rows[*at].seq) == picked);
+        lines.push(LogLine::Pass {
+            key: key.clone(),
+            pass: format!("{}/{total}", key.2 + 1),
+            rows: inside.len(),
+            open: shown,
+        });
+        if shown {
+            lines.extend(inside.iter().map(|at| LogLine::Row(*at)));
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -1218,6 +1314,65 @@ pub(crate) mod tests {
         assert_eq!(run.seq_at(0.1), None);
         assert_eq!(run.seq_at(1.0), Some(6));
         assert_eq!(run.seq_at(1_000.0), Some(38));
+    }
+
+    #[test]
+    fn given_a_loop_of_two_passes_when_the_log_is_lined_then_each_pass_folds_under_one_line() {
+        let mut events = Vec::new();
+        let mut fire = |node: &str, firing: u32, frame: serde_json::Value| {
+            for event in [
+                serde_json::json!({"type": "firing-start", "node": node, "firing": firing, "inputs": [], "frame": frame}),
+                serde_json::json!({"type": "firing-end", "node": node, "firing": firing,
+                    "status": "ok", "ms": 1.0, "error": null}),
+            ] {
+                let seq = events.len();
+                let envelope = serde_json::json!({"runId": RUN, "seq": seq, "tMs": seq, "event": event});
+                events.push(serde_json::from_value::<FlowEnvelope>(envelope).unwrap_or_else(|_| unreachable!()));
+            }
+        };
+        let pass = |index: u32| serde_json::json!([{"node": "f0r00001", "firing": 1, "index": index, "total": 2}]);
+        fire("f0r00001", 1, serde_json::json!([]));
+        fire("3val0001", 1, pass(0));
+        fire("3val0001", 2, pass(1));
+        fire("r3q00001", 1, pass(0));
+        fire("c0llect1", 1, serde_json::json!([]));
+        let mut run = Run::new(RUN.to_owned(), SAMPLE_FLOW_ID.to_owned(), 0.0);
+        run.extend(&events);
+
+        let first: PassKey = ("f0r00001".to_owned(), 1, 0);
+        let folded = log_lines(&run.rows, &run.fold, &HashSet::new(), None);
+        let header = |index: u32, rows: usize, open: bool| LogLine::Pass {
+            key: ("f0r00001".to_owned(), 1, index),
+            pass: format!("{}/2", index + 1),
+            rows,
+            open,
+        };
+        assert_eq!(
+            folded,
+            [
+                LogLine::Row(0),
+                header(0, 2, false),
+                header(1, 1, false),
+                LogLine::Row(4)
+            ]
+        );
+
+        let opened = log_lines(&run.rows, &run.fold, &HashSet::from([first]), None);
+        assert_eq!(
+            opened,
+            [
+                LogLine::Row(0),
+                header(0, 2, true),
+                LogLine::Row(1),
+                LogLine::Row(3),
+                header(1, 1, false),
+                LogLine::Row(4)
+            ]
+        );
+
+        let picked = log_lines(&run.rows, &run.fold, &HashSet::new(), Some(run.rows[2].seq));
+        assert_eq!(picked[2], header(1, 1, true));
+        assert_eq!(picked[3], LogLine::Row(2));
     }
 
     /// `count` events of a run whose firings each start, emit and end on one of 200 nodes.

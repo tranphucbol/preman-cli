@@ -2,6 +2,8 @@
 //! lanes or as the log the CLI prints. Dragging along the timeline scrubs the canvas back to that
 //! moment; a log row opens its firing beside the list.
 
+use std::collections::HashSet;
+
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::flow::log::Row;
@@ -16,7 +18,8 @@ use crate::flow_editor::{FlowState, InspectorTab, Pick, Selection, shown_run};
 use crate::flow_inspector::{firing_detail, log_tone_class, title_of};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::model::flow::run::{Run, log_text};
+use crate::model::flow::problem::plural;
+use crate::model::flow::run::{LogLine, PassKey, Run, log_lines, log_text};
 use crate::model::stream::row_window;
 use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
@@ -36,6 +39,17 @@ const LANE_LABEL: &str = "flex h-row w-40 shrink-0 items-center truncate px-2 te
 /// beside a run picker and a line of the stop sentence.
 const FOLD_BELOW: f64 = 720.0;
 const NO_ENVIRONMENT: &str = "None";
+
+/// A line of the log as the list draws it.
+enum Shown {
+    Row(Row),
+    Pass {
+        key: PassKey,
+        pass: String,
+        rows: usize,
+        open: bool,
+    },
+}
 
 /// What the header's "More" menu does.
 #[derive(Clone, Copy, PartialEq)]
@@ -305,6 +319,7 @@ fn LogList() -> Element {
     let row = use_context::<AppearanceStore>().preferences.read().density.tokens().row;
     let mut scroll_top = use_signal(|| 0.0);
     let mut viewport = use_signal(|| 0.0);
+    let mut opened = use_signal(HashSet::<PassKey>::new);
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
     let file = state.node_id.read().clone();
@@ -316,9 +331,21 @@ fn LogList() -> Element {
     let rows: &[Row] = &run.rows[..count];
     let picked = *state.row.read();
     let live = run.live;
-    let window = row_window(&vec![row; rows.len()], scroll_top(), viewport(), OVERSCAN);
-    let shown: Vec<(f64, Row)> = (window.first..window.last)
-        .filter_map(|index| Some((window.tops[index], rows.get(index)?.clone())))
+    let lines = log_lines(rows, &run.fold, &opened.read(), picked);
+    let window = row_window(&vec![row; lines.len()], scroll_top(), viewport(), OVERSCAN);
+    let shown: Vec<(f64, Shown)> = (window.first..window.last)
+        .filter_map(|index| {
+            let line = match lines.get(index)? {
+                LogLine::Row(at) => Shown::Row(rows.get(*at)?.clone()),
+                LogLine::Pass { key, pass, rows, open } => Shown::Pass {
+                    key: key.clone(),
+                    pass: pass.clone(),
+                    rows: *rows,
+                    open: *open,
+                },
+            };
+            Some((window.tops[index], line))
+        })
         .collect();
     let total = window.total;
 
@@ -349,29 +376,63 @@ fn LogList() -> Element {
                 }
             },
             div { class: "relative w-full", style: "height: {total}px",
-                for (top, entry) in shown {
-                    {
-                        let seq = entry.seq;
-                        let node = entry.node.clone();
-                        let title = title_of(state, &entry.node);
-                        let offset = protocol::flow::log::offset(entry.t_ms);
-                        let selected = picked == Some(seq);
-                        rsx! {
-                            div {
-                                key: "{seq}",
-                                role: "listitem",
-                                class: if selected { "{LOG_ROW} bg-selected" } else { "{LOG_ROW} hover:bg-hover" },
-                                style: "top: {top}px",
-                                "data-seq": "{seq}",
-                                onclick: move |_| {
-                                    state.row.set(Some(seq));
-                                    state.selected.set(Selection::Nodes(vec![node.clone()]));
-                                    state.tab.set(InspectorTab::LastRun);
-                                },
-                                span { class: "w-14 shrink-0 font-mono text-2xs text-ink-faint tabular-nums", "{offset}" }
-                                span { class: "w-40 shrink-0 truncate text-ink", "{title}" }
-                                span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim", "{entry.detail}" }
-                                span { class: "shrink-0 {log_tone_class(entry.tone)}", "{entry.outcome}" }
+                for (top, line) in shown {
+                    match line {
+                        Shown::Pass { key, pass, rows, open } => {
+                            let title = title_of(state, &key.0);
+                            let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
+                            let id = format!("{}-{}-{}", key.0, key.1, key.2);
+                            let what = plural(rows, "row");
+                            rsx! {
+                                button {
+                                    key: "p{id}",
+                                    class: "{LOG_ROW} hover:bg-hover",
+                                    style: "top: {top}px",
+                                    "aria-expanded": "{open}",
+                                    "data-log-pass": "{id}",
+                                    onclick: move |_| {
+                                        let mut opened = opened.write();
+                                        if !opened.remove(&key) {
+                                            opened.insert(key.clone());
+                                        }
+                                    },
+                                    span { class: "flex w-14 shrink-0 items-center text-ink-faint",
+                                        {glyph(caret, icons::CARET_SIZE, "")}
+                                    }
+                                    span { class: "w-40 shrink-0 truncate text-ink", "{title}" }
+                                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim tabular-nums",
+                                        "pass {pass}"
+                                    }
+                                    span { class: "shrink-0 text-ink-faint", "{what}" }
+                                }
+                            }
+                        }
+                        Shown::Row(entry) => {
+                            let seq = entry.seq;
+                            let node = entry.node.clone();
+                            let title = title_of(state, &entry.node);
+                            let offset = protocol::flow::log::offset(entry.t_ms);
+                            let selected = picked == Some(seq);
+                            rsx! {
+                                div {
+                                    key: "{seq}",
+                                    role: "listitem",
+                                    class: if selected { "{LOG_ROW} bg-selected" } else { "{LOG_ROW} hover:bg-hover" },
+                                    style: "top: {top}px",
+                                    "data-seq": "{seq}",
+                                    onclick: move |_| {
+                                        state.row.set(Some(seq));
+                                        state.selected.set(Selection::Nodes(vec![node.clone()]));
+                                        state.tab.set(InspectorTab::LastRun);
+                                    },
+                                    span { class: "w-14 shrink-0 font-mono text-2xs text-ink-faint tabular-nums", "{offset}" }
+                                    span { class: "w-40 shrink-0 truncate text-ink", "{title}" }
+                                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim", "{entry.detail}" }
+                                    if let Some(pass) = entry.pass {
+                                        span { class: "shrink-0 font-mono text-2xs text-ink-faint tabular-nums", "{pass}" }
+                                    }
+                                    span { class: "shrink-0 {log_tone_class(entry.tone)}", "{entry.outcome}" }
+                                }
                             }
                         }
                     }
@@ -427,30 +488,44 @@ fn Timeline() -> Element {
     let lanes_data: Vec<Lane> = nodes
         .iter()
         .map(|(id, title)| {
-            let bars = run
-                .fold
-                .firings_of(id)
-                .map(|firing| {
-                    let until = firing.ended_ms.unwrap_or(end);
-                    let class = match firing.status {
-                        None => {
-                            "bg-[repeating-linear-gradient(135deg,var(--color-line-strong)_0_2px,transparent_2px_5px)]"
-                        }
-                        Some(protocol::flow::FiringStatus::Failed) => "bg-danger",
-                        _ if firing.requests.iter().any(|request| request.failed > 0) => "bg-danger",
-                        _ => "bg-line-strong",
-                    };
-                    let left = scale(firing.started_ms);
-                    (left, (scale(until) - left).max(2.0), class)
-                })
+            // A node's firings inside a loop draw as one bar, a tick for each pass, so a
+            // thousand passes stay one readable lane.
+            let (looped, single): (Vec<_>, Vec<_>) =
+                run.fold.firings_of(id).partition(|firing| !firing.frame.is_empty());
+            let class_of = |firing: &protocol::flow::log::Firing| match firing.status {
+                None => "bg-[repeating-linear-gradient(135deg,var(--color-line-strong)_0_2px,transparent_2px_5px)]",
+                Some(protocol::flow::FiringStatus::Failed) => "bg-danger",
+                _ if firing.requests.iter().any(|request| request.failed > 0) => "bg-danger",
+                _ => "bg-line-strong",
+            };
+            let bar = |from: f64, until: f64, class| {
+                let left = scale(from);
+                (left, (scale(until) - left).max(2.0), class)
+            };
+            let mut bars: Vec<_> = single
+                .iter()
+                .map(|firing| bar(firing.started_ms, firing.ended_ms.unwrap_or(end), class_of(firing)))
                 .collect();
-            let ticks = run
+            let mut ticks: Vec<f64> = run
                 .fold
                 .ticks
                 .iter()
                 .filter(|tick| tick.node == *id)
                 .map(|tick| scale(tick.t_ms))
                 .collect();
+            if let Some(first) = looped.first() {
+                let until = looped
+                    .iter()
+                    .map(|firing| firing.ended_ms.unwrap_or(end))
+                    .fold(first.started_ms, f64::max);
+                let class = looped
+                    .iter()
+                    .map(|firing| class_of(firing))
+                    .find(|class| *class != "bg-line-strong")
+                    .unwrap_or("bg-line-strong");
+                bars.push(bar(first.started_ms, until, class));
+                ticks.extend(looped.iter().map(|firing| scale(firing.started_ms)));
+            }
             (id.clone(), title.clone(), bars, ticks)
         })
         .collect();
@@ -490,7 +565,11 @@ fn Timeline() -> Element {
                 onpointerup: move |_| pressed.set(false),
                 onpointercancel: move |_| pressed.set(false),
                 for (id, _, bars, ticks) in lanes_data.iter() {
-                    div { key: "{id}", class: "relative h-row border-b border-line/50", "data-lane": "{id}",
+                    div {
+                        key: "{id}",
+                        class: "relative h-row border-b border-line/50",
+                        "data-lane": "{id}",
+                        "data-ticks": "{ticks.len()}",
                         for (index, (left, bar_width, class)) in bars.iter().enumerate() {
                             span {
                                 key: "{index}",
@@ -611,9 +690,10 @@ fn Detail(narrow: bool) -> Element {
 /// The node a run stopped at, when its stop names one.
 fn stopped_at(stop: &StopReason) -> Option<&str> {
     match stop {
-        StopReason::NodeFailed { node, .. } | StopReason::TestsFailed { node, .. } | StopReason::Stuck { node, .. } => {
-            Some(node)
-        }
+        StopReason::NodeFailed { node, .. }
+        | StopReason::TestsFailed { node, .. }
+        | StopReason::Stuck { node, .. }
+        | StopReason::LoopLimit { node, .. } => Some(node),
         _ => None,
     }
 }

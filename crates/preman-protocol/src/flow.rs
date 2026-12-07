@@ -12,7 +12,7 @@ pub use preman_flow::wire::{
     Canceller, DropKind, FailedTest, FiringStatus, FlowDocument, FlowEditOp, FlowEditResult, FlowEnvelope, FlowEvent,
     FlowOutcomeWire, FlowView, Frame, FrameKey, ItemPreview, Level, Listening, MissReason, NamedPacket, NodeErrorWire,
     NodeId, NodeName, NodeView, PacketId, PacketRef, PortId, PortView, Position, Record, ResolvedInput, ScenarioView,
-    SkipCause, StopReason, StuckCause, Verdict, Waited, duration, emitted, lineage,
+    SkipCause, StopReason, StuckCause, Verdict, Waited, duration, emitted, lineage, pass,
 };
 
 use serde::{Deserialize, Serialize};

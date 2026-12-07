@@ -228,6 +228,12 @@ impl Digest {
         Self { firings, seen, at }
     }
 
+    /// The node's firing numbered `firing`.
+    pub fn numbered(&self, node: &str, firing: u32) -> Option<&Firing> {
+        let index = self.at.get(&(node.to_owned(), firing))?;
+        self.firings.get(*index)
+    }
+
     /// Firings still running, oldest first.
     pub fn running(&self) -> impl Iterator<Item = &Firing> {
         self.firings.iter().filter(|firing| firing.status.is_none())

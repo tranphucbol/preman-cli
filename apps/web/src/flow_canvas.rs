@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use dioxus::prelude::*;
 use protocol::flow::{
     DynamicPorts, FieldKind, FieldSpec, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PortRole, PortSide,
-    PortSource, PortView, Position, ValueShape, duration,
+    PortSource, PortView, Position, Role, ValueShape, duration,
 };
 use serde_json::Value;
 
@@ -1279,6 +1279,7 @@ fn SceneLayer(row: f64) -> Element {
                                 _ => None,
                             }),
                             reads: look.and_then(|look| look.reads.get(&id)).cloned(),
+                            gathered: gathered(kind, look, &id),
                             taken: match (run, shape.plan.form) {
                                 (Some(run), Form::Sink) => look
                                     .and_then(|look| look.taken.get(&id))
@@ -1452,6 +1453,13 @@ fn type_mark(shape: ValueShape, carried: bool) -> Element {
     }
 }
 
+/// How many items a loop's close gathered: the count its trigger output carried last.
+fn gathered(kind: Option<&KindDescriptor>, look: Option<&Look>, id: &str) -> Option<usize> {
+    let kind = kind.filter(|kind| kind.role == Role::LoopClose)?;
+    let port = kind.outputs.iter().find(|port| port.role == PortRole::Trigger)?;
+    look?.packets.get(&(id.to_owned(), port.id.to_string()))?.parse().ok()
+}
+
 /// One node card, drawn from its kind's descriptor and the run on show alone, the way Postman
 /// draws a block: a header band, the request it sends in an inset box, the error a failed
 /// firing ended with, rows where inputs and outputs share a line, its variables, and for a sink
@@ -1467,6 +1475,8 @@ fn Card(
     skipped: Option<String>,
     /// What the shown run's latest firing read on each input: a variable row previews it.
     reads: Option<Reads>,
+    /// How many items a loop's close gathered on its latest firing: its header says so.
+    gathered: Option<usize>,
     taken: Vec<Shown>,
     ran: bool,
     ended: bool,
@@ -1552,15 +1562,29 @@ fn Card(
                     None => "text-ok",
                 }
             };
+            let verdict = match gathered {
+                Some(count) if !summary.failed => plural(count, "item"),
+                _ => summary.verdict.clone(),
+            };
             rsx! {
                 span { class: "shrink-0 text-xs text-ink-dim tabular-nums",
-                    b { class: "font-semibold {tone}", "{summary.verdict}" }
+                    b { class: "font-semibold {tone}", "data-gathered": gathered.map(|_| id.clone()), "{verdict}" }
                     " · {summary.took}"
                 }
             }
         }
         _ => rsx! {},
     };
+    // A firing inside a loop says which pass it ran for, the way `[3/10]` ends its log line.
+    let pass = look
+        .as_ref()
+        .filter(|_| skipped.is_none() && !never)
+        .and_then(|look| look.pass.clone())
+        .map(|pass| {
+            rsx! {
+                span { class: "shrink-0 rounded-sm bg-control px-1 font-mono text-2xs text-ink-dim tabular-nums", title: "Loop pass", "data-pass": "{id}", "{pass}" }
+            }
+        });
     // A sink with a choice of how it shows its value puts that choice where the status goes,
     // the way Postman's display block reads `Response (Auto)`.
     // So does a script's language, the way Postman's Evaluate block reads `TypeScript`.
@@ -1712,6 +1736,7 @@ fn Card(
                             {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
                         }
                     } else {
+                        {pass}
                         {status}
                     }
                 }
@@ -2459,6 +2484,25 @@ fn IoPanel(node: String) -> Element {
         }
     };
     let pin_node = node.clone();
+    // A node that fired more than once, on a loop's passes or a cycle's rounds, steps through
+    // its firings; a step moves the replay to where that firing ended.
+    let numbers: Vec<u32> = run
+        .map(|run| run.fold.firings_of(&node).map(|firing| firing.firing).collect())
+        .unwrap_or_default();
+    let at = firing.and_then(|firing| numbers.iter().position(|&number| number == firing.firing));
+    let step = |to: Option<usize>| {
+        let node = node.clone();
+        let target = to.and_then(|to| numbers.get(to).copied());
+        let seq = target.and_then(|number| run.and_then(|run| run.seq_of_firing(&node, number)));
+        move |_| {
+            if let Some(seq) = seq {
+                state.scrub.set(Some(seq));
+            }
+        }
+    };
+    let passes = numbers.len();
+    let previous = at.and_then(|at| at.checked_sub(1));
+    let next = at.map(|at| at + 1).filter(|&next| next < passes);
     rsx! {
         div {
             id: "flow-io-panel",
@@ -2471,6 +2515,31 @@ fn IoPanel(node: String) -> Element {
                 {tab(Io::Input, "Input", "flow-io-input", !inputs.is_empty())}
                 {tab(Io::Output, "Output", "flow-io-output", !outputs.is_empty())}
                 span { class: "flex-1" }
+                if passes > 1 && let Some(at) = at {
+                    div { class: "flex shrink-0 items-center", "data-passes": "{passes}",
+                        button {
+                            id: "flow-io-pass-previous",
+                            r#type: "button",
+                            class: MINI_BUTTON,
+                            "aria-label": "Previous pass",
+                            title: "Previous pass",
+                            disabled: previous.is_none(),
+                            onclick: step(previous),
+                            {glyph(icons::CARET_LEFT, MARK_SIZE, "")}
+                        }
+                        span { id: "flow-io-pass", class: "px-0.5 text-2xs text-ink-dim tabular-nums", "{at + 1} of {passes}" }
+                        button {
+                            id: "flow-io-pass-next",
+                            r#type: "button",
+                            class: MINI_BUTTON,
+                            "aria-label": "Next pass",
+                            title: "Next pass",
+                            disabled: next.is_none(),
+                            onclick: step(next),
+                            {glyph(icons::CARET_RIGHT, MARK_SIZE, "")}
+                        }
+                    }
+                }
                 button {
                     id: "flow-io-pin",
                     r#type: "button",
