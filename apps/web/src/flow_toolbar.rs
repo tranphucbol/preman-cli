@@ -7,7 +7,8 @@ use protocol::flow::{FlowEditOp, KindDescriptor, PaletteGroup};
 use crate::controls::{Choice, Labelled, Select, Tier};
 use crate::dom;
 use crate::flow_canvas::{INSET, SceneMemo, fit};
-use crate::flow_editor::{FlowState, Popup, cancel_flow, group_glyph, kind_glyph, run_flow};
+use crate::flow_editor::{FlowState, Popup, cancel_flow, group_glyph, kind_glyph};
+use crate::flow_problems::{ProblemsPopover, try_run};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::model::flow::edit::node_position;
 use crate::model::flow::view::arrange;
@@ -57,13 +58,10 @@ pub fn Toolbar(bottom: f64) -> Element {
     let scene = use_context::<SceneMemo>().0;
     let file = state.node_id.read().clone();
     let running = session.flow_runs.read().live(&file).is_some();
-    let compiles = state.error.read().is_none()
-        && state
-            .draft
-            .read()
-            .as_ref()
-            .and_then(|draft| draft.view.as_ref())
-            .is_some_and(|view| view.problems.is_empty());
+    // A flow with problems still offers Run: pressing it lists what to fix. Only a file the
+    // engine cannot read at all has nothing to run.
+    let compiles =
+        state.error.read().is_none() && state.draft.read().as_ref().is_some_and(|draft| draft.view.is_some());
     let popup = (state.popup)();
     let can_undo = !state.undo.read().is_empty();
     let can_redo = !state.redo.read().is_empty();
@@ -73,7 +71,6 @@ pub fn Toolbar(bottom: f64) -> Element {
         let open = *state.popup.peek();
         state.popup.set(if open == Some(which) { None } else { Some(which) });
     };
-    let run_file = file.clone();
     let cancel_file = file.clone();
 
     rsx! {
@@ -153,10 +150,7 @@ pub fn Toolbar(bottom: f64) -> Element {
                         class: RUN,
                         title: "Run (Cmd+Enter)",
                         disabled: !compiles,
-                        onclick: move |_| {
-                            state.popup.set(None);
-                            run_flow(session, &run_file);
-                        },
+                        onclick: move |_| try_run(state, session, &scene.peek()),
                         {glyph(icons::PLAY, MARK_SIZE, "")}
                         "Run"
                     }
@@ -172,6 +166,9 @@ pub fn Toolbar(bottom: f64) -> Element {
                     }
                     if popup == Some(Popup::RunOptions) {
                         RunOptions {}
+                    }
+                    if popup == Some(Popup::RunProblems) {
+                        ProblemsPopover { over_run: true }
                     }
                 }
             }

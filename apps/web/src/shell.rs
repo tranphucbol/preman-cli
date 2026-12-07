@@ -850,7 +850,8 @@ pub(crate) fn send_active(workspace: WorkspaceStore, session: SessionStore) {
             .is_some_and(|tab| tab.kind == DocumentKind::Flow)
     });
     if let Some(node_id) = flow {
-        crate::flow_editor::run_flow(session, &node_id);
+        let mut asked = session.flow_run_asked;
+        asked.set(Some(node_id));
         return;
     }
     let request = active.filter(|id| {

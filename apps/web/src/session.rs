@@ -180,6 +180,9 @@ pub struct SessionStore {
     pub flow_timeouts: Signal<HashMap<String, u64>>,
     /// Edits sent to each flow and not yet answered, by flow: a run waits for them.
     pub flow_sending: Signal<HashMap<String, u32>>,
+    /// A flow Cmd+Enter or the palette asked to run: its tab decides, since it knows whether a
+    /// problem stands in the way.
+    pub flow_run_asked: Signal<Option<String>>,
 }
 
 /// A request let go over the canvas, at a point on the screen.
@@ -252,6 +255,7 @@ impl SessionStore {
             flow_scenarios: Signal::new(HashMap::new()),
             flow_timeouts: Signal::new(HashMap::new()),
             flow_sending: Signal::new(HashMap::new()),
+            flow_run_asked: Signal::new(None),
         }
     }
 

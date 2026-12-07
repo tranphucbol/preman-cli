@@ -1049,6 +1049,60 @@ describe("the flow canvas", () => {
       timeoutMsg: "undo never took the Condition block away",
     });
   });
+
+  it("givenAForBlockDropped_whenItsListIsUnwired_thenItsCardSaysSoAndNoBannerMovesTheCanvas", async () => {
+    const top = async () => (await $("#flow-canvas").getLocation()).y;
+    const before = await top();
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="preman/for@1"]').click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES + 1, {
+      timeoutMsg: "the For block never became a node",
+    });
+    const added = await browser.execute(
+      () => document.querySelector<HTMLElement>('[data-node][aria-label="For"]')?.dataset.node ?? "",
+    );
+    expect(added).not.toBe("");
+    await expect($(`[data-node="${added}"] [data-missing="list"]`)).toHaveAttribute(
+      "title",
+      "Connect a list to run this block",
+    );
+    await expect($(`[data-problem="${added}"]`)).toBeExisting();
+    await expect($("#flow-problems")).toHaveText("1 problem");
+    expect(await textOf("#flow-editor")).not.toContain("cannot run");
+    expect(await top()).toBe(before);
+    await shoot("flow-problem-card");
+  });
+
+  it("givenTheProblemsChip_whenItsProblemIsPicked_thenTheBlockOpensInTheSidePanel", async () => {
+    await $("#flow-problems").click();
+    await expect($("#flow-problems-list")).toBeDisplayed();
+    await expect($("#flow-problems-list")).toHaveText(expect.stringContaining("Connect a list to run this block"));
+    await shoot("flow-problems-list");
+    await $("#flow-problems-list [data-problem-row]").click();
+    await expect($("#flow-problems-list")).not.toBeExisting();
+    await expect($("#flow-inspector-title")).toHaveText("For");
+    await expect($("#flow-inspector [data-problem-line]")).toHaveText("Connect a list to run this block");
+    await shoot("flow-problem-inspector");
+  });
+
+  it("givenAProblemLeft_whenRunIsPressed_thenItsListOpensOverRunAndNoRunStarts", async () => {
+    const said = async () => ((await $("#flow-stop").isExisting()) ? $("#flow-stop").getText() : "");
+    const stop = await said();
+    await $("#flow-run").click();
+    await expect($("#flow-problems-list")).toBeDisplayed();
+    await expect($("#flow-problems-list")).toHaveText(expect.stringContaining("Fix 1 problem to run"));
+    await shoot("flow-problems-run");
+    await browser.pause(500);
+    await expect($("#flow-cancel")).not.toBeExisting();
+    expect(await said()).toBe(stop);
+    await browser.keys(Key.Escape);
+    await expect($("#flow-problems-list")).not.toBeExisting();
+    await $("#flow-undo").click();
+    await browser.waitUntil(async () => (await $$("[data-node]").length) === NODES, {
+      timeoutMsg: "undo never took the For block away",
+    });
+    await expect($("#flow-problems")).not.toBeExisting();
+  });
 });
 
 /** The app's smallest window, `MIN_WIDTH` and `MIN_HEIGHT` in apps/desktop/src/window.rs. */

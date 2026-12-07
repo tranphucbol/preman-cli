@@ -3,8 +3,9 @@
 //! canvas needs to draw the edit at once: node entries, positions, connections and config values.
 //! A stub engine never answers, so this copy is also what the e2e suite sees.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use super::problem::{is_unwired, names_node, unwired};
 use protocol::flow::{
     DynamicPorts, FieldKind, FlowEditOp, FlowView, KindDescriptor, NodeView, PortSource, PortSpec, PortView, Position,
 };
@@ -46,8 +47,50 @@ impl Draft {
         for op in ops {
             undo.push(next.apply_one(op, kinds)?);
         }
+        next.restate_unwired();
         *self = next;
         Ok(undo.into_iter().rev().flatten().collect())
+    }
+
+    /// The engine's required-input problems, said again for the wires as the draft has them: a
+    /// block just dropped or unwired says what it lacks before the engine's answer comes, and in
+    /// the sample, where none comes. The engine's answer replaces them with its own.
+    fn restate_unwired(&mut self) {
+        let Some(flow) = self.view.as_mut() else {
+            return;
+        };
+        let wired: HashSet<(String, String)> = connections(&self.doc)
+            .values()
+            .filter_map(|link| {
+                Some((
+                    link.get("target")?.as_str()?.to_owned(),
+                    link.get("targetPort")?.as_str()?.to_owned(),
+                ))
+            })
+            .collect();
+        let flows: Vec<String> = flow
+            .problems
+            .iter()
+            .filter(|problem| !names_node(problem))
+            .cloned()
+            .collect();
+        for node in &mut flow.nodes {
+            node.problems.retain(|problem| !is_unwired(problem));
+            if !node.known {
+                continue;
+            }
+            for port in &node.inputs {
+                if port.required && !port.has_default && !wired.contains(&(node.id.clone(), port.id.clone())) {
+                    node.problems.push(unwired(&node.id, &node.title, &port.label));
+                }
+            }
+        }
+        flow.problems = flow
+            .nodes
+            .iter()
+            .flat_map(|node| node.problems.iter().cloned())
+            .chain(flows)
+            .collect();
     }
 
     fn apply_one(&mut self, op: &FlowEditOp, kinds: &[KindDescriptor]) -> Result<Vec<FlowEditOp>, String> {
@@ -619,6 +662,46 @@ mod tests {
                 .flat_map(|view| &view.nodes)
                 .all(|node| node.id != "pr0f1le1")
         );
+    }
+
+    #[test]
+    fn given_a_for_block_dropped_when_applied_then_its_list_is_a_problem_until_wired() {
+        let kinds = sample::flow_kinds();
+        let mut draft = fixture();
+        let unwired = |draft: &Draft| {
+            draft
+                .view
+                .iter()
+                .flat_map(|view| &view.problems)
+                .filter(|problem| problem.starts_with("node f0r00001 (For)"))
+                .count()
+        };
+        draft
+            .apply(
+                &[FlowEditOp::AddNode {
+                    id: Some("f0r00001".to_owned()),
+                    type_id: "preman/for@1".to_owned(),
+                    pos: Position { x: 0.0, y: 300.0 },
+                    config: None,
+                }],
+                &kinds,
+            )
+            .expect("the drop");
+        assert_eq!(unwired(&draft), 1);
+
+        draft
+            .apply(
+                &[FlowEditOp::Connect {
+                    id: None,
+                    source: "l0gin001".to_owned(),
+                    source_port: "success".to_owned(),
+                    target: "f0r00001".to_owned(),
+                    target_port: "list".to_owned(),
+                }],
+                &kinds,
+            )
+            .expect("the wire");
+        assert_eq!(unwired(&draft), 0);
     }
 
     #[test]

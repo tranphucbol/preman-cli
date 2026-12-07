@@ -27,7 +27,7 @@ use crate::model::flow::geometry::{
 };
 use crate::model::flow::packet::{Shown, validation_errors};
 use crate::model::flow::pick::{self, Reading, Step};
-use crate::model::flow::problem::plural;
+use crate::model::flow::problem::{Concern, Problem, plural, problems};
 use crate::model::flow::run::{Fold, Lineage, Look, NodeLook, Phase, Read, Reads, Run, one_line};
 use crate::model::flow::view::{
     EdgeShape, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label, schema_keys,
@@ -1148,6 +1148,14 @@ fn SceneLayer(row: f64) -> Element {
     };
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
     let tree = workspace.tree.read().clone();
+    let found = problems(view, &kinds);
+    let problems_of = |id: &str| {
+        found
+            .iter()
+            .filter(|problem| problem.node.as_deref() == Some(id))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
 
     rsx! {
         svg {
@@ -1292,6 +1300,7 @@ fn SceneLayer(row: f64) -> Element {
                             gathered: gathered(kind, look, &id),
                             referenced: pointed,
                             previews: previews(kind, look, &id, &node.outputs),
+                            problems: problems_of(&id),
                             taken: match (run, shape.plan.form) {
                                 (Some(run), Form::Sink) => look
                                     .and_then(|look| look.taken.get(&id))
@@ -1533,6 +1542,8 @@ fn Card(
     referenced: Option<String>,
     /// What a data block sent on each output in the run on show.
     previews: Vec<(String, String)>,
+    /// What keeps this block from running: its header and the ports they are about say so.
+    problems: Vec<Problem>,
     taken: Vec<Shown>,
     ran: bool,
     ended: bool,
@@ -1587,6 +1598,14 @@ fn Card(
     };
     let label_of = |port: &str| port_view(port).map_or_else(|| port.to_owned(), |port| port.label.clone());
     let mark = |port: &str| marks.get(port).cloned().unwrap_or_default();
+    // An input nothing is wired to while the block needs one: its label and handle say so.
+    let missing = |port: &str| {
+        problems
+            .iter()
+            .find(|problem| problem.concern == Concern::Input(port.to_owned()))
+            .map(Problem::said)
+    };
+    let troubled = (!problems.is_empty()).then(|| problems.iter().map(Problem::said).collect::<Vec<_>>().join("\n"));
     let status = match look.as_ref() {
         _ if let Some(why) = &skipped => {
             rsx! { span { class: "shrink-0 text-xs text-ink-faint", title: "{why}", "data-skipped": "{id}", "skipped" } }
@@ -1799,6 +1818,11 @@ fn Card(
                     } else {
                         span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
                     }
+                    if let Some(why) = &troubled {
+                        span { class: "flex shrink-0 text-warn", title: "{why}", "data-problem": "{id}",
+                            {glyph(icons::WARNING_FILL, MARK_SIZE, "")}
+                        }
+                    }
                     if let Some((key, current)) = mode {
                         button {
                             r#type: "button",
@@ -1966,8 +1990,17 @@ fn Card(
                         let label_box = if code.is_some() || preview.is_some() { CASE_LABEL } else { "contents" };
                         rsx! {
                             if let Some(port) = left.as_deref().and_then(port_view) {
-                                span { class: label_box,
-                                    {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                                if let Some(why) = missing(&port.id) {
+                                    span {
+                                        class: if label_box == "contents" { "flex min-w-0 text-warn" } else { "{label_box} text-warn" },
+                                        title: "{why}",
+                                        "data-missing": "{port.id}",
+                                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                                    }
+                                } else {
+                                    span { class: label_box,
+                                        {port_label(port, shape_of(kind.as_ref(), &config, &port.id), mark(&port.id).carried)}
+                                    }
                                 }
                             }
                             if let Some(code) = code {
@@ -2035,7 +2068,11 @@ fn Card(
                                     class: ITEM_ROW,
                                     style: "top: {top}px; height: {layout.item}px; {rows_inset}",
                                     "data-item": "{port}",
-                                    span { class: "min-w-0 shrink truncate text-ink-dim", "data-label": "{port}", "{view.label}" }
+                                    if let Some(why) = missing(port) {
+                                        span { class: "min-w-0 shrink truncate text-warn", title: "{why}", "data-label": "{port}", "data-missing": "{port}", "{view.label}" }
+                                    } else {
+                                        span { class: "min-w-0 shrink truncate text-ink-dim", "data-label": "{port}", "{view.label}" }
+                                    }
                                     if let Some((text, full, miss)) = read {
                                         span {
                                             class: if miss { READ_MISS } else { READ_VALUE },
@@ -2136,6 +2173,7 @@ fn Card(
                     centre: layout.port_centre(index),
                     joined: mark(port).joined,
                     lit: mark(port).lit,
+                    missing: missing(port),
                 }
             }
             for (index, port) in plan.right.iter().enumerate() {
@@ -2158,6 +2196,7 @@ fn Card(
                     centre: layout.item_centre(index, folded),
                     joined: mark(port).joined,
                     lit: mark(port).lit,
+                    missing: missing(port),
                 }
             }
             span { class: "{NODE_EDGE} {edge_class}" }
@@ -2597,22 +2636,39 @@ fn stepped(ms: u64, up: bool) -> u64 {
 /// A port's handle on the card's edge: a short bar, half outside, accent on a lit path and a
 /// little larger under the pointer. Its box is the hit area.
 #[component]
-fn Handle(port: String, label: String, side: PortSide, centre: f64, joined: bool, lit: bool) -> Element {
+fn Handle(
+    port: String,
+    label: String,
+    side: PortSide,
+    centre: f64,
+    joined: bool,
+    lit: bool,
+    /// What the block asks of this input while nothing is wired to it.
+    #[props(default)]
+    missing: Option<String>,
+) -> Element {
     let (edge, side_name) = match side {
         PortSide::Input => ("left", "input"),
         PortSide::Output => ("right", "output"),
     };
-    let paint = if lit { "bg-accent" } else { "bg-flow-handle" };
+    let paint = match (lit, &missing) {
+        (true, _) => "bg-accent",
+        (false, Some(_)) => "bg-warn",
+        (false, None) => "bg-flow-handle",
+    };
+    let warned = missing.is_some();
+    let title = missing.unwrap_or(label);
     let reach = HANDLE_HIT / 2.0;
     rsx! {
         span {
             class: HANDLE_BOX,
             style: "{edge}: {-reach}px; top: {centre - reach}px; width: {HANDLE_HIT}px; height: {HANDLE_HIT}px",
-            title: "{label}",
+            title: "{title}",
             "data-port": "{port}",
             "data-side": side_name,
             "data-joined": "{joined}",
             "data-lit": "{lit}",
+            "data-missing": "{warned}",
             span {
                 class: "pointer-events-none rounded-xs transition-transform group-hover:scale-125 {paint}",
                 style: "width: {HANDLE_WIDTH}px; height: {HANDLE_HEIGHT}px",

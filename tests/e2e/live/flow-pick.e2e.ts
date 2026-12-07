@@ -130,7 +130,7 @@ describe("a request picked on a new flow's card", () => {
     await expect($$("#flow-canvas [data-node]")).toBeElementsArrayOfSize(1);
     // The engine's words name the node by id; the page says what to do, by the node's title.
     await expect($("#flow-compile")).toHaveText("1 problem");
-    await expect($("#flow-editor")).toHaveText(expect.stringContaining("Request: pick a request to run"));
+    await expect($("#flow-inspector [data-problem-line]")).toHaveText("Pick a request to run");
     await expect($("#flow-editor")).not.toHaveText(expect.stringContaining('required field "element"'));
 
     await press("[data-pick-request]");

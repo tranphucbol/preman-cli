@@ -182,4 +182,25 @@ describe("a flow run by the real engine", () => {
     expect(labels.some((label) => label.includes("passed"))).toBe(true);
     await browser.keys("Escape");
   });
+
+  it("givenARunOfAnEarlierVersion_whenABlockIsAdded_thenTheDrawerSaysSoAndNoBannerDoes", async () => {
+    const editor = () => browser.execute(() => document.querySelector("#flow-editor")?.textContent ?? "");
+    await $("#flow-add-block").click();
+    await $('#flow-blocks [data-kind="preman/delay@1"]').click();
+    await browser.waitUntil(() => readFileSync(FLOW_FILE, "utf8").includes("preman/delay@1"), {
+      timeoutMsg: "the Delay block never reached the file",
+    });
+    await expect($("#flow-run-earlier")).toBeDisplayed();
+    await expect($("#flow-run-earlier")).toHaveText("Earlier version");
+    await expect($("#flow-run-earlier")).toHaveAttribute("title", expect.stringContaining("earlier version"));
+    expect(await editor()).not.toContain("This run ran an earlier version");
+    await shoot("flow-run-earlier");
+    await $("#flow-drawer-close").click();
+    await expect($("#flow-run-earlier")).not.toBeExisting();
+    expect(await editor()).not.toContain("earlier version");
+    await $("#flow-undo").click();
+    await browser.waitUntil(() => !readFileSync(FLOW_FILE, "utf8").includes("preman/delay@1"), {
+      timeoutMsg: "undo never took the Delay block out of the file",
+    });
+  });
 });

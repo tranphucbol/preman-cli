@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
-use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef};
+use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef, PortSource};
 use protocol::{CatalogNodeKind, EngineCall, Status};
 use serde_json::{Map, Value, json};
 
@@ -16,14 +16,14 @@ use crate::editor::{CodeEditor, EditorEvent};
 use crate::flow_canvas::{FiringInputs, node_glyph};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
-use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::body::CodeLanguage;
 use crate::model::flow::edit::{
     GLOBAL_PREFIX, configuration, configuration_value, configurations, named_nodes, new_id,
 };
 use crate::model::flow::pick::Reading;
-use crate::model::flow::problem::readable;
+use crate::model::flow::problem::{Concern, Problem, problem_of};
 use crate::model::flow::run::{Run, lineage_of};
 use crate::model::flow::view::{Sections, chosen, option_label};
 use crate::model::tree::Tree;
@@ -184,12 +184,36 @@ fn NodeInspector(node: String) -> Element {
     let kind = kinds.iter().find(|kind| kind.reads(&view.type_id)).cloned();
     let tab = (state.tab)();
     // Named as the page says them: the engine's words name the node by id, the field by key.
-    let problems: Vec<String> = draft.view.as_ref().map_or_else(Vec::new, |flow| {
+    let problems: Vec<Problem> = draft.view.as_ref().map_or_else(Vec::new, |flow| {
         view.problems
             .iter()
-            .map(|problem| readable(problem, flow, &kinds))
+            .map(|problem| problem_of(problem, flow, &kinds))
             .collect()
     });
+    // Each problem goes under the field it is about: a field left empty, or the list an
+    // unwired variable's input was grown from. The rest goes above the fields.
+    let field_of = |problem: &Problem| -> Option<String> {
+        match &problem.concern {
+            Concern::Field(key) => Some(key.clone()),
+            Concern::Input(port) => kind.as_ref().and_then(|kind| {
+                kind.dynamic_ports.iter().find_map(|ports| match &ports.source {
+                    PortSource::ConfigList { list, .. } if port.starts_with(ports.prefix.as_ref()) => {
+                        Some(list.to_string())
+                    }
+                    _ => None,
+                })
+            }),
+            Concern::Whole => None,
+        }
+    };
+    let placed: Vec<(Option<String>, String)> = problems
+        .iter()
+        .map(|problem| (field_of(problem), problem.said()))
+        .collect();
+    let has_field = |key: &String| {
+        kind.as_ref()
+            .is_some_and(|kind| kind.fields.iter().any(|field| field.key == key.as_str()))
+    };
     let (path, tint) = node_glyph(kind.as_ref(), &config, &workspace.tree.read());
     let mut tabs = state.tab;
     rsx! {
@@ -215,8 +239,8 @@ fn NodeInspector(node: String) -> Element {
             }
         }
         if tab == InspectorTab::Config {
-            for problem in problems.iter() {
-                p { class: "px-gutter pt-2 text-xs whitespace-pre-line text-danger", "{problem}" }
+            for (_, said) in placed.iter().filter(|(field, _)| field.as_ref().is_none_or(|key| !has_field(key))) {
+                {problem_line(said)}
             }
             match kind {
                 None => hint(&format!("preman does not know {}; the node stays as the file has it.", view.type_id)),
@@ -224,6 +248,13 @@ fn NodeInspector(node: String) -> Element {
                 Some(kind) => {
                     let sections = Sections::of(&kind);
                     let picked = sections.language.map(|field| chosen(field, &config));
+                    let under = |key: &str| {
+                        placed
+                            .iter()
+                            .filter(|(field, _)| field.as_deref() == Some(key))
+                            .map(|(_, said)| said.clone())
+                            .collect::<Vec<_>>()
+                    };
                     let editor = |field: &FieldSpec| rsx! {
                         FieldEditor {
                             key: "{field.key}",
@@ -233,10 +264,15 @@ fn NodeInspector(node: String) -> Element {
                             modes: Reading::of(&kind).filter(|reading| reading.list == field.key.as_ref()).map(|reading| reading.modes.clone()),
                             picked: picked.clone(),
                         }
+                        for said in under(&field.key) {
+                            {problem_line(&said)}
+                        }
                     };
                     let shown_code = sections.shown_code(&config);
                     let count = |field: &FieldSpec| config.get(field.key.as_ref()).and_then(Value::as_array).map_or(0, Vec::len);
-                    let open = state.expanded.read().contains(&node);
+                    // A setting with a problem is never folded out of sight.
+                    let open = state.expanded.read().contains(&node)
+                        || sections.settings.iter().any(|field| !under(&field.key).is_empty());
                     let fold_node = node.clone();
                     let settings = sections.settings.len();
                     rsx! {
@@ -297,6 +333,17 @@ fn NodeInspector(node: String) -> Element {
             }
         } else {
             LastRun { node: node.clone(), type_id: view.type_id.clone() }
+        }
+    }
+}
+
+/// What keeps the block from running, under what it is about: a warning while the flow is being
+/// built, not an error.
+fn problem_line(said: &str) -> Element {
+    rsx! {
+        p { class: "flex items-start gap-1.5 px-gutter pt-1 pb-1.5 text-xs text-warn", "data-problem-line": "",
+            {glyph(icons::WARNING_FILL, MARK_SIZE, "mt-0.5 shrink-0")}
+            span { class: "min-w-0 whitespace-pre-line", "{said}" }
         }
     }
 }

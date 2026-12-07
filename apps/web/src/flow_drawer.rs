@@ -20,6 +20,7 @@ use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::problem::plural;
 use crate::model::flow::run::{LogLine, PassKey, Run, log_lines, log_text};
+use crate::model::response::{Tone, tone_tag_class};
 use crate::model::stream::row_window;
 use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
@@ -38,6 +39,8 @@ const LANE_LABEL: &str = "flex h-row w-40 shrink-0 items-center truncate px-2 te
 /// Below this drawer width Follow and Copy log fold into "More", so the header's controls fit
 /// beside a run picker and a line of the stop sentence.
 const FOLD_BELOW: f64 = 720.0;
+const EARLIER_VERSION: &str =
+    "This run ran an earlier version of the flow. Nodes it ran that the file no longer has are drawn dashed.";
 const NO_ENVIRONMENT: &str = "None";
 
 /// A line of the log as the list draws it.
@@ -153,6 +156,16 @@ pub fn RunDrawer() -> Element {
         async move { text }.boxed_local()
     });
     let has_run = run.is_some();
+    // A run of another version of the flow says so beside its name; its nodes the file no
+    // longer has are the dashed ones on the canvas.
+    let earlier = run.and_then(|run| run.graph_hash()).is_some_and(|hash| {
+        state
+            .draft
+            .read()
+            .as_ref()
+            .and_then(|draft| draft.view.as_ref())
+            .is_some_and(|view| view.graph_hash != hash)
+    });
     drop(runs);
     drop(replayed);
 
@@ -204,6 +217,14 @@ pub fn RunDrawer() -> Element {
                                 choices,
                                 on_change: move |value: String| pick_run(state, session, &value),
                             }
+                        }
+                    }
+                    if earlier {
+                        span {
+                            id: "flow-run-earlier",
+                            class: "shrink-0 rounded-sm px-1.5 py-px text-2xs {tone_tag_class(Tone::Warn)}",
+                            title: "{EARLIER_VERSION}",
+                            "Earlier version"
                         }
                     }
                     if !folded {

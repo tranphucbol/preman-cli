@@ -23,15 +23,16 @@ use crate::flow_canvas::{FlowCanvas, Minimap, provide_scene};
 use crate::flow_drawer::RunDrawer;
 use crate::flow_inspector::Inspector;
 use crate::flow_panels::{OutlinePanel, RunsPanel, SettingsPanel, VariablesPanel};
+use crate::flow_problems::{ProblemsPopover, try_run};
 use crate::flow_toolbar::Toolbar;
-use crate::icons::{self, ICON_SIZE, glyph};
+use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::flow::edit::{Draft, new_id};
 use crate::model::flow::geometry::{Point, TASK_WIDTH, snap};
-use crate::model::flow::problem::{plural, readable};
+use crate::model::flow::problem::plural;
 use crate::model::flow::run::{Lineage, Run, Runs};
 use crate::model::flow::view::{Sections, Viewport};
-use crate::model::response::Tone;
+use crate::model::response::{Tone, tone_tag_class};
 use crate::model::tabs::Tabs;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore, load};
@@ -61,6 +62,8 @@ const EDITS_POLL_MS: u32 = 20;
 const HISTORY_ERROR: &str = "The run history could not be read.";
 const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
 const RAIL_BUTTON: &str = "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
+/// The header's problem count: a status tag's shape, pressable.
+const PROBLEMS_CHIP: &str = "inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-px text-2xs hover:bg-warn/20";
 
 /// What is selected on the canvas.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -107,11 +110,16 @@ pub enum Io {
     Output,
 }
 
-/// The floating surfaces the toolbar opens above itself.
+/// The floating surfaces the toolbar opens above itself, and the problem list under the
+/// header's chip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Popup {
     Blocks,
     RunOptions,
+    /// Opened from the header's chip.
+    Problems,
+    /// Opened by a Run the problems stopped.
+    RunProblems,
 }
 
 /// A variable whose path is being picked from what its wire brings.
@@ -718,7 +726,16 @@ pub fn FlowEditor(node_id: String) -> Element {
         focus_field: Signal::new(None),
         history,
     });
-    provide_scene(state, session);
+    let scene = provide_scene(state, session);
+    // Cmd+Enter and the palette's Send ask through the session; this tab answers for its file.
+    use_effect(move || {
+        let asked = session.flow_run_asked.read().clone();
+        if asked.is_some_and(|file| file == *state.node_id.peek()) {
+            let mut store = session.flow_run_asked;
+            store.set(None);
+            try_run(state, session, &scene.peek());
+        }
+    });
 
     use_hook(move || {
         if session.flow_kinds.peek().is_none() {
@@ -847,21 +864,37 @@ pub fn FlowEditor(node_id: String) -> Element {
         };
     };
     let name = flow_name(current);
-    let kinds = session.flow_kinds.read().clone().unwrap_or_default();
-    let problems: Vec<String> = current.view.as_ref().map_or_else(Vec::new, |view| {
-        view.problems
-            .iter()
-            .map(|problem| readable(problem, view, &kinds))
-            .collect()
-    });
+    let problems = current.view.as_ref().map_or(0, |view| view.problems.len());
     let warnings = current.view.as_ref().map_or(0, |view| view.warnings.len());
     let compiles = current.view.is_some() && state.error.read().is_none();
     drop(draft);
     let error = state.error.read().clone();
+    let popup = (state.popup)();
+    // A problem is not an error while the flow is being built: the chip says how many in the
+    // warning tone and lists them; nothing is red until a run is asked for.
     let tag = if !compiles {
         tone_tag("does not compile", Tone::Danger)
-    } else if !problems.is_empty() {
-        tone_tag(&plural(problems.len(), "problem"), Tone::Danger)
+    } else if problems > 0 {
+        rsx! {
+            div { class: "relative flex",
+                button {
+                    id: "flow-problems",
+                    r#type: "button",
+                    class: "{PROBLEMS_CHIP} {tone_tag_class(Tone::Warn)}",
+                    "aria-haspopup": "dialog",
+                    "aria-expanded": "{popup == Some(Popup::Problems)}",
+                    onclick: move |_| {
+                        let open = *state.popup.peek() == Some(Popup::Problems);
+                        state.popup.set(if open { None } else { Some(Popup::Problems) });
+                    },
+                    {glyph(icons::WARNING_FILL, MARK_SIZE, "shrink-0")}
+                    {plural(problems, "problem")}
+                }
+                if popup == Some(Popup::Problems) {
+                    ProblemsPopover { over_run: false }
+                }
+            }
+        }
     } else if warnings > 0 {
         tone_tag(&plural(warnings, "warning"), Tone::Warn)
     } else {
@@ -932,16 +965,12 @@ pub fn FlowEditor(node_id: String) -> Element {
                     on_dismiss: move |()| more.set(None),
                 }
             }
+            // A file the engine cannot read at all has no cards to mark: that one stays a bar.
             if let Some(error) = error {
                 div { class: "shrink-0 px-gutter pt-gutter",
-                    Banner { tone: BannerTone::Danger, message: "This flow does not compile.".to_owned(), detail: Some(error) }
-                }
-            } else if !problems.is_empty() {
-                div { class: "shrink-0 px-gutter pt-gutter",
-                    Banner { tone: BannerTone::Danger, message: "This flow cannot run yet.".to_owned(), details: problems.clone() }
+                    Banner { tone: BannerTone::Danger, message: "This flow does not compile.".to_owned(), details: vec![error] }
                 }
             }
-            GhostBanner {}
             div { class: "flex min-h-0 flex-1",
                 div {
                     class: "relative min-h-0 min-w-0 flex-1 overflow-hidden",
@@ -1029,35 +1058,6 @@ fn Rail(panel: Option<Panel>) -> Element {
                     onclick: move |_| state.toggle_panel(which),
                     {glyph(path, ICON_SIZE, "")}
                 }
-            }
-        }
-    }
-}
-
-/// When the run shown ran another version of the flow: its nodes the file lacks are ghosts.
-#[component]
-fn GhostBanner() -> Element {
-    let state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let runs = session.flow_runs.read();
-    let replayed = state.replayed.read();
-    let file = state.node_id.read();
-    let Some(run) = shown_run(&runs, &replayed, &state.pick.read(), &file) else {
-        return rsx! {};
-    };
-    let draft = state.draft.read();
-    let Some(view) = draft.as_ref().and_then(|draft| draft.view.as_ref()) else {
-        return rsx! {};
-    };
-    if run.graph_hash().is_none_or(|hash| hash == view.graph_hash) {
-        return rsx! {};
-    }
-    rsx! {
-        div { class: "shrink-0 px-gutter pt-gutter",
-            Banner {
-                tone: BannerTone::Warn,
-                message: "This run ran an earlier version of the flow.".to_owned(),
-                detail: Some("Nodes it ran that the file no longer has are drawn dashed.".to_owned()),
             }
         }
     }
