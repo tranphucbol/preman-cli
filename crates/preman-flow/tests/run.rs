@@ -628,6 +628,26 @@ fn given_the_fixture_flows_when_read_then_each_keeps_its_postman_envelope() {
 /// An origin nothing listens on: a request to it fails at once.
 const DEAD_ORIGIN: &str = "http://127.0.0.1:9";
 
+/// `Echo Get Body` with one passing and one failing test, both after a 200.
+const FAILING_ECHO: &str = r#"$kind: http-request
+name: Echo Get Body
+url: "{{http_url}}/echo"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("the echo answers", function () {
+        pm.response.to.have.status(200);
+      });
+      pm.test("the echo says no", function () {
+        pm.expect(pm.response.json().method).to.equal("POST");
+      });
+order: 40
+"#;
+
 fn dead_args() -> FlowRunArgs {
     let mut dead = args();
     dead.inputs = IndexMap::from([("http_url".to_owned(), json!(DEAD_ORIGIN))]);
@@ -654,6 +674,50 @@ fn given_a_request_failing_inside_a_module_when_run_then_the_stop_names_the_node
         "{}",
         outcome.sentence
     );
+}
+
+#[test]
+fn given_a_request_whose_test_fails_when_run_then_the_stop_counts_its_tests_and_exits_four() {
+    let ws = Ws::new();
+    // A 4xx is a business failure before any test counts, so the failing test answers 200.
+    std::fs::write(
+        ws.root()
+            .join("postman/collections/admin/Echo Get Body.request.yaml"),
+        FAILING_ECHO,
+    )
+    .expect("write the request");
+    ws.write_flow(
+        FLOW,
+        &flow_doc(
+            "tests-failed",
+            json!({
+                "st4rt001": start(&[("in0url01", "http_url")]),
+                "ech00001": request("Echo Get Body", &[("ev1", "http_url", "")]),
+            }),
+            json!({
+                "c1": connection("st4rt001", "output|in0url01", "ech00001", "requestVariables|ev1"),
+            }),
+        ),
+    );
+    let outcome = run(&ws.compile(FLOW).expect("compiles"), &args());
+    assert_eq!(outcome.exit_code, Exit::Test, "{}", outcome.sentence);
+    match &outcome.stop {
+        StopReason::TestsFailed {
+            node,
+            failed,
+            total,
+            first,
+            ..
+        } => {
+            assert_eq!(node, "ech00001");
+            assert_eq!((*failed, *total), (1, 2));
+            assert_eq!(
+                first.as_ref().map(|test| test.name.as_str()),
+                Some("the echo says no")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
