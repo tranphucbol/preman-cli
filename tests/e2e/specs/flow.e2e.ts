@@ -578,6 +578,59 @@ describe("the flow canvas", () => {
     expect(await textOf(`[data-node="${PROFILE}"] [data-read="${PROFILE_TOKEN}"]`)).toBe(`"${TOKEN_VALUE}"`);
   });
 
+  it("givenAVariableReadingAPath_whenTheSidePanelsLastRunOpens_thenItsInputsReadAsTheInputTabDoes", async () => {
+    if (!(await $("#flow-inspector").isExisting())) {
+      await $("#flow-rail-inspector").click();
+    }
+    await expect($("#flow-inspector-title")).toHaveText("Profile");
+    await $("#flow-tab-last-run").click();
+    const token = `#flow-inspector [data-firing-inputs] [data-io-port="token"]`;
+    await browser.waitUntil(async () => (await textOf(`${token} [data-io-value]`)).includes(TOKEN_VALUE), {
+      timeoutMsg: "the last run never showed the value the token read",
+    });
+    expect(await textOf(`${token} [data-io-from]`)).toBe(`from Login · ${TOKEN_PATH}`);
+    expect(await textOf(`${token} [data-io-value]`)).not.toContain("statusText");
+    await shoot("last-run-read-value");
+    await $(`${token} [data-io-whole-toggle]`).click();
+    await browser.waitUntil(async () => (await textOf(`${token} [data-io-whole]`)).includes("statusText"), {
+      timeoutMsg: "the whole response never opened under the value in the last run",
+    });
+  });
+
+  it("givenTheFlowsTabsAndPillButtons_whenFocusedFromTheKeyboard_thenEachRingShowsWholeInsideWhatClipsIt", async () => {
+    // A ring drawn past its clipping container, or over its own label, reads as a cut-off word.
+    const focusable = [
+      "#flow-io-input",
+      "#flow-io-output",
+      "#flow-io-pin",
+      "#flow-node-open",
+      "#flow-node-copy",
+      "#flow-tab-config",
+      "#flow-tab-last-run",
+    ];
+    if (await $("#flow-drawer").isExisting()) {
+      focusable.push("#flow-drawer-close");
+    }
+    const faults: string[] = [];
+    for (const selector of focusable) {
+      const fault = await ringFault(selector);
+      if (fault) {
+        faults.push(fault);
+      }
+    }
+    // The test window never shows `:focus-visible`; for the picture, draw the ring the sheet gives.
+    await browser.execute(() => {
+      const tab = document.querySelector<HTMLElement>("#flow-io-input");
+      if (tab) tab.style.cssText = "outline: 2px solid var(--color-accent); outline-offset: -2px";
+    });
+    await shoot("focus-ring-io-tab");
+    await browser.execute(() => {
+      const tab = document.querySelector<HTMLElement>("#flow-io-input");
+      if (tab) tab.style.cssText = "";
+    });
+    expect(faults).toEqual([]);
+  });
+
   it("givenAResponseDroppedOnARequestCard_whenAPathIsPicked_thenANewVariableReadsIt", async () => {
     await closeIoPanel();
     const before = await variableRows(PROFILE);
@@ -810,6 +863,113 @@ describe("the flow canvas", () => {
 
 /** The app's smallest window, `MIN_WIDTH` and `MIN_HEIGHT` in apps/desktop/src/window.rs. */
 const MIN_WINDOW = { width: 900, height: 560 };
+
+/**
+ * What is wrong with the focus ring of `selector`, or `null`: the ring (outline box from its width
+ * and offset) must sit inside the padding box of every ancestor that clips, and must not cross the
+ * element's own text.
+ *
+ * The test window never holds the system's focus, so `:focus-visible` never matches in it and the
+ * computed outline is the unfocused one. The ring is read instead from the style sheets: every
+ * rule whose selector matches the element once `:focus-visible` is taken out, later rules winning,
+ * as the cascade orders the base layer before the utilities.
+ */
+async function ringFault(selector: string): Promise<string | null> {
+  return browser.execute((wanted: string) => {
+    const element = document.querySelector<HTMLElement>(wanted);
+    if (!element) return `${wanted} is missing`;
+    const marker = ":focus-visible";
+    const focus: { offset?: string; width?: string } = {};
+    const read = (rules: CSSRuleList, parent: string | null) => {
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSStyleRule) {
+          const own = rule.selectorText;
+          const selectors = parent ? (own.includes("&") ? own.replaceAll("&", parent) : `${parent} ${own}`) : own;
+          if (selectors.includes(marker)) {
+            const matched = selectors.split(",").some((one) => {
+              const bare = one.replaceAll(marker, "").trim() || "*";
+              try {
+                return element.matches(bare);
+              } catch {
+                return false;
+              }
+            });
+            if (matched) {
+              if (rule.style.outlineOffset) focus.offset = rule.style.outlineOffset;
+              if (rule.style.outlineWidth) focus.width = rule.style.outlineWidth;
+            }
+          }
+          if (rule.cssRules.length) read(rule.cssRules, selectors);
+        } else if ("cssRules" in rule) {
+          read((rule as CSSGroupingRule).cssRules, parent);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        read(sheet.cssRules, null);
+      } catch {
+        // A sheet of another origin cannot be read; the page has none.
+      }
+    }
+    if (focus.width === undefined) return `${wanted} has no focus ring`;
+    // Lengths may be `calc()` or variables: an outline on a probe beside the element resolves them.
+    const probe = document.createElement("span");
+    probe.style.outlineStyle = "solid";
+    probe.style.outlineWidth = focus.width;
+    probe.style.outlineOffset = focus.offset ?? "0px";
+    element.parentElement?.appendChild(probe);
+    const resolved = getComputedStyle(probe);
+    // CSS lengths are drawn at the scale of what holds them: the panel sits in the zoomed canvas.
+    const scale = (of: HTMLElement) => of.getBoundingClientRect().width / (of.offsetWidth || 1);
+    const offset = (parseFloat(resolved.outlineOffset) || 0) * scale(element);
+    const width = (parseFloat(resolved.outlineWidth) || 0) * scale(element);
+    probe.remove();
+    const box = element.getBoundingClientRect();
+    const outer = offset + width;
+    const ring = {
+      left: box.left - outer,
+      top: box.top - outer,
+      right: box.right + outer,
+      bottom: box.bottom + outer,
+    };
+    const slack = 0.5;
+    for (let up = element.parentElement; up; up = up.parentElement) {
+      const clips = getComputedStyle(up);
+      if (clips.overflowX === "visible" && clips.overflowY === "visible") continue;
+      const edge = up.getBoundingClientRect();
+      const drawn = scale(up);
+      const inner = {
+        left: edge.left + parseFloat(clips.borderLeftWidth) * drawn,
+        top: edge.top + parseFloat(clips.borderTopWidth) * drawn,
+        right: edge.right - parseFloat(clips.borderRightWidth) * drawn,
+        bottom: edge.bottom - parseFloat(clips.borderBottomWidth) * drawn,
+      };
+      if (
+        ring.left < inner.left - slack ||
+        ring.top < inner.top - slack ||
+        ring.right > inner.right + slack ||
+        ring.bottom > inner.bottom + slack
+      ) {
+        return `${wanted}'s ring ${JSON.stringify(ring)} leaves ${up.id || up.className} ${JSON.stringify(inner)}`;
+      }
+    }
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!text.textContent?.trim()) continue;
+      range.selectNodeContents(text);
+      const words = range.getBoundingClientRect();
+      // The ring's inner edge is `offset` out from the box (a negative offset draws inward), and
+      // the text keeps a clear gap from it.
+      const gap = 2 * scale(element);
+      if (words.left < box.left - offset + gap || words.right > box.right + offset - gap) {
+        return `${wanted}'s ring crosses its text`;
+      }
+    }
+    return null;
+  }, selector);
+}
 
 /**
  * What of the run drawer leaves its box: a header button not wholly inside the drawer, or any
