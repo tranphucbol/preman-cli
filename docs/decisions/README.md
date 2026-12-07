@@ -126,6 +126,7 @@ code, each naming the ADRs it came from.
 | [110](110-flow-expressions-run-in-preman-s-own-sandbox.md)                 | Flow expressions run in preman's own sandbox                                               |
 | [111](111-the-page-budget-takes-the-logic-blocks.md)                       | The page's size budget takes the logic blocks                                              |
 | [112](112-postmans-data-blocks-and-where-their-values-come-from.md)        | Postman's data blocks, and where their values come from                                    |
+| [113](113-a-request-block-takes-every-variable-its-request-uses.md)        | A Request block takes every variable its request uses                                      |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -674,5 +675,10 @@ used all but 6 KB of 106's headroom, and the blocks add 85 KB of wasm.
 becomes String, Number, Bool, Null, List or Record, a Get Variable is wired to its Create Variable
 by the engine so that loops and skips treat it as a wire, dates are milliseconds in UTC, and a
 configuration's `{{variables}}` come from `--var` and the run's environment.
+
+113 gives a Request block an input for every `{{variable}}` its request uses, read from the request
+when the flow compiles, instead of one per entry the flow wrote; a variable nothing binds still
+comes from the environment, and Postman's empty `{kind: null, value: null}` entry no longer sends
+`null`.
 
 `TEMPLATE.md` is the shape of a new one.

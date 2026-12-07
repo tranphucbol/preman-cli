@@ -534,7 +534,12 @@ variables`), a 40px row each with its handle on the left and on the right an inl
 variable`, adds a reading entry. After a run, a reading entry shows what it read beside its chip,
   one line in `text-2xs` mono `ink-faint` (`danger` for a path that found nothing, `not resolved`
   when the firing ended before reading), the whole value in its tooltip; while editing it shows
-  nothing;
+  nothing. A request lists every `{{variable}}` it uses here, the ones the flow binds and the ones it
+  does not: an unbound one is a reading entry with no wire, its tooltip saying the run takes it from
+  the environment, and wiring or picking it writes its entry. A list of more than eight starts
+  folded to its header, as Postman folds named inputs; the handles meet on the header, and a press
+  turns it. The side panel's Config tab names the unbound ones under the request's variables in
+  `text-2xs` `ink-faint`, so it never reads `0` beside a card that lists nine;
 - a sink's value: the status as a bordered chip, then the JSON tree, and above the tree a `danger`
   line per error (`/body: "refund_id" is a required property`) when the value is Validate's Fail
   packet;

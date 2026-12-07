@@ -557,6 +557,16 @@ Every run is kept in the history file unless `PREMAN_HISTORY=off`.
 A firing inside a loop ends its line with its pass, `[3/10]`, and the line for a node still waiting
 says which pass the innermost loop is on.
 
+A Request block takes one input per `{{variable}}` its request uses, wherever it uses it: the URL,
+params, path variables, headers that are not switched off, the body in any mode (a raw body that is
+not valid JSON included), auth, and a gRPC request's message and metadata. Each variable is one
+input, listed once in the order the request file first uses it; dynamic variables (`{{$guid}}`) are
+left out, and so are variables only a script reads. The flow file lists only the variables it binds
+in `requestVariables`; the rest are read from the request when the flow compiles, so a request that
+gains a variable gains an input. A variable nothing is wired to keeps its value from `--var` and the
+environment, as when the request runs on its own; a wire into it sends the whole packet. An entry
+Postman wrote with no value (`kind: null`, `value: null`) is read the same way (record 113).
+
 ### Logic and loop blocks
 
 Beside Postman's request, value, output and module blocks, preman runs nine blocks that branch,
