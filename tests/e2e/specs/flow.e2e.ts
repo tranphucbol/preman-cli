@@ -18,6 +18,12 @@ const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
 /** The recorded run plays an event every 40 ms; a cancel sent right away lands before its end. */
 const RUN_TIMEOUT_MS = 10_000;
 const DRAG_STEP_MS = 60;
+const RIGHT_BUTTON = 2;
+/** How far into the canvas's corner a press lands on nothing. */
+const EMPTY_INSET = 24;
+const ALONG_WIRE = 0.3;
+/** Profile's request variable that Login's response feeds. */
+const PROFILE_TOKEN = "requestVariables|v0tok001";
 /** A key only the whole of the recorded Profile response has: its preview ends before it. */
 const LATE_KEY = "signature";
 /** What a body handle looks like; a value never does. */
@@ -66,21 +72,28 @@ async function header(node: string): Promise<Point> {
   }, node);
 }
 
-/** A point halfway along a connection's line, where a press selects it, once the canvas holds still. */
+/**
+ * A point a third of the way along a connection's line, where a press selects it, once the canvas
+ * holds still. Its middle is where the button that removes it shows.
+ */
 async function onEdge(id: string): Promise<Point> {
   await expect($(`[data-edge-hit="${id}"]`)).toBeExisting();
   await settled();
-  return edgeMiddle(id);
+  return alongEdge(id, ALONG_WIRE);
 }
 
-async function edgeMiddle(id: string): Promise<Point> {
-  return browser.execute((edge: string) => {
-    const path = document.querySelector<SVGPathElement>(`[data-edge-hit="${edge}"]`);
-    const matrix = path?.getScreenCTM();
-    if (!path || !matrix) throw new Error(`no edge ${edge}`);
-    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
-    return { x: Math.round(point.x), y: Math.round(point.y) };
-  }, id);
+async function alongEdge(id: string, share: number): Promise<Point> {
+  return browser.execute(
+    (edge: string, at: number) => {
+      const path = document.querySelector<SVGPathElement>(`[data-edge-hit="${edge}"]`);
+      const matrix = path?.getScreenCTM();
+      if (!path || !matrix) throw new Error(`no edge ${edge}`);
+      const point = path.getPointAtLength(path.getTotalLength() * at).matrixTransform(matrix);
+      return { x: Math.round(point.x), y: Math.round(point.y) };
+    },
+    id,
+    share,
+  );
 }
 
 /** A press, a move past the drag threshold, a move to `to` and a release, as a hand drags. */
@@ -97,6 +110,41 @@ async function drag(from: Point, to: Point): Promise<void> {
 
 async function press(at: Point): Promise<void> {
   await browser.action("pointer").move({ x: at.x, y: at.y }).down().up().perform();
+}
+
+async function focusCanvasAndUndo(): Promise<void> {
+  await browser.execute(() => document.querySelector<HTMLElement>("#flow-canvas")?.focus());
+  await browser.keys([MOD, "z"]);
+}
+
+/** A point on the canvas no card covers: its top left corner, a little in. */
+async function emptyCanvas(): Promise<Point> {
+  await settled();
+  return browser.execute((inset: number) => {
+    const canvas = document.querySelector("#flow-canvas");
+    if (!canvas) throw new Error("no canvas");
+    const rect = canvas.getBoundingClientRect();
+    return { x: Math.round(rect.left + inset), y: Math.round(rect.top + inset) };
+  }, EMPTY_INSET);
+}
+
+/** The open menu's item that reads `label`. */
+async function menuItem(label: string): Promise<WebdriverIO.Element> {
+  let found: WebdriverIO.Element | undefined;
+  await browser.waitUntil(
+    async () => {
+      for (const item of await $$("[role=menuitem]")) {
+        if ((await item.getText()).trim() === label) {
+          found = item;
+          return true;
+        }
+      }
+      return false;
+    },
+    { timeoutMsg: `no menu item "${label}"` },
+  );
+  if (!found) throw new Error(`no menu item "${label}"`);
+  return found;
 }
 
 async function lastFlowEdit(): Promise<Record<string, unknown> | undefined> {
@@ -293,6 +341,77 @@ describe("the flow canvas", () => {
     await browser.keys([MOD, "z"]);
     await edgeCount(EDGES - 1);
     expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]?.op).toBe("disconnect");
+  });
+
+  it("givenAWirePointedAt_whenItsButtonIsPressed_thenItIsRemovedAndUndoBringsItBack", async () => {
+    const at = await onEdge("c0nn0005");
+    await browser.action("pointer").move({ x: at.x, y: at.y }).perform();
+    const button = $('[data-edge-remove="c0nn0005"]');
+    await expect(button).toBeDisplayed();
+    await shoot("wire-hover");
+    await button.click();
+    await edgeCount(EDGES - 2);
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toEqual({
+      op: "disconnect",
+      connection: "c0nn0005",
+    });
+    await focusCanvasAndUndo();
+    await edgeCount(EDGES - 1);
+  });
+
+  it("givenAWire_whenRightClicked_thenItsMenuDeletesIt", async () => {
+    const at = await onEdge("c0nn0004");
+    // WebKit's driver presses the right button without the menu event a person's click sends.
+    await browser.execute(
+      (x: number, y: number, button: number) => {
+        const target = document.elementFromPoint(x, y);
+        if (!target) throw new Error("nothing under the pointer");
+        const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button };
+        target.dispatchEvent(new MouseEvent("contextmenu", init));
+      },
+      at.x,
+      at.y,
+      RIGHT_BUTTON,
+    );
+    const item = await menuItem("Delete connection");
+    await shoot("wire-menu");
+    await item.click();
+    await edgeCount(EDGES - 2);
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toEqual({
+      op: "disconnect",
+      connection: "c0nn0004",
+    });
+    await focusCanvasAndUndo();
+    await edgeCount(EDGES - 1);
+  });
+
+  it("givenAWiresEnd_whenDraggedOffItsInputOntoEmptyCanvas_thenTheWireIsRemoved", async () => {
+    const end = await centre(`[data-node="pr0f1le1"] [data-side=input][data-port="${PROFILE_TOKEN}"]`);
+    await drag(end, await emptyCanvas());
+    await edgeCount(EDGES - 2);
+    expect(((await lastFlowEdit())?.ops as Record<string, unknown>[])[0]).toEqual({
+      op: "disconnect",
+      connection: "c0nn0003",
+    });
+    await focusCanvasAndUndo();
+    await edgeCount(EDGES - 1);
+  });
+
+  it("givenAWiresEnd_whenDraggedOntoAnotherInput_thenTheWireMovesThere", async () => {
+    const end = await centre(`[data-node="pr0f1le1"] [data-side=input][data-port="${PROFILE_TOKEN}"]`);
+    const to = await centre('[data-node="v1ewer01"] [data-side=input][data-port="value"]');
+    await drag(end, to);
+    await browser.waitUntil(async () => ((await lastFlowEdit())?.ops as unknown[]).length === 2, {
+      timeoutMsg: "the wire's end never moved",
+    });
+    const ops = (await lastFlowEdit())?.ops as Record<string, unknown>[];
+    expect(ops[0]).toEqual({ op: "disconnect", connection: "c0nn0003" });
+    expect(ops[1]).toMatchObject({ op: "connect", source: "l0gin001", sourcePort: "success", target: "v1ewer01" });
+    await edgeCount(EDGES - 1);
+    await focusCanvasAndUndo();
+    await browser.waitUntil(async () => (await $$('[data-edge-hit="c0nn0003"]').length) === 1, {
+      timeoutMsg: "undo never put the wire back on its input",
+    });
   });
 
   it("givenARequestInTheSidebar_whenDroppedOnTheCanvas_thenARequestNodeIsAdded", async () => {

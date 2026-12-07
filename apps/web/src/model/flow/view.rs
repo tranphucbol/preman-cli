@@ -314,6 +314,23 @@ impl Scene {
         None
     }
 
+    /// The wire a pointer at `world` is on, within `reach` world units of its line; the nearest
+    /// when several are. A card drawn over a wire hides it, so the caller asks `hit` first.
+    pub fn wire_at(&self, world: Point, reach: f64) -> Option<&EdgeShape> {
+        self.edges
+            .iter()
+            .filter_map(|edge| {
+                let distance = edge
+                    .points
+                    .windows(2)
+                    .map(|pair| segment_distance(world, pair[0], pair[1]))
+                    .fold(f64::INFINITY, f64::min);
+                (distance <= reach).then_some((edge, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(edge, _)| edge)
+    }
+
     /// The nodes a rubber band from `a` to `b` touches, in drawing order.
     pub fn within(&self, a: Point, b: Point) -> Vec<String> {
         let band = Rect::spanning(a, b);
@@ -333,6 +350,18 @@ impl Scene {
         });
         order.into_iter().map(|shape| shape.id.clone()).collect()
     }
+}
+
+/// How far `at` is from the segment `a`–`b`.
+fn segment_distance(at: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx * dx + dy * dy;
+    let t = if length == 0.0 {
+        0.0
+    } else {
+        (((at.x - a.x) * dx + (at.y - a.y) * dy) / length).clamp(0.0, 1.0)
+    };
+    (at.x - (a.x + t * dx)).hypot(at.y - (a.y + t * dy))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -528,6 +557,7 @@ mod tests {
     use protocol::sample;
 
     use super::*;
+    use crate::model::flow::geometry::midpoint;
 
     const ROW: f64 = 28.0;
 
@@ -781,6 +811,25 @@ mod tests {
             scene.hit(beside, 0.25),
             Some(Hit::Output("l0gin001".to_owned(), "success".to_owned()))
         );
+    }
+
+    #[test]
+    fn given_a_pointer_beside_a_wire_when_asked_then_the_wire_within_reach_is_the_answer() {
+        let scene = scene();
+        let wire = scene
+            .edges
+            .iter()
+            .find(|edge| edge.id == "c0nn0006")
+            .cloned()
+            .unwrap_or_else(|| unreachable!());
+        let middle = midpoint(&wire.points);
+        let beside = Point::new(middle.x, middle.y + 3.0);
+
+        assert_eq!(
+            scene.wire_at(beside, 5.0).map(|edge| edge.id.as_str()),
+            Some("c0nn0006")
+        );
+        assert_eq!(scene.wire_at(beside, 2.0), None);
     }
 
     #[test]

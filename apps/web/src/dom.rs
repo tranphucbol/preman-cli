@@ -225,8 +225,11 @@ pub async fn sleep(ms: u32) {
 /// An attribute of the element a pointer event landed on, or of its nearest ancestor that has it.
 pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Option<String> {
     let native = event.data().downcast::<web_sys::PointerEvent>().cloned()?;
-    native
-        .target()
+    attribute_of(native.target(), name)
+}
+
+fn attribute_of(target: Option<web_sys::EventTarget>, name: &str) -> Option<String> {
+    target
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?
         .closest(&format!("[{name}]"))
         .ok()??

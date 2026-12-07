@@ -15,6 +15,7 @@ use crate::dom;
 use crate::flow_editor::{CANVAS_SELECTOR, FlowState, Io, Selection, cancel_flow, kind_glyph, refused, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
+use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, node_position};
 use crate::model::flow::geometry::{
@@ -27,6 +28,7 @@ use crate::model::flow::run::{Lineage, Look, NodeLook, Phase};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
+use crate::popover::Anchor;
 use crate::session::{FlowDrop, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::WorkspaceStore;
@@ -45,6 +47,12 @@ const EDGE_PAD: f64 = 64.0;
 const WIRE_WIDTH: f64 = 2.0;
 /// How wide a line is to the pointer.
 const EDGE_HIT: f64 = 10.0;
+/// The attribute a wire's wide, invisible hit line carries: its connection id.
+const WIRE_HIT: &str = "data-edge-hit";
+/// The attribute of the round button that removes a wire.
+const WIRE_REMOVE: &str = "data-edge-remove";
+/// The screen radius round a wire's middle that is its button: half its `size-5`, and a little.
+const WIRE_BUTTON_REACH: f64 = 12.0;
 /// The gap between the flow and the ghosts of nodes an older run had.
 const GHOST_GAP: f64 = 48.0;
 /// The dot grid's pitch at zoom 1.
@@ -153,12 +161,16 @@ const IO_TAB: &str =
 const IO_TAB_ACTIVE: &str =
     "flex h-full items-center gap-1.5 border-b-2 border-flow-data text-xs font-semibold text-ink";
 /// The pill that floats over the selected card: the menus' surface.
+/// The round button on a wire's middle that removes it.
+const WIRE_BUTTON: &str = "absolute z-chrome flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-panel text-ink-dim shadow-float hover:border-danger hover:text-danger";
 const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-full border border-line-strong bg-panel px-1 whitespace-nowrap shadow-float";
 const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-full text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
 const NODE_BAR_SPLIT: &str = "mx-0.5 h-4 w-px bg-line";
 /// How high the bar is, and its gap above the card.
 const NODE_BAR_HEIGHT: f64 = 34.0;
 const NODE_BAR_GAP: f64 = 8.0;
+/// The width a card's bar needs beside it: five buttons and the split between them.
+const NODE_BAR_ROOM: f64 = 180.0;
 const RUN_FROM_HERE: &str =
     "Run from here: the engine starts a flow at its start node; starting from one node is not built yet.";
 /// Where a duplicated node lands, from the original.
@@ -351,11 +363,15 @@ enum Gesture {
         moved: bool,
         click: Option<Click>,
     },
+    /// A wire drawn from an output; `detach` is the wire whose end was picked up off an input,
+    /// which the drop moves or, on empty canvas, removes.
     Connect {
         node: String,
         port: String,
         from: Point,
         to: Point,
+        pressed: Point,
+        detach: Option<String>,
     },
     Band {
         a: Point,
@@ -372,6 +388,7 @@ pub fn FlowCanvas() -> Element {
     let appearance = use_context::<AppearanceStore>();
     let row = appearance.preferences.read().density.tokens().row;
     let mut gesture = use_signal(|| None::<Gesture>);
+    let mut wire_menu = use_signal(|| None::<(String, Anchor)>);
 
     let held = use_memo(move || gesture.read().is_some());
 
@@ -471,6 +488,10 @@ pub fn FlowCanvas() -> Element {
                 if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                     return;
                 }
+                // The button that removes a wire takes its own click.
+                if dom::target_attribute(&event, WIRE_REMOVE).is_some() {
+                    return;
+                }
                 let client = event.client_coordinates();
                 let at = state.local(Point::new(client.x, client.y));
                 let viewport = *state.viewport.peek();
@@ -482,13 +503,44 @@ pub fn FlowCanvas() -> Element {
                 dom::focus(CANVAS_SELECTOR);
                 // A press on a line beside a dot means the line: a dot pressed itself is the
                 // target, and the reach around dots only helps when nothing else is under the hand.
-                let line = dom::target_attribute(&event, "data-edge-hit");
+                let line = dom::target_attribute(&event, WIRE_HIT);
                 let hit = match hit {
                     Some(Hit::Output(..) | Hit::Input(..)) if line.is_some() => None,
                     hit => hit,
                 };
+                // A wire's end held on its input comes off it, back to the output it leaves.
+                let detached = match &hit {
+                    Some(Hit::Input(node, port)) => {
+                        let scene = scene.peek();
+                        scene
+                            .edges
+                            .iter()
+                            .rev()
+                            .find(|edge| edge.target == *node && edge.target_port == *port)
+                            .and_then(|edge| {
+                                let from = scene.node(&edge.source)?.output(&edge.source_port)?;
+                                Some((edge.id.clone(), edge.source.clone(), edge.source_port.clone(), from))
+                            })
+                    }
+                    _ => None,
+                };
                 let next = match hit {
-                    Some(Hit::Output(node, port)) => Gesture::Connect { node, port, from: world, to: world },
+                    Some(Hit::Output(node, port)) => Gesture::Connect {
+                        node,
+                        port,
+                        from: world,
+                        to: world,
+                        pressed: world,
+                        detach: None,
+                    },
+                    Some(Hit::Input(..)) if let Some((edge, node, port, from)) = detached => Gesture::Connect {
+                        node,
+                        port,
+                        from,
+                        to: world,
+                        pressed: world,
+                        detach: Some(edge),
+                    },
                     Some(Hit::Node(node) | Hit::Input(node, _)) => {
                         let mut selected = state.selected.peek().clone();
                         if shift {
@@ -543,12 +595,16 @@ pub fn FlowCanvas() -> Element {
                 gesture.set(Some(next));
             },
             onpointermove: move |event: PointerEvent| {
-                let Some(current) = gesture.peek().clone() else {
-                    return;
-                };
                 let client = event.client_coordinates();
                 let at = state.local(Point::new(client.x, client.y));
                 let world = state.viewport.peek().to_world(at);
+                let Some(current) = gesture.peek().clone() else {
+                    let hovered = wire_under(state, &scene.peek(), world);
+                    if *state.hovered_wire.peek() != hovered {
+                        state.hovered_wire.set(hovered);
+                    }
+                    return;
+                };
                 match current {
                     Gesture::Pan { from, origin } => {
                         state.viewport.set(origin.panned(at.x - from.x, at.y - from.y));
@@ -592,8 +648,13 @@ pub fn FlowCanvas() -> Element {
                         }
                         gesture.set(Some(Gesture::Move { from, node, origins, moved: true, click: None }));
                     }
-                    Gesture::Connect { node, port, from, .. } => {
-                        gesture.set(Some(Gesture::Connect { node, port, from, to: world }));
+                    Gesture::Connect { node, port, from, pressed, detach, .. } => {
+                        let zoom = state.viewport.peek().zoom;
+                        let away = (world.x - pressed.x).hypot(world.y - pressed.y) * zoom >= DRAG_THRESHOLD_PX;
+                        if away && detach.is_some() && state.detaching.peek().is_none() {
+                            state.detaching.set(detach.clone());
+                        }
+                        gesture.set(Some(Gesture::Connect { node, port, from, to: world, pressed, detach }));
                     }
                     Gesture::Band { a, .. } => gesture.set(Some(Gesture::Band { a, b: world })),
                 }
@@ -644,19 +705,46 @@ pub fn FlowCanvas() -> Element {
                             folded.insert(node);
                         }
                     }
-                    Gesture::Connect { node, port, to, .. } => {
-                        let hit = scene.peek().hit(to, state.viewport.peek().zoom);
+                    Gesture::Connect { node, port, to, detach, .. } => {
+                        let zoom = state.viewport.peek().zoom;
+                        let detached = state.detaching.take().is_some();
+                        let hit = scene.peek().hit(to, zoom);
+                        // A wire's end pressed and let go where it was is a press on its card.
+                        if let Some(edge) = &detach
+                            && !detached
+                        {
+                            let target = scene.peek().edges.iter().find(|shape| shape.id == *edge).map(|shape| shape.target.clone());
+                            if let Some(target) = target {
+                                state.select(Selection::Nodes(vec![target]));
+                            }
+                            return;
+                        }
+                        let mut ops: Vec<FlowEditOp> = detach
+                            .iter()
+                            .map(|edge| FlowEditOp::Disconnect { connection: edge.clone() })
+                            .collect();
                         if let Some(Hit::Input(target, target_port)) = hit
                             && target != node
                         {
+                            let back = detach.as_ref().and_then(|edge| {
+                                scene.peek().edges.iter().find(|shape| shape.id == *edge).map(|shape| {
+                                    shape.target == target && shape.target_port == target_port
+                                })
+                            });
+                            if back == Some(true) {
+                                return;
+                            }
                             let id = state.new_id();
-                            state.edit(session, workspace, vec![FlowEditOp::Connect {
+                            ops.push(FlowEditOp::Connect {
                                 id: Some(id),
                                 source: node,
                                 source_port: port,
                                 target,
                                 target_port,
-                            }]);
+                            });
+                        }
+                        if !ops.is_empty() {
+                            state.edit(session, workspace, ops);
                         }
                     }
                     Gesture::Band { a, b } => {
@@ -669,11 +757,28 @@ pub fn FlowCanvas() -> Element {
             onpointercancel: move |_| {
                 gesture.set(None);
                 state.dragging.set(false);
+                state.detaching.set(None);
+            },
+            onpointerleave: move |_| {
+                if gesture.peek().is_none() && state.hovered_wire.peek().is_some() {
+                    state.hovered_wire.set(None);
+                }
+            },
+            oncontextmenu: move |event: MouseEvent| {
+                let client = event.client_coordinates();
+                let world = state.viewport.peek().to_world(state.local(Point::new(client.x, client.y)));
+                let Some(edge) = wire_under(state, &scene.peek(), world) else {
+                    return;
+                };
+                event.prevent_default();
+                state.select(Selection::Edge(edge.clone()));
+                wire_menu.set(Some((edge, Anchor::pointer(client.x, client.y))));
             },
             onkeydown: move |event: KeyboardEvent| canvas_key(state, session, workspace, &event),
             div {
                 class: "absolute top-0 left-0 origin-top-left",
-                style: "transform: translate({viewport.x}px, {viewport.y}px) scale({viewport.zoom})",
+                // What sits on the flow at screen size undoes the zoom with this.
+                style: "transform: translate({viewport.x}px, {viewport.y}px) scale({viewport.zoom}); --unzoom: {1.0 / viewport.zoom}",
                 SceneLayer { row }
             }
             if let Some(d) = preview {
@@ -689,6 +794,16 @@ pub fn FlowCanvas() -> Element {
                     NodeToolbar { key: "{node}", node }
                 }
             }
+            if let Some((edge, anchor)) = wire_menu() {
+                ContextMenu {
+                    anchor,
+                    entries: vec![Entry::item("Delete connection", glyph(icons::DELETE, ICON_SIZE, ""), edge).danger()],
+                    on_pick: move |connection: String| {
+                        state.edit(session, workspace, vec![FlowEditOp::Disconnect { connection }]);
+                    },
+                    on_dismiss: move |()| wire_menu.set(None),
+                }
+            }
             if empty {
                 div { class: "pointer-events-none absolute inset-0 flex items-center justify-center",
                     p { class: "text-sm text-ink-faint", "Add a block with + Block, or drag a request in from the sidebar." }
@@ -696,6 +811,28 @@ pub fn FlowCanvas() -> Element {
             }
         }
     }
+}
+
+/// The wire a pointer at `world` is on: none under a card, and the one already pointed at while
+/// the pointer is on the button at its middle.
+fn wire_under(state: FlowState, scene: &Scene, world: Point) -> Option<String> {
+    let zoom = state.viewport.peek().zoom;
+    // The button stays while the hand is on it, even where it overlaps a card's reach.
+    let current = state.hovered_wire.peek().clone();
+    let on_button = current
+        .as_ref()
+        .and_then(|id| scene.edges.iter().find(|edge| edge.id == *id))
+        .is_some_and(|edge| {
+            let middle = midpoint(&edge.points);
+            (middle.x - world.x).hypot(middle.y - world.y) * zoom <= WIRE_BUTTON_REACH
+        });
+    if on_button {
+        return current;
+    }
+    if scene.hit(world, zoom).is_some() {
+        return None;
+    }
+    scene.wire_at(world, EDGE_HIT / 2.0 / zoom).map(|edge| edge.id.clone())
 }
 
 fn canvas_key(mut state: FlowState, session: SessionStore, workspace: WorkspaceStore, event: &KeyboardEvent) {
@@ -852,6 +989,8 @@ fn SceneLayer(row: f64) -> Element {
     };
     let selected = state.selected.read().clone();
     let dragging = (state.dragging)();
+    let hovered = state.hovered_wire.read().clone();
+    let detaching = state.detaching.read().clone();
     let lineage = state.lineage.read();
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
@@ -925,7 +1064,7 @@ fn SceneLayer(row: f64) -> Element {
             width: "{width}",
             height: "{height}",
             view_box: "{left} {top} {width} {height}",
-            for edge in scene.edges.iter() {
+            for edge in scene.edges.iter().filter(|edge| detaching.as_deref() != Some(edge.id.as_str())) {
                 {
                     let d = path(&edge.points);
                     let carried_last = look
@@ -959,6 +1098,36 @@ fn SceneLayer(row: f64) -> Element {
                                 "data-edge-hit": "{edge.id}",
                             }
                         }
+                    }
+                }
+            }
+        }
+        // The button that removes a wire sits on its middle while the wire is pointed at or
+        // selected; pointing at the button keeps it there.
+        for edge in scene.edges.iter().filter(|edge| {
+            detaching.is_none()
+                && (hovered.as_deref() == Some(edge.id.as_str()) || selected == Selection::Edge(edge.id.clone()))
+        }) {
+            {
+                let at = midpoint(&edge.points);
+                rsx! {
+                    button {
+                        key: "remove-{edge.id}",
+                        r#type: "button",
+                        class: WIRE_BUTTON,
+                        style: "left: {at.x}px; top: {at.y}px; scale: var(--unzoom)",
+                        "aria-label": "Delete connection",
+                        title: "Delete connection",
+                        "data-edge-remove": "{edge.id}",
+                        onclick: {
+                            let connection = edge.id.clone();
+                            move |_| {
+                                let mut hovered = state.hovered_wire;
+                                hovered.set(None);
+                                state.edit(session, workspace, vec![FlowEditOp::Disconnect { connection: connection.clone() }]);
+                            }
+                        },
+                        {glyph(icons::CLOSE, MARK_SIZE, "")}
                     }
                 }
             }
@@ -1979,16 +2148,32 @@ fn NodeToolbar(node: String) -> Element {
         .and_then(|kind| Sections::of(kind).request)
         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(str::to_owned));
     let has_request = kind.is_some_and(|kind| Sections::of(kind).request.is_some());
-    // Left-aligned with the card, but never past the canvas: a card running off the right edge
-    // gets its bar pinned to that edge, and one near the top gets it at the top.
+    // Above the card, left-aligned with it, but never past the canvas: a card running off the
+    // right edge gets its bar pinned to that edge. A card too near the top for it gets the bar
+    // beside it, right or else left, so the bar never lies over the card it acts on.
+    let width = state.size.read().0;
     let left = rect.x * viewport.zoom + viewport.x;
     let right = rect.right() * viewport.zoom + viewport.x;
-    let across = if right > state.size.read().0 - INSET {
-        format!("left: auto; right: {INSET}px")
+    let card_top = rect.y * viewport.zoom + viewport.y;
+    let above = card_top - NODE_BAR_GAP - NODE_BAR_HEIGHT;
+    let (across, top) = if above >= INSET {
+        let across = if right > width - INSET {
+            format!("left: auto; right: {INSET}px")
+        } else {
+            format!("left: {}px; right: auto", left.max(INSET))
+        };
+        (across, above)
+    } else if right + NODE_BAR_GAP + NODE_BAR_ROOM <= width - INSET {
+        (
+            format!("left: {}px; right: auto", right + NODE_BAR_GAP),
+            card_top.max(INSET),
+        )
     } else {
-        format!("left: {}px; right: auto", left.max(INSET))
+        (
+            format!("left: auto; right: {}px", width - left + NODE_BAR_GAP),
+            card_top.max(INSET),
+        )
     };
-    let top = (rect.y * viewport.zoom + viewport.y - NODE_BAR_GAP - NODE_BAR_HEIGHT).max(INSET);
     let act = move |action: NodeAction, node: String| {
         move |_: MouseEvent| node_action(state, session, workspace, &node, action)
     };

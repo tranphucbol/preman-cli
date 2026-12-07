@@ -161,6 +161,10 @@ pub struct FlowState {
     pub pinned: Signal<Option<String>>,
     /// The side of a firing that panel shows.
     pub io: Signal<Io>,
+    /// The wire under the pointer: it shows the button that removes it.
+    pub hovered_wire: Signal<Option<String>>,
+    /// The wire whose end is being dragged off its input: it is not drawn while it moves.
+    pub detaching: Signal<Option<String>>,
     /// The field the inspector puts focus in when it opens.
     pub focus_field: Signal<Option<String>>,
     pub history: Resource<Vec<FlowRunRow>>,
@@ -632,6 +636,8 @@ pub fn FlowEditor(node_id: String) -> Element {
         folded: Signal::new(HashSet::new()),
         pinned: Signal::new(None),
         io: Signal::new(Io::Output),
+        hovered_wire: Signal::new(None),
+        detaching: Signal::new(None),
         focus_field: Signal::new(None),
         history,
     });
