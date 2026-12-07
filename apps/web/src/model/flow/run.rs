@@ -260,6 +260,43 @@ impl Fold {
             .collect()
     }
 
+    /// Every packet `firing` took, as the Input tab and the inspector's Last run show it: each
+    /// wired port with what it read (when `reads_paths`, a kind whose entries read a path) and
+    /// the path it read at, then any packet no wire on the canvas explains any more.
+    pub fn taken(&self, firing: &Firing, feeds: &[(&str, &str, &str)], reads_paths: bool) -> Vec<Taken> {
+        let mut taken = self
+            .inputs_of(firing, feeds)
+            .into_iter()
+            .map(|(port, packet)| {
+                let read = self.read(firing, &port).filter(|_| reads_paths);
+                let path = firing
+                    .resolved
+                    .iter()
+                    .find(|input| input.port == port)
+                    .and_then(|input| input.path.clone());
+                Taken {
+                    port: Some(port),
+                    packet,
+                    read,
+                    path,
+                }
+            })
+            .collect::<Vec<_>>();
+        let unexplained = firing
+            .inputs
+            .iter()
+            .filter(|packet| !taken.iter().any(|known| known.packet.id == packet.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        taken.extend(unexplained.into_iter().map(|packet| Taken {
+            port: None,
+            packet,
+            read: None,
+            path: None,
+        }));
+        taken
+    }
+
     /// What `firing` read on its input `port`: the value its path found, the miss, or that it
     /// ended before reading. `None` while it is still reading, and for a run recorded before
     /// firings told what they read: the whole packet the wire carried is all there is.
@@ -334,6 +371,19 @@ pub enum Read {
     Miss(String),
     /// The firing ended before it read its inputs.
     Unresolved,
+}
+
+/// A packet a firing took.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    /// The input it arrived on; `None` when no wire on the canvas feeds the firing it any more.
+    pub port: Option<PortId>,
+    /// The whole packet the wire carried.
+    pub packet: PacketRef,
+    /// What the input read of it, for a kind that says so.
+    pub read: Option<Read>,
+    /// The path it read at; `None` when it took the whole packet.
+    pub path: Option<String>,
 }
 
 /// What a node's latest firing read on each input, for its card.
@@ -922,6 +972,29 @@ pub(crate) mod tests {
         assert_eq!(one_line(&token.preview), "\"jwt-123\"");
         assert!(matches!(reads.of("requestVariables|v0url002"), Some(Read::Value(_))));
         assert_eq!(reads.of("@"), None);
+    }
+
+    #[test]
+    fn given_a_firing_when_what_it_took_is_listed_then_each_wire_says_what_it_read_and_an_unwired_packet_stays() {
+        let run = recorded();
+        let profile = run.fold.latest("pr0f1le1").unwrap_or_else(|| unreachable!());
+        // Only the token's wire is still on the canvas: the url packet is no wire's any more.
+        let feeds = [("requestVariables|v0tok001", "l0gin001", "success")];
+
+        let taken = run.fold.taken(profile, &feeds, true);
+
+        assert_eq!(taken.len(), profile.inputs.len());
+        let token = &taken[0];
+        assert_eq!(token.port.as_deref(), Some("requestVariables|v0tok001"));
+        assert_eq!(token.path.as_deref(), Some("body.data.token"));
+        assert!(matches!(&token.read, Some(Read::Value(value)) if one_line(&value.preview) == "\"jwt-123\""));
+        assert!(
+            taken[1..]
+                .iter()
+                .all(|other| other.port.is_none() && other.read.is_none())
+        );
+        let whole = run.fold.taken(profile, &feeds, false);
+        assert_eq!(whole[0].read, None, "a kind that reads no path took the packet whole");
     }
 
     #[test]

@@ -28,7 +28,7 @@ use crate::model::flow::geometry::{
 use crate::model::flow::packet::Shown;
 use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::plural;
-use crate::model::flow::run::{Lineage, Look, NodeLook, Phase, Read, Reads, one_line};
+use crate::model::flow::run::{Fold, Lineage, Look, NodeLook, Phase, Read, Reads, Run, one_line};
 use crate::model::flow::view::{EdgeShape, Hit, Insets, Scene, Sections, Viewport};
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
@@ -36,6 +36,7 @@ use crate::popover::Anchor;
 use crate::session::{FlowDrop, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::workspace::WorkspaceStore;
+use protocol::flow::log::Firing;
 
 /// Pointer travel before a press on a node becomes a move.
 const DRAG_THRESHOLD_PX: f64 = 4.0;
@@ -106,6 +107,8 @@ const NO_VALUE: &str = "Run the flow to see the value here.";
 const NO_FIRING: &str = "Run the flow to see what this block took and gave.";
 /// An input whose firing ended before reading it: the Input tab and the card say so.
 const NOT_RESOLVED: &str = "not resolved";
+/// A packet a firing took that no wire on the canvas feeds it any more.
+const UNWIRED_INPUT: &str = "Input";
 const WHOLE_PACKET: &str = "Whole response";
 /// A variable row's preview when its path found nothing; the miss itself is the tooltip.
 const NOTHING_THERE: &str = "nothing there";
@@ -2133,7 +2136,6 @@ fn IoPanel(node: String) -> Element {
     let mut state = use_context::<FlowState>();
     let whole = use_signal(HashSet::<String>::new);
     let session = use_context::<SessionStore>();
-    let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
     let scene = scene.read();
     let Some(shape) = scene.node(&node) else {
@@ -2160,54 +2162,10 @@ fn IoPanel(node: String) -> Element {
         Some(seq) => run.at(seq),
         None => run.fold.clone(),
     });
-    let feeds = scene
-        .edges
-        .iter()
-        .filter(|edge| edge.target == node)
-        .map(|edge| {
-            (
-                edge.target_port.as_str(),
-                edge.source.as_str(),
-                edge.source_port.as_str(),
-            )
-        })
-        .collect::<Vec<_>>();
     let firing = fold.as_ref().and_then(|fold| fold.latest(&node));
-    let title = |id: &str| {
-        view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id))
-            .map_or_else(|| id.to_owned(), |found| found.title.clone())
-    };
-    let source_port = |id: &str, port: &str| {
-        view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id))
-            .and_then(|found| found.outputs.iter().find(|candidate| candidate.id == port))
-            .map_or_else(|| port.to_owned(), |found| found.label.clone())
-    };
-    // Only a kind whose entries read a path says what each input read; the others took the
-    // whole packet.
     let kinds = FlowState::kinds(session);
-    let reads_paths = ports
-        .and_then(|ports| kinds.iter().find(|kind| kind.type_id == ports.type_id))
-        .is_some_and(|kind| Reading::of(kind).is_some());
-    // Each input with what it read: the value its path found, else the whole packet a run
-    // recorded before firings said what they read is all there is.
     let inputs: Vec<Port> = match (&fold, firing) {
-        (Some(fold), Some(firing)) => fold
-            .inputs_of(firing, &feeds)
-            .into_iter()
-            .map(|(port, packet)| {
-                let read = fold.read(firing, &port).filter(|_| reads_paths);
-                let path = firing
-                    .resolved
-                    .iter()
-                    .find(|input| input.port == port)
-                    .and_then(|input| input.path.clone());
-                let from = feeds.iter().find(|(into, ..)| *into == port).map(|(_, source, out)| {
-                    let read = path.clone().unwrap_or_else(|| source_port(source, out));
-                    format!("from {} · {read}", title(source))
-                });
-                (label(&port, false), port, read, from, packet)
-            })
-            .collect(),
+        (Some(fold), Some(firing)) => input_ports(fold, firing, &scene, view, &kinds),
         _ => Vec::new(),
     };
     let outputs = firing
@@ -2221,35 +2179,7 @@ fn IoPanel(node: String) -> Element {
         .unwrap_or_default();
     let side = (state.io)();
     let pinned = state.pinned.read().as_deref() == Some(node.as_str());
-    let wholes = whole.read();
-    // Only the side on show reads its packets whole, and an input's whole packet only when
-    // it is opened under the value its path read.
-    let shown = match run {
-        Some(run) => if side == Io::Input { &inputs } else { &outputs }
-            .iter()
-            .map(|(name, port, read, from, packet)| {
-                let body = match read {
-                    Some(Read::Value(value)) => IoBody::Value(packet_shown(session, workspace, run, value)),
-                    Some(Read::Miss(miss)) => IoBody::Note(miss.clone(), true),
-                    Some(Read::Unresolved) => IoBody::Note(NOT_RESOLVED.to_owned(), false),
-                    None => IoBody::Value(packet_shown(session, workspace, run, packet)),
-                };
-                let opened =
-                    (read.is_some() && wholes.contains(port)).then(|| packet_shown(session, workspace, run, packet));
-                IoEntry {
-                    name: name.clone(),
-                    port: port.clone(),
-                    from: from.clone(),
-                    reads: read.is_some(),
-                    body,
-                    whole: opened,
-                }
-            })
-            .collect::<Vec<_>>(),
-        None => Vec::new(),
-    };
-    // What a block gave can feed a request after it; what it took came from elsewhere.
-    let offers = side == Io::Output;
+    let showing = if side == Io::Input { &inputs } else { &outputs };
     let used = |port: String| {
         let node = node.clone();
         EventHandler::new(move |field: UsedField| {
@@ -2311,44 +2241,13 @@ fn IoPanel(node: String) -> Element {
             div { class: "max-h-72 min-h-0 overflow-auto py-1",
                 if firing.is_none() {
                     p { class: "px-3 py-2 text-xs text-ink-faint", "{NO_FIRING}" }
-                } else if shown.is_empty() {
+                } else if showing.is_empty() {
                     p { class: "px-3 py-2 text-xs text-ink-faint", if side == Io::Input { "It took nothing." } else { "It gave nothing." } }
                 }
-                for entry in shown {
-                    section { key: "{entry.name}", "data-io-port": "{entry.name}",
-                        div { class: "flex h-7 items-center gap-2 px-3 text-xs",
-                            {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
-                            span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{entry.name}" }
-                            if let IoBody::Value(value) = &entry.body && value.value.is_some() {
-                                span { class: "shrink-0 font-mono text-2xs text-ink-faint", "data-io-json": "true", "JSON" }
-                            }
-                        }
-                        if let Some(from) = &entry.from {
-                            p { class: "-mt-1 truncate px-3 pb-1 text-2xs text-ink-faint", "data-io-from": "true", title: "{from}", "{from}" }
-                        }
-                        match entry.body {
-                            IoBody::Value(value) => rsx! {
-                                div { class: "px-2 pb-1", "data-io-value": "true",
-                                    PacketValue { shown: value, on_use: offers.then(|| used(entry.port.clone())) }
-                                }
-                            },
-                            IoBody::Note(text, miss) => rsx! {
-                                p {
-                                    class: if miss { "px-3 pb-1 text-xs text-danger" } else { "px-3 pb-1 text-xs text-ink-faint" },
-                                    "data-io-note": "true",
-                                    "{text}"
-                                }
-                            },
-                        }
-                        if entry.reads {
-                            {whole_toggle(whole, entry.port.clone(), entry.whole.is_some())}
-                        }
-                        if let Some(packet) = entry.whole {
-                            div { class: "px-2 pb-1", "data-io-whole": "true",
-                                PacketValue { shown: packet }
-                            }
-                        }
-                    }
+                if let Some(run) = run {
+                    // What a block gave can feed a request after it; what it took came from
+                    // elsewhere.
+                    {io_sections(run, showing, whole, if side == Io::Output { Some(&used) } else { None })}
                 }
             }
         }
@@ -2376,6 +2275,175 @@ enum IoBody {
     Value(Shown),
     /// A sentence instead of a value: the miss (`true`, in danger) or that nothing was read.
     Note(String, bool),
+}
+
+/// Each packet `firing` took as a port of the panel: its label, what it read and where from.
+/// Only a kind whose entries read a path says what each input read; the others took the whole
+/// packet, and so did a firing a run recorded before firings said what they read.
+fn input_ports(
+    fold: &Fold,
+    firing: &Firing,
+    scene: &Scene,
+    view: Option<&FlowView>,
+    kinds: &[KindDescriptor],
+) -> Vec<Port> {
+    let node_view = |id: &str| view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == id));
+    let ports = node_view(&firing.node);
+    let reads_paths = ports
+        .and_then(|ports| kinds.iter().find(|kind| kind.type_id == ports.type_id))
+        .is_some_and(|kind| Reading::of(kind).is_some());
+    let feeds = scene
+        .edges
+        .iter()
+        .filter(|edge| edge.target == firing.node)
+        .map(|edge| {
+            (
+                edge.target_port.as_str(),
+                edge.source.as_str(),
+                edge.source_port.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let title = |id: &str| node_view(id).map_or_else(|| id.to_owned(), |found| found.title.clone());
+    let source_port = |id: &str, port: &str| {
+        node_view(id)
+            .and_then(|found| found.outputs.iter().find(|candidate| candidate.id == port))
+            .map_or_else(|| port.to_owned(), |found| found.label.clone())
+    };
+    fold.taken(firing, &feeds, reads_paths)
+        .into_iter()
+        .map(|taken| {
+            let Some(port) = taken.port else {
+                return (
+                    UNWIRED_INPUT.to_owned(),
+                    format!("packet-{}", taken.packet.id),
+                    None,
+                    None,
+                    taken.packet,
+                );
+            };
+            let label = ports
+                .and_then(|ports| ports.inputs.iter().find(|candidate| candidate.id == port))
+                .map_or_else(|| port.clone(), |found| found.label.clone());
+            let from = feeds.iter().find(|(into, ..)| *into == port).map(|(_, source, out)| {
+                let read = taken.path.clone().unwrap_or_else(|| source_port(source, out));
+                format!("from {} · {read}", title(source))
+            });
+            (label, port, taken.read, from, taken.packet)
+        })
+        .collect()
+}
+
+/// The ports of a firing, one section each, as the attached panel and the inspector's Last run
+/// show them: an input's value with where it came from and the whole packet one click away, an
+/// output's value with `use_field` offering each field to a request after it.
+fn io_sections(
+    run: &Run,
+    ports: &[Port],
+    whole: Signal<HashSet<String>>,
+    use_field: Option<&dyn Fn(String) -> EventHandler<UsedField>>,
+) -> Element {
+    let session = consume_context::<SessionStore>();
+    let workspace = consume_context::<WorkspaceStore>();
+    let wholes = whole.read();
+    // Only the ports on show read their packets whole, and an input's whole packet only when
+    // it is opened under the value its path read.
+    let shown = ports
+        .iter()
+        .map(|(name, port, read, from, packet)| {
+            let body = match read {
+                Some(Read::Value(value)) => IoBody::Value(packet_shown(session, workspace, run, value)),
+                Some(Read::Miss(miss)) => IoBody::Note(miss.clone(), true),
+                Some(Read::Unresolved) => IoBody::Note(NOT_RESOLVED.to_owned(), false),
+                None => IoBody::Value(packet_shown(session, workspace, run, packet)),
+            };
+            let opened =
+                (read.is_some() && wholes.contains(port)).then(|| packet_shown(session, workspace, run, packet));
+            IoEntry {
+                name: name.clone(),
+                port: port.clone(),
+                from: from.clone(),
+                reads: read.is_some(),
+                body,
+                whole: opened,
+            }
+        })
+        .collect::<Vec<_>>();
+    rsx! {
+        for entry in shown {
+            section { key: "{entry.port}", "data-io-port": "{entry.name}",
+                div { class: "flex h-7 items-center gap-2 px-3 text-xs",
+                    {glyph(icons::CARET_DOWN, MARK_SIZE, "shrink-0 text-glyph")}
+                    span { class: "min-w-0 flex-1 truncate font-semibold text-ink", "{entry.name}" }
+                    if let IoBody::Value(value) = &entry.body && value.value.is_some() {
+                        span { class: "shrink-0 font-mono text-2xs text-ink-faint", "data-io-json": "true", "JSON" }
+                    }
+                }
+                if let Some(from) = &entry.from {
+                    p { class: "-mt-1 truncate px-3 pb-1 text-2xs text-ink-faint", "data-io-from": "true", title: "{from}", "{from}" }
+                }
+                match entry.body {
+                    IoBody::Value(value) => rsx! {
+                        div { class: "px-2 pb-1", "data-io-value": "true",
+                            PacketValue { shown: value, on_use: use_field.map(|offer| offer(entry.port.clone())) }
+                        }
+                    },
+                    IoBody::Note(text, miss) => rsx! {
+                        p {
+                            class: if miss { "px-3 pb-1 text-xs text-danger" } else { "px-3 pb-1 text-xs text-ink-faint" },
+                            "data-io-note": "true",
+                            "{text}"
+                        }
+                    },
+                }
+                if entry.reads {
+                    {whole_toggle(whole, entry.port.clone(), entry.whole.is_some())}
+                }
+                if let Some(packet) = entry.whole {
+                    div { class: "px-2 pb-1", "data-io-whole": "true",
+                        PacketValue { shown: packet }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What one firing of `node` took, port by port, as the attached panel's Input tab shows it:
+/// the inspector's Last run and the drawer's detail render it the same way.
+#[component]
+pub fn FiringInputs(node: String, firing: u32) -> Element {
+    let state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let whole = use_signal(HashSet::<String>::new);
+    let SceneMemo(scene) = use_context::<SceneMemo>();
+    let scene = scene.read();
+    let runs = session.flow_runs.read();
+    let replayed = state.replayed.read();
+    let file = state.node_id.read();
+    let Some(run) = shown_run(&runs, &replayed, &state.pick.read(), &file) else {
+        return rsx! {};
+    };
+    let scrubbed = (state.scrub)().map(|seq| run.at(seq));
+    // A firing picked in the drawer may lie past the point scrubbed to.
+    let found = |fold: &Fold| {
+        fold.firings_of(&node)
+            .find(|candidate| candidate.firing == firing)
+            .cloned()
+            .map(|found| (fold.clone(), found))
+    };
+    let Some((fold, found)) = scrubbed.as_ref().and_then(found).or_else(|| found(&run.fold)) else {
+        return rsx! {};
+    };
+    let draft = state.draft.read();
+    let view = draft.as_ref().and_then(|draft| draft.view.as_ref());
+    let kinds = FlowState::kinds(session);
+    let ports = input_ports(&fold, &found, &scene, view, &kinds);
+    rsx! {
+        div { class: "-mx-2 flex flex-col", "data-firing-inputs": "{node}:{firing}",
+            {io_sections(run, &ports, whole, None)}
+        }
+    }
 }
 
 /// The switch under an input's value that shows the whole packet it was read from.

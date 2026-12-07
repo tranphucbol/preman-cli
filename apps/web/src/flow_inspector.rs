@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::controls::{Button, Choice, Select, TabTrigger, Variant, hint, status_tag};
 use crate::dom;
-use crate::flow_canvas::node_glyph;
+use crate::flow_canvas::{FiringInputs, node_glyph};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
@@ -749,9 +749,7 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
             {custom}
             if !firing.inputs.is_empty() {
                 p { class: SECTION, "Inputs" }
-                for packet in firing.inputs.iter() {
-                    {packet_block(run, packet)}
-                }
+                FiringInputs { node: firing.node.clone(), firing: number }
             }
             if !firing.emitted.is_empty() {
                 p { class: SECTION, "Outputs" }
