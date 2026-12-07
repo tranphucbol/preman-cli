@@ -31,6 +31,8 @@ pub enum CodeLanguage {
     Javascript,
     /// A flow block's script: JavaScript with TypeScript's types.
     Typescript,
+    /// A flow block's query: JSONata with Postman's functions.
+    Fql,
     Xml,
     Shell,
     Text,
@@ -44,6 +46,7 @@ impl CodeLanguage {
             Self::Yaml => "yaml",
             Self::Javascript => "javascript",
             Self::Typescript => "typescript",
+            Self::Fql => "fql",
             Self::Xml => "xml",
             Self::Shell => "shell",
             Self::Text => "text",

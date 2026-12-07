@@ -35,6 +35,7 @@ import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
 import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
+import { fql } from "./ui/fql.js";
 import { shellCommand } from "./ui/shell.js";
 import {
   jsonTemplate,
@@ -61,6 +62,7 @@ const LANGUAGE_EXTENSION: Record<Language, (unresolved?: StateField<UnresolvedNa
   yaml: () => yaml(),
   javascript: () => javascript(),
   typescript: () => javascript({ typescript: true }),
+  fql: () => fql(),
   xml: () => xml(),
   shell: () => shellCommand,
   text: () => [],

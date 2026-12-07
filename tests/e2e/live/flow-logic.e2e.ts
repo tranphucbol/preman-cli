@@ -272,4 +272,30 @@ describe("a flow that branches, run by the real engine", () => {
     });
     await shoot("flow-validate-schema");
   });
+
+  it("givenEvaluate_whenSwitchedToFql_thenItsQueryEditorOffersTheFunctionMenu", async () => {
+    // Validate's inspector covers Evaluate: a press on bare canvas closes it, then fit the flow.
+    const bare = await browser.execute(() => {
+      const rect = document.querySelector("#flow-canvas")!.getBoundingClientRect();
+      return { x: Math.round(rect.left + 12), y: Math.round(rect.bottom - 12) };
+    });
+    await browser.action("pointer").move(bare).down().up().perform();
+    await expect($("#flow-inspector")).not.toBeExisting();
+    await $("#flow-fit").click();
+    await pressWhenStill('[data-code="3val0001"]');
+    await expect($("#flow-inspector-title")).toHaveText("Evaluate");
+    await pick("#flow-field-language", "fql");
+    await expect($("#flow-field-query [data-editor=fql]")).toBeExisting();
+    await $("#flow-field-query .cm-content").click();
+    for (const key of "$sum") await browser.keys(key);
+    await expect($(".cm-tooltip-autocomplete")).toHaveText(expect.stringContaining("$sum"));
+    await shoot("flow-fql-menu");
+    // The menu ignores a key that comes in the first moments after it opened.
+    await browser.pause(200);
+    await browser.keys("Enter");
+    await expect($("#flow-field-query .cm-content")).toHaveText(expect.stringContaining("$sum(array)"));
+    await browser.waitUntil(() => readFileSync(FLOW_FILE, "utf8").includes('"language": "fql"'), {
+      timeoutMsg: "the language never reached the flow file",
+    });
+  });
 });

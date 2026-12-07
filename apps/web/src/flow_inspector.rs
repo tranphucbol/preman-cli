@@ -571,6 +571,7 @@ fn FieldEditor(
 fn grammar(lang: &str, picked: Option<&str>) -> CodeLanguage {
     match picked.unwrap_or(lang) {
         "ts" | "typescript" => CodeLanguage::Typescript,
+        "fql" => CodeLanguage::Fql,
         "json" => CodeLanguage::Json,
         _ => CodeLanguage::Text,
     }
