@@ -9,7 +9,7 @@
 //! that went the other way is not left waiting.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,6 +46,17 @@ const MAX_WAIT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 const RUN_ID_PREFIX: &str = "flow-";
 /// A node's firings count from one.
 const FIRST_FIRING: u32 = 1;
+
+/// What a loop's passes have sent a Collect so far.
+#[derive(Debug, Default)]
+struct Gather {
+    /// The frame the loop's firing ran in: what the Collect fires in.
+    parent: Frame,
+    /// The packets of each pass, by index.
+    items: BTreeMap<u32, Vec<(PacketRef, Value)>>,
+    /// The passes that reported, with a packet or a skip.
+    arrived: BTreeSet<u32>,
+}
 
 /// What travels on a wire: a packet, or word that the path it would have come down was not
 /// taken this pass.
@@ -85,6 +96,14 @@ pub(crate) struct GraphRun {
     cyclic: HashSet<(usize, String, usize, String)>,
     /// Each node's connected inputs, in its port order.
     connected: Vec<Vec<String>>,
+    /// Per node and connected input: whether every pass reuses its packet (decision 8).
+    held: Vec<Vec<bool>>,
+    /// Per node: the loop a Collect closes.
+    closes: Vec<Option<usize>>,
+    /// Per loop opener: the Collects that close it.
+    closers: HashMap<usize, Vec<usize>>,
+    /// Per node: whether it runs on a cycle, where `--max-loop` counts its firings.
+    looped: Vec<bool>,
     pub(crate) inputs: IndexMap<String, Value>,
     pub(crate) stop: AbortSignal,
     state: RefCell<GraphState>,
@@ -93,8 +112,18 @@ pub(crate) struct GraphRun {
 
 #[derive(Debug)]
 pub(crate) enum Failure {
-    Node { node: usize, error: NodeError },
-    Unsupported { node: usize },
+    Node {
+        node: usize,
+        error: NodeError,
+    },
+    Unsupported {
+        node: usize,
+    },
+    /// A node on a cycle would have run more than `--max-loop` times.
+    LoopLimit {
+        node: usize,
+        count: u32,
+    },
 }
 
 /// A pass of an any-input node: which firing took it, and how many of its inputs reported.
@@ -115,6 +144,11 @@ enum AnyEntry {
     Skip {
         frame: Frame,
         cause: Option<SkipCause>,
+    },
+    /// A Collect's loop is done: every pass's packets, in index order.
+    Gathered {
+        frame: Frame,
+        items: Vec<(PacketRef, Value)>,
     },
 }
 
@@ -164,6 +198,10 @@ pub(crate) struct GraphState {
     any: Vec<AnyState>,
     records: HashMap<(usize, u32), FiringRecord>,
     held: HashMap<usize, BTreeMap<u32, Held>>,
+    /// How many passes each loop firing opened, by the opener and its firing.
+    frames: HashMap<(usize, u32), u32>,
+    /// Per Collect: the loop firings it still waits on.
+    gathers: Vec<HashMap<(usize, u32), Gather>>,
     ready: VecDeque<usize>,
     output_fired: bool,
     last_activity: tokio::time::Instant,
@@ -262,6 +300,22 @@ impl GraphRun {
             .map(|ports| ports.iter().map(|port| (port.clone(), 0)).collect())
             .collect();
         let kinds: Vec<_> = compiled.nodes.iter().map(|node| node.kind).collect();
+        let held = connected
+            .iter()
+            .enumerate()
+            .map(|(at, ports)| {
+                ports
+                    .iter()
+                    .map(|port| compiled.loops.held.contains(&(at, port.clone())))
+                    .collect()
+            })
+            .collect();
+        let mut closers: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (at, open) in compiled.loops.closes.iter().enumerate() {
+            if let Some(open) = open {
+                closers.entry(*open).or_default().push(at);
+            }
+        }
         Self {
             prefix,
             ids: compiled.nodes.iter().map(|node| node.id.clone()).collect(),
@@ -296,6 +350,10 @@ impl GraphRun {
             routed,
             cyclic,
             connected,
+            held,
+            closes: compiled.loops.closes.clone(),
+            closers,
+            looped: compiled.loops.looped.clone(),
             inputs,
             stop: AbortSignal::new(),
             state: RefCell::new(GraphState {
@@ -314,6 +372,8 @@ impl GraphRun {
                 any: (0..count).map(|_| AnyState::default()).collect(),
                 records: HashMap::new(),
                 held: HashMap::new(),
+                frames: HashMap::new(),
+                gathers: (0..count).map(|_| HashMap::new()).collect(),
                 ready: VecDeque::new(),
                 output_fired: false,
                 last_activity: tokio::time::Instant::now(),
@@ -355,10 +415,20 @@ impl GraphRun {
         if self.connected[at].is_empty() || !self.free(state, at) {
             return false;
         }
+        if self.roles[at] == Role::LoopClose {
+            return !state.any[at].ready.is_empty();
+        }
         match self.fire_rules[at] {
-            FireRule::All => group(&state.queues[at]).is_some(),
+            FireRule::All => group(&state.queues[at], &self.held[at]).is_some(),
             FireRule::Any => !state.any[at].ready.is_empty(),
         }
+    }
+
+    pub(crate) fn is_held(&self, at: usize, port: &str) -> bool {
+        self.connected[at]
+            .iter()
+            .zip(&self.held[at])
+            .any(|(id, held)| *held && id == port)
     }
 
     fn touch(&self, state: &mut GraphState) {
@@ -391,6 +461,110 @@ impl GraphRun {
             port,
             value,
         );
+    }
+
+    /// Sends one loop pass's packet: `frame` is the firing's own and the pass's key.
+    pub(crate) fn send_framed(&self, ctx: &NodeCtx, frame: Frame, port: &str, value: Value) {
+        self.send_now(
+            &ctx.shared,
+            ctx.node,
+            ctx.firing,
+            &frame,
+            &ctx.parents,
+            port,
+            value,
+        );
+    }
+
+    /// `ctx`'s firing opens `total` passes: the Collects that close them know how many to wait
+    /// for, and close at once on none.
+    pub(crate) fn open_frame(&self, ctx: &NodeCtx, total: u32) {
+        let mut state = self.state.borrow_mut();
+        state.frames.insert((ctx.node, ctx.firing), total);
+        let closers = self.closers.get(&ctx.node).cloned().unwrap_or_default();
+        for at in closers {
+            let done = if total == 0 {
+                Some(Gather {
+                    parent: ctx.frame.clone(),
+                    ..Gather::default()
+                })
+            } else {
+                Self::closed(&mut state, at, (ctx.node, ctx.firing))
+            };
+            if let Some(gather) = done {
+                self.gathered(&mut state, at, gather);
+            }
+        }
+        self.touch(&mut state);
+    }
+
+    /// The gather of loop firing `key` at Collect `at`, taken out once every pass reported.
+    fn closed(state: &mut GraphState, at: usize, key: (usize, u32)) -> Option<Gather> {
+        let total = *state.frames.get(&key)?;
+        let complete = state.gathers[at]
+            .get(&key)
+            .is_some_and(|gather| gather.arrived.len() >= total as usize);
+        if complete {
+            state.gathers[at].remove(&key)
+        } else {
+            None
+        }
+    }
+
+    fn gathered(&self, state: &mut GraphState, at: usize, gather: Gather) {
+        state.any[at].ready.push_back(AnyEntry::Gathered {
+            frame: gather.parent,
+            items: gather.items.into_values().flatten().collect(),
+        });
+        if self.can_fire(state, at) && !state.ready.contains(&at) {
+            state.ready.push_back(at);
+        }
+    }
+
+    /// A token reaches a Collect: a pass of its loop reported, or, for a token from outside
+    /// that loop, a skip passes through and a packet is dropped.
+    fn arrive_collect(&self, shared: &RunShared, state: &mut GraphState, at: usize, token: Token) {
+        let Some(open) = self.closes[at] else {
+            return;
+        };
+        let opener = self.node_id(open);
+        let Some(place) = token.frame.iter().rposition(|key| key.node == opener) else {
+            match token.item {
+                Item::Skip(cause) => {
+                    state.any[at].ready.push_back(AnyEntry::Skip {
+                        frame: token.frame,
+                        cause,
+                    });
+                    if self.can_fire(state, at) && !state.ready.contains(&at) {
+                        state.ready.push_back(at);
+                    }
+                }
+                Item::Data(..) => shared.emitter.emit(FlowEvent::Note {
+                    node: self.node_id(at),
+                    firing: state.firings[at],
+                    level: Level::Warn,
+                    text: format!(
+                        "a packet came from outside the loop it closes ({opener}); it was dropped"
+                    ),
+                    record: None,
+                }),
+            }
+            return;
+        };
+        let pass = &token.frame[place];
+        let key = (open, pass.firing);
+        let index = pass.index;
+        let gather = state.gathers[at].entry(key).or_insert_with(|| Gather {
+            parent: token.frame[..place].to_vec(),
+            ..Gather::default()
+        });
+        gather.arrived.insert(index);
+        if let Item::Data(packet, value) = token.item {
+            gather.items.entry(index).or_default().push((packet, value));
+        }
+        if let Some(gather) = Self::closed(state, at, key) {
+            self.gathered(state, at, gather);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -455,8 +629,18 @@ impl GraphRun {
                 {
                     continue;
                 }
+                if self.roles[target] == Role::LoopClose {
+                    self.arrive_collect(shared, &mut state, target, token.clone());
+                    continue;
+                }
                 if self.fire_rules[target] == FireRule::Any {
                     self.arrive_any(shared, &mut state, target, target_port, token.clone());
+                } else if self.is_held(target, target_port) {
+                    // One packet per pass is all a held input keeps: the latest of each.
+                    if let Some(queue) = state.queues[target].get_mut(target_port.as_str()) {
+                        queue.retain(|kept| kept.frame != token.frame);
+                        queue.push_back(token.clone());
+                    }
                 } else {
                     let cap = if token.frame.is_empty() {
                         MAX_QUEUED_PACKETS
@@ -573,6 +757,26 @@ impl GraphRun {
         if !self.free(state, at) {
             return None;
         }
+        if self.roles[at] == Role::LoopClose {
+            return match state.any[at].ready.pop_front()? {
+                AnyEntry::Gathered { frame, items } => {
+                    state.firings[at] += 1;
+                    let (refs, values): (Vec<PacketRef>, Vec<Value>) = items.into_iter().unzip();
+                    let mut inputs = Inputs::default();
+                    if let Some(port) = self.connected[at].first() {
+                        inputs.packets.insert(port.clone(), Value::Array(values));
+                    }
+                    Some(Step::Fire {
+                        firing: state.firings[at],
+                        frame,
+                        inputs,
+                        refs,
+                    })
+                }
+                AnyEntry::Skip { frame, cause } => Some(Step::Skip { frame, cause }),
+                AnyEntry::Fire { .. } => None,
+            };
+        }
         match self.fire_rules[at] {
             FireRule::Any => match state.any[at].ready.pop_front()? {
                 AnyEntry::Fire {
@@ -594,6 +798,7 @@ impl GraphRun {
                     })
                 }
                 AnyEntry::Skip { frame, cause } => Some(Step::Skip { frame, cause }),
+                AnyEntry::Gathered { .. } => None,
             },
             FireRule::All => {
                 if self.connected[at].is_empty() {
@@ -606,16 +811,26 @@ impl GraphRun {
                         refs: Vec::new(),
                     });
                 }
-                let picks = group(&state.queues[at])?;
+                let picks = group(&state.queues[at], &self.held[at])?;
                 let mut tokens = Vec::with_capacity(picks.len());
-                for ((port, queue), pick) in state.queues[at].iter_mut().zip(picks) {
-                    if let Some(token) = queue.remove(pick) {
+                for (((port, queue), pick), held) in
+                    state.queues[at].iter_mut().zip(picks).zip(&self.held[at])
+                {
+                    let token = if *held {
+                        queue.get(pick).cloned()
+                    } else {
+                        queue.remove(pick)
+                    };
+                    if let Some(token) = token {
                         tokens.push((port.clone(), token));
                     }
                 }
+                // The pass is the deepest frame: a held packet's is shorter.
                 let frame = tokens
-                    .first()
-                    .map(|(_, token)| token.frame.clone())
+                    .iter()
+                    .map(|(_, token)| &token.frame)
+                    .max_by_key(|frame| frame.len())
+                    .cloned()
                     .unwrap_or_default();
                 if let Some(cause) = tokens.iter().find_map(|(_, token)| match &token.item {
                     Item::Skip(cause) => Some(cause.clone()),
@@ -683,17 +898,35 @@ impl GraphRun {
 }
 
 /// The place in each of a node's input queues of the tokens it fires with next: the first token
-/// of its first input that every other input has a token of the same pass for, each the first of
-/// that pass. Outside loops every frame is empty, so this is the head of every queue.
-fn group(queues: &IndexMap<String, VecDeque<Token>>) -> Option<Vec<usize>> {
+/// of its first consumed input that every other input has a token of the same pass for, each the
+/// first of that pass. A held input gives the packet of the nearest enclosing pass instead, the
+/// latest of equals. Outside loops every frame is empty, so this is the head of every queue.
+fn group(queues: &IndexMap<String, VecDeque<Token>>, held: &[bool]) -> Option<Vec<usize>> {
     if queues.values().any(VecDeque::is_empty) {
         return None;
     }
-    let driver = queues.values().next()?;
+    let (lead, driver) = queues
+        .values()
+        .zip(held)
+        .enumerate()
+        .find(|(_, (_, held))| !**held)
+        .map(|(lead, (queue, _))| (lead, queue))?;
     'candidates: for (first, token) in driver.iter().enumerate() {
-        let mut picks = vec![first];
-        for queue in queues.values().skip(1) {
-            match queue.iter().position(|other| other.frame == token.frame) {
+        let mut picks = Vec::with_capacity(queues.len());
+        for (place, (queue, held)) in queues.values().zip(held).enumerate() {
+            let pick = if place == lead {
+                Some(first)
+            } else if *held {
+                queue
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, other)| token.frame.starts_with(&other.frame))
+                    .max_by_key(|(at, other)| (other.frame.len(), *at))
+                    .map(|(at, _)| at)
+            } else {
+                queue.iter().position(|other| other.frame == token.frame)
+            };
+            match pick {
                 Some(pick) => picks.push(pick),
                 None => continue 'candidates,
             }
@@ -912,6 +1145,15 @@ fn dispatch<'c>(
                 let Some(node) = compiled.nodes[at].node.as_deref() else {
                     continue;
                 };
+                if graph.looped[at] && firing > shared.args.max_loop {
+                    let mut state = graph.state.borrow_mut();
+                    state.firings[at] = shared.args.max_loop;
+                    state.failure.get_or_insert(Failure::LoopLimit {
+                        node: at,
+                        count: shared.args.max_loop,
+                    });
+                    return;
+                }
                 {
                     let mut state = graph.state.borrow_mut();
                     state.busy[at] += 1;
@@ -1133,6 +1375,12 @@ pub(crate) async fn run_nested(
             }),
             Some(Failure::Unsupported { node }) => {
                 Err(NodeError::Failed(unsupported(&graph, node)))
+            }
+            Some(Failure::LoopLimit { node, count }) => {
+                Err(NodeError::Failed(PremanError::new(format!(
+                    "{} ran {count} times, the loop limit; raise it with --max-loop",
+                    flow.nodes[node].title
+                ))))
             }
             None => Err(NodeError::Stopped),
         },

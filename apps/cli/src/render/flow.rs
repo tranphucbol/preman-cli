@@ -32,20 +32,33 @@ fn paint(outcome: &str, tone: Tone) -> String {
 /// `+0.018  Create order  POST /v2/orders  200 · 182 ms        3 tests passed`.
 pub fn render_row(row: &Row, title: &str, width: usize) -> String {
     let head = format!("{}  {}", dim(&offset(row.t_ms)), pad_end(title, width));
+    // A firing inside a loop ends with its pass: `[3/10]`.
+    let pass = row.pass.as_ref().map_or_else(String::new, |pass| {
+        format!("  {}", dim(&format!("[{pass}]")))
+    });
     if row.outcome.is_empty() {
-        return format!("{head}  {}", paint(&row.detail, row.tone));
+        return format!("{head}  {}{pass}", paint(&row.detail, row.tone));
     }
     let detail = if row.tone == Tone::Dim {
         dim(&pad_end(&row.detail, DETAIL_COLUMN))
     } else {
         pad_end(&row.detail, DETAIL_COLUMN)
     };
-    format!("{head}  {detail}  {}", paint(&row.outcome, row.tone))
+    format!("{head}  {detail}  {}{pass}", paint(&row.outcome, row.tone))
 }
 
-/// `… Wait for IPN waiting 10 s, 2 callbacks seen, none matched`.
-pub fn render_heartbeat(title: &str, seconds: u64, seen: Option<(u64, u64, &str)>) -> String {
+/// `… Wait for IPN waiting 10 s, 2 callbacks seen, none matched`; inside a loop,
+/// `… Send waiting 10 s, pass 3/10`.
+pub fn render_heartbeat(
+    title: &str,
+    seconds: u64,
+    seen: Option<(u64, u64, &str)>,
+    pass: Option<&str>,
+) -> String {
     let mut text = format!("{HEARTBEAT_MARK} {title} waiting {seconds} s");
+    if let Some(pass) = pass {
+        text.push_str(&format!(", pass {pass}"));
+    }
     if let Some((items, matched, noun)) = seen {
         let counted = if items == 1 {
             format!("1 {noun}")

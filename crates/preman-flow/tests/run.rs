@@ -651,7 +651,7 @@ fn given_portals_feeding_each_other_when_compiled_then_the_cycle_is_listed() {
     let error = ws.compile(FLOW).expect_err("a cycle");
     assert_eq!(
         error.message,
-        "cycle without an await or a source: p0rt4l01 (Portal) → p0rt4l02 (Portal) → p0rt4l01 (Portal)"
+        "cycle without an await, a source or a branch out of it: p0rt4l01 (Portal) → p0rt4l02 (Portal) → p0rt4l01 (Portal)"
     );
 }
 

@@ -20,8 +20,8 @@ use super::schedule::{GraphRun, run_nested};
 use super::scripts::Scripts;
 use super::{FlowEventSink, FlowRunArgs, NodeError};
 use crate::wire::{
-    FlowEnvelope, FlowEvent, Frame, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId, PacketRef,
-    Record, ResolvedInput, Verdict,
+    FlowEnvelope, FlowEvent, Frame, FrameKey, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId,
+    PacketRef, Record, ResolvedInput, Verdict,
 };
 
 const PACKET_CONTENT_TYPE: &str = "application/json";
@@ -241,6 +241,26 @@ impl RunShared {
     }
 }
 
+/// The passes one firing of a For or a Repeat opened.
+pub struct FrameWriter<'c> {
+    ctx: &'c NodeCtx,
+    total: u32,
+}
+
+impl FrameWriter<'_> {
+    /// Sends `value` out of `port` as pass `index`: the firing's frame and one more key.
+    pub fn item(&self, index: u32, port: &str, value: Value) {
+        let mut frame = self.ctx.frame.clone();
+        frame.push(FrameKey {
+            node: self.ctx.node_id(),
+            firing: self.ctx.firing,
+            index,
+            total: self.total,
+        });
+        self.ctx.graph.send_framed(self.ctx, frame, port, value);
+    }
+}
+
 /// One firing of one node: the handle its kind's `fire` gets.
 pub struct NodeCtx {
     pub(crate) shared: Rc<RunShared>,
@@ -268,6 +288,15 @@ impl NodeCtx {
     /// Sends `value` out of `port` to every connected input.
     pub fn emit(&self, port: &str, value: Value) {
         self.graph.send(self, port, value);
+    }
+
+    /// Opens `total` loop passes, one per item this firing sends through the writer. The
+    /// Collect that closes the loop waits for exactly that many; none closes it at once.
+    #[must_use]
+    pub fn open_frame(&self, total: usize) -> FrameWriter<'_> {
+        let total = u32::try_from(total).unwrap_or(u32::MAX);
+        self.graph.open_frame(self, total);
+        FrameWriter { ctx: self, total }
     }
 
     pub fn note(&self, level: Level, text: impl Into<String>, record: Option<Record>) {

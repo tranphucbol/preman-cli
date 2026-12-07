@@ -134,10 +134,20 @@ pub struct FrameKey {
     pub node: NodeId,
     pub firing: u32,
     pub index: u32,
+    /// How many passes that firing opened: what `3/10` counts to.
+    pub total: u32,
 }
 
 /// The passes a packet belongs to, outermost first.
 pub type Frame = Vec<FrameKey>;
+
+/// The innermost loop's pass, counted from one: `3/10`; `None` outside any loop.
+#[must_use]
+pub fn pass(frame: &[FrameKey]) -> Option<String> {
+    frame
+        .last()
+        .map(|key| format!("{}/{}", u64::from(key.index) + 1, key.total))
+}
 
 /// The output a skip started from: a router's port that its firing left without a packet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +343,12 @@ pub enum StopReason {
         #[serde(serialize_with = "number")]
         at_ms: f64,
     },
+    /// A node on a cycle was about to run more than `--max-loop` times.
+    LoopLimit {
+        node: NodeId,
+        title: String,
+        count: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,6 +481,10 @@ impl StopReason {
                     format!("Cancelled by an agent ({name}) at {}.", duration(*at_ms))
                 }
             },
+            Self::LoopLimit { title, count, .. } => format!(
+                "Stop after {title} ran {}, the loop limit. Raise it with --max-loop.",
+                counted(u64::from(*count), "time")
+            ),
         }
     }
 }

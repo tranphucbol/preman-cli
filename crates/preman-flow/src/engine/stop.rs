@@ -216,6 +216,14 @@ fn failed(report: &GraphReport<'_>) -> (StopReason, Exit) {
             },
             Exit::Cli,
         ),
+        Some(Failure::LoopLimit { node, count }) => (
+            StopReason::LoopLimit {
+                node: report.graph.node_id(*node),
+                title: report.title(*node),
+                count: *count,
+            },
+            Exit::Cli,
+        ),
         None => completed(report),
     }
 }
@@ -227,11 +235,11 @@ fn stuck(report: &GraphReport<'_>) -> Option<StopReason> {
     let state = report.state;
     let partial = (0..report.compiled.nodes.len()).find(|&at| {
         // A skip left over is not a wait: the path it came down was not taken.
+        // A held packet is not a wait either: every pass reuses it, and the passes may be none.
         let queues = &state.queues[at];
-        queues
-            .values()
-            .any(|queue| queue.iter().any(super::schedule::Token::is_data))
-            && queues.values().any(std::collections::VecDeque::is_empty)
+        queues.iter().any(|(port, queue)| {
+            !report.graph.is_held(at, port) && queue.iter().any(super::schedule::Token::is_data)
+        }) && queues.values().any(std::collections::VecDeque::is_empty)
     });
     let target = partial.or_else(|| {
         if !state.outputs.is_empty() {

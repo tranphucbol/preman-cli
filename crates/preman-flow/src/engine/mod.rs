@@ -4,6 +4,7 @@
 
 mod ctx;
 mod graph;
+mod loops;
 mod requests;
 mod schedule;
 mod scripts;
@@ -18,7 +19,7 @@ use preman_errors::{Exit, PremanError};
 use preman_runner::{AbortSignal, BodyStore, EnvironmentChoice};
 use serde_json::Value;
 
-pub use ctx::{NodeCtx, Resource};
+pub use ctx::{FrameWriter, NodeCtx, Resource};
 pub use graph::{Compiled, CompiledEntry, Connection, compile, compile_with, inspect};
 pub use requests::RequestJob;
 pub use schedule::run_flow;
@@ -36,6 +37,8 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// The CLI's own request and script timeouts, so a request in a flow behaves as it does alone.
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 600_000;
 pub const DEFAULT_SCRIPT_TIMEOUT_MS: u64 = 5_000;
+/// `--max-loop`'s default: how many times a node on a cycle may run in one run.
+pub const DEFAULT_MAX_LOOP: u32 = 1_000;
 
 /// A port as a compiled node has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -188,6 +191,8 @@ pub struct FlowRunArgs {
     pub vars: IndexMap<String, String>,
     pub request_timeout_ms: u64,
     pub script_timeout_ms: u64,
+    /// `--max-loop`: the most times a node on a cycle runs before the run stops.
+    pub max_loop: u32,
 }
 
 impl Default for FlowRunArgs {
@@ -202,6 +207,7 @@ impl Default for FlowRunArgs {
             vars: IndexMap::new(),
             request_timeout_ms: DEFAULT_REQUEST_TIMEOUT_MS,
             script_timeout_ms: DEFAULT_SCRIPT_TIMEOUT_MS,
+            max_loop: DEFAULT_MAX_LOOP,
         }
     }
 }

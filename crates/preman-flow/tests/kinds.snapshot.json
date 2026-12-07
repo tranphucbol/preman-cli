@@ -703,6 +703,132 @@
     "role": "plain"
   },
   {
+    "typeId": "preman/repeat@1",
+    "title": "Repeat",
+    "group": "looping",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "count",
+        "label": "Count",
+        "role": "data",
+        "required": true,
+        "shape": "number"
+      },
+      {
+        "id": "start",
+        "label": "Start",
+        "role": "trigger",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "index",
+        "label": "Index",
+        "role": "data",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Run a number of times",
+    "glyph": "repeat",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "loop-open"
+  },
+  {
+    "typeId": "preman/for@1",
+    "title": "For",
+    "group": "looping",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "list",
+        "label": "List",
+        "role": "data",
+        "required": true,
+        "shape": "list"
+      },
+      {
+        "id": "start",
+        "label": "Start",
+        "role": "trigger",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "item",
+        "label": "Item",
+        "role": "data",
+        "required": false,
+        "shape": "any"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Run once for each item of a list",
+    "glyph": "list-numbers",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "loop-open"
+  },
+  {
+    "typeId": "preman/collect@1",
+    "title": "Collect",
+    "group": "looping",
+    "behaviour": "task",
+    "inputs": [
+      {
+        "id": "item",
+        "label": "Item",
+        "role": "data",
+        "required": true,
+        "shape": "any"
+      }
+    ],
+    "outputs": [
+      {
+        "id": "list",
+        "label": "List",
+        "role": "data",
+        "required": false,
+        "shape": "list"
+      },
+      {
+        "id": "finish",
+        "label": "Finish",
+        "role": "trigger",
+        "required": false,
+        "shape": "number"
+      }
+    ],
+    "dynamicPorts": [],
+    "fields": [],
+    "feature": null,
+    "itemNoun": null,
+    "summaryField": null,
+    "aliases": [],
+    "blurb": "Gather a loop's items into a list",
+    "glyph": "tray",
+    "fire": "all",
+    "concurrency": "serial",
+    "role": "loop-close"
+  },
+  {
     "typeId": "ev/output@2",
     "title": "Output",
     "group": "output",

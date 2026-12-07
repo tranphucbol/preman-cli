@@ -316,6 +316,9 @@ pub struct Row {
     pub detail: String,
     pub outcome: String,
     pub tone: Tone,
+    /// For a firing inside a loop, its pass of the innermost one: `3/10`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<String>,
 }
 
 /// What a row calls a node and a port: the flow's own titles when it is at hand, the ids when not.
@@ -448,6 +451,7 @@ impl Firing {
             detail: self.detail(),
             outcome,
             tone,
+            pass: crate::wire::pass(&self.frame),
         }
     }
 }
@@ -508,6 +512,7 @@ impl Reader {
                     detail: received(item),
                     outcome,
                     tone,
+                    pass: None,
                 })
             }
             FlowEvent::Dropped { node, what, count } => {
@@ -523,6 +528,7 @@ impl Reader {
                     detail: format!("{count} {noun} not kept"),
                     outcome: String::new(),
                     tone: Tone::Dim,
+                    pass: None,
                 })
             }
             _ => None,

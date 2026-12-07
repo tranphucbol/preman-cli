@@ -1,14 +1,18 @@
 //! Every node kind preman runs. Adding one is a file here and a line in [`KINDS`]; nothing else
 //! in the engine, the wire or the protocol names a type id (decision 6).
 
+mod collect;
 mod condition;
 mod delay;
 mod evaluate;
+mod for_;
 mod if_;
+mod loops;
 mod module;
 mod or;
 mod output;
 mod portal;
+mod repeat;
 mod request;
 mod script;
 mod start;
@@ -33,6 +37,9 @@ pub static KINDS: &[&dyn NodeKind] = &[
     &validate::Validate,
     &delay::Delay,
     &or::Or,
+    &repeat::Repeat,
+    &for_::For,
+    &collect::Collect,
     &output::Output,
     &output::Viewer,
     &module::Module,

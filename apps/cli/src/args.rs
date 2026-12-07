@@ -104,6 +104,7 @@ const FLOW_ONLY: &[OptionSpec] = &[
     text("scenario", None),
     text("idle", None),
     text("until", None),
+    text("max-loop", None),
     text("log", None),
     text("node", None),
     flag("follow", None),

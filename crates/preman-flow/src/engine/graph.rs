@@ -10,9 +10,10 @@ use preman_workspace::discover::Workspace;
 use serde_json::Value;
 
 use super::Ports;
+use super::loops::{self, Loops};
 use super::view::WorkspaceView;
 use crate::file::{RawFlow, RawNode, Scenario};
-use crate::kind::{Behaviour, CompiledNode, FieldKind, KindDescriptor, NodeKind};
+use crate::kind::{Behaviour, CompiledNode, FieldKind, KindDescriptor, NodeKind, Role};
 use crate::nodes::KINDS;
 use crate::wire::{FlowView, NodeView, PortView, ScenarioView};
 
@@ -31,6 +32,7 @@ pub struct Compiled {
     /// history row says which graph it ran.
     pub graph_hash: String,
     pub warnings: Vec<String>,
+    pub(crate) loops: Loops,
 }
 
 pub struct CompiledEntry {
@@ -134,6 +136,7 @@ pub fn compile_with(
         scenarios: flow.scenarios(),
         graph_hash: graph_hash(&flow.doc),
         warnings: built.warnings,
+        loops: built.loops,
     })
 }
 
@@ -192,6 +195,7 @@ struct Built {
     problems: Vec<Vec<String>>,
     flow_problems: Vec<String>,
     warnings: Vec<String>,
+    loops: Loops,
 }
 
 impl Built {
@@ -275,14 +279,21 @@ fn build(flow: &RawFlow, ws: &Workspace, kinds: &[&dyn NodeKind], stack: Vec<Pat
             }
         }
     }
+    let (loops, loop_problems, loop_warnings) = loops::read(&nodes, &connections);
+    for (at, problem) in loop_problems {
+        problems[at].push(problem);
+    }
     let mut flow_problems = dangling;
     flow_problems.extend(cycle_problems(&nodes, &connections));
+    let mut warnings = view.take_warnings();
+    warnings.extend(loop_warnings);
     Built {
         nodes,
         connections,
         problems,
         flow_problems,
-        warnings: view.take_warnings(),
+        warnings,
+        loops,
     }
 }
 
@@ -402,7 +413,8 @@ fn port_problem(nodes: &[CompiledEntry], connection: &Connection) -> Option<Stri
     None
 }
 
-/// Cycles with neither an await nor a source in them: nothing would ever let them fire.
+/// Cycles that nothing would ever let fire, or that a run could never leave: no await or source
+/// in them, and no branch whose every wire leads out (plan 035, decision 10).
 fn cycle_problems(nodes: &[CompiledEntry], connections: &[Connection]) -> Vec<String> {
     let mut out = Vec::new();
     for component in strongly_connected(nodes.len(), connections) {
@@ -414,7 +426,7 @@ fn cycle_problems(nodes: &[CompiledEntry], connections: &[Connection]) -> Vec<St
             matches!(
                 nodes[at].behaviour(),
                 Some(Behaviour::Await | Behaviour::Source)
-            )
+            ) || leaves(nodes, connections, &component, at)
         });
         if looped && !breaks {
             let mut names: Vec<String> = component
@@ -423,7 +435,7 @@ fn cycle_problems(nodes: &[CompiledEntry], connections: &[Connection]) -> Vec<St
                 .collect();
             names.push(names[0].clone());
             out.push(format!(
-                "cycle without an await or a source: {}",
+                "cycle without an await, a source or a branch out of it: {}",
                 names.join(" → ")
             ));
         }
@@ -431,8 +443,28 @@ fn cycle_problems(nodes: &[CompiledEntry], connections: &[Connection]) -> Vec<St
     out
 }
 
+/// Whether `at` is a branch with an output whose every wire leaves `component`: taking it ends
+/// the cycle.
+fn leaves(
+    nodes: &[CompiledEntry],
+    connections: &[Connection],
+    component: &[usize],
+    at: usize,
+) -> bool {
+    if nodes[at].kind.is_none_or(|kind| kind.role != Role::Router) {
+        return false;
+    }
+    nodes[at].ports.outputs.iter().any(|port| {
+        let mut wires = connections
+            .iter()
+            .filter(|c| c.source == at && c.source_port == port.id)
+            .peekable();
+        wires.peek().is_some() && wires.all(|c| !component.contains(&c.target))
+    })
+}
+
 /// Tarjan's components, each sorted and the list ordered by its first node in file order.
-fn strongly_connected(count: usize, connections: &[Connection]) -> Vec<Vec<usize>> {
+pub(crate) fn strongly_connected(count: usize, connections: &[Connection]) -> Vec<Vec<usize>> {
     struct Walk<'c> {
         connections: &'c [Connection],
         next: usize,

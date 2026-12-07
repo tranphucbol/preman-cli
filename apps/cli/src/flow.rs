@@ -84,6 +84,7 @@ Run options
   --until output             end as soon as an Output node has fired
   --timeout-request <ms>     each request's deadline (default: {request})
   --timeout-script <ms>      each script's budget (default: {script})
+  --max-loop <n>             the most times a node on a cycle runs (default: {max_loop})
   --reporter, -r <names>     cli, json, junit (comma-separated)
   --reporter-json-export <path>, --reporter-junit-export <path>
   --log <file.ndjson>        every event of the run as NDJSON, as it happens
@@ -98,6 +99,7 @@ Runs are kept in the app's history beside its requests; PREMAN_HISTORY=off keeps
         idle = defaults.idle_ms,
         request = defaults.request_timeout_ms,
         script = defaults.script_timeout_ms,
+        max_loop = defaults.max_loop,
     )
 }
 
@@ -333,6 +335,13 @@ fn run_args(values: &Parsed) -> Result<FlowRunArgs, PremanError> {
         vars: key_values(values.strings("var"), "--var")?,
         request_timeout_ms: milliseconds(values, "timeout-request", defaults.request_timeout_ms)?,
         script_timeout_ms: milliseconds(values, "timeout-script", defaults.script_timeout_ms)?,
+        max_loop: u32::try_from(milliseconds(values, "max-loop", defaults.max_loop.into())?)
+            .map_err(|_| {
+                PremanError::new(format!(
+                    "invalid --max-loop \"{}\"; expected a positive integer",
+                    values.string("max-loop").unwrap_or_default()
+                ))
+            })?,
     })
 }
 
@@ -462,10 +471,11 @@ impl Sink {
                         .map_or(DEFAULT_NOUN, String::as_str),
                 )
             });
+            let pass = preman_flow::wire::pass(&firing.frame);
             lines.push((
                 key,
                 due,
-                render_heartbeat(&self.titles.node(&firing.node), due, seen),
+                render_heartbeat(&self.titles.node(&firing.node), due, seen, pass.as_deref()),
             ));
         }
         for (key, due, line) in lines {
