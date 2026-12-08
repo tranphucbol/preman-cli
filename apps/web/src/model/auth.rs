@@ -360,6 +360,7 @@ fn kind_name(kind: CatalogNodeKind) -> &'static str {
         CatalogNodeKind::Folder => "folder",
         CatalogNodeKind::Request => "request",
         CatalogNodeKind::Flow => "flow",
+        CatalogNodeKind::FlowFolder => "flow folder",
     }
 }
 

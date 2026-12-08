@@ -37,6 +37,7 @@ use crate::model::tabs::Tabs;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore, load};
 use crate::shell::Handle;
+use crate::sidebar_flows::RenameField;
 use crate::workspace::WorkspaceStore;
 
 /// The canvas a request dragged from the sidebar is dropped on.
@@ -649,8 +650,13 @@ fn flow_name(draft: &Draft) -> String {
 
 #[derive(Clone, Copy, PartialEq)]
 enum More {
+    Rename,
     Delete,
 }
+
+/// The flow's title as a field while it is renamed: the title's own size, so nothing moves.
+const TITLE_FIELD: &str = "h-control min-w-0 max-w-96 flex-1 rounded-sm border border-accent bg-control px-1 text-lg font-semibold text-ink outline-none";
+const RENAME_TITLE: &str = "Double-click to rename";
 
 #[component]
 pub fn FlowEditor(node_id: String) -> Element {
@@ -856,6 +862,8 @@ pub fn FlowEditor(node_id: String) -> Element {
     let mut stage = use_signal(|| 0.0_f64);
     let mut drawer_height = use_signal(|| None::<f64>);
     let mut more = use_signal(|| None::<Anchor>);
+    let mut title_renaming = use_signal(|| None::<String>);
+    let mut title_refused = use_signal(|| None::<(String, String)>);
     let drawer_px = move || {
         drawer_height()
             .unwrap_or((stage() * DRAWER_SHARE).max(DRAWER_LEAST))
@@ -920,6 +928,7 @@ pub fn FlowEditor(node_id: String) -> Element {
     let duplicate_id = node_id.clone();
     let delete_id = node_id.clone();
     let delete_name = name.clone();
+    let rename_id = node_id.clone();
 
     rsx! {
         div {
@@ -936,7 +945,30 @@ pub fn FlowEditor(node_id: String) -> Element {
                 }
             },
             header { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
-                h1 { id: "flow-name", class: "min-w-0 truncate text-lg font-semibold text-ink", "{name}" }
+                if title_renaming.read().as_deref() == Some(node_id.as_str()) {
+                    RenameField {
+                        id: node_id.clone(),
+                        name: name.clone(),
+                        renaming: title_renaming,
+                        refused: title_refused,
+                        field_id: "flow-name-field".to_owned(),
+                        class: TITLE_FIELD.to_owned(),
+                    }
+                    if let Some((_, message)) = title_refused() {
+                        span { id: "flow-name-refused", class: "min-w-0 truncate text-2xs text-danger", title: "{message}", "{message}" }
+                    }
+                } else {
+                    h1 {
+                        id: "flow-name",
+                        class: "min-w-0 truncate text-lg font-semibold text-ink",
+                        title: RENAME_TITLE,
+                        ondoubleclick: {
+                            let id = node_id.clone();
+                            move |_| title_renaming.set(Some(id.clone()))
+                        },
+                        "{name}"
+                    }
+                }
                 span { id: "flow-compile", class: "shrink-0", {tag} }
                 div { class: "flex-1" }
                 IconButton {
@@ -956,8 +988,16 @@ pub fn FlowEditor(node_id: String) -> Element {
             if let Some(anchor) = more() {
                 ContextMenu {
                     anchor,
-                    entries: vec![Entry::item("Delete flow", glyph(icons::DELETE, ICON_SIZE, ""), More::Delete).danger()],
+                    entries: vec![
+                        Entry::item("Rename flow", glyph(icons::RENAME, ICON_SIZE, ""), More::Rename),
+                        Entry::Separator,
+                        Entry::item("Delete flow", glyph(icons::DELETE, ICON_SIZE, ""), More::Delete).danger(),
+                    ],
                     on_pick: move |action| match action {
+                        More::Rename => {
+                            title_refused.set(None);
+                            title_renaming.set(Some(rename_id.clone()));
+                        }
                         More::Delete => {
                             let target = delete_id.clone();
                             session.ask(Ask::Confirm {

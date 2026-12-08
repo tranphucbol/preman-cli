@@ -59,6 +59,7 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod sidebar_flows;
 mod sidebar_sections;
 mod stream_viewer;
 mod style;

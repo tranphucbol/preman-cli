@@ -565,8 +565,50 @@ const CREATED_FRAMES: u32 = 60;
 
 /// Each change in order, stopping at the first refusal; the node the last one made or moved.
 async fn apply(ops: Vec<MutateOp>) -> Result<Option<String>, EngineError> {
+    Ok(applied(ops).await?.and_then(|result| result.node_id))
+}
+
+async fn applied(ops: Vec<MutateOp>) -> Result<Option<MutateResult>, EngineError> {
     let applied = bridge::intent_answer::<Option<MutateResult>>(Intent::Apply { ops }).await?;
-    Ok(applied.flatten().and_then(|result| result.node_id))
+    Ok(applied.flatten())
+}
+
+impl SessionStore {
+    /// A rename or a move of flows and their folders: what it gave a new id is followed by the
+    /// open tabs, the folds and what this launch keeps per flow (decision 116). `Some(message)`
+    /// on a refusal, for the row or the title that asked to show it.
+    pub async fn move_flows(self, workspace: WorkspaceStore, op: MutateOp) -> Option<String> {
+        match applied(vec![op]).await {
+            Ok(result) => {
+                let moved = result.map(|result| result.moved).unwrap_or_default();
+                self.follow_moved(workspace, &moved);
+                None
+            }
+            Err(error) => Some(error.message),
+        }
+    }
+
+    fn follow_moved(mut self, workspace: WorkspaceStore, moved: &[protocol::Moved]) {
+        if moved.is_empty() {
+            return;
+        }
+        workspace.moved(moved);
+        for pair in moved {
+            rekey(&mut self.flow_scenarios, &pair.from, &pair.to);
+            rekey(&mut self.flow_timeouts, &pair.from, &pair.to);
+            rekey(&mut self.flow_scripts_write, &pair.from, &pair.to);
+        }
+    }
+}
+
+/// Moves what a map keeps under a flow's old id to its new one.
+fn rekey<V: 'static>(map: &mut Signal<HashMap<String, V>>, from: &str, to: &str) {
+    if map.peek().contains_key(from) {
+        let mut map = map.write();
+        if let Some(value) = map.remove(from) {
+            map.insert(to.to_owned(), value);
+        }
+    }
 }
 
 /// The method a new request was made with, saved as Save writes any edit: only the two values

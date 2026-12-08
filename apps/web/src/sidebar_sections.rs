@@ -20,26 +20,26 @@ use crate::popover::{Align, Anchor};
 use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
 
-const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
+pub(crate) const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
 const TOGGLE: &str = "flex min-w-0 items-center gap-1 rounded-sm text-xs font-medium text-ink-dim hover:text-ink";
-const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
-const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
+pub(crate) const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
+pub(crate) const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
 /// A lower section is as tall as its rows and gives way only when Collections reaches its floor;
 /// then it scrolls. Environments keeps its rows, up to a third of the column, so a long Agents
 /// list cannot squeeze the environments down to one row.
 const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
-const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
-const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
+pub(crate) const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
+pub(crate) const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
 /// The gap under the last row is a pseudo-element, not padding: padding would hold a shutting
 /// list open by its own height.
-const LIST: &str = "min-h-0 overflow-y-auto after:block after:h-1";
-const LIST_MOVING: &str = "min-h-0 overflow-hidden after:block after:h-1";
+pub(crate) const LIST: &str = "min-h-0 overflow-y-auto after:block after:h-1";
+pub(crate) const LIST_MOVING: &str = "min-h-0 overflow-hidden after:block after:h-1";
 /// The tree's row: a 7ch lead column, then the name, then the meta, so the three sections share
 /// their edges.
-const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutter text-left";
-const LEAD: &str = "flex shrink-0 items-center justify-end gap-0.5 overflow-hidden font-mono text-2xs";
-const LEAD_WIDTH: &str = "width: 7ch";
-const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
+pub(crate) const ROW: &str = "group flex h-row w-full min-w-0 items-center gap-1.5 pr-gutter text-left";
+pub(crate) const LEAD: &str = "flex shrink-0 items-center justify-end gap-0.5 overflow-hidden font-mono text-2xs";
+pub(crate) const LEAD_WIDTH: &str = "width: 7ch";
+pub(crate) const NAME: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const NAME_CHOSEN: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
 const META: &str = "shrink-0 text-2xs tabular-nums text-ink-faint";
 /// An environment row's send-with control. Every row keeps its room, so the names and metas share
@@ -48,7 +48,7 @@ const RADIO: &str =
     "flex h-full shrink-0 items-center rounded-sm px-1 transition-[color,opacity] duration-(--duration-press) ease-out";
 const RADIO_CHOSEN: &str = "text-accent";
 const RADIO_IDLE: &str = "text-glyph opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100";
-const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
+pub(crate) const EMPTY: &str = "px-3 py-2 text-xs text-ink-faint";
 /// What the sidebar and Settings → MCP both say before any agent called.
 pub const NO_AGENT_YET: &str = "No agent has called preman yet.";
 /// One tree level, as Collections steps it: a request sits one under its agent, its calls one
@@ -126,75 +126,7 @@ pub fn SectionToggle(section: Section, label: String, #[props(default)] label_id
     }
 }
 
-const NEW_FLOW: &str = "New flow";
-const NEW_FLOW_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink disabled:opacity-40";
-
-/// The workspace's flows, one row each, under Collections (plan 034, decision 19). A row opens
-/// the flow's canvas; the header's add button asks a name and makes an empty one.
-#[component]
-pub fn FlowsSection() -> Element {
-    let layout = use_context::<LayoutStore>();
-    let workspace = use_context::<WorkspaceStore>();
-    let session = use_context::<SessionStore>();
-    let fold = use_fold(Section::Flows.open(layout));
-    let closed = workspace.root.read().is_none();
-    let tree = workspace.tree.read().clone();
-    let active = workspace.tabs.read().active.clone();
-    let flows: Vec<(String, String)> = tree.flows().map(|node| (node.id.clone(), node.name.clone())).collect();
-    rsx! {
-        section { id: "sidebar-flows", class: if fold.present() { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Flows",
-            div { class: HEADER,
-                SectionToggle { section: Section::Flows, label: "Flows" }
-                div { class: "flex-1" }
-                button {
-                    r#type: "button",
-                    id: "sidebar-new-flow",
-                    class: NEW_FLOW_BUTTON,
-                    aria_label: NEW_FLOW,
-                    title: NEW_FLOW,
-                    disabled: closed,
-                    onclick: move |_| {
-                        session
-                            .ask_name(
-                                NEW_FLOW.to_owned(),
-                                "Create",
-                                String::new(),
-                                move |name| session.mutate_and_open(workspace, MutateOp::CreateFlow { name }),
-                            );
-                    },
-                    {glyph(icons::ADD, ICON_SIZE, "")}
-                }
-            }
-            if fold.present() {
-                div {
-                    class: if fold.moving() { LIST_MOVING } else { LIST },
-                    role: "list",
-                    onmounted: move |event| fold.mounted(&event),
-                    if closed {
-                        p { class: EMPTY, "No workspace is open." }
-                    } else if flows.is_empty() {
-                        p { class: EMPTY, "No flows yet." }
-                    }
-                    for (id, name) in flows {
-                        div { key: "{id}", role: "listitem",
-                            button {
-                                r#type: "button",
-                                class: if active.as_deref() == Some(id.as_str()) { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
-                                "data-flow": "{id}",
-                                onclick: {
-                                    let id = id.clone();
-                                    move |_| open_node(workspace, &id)
-                                },
-                                span { class: LEAD, style: LEAD_WIDTH, {glyph(icons::FLOW, MARK_SIZE, "text-glyph")} }
-                                span { class: NAME, "{name}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+pub(crate) const NEW_FLOW_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink disabled:opacity-40";
 
 /// The menu of one environment, opened by a right-click or the menu key on its row.
 #[derive(Clone, PartialEq)]
@@ -644,10 +576,12 @@ fn here(workspace: WorkspaceStore, call: &McpCall) -> Option<(String, String)> {
     }
     let target = call.target.as_deref()?;
     let tree = workspace.tree.peek();
-    if let Some(node) = tree.get(target).filter(|node| !node.kind.is_group()) {
+    let opens =
+        |node: &&protocol::CatalogNode| !node.kind.is_group() && node.kind != protocol::CatalogNodeKind::FlowFolder;
+    if let Some(node) = tree.get(target).filter(opens) {
         return Some((node.id.clone(), node.name.clone()));
     }
-    let requests = || tree.nodes.iter().filter(|node| !node.kind.is_group());
+    let requests = || tree.nodes.iter().filter(opens);
     if target.contains(PATH_SEPARATOR) {
         let path_of = |id: &str| {
             let mut names: Vec<&str> = tree
