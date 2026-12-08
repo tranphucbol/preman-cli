@@ -25,7 +25,9 @@ lists every command.
   AppImage and `.deb` on Linux, NSIS on Windows)
 - `cargo xtask e2e [build|sample|live]` - the WebdriverIO suites in `tests/e2e`; both by default
 - `cargo xtask e2e headless [build|sample|live]` - the same suites in a Linux Docker box with
-  virtual displays, several apps at once, nothing on this screen (record 098)
+  virtual displays, several apps at once, nothing on this screen (record 098). Local e2e runs use
+  it by default; the on-screen `cargo xtask e2e` is only for looking at the app. A
+  `PREMAN_SCREENSHOT_DIR` on this machine is mounted into the box, so specs' screenshots land there
 - `cargo xtask perf` - the budgets that need a window (`docs/performance.md`)
 - `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/`, then copy them over
   `docs/media/`, which the README shows, in the same commit (record 080)
