@@ -520,6 +520,56 @@ fn given_a_block_allowed_to_update_the_environment_when_run_then_its_script_valu
     assert!(!after.contains(origin()), "{after}");
 }
 
+/// Takes Login's own setting away, so the flow's or the workspace's decides (record 115), and
+/// writes `preman` as the workspace's `.postman/preman.yaml`.
+fn inherit_on_login(case: &Case, preman: &str) -> PathBuf {
+    let flow = case.flow("login-profile.flow");
+    let text = std::fs::read_to_string(&flow).expect("the flow");
+    let mut doc: Value = serde_json::from_str(&text).expect("the flow is JSON");
+    doc["flow"]["nodes"]["l0gin001"]["config"]
+        .as_object_mut()
+        .expect("Login's config")
+        .remove("scriptsModifyEnvVars");
+    std::fs::write(&flow, serde_json::to_string_pretty(&doc).expect("JSON")).expect("written");
+    let dir = case.root.join(".postman");
+    std::fs::create_dir_all(&dir).expect("the .postman dir");
+    std::fs::write(dir.join("preman.yaml"), preman).expect("preman.yaml");
+    case.root.join("postman/environments/QC.environment.yaml")
+}
+
+#[test]
+fn given_a_block_without_its_own_setting_when_the_flow_allows_what_the_workspace_refuses_then_the_flow_wins()
+ {
+    let case = Case::new();
+    let environment = inherit_on_login(
+        &case,
+        "flows:\n  scriptsModifyEnvVars: false\n  files:\n    postman/flows/login-profile.flow:\n      scriptsModifyEnvVars: true\n",
+    );
+    let output = case.run(origin(), &[]);
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let after = std::fs::read_to_string(&environment).expect("the environment");
+    assert!(after.contains(&format!("value: '{TOKEN}'")), "{after}");
+}
+
+#[test]
+fn given_a_block_without_its_own_setting_when_the_workspace_refuses_then_the_run_says_what_it_did_not_save()
+ {
+    let case = Case::new();
+    let environment = inherit_on_login(&case, "flows:\n  scriptsModifyEnvVars: false\n");
+    let before = std::fs::read_to_string(&environment).expect("the environment");
+    let output = case.run(origin(), &[]);
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        std::fs::read_to_string(&environment).expect("the environment"),
+        before
+    );
+    let said = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(
+        said.contains("scripts may not update the environment (from the workspace)"),
+        "{said}"
+    );
+}
+
 #[test]
 fn given_no_save_when_a_block_allowed_to_update_the_environment_runs_then_the_env_file_is_unchanged()
  {

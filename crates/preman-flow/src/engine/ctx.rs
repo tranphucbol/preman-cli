@@ -23,11 +23,13 @@ use super::schedule::{GraphRun, run_nested};
 use super::scripts::Scripts;
 use super::{FlowEventSink, FlowRunArgs, NodeError};
 use crate::wire::{
-    FlowEnvelope, FlowEvent, Frame, FrameKey, ItemPreview, Level, PACKET_PREVIEW_BYTES, PacketId,
-    PacketRef, Record, ResolvedInput, Verdict,
+    EnvValue, EnvWrite, FlowEnvelope, FlowEvent, Frame, FrameKey, ItemPreview, Level,
+    PACKET_PREVIEW_BYTES, PacketId, PacketRef, Record, ResolvedInput, Verdict,
 };
 
 const PACKET_CONTENT_TYPE: &str = "application/json";
+/// Why a script's environment write was dropped when every layer allowed it.
+const NO_SAVE: &str = "the run was started with --no-save";
 /// Events the run's own log keeps from its start, and from its end: a source left listening
 /// for hours must not grow it without bound. The sink still sees every one.
 const LOG_HEAD: usize = 50_000;
@@ -353,6 +355,7 @@ impl NodeCtx {
             level,
             text: text.into(),
             record,
+            environment: None,
         });
     }
 
@@ -417,6 +420,20 @@ impl NodeCtx {
     /// Runs one request on the runner. Requests wait their turn: one at a time, in the order
     /// they were ready (decision 10).
     pub async fn run_request(&self, job: RequestJob) -> Result<RunSelectionResult, PremanError> {
+        let refused = match (job.save, self.shared.args.save) {
+            (false, _) => Some(format!(
+                "scripts may not update the environment (from {})",
+                job.save_from.from_where()
+            )),
+            (true, false) => Some(NO_SAVE.to_owned()),
+            (true, true) => None,
+        };
+        // Read before the request writes, so what the environment had is known after.
+        let before: IndexMap<String, String> = self
+            .shared
+            .environment()
+            .map(|values| values.borrow().clone())
+            .unwrap_or_default();
         let result = self
             .shared
             .requests
@@ -428,26 +445,57 @@ impl NodeCtx {
                 self.graph.stop.clone(),
             )
             .await?;
-        if let Some(report) = result.outcome.as_ref().map(RunOutcome::report)
-            && let Some(to) = report.saved_to.as_deref()
+        let Some(report) = result.outcome.as_ref().map(RunOutcome::report) else {
+            return Ok(result);
+        };
+        let values = |set: &IndexMap<String, String>| -> Vec<EnvValue> {
+            set.iter()
+                .map(|(key, value)| EnvValue {
+                    key: key.clone(),
+                    value: value.clone(),
+                    before: before.get(key).cloned(),
+                })
+                .collect()
+        };
+        if let Some(to) = report.saved_to.as_deref()
             && !report.saved_vars.is_empty()
         {
             self.shared.saved(&report.saved_vars);
-            let pairs: Vec<String> = report
-                .saved_vars
-                .iter()
-                .map(|(key, value)| format!("{key}={value}"))
-                .collect();
             let to = Path::new(to)
                 .strip_prefix(&self.shared.workspace.root)
                 .map_or_else(|_| to.to_owned(), |file| file.display().to_string());
-            self.note(
+            self.environment_note(
                 Level::Info,
-                format!("saved {} → {to}", pairs.join(" ")),
-                None,
+                EnvWrite {
+                    file: Some(to),
+                    refused: None,
+                    values: values(&report.saved_vars),
+                },
+            );
+        } else if let Some(why) = refused
+            && !report.unsaved_vars.is_empty()
+        {
+            self.environment_note(
+                Level::Warn,
+                EnvWrite {
+                    file: None,
+                    refused: Some(why),
+                    values: values(&report.unsaved_vars),
+                },
             );
         }
         Ok(result)
+    }
+
+    fn environment_note(&self, level: Level, write: EnvWrite) {
+        self.shared.emitter.emit(FlowEvent::Note {
+            node: self.node_id(),
+            firing: self.firing,
+            level,
+            text: write.sentence(),
+            record: None,
+            environment: Some(write),
+        });
     }
 
     /// Runs `flow` inside this firing, with `inputs` as its Start values; its Output keys come
@@ -519,6 +567,7 @@ mod tests {
             level: Level::Info,
             text: text.to_owned(),
             record: None,
+            environment: None,
         }
     }
 

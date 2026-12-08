@@ -13,7 +13,7 @@ use preman_runner::{
 
 use super::FlowRunArgs;
 use super::ctx::{Emitter, RunShared};
-use crate::wire::{FlowEvent, NodeId};
+use crate::wire::{FlowEvent, NodeId, SettingLayer};
 
 /// One request to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,8 +24,10 @@ pub struct RequestJob {
     /// The node's request variables: local scope, over `--var`.
     pub vars: IndexMap<String, String>,
     /// Postman's "Allow scripts to update environment variables": what the request's scripts set
-    /// with `pm.environment.set` is written to the run's environment file (record 114).
+    /// with `pm.environment.set` is written to the run's environment file (records 114, 115).
     pub save: bool,
+    /// Which layer said `save`: the block, the flow, the workspace or Postman's default.
+    pub save_from: SettingLayer,
 }
 
 pub(crate) struct RequestBridge {

@@ -94,10 +94,10 @@
         "key": "scriptsModifyEnvVars",
         "label": "Allow scripts to update environment variables",
         "kind": {
-          "kind": "bool"
+          "kind": "layered"
         },
         "required": false,
-        "help": "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are."
+        "help": "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are. Unset, it takes the flow's setting, then the workspace's, then on."
       },
       {
         "key": "ignoreTestResults",
@@ -118,7 +118,7 @@
     "fire": "all",
     "concurrency": "serial",
     "role": "router",
-    "starts": "{\"scriptsModifyEnvVars\":true,\"trackGlobalEnvironment\":true}"
+    "starts": "{\"trackGlobalEnvironment\":true}"
   },
   {
     "typeId": "portal/in@1",

@@ -1,5 +1,6 @@
 //! A request block's scripts and the run's environment: Postman's "Allow scripts to update
-//! environment variables" (`scriptsModifyEnvVars`), record 114.
+//! environment variables" (`scriptsModifyEnvVars`), records 114 and 115: the block's own
+//! setting, else the flow's, else the workspace's in `.postman/preman.yaml`, else on.
 
 mod support;
 
@@ -96,7 +97,7 @@ fn chained(writes: Option<bool>) -> Value {
     )
 }
 
-fn workspace() -> Ws {
+fn workspace_with_requests() -> Ws {
     let ws = Ws::new();
     write_request(&ws, "Save Order", SAVE_REQUEST);
     write_request(&ws, "Send Order", SEND_REQUEST);
@@ -131,7 +132,7 @@ fn notes(outcome: &FlowOutcome, node: &str) -> Vec<String> {
 #[test]
 fn given_a_request_allowed_to_update_the_environment_when_its_script_sets_a_value_then_the_next_request_sends_it_and_the_file_keeps_it()
  {
-    let ws = workspace();
+    let ws = workspace_with_requests();
     let outcome = ran(&ws, &chained(Some(true)), &run_args());
     assert_eq!(
         outcome.outputs["sent"]["body"]["query"]["order"],
@@ -153,13 +154,16 @@ fn given_a_request_allowed_to_update_the_environment_when_its_script_sets_a_valu
 #[test]
 fn given_a_request_not_allowed_to_update_the_environment_when_its_script_sets_a_value_then_the_next_request_sends_the_old_one()
  {
-    let ws = workspace();
+    let ws = workspace_with_requests();
     let outcome = ran(&ws, &chained(Some(false)), &run_args());
     assert_eq!(
         outcome.outputs["sent"]["body"]["query"]["order"],
         json!("o-old")
     );
-    assert!(notes(&outcome, "s4ve0001").is_empty());
+    assert_eq!(
+        notes(&outcome, "s4ve0001"),
+        ["not saved order_no=o-42: scripts may not update the environment (from this block)"]
+    );
     assert_eq!(
         std::fs::read_to_string(environment_file(&ws)).expect("the environment"),
         ENVIRONMENT_FILE
@@ -167,26 +171,90 @@ fn given_a_request_not_allowed_to_update_the_environment_when_its_script_sets_a_
 }
 
 #[test]
-fn given_a_request_block_without_the_setting_when_its_script_sets_a_value_then_nothing_is_written()
-{
-    let ws = workspace();
+fn given_a_request_block_without_the_setting_and_nothing_else_set_when_its_script_sets_a_value_then_it_is_written()
+ {
+    let ws = workspace_with_requests();
     let sent = sent_order(&ws, &chained(None), &run_args());
-    assert_eq!(sent, json!("o-old"));
-    assert_eq!(
-        std::fs::read_to_string(environment_file(&ws)).expect("the environment"),
-        ENVIRONMENT_FILE
-    );
+    assert_eq!(sent, json!("o-42"));
+    let after = std::fs::read_to_string(environment_file(&ws)).expect("the environment");
+    assert!(after.contains("value: o-42"), "{after}");
+}
+
+/// `.postman/preman.yaml` saying `flow` for this test's flow and `workspace` for every flow.
+fn layered(ws: &Ws, flow: Option<bool>, workspace: Option<bool>) {
+    if flow.is_none() && workspace.is_none() {
+        return;
+    }
+    let mut text = String::from("flows:\n");
+    if let Some(on) = workspace {
+        text.push_str(&format!("  scriptsModifyEnvVars: {on}\n"));
+    }
+    if let Some(on) = flow {
+        text.push_str(&format!(
+            "  files:\n    postman/flows/{FLOW}:\n      scriptsModifyEnvVars: {on}\n"
+        ));
+    }
+    let dir = ws.root().join(".postman");
+    std::fs::create_dir_all(&dir).expect("the .postman dir");
+    std::fs::write(dir.join("preman.yaml"), text).expect("preman.yaml is written");
+}
+
+#[test]
+fn given_every_layer_combination_when_run_then_the_nearest_setting_decides_and_says_where_it_came_from()
+ {
+    let layers = [None, Some(false), Some(true)];
+    for block in layers {
+        for flow in layers {
+            for workspace in layers {
+                let ws = workspace_with_requests();
+                layered(&ws, flow, workspace);
+                let (on, from) = match (block, flow, workspace) {
+                    (Some(on), _, _) => (on, "this block"),
+                    (None, Some(on), _) => (on, "the flow"),
+                    (None, None, Some(on)) => (on, "the workspace"),
+                    (None, None, None) => (true, "Postman's default"),
+                };
+                let case = format!("block {block:?}, flow {flow:?}, workspace {workspace:?}");
+                let outcome = ran(&ws, &chained(block), &run_args());
+                let sent = &outcome.outputs["sent"]["body"]["query"]["order"];
+                assert_eq!(sent, &json!(if on { "o-42" } else { "o-old" }), "{case}");
+                let said = notes(&outcome, "s4ve0001");
+                if on {
+                    assert_eq!(
+                        said,
+                        ["saved order_no=o-42 → postman/environments/QC.environment.yaml"],
+                        "{case}"
+                    );
+                } else {
+                    assert_eq!(
+                        said,
+                        [format!(
+                            "not saved order_no=o-42: scripts may not update the environment (from {from})"
+                        )],
+                        "{case}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
 fn given_a_run_that_saves_nothing_when_a_block_allows_updates_then_the_file_is_unchanged() {
-    let ws = workspace();
+    let ws = workspace_with_requests();
     let args = FlowRunArgs {
         save: false,
         ..run_args()
     };
-    let sent = sent_order(&ws, &chained(Some(true)), &args);
-    assert_eq!(sent, json!("o-old"));
+    let outcome = ran(&ws, &chained(Some(true)), &args);
+    assert_eq!(
+        outcome.outputs["sent"]["body"]["query"]["order"],
+        json!("o-old")
+    );
+    assert_eq!(
+        notes(&outcome, "s4ve0001"),
+        ["not saved order_no=o-42: the run was started with --no-save"]
+    );
     assert_eq!(
         std::fs::read_to_string(environment_file(&ws)).expect("the environment"),
         ENVIRONMENT_FILE
@@ -196,7 +264,7 @@ fn given_a_run_that_saves_nothing_when_a_block_allows_updates_then_the_file_is_u
 #[test]
 fn given_a_configuration_read_before_a_request_saves_when_it_is_read_again_then_it_has_the_new_value()
  {
-    let ws = workspace();
+    let ws = workspace_with_requests();
     let mut doc = chained(Some(true));
     let config = "c0nf1g01";
     doc["flow"]["config"]["definitions"][config] = json!({

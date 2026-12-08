@@ -175,6 +175,8 @@ pub fn inspect(flow: &RawFlow, ws: &Workspace) -> FlowView {
                 name: scenario.name,
             })
             .collect(),
+        // A preman.yaml that does not read is each request block's problem, said there.
+        scripts_write: super::view::scripts_write(ws, &flow.path).unwrap_or_default(),
     }
 }
 

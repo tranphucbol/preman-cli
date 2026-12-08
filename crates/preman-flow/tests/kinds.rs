@@ -26,7 +26,7 @@ fn sample(kind: &FieldKind) -> Value {
         FieldKind::Text | FieldKind::Template | FieldKind::ConnectionRef => json!("sample"),
         FieldKind::Number => json!(1),
         FieldKind::Duration => json!(SAMPLE_DURATION_MS),
-        FieldKind::Bool => json!(false),
+        FieldKind::Bool | FieldKind::Layered => json!(false),
         FieldKind::Choice { options, .. } => {
             json!(options.first().map(|option| option.to_string()))
         }

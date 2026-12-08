@@ -22,19 +22,20 @@ use crate::kind::{
     KindDescriptor, NodeKind, PaletteGroup, PortRole, PortSide, PortSource, PortSpec, Role,
     ValueShape, text,
 };
-use crate::wire::FailedTest;
+use crate::wire::{FailedTest, SettingLayer};
 
 const ELEMENT: &str = "element";
 const VARIABLES: &str = "requestVariables";
 const VARIABLE_PREFIX: &str = "requestVariables|";
 const PARSE_BODY: &str = "parseBody";
 const IGNORE_TESTS: &str = "ignoreTestResults";
-/// Postman's "Allow scripts to update environment variables". Postman writes it on every request
-/// block, on by default; a block without it, as preman wrote them before record 114, is off.
+/// Postman's "Allow scripts to update environment variables". A block without it takes the
+/// flow's, then the workspace's, then Postman's default, which is on (record 115).
 const SCRIPTS_WRITE: &str = "scriptsModifyEnvVars";
-/// Postman's settings for a new request block, as its files have them. `trackGlobalEnvironment`
-/// is kept for Postman and read by nothing here (record 114).
-const STARTS: &str = r#"{"scriptsModifyEnvVars":true,"trackGlobalEnvironment":true}"#;
+/// What a new request block starts with. `trackGlobalEnvironment`, which every Postman block has,
+/// is kept for Postman and read by nothing here. No `scriptsModifyEnvVars`: a new block takes the
+/// flow's and the workspace's say until someone sets its own (record 115).
+const STARTS: &str = r#"{"trackGlobalEnvironment":true}"#;
 const SUCCESS: &str = "success";
 const FAILURE: &str = "failure";
 /// Postman's port for "run after": the samples connect it without a value.
@@ -140,10 +141,10 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
         FieldSpec {
             key: text(SCRIPTS_WRITE),
             label: text("Allow scripts to update environment variables"),
-            kind: FieldKind::Bool,
+            kind: FieldKind::Layered,
             required: false,
             help: Some(text(
-                "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are.",
+                "What its scripts set with pm.environment.set is written to the run's environment, for the blocks after it and the next run. Its request variables never are. Unset, it takes the flow's setting, then the workspace's, then on.",
             )),
         },
         FieldSpec {
@@ -163,7 +164,6 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
     fire: FireRule::All,
     concurrency: Concurrency::Serial,
     role: Role::Router,
-    // Postman's defaults for a new request block: scripts update the environment.
     starts: Some(text(STARTS)),
 };
 
@@ -177,6 +177,8 @@ struct RequestNode {
     parse_body: String,
     ignore_tests: bool,
     saves: bool,
+    /// Where `saves` came from, for the note a refused write leaves.
+    saves_from: SettingLayer,
 }
 
 impl NodeKind for Request {
@@ -221,6 +223,9 @@ impl NodeKind for Request {
                 "parseBody \"{parse_body}\" is not one of {PARSE_AUTO}, {PARSE_JSON}, {PARSE_TEXT}"
             )));
         }
+        let (saves, saves_from) = ws
+            .scripts_write()?
+            .of(config.get(SCRIPTS_WRITE).and_then(Value::as_bool));
         Ok(Box::new(RequestNode {
             ports,
             file: entry.file.clone(),
@@ -231,10 +236,8 @@ impl NodeKind for Request {
                 .get(IGNORE_TESTS)
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            saves: config
-                .get(SCRIPTS_WRITE)
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            saves,
+            saves_from,
         }))
     }
 }
@@ -426,6 +429,7 @@ impl CompiledNode for RequestNode {
                     file: self.file.clone(),
                     vars,
                     save: self.saves,
+                    save_from: self.saves_from,
                 })
                 .await;
             let result = match result {

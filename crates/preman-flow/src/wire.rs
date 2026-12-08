@@ -106,6 +106,10 @@ pub enum FlowEvent {
         level: Level,
         text: String,
         record: Option<Record>,
+        /// What a request block's scripts set in the environment, saved or refused: the page
+        /// draws it as a table, and `text` says it in one line (record 115).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<EnvWrite>,
     },
     FiringEnd {
         node: NodeId,
@@ -222,6 +226,49 @@ pub struct Record {
     pub title: String,
     pub fields: Vec<(String, String)>,
     pub body: Option<PacketRef>,
+}
+
+/// What a request's scripts set with `pm.environment.set`, and whether it reached the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvWrite {
+    /// The environment file, from the workspace root; `None` when nothing was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Why nothing was written, as `scripts may not update the environment (from the flow)`;
+    /// `None` when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    pub values: Vec<EnvValue>,
+}
+
+impl EnvWrite {
+    /// `saved a=1 b=2 → postman/environments/QC.environment.yaml`, or `not saved a=1: why`: the
+    /// note's text, and the line the command line prints under the firing.
+    #[must_use]
+    pub fn sentence(&self) -> String {
+        let pairs = self
+            .values
+            .iter()
+            .map(|value| format!("{}={}", value.key, value.value))
+            .collect::<Vec<_>>()
+            .join(" ");
+        match (&self.refused, &self.file) {
+            (Some(why), _) => format!("not saved {pairs}: {why}"),
+            (None, Some(file)) => format!("saved {pairs} → {file}"),
+            (None, None) => format!("saved {pairs}"),
+        }
+    }
+}
+
+/// One variable a script set: its new value, and the one the environment had, when known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvValue {
+    pub key: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
 }
 
 /// An item from a resource: `offset 1042 · p3`, its key, its headers and its body.
@@ -549,6 +596,76 @@ pub struct FlowView {
     pub problems: Vec<String>,
     pub warnings: Vec<String>,
     pub scenarios: Vec<ScenarioView>,
+    /// What a request block with no setting of its own takes for "Allow scripts to update
+    /// environment variables" (record 115).
+    #[serde(default, skip_serializing_if = "ScriptsWrite::is_unset")]
+    pub scripts_write: ScriptsWrite,
+}
+
+/// Where a request block's "Allow scripts to update environment variables" came from: its own
+/// value, the flow's, the workspace's, or Postman's default, which is on (record 115).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingLayer {
+    Block,
+    Flow,
+    Workspace,
+    #[default]
+    Default,
+}
+
+impl SettingLayer {
+    /// How a note or the side panel says where a value came from.
+    #[must_use]
+    pub fn from_where(self) -> &'static str {
+        match self {
+            Self::Block => "this block",
+            Self::Flow => "the flow",
+            Self::Workspace => "the workspace",
+            Self::Default => "Postman's default",
+        }
+    }
+}
+
+/// What the flow and the workspace say about request blocks' scripts updating the environment,
+/// as `.postman/preman.yaml` keeps it; `None` is unsaid (record 115).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptsWrite {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<bool>,
+}
+
+impl ScriptsWrite {
+    /// Postman's default for a new request block: scripts may update the environment.
+    pub const DEFAULT: bool = true;
+
+    #[must_use]
+    pub fn is_unset(&self) -> bool {
+        self.flow.is_none() && self.workspace.is_none()
+    }
+
+    /// What a block whose own value is `own` does, and which layer said so: the block's own
+    /// value, else the flow's, else the workspace's, else on.
+    #[must_use]
+    pub fn of(&self, own: Option<bool>) -> (bool, SettingLayer) {
+        [
+            (own, SettingLayer::Block),
+            (self.flow, SettingLayer::Flow),
+            (self.workspace, SettingLayer::Workspace),
+        ]
+        .into_iter()
+        .find_map(|(value, layer)| value.map(|on| (on, layer)))
+        .unwrap_or((Self::DEFAULT, SettingLayer::Default))
+    }
+
+    /// What a block with no value of its own takes.
+    #[must_use]
+    pub fn inherited(&self) -> (bool, SettingLayer) {
+        self.of(None)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

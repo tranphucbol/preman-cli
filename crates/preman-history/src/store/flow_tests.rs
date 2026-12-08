@@ -579,6 +579,7 @@ fn given_events_in_many_bytes_a_character_when_ended_then_the_run_weighs_their_b
         level: preman_flow::wire::Level::Info,
         text: wide.clone(),
         record: None,
+        environment: None,
     });
     run.end(Vec::new());
     let kept = record(&history, &run);

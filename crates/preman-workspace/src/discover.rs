@@ -72,6 +72,13 @@ const PREMAN_CONFIG_FILE: &str = "preman.yaml";
 pub const PROTOS_KEY: &str = "protos";
 pub const INCLUDE_DIRS_KEY: &str = "includeDirs";
 
+/// Where `.postman/preman.yaml` keeps the flow settings of the workspace and of each flow
+/// (record 115): `flows.scriptsModifyEnvVars`, and `flows.files.<flow path>.scriptsModifyEnvVars`.
+pub const FLOWS_KEY: &str = "flows";
+pub const FLOW_FILES_KEY: &str = "files";
+/// Postman's name for a request block's "Allow scripts to update environment variables".
+pub const SCRIPTS_WRITE_KEY: &str = "scriptsModifyEnvVars";
+
 /// `tls/certs.ts`'s `TlsCertInput`: `config.ts` imports it from there, and so does this.
 pub use preman_tls::certs::TlsCertInput;
 
@@ -84,6 +91,30 @@ pub struct PremanConfig {
     pub include_dirs: Vec<String>,
     /// Directory the config's relative paths resolve against: `<root>/.postman`.
     pub base_dir: String,
+    /// The flow settings under `flows:` (record 115).
+    pub flows: FlowSettings,
+}
+
+/// What a workspace says about its flows, and what it keeps for each flow, by the flow file's
+/// path from the workspace root. They live here, not in the flow file, because Postman writes a
+/// flow file from its own model and keeps no key it does not know (record 115).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FlowSettings {
+    /// Whether request blocks' scripts may update the environment, for every flow.
+    pub scripts_write: Option<bool>,
+    /// The same, for one flow, by `postman/flows/<name>.flow`.
+    pub files: Vec<(String, Option<bool>)>,
+}
+
+impl FlowSettings {
+    /// What this workspace keeps for the flow at `flow` (a path from the workspace root).
+    #[must_use]
+    pub fn scripts_write_of(&self, flow: &str) -> Option<bool> {
+        self.files
+            .iter()
+            .find(|(path, _)| path == flow)
+            .and_then(|(_, value)| *value)
+    }
 }
 
 impl PremanConfig {
@@ -140,7 +171,28 @@ pub fn load_preman_config(ws: &Workspace) -> Result<Option<PremanConfig>, Preman
             _ => Vec::new(),
         },
         base_dir: path::dirname(&file),
+        flows: flow_settings(data.get(FLOWS_KEY)),
     }))
+}
+
+fn flow_settings(flows: Option<&Value>) -> FlowSettings {
+    let allowed = |settings: &Value| match settings.get(SCRIPTS_WRITE_KEY) {
+        Some(Value::Bool(on)) => Some(*on),
+        _ => None,
+    };
+    let Some(flows) = flows else {
+        return FlowSettings::default();
+    };
+    FlowSettings {
+        scripts_write: allowed(flows),
+        files: match flows.get(FLOW_FILES_KEY).and_then(Value::as_map) {
+            Some(files) => files
+                .iter()
+                .map(|(path, settings)| (path.clone(), allowed(settings)))
+                .collect(),
+            None => Vec::new(),
+        },
+    }
 }
 
 /// The `<root>` of every shape error but a group definition's.

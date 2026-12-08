@@ -220,6 +220,27 @@
     },
     {
       "event": {
+        "type": "note",
+        "node": "l0gin001",
+        "firing": 1,
+        "level": "warn",
+        "text": "not saved token=jwt-123: scripts may not update the environment (from this block)",
+        "record": null,
+        "environment": {
+          "refused": "scripts may not update the environment (from this block)",
+          "values": [
+            {
+              "key": "token",
+              "value": "jwt-123",
+              "before": ""
+            }
+          ]
+        }
+      },
+      "seq": 18
+    },
+    {
+      "event": {
         "type": "emit",
         "node": "l0gin001",
         "firing": 1,
@@ -232,7 +253,7 @@
           1
         ]
       },
-      "seq": 18
+      "seq": 19
     },
     {
       "event": {
@@ -242,7 +263,7 @@
         "status": "ok",
         "error": null
       },
-      "seq": 19
+      "seq": 20
     },
     {
       "event": {
@@ -260,7 +281,7 @@
           }
         ]
       },
-      "seq": 20
+      "seq": 21
     },
     {
       "event": {
@@ -290,7 +311,7 @@
           }
         ]
       },
-      "seq": 21
+      "seq": 22
     },
     {
       "event": {
@@ -301,7 +322,7 @@
           "type": "run-start"
         }
       },
-      "seq": 22
+      "seq": 23
     },
     {
       "event": {
@@ -312,7 +333,7 @@
           "type": "request-start"
         }
       },
-      "seq": 23
+      "seq": 24
     },
     {
       "event": {
@@ -323,7 +344,7 @@
           "type": "request-sent"
         }
       },
-      "seq": 24
+      "seq": 25
     },
     {
       "event": {
@@ -334,7 +355,7 @@
           "type": "response-head"
         }
       },
-      "seq": 25
+      "seq": 26
     },
     {
       "event": {
@@ -345,7 +366,7 @@
           "type": "test"
         }
       },
-      "seq": 26
+      "seq": 27
     },
     {
       "event": {
@@ -356,7 +377,7 @@
           "type": "request-end"
         }
       },
-      "seq": 27
+      "seq": 28
     },
     {
       "event": {
@@ -367,7 +388,7 @@
           "type": "run-end"
         }
       },
-      "seq": 28
+      "seq": 29
     },
     {
       "event": {
@@ -384,7 +405,7 @@
           5
         ]
       },
-      "seq": 29
+      "seq": 30
     },
     {
       "event": {
@@ -394,7 +415,7 @@
         "status": "ok",
         "error": null
       },
-      "seq": 30
+      "seq": 31
     },
     {
       "event": {
@@ -412,7 +433,7 @@
           }
         ]
       },
-      "seq": 31
+      "seq": 32
     },
     {
       "event": {
@@ -426,7 +447,7 @@
           }
         ]
       },
-      "seq": 32
+      "seq": 33
     },
     {
       "event": {
@@ -436,7 +457,7 @@
         "status": "ok",
         "error": null
       },
-      "seq": 33
+      "seq": 34
     },
     {
       "event": {
@@ -454,7 +475,7 @@
           }
         }
       },
-      "seq": 34
+      "seq": 35
     },
     {
       "event": {
@@ -464,7 +485,7 @@
         "status": "ok",
         "error": null
       },
-      "seq": 35
+      "seq": 36
     },
     {
       "event": {
@@ -496,7 +517,7 @@
           "nodes": 5
         }
       },
-      "seq": 36
+      "seq": 37
     }
   ]
 }

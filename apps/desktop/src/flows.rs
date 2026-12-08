@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use preman_api::PremanError;
+use preman_api::flow_settings::{SettingScope, set_scripts_write as set_scripts_write_in};
 use preman_api::host::{EngineHost, NodeDocument, resolve_within_root};
 use preman_flow::wire::{Canceller, FlowDocument, FlowEditOp, FlowEnvelope};
 use preman_flow::{FlowEventSink, FlowPorts, FlowRunArgs, RawFlow, compile, inspect, read_flow, run_flow};
@@ -99,6 +100,26 @@ pub fn schema_from_example(json: &str) -> Result<serde_json::Value, EngineError>
             details: Vec::new(),
             exit_code: 1,
         })
+}
+
+/// Writes whether request blocks' scripts may update the environment, for the flow `node_id` or
+/// for every flow (record 115), and answers what the flow now reads.
+pub fn set_scripts_write(
+    root: &str,
+    node_id: &str,
+    workspace: bool,
+    value: Option<bool>,
+) -> Result<preman_flow::wire::ScriptsWrite, EngineError> {
+    let file = resolve_within_root(root, node_id).map_err(engine_error)?;
+    let ws = require_workspace(root).map_err(engine_error)?;
+    let flow = preman_workspace::path::relative(&ws.root, &file).replace('\\', "/");
+    let scope = if workspace {
+        SettingScope::Workspace
+    } else {
+        SettingScope::Flow(&flow)
+    };
+    set_scripts_write_in(root, scope, value).map_err(engine_error)?;
+    preman_flow::scripts_write(&ws, Path::new(&file)).map_err(engine_error)
 }
 
 /// The events waiting for their batch, and whether the run is over.

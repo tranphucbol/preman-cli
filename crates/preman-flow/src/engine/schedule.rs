@@ -547,6 +547,7 @@ impl GraphRun {
                         "a packet came from outside the loop it closes ({opener}); it was dropped"
                     ),
                     record: None,
+                    environment: None,
                 }),
             }
             return;
@@ -734,6 +735,7 @@ impl GraphRun {
                         "input \"{port}\" came after this pass had gone out; it was dropped"
                     ),
                     record: None,
+                    environment: None,
                 }),
             }
         }

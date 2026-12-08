@@ -33,6 +33,17 @@ pub static PREMAN_CONFIG: Schema = Object(&[
     ),
     optional("safeEval", Bool),
     optional("protos", Object(&[optional("includeDirs", Array(&Str))])),
+    // preman's own, not zod's: the flow settings a workspace and each of its flows keep (record 115).
+    optional(
+        "flows",
+        Object(&[
+            optional("scriptsModifyEnvVars", Bool),
+            optional(
+                "files",
+                Record(&Object(&[optional("scriptsModifyEnvVars", Bool)])),
+            ),
+        ]),
+    ),
 ]);
 
 static SCRIPT: Schema = Object(&[

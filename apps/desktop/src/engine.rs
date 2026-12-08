@@ -156,6 +156,22 @@ impl Engine {
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
             EngineCall::FlowKinds => EngineResponse::ok(id, &sample::flow_kinds()),
             EngineCall::FlowSchemaFromExample { json } => answer(id, crate::flows::schema_from_example(&json)),
+            // The sample has no `.postman/preman.yaml` to write: it answers as if it had one
+            // holding just this setting.
+            EngineCall::FlowScriptsWrite { workspace, value, .. } => EngineResponse::ok(
+                id,
+                &if workspace {
+                    protocol::flow::ScriptsWrite {
+                        flow: None,
+                        workspace: value,
+                    }
+                } else {
+                    protocol::flow::ScriptsWrite {
+                        flow: value,
+                        workspace: None,
+                    }
+                },
+            ),
             EngineCall::BodyHead { handle } => answer(id, bodies.head(&handle).map_err(engine_error)),
             EngineCall::BodyWindow { handle, offset, length } => answer(
                 id,

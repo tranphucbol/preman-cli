@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use preman_errors::PremanError;
 use preman_workspace::collections::{RequestEntry, list_requests};
-use preman_workspace::discover::Workspace;
+use preman_workspace::discover::{Workspace, load_preman_config};
 use serde_json::Value;
 
 use super::graph::{Compiled, compile_with};
 use crate::file::read_flow;
 use crate::kind::NodeKind;
+use crate::wire::ScriptsWrite;
 
 const DOT_POSTMAN: &str = ".postman";
 const RESOURCES_FILE: &str = "resources.yaml";
@@ -50,6 +51,7 @@ pub struct WorkspaceView<'a> {
     stack: Vec<PathBuf>,
     requests: OnceCell<Result<Vec<RequestEntry>, PremanError>>,
     cloud: OnceCell<Vec<(String, String)>>,
+    scripts_write: OnceCell<Result<ScriptsWrite, PremanError>>,
     warnings: RefCell<Vec<String>>,
     /// Module flows compiled so far, by canonical path: two modules on one flow compile it once.
     modules: RefCell<HashMap<PathBuf, Arc<Compiled>>>,
@@ -71,6 +73,7 @@ impl<'a> WorkspaceView<'a> {
             stack,
             requests: OnceCell::new(),
             cloud: OnceCell::new(),
+            scripts_write: OnceCell::new(),
             warnings: RefCell::new(Vec::new()),
             modules: RefCell::new(HashMap::new()),
         }
@@ -119,6 +122,14 @@ impl<'a> WorkspaceView<'a> {
             secret,
             value,
         })
+    }
+
+    /// What `.postman/preman.yaml` says request blocks of this flow do when they have no
+    /// "Allow scripts to update environment variables" of their own (record 115).
+    pub fn scripts_write(&self) -> Result<ScriptsWrite, PremanError> {
+        self.scripts_write
+            .get_or_init(|| scripts_write(self.workspace, self.flow_path))
+            .clone()
     }
 
     pub fn warn(&self, warning: impl Into<String>) {
@@ -274,20 +285,7 @@ impl<'a> WorkspaceView<'a> {
 
     /// `path` as a workspace-relative posix path, the form [`RequestEntry::file`] has.
     fn relative(&self, path: &str) -> String {
-        let posix = path.replace('\\', "/");
-        let root = Path::new(&self.workspace.root);
-        let written = Path::new(&posix);
-        let absolute = if written.is_absolute() {
-            written.to_path_buf()
-        } else {
-            root.join(written)
-        };
-        let normal = normalize(&absolute);
-        normal
-            .strip_prefix(normalize(root))
-            .map_or(posix.clone(), |rest| {
-                rest.to_string_lossy().replace('\\', "/")
-            })
+        relative(self.workspace, path)
     }
 
     fn cloud_path(&self, id: &str) -> Option<String> {
@@ -315,6 +313,37 @@ impl<'a> WorkspaceView<'a> {
         }
         pairs
     }
+}
+
+/// `path` as a workspace-relative posix path, the form [`RequestEntry::file`] has.
+pub(crate) fn relative(workspace: &Workspace, path: &str) -> String {
+    let posix = path.replace('\\', "/");
+    let root = Path::new(&workspace.root);
+    let written = Path::new(&posix);
+    let absolute = if written.is_absolute() {
+        written.to_path_buf()
+    } else {
+        root.join(written)
+    };
+    let normal = normalize(&absolute);
+    normal
+        .strip_prefix(normalize(root))
+        .map_or(posix.clone(), |rest| {
+            rest.to_string_lossy().replace('\\', "/")
+        })
+}
+
+/// The flow's and the workspace's say on request blocks' scripts updating the environment, read
+/// from `.postman/preman.yaml` by the flow file's path from the workspace root (record 115).
+pub fn scripts_write(workspace: &Workspace, flow_path: &Path) -> Result<ScriptsWrite, PremanError> {
+    let Some(config) = load_preman_config(workspace)? else {
+        return Ok(ScriptsWrite::default());
+    };
+    let flow = relative(workspace, &flow_path.to_string_lossy());
+    Ok(ScriptsWrite {
+        flow: config.flows.scripts_write_of(&flow),
+        workspace: config.flows.scripts_write,
+    })
 }
 
 fn collect_pairs(value: &preman_yaml::Value, found: &mut dyn FnMut(&str, &str)) {

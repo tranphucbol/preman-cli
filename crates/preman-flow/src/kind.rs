@@ -291,6 +291,10 @@ pub enum FieldKind {
     Number,
     Duration,
     Bool,
+    /// A switch a block may leave unset: then it takes the flow's setting, then the
+    /// workspace's, then on, as [`crate::wire::ScriptsWrite`] reads them (record 115). Unset is
+    /// no key in the file, never `null`.
+    Layered,
     /// One of `options`; `labels`, when given, is how the page names each, in the same order.
     Choice {
         options: List<Text>,

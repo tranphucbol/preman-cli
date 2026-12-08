@@ -177,6 +177,10 @@ impl Live {
             ),
             EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
             EngineCall::FlowSchemaFromExample { json } => respond(id, crate::flows::schema_from_example(json)),
+            EngineCall::FlowScriptsWrite { flow, workspace, value } => respond(
+                id,
+                crate::flows::set_scripts_write(host.root(), flow, *workspace, *value),
+            ),
             EngineCall::WriteNode { node_id, edits } => {
                 respond(id, host.write_node(node_id, &field_edits(edits)).map_err(engine_error))
             }

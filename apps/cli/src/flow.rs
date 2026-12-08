@@ -32,7 +32,7 @@ use crate::color::{dim, yellow};
 use crate::history::{FlowObserver, Recording, reader};
 use crate::render::flow::{
     Listed, render_flow_lint, render_flow_list, render_heartbeat, render_kinds, render_log_header,
-    render_row, render_runs, render_stop,
+    render_row, render_runs, render_stop, render_write,
 };
 use crate::render::to_json;
 use crate::reporters::{Reporter, has_human_reporter, resolve_reporter_targets};
@@ -435,6 +435,15 @@ impl FlowEventSink for Sink {
         let row = printer.reader.push(&envelope);
         if let Some(row) = row.filter(|row| printer.human && row.firing.is_some()) {
             self.print(&row);
+            // What its scripts set in the environment, saved or not, under the row (record 115).
+            let writes = row
+                .firing
+                .and_then(|firing| printer.reader.digest.numbered(&row.node, firing))
+                .map(|firing| firing.writes.clone())
+                .unwrap_or_default();
+            for write in writes {
+                out(&format!("{}\n", render_write(&write)));
+            }
         }
     }
 }

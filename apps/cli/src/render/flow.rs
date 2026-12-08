@@ -4,7 +4,7 @@
 
 use preman_flow::kind::KindDescriptor;
 use preman_flow::log::{Row, Tone, offset};
-use preman_flow::wire::{FlowView, StopReason};
+use preman_flow::wire::{EnvWrite, FlowView, StopReason};
 use preman_history::FlowRunRow;
 use serde_json::json;
 
@@ -19,6 +19,8 @@ const NODES_COLUMN: usize = 8;
 const OK_MARK: &str = "✓";
 const FAILED_MARK: &str = "✗";
 const HEARTBEAT_MARK: &str = "…";
+/// Lines under a row start under its title: past `+0.018  `.
+const WRITE_INDENT: &str = "        ";
 
 fn paint(outcome: &str, tone: Tone) -> String {
     match tone {
@@ -45,6 +47,17 @@ pub fn render_row(row: &Row, title: &str, width: usize) -> String {
         pad_end(&row.detail, DETAIL_COLUMN)
     };
     format!("{head}  {detail}  {}{pass}", paint(&row.outcome, row.tone))
+}
+
+/// A request's environment write under its row: `saved token=jwt → postman/environments/QC…`,
+/// dim, or `not saved token=jwt: why` in the warn colour.
+pub fn render_write(write: &EnvWrite) -> String {
+    let line = format!("{WRITE_INDENT}{}", write.sentence());
+    if write.refused.is_some() {
+        yellow(&line)
+    } else {
+        dim(&line)
+    }
 }
 
 /// `… Wait for IPN waiting 10 s, 2 callbacks seen, none matched`; inside a loop,

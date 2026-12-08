@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::wire::{
-    DropKind, FiringStatus, FlowEnvelope, FlowEvent, FlowView, Frame, ItemPreview, MissReason,
-    NodeId, PacketRef, PortId, ResolvedInput, Verdict, duration,
+    DropKind, EnvWrite, FiringStatus, FlowEnvelope, FlowEvent, FlowView, Frame, ItemPreview,
+    MissReason, NodeId, PacketRef, PortId, ResolvedInput, Verdict, duration,
 };
 
 const MS_PER_SECOND: f64 = 1000.0;
@@ -66,6 +66,10 @@ pub struct Firing {
     pub emitted: Vec<(PortId, PacketRef)>,
     pub requests: Vec<RequestDigest>,
     pub notes: Vec<String>,
+    /// What its scripts set in the environment, saved or refused, apart from its notes so a
+    /// page can draw each as a table (record 115).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<EnvWrite>,
 }
 
 /// What a source node saw over a run: every item, and how many matched.
@@ -118,6 +122,7 @@ impl Digest {
                     emitted: Vec::new(),
                     requests: Vec::new(),
                     notes: Vec::new(),
+                    writes: Vec::new(),
                 });
                 None
             }
@@ -159,10 +164,17 @@ impl Digest {
                 None
             }
             FlowEvent::Note {
-                node, firing, text, ..
+                node,
+                firing,
+                text,
+                environment,
+                ..
             } => {
                 if let Some(entry) = self.firing_mut(node, *firing) {
-                    entry.notes.push(text.clone());
+                    match environment {
+                        Some(write) => entry.writes.push(write.clone()),
+                        None => entry.notes.push(text.clone()),
+                    }
                 }
                 None
             }

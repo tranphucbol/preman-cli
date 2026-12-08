@@ -426,6 +426,17 @@ pub enum EngineCall {
     FlowSchemaFromExample {
         json: String,
     },
+    /// Sets whether request blocks' scripts may update the environment in `.postman/preman.yaml`
+    /// (record 115): for the flow at `flow` (its file's path from the workspace root), or for
+    /// every flow when `workspace`. `None` takes the setting away. The answer is the flow's
+    /// `ScriptsWrite` as it now reads.
+    FlowScriptsWrite {
+        flow: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        workspace: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<bool>,
+    },
     /// Compiles the flow and starts it; a flow that does not compile is this call's error. The
     /// answer is a `RunAcknowledgement`; the run's events arrive as `flow-event` pushes and end
     /// with one `flow-done`.
