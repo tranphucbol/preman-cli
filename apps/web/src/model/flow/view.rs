@@ -117,6 +117,37 @@ impl Viewport {
             zoom: self.zoom,
         }
     }
+
+    /// The world height from world `top` down to screen `bottom`, none when `top` is already
+    /// past it: what a panel hung at `top` has before it would run under what floats there.
+    pub fn room_below(self, top: f64, bottom: f64) -> f64 {
+        ((bottom - (top * self.zoom + self.y)) / self.zoom).max(0.0)
+    }
+
+    /// Where a panel hangs under `card` and how tall its value may scroll, in world units, so it
+    /// ends above screen `bottom`. Short of `least`, it rises over the card's lower rows, never
+    /// past the card's top, rather than run under what floats below.
+    pub fn hang(self, card: Rect, bottom: f64, hang: Hang) -> (f64, f64) {
+        let under = card.bottom() + hang.gap;
+        let room = self.room_below(under, bottom) - hang.chrome;
+        let top = if room >= hang.least {
+            under
+        } else {
+            (under - (hang.least - room)).max(card.y)
+        };
+        let scroll = (self.room_below(top, bottom) - hang.chrome).clamp(0.0, hang.most);
+        (top, scroll)
+    }
+}
+
+/// How a panel hangs under its card: the gap between them, what its own rows take besides the
+/// value, and the least and most of the value it shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hang {
+    pub gap: f64,
+    pub chrome: f64,
+    pub least: f64,
+    pub most: f64,
 }
 
 /// What floats over the canvas's edges, in screen pixels: the area inside them is where `fit` and
@@ -1201,6 +1232,53 @@ mod tests {
         let tall = Rect { height: 900.0, ..card };
         let top = Viewport::default().reveal(tall, 40.0, 100.0, area).y;
         assert_eq!(top, 0.0 - 60.0, "a card too tall keeps its top in view");
+    }
+
+    #[test]
+    fn given_a_panel_hung_under_a_card_when_measured_then_its_room_ends_where_the_drawer_starts() {
+        let viewport = Viewport {
+            x: 0.0,
+            y: 100.0,
+            zoom: 2.0,
+        };
+
+        assert_eq!(
+            viewport.room_below(150.0, 600.0),
+            100.0,
+            "screen 400 to 600 is 100 at zoom 2"
+        );
+        assert_eq!(
+            viewport.room_below(300.0, 600.0),
+            0.0,
+            "a panel starting under the drawer has none"
+        );
+    }
+
+    #[test]
+    fn given_little_room_under_a_card_when_its_panel_hangs_then_it_rises_over_the_card_instead_of_running_under() {
+        let hang = Hang {
+            gap: 8.0,
+            chrome: 40.0,
+            least: 120.0,
+            most: 288.0,
+        };
+        let card = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 300.0,
+            height: 200.0,
+        };
+        let at = |bottom: f64| Viewport::default().hang(card, bottom, hang);
+
+        assert_eq!(at(1000.0), (208.0, 288.0), "room to spare: under the card, at most");
+        assert_eq!(at(400.0), (208.0, 152.0), "under the card, scrolling in what is left");
+        assert_eq!(at(300.0), (140.0, 120.0), "rises just enough to show the least");
+        let short = Rect { height: 50.0, ..card };
+        assert_eq!(
+            Viewport::default().hang(short, 100.0, hang),
+            (0.0, 60.0),
+            "never above the card's own top"
+        );
     }
 
     #[test]

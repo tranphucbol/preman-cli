@@ -584,7 +584,10 @@ keeps it open after the card is deselected. On the Input side an entry that read
 value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
 the packet it came from; the side panel's Last run lists a firing's inputs with the same rendering.
 The panel clips its corners, so its tabs and its pin draw their focus ring inward, inside their own
-padding, as a toolbar pill's buttons do. On the Output side a field shows a quiet `Use` button
+padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px, and never
+further down than the room the floating toolbar and the run drawer leave: a panel never runs under
+them. With less than 160px left under the card, the panel rises over the card's lower rows, never
+past its header, rather than shrink further. On the Output side a field shows a quiet `Use` button
 on hover, which offers the request blocks after this one and wires the field to a new variable.
 Anything else is edited in the side panel's Config tab, where a request variable switches between
 `Value` and `From input` with a two-button switch in the chrome tier. A setting a block may leave
