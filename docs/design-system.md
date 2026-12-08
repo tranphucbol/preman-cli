@@ -587,7 +587,11 @@ The panel clips its corners, so its tabs and its pin draw their focus ring inwar
 padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px, and never
 further down than the room the floating toolbar and the run drawer leave: a panel never runs under
 them. With less than 160px left under the card, the panel rises over the card's lower rows, never
-past its header, rather than shrink further. On the Output side a field shows a quiet `Use` button
+past its header, rather than shrink further. A packet's tree is text a reader takes away, so it
+asks for selection the page otherwise withholds, there, in Last run and in the drawer: a drag
+selects keys and values across rows and never pans the canvas or moves the card, a double-click
+takes one whole value inside its quotes, and only the caret is a button: the rest of an object's
+row folds on a click that selected nothing. On the Output side a field shows a quiet `Use` button
 on hover, which offers the request blocks after this one and wires the field to a new variable.
 Anything else is edited in the side panel's Config tab, where a request variable switches between
 `Value` and `From input` with a two-button switch in the chrome tier. A setting a block may leave

@@ -167,7 +167,133 @@ describe("the Input | Output panel under a card, with a long answer", () => {
     expectContained(await measure());
     await shoot("flow-panel-no-drawer");
   });
+
+  it("givenTheCardsPanel_whenTwoRowsAreSelected_thenTheirKeysAndValuesAreTheSelection", async () => {
+    const selected = await selectRows("#flow-io-panel [data-io-value]");
+    expect(selected.userSelect).toBe("text");
+    // A request's output is its whole response: its status, then its status text.
+    expect(selected.text).toContain("status");
+    expect(selected.text).toContain("200");
+    expect(selected.text).toContain("statusText");
+    await shootSelection("flow-select-panel");
+  });
+
+  it("givenTheCardsPanel_whenADragStartsInItsTree_thenNeitherTheCanvasNorTheCardMoves", async () => {
+    const before = await placement();
+    const start = await browser.execute(() => {
+      const value = document.querySelector("#flow-io-panel [data-json-scalar]")!.getBoundingClientRect();
+      return { x: Math.round(value.left + 2), y: Math.round(value.top + value.height / 2) };
+    });
+    await browser
+      .action("pointer")
+      .move(start)
+      .down()
+      .move({ x: start.x - 160, y: start.y + 90, duration: 200 })
+      .up()
+      .perform();
+    expect(await placement()).toEqual(before);
+    await expect($("#flow-io-panel")).toBeExisting();
+  });
+
+  it("givenATreeRow_whenDoubleClicked_thenItsWholeValueIsSelected", async () => {
+    const text = await browser.execute(() => {
+      const scalar = [...document.querySelectorAll("#flow-io-panel [data-json-scalar]")].find(
+        (span) => span.textContent === "value-1",
+      )!;
+      scalar.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      return window.getSelection()?.toString() ?? "";
+    });
+    expect(text).toBe("value-1");
+  });
+
+  it("givenAnObjectsCountRow_whenClicked_thenItFoldsButNotWhileTextIsSelected", async () => {
+    const root = "#flow-io-panel [data-io-value] [data-json-fold]";
+    await selectRows("#flow-io-panel [data-io-value]");
+    await $(root).click();
+    await expect($(root)).toHaveAttribute("data-json-fold", "true");
+    await browser.execute(() => window.getSelection()?.removeAllRanges());
+    await $(root).click();
+    await expect($(root)).toHaveAttribute("data-json-fold", "false");
+    await $(root).click();
+    await expect($(root)).toHaveAttribute("data-json-fold", "true");
+  });
+
+  it("givenLastRunInTheSidePanel_whenTwoRowsAreSelected_thenTheirKeysAndValuesAreTheSelection", async () => {
+    if (!(await $("#flow-inspector").isExisting())) await pressHeader(ORDER);
+    await $("#flow-tab-last-run").click();
+    const tree = "#flow-inspector [data-packet-value]";
+    await browser.waitUntil(async () => (await $(tree).getText()).includes("field_39"), {
+      timeoutMsg: "Last run never showed the answer",
+    });
+    const selected = await selectRows(tree);
+    expect(selected.userSelect).toBe("text");
+    // Last run shows the whole response: its status, then its status text.
+    expect(selected.text).toContain("200");
+    expect(selected.text).toContain("statusText");
+    await shootSelection("flow-select-last-run");
+  });
 });
+
+/**
+ * Selects from the first value row's key to the end of the second, the way a drag across them
+ * does: carets found at screen points, then one selection between them. WebDriver's pointer is
+ * synthetic here and starts no native selection, so the points stand in for the hand.
+ */
+async function selectRows(tree: string) {
+  return browser.execute((selector) => {
+    const root = document.querySelector(selector)!;
+    const rows = [...root.querySelectorAll("[data-json-scalar]")].map((value) => value.closest("div")!);
+    rows[0].scrollIntoView({ block: "nearest" });
+    const first = rows[0].getBoundingClientRect();
+    const second = rows[1].querySelector("[data-json-scalar]")!.getBoundingClientRect();
+    const indent = parseFloat(getComputedStyle(rows[0]).paddingLeft);
+    const start = document.caretRangeFromPoint(first.left + indent + 14, first.top + first.height / 2);
+    const end = document.caretRangeFromPoint(second.right - 1, second.top + second.height / 2);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    if (start && end)
+      selection.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset);
+    const style = getComputedStyle(rows[0]) as CSSStyleDeclaration & { webkitUserSelect?: string };
+    return { text: selection.toString(), userSelect: style.userSelect || style.webkitUserSelect };
+  }, tree);
+}
+
+/**
+ * Shoots the window with the selection drawn in. The Linux driver snapshots WebKitGTK without
+ * its selection highlighting, so the selection's own boxes are laid over it, in the fill the
+ * page's `::selection` uses, for the shot only.
+ */
+async function shootSelection(name: string): Promise<void> {
+  await browser.execute(() => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return;
+    for (const rect of selection.getRangeAt(0).getClientRects()) {
+      const mark = document.createElement("div");
+      mark.dataset.testSelection = "true";
+      Object.assign(mark.style, {
+        position: "fixed",
+        left: `${rect.left}px`,
+        top: `${rect.top}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
+        background: "var(--color-match-active)",
+        pointerEvents: "none",
+        zIndex: "2147483647",
+      });
+      document.body.append(mark);
+    }
+  });
+  await shoot(name);
+  await browser.execute(() => document.querySelectorAll("[data-test-selection]").forEach((mark) => mark.remove()));
+}
+
+/** Where the canvas has panned to and where Get Order's card stands, in screen pixels. */
+async function placement() {
+  return browser.execute((node) => {
+    const card = document.querySelector(`[data-node="${node}"]`)!.getBoundingClientRect();
+    return { zoom: document.querySelector("#flow-canvas")!.getAttribute("data-zoom"), x: card.left, y: card.top };
+  }, ORDER);
+}
 
 type Box = { top: number; bottom: number; left: number; right: number };
 

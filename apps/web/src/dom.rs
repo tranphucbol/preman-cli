@@ -117,6 +117,40 @@ pub fn covers(selector: &str, x: f64, y: f64) -> bool {
     })
 }
 
+/// Whether the reader has text selected: a click that ends a drag across text selects, it does
+/// not press what it lands on.
+pub fn selecting() -> bool {
+    web_sys::window()
+        .and_then(|window| window.get_selection().ok().flatten())
+        .is_some_and(|selection| !selection.is_collapsed())
+}
+
+/// Selects all the text of the element a double-click landed on: one value, where the browser
+/// would take one word of it.
+pub fn select_target(event: &dioxus::prelude::MouseEvent) {
+    let Some(target) = event
+        .data()
+        .downcast::<web_sys::MouseEvent>()
+        .and_then(|event| event.target())
+        .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+    else {
+        return;
+    };
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let (Ok(range), Some(selection)) = (
+        document.create_range(),
+        web_sys::window().and_then(|window| window.get_selection().ok().flatten()),
+    ) else {
+        return;
+    };
+    if range.select_node_contents(&target).is_ok() {
+        let _ = selection.remove_all_ranges();
+        let _ = selection.add_range(&range);
+    }
+}
+
 /// The DOM element behind an `onmounted` event, for code that reads geometry synchronously.
 pub fn element_of(data: &MountedData) -> Option<web_sys::Element> {
     data.downcast::<web_sys::Element>().cloned()

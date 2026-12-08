@@ -2535,16 +2535,22 @@ pub fn JsonNode(
             "[]",
         ),
         scalar => {
-            let (text, colour) = match scalar {
-                Value::String(text) => (format!("\"{text}\""), "var(--syntax-string)"),
-                Value::Number(number) => (number.to_string(), "var(--syntax-number)"),
-                other => (other.to_string(), "var(--syntax-atom)"),
+            let (text, colour, quote) = match scalar {
+                Value::String(text) => (text.clone(), "var(--syntax-string)", "\""),
+                Value::Number(number) => (number.to_string(), "var(--syntax-number)", ""),
+                other => (other.to_string(), "var(--syntax-atom)", ""),
             };
+            // A double-click takes the whole value, inside its quotes, where the browser would
+            // take one word of it.
             return rsx! {
                 div { class: "{JSON_ROW} {JSON_FIELD}", style: indent,
                     span { class: "w-3 shrink-0" }
                     {key}
-                    span { class: "min-w-0 flex-1 truncate", style: "color: {colour}", "{text}" }
+                    span { class: "min-w-0 flex-1 truncate", style: "color: {colour}",
+                        "{quote}"
+                        span { "data-json-scalar": "true", ondoubleclick: move |event| dom::select_target(&event), "{text}" }
+                        "{quote}"
+                    }
                     {use_button}
                 }
             };
@@ -2555,14 +2561,30 @@ pub fn JsonNode(
     } else {
         "shrink-0 text-glyph"
     };
+    // Only the caret is a button: WebKit starts no selection on a button, so a key inside one
+    // could not be dragged across. The rest of the row folds on a click that selected nothing.
     rsx! {
-        div { class: "{JSON_ROW} {JSON_FIELD}", style: indent,
+        div {
+            class: "{JSON_ROW} {JSON_FIELD}",
+            style: indent,
+            "data-json-fold": "{open()}",
+            onclick: move |_| {
+                if !dom::selecting() {
+                    open.toggle();
+                }
+            },
             button {
                 r#type: "button",
-                class: "flex min-w-0 flex-1 items-center gap-1 text-left",
+                class: "flex shrink-0 items-center",
                 "aria-expanded": "{open()}",
-                onclick: move |_| open.toggle(),
+                "aria-label": if open() { "Fold" } else { "Open" },
+                onclick: move |event: MouseEvent| {
+                    event.stop_propagation();
+                    open.toggle();
+                },
                 {glyph(icons::CARET_RIGHT, JSON_CARET, caret)}
+            }
+            span { class: "flex min-w-0 flex-1 items-center gap-1",
                 {key}
                 span { class: "text-ink-faint", "{count} {mark}" }
             }

@@ -79,7 +79,8 @@ async fn read(handle: Option<String>, bytes: u64, root: &str, reference: &str, i
 }
 
 /// A packet as a JSON tree, or as the text it is when that is all the page has, with a line
-/// under it when what shows is not all of it.
+/// under it when what shows is not all of it. Its text selects and copies: the page's body
+/// selects nothing unless asked, and a value is what a reader most wants to take away.
 #[component]
 pub fn PacketValue(
     shown: Shown,
@@ -89,15 +90,17 @@ pub fn PacketValue(
 ) -> Element {
     let value = shown.json();
     rsx! {
-        if shown.value.is_some() {
-            JsonNode { name: None, value, depth: 0, on_use }
-        } else {
-            pre { class: "font-mono text-2xs break-words whitespace-pre-wrap text-ink-dim", "data-packet-text": "true",
-                "{shown.text}"
+        div { class: "select-text", "data-packet-value": "true",
+            if shown.value.is_some() {
+                JsonNode { name: None, value, depth: 0, on_use }
+            } else {
+                pre { class: "font-mono text-2xs break-words whitespace-pre-wrap text-ink-dim", "data-packet-text": "true",
+                    "{shown.text}"
+                }
             }
-        }
-        if let Some(note) = shown.note.as_ref() {
-            p { class: "pt-1 text-2xs text-ink-faint", "data-packet-note": "true", "{note}" }
+            if let Some(note) = shown.note.as_ref() {
+                p { class: "pt-1 text-2xs text-ink-faint", "data-packet-note": "true", "{note}" }
+            }
         }
     }
 }
