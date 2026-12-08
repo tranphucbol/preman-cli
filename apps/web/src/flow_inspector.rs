@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use protocol::flow::log::{Firing, RequestDigest, Tone as LogTone};
-use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef, PortSource};
+use protocol::flow::{EntryModes, FieldKind, FieldSpec, FiringStatus, FlowEditOp, PacketRef, PortSource, SettingLayer};
 use protocol::{CatalogNodeKind, EngineCall, Status};
 use serde_json::{Map, Value, json};
 
@@ -483,6 +483,40 @@ fn FieldEditor(
                     class: "size-4 self-start accent-accent",
                     checked: on,
                     onchange: move |event| set(Value::Bool(event.checked())),
+                }
+            }
+        }
+        FieldKind::Layered => {
+            let own = value.as_bool();
+            let inherited = state
+                .draft
+                .read()
+                .as_ref()
+                .and_then(|draft| draft.view.as_ref())
+                .map(|view| view.scripts_write)
+                .unwrap_or_default();
+            let (on, from) = inherited.of(own);
+            let said = layered_said(on, from);
+            let inherit = set.clone();
+            rsx! {
+                div { class: "flex items-center gap-2",
+                    input {
+                        id: "{id}",
+                        r#type: "checkbox",
+                        class: "size-4 accent-accent",
+                        checked: on,
+                        "data-layer": layer_name(from),
+                        onchange: move |event| set(Value::Bool(event.checked())),
+                    }
+                    span { id: "{id}-from", class: "min-w-0 flex-1 truncate text-2xs text-ink-faint", "{said}" }
+                    if own.is_some() {
+                        Button {
+                            variant: Variant::Quiet,
+                            id: format!("{id}-inherit"),
+                            onclick: move |_| inherit(Value::Null),
+                            "Inherit"
+                        }
+                    }
                 }
             }
         }
@@ -1228,6 +1262,25 @@ fn item_id(taken: &[String]) -> String {
     }
 }
 
+/// What a layered switch says beside itself: its state, and which layer gave it.
+fn layered_said(on: bool, from: SettingLayer) -> String {
+    let state = if on { "On" } else { "Off" };
+    match from {
+        SettingLayer::Block => format!("{state}, set on this block"),
+        SettingLayer::Default => format!("{state}, {}", from.from_where()),
+        layer => format!("{state}, from {}", layer.from_where()),
+    }
+}
+
+fn layer_name(layer: SettingLayer) -> &'static str {
+    match layer {
+        SettingLayer::Block => "block",
+        SettingLayer::Flow => "flow",
+        SettingLayer::Workspace => "workspace",
+        SettingLayer::Default => "default",
+    }
+}
+
 fn text_value(text: String) -> Value {
     if text.is_empty() {
         Value::Null
@@ -1310,6 +1363,9 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
             }
             for note in firing.notes.iter() {
                 p { class: "text-xs text-ink-dim", "{note}" }
+            }
+            for write in firing.writes.iter() {
+                p { class: "text-xs text-ink-dim", {write.sentence()} }
             }
             if !lineage.chain.is_empty() {
                 p { class: SECTION, "Where this came from" }

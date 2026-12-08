@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use protocol::flow::{FlowView, NodeView, PortRole, PortView};
+use protocol::flow::{FlowView, NodeView, PortRole, PortView, ScriptsWrite};
 use protocol::{ConsoleLevel, ConsoleLine, ScriptLevel, ScriptOrigin, SideRequestRecord};
 use serde_json::json;
 
@@ -231,6 +231,7 @@ fn wide_flow() -> (serde_json::Value, FlowView) {
         problems: Vec::new(),
         warnings: Vec::new(),
         scenarios: Vec::new(),
+        scripts_write: ScriptsWrite::default(),
     };
     (doc, view)
 }

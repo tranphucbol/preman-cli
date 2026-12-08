@@ -2,10 +2,12 @@
 //! scenarios, an outline of its blocks and its runs.
 
 use dioxus::prelude::*;
-use protocol::flow::FlowView;
+use protocol::EngineCall;
+use protocol::flow::{FlowView, ScriptsWrite, SettingLayer};
 use serde_json::Value;
 
-use crate::controls::{IconButton, hint};
+use crate::bridge;
+use crate::controls::{Choice, IconButton, Labelled, Select, Tier, hint};
 use crate::flow_canvas::{SceneMemo, centre_node, outline};
 use crate::flow_drawer::{pick_run, run_choices};
 use crate::flow_editor::{FlowState, Selection};
@@ -20,6 +22,13 @@ const TERM: &str = "text-2xs text-ink-dim";
 const VALUE: &str = "min-w-0 break-words text-xs text-ink";
 /// A scenario: its id, its name and its data as key and value.
 type Scenario = (String, String, Vec<(String, String)>);
+
+const SCRIPTS_WRITE_HEADING: &str = "Scripts may update the environment";
+const SCRIPTS_WRITE_HINT: &str =
+    "For request blocks without a setting of their own. Kept in .postman/preman.yaml, which Postman does not read.";
+const INHERIT: &str = "";
+const ON: &str = "on";
+const OFF: &str = "off";
 
 const ROW: &str = "flex h-row w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-xs";
 
@@ -118,7 +127,110 @@ pub fn SettingsPanel() -> Element {
                     }
                 }
             }
+            if draft.view.is_some() {
+                ScriptsWriteSettings {}
+            }
         }
+    }
+}
+
+/// Whether request blocks' scripts may update the environment when a block says nothing itself:
+/// this flow's say, then every flow's, then Postman's default (record 115).
+#[component]
+fn ScriptsWriteSettings() -> Element {
+    let mut state = use_context::<FlowState>();
+    let session = use_context::<SessionStore>();
+    let layers = state
+        .draft
+        .read()
+        .as_ref()
+        .and_then(|draft| draft.view.as_ref())
+        .map(|view| view.scripts_write)
+        .unwrap_or_default();
+    let below = ScriptsWrite { flow: None, ..layers };
+    let (flow_inherits, flow_from) = below.of(None);
+    let (workspace_inherits, _) = ScriptsWrite::default().of(None);
+    let flow_choices = vec![
+        Choice::new(INHERIT, format!("{}, {}", on_off(flow_inherits), from(flow_from))),
+        Choice::new(ON, "On"),
+        Choice::new(OFF, "Off"),
+    ];
+    let workspace_choices = vec![
+        Choice::new(INHERIT, format!("{}, Postman's default", on_off(workspace_inherits))),
+        Choice::new(ON, "On"),
+        Choice::new(OFF, "Off"),
+    ];
+    let write = move |workspace: bool, picked: String| {
+        let flow = state.node_id.peek().clone();
+        let value = match picked.as_str() {
+            ON => Some(true),
+            OFF => Some(false),
+            _ => None,
+        };
+        spawn(async move {
+            let call = EngineCall::FlowScriptsWrite { flow, workspace, value };
+            match bridge::engine::<ScriptsWrite>(call).await {
+                Ok(read) => {
+                    if let Some(view) = state.draft.write().as_mut().and_then(|draft| draft.view.as_mut()) {
+                        view.scripts_write = read;
+                    }
+                }
+                Err(error) => session.fail(error),
+            }
+        });
+    };
+    rsx! {
+        div { id: "flow-scripts-write", class: "flex flex-col gap-3 border-t border-line p-gutter",
+            h3 { class: "text-xs font-semibold text-ink-dim", "{SCRIPTS_WRITE_HEADING}" }
+            Labelled {
+                label: "This flow".to_owned(),
+                id: "flow-scripts-write-flow".to_owned(),
+                Select {
+                    id: "flow-scripts-write-flow",
+                    label: "This flow",
+                    tier: Tier::Content,
+                    full: true,
+                    value: picked(layers.flow),
+                    choices: flow_choices,
+                    on_change: move |picked: String| write(false, picked),
+                }
+            }
+            Labelled {
+                label: "Every flow in this workspace".to_owned(),
+                id: "flow-scripts-write-workspace".to_owned(),
+                hint: Some(SCRIPTS_WRITE_HINT.to_owned()),
+                Select {
+                    id: "flow-scripts-write-workspace",
+                    label: "Every flow in this workspace",
+                    tier: Tier::Content,
+                    full: true,
+                    value: picked(layers.workspace),
+                    choices: workspace_choices,
+                    on_change: move |picked: String| write(true, picked),
+                }
+            }
+        }
+    }
+}
+
+fn picked(value: Option<bool>) -> String {
+    match value {
+        Some(true) => ON,
+        Some(false) => OFF,
+        None => INHERIT,
+    }
+    .to_owned()
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "On" } else { "Off" }
+}
+
+/// Where an inherited setting comes from, as the end of "On, from the workspace".
+pub fn from(layer: SettingLayer) -> String {
+    match layer {
+        SettingLayer::Default => "Postman's default".to_owned(),
+        layer => format!("from {}", layer.from_where()),
     }
 }
 

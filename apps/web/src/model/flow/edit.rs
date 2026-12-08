@@ -712,19 +712,18 @@ mod tests {
     fn given_a_new_request_block_when_added_then_it_starts_with_postmans_settings_under_its_own() {
         let kinds = sample::flow_kinds();
         let request = kinds.iter().find(|kind| kind.type_id == "task/http-request@2");
-        let element = json!({ "element": { "name": "Orders" }, "trackGlobalEnvironment": false });
+        let element = json!({ "element": { "name": "Orders" }, "parseBody": false });
         assert_eq!(
             starting(request, Some(element)),
             Some(json!({
                 "element": { "name": "Orders" },
-                "trackGlobalEnvironment": false,
-                "scriptsModifyEnvVars": true
+                "parseBody": false,
+                "trackGlobalEnvironment": true
             }))
         );
-        assert_eq!(
-            starting(request, None),
-            Some(json!({ "scriptsModifyEnvVars": true, "trackGlobalEnvironment": true }))
-        );
+        // No "Allow scripts to update environment variables" of its own: it takes the flow's,
+        // the workspace's, then on (record 115).
+        assert_eq!(starting(request, None), Some(json!({ "trackGlobalEnvironment": true })));
         let delay = kinds.iter().find(|kind| kind.type_id == "preman/delay@1");
         assert_eq!(starting(delay, None), None);
     }

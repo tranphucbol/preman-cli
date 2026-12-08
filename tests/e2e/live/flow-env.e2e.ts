@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -10,6 +10,8 @@ import { closeAll, closeSettings, pick, waitForTree } from "../support.js";
 // Order's script sets order_no from its answer; Send Order sends whatever order_no the run's
 // environment holds. With "Allow scripts to update environment variables" off the file keeps
 // o-old and Send Order sends it; turned on in the side panel, the file and Send Order get o-42.
+// Left to inherit, the block takes the flow's say, then the workspace's, both kept in
+// .postman/preman.yaml and set in Flow settings (record 115).
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const FIXTURE_ROW_COUNT = 7;
 const FLOW_ID = "postman/flows/env.flow";
@@ -20,6 +22,9 @@ const SEND = "s3nd0001";
 const OUTPUT = "0utput01";
 const OLD_ORDER = "o-old";
 const NEW_ORDER = "o-42";
+const PREMAN_YAML = join(WORKSPACE, ".postman", "preman.yaml");
+const INHERIT = "flow-field-scriptsModifyEnvVars-inherit";
+const FROM = "flow-field-scriptsModifyEnvVars-from";
 const RUN_TIMEOUT_MS = 30_000;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
@@ -121,6 +126,12 @@ function keep(name: string): void {
   writeFileSync(join(SCREENSHOT_DIR, `${name}.environment.yaml`), readFileSync(ENVIRONMENT_FILE));
 }
 
+/** Keeps .postman/preman.yaml beside the screenshots, to show where each say was written. */
+function keepSettings(name: string): void {
+  if (!SCREENSHOT_DIR) return;
+  writeFileSync(join(SCREENSHOT_DIR, `${name}.preman.yaml`), readFileSync(PREMAN_YAML));
+}
+
 /** A press on a node's header, as a pointer: the canvas reads pointer gestures, not clicks. */
 async function pressHeader(id: string): Promise<void> {
   const at = await browser.execute((node) => {
@@ -219,4 +230,122 @@ describe("a request block's scripts and the environment file, run by the real en
     );
     await shoot("flow-env-on");
   });
+
+  it("givenSaveOrderInheriting_whenTheFlowSaysOff_thenNothingIsSavedAndItsLastRunSaysWhy", async () => {
+    writeFileSync(ENVIRONMENT_FILE, before_run);
+    await config();
+    await $(`#${INHERIT}`).click();
+    await browser.waitUntil(() => !readFileSync(FLOW_FILE, "utf8").includes('"scriptsModifyEnvVars": true'), {
+      timeoutMsg: "Inherit never took Save Order's own setting out of the flow file",
+    });
+    // Send Order keeps its own word; only Save Order's key went.
+    expect(readFileSync(FLOW_FILE, "utf8").match(/"scriptsModifyEnvVars"/g)?.length).toBe(1);
+    await expect($(`#${FROM}`)).toHaveText("On, Postman's default");
+    await expect($(`#${INHERIT}`)).not.toBeExisting();
+    await shoot("flow-layers-inherit");
+    await settle("flow", "off");
+    await shoot("flow-layers-settings");
+    await config();
+    await expect($(`#${FROM}`)).toHaveText("Off, from the flow");
+    await shoot("flow-layers-flow-off");
+    await run();
+    await sent(OLD_ORDER);
+    expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toBe(before_run);
+    await lastRun(`not saved order_no=${NEW_ORDER}: scripts may not update the environment (from the flow)`);
+    keep("after-flow-off");
+    keepSettings("flow-off");
+    await shoot("flow-layers-flow-off-run");
+  });
+
+  it("givenTheFlowSayingOn_whenRun_thenSaveOrderSavesWhatItsScriptSet", async () => {
+    await settle("flow", "on");
+    await config();
+    await expect($(`#${FROM}`)).toHaveText("On, from the flow");
+    await run();
+    await sent(NEW_ORDER);
+    expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toContain(`value: ${NEW_ORDER}`);
+    keep("after-flow-on");
+  });
+
+  it("givenTheFlowInheritingAndTheWorkspaceSayingOff_whenRun_thenNothingIsSavedFromTheWorkspace", async () => {
+    writeFileSync(ENVIRONMENT_FILE, before_run);
+    await settle("flow", "");
+    await settle("workspace", "off");
+    await config();
+    await expect($(`#${FROM}`)).toHaveText("Off, from the workspace");
+    await run();
+    await sent(OLD_ORDER);
+    expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toBe(before_run);
+    await lastRun(`not saved order_no=${NEW_ORDER}: scripts may not update the environment (from the workspace)`);
+    keep("after-workspace-off");
+    keepSettings("workspace-off");
+    await shoot("flow-layers-workspace-off");
+  });
+
+  it("givenTheWorkspaceSayingOn_whenRun_thenSaveOrderSavesAgain", async () => {
+    await settle("workspace", "on");
+    await config();
+    await expect($(`#${FROM}`)).toHaveText("On, from the workspace");
+    await run();
+    await sent(NEW_ORDER);
+    expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toContain(`value: ${NEW_ORDER}`);
+    keep("after-workspace-on");
+    keepSettings("workspace-on");
+    await shoot("flow-layers-workspace-on");
+  });
 });
+
+/** Save Order's settings in the side panel, on the Config tab. */
+async function config(): Promise<void> {
+  // Flow settings takes the side panel's place; the rail brings the block's panel back.
+  if (await $("#flow-settings").isExisting()) await $("#flow-rail-inspector").click();
+  if (
+    (await $("#flow-inspector-title").isExisting()) &&
+    (await $("#flow-inspector-title").getText()) === "Save Order"
+  ) {
+    await $("#flow-tab-config").click();
+  } else {
+    await pressHeader(SAVE);
+    await expect($("#flow-inspector-title")).toHaveText("Save Order");
+  }
+  if ((await $("#flow-settings-toggle").getAttribute("aria-expanded")) !== "true") {
+    await $("#flow-settings-toggle").click();
+  }
+  await $(`#${FROM}`).waitForDisplayed();
+}
+
+/**
+ * Picks the flow's or the workspace's say in Flow settings, which takes the side panel's place,
+ * and waits for preman.yaml to hold it.
+ */
+async function settle(layer: "flow" | "workspace", value: "" | "on" | "off"): Promise<void> {
+  if (!(await $("#flow-settings").isExisting())) await $("#flow-rail-settings").click();
+  await pick(`#flow-scripts-write-${layer}`, value);
+  const key = layer === "flow" ? FLOW_ID : "flows:";
+  await browser.waitUntil(
+    () => {
+      const text = existsSync(PREMAN_YAML) ? readFileSync(PREMAN_YAML, "utf8") : "";
+      const at = text.indexOf(key);
+      const said = at < 0 ? null : /scriptsModifyEnvVars: (true|false)/.exec(text.slice(at))?.[1];
+      if (layer === "flow") return value === "" ? at < 0 : said === (value === "on" ? "true" : "false");
+      const own = /^ {2}scriptsModifyEnvVars: (true|false)$/m.exec(text)?.[1];
+      return value === "" ? own === undefined : own === (value === "on" ? "true" : "false");
+    },
+    { timeoutMsg: `the ${layer}'s setting never reached .postman/preman.yaml` },
+  );
+}
+
+async function sent(order: string): Promise<void> {
+  await browser.waitUntil(async () => (await $(`#flow-canvas [data-node="${OUTPUT}"]`).getText()).includes(order), {
+    timeoutMsg: `Send Order never sent ${order}`,
+  });
+}
+
+/** Save Order's last run, which says what its script set and whether it was written. */
+async function lastRun(said: string): Promise<void> {
+  await config();
+  await $("#flow-tab-last-run").click();
+  await browser.waitUntil(async () => (await $("#flow-inspector").getText()).includes(said), {
+    timeoutMsg: `Save Order's last run never said: ${said}`,
+  });
+}
