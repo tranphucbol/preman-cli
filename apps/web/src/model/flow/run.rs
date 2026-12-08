@@ -446,6 +446,29 @@ pub struct Look {
     pub t_ms: f64,
 }
 
+impl Look {
+    /// The card the run is about: the node that started running last, else the first, by id, of
+    /// those that failed. `None` for a run that passed, which the whole flow shows.
+    pub fn focus(&self) -> Option<&NodeId> {
+        let running = self
+            .nodes
+            .iter()
+            .filter_map(|(id, look)| match look.phase {
+                Phase::Running { since } => Some((id, since)),
+                _ => None,
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(a.0)));
+        if let Some((id, _)) = running {
+            return Some(id);
+        }
+        self.nodes
+            .iter()
+            .filter(|(_, look)| look.summary.as_ref().is_some_and(|summary| summary.failed))
+            .map(|(id, _)| id)
+            .min()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeLook {
     pub phase: Phase,
@@ -677,10 +700,6 @@ impl Run {
             Some(StopReason::Completed { ms, .. }) => ms.max(self.fold.t_ms),
             _ => self.fold.t_ms,
         }
-    }
-
-    pub fn passed(&self) -> bool {
-        !self.live && self.error.is_none() && matches!(self.fold.stop, Some(StopReason::Completed { .. }))
     }
 
     /// The one line under the run picker: why the run stopped, or that it still runs.
@@ -1031,6 +1050,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn given_a_shown_run_when_asked_its_focus_then_the_latest_running_node_wins_over_a_failed_one() {
+        let node = |phase: Phase, failed: bool| NodeLook {
+            phase,
+            summary: failed.then(|| Summary {
+                status: None,
+                verdict: FAILED.to_owned(),
+                took: "7 ms".to_owned(),
+                failed: true,
+                error: None,
+            }),
+            pass: None,
+        };
+        let done = || Phase::Done {
+            status: FiringStatus::Ok,
+        };
+        let mut look = Look::default();
+        look.nodes.insert("a".into(), node(done(), false));
+        assert_eq!(look.focus(), None, "a run that passed has no one card");
+
+        look.nodes.insert(
+            "z".into(),
+            node(
+                Phase::Done {
+                    status: FiringStatus::Failed,
+                },
+                true,
+            ),
+        );
+        look.nodes.insert("b".into(), node(done(), true));
+        assert_eq!(look.focus().map(String::as_str), Some("b"));
+
+        look.nodes
+            .insert("c".into(), node(Phase::Running { since: 10.0 }, false));
+        look.nodes
+            .insert("d".into(), node(Phase::Running { since: 40.0 }, false));
+        assert_eq!(look.focus().map(String::as_str), Some("d"));
+    }
+
+    #[test]
     fn given_the_recorded_run_when_folded_then_every_node_is_done_and_the_run_passed() {
         let run = recorded();
         for node in ["st4rt001", "l0gin001", "pr0f1le1", "0utput01", "v1ewer01"] {
@@ -1043,7 +1101,6 @@ pub(crate) mod tests {
             );
             assert_eq!(state.firings, 1);
         }
-        assert!(run.passed());
         assert_eq!(run.verdict(), "passed");
         assert!(run.sentence().starts_with("Completed"), "{}", run.sentence());
     }

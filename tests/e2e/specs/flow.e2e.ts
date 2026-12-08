@@ -30,6 +30,8 @@ const DATA_KINDS = [
   "portal/config@1",
 ];
 const EDGES = 6;
+/** The least zoom Fit picks, `FIT_MIN_ZOOM` in `apps/web/src/model/flow/view.rs`. */
+const FIT_MIN_ZOOM = 0.8;
 const REQUEST_KIND = "task/http-request@2";
 const DENIED_ID = "postman/collections/admin/Denied.request.yaml";
 /** The recorded run plays an event every 40 ms; a cancel sent right away lands before its end. */
@@ -639,29 +641,32 @@ describe("the flow canvas", () => {
     }
     await expect($("[data-node=l0gin001]")).toHaveText(expect.stringContaining("200"));
     expect(await $$("#flow-log [data-seq]").length).toBeGreaterThanOrEqual(NODES);
-    // Before a row is picked the pane beside the log says how the run ended.
-    await expect($("#flow-detail-stop")).toHaveText(expect.stringContaining("Completed"));
+    // Before a row is picked the pane beside the log says how the run ended, and only it does.
+    await expect($("#flow-detail #flow-stop")).toHaveText(expect.stringContaining("Completed"));
+    await expect($("#flow-drawer-header #flow-stop")).not.toBeExisting();
+    await expect($("#flow-detail")).not.toHaveText(expect.stringContaining("Nodes fired"));
     await shoot("flow-passed");
   });
 
-  it("givenTheDrawerOpen_whenFitted_thenEveryCardIsClearOfTheRailTheToolbarAndTheDrawer", async () => {
+  it("givenTheDrawerOpen_whenFitted_thenTheCardsStayReadableAndTheStartIsClearOfTheRailTheToolbarAndTheDrawer", async () => {
     await $("#flow-fit").click();
     await settled();
-    const covered = await browser.execute(() => {
+    const fitted = await browser.execute(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
       const rail = box("#flow-rail");
       const toolbar = box("#flow-toolbar");
       const drawer = box("#flow-drawer-pane");
       const minimap = box("#flow-minimap");
       const floor = Math.min(drawer?.top ?? Infinity, toolbar?.top ?? Infinity, minimap?.top ?? Infinity);
-      return [...document.querySelectorAll<HTMLElement>("[data-node]")]
-        .filter((card) => {
-          const at = card.getBoundingClientRect();
-          return at.right > (rail?.left ?? Infinity) || at.bottom > floor;
-        })
-        .map((card) => card.dataset.node);
+      // A flow too large to read whole runs off the far edge rather than shrinking; where it
+      // starts is in view.
+      const start = box('[data-node="st4rt001"]');
+      const startClear = !!start && start.right <= (rail?.left ?? Infinity) && start.bottom <= floor;
+      const zoom = Number(document.querySelector<HTMLElement>("[data-zoom]")?.dataset.zoom);
+      return { startClear, zoom };
     });
-    expect(covered).toEqual([]);
+    expect(fitted.startClear).toBe(true);
+    expect(fitted.zoom).toBeGreaterThanOrEqual(FIT_MIN_ZOOM);
   });
 
   it("givenALogRow_whenSelected_thenTheDetailShowsItsFiringAndItsLineage", async () => {
@@ -863,7 +868,12 @@ describe("the flow canvas", () => {
   });
 
   it("givenARequestVariableInTheInspector_whenSwitchedToAValue_thenItHoldsItsOwnValue", async () => {
-    await press(await header(PROFILE));
+    // At the zoom Fit keeps, Profile's card sits above the view: a keyboard focus selects it and
+    // pans it clear, as a press on a card in view would.
+    await browser.execute((id: string) => {
+      document.querySelector<HTMLElement>(`[data-node="${id}"]`)?.focus({ preventScroll: true });
+    }, PROFILE);
+    await expect($(`[data-node="${PROFILE}"]`)).toHaveAttribute("data-selected", "true");
     if (!(await $("#flow-inspector").isExisting())) await $("#flow-rail-inspector").click();
     await expect($("#flow-inspector-title")).toHaveText("Profile");
     await $("#flow-tab-config").click();
@@ -934,6 +944,11 @@ describe("the flow canvas", () => {
   });
 
   it("givenALargeTextSize_whenTheStopSentenceTakesTwoLines_thenTheHeaderGrowsAndTheLogStartsBelowIt", async () => {
+    // The header says how the run ended only while a picked row's firing has the pane beside the log.
+    if (!(await $("#flow-drawer-header #flow-stop").isExisting())) {
+      await $("#flow-log [data-seq]").click();
+    }
+    await expect($("#flow-drawer-header #flow-stop")).toBeExisting();
     const spill = await browser.execute(() => {
       const root = document.documentElement;
       const stop = document.querySelector<HTMLElement>("#flow-stop");

@@ -148,9 +148,27 @@ describe("a flow run by the real engine", () => {
       timeoutMsg: "the guest run never failed at Login",
     });
     await expect($('[data-node="l0gin001"]')).toHaveAttribute("data-state", "failed");
-    await expect($("#flow-stop")).toHaveElementClass("text-danger");
+    // The card carries the red and the way to fix it; the sentence is read, so it stays ink.
+    await expect($("#flow-stop")).not.toHaveElementClass("text-danger");
+    await expect($('[data-node="l0gin001"] [data-error-open]')).toHaveText("Open request");
+    // The run ended at Login, so the canvas pans it clear of the drawer and the canvas's edges.
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const card = document.querySelector('[data-node="l0gin001"]')!.getBoundingClientRect();
+          const canvas = document.querySelector("#flow-canvas")!.getBoundingClientRect();
+          return card.left >= canvas.left && card.top >= canvas.top;
+        }),
+      { timeoutMsg: "the failed card was never panned into view" },
+    );
+    // A card the browser scrolled into sight moves the view, never the canvas box: a scrolled
+    // box would draw the cards away from where presses land.
+    const scrolled = await browser.execute(() => {
+      const canvas = document.querySelector<HTMLElement>("#flow-canvas")!;
+      return canvas.scrollLeft + canvas.scrollTop;
+    });
+    expect(scrolled).toBe(0);
     await shoot("flow-live-failed");
-
     const at = await browser.execute(() => {
       const rect = document.querySelector('[data-node="l0gin001"]')!.getBoundingClientRect();
       return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + 4) };
@@ -190,6 +208,11 @@ describe("a flow run by the real engine", () => {
     await browser.waitUntil(() => readFileSync(FLOW_FILE, "utf8").includes("preman/delay@1"), {
       timeoutMsg: "the Delay block never reached the file",
     });
+    // The new block opens the side panel, which leaves the drawer narrow: there the tag folds
+    // into the shown run's name in the picker. Closing the panel gives it room beside the picker.
+    await expect($("#flow-run-earlier")).not.toBeExisting();
+    await expect($("#flow-run-picker")).toHaveText(expect.stringContaining("earlier version"));
+    await $("#flow-rail-inspector").click();
     await expect($("#flow-run-earlier")).toBeDisplayed();
     await expect($("#flow-run-earlier")).toHaveText("Earlier version");
     await expect($("#flow-run-earlier")).toHaveAttribute("title", expect.stringContaining("earlier version"));

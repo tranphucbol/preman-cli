@@ -47,7 +47,7 @@ const ROW_ON_TOP: &str = "items-start";
 const SAVED_FOR_MS: u32 = 2000;
 /// The controls of one row, grouped: a frame and no fill, so it reads on canvas and on panel, in
 /// either window style, and the fields inside keep their own fill.
-pub const PANEL: &str = "flex min-w-0 flex-col gap-4 rounded-lg border border-line p-4";
+pub const PANEL: &str = "flex min-w-0 flex-col gap-4 rounded-md border border-line p-4";
 const PROTO_ROOT_FIELD: &str = "h-control-lg w-full min-w-0 flex-1 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink placeholder:text-ink-faint";
 
 /// Settings saves every change as it is made, so a typed value committed on blur or Enter has no
@@ -477,7 +477,7 @@ fn FlowsSection() -> Element {
     }
 }
 
-const FLOWS_SCRIPTS_HINT: &str = "For request blocks, and flows, that say nothing themselves. A flow's settings panel can say otherwise for that flow.";
+const FLOWS_SCRIPTS_HINT: &str = "Applies to flows and request blocks that don't set it themselves.";
 const FLOWS_SCRIPTS_DETAIL: &str =
     "What a request's scripts set with pm.environment.set is written to the run's environment file.";
 

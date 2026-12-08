@@ -117,7 +117,7 @@ impl SettingsView {
 /// travel with the workspace rather than stay on this machine.
 pub fn flows_summary(workspace: Option<&str>) -> String {
     match workspace {
-        Some(name) => format!("For {name}. Kept in its .postman/preman.yaml, which preman flow run reads too."),
+        Some(name) => format!("For {name}. Saved in .postman/preman.yaml, which the CLI also reads."),
         None => "Open a workspace to set its flow defaults.".to_owned(),
     }
 }
@@ -205,7 +205,7 @@ mod tests {
     fn given_an_open_workspace_when_flows_is_summed_up_then_it_names_the_workspace_and_its_file() {
         assert_eq!(
             flows_summary(Some("refund-core")),
-            "For refund-core. Kept in its .postman/preman.yaml, which preman flow run reads too."
+            "For refund-core. Saved in .postman/preman.yaml, which the CLI also reads."
         );
         assert!(flows_summary(None).ends_with('.'));
     }

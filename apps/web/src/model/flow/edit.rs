@@ -472,6 +472,23 @@ pub fn configuration_value<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 /// Where `node` sits in the document.
+/// Whether a field's value leaves it empty: nothing set, an empty string or list, or a request
+/// reference with no path. A required field says so only while it is empty.
+pub fn unfilled(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.trim().is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => {
+            map.is_empty()
+                || map
+                    .get("path")
+                    .is_some_and(|path| path.as_str().is_none_or(str::is_empty))
+        }
+        _ => false,
+    }
+}
+
 pub fn node_position(doc: &Value, node: &str) -> Option<Position> {
     doc.pointer("/flow/nodes")?.get(node)?.as_object().map(position)
 }
@@ -613,6 +630,19 @@ pub fn summary(kind: &KindDescriptor, config: &Value) -> Option<(Option<String>,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn given_an_empty_or_pathless_value_when_checked_then_it_is_unfilled() {
+        assert!(unfilled(&Value::Null));
+        assert!(unfilled(&json!("  ")));
+        assert!(unfilled(&json!([])));
+        assert!(unfilled(&json!({ "path": "" })));
+        assert!(!unfilled(
+            &json!({ "path": "postman/collections/admin/Login.request.yaml" })
+        ));
+        assert!(!unfilled(&json!("QC")));
+        assert!(!unfilled(&json!(0)));
+    }
+
     use protocol::sample;
 
     use super::*;

@@ -115,9 +115,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             label: text("Environment"),
             kind: FieldKind::EnvironmentRef,
             required: false,
-            help: Some(text(
-                "Kept for Postman; preman runs every request with the run's environment.",
-            )),
+            help: None,
         },
         FieldSpec {
             key: text(PARSE_BODY),
@@ -134,9 +132,7 @@ static DESCRIPTOR: KindDescriptor = KindDescriptor {
             label: text("Request variables"),
             kind: FieldKind::KeyValues,
             required: false,
-            help: Some(text(
-                "Local scope for this request; a connected port feeds each.",
-            )),
+            help: None,
         },
         FieldSpec {
             key: text(SCRIPTS_WRITE),
