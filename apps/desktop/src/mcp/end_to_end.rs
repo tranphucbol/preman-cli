@@ -92,7 +92,19 @@ struct Serving {
 }
 
 fn serving(allow_edit: bool) -> Serving {
-    let (dir, root) = fixture();
+    serving_in(allow_edit, fixture())
+}
+
+/// The HTTP fixture workspace, the one with flows.
+fn http_fixture() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/http-ws");
+    crate::live::tests::copy(&source, dir.path());
+    let root = dir.path().canonicalize().unwrap().to_string_lossy().into_owned();
+    (dir, root)
+}
+
+fn serving_in(allow_edit: bool, (dir, root): (tempfile::TempDir, String)) -> Serving {
     let profile = tempfile::tempdir().unwrap();
     let fixture = Arc::new(Fixture {
         root,
@@ -469,4 +481,71 @@ fn given_reading_allowed_when_tools_are_listed_then_the_history_can_be_read() {
     let (listed, error) = serving.tool("list_history", json!({}));
     assert!(!error, "{listed}");
     assert_eq!(listed, json!([]));
+}
+
+#[test]
+fn given_a_workspace_with_flows_when_listed_then_each_has_its_id_inputs_and_scenarios() {
+    let serving = serving_in(false, http_fixture());
+
+    let (listed, error) = serving.tool("list_flows", json!({}));
+
+    assert!(!error, "{listed}");
+    let flow = listed["flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|flow| flow["id"] == "postman/flows/login-profile.flow")
+        .unwrap_or_else(|| panic!("no login-profile in {listed}"));
+    assert_eq!(flow["name"], "Login then profile");
+    assert_eq!(flow["scenarios"], json!(["admin", "guest"]));
+    assert_eq!(flow["problems"], json!([]));
+}
+
+#[test]
+fn given_a_flow_when_run_then_the_answer_is_its_stop_and_firings_and_it_reads_back() {
+    let serving = serving_in(false, http_fixture());
+
+    let (run, error) = serving.tool(
+        "run_flow",
+        json!({ "flow": "login-profile", "scenario": "admin", "wait_seconds": 30 }),
+    );
+
+    assert!(!error, "{run}");
+    assert_eq!(run["done"], true, "{run}");
+    assert_eq!(run["exitCode"], 2, "{run}");
+    assert_eq!(run["stopReason"]["reason"], "node-failed", "{run}");
+    assert!(
+        run["firings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|firing| firing["status"] == "failed"),
+        "{run}"
+    );
+    let run_id = run["runId"].as_str().unwrap().to_owned();
+    let (read, error) = serving.tool("read_flow_run", json!({ "run": run_id }));
+    assert!(!error, "{read}");
+    assert_eq!(read["stop"], run["stop"], "{read}");
+    assert_eq!(serving.fixture.attributed.lock().unwrap()[0].1.tool, "run_flow");
+}
+
+#[test]
+fn given_a_flow_name_that_is_not_there_when_run_then_the_flows_are_named() {
+    let serving = serving_in(false, http_fixture());
+
+    let (refused, error) = serving.tool("run_flow", json!({ "flow": "nowhere" }));
+
+    assert!(error, "{refused}");
+    assert!(refused.as_str().unwrap().contains("login-profile"), "{refused}");
+}
+
+#[test]
+fn given_runs_allowed_when_tools_are_listed_then_the_flow_tools_are_there() {
+    let serving = serving(false);
+
+    let tools = serving.tools();
+
+    for tool in ["list_flows", "run_flow", "read_flow_run"] {
+        assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
 }

@@ -1,0 +1,117 @@
+{
+	"version": 1,
+	"name": "Echo through a module",
+	"description": "",
+	"flow": {
+		"description": "",
+		"nodes": {
+			"m0start1": {
+				"type": "ev/endpoint@3",
+				"pos": {
+					"x": 0,
+					"y": 0
+				},
+				"config": {
+					"inputs": [
+						{
+							"id": "m0url001",
+							"type": "value/reference@2",
+							"key": "http_url",
+							"typeDef": {
+								"type": "string"
+							}
+						}
+					],
+					"data": {},
+					"language": "json",
+					"allowAnyType": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"m0dule01": {
+				"type": "system/module@1",
+				"pos": {
+					"x": 320,
+					"y": 0
+				},
+				"config": {
+					"flowId": "/Users/someone/Postman/flows/nested.flow",
+					"versionId": "local",
+					"ports": {
+						"input": [],
+						"output": [],
+						"global": []
+					},
+					"variables": {},
+					"globals": {}
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"m0out001": {
+				"type": "ev/output@2",
+				"pos": {
+					"x": 720,
+					"y": 0
+				},
+				"config": {
+					"outputs": [
+						{
+							"id": "m0res001",
+							"key": "result",
+							"typeDef": {
+								"type": "any"
+							}
+						}
+					]
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			}
+		},
+		"connections": {
+			"m0conn01": {
+				"source": "m0start1",
+				"sourcePort": "output|m0url001",
+				"target": "m0dule01",
+				"targetPort": "inputs|n0url001"
+			},
+			"m0conn02": {
+				"source": "m0dule01",
+				"sourcePort": "outputs|n0echo01",
+				"target": "m0out001",
+				"targetPort": "outputs|m0res001"
+			}
+		},
+		"annotations": {},
+		"groups": {},
+		"webhook": {
+			"payloadContent": "body-only",
+			"responseType": "default"
+		},
+		"forms": {},
+		"modules": {},
+		"io": {},
+		"ports": {},
+		"meta": {},
+		"scenes": {},
+		"scenarios": {},
+		"config": {
+			"definitions": {},
+			"constants": {}
+		}
+	},
+	"lockbox": {},
+	"info": {
+		"_postman_id": "9d2f6c14-5e8b-4a73-8c01-3b6e9f1d4a27"
+	},
+	"_postman_exported_at": "2026-11-30T09:12:44.512Z",
+	"_postman_exported_using": "Postman/Local Mode"
+}

@@ -1,0 +1,523 @@
+{
+  "events": [
+    {
+      "event": {
+        "type": "run-start",
+        "flow": "Login then profile",
+        "file": "postman/flows/login-profile.flow",
+        "scenario": null,
+        "environment": "QC",
+        "inputs": {
+          "http_url": "$ORIGIN",
+          "user": "admin"
+        },
+        "graphHash": "759233beb38f2c7a"
+      },
+      "seq": 0
+    },
+    {
+      "event": {
+        "type": "firing-start",
+        "node": "st4rt001",
+        "firing": 1,
+        "inputs": []
+      },
+      "seq": 1
+    },
+    {
+      "event": {
+        "type": "emit",
+        "node": "st4rt001",
+        "firing": 1,
+        "port": "output|in0url01",
+        "packet": {
+          "id": 1,
+          "bodyHandle": null
+        },
+        "parents": []
+      },
+      "seq": 2
+    },
+    {
+      "event": {
+        "type": "waiting",
+        "node": "pr0f1le1",
+        "missing": [
+          "requestVariables|v0tok001"
+        ]
+      },
+      "seq": 3
+    },
+    {
+      "event": {
+        "type": "emit",
+        "node": "st4rt001",
+        "firing": 1,
+        "port": "output|in0usr01",
+        "packet": {
+          "id": 2,
+          "bodyHandle": null
+        },
+        "parents": []
+      },
+      "seq": 4
+    },
+    {
+      "event": {
+        "type": "waiting",
+        "node": "0utput01",
+        "missing": [
+          "outputs|o0prof01"
+        ]
+      },
+      "seq": 5
+    },
+    {
+      "event": {
+        "type": "emit",
+        "node": "st4rt001",
+        "firing": 1,
+        "port": "success",
+        "packet": {
+          "id": 3,
+          "bodyHandle": null
+        },
+        "parents": []
+      },
+      "seq": 6
+    },
+    {
+      "event": {
+        "type": "firing-end",
+        "node": "st4rt001",
+        "firing": 1,
+        "status": "ok",
+        "error": null
+      },
+      "seq": 7
+    },
+    {
+      "event": {
+        "type": "firing-start",
+        "node": "l0gin001",
+        "firing": 1,
+        "inputs": [
+          {
+            "id": 1,
+            "bodyHandle": null
+          }
+        ]
+      },
+      "seq": 8
+    },
+    {
+      "event": {
+        "type": "resolved",
+        "node": "l0gin001",
+        "firing": 1,
+        "values": [
+          {
+            "port": "requestVariables|v0url001",
+            "name": "http_url",
+            "path": null,
+            "value": {
+              "id": 4,
+              "bodyHandle": null
+            },
+            "miss": null
+          }
+        ]
+      },
+      "seq": 9
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "run-start"
+        }
+      },
+      "seq": 10
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "request-start"
+        }
+      },
+      "seq": 11
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "request-sent"
+        }
+      },
+      "seq": 12
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "response-head"
+        }
+      },
+      "seq": 13
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "test"
+        }
+      },
+      "seq": 14
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "test"
+        }
+      },
+      "seq": 15
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "request-end"
+        }
+      },
+      "seq": 16
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "l0gin001",
+        "firing": 1,
+        "event": {
+          "type": "run-end"
+        }
+      },
+      "seq": 17
+    },
+    {
+      "event": {
+        "type": "note",
+        "node": "l0gin001",
+        "firing": 1,
+        "level": "warn",
+        "text": "not saved token=jwt-123: scripts may not update the environment (from this block)",
+        "record": null,
+        "environment": {
+          "refused": "scripts may not update the environment (from this block)",
+          "values": [
+            {
+              "key": "token",
+              "value": "jwt-123",
+              "before": ""
+            }
+          ]
+        }
+      },
+      "seq": 18
+    },
+    {
+      "event": {
+        "type": "emit",
+        "node": "l0gin001",
+        "firing": 1,
+        "port": "success",
+        "packet": {
+          "id": 5,
+          "bodyHandle": null
+        },
+        "parents": [
+          1
+        ]
+      },
+      "seq": 19
+    },
+    {
+      "event": {
+        "type": "firing-end",
+        "node": "l0gin001",
+        "firing": 1,
+        "status": "ok",
+        "error": null
+      },
+      "seq": 20
+    },
+    {
+      "event": {
+        "type": "firing-start",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "inputs": [
+          {
+            "id": 1,
+            "bodyHandle": null
+          },
+          {
+            "id": 5,
+            "bodyHandle": null
+          }
+        ]
+      },
+      "seq": 21
+    },
+    {
+      "event": {
+        "type": "resolved",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "values": [
+          {
+            "port": "requestVariables|v0url002",
+            "name": "http_url",
+            "path": null,
+            "value": {
+              "id": 6,
+              "bodyHandle": null
+            },
+            "miss": null
+          },
+          {
+            "port": "requestVariables|v0tok001",
+            "name": "token",
+            "path": "body.data.token",
+            "value": {
+              "id": 7,
+              "bodyHandle": null
+            },
+            "miss": null
+          }
+        ]
+      },
+      "seq": 22
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "run-start"
+        }
+      },
+      "seq": 23
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "request-start"
+        }
+      },
+      "seq": 24
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "request-sent"
+        }
+      },
+      "seq": 25
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "response-head"
+        }
+      },
+      "seq": 26
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "test"
+        }
+      },
+      "seq": 27
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "request-end"
+        }
+      },
+      "seq": 28
+    },
+    {
+      "event": {
+        "type": "request",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "event": {
+          "type": "run-end"
+        }
+      },
+      "seq": 29
+    },
+    {
+      "event": {
+        "type": "emit",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "port": "success",
+        "packet": {
+          "id": 8,
+          "bodyHandle": null
+        },
+        "parents": [
+          1,
+          5
+        ]
+      },
+      "seq": 30
+    },
+    {
+      "event": {
+        "type": "firing-end",
+        "node": "pr0f1le1",
+        "firing": 1,
+        "status": "ok",
+        "error": null
+      },
+      "seq": 31
+    },
+    {
+      "event": {
+        "type": "firing-start",
+        "node": "0utput01",
+        "firing": 1,
+        "inputs": [
+          {
+            "id": 8,
+            "bodyHandle": null
+          },
+          {
+            "id": 2,
+            "bodyHandle": null
+          }
+        ]
+      },
+      "seq": 32
+    },
+    {
+      "event": {
+        "type": "firing-start",
+        "node": "v1ewer01",
+        "firing": 1,
+        "inputs": [
+          {
+            "id": 8,
+            "bodyHandle": null
+          }
+        ]
+      },
+      "seq": 33
+    },
+    {
+      "event": {
+        "type": "firing-end",
+        "node": "0utput01",
+        "firing": 1,
+        "status": "ok",
+        "error": null
+      },
+      "seq": 34
+    },
+    {
+      "event": {
+        "type": "note",
+        "node": "v1ewer01",
+        "firing": 1,
+        "level": "info",
+        "text": "{\"status\":200,\"statusText\":\"OK\",\"headers\":{\"content-type\":\"application/json\",\"date\":\"Thu, 01 Jan 2026 00:00:00 GMT\",\"connection\":\"keep-alive\",\"keep-alive\":\"timeout=5\",\"transfer-encoding\":\"chunked\"},\"body\":{\"return_code\":\"OK\",\"query\":{\"tab\":\"main\",\"page\":\"2\"},\"cookie\":\"\",\"body\":\"\"},\"time\":0,\"tests\":[{\"name\":\"bearer auth reached the server\",\"status\":\"passed\"}]}",
+        "record": {
+          "title": "Viewer",
+          "fields": [],
+          "body": {
+            "id": 9,
+            "bodyHandle": null
+          }
+        }
+      },
+      "seq": 35
+    },
+    {
+      "event": {
+        "type": "firing-end",
+        "node": "v1ewer01",
+        "firing": 1,
+        "status": "ok",
+        "error": null
+      },
+      "seq": 36
+    },
+    {
+      "event": {
+        "type": "run-end",
+        "outcome": {
+          "outputs": [
+            {
+              "key": "profile",
+              "packet": {
+                "id": 10,
+                "bodyHandle": null
+              }
+            },
+            {
+              "key": "user",
+              "packet": {
+                "id": 11,
+                "bodyHandle": null
+              }
+            }
+          ],
+          "nodes": 5,
+          "firings": 5
+        },
+        "exitCode": 0,
+        "stop": {
+          "reason": "completed",
+          "firings": 5,
+          "nodes": 5
+        }
+      },
+      "seq": 37
+    }
+  ]
+}

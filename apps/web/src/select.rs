@@ -27,6 +27,12 @@ const COMMAND: &str = "flex h-control cursor-default select-none items-center ga
 const SEPARATOR: &str = "-mx-1 my-1 h-px bg-line";
 const MONO: &str = "font-mono";
 const DETAIL: &str = "pointer-events-none text-2xs text-ink-faint";
+/// A list long enough to search: the filter field stays on top while the rows scroll under it.
+const FILTER: &str = "sticky -top-1 z-1 -mx-1 -mt-1 mb-1 border-b border-line bg-panel p-1";
+const FILTER_INPUT: &str = "h-control w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink outline-none placeholder:text-ink-faint focus:border-accent";
+/// A filtered list stays readable at a window's edge: long rows truncate rather than widen it.
+const FILTERED: &str = "max-w-md";
+const NO_MATCH: &str = "flex h-control items-center px-2 text-xs text-ink-faint";
 const SWATCHES: &str = "ml-auto flex w-24 shrink-0 gap-px overflow-hidden rounded-xs";
 const SWATCH: &str = "h-3 flex-1";
 /// Radix's typeahead forgets what was typed after this long without a key.
@@ -42,7 +48,7 @@ pub struct Choice {
     pub disabled: bool,
     pub icon: Option<&'static str>,
     /// A faint word after the label, on the trigger too: what tells two same-named rows apart.
-    pub detail: Option<&'static str>,
+    pub detail: Option<String>,
     /// Colours drawn at the row's end, so a row previews what picking it paints.
     pub swatches: Vec<String>,
 }
@@ -99,6 +105,20 @@ fn next_match(choices: &[Choice], typed: &str, from: Option<usize>) -> Option<us
         .map(|offset| (start + offset) % len)
         .filter(|at| !(repeated.is_some() && Some(*at) == from))
         .find(|at| !choices[*at].disabled && choices[*at].label.to_lowercase().starts_with(&search))
+}
+
+/// Whether a row answers a filter: every word typed appears in its label or its detail, in any
+/// order and any case, so `login admin` finds `Login` under `admin`.
+fn matches(choice: &Choice, filter: &str) -> bool {
+    let text = format!("{} {}", choice.label, choice.detail.as_deref().unwrap_or_default()).to_lowercase();
+    filter.to_lowercase().split_whitespace().all(|word| text.contains(word))
+}
+
+/// The next shown row a key reaches from `from`, as [`step`] does over the rows a filter keeps.
+fn step_shown(choices: &[Choice], shown: &[usize], from: Option<usize>, forward: bool) -> Option<usize> {
+    let kept: Vec<Choice> = shown.iter().map(|at| choices[*at].clone()).collect();
+    let from = from.and_then(|from| shown.iter().position(|at| *at == from));
+    step(&kept, from, forward).map(|at| shown[at])
 }
 
 /// What a typed key adds to the typeahead: one printable character, unmodified.
@@ -209,6 +229,9 @@ pub fn Select(
     /// Items after this index sit below a separator: `SelectSeparator`.
     #[props(default)]
     separator_before: Option<usize>,
+    /// `filter`: the open list starts with a field that narrows it, for lists too long to scan.
+    #[props(default)]
+    filter: bool,
     on_change: EventHandler<String>,
 ) -> Element {
     let mut trigger = use_signal(|| None::<web_sys::Element>);
@@ -306,8 +329,8 @@ pub fn Select(
                 span { class: "truncate {shown.as_ref().map_or(\"\", |choice| choice.class)}",
                     {shown.as_ref().map(|choice| choice.label.clone()).unwrap_or_default()}
                 }
-                if let Some(detail) = shown.as_ref().and_then(|choice| choice.detail) {
-                    span { class: DETAIL, {detail} }
+                if let Some(detail) = shown.as_ref().and_then(|choice| choice.detail.clone()) {
+                    span { class: "{DETAIL} truncate", {detail} }
                 }
             }
             if let Some(choice) = shown.as_ref().filter(|choice| !choice.swatches.is_empty()) {
@@ -330,6 +353,8 @@ pub fn Select(
                 chosen,
                 separator_before,
                 mono,
+                filter,
+                label: label.clone(),
                 on_pick: pick.clone(),
                 on_dismiss: move |dismissal| {
                     open.set(None);
@@ -351,6 +376,8 @@ fn SelectList(
     chosen: Option<usize>,
     separator_before: Option<usize>,
     mono: bool,
+    filter: bool,
+    label: String,
     on_pick: EventHandler<String>,
     on_dismiss: EventHandler<Dismissal>,
 ) -> Element {
@@ -361,8 +388,15 @@ fn SelectList(
     let mut list = use_signal(|| None::<web_sys::Element>);
     let following = use_hook(popover::Following::default);
     let anchor = Anchor::below(rect, Align::Start);
+    let mut query = use_signal(String::new);
     let mono_class = if mono { MONO } else { "" };
+    let width_class = if filter { FILTERED } else { "" };
+    let shown: Vec<usize> = (0..choices.len())
+        .filter(|at| !filter || matches(&choices[*at], &query.read()))
+        .collect();
     let key_choices = choices.clone();
+    let key_shown = shown.clone();
+    let filter_choices = choices.clone();
     let mut move_to = move |at: Option<usize>| {
         highlighted.set(at);
         if let (Some(at), Some(list)) = (at, list.peek().as_ref()) {
@@ -385,7 +419,7 @@ fn SelectList(
         div { class: PROBE_CLASS, "aria-hidden": "true" }
         div {
             id,
-            class: "{CONTENT} {mono_class}",
+            class: "{CONTENT} {mono_class} {width_class}",
             role: "listbox",
             tabindex: "-1",
             "data-state": "open",
@@ -403,7 +437,11 @@ fn SelectList(
                     Some(trigger) => popover::follow_trigger(&element, trigger, anchor, SELECT_PADDING_PX, cap),
                     None => popover::follow(&element, anchor, SELECT_PADDING_PX, cap),
                 });
-                focus(Some(&element));
+                // A filtered list takes the typing in its field; the rows still answer the keys.
+                match element.query_selector("input").ok().flatten().filter(|_| filter) {
+                    Some(field) => focus(Some(&field)),
+                    None => focus(Some(&element)),
+                }
                 if let Some(at) = *highlighted.peek() {
                     reveal(&element, at);
                 }
@@ -415,8 +453,10 @@ fn SelectList(
                 // the signal is written or dropped.
                 let at = *highlighted.peek();
                 match event.key() {
-                    Key::ArrowDown => move_to(step(&key_choices, at, true)),
-                    Key::ArrowUp => move_to(step(&key_choices, at, false)),
+                    Key::ArrowDown => move_to(step_shown(&key_choices, &key_shown, at, true)),
+                    Key::ArrowUp => move_to(step_shown(&key_choices, &key_shown, at, false)),
+                    // In a filter field Home, End and every character edit the text.
+                    _ if filter && !matches!(event.key(), Key::Enter | Key::Escape | Key::Tab) => return,
                     Key::Home => move_to(first(&key_choices, false)),
                     Key::End => move_to(first(&key_choices, true)),
                     Key::Enter => {
@@ -449,7 +489,31 @@ fn SelectList(
                 }
                 event.prevent_default();
             },
-            for (at , choice) in choices.into_iter().enumerate() {
+            if filter {
+                div { class: FILTER,
+                    input {
+                        class: FILTER_INPUT,
+                        r#type: "text",
+                        placeholder: "Filter",
+                        "aria-label": "Filter {label}",
+                        autocomplete: "off",
+                        spellcheck: false,
+                        value: "{query}",
+                        oninput: move |event| {
+                            let text = event.value();
+                            // The highlight lands on the first row still shown.
+                            let next = (0..filter_choices.len())
+                                .find(|at| !filter_choices[*at].disabled && matches(&filter_choices[*at], &text));
+                            query.set(text);
+                            highlighted.set(next);
+                        },
+                    }
+                }
+                if shown.is_empty() {
+                    div { class: NO_MATCH, "Nothing matches." }
+                }
+            }
+            for (at , choice) in shown.iter().map(|at| (*at, choices[*at].clone())) {
                 Fragment { key: "{at}",
                     if separator_before == Some(at) {
                         div { class: SEPARATOR, role: "separator" }
@@ -481,10 +545,10 @@ fn SelectList(
                         if let Some(icon) = choice.icon {
                             {glyph(icon, ICON_SIZE, "")}
                         }
-                        span { class: "flex items-baseline gap-1.5",
-                            span { class: choice.class, "{choice.label}" }
+                        span { class: "flex min-w-0 items-baseline gap-1.5",
+                            span { class: "shrink-0 {choice.class}", "{choice.label}" }
                             if let Some(detail) = choice.detail {
-                                span { class: DETAIL, {detail} }
+                                span { class: "{DETAIL} truncate", {detail} }
                             }
                         }
                         if !choice.swatches.is_empty() {
@@ -559,6 +623,29 @@ mod tests {
         assert_eq!(next_match(&choices, "qa", Some(2)), Some(3));
         assert_eq!(next_match(&choices, "s", None), None);
         assert_eq!(next_match(&choices, "new", None), Some(4));
+    }
+
+    #[test]
+    fn given_words_when_filtering_then_a_row_needs_each_in_its_label_or_detail() {
+        let login = Choice {
+            detail: Some("POST · admin".to_owned()),
+            ..Choice::new("a", "Login")
+        };
+        assert!(matches(&login, ""));
+        assert!(matches(&login, "LOG"));
+        assert!(matches(&login, "admin login"));
+        assert!(matches(&login, "post"));
+        assert!(!matches(&login, "login payment"));
+    }
+
+    #[test]
+    fn given_a_filter_when_stepping_then_only_the_rows_it_keeps_are_reached() {
+        let choices = choices();
+        let shown = [2, 3];
+        assert_eq!(step_shown(&choices, &shown, None, true), Some(2));
+        assert_eq!(step_shown(&choices, &shown, Some(2), true), Some(3));
+        assert_eq!(step_shown(&choices, &shown, Some(3), true), Some(3));
+        assert_eq!(step_shown(&choices, &[], None, true), None);
     }
 
     #[test]

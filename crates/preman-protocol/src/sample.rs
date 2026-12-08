@@ -27,13 +27,14 @@ const ENVIRONMENT_SUFFIX: &str = ".environment.yaml";
 const GRPC_LABEL: &str = "Measure";
 const HTTP_LABEL: &str = "POST";
 
-/// A sample by name: `ws` (tests/fixtures/ws), `http-ws` (tests/fixtures/http-ws), `responses` (see
-/// [`responses`]), `big` (5000 generated requests) or `big:N` (N of them). `None` for anything
-/// else.
+/// A sample by name: `ws` (tests/fixtures/ws), `http-ws` (tests/fixtures/http-ws), `flows`
+/// (tests/fixtures/http-ws with its flows), `responses` (see [`responses`]), `big` (5000
+/// generated requests) or `big:N` (N of them). `None` for anything else.
 pub fn named(name: &str) -> Option<Catalog> {
     match name {
         "ws" => serde_json::from_str(WS).ok(),
         "http-ws" => serde_json::from_str(HTTP_WS).ok(),
+        "flows" => serde_json::from_str(FLOWS).ok(),
         "big" => Some(big(BIG_REQUESTS)),
         "responses" => Some(responses()),
         _ => name.strip_prefix("big:")?.parse().ok().map(big),
@@ -208,6 +209,56 @@ pub fn recorded_pushes() -> Vec<EnginePush> {
 }
 
 const RUN_EVENTS: &str = include_str!("../fixtures/run-events.jsonl");
+
+/// The `flows` sample's catalog, its flow documents and the kinds an engine answers with: what
+/// the engine builds for tests/fixtures/http-ws with its root at `ROOT`. The desktop's
+/// `flows::tests` compares them to the engine and rewrites them when `PREMAN_WRITE_SAMPLES` is set.
+pub const FLOWS_CATALOG_FILE: &str = "fixtures/flows.catalog.json";
+pub const FLOW_DOCUMENTS_FILE: &str = "fixtures/flow-documents.jsonl";
+pub const FLOW_KINDS_FILE: &str = "fixtures/flow-kinds.json";
+const FLOWS: &str = include_str!("../fixtures/flows.catalog.json");
+const FLOW_DOCUMENTS: &str = include_str!("../fixtures/flow-documents.jsonl");
+const FLOW_KINDS: &str = include_str!("../fixtures/flow-kinds.json");
+/// One run of `login-profile.flow` as `preman flow run --log` wrote it against a local server:
+/// every node fires once and the run completes. Its run id is `SAMPLE_FLOW_RUN_ID`.
+const FLOW_EVENTS: &str = include_str!("../fixtures/flow-events.jsonl");
+/// The flow `FLOW_EVENTS` is a run of.
+pub const SAMPLE_FLOW_ID: &str = "postman/flows/login-profile.flow";
+pub const SAMPLE_FLOW_RUN_ID: &str = "flow-sample";
+
+/// Every kind the engine runs, as `flow-kinds` answers.
+pub fn flow_kinds() -> Vec<crate::flow::KindDescriptor> {
+    serde_json::from_str(FLOW_KINDS).unwrap_or_default()
+}
+
+/// The recorded run of `SAMPLE_FLOW_ID`, its run id replaced by `run_id`.
+pub fn recorded_flow_run(run_id: &str) -> Vec<crate::flow::FlowEnvelope> {
+    let quoted = format!("\"{SAMPLE_FLOW_RUN_ID}\"");
+    let replaced = format!("\"{run_id}\"");
+    FLOW_EVENTS
+        .lines()
+        .filter_map(|line| serde_json::from_str(&line.replace(&quoted, &replaced)).ok())
+        .collect()
+}
+
+/// The whole of each packet of the recorded run that is longer than its preview: the events
+/// name these by a body handle, which a player has to publish before the page reads it.
+const FLOW_PACKETS: &str = include_str!("../fixtures/flow-packets.jsonl");
+
+#[derive(serde::Deserialize)]
+struct RecordedPacket {
+    id: u64,
+    data: String,
+}
+
+/// The whole JSON of the recorded run's packet `id`, when the run kept it out of its events.
+pub fn recorded_flow_packet(id: u64) -> Option<String> {
+    FLOW_PACKETS
+        .lines()
+        .filter_map(|line| serde_json::from_str::<RecordedPacket>(line).ok())
+        .find(|packet| packet.id == id)
+        .map(|packet| packet.data)
+}
 const WS_DOCUMENTS: &str = include_str!("../fixtures/ws.documents.jsonl");
 const HTTP_WS_DOCUMENTS: &str = include_str!("../fixtures/http-ws.documents.jsonl");
 const HTTP_URL: &str = "{{http_url}}";
@@ -219,6 +270,12 @@ const SAMPLE_METHOD_PATH: &str = "test.echo.EchoService.Echo";
 /// node's protocol for the generated ones. `None` for a group, or a node of another sample.
 pub fn document(catalog: &Catalog, node_id: &str) -> Option<NodeDocument> {
     let node = catalog.nodes.iter().find(|node| node.id == node_id)?;
+    if node.kind == CatalogNodeKind::Flow {
+        return FLOW_DOCUMENTS
+            .lines()
+            .filter_map(|line| serde_json::from_str::<NodeDocument>(line).ok())
+            .find(|document| document.node_id == node_id && document.file == node.file);
+    }
     if node.kind != CatalogNodeKind::Request {
         return None;
     }
@@ -292,6 +349,50 @@ mod tests {
     #[test]
     fn given_the_recording_when_read_then_every_line_parses() {
         assert_eq!(recorded_pushes().len(), RUN_EVENTS.lines().count());
+    }
+
+    #[test]
+    fn given_the_flows_sample_when_its_flows_are_read_then_each_has_a_flow_document() {
+        let catalog = named("flows").unwrap();
+        let flows: Vec<_> = catalog
+            .nodes
+            .iter()
+            .filter(|node| node.kind == CatalogNodeKind::Flow)
+            .collect();
+        assert!(flows.iter().any(|node| node.id == SAMPLE_FLOW_ID));
+        for node in flows {
+            let document = document(&catalog, &node.id).unwrap();
+            assert_eq!(document.kind, DocumentKind::Flow, "{}", node.id);
+            let data: crate::flow::FlowDocument = serde_json::from_value(document.data).unwrap();
+            assert!(data.view.is_some(), "{}", node.id);
+        }
+        assert!(!flow_kinds().is_empty());
+    }
+
+    #[test]
+    fn given_the_recorded_flow_run_when_read_then_every_line_parses_and_it_ends_with_run_end() {
+        let events = recorded_flow_run("flow-7");
+        assert_eq!(events.len(), FLOW_EVENTS.lines().count());
+        assert!(events.iter().all(|envelope| envelope.run_id == "flow-7"));
+        assert!(matches!(
+            events.last().map(|envelope| &envelope.event),
+            Some(crate::flow::FlowEvent::RunEnd { exit_code: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn given_a_recorded_packet_longer_than_its_preview_when_read_then_its_whole_json_is_kept() {
+        let long = recorded_flow_run("flow-7")
+            .into_iter()
+            .find_map(|envelope| match envelope.event {
+                crate::flow::FlowEvent::Emit { packet, .. } if packet.body_handle.is_some() => Some(packet),
+                _ => None,
+            })
+            .unwrap();
+        let whole = recorded_flow_packet(long.id).unwrap();
+        assert_eq!(whole.len() as u64, long.bytes);
+        assert!(whole.starts_with(&long.preview) && whole.len() > long.preview.len());
+        assert!(serde_json::from_str::<serde_json::Value>(&whole).is_ok());
     }
 
     #[test]

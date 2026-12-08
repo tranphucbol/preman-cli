@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use preman_flow::wire::{FlowEnvelope, PacketId, StopReason};
 use preman_runner::wire::{
     ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame, Status, TestResult,
 };
@@ -181,6 +182,121 @@ pub struct HistoryEntry {
     pub return_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<HistoryAgent>,
+    /// The flow run that sent it, when a flow's request node did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_run: Option<i64>,
+    /// The node of that flow that sent it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_node: Option<String>,
+}
+
+/// The reference `preman flow log` and `read_flow_run` take for the newest run.
+pub const LAST_RUN: &str = "last";
+/// Flow runs kept per workspace; the oldest go first (plan 034, record 105).
+pub const KEPT_FLOW_RUNS: u32 = 100;
+/// A source's missed items kept from the start of a run, and as many from its end; the ones
+/// between are counted by one `dropped` event.
+pub const KEPT_MISSED_ITEMS: usize = 200;
+
+/// Which flow runs a list wants: one workspace's, one flow's when `file` names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FlowRunQuery {
+    pub root: String,
+    /// The flow's node id, `postman/flows/<name>.flow`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// At most this many, newest first; every kept one when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One flow run as a list shows it. A run still going has no `exitCode`, `stop` or
+/// `durationMs` yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowRunRow {
+    /// The history's number for it: `preman flow log <id>`.
+    pub id: i64,
+    /// The engine's id, the one its events carry.
+    pub run_id: String,
+    /// The flow's node id, `postman/flows/<name>.flow`.
+    pub file: String,
+    /// The flow's name when it ran.
+    pub name: String,
+    /// Unix milliseconds.
+    pub started: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// The stop reason's tag: `completed`, `node-failed`, `timeout`, …
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<ExitCode>,
+    /// The stop explanation, the sentence the log ends with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    #[serde(default)]
+    pub via: HistoryVia,
+    /// The agent's client, when an agent ran it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    pub graph_hash: String,
+}
+
+/// A kept packet: `stored` bytes of its JSON, all of it unless `cut`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowPacket {
+    pub id: PacketId,
+    /// The whole packet's length.
+    pub bytes: u64,
+    /// Cut at Settings → History's body limit, or only the preview the event carried when the
+    /// body was no longer held.
+    pub cut: bool,
+    pub data: String,
+}
+
+/// One flow run whole: its row, every kept event in order, and its packets. Replaying the
+/// events gives the canvas the states the live run showed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowRunRecord {
+    #[serde(flatten)]
+    pub row: FlowRunRow,
+    pub root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<StopReason>,
+    pub events: Vec<FlowEnvelope>,
+    pub packets: Vec<FlowPacket>,
+}
+
+/// A header value replaced on recording and on reading by an agent.
+pub const MASK: &str = "••••••";
+/// Words that make a header, variable or field a credential.
+const SECRET_KEYS: [&str; 9] = [
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "api_key",
+    "authorization",
+    "credential",
+    "private",
+];
+/// Headers that carry a session without naming a credential.
+const SECRET_HEADERS: [&str; 3] = ["cookie", "set-cookie", "x-api-key"];
+
+/// Whether `key` names a credential.
+#[must_use]
+pub fn is_secret(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    SECRET_HEADERS.contains(&key.as_str()) || SECRET_KEYS.iter().any(|word| key.contains(word))
 }
 
 /// One workspace's share of the file.

@@ -829,6 +829,8 @@ mod tests {
             console: Vec::new(),
             return_code: None,
             agent: None,
+            flow_run: None,
+            flow_node: None,
         };
         let run = entry_run(&entry);
         let body = run.body.expect("a body");

@@ -23,7 +23,7 @@ without the paid Postman runner.
 **[Report a bug](https://github.com/tranphucbol/preman-cli/issues/new)**
 
 [Why](#why) · [Highlights](#highlights) · [Install](#install) · [Quick start](#quick-start) ·
-[How it works](#how-it-works) · [Reference](docs/reference.md) · [License](#license)
+[Flows](#flows) · [How it works](#how-it-works) · [Reference](docs/reference.md) · [License](#license)
 
 <img src="docs/media/send.gif" alt="Opening a request in the preman desktop app, sending it, and reading its tests" width="900">
 
@@ -59,6 +59,8 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
 - [Protos that resolve on every machine](docs/guide/protos.md): each request names its own `.proto`,
   shown and chosen from the method bar; protos in the workspace stay relative, ones outside it go
   through one shared link per repository, and `preman protos --check` compiles them all.
+- [Flows](#flows): Postman's `.flow` files, run from the terminal or drawn and run on a canvas,
+  with every run kept as an event log to read again.
 - [Paste a curl or grpcurl](docs/guide/import-and-copy.md#importing-a-pasted-command): it becomes a
   request file, and every flag that could not be kept is named.
 - [Copy a request as a command](docs/guide/import-and-copy.md#copying-a-request-as-a-command): the
@@ -152,6 +154,60 @@ target localhost:9095 [plaintext] (request url) · schema proto-file
    `preman run <request> --proto <file> --import-path <dir>` tries one for a single run.
 4. In the app, **Open workspace…** on the same repository shows the same requests; on macOS,
    `preman open` opens it there from the terminal.
+
+## Flows
+
+A flow is a Postman Flows file, `postman/flows/<name>.flow`, checked in beside the collections:
+blocks that send requests from those collections, wired so one request's response feeds the next.
+preman reads the file Postman writes and runs it locally, no Postman account involved:
+
+```sh
+preman flow run login-profile -e QC --scenario admin --input http_url=http://127.0.0.1:18765
+```
+
+```text
++0.000  Start    http_url=http://127.0.0.1:18765 user=admin    ok
++0.022  Login    POST http://127.0.0.1:18765/login  200 · 4 ms  2 tests passed
++0.027  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 1 ms  1 test passed
++0.027  Output   "admin"                                       ok
++0.027  Viewer   {"status":200,"statusText":"OK","headers":{"content-type":"application/json","d…  ok
+output profile = {"status":200,"statusText":"OK","headers":{"content-type":"application/json",…
+output user = "admin"
+Completed in 27 ms. 5 nodes, 5 firings.
+```
+
+The last line says why the run stopped, in a sentence: which block failed and how, which input a
+stuck block was still waiting for, or that it completed. The exit code follows the same rules as
+`preman run`, so a refused connection is `2` and a failed test `4`. `preman flow list` shows every
+flow with its inputs and scenarios, and `preman flow lint` wires every flow without sending
+anything and names what would stop it from running.
+
+In the app, a flow opens on a canvas from the **Flows** section of the sidebar. Its blocks are
+Postman's: a request block names its collection and request, the variables it takes, and where each
+one comes from. Drag a block, wire an output to an input, or add a block from **+ Block**; the edit
+is written to the `.flow` file at once, and `Cmd+Z` undoes it. **Run** streams the run onto the
+cards, each one turning to its status as it fires, and selecting a card shows the packets it took
+and gave.
+
+<img src="docs/media/flow.gif" alt="Running a flow on the canvas, reading the Login block's output and the run log" width="900">
+
+Beside requests, a flow can branch and loop. If and Condition pick a path with a TypeScript or FQL
+expression, Evaluate computes a value, Validate checks one against a JSON Schema, Delay waits and OR
+joins two branches. For and Repeat run the blocks after them once per item, and Collect gathers the
+answers back into a list in order. A branch not taken is skipped, so a run ends when its work is
+done, and a wire may lead back to poll a request until its answer changes, bounded by `--max-loop`.
+Postman's Data blocks are there too: String, Number, Bool, Null, dates, List and Record hold values
+edited on the card, Select picks a path out of a packet, Template writes text from variables,
+Create and Get Variable carry a value across the canvas, and Get Configuration reads the flow's
+settings with `{{variables}}` from the environment.
+
+<img src="docs/media/polling.gif" alt="A flow polling an order's status: the request runs four times, its pass picker steps back through the answers, and the timeline shows each wait" width="900">
+
+Every run, from the app, the CLI or an agent, is kept as an event log in the history file. The run
+drawer under the canvas reads it as a log or a timeline; scrubbing the timeline replays the canvas
+at that moment, and a packet's **Where this came from** lights its path back to the start.
+`preman flow runs` lists the runs and `preman flow log last` prints one again. See
+[Running from the terminal](docs/guide/cli.md#flows) and [the reference](docs/reference.md#flows).
 
 ## How it works
 

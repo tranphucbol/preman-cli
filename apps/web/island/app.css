@@ -39,6 +39,9 @@
   --text-xs--line-height: 1.125rem;
   --text-sm: 0.84375rem; /* 13.5px — the body size */
   --text-sm--line-height: 1.25rem;
+  /* 15px, and only for a flow card's title: the card is read zoomed out, its name first. */
+  --text-card: 0.9375rem;
+  --text-card--line-height: 1.375rem;
   /* 16px, and only for the heading of a view that fills a pane (Settings): the one place a reader
    * lands on a page of settings rather than on a document, and needs to know which page. */
   --text-lg: 1rem;
@@ -66,6 +69,9 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
+  /* A flow card. Not on the ladder: the card is not a control and floats over nothing, and at
+   * 288px wide 10px reads as a card where 8px reads as a pane. */
+  --radius-node: 10px;
 
   /* The window style's shape (ADR 058): the island, and the floating ladder above it. A ladder
    * rather than a free choice per component because a dialog that rounds more than the island it
@@ -228,6 +234,27 @@
   --color-method-patch: #c3a0ff;
   --color-method-delete: #ff8080;
   --color-method-grpc: #5ccfe0;
+
+  /* The flow canvas, its own small ladder because a card has to float over the ground the way
+   * nothing else in a pane does. The ground is a step below the canvas and the card a small step
+   * above it, the panel-to-control midpoint: its shadow and a faint halo ring lift it. Its header
+   * is one neutral step toward ink, a tone and never a hue; the request it sends sits in a well a
+   * step away from ink. Dots sit just above the ground, under the lines; a wire is the one line
+   * that must hold on the ground alone, a handle holds 3:1 on it, and the orange `flow-data` marks
+   * a port that carried a packet.
+   * `generate.rs` derives them for every theme and `audit_flow` holds each to its ratio. See
+   * docs/design-system.md. */
+  --color-flow-ground: #0a0c10;
+  --color-flow-dot: #222632;
+  --color-flow-data: #f0a35c;
+  --color-flow-handle: #636875;
+  --color-node: #171a25;
+  --color-node-head: #21242f;
+  --color-node-head-hover: #282c36;
+  --color-node-well: #10121a;
+  --color-node-border: #2c3241;
+  --color-node-halo: rgb(255 255 255 / 0.035);
+  --color-wire: #4e5463;
 }
 
 /*
@@ -248,6 +275,26 @@
    * `islands.rs` holds both. */
   --shadow-popover: 0 6px 20px -2px rgb(0 0 0 / 0.5), 0 1px 4px rgb(0 0 0 / 0.4);
   --shadow-dialog: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.4);
+
+  /* A flow card on the canvas, at rest and lifted (dragged or selected): a tight contact shadow
+   * and a soft ambient one, tinted to the flow ground. The one surface inside a pane that casts a
+   * shadow, because it is the one that floats over the surface under it. */
+  --shadow-node: 0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38);
+  --shadow-node-lift: 0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.5);
+}
+
+/* A card's halo is a 7px ring of `node-halo` outside its border, the way Postman frames a block;
+ * drawn with the shadow so the two never fight over `box-shadow`. */
+@utility shadow-node {
+  box-shadow:
+    0 0 0 7px var(--color-node-halo),
+    var(--shadow-node);
+}
+
+@utility shadow-node-lift {
+  box-shadow:
+    0 0 0 7px var(--color-node-halo),
+    var(--shadow-node-lift);
 }
 
 @utility shadow-float {

@@ -117,6 +117,19 @@ code, each naming the ADRs it came from.
 | [101](101-a-request-resolves-once-after-the-scripts.md)                    | A request resolves once, after the pre-request scripts                                     |
 | [102](102-the-app-carries-the-cli-and-keeps-it-updated.md)                 | The desktop app carries the CLI, puts it on the PATH when asked and keeps it up to date    |
 | [103](103-a-form-body-lives-in-body-content.md)                            | A form body lives in `body.content`, as the Postman format writes it                       |
+| [104](104-a-flow-is-postmans-flow-file.md)                                 | A flow is Postman's `.flow` file                                                           |
+| [105](105-a-flow-run-is-an-event-log-in-the-history-file.md)               | A flow run is an event log in the history file                                             |
+| [106](106-the-page-weighs-what-it-carries.md)                              | The page's size budget is raised to what it carries                                        |
+| [107](107-logic-blocks-take-preman-ids-until-postmans-are-known.md)        | Logic blocks take `preman/` ids until Postman's are known                                  |
+| [108](108-a-branch-not-taken-sends-a-skip.md)                              | A branch not taken sends a skip                                                            |
+| [109](109-a-loop-is-a-frame-on-the-packet.md)                              | A loop is a frame on the packet                                                            |
+| [110](110-flow-expressions-run-in-preman-s-own-sandbox.md)                 | Flow expressions run in preman's own sandbox                                               |
+| [111](111-the-page-budget-takes-the-logic-blocks.md)                       | The page's size budget takes the logic blocks                                              |
+| [112](112-postmans-data-blocks-and-where-their-values-come-from.md)        | Postman's data blocks, and where their values come from                                    |
+| [113](113-a-request-block-takes-every-variable-its-request-uses.md)        | A Request block takes every variable its request uses                                      |
+| [114](114-request-blocks-write-the-environment-when-allowed.md)            | A Request block writes the environment when Postman's setting allows it                    |
+| [115](115-whether-scripts-write-the-environment-is-layered.md)             | Whether scripts write the environment is layered: block, flow, workspace, on               |
+| [116](116-flows-live-in-folders-of-postman-flows.md)                       | Flows live in folders of postman/flows                                                     |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -632,5 +645,56 @@ administrator, and each newer app that starts brings the installed copy up to da
 `formdata` parts alike, in the runner, lint, the Body tab and `pm.request.body.formdata`. preman's
 own `body.urlencoded` and `body.formdata` keep working, but lint asks to move them, because Postman
 drops them and sends no body.
+
+104 makes a flow Postman's own `.flow` file under `postman/flows/`: preman runs the kinds it knows,
+keeps every other node and key byte for byte, writes by splicing one value, and stores its own kinds
+in `flow.nodes` under the `preman/` namespace. The format comes from public sample files, not from
+the Postman app; whether Postman keeps `preman/` nodes on save is unverified, and if it does not the
+cost is a move to `flow.modules["preman"]`.
+
+105 records a flow run as the events it emitted, in the history file beside the requests: three
+tables and a migration, a replay that is the live run's own code path, and a run bounded by a
+kept-items rule rather than by how long it ran, so the middle of a long unmatched stream is lost
+unless `--log` kept it.
+
+106 raises 079's size budget for the embedded page to 3.75 MiB of wasm and 4.75 MiB in all. The
+page was already 3.17 MB of wasm against 2.5 MiB before flows, since no CI workflow weighs it; the
+flow canvas adds 589 KB, and getting back under would mean cutting more than the canvas weighs. The
+cost is 0.6 MB more wasm for the webview to compile; a size pass or a lazily loaded canvas reopens
+it.
+
+107-110 came with the flow's logic and loop blocks. 107 writes Evaluate under Postman's own id and
+the other eight under `preman/`, because the export that would name Postman's ids was never made;
+each descriptor has `aliases` so the rename is a reading change first. 108 sends a skip down a
+branch not taken, so a run ends when the work is done rather than stuck, and a flow that wired a
+request's Failure output now completes where it used to stop. 109 puts a loop's frame on the packet
+instead of running each pass as a sub-graph, so one card stays one node, and bounds a polling cycle
+with `--max-loop`. 110 runs TypeScript and FQL in the QuickJS preman already has, on a thread of its
+own, and accepts that its JSONata and Luxon subset may answer a query at an edge differently from
+Postman. 111 raises 106's page budgets to 4 MiB of wasm and 5 MiB in all: the rest of flows had
+used all but 6 KB of 106's headroom, and the blocks add 85 KB of wasm.
+
+112 brings Postman's Data group: `value/reference@2` becomes Select, the constant it used to be
+becomes String, Number, Bool, Null, List or Record, a Get Variable is wired to its Create Variable
+by the engine so that loops and skips treat it as a wire, dates are milliseconds in UTC, and a
+configuration's `{{variables}}` come from `--var` and the run's environment.
+
+113 gives a Request block an input for every `{{variable}}` its request uses, read from the request
+when the flow compiles, instead of one per entry the flow wrote; a variable nothing binds still
+comes from the environment, and Postman's empty `{kind: null, value: null}` entry no longer sends
+`null`.
+
+114 makes a Request block write what its scripts set in the environment to the environment file
+when Postman's "Allow scripts to update environment variables" is on, as `preman run` does; a block
+without the setting does not write, a block preman adds starts with it on, and `--no-save` holds for
+a whole flow run.
+
+115 layers that setting: a block's own key, else the flow's default, else the workspace's, both
+kept in `.postman/preman.yaml`, else on; new blocks inherit, and a write refused says which layer
+refused it.
+
+116 puts flows in folders the way Postman's Local View writes them, plain subdirectories of
+`postman/flows`; a rename or a move refuses a taken name, and every place that writes a flow's path
+down follows it: `preman.yaml`, Postman's resource files, Module blocks, the history and the page.
 
 `TEMPLATE.md` is the shape of a new one.

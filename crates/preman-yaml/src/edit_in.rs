@@ -315,6 +315,66 @@ fn delete_value(target: &mut Value, path: &[Step]) -> Result<(), String> {
     }
 }
 
+/// Renames the map key `path` ends on to `to`, its value and every other byte as they were. A
+/// path that names nothing leaves the text as is. A key in a flow collection, which the splice
+/// does not take, is deleted and set again, so it moves to its map's end.
+pub fn rename_key_in(text: &str, path: &[Step], to: &str) -> Result<String, String> {
+    let doc = document(text)?;
+    let Some(root) = doc.root.as_ref().filter(|r| r.is_collection()) else {
+        return Err(NOT_A_COLLECTION.into());
+    };
+    let mut node = root;
+    let Some((last, steps)) = path.split_last() else {
+        return Ok(text.to_string());
+    };
+    for step in steps {
+        let next = match &node.kind {
+            Kind::Map { flow: false, .. } => node.pair(&step.text()).map(|(_, v)| v),
+            Kind::Seq { flow: false, items } => step.index().and_then(|i| items.get(i)),
+            _ => return rename_whole(text, path, to),
+        };
+        match next {
+            Some(child) => node = child,
+            None => return Ok(text.to_string()),
+        }
+    }
+    match &node.kind {
+        Kind::Map { flow: false, .. } => Ok(match node.pair(&last.text()) {
+            Some((key, _)) => {
+                let written = emit::node(
+                    &Value::Str(to.to_owned()),
+                    &Ctx::key(&spaces(column(text, key.start))),
+                );
+                splice(text, key.start, key.end, &written)
+            }
+            None => text.to_string(),
+        }),
+        _ => rename_whole(text, path, to),
+    }
+}
+
+fn rename_whole(text: &str, path: &[Step], to: &str) -> Result<String, String> {
+    let whole = parse::parse(text, Mode::Strict)?;
+    let mut at = &whole;
+    for step in path {
+        let next = match at {
+            Value::Map(map) => map.get(&step.text()),
+            Value::Seq(items) => step.index().and_then(|i| items.get(i)),
+            _ => None,
+        };
+        match next {
+            Some(child) => at = child,
+            None => return Ok(text.to_string()),
+        }
+    }
+    let value = at.clone();
+    let mut renamed = path.to_vec();
+    if let Some(last) = renamed.last_mut() {
+        *last = Step::Key(to.to_owned());
+    }
+    set_in(&delete_in(text, path)?, &renamed, &value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +393,29 @@ mod tests {
 
     fn reads_as(text: &str) -> Value {
         parse::parse(text, Mode::Strict).unwrap_or(Value::Other(crate::Other::Date))
+    }
+
+    #[test]
+    fn given_a_key_when_renamed_then_only_the_key_changes() {
+        let text = "flows:\n  files:\n    postman/flows/a.flow: # old\n      on: true\n    b: 1\n";
+        assert_eq!(
+            rename_key_in(
+                text,
+                &[key("flows"), key("files"), key("postman/flows/a.flow")],
+                "postman/flows/x/a b.flow"
+            )
+            .unwrap(),
+            "flows:\n  files:\n    postman/flows/x/a b.flow: # old\n      on: true\n    b: 1\n"
+        );
+        assert_eq!(
+            rename_key_in(text, &[key("flows"), key("nothing")], "z").unwrap(),
+            text
+        );
+        let flow = "a: { b: 1, c: 2 }\n";
+        assert_eq!(
+            reads_as(&rename_key_in(flow, &[key("a"), key("b")], "d").unwrap()),
+            reads_as("a: { c: 2, d: 1 }\n")
+        );
     }
 
     #[test]

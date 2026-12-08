@@ -139,11 +139,149 @@ pub fn audit_theme(theme: &Theme) -> Vec<String> {
     violations
 }
 
+/// What the flow canvas needs of a theme: a card that reads as its own surface on the ground, an
+/// edge that shows, dots that stay behind everything, and text and verbs readable on the card.
+pub mod flow {
+    pub const NODE_ON_GROUND: f64 = 1.08;
+    pub const HEAD_ON_NODE: f64 = 1.08;
+    /// The band's hover has to show as a step of its own, not a repaint of the band.
+    pub const HOVER_ON_HEAD: f64 = 1.06;
+    pub const BORDER_ON_NODE: f64 = 1.3;
+    pub const DOT_ON_GROUND: (f64, f64) = (1.1, 1.5);
+    pub const INK_ON_NODE: f64 = 7.0;
+    pub const INK_DIM_ON_NODE: f64 = 4.5;
+    pub const METHOD_ON_NODE: f64 = 3.0;
+    /// A port's handle on the ground it sits half over, and the mark of a port that carried a
+    /// packet on the card: both are what a reader looks for, so both hold the non-text minimum.
+    pub const HANDLE_ON_GROUND: f64 = 3.0;
+    pub const DATA_ON_NODE: f64 = 3.0;
+    /// A wire runs over the ground, between cards: it has to read as a line, if a quiet one.
+    pub const WIRE_ON_GROUND: f64 = 2.5;
+    /// A card's edge where it meets the ground, as against the card it closes.
+    pub const BORDER_ON_GROUND: f64 = 1.3;
+}
+
+/// Every rule `flow` states, as the sentence a failing theme prints. Part of what ships a theme;
+/// kept apart from `audit_theme`, whose sentences the TypeScript generator printed too.
+pub fn audit_flow(theme: &Theme) -> Vec<String> {
+    let colour = |token: &str| rgb(theme.color(token).unwrap_or_default());
+    let mut violations = Vec::new();
+    let mut at_least = |fore: &str, back: &str, goal: f64| {
+        let measured = contrast(colour(fore), colour(back));
+        if measured < goal {
+            violations.push(format!(
+                "{fore} is {} on {back}, below {}",
+                ratio(measured),
+                ratio(goal)
+            ));
+        }
+    };
+    at_least("node", "flow-ground", flow::NODE_ON_GROUND);
+    at_least("node-border", "node", flow::BORDER_ON_NODE);
+    at_least("ink", "node", flow::INK_ON_NODE);
+    at_least("ink-dim", "node", flow::INK_DIM_ON_NODE);
+    at_least("node-head", "node", flow::HEAD_ON_NODE);
+    at_least("ink", "node-head", flow::INK_ON_NODE);
+    at_least("ink-dim", "node-head", flow::INK_DIM_ON_NODE);
+    at_least("node-head-hover", "node-head", flow::HOVER_ON_HEAD);
+    at_least("ink", "node-head-hover", flow::INK_ON_NODE);
+    at_least("ink-dim", "node-head-hover", flow::INK_DIM_ON_NODE);
+    at_least("ink", "node-well", flow::INK_ON_NODE);
+    at_least("ink-dim", "node-well", flow::INK_DIM_ON_NODE);
+    at_least("flow-handle", "flow-ground", flow::HANDLE_ON_GROUND);
+    at_least("wire", "flow-ground", flow::WIRE_ON_GROUND);
+    at_least("node-border", "flow-ground", flow::BORDER_ON_GROUND);
+    at_least("flow-data", "node", flow::DATA_ON_NODE);
+    for token in METHOD_TOKENS {
+        at_least(token, "node", flow::METHOD_ON_NODE);
+        at_least(token, "node-head", flow::METHOD_ON_NODE);
+        at_least(token, "node-well", flow::METHOD_ON_NODE);
+    }
+    let dot = contrast(colour("flow-dot"), colour("flow-ground"));
+    let (low, high) = flow::DOT_ON_GROUND;
+    if !(low..=high).contains(&dot) {
+        violations.push(format!(
+            "flow-dot is {} on flow-ground, outside {} to {}",
+            ratio(dot),
+            ratio(low),
+            ratio(high)
+        ));
+    }
+    violations
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::themes::preman_dark;
+    use crate::theme::FLOW_TOKENS;
+    use crate::themes::{preman_dark, themes};
     use std::borrow::Cow;
+
+    #[test]
+    fn given_every_bundled_theme_when_its_flow_canvas_is_audited_then_it_ships() {
+        let failing: Vec<String> = themes()
+            .flat_map(|theme| audit_flow(theme).into_iter().map(move |v| format!("{}: {v}", theme.id)))
+            .collect();
+        assert!(failing.is_empty(), "{}", failing.join("\n"));
+    }
+
+    #[test]
+    fn given_every_bundled_theme_when_its_card_header_is_measured_then_it_stands_off_the_body_and_its_text_reads() {
+        for theme in themes() {
+            let colour = |token: &str| rgb(theme.color(token).unwrap_or_default());
+            let head = colour("node-head");
+            let on_body = contrast(head, colour("node"));
+            assert!(
+                on_body >= flow::HEAD_ON_NODE,
+                "{}: node-head {on_body:.2} on node",
+                theme.id
+            );
+            let ink = contrast(colour("ink"), head);
+            assert!(ink >= flow::INK_ON_NODE, "{}: ink {ink:.2} on node-head", theme.id);
+            let dim = contrast(colour("ink-dim"), head);
+            assert!(
+                dim >= flow::INK_DIM_ON_NODE,
+                "{}: ink-dim {dim:.2} on node-head",
+                theme.id
+            );
+            let hover = contrast(colour("node-head-hover"), head);
+            assert!(
+                hover >= flow::HOVER_ON_HEAD,
+                "{}: node-head-hover {hover:.2} on node-head",
+                theme.id
+            );
+        }
+    }
+
+    #[test]
+    fn given_every_bundled_theme_when_its_handles_and_data_marks_are_measured_then_they_show() {
+        for theme in themes() {
+            let colour = |token: &str| rgb(theme.color(token).unwrap_or_default());
+            let handle = contrast(colour("flow-handle"), colour("flow-ground"));
+            assert!(
+                handle >= flow::HANDLE_ON_GROUND,
+                "{}: flow-handle {handle:.2} on flow-ground",
+                theme.id
+            );
+            let data = contrast(colour("flow-data"), colour("node"));
+            assert!(data >= flow::DATA_ON_NODE, "{}: flow-data {data:.2} on node", theme.id);
+        }
+    }
+
+    #[test]
+    fn given_a_card_the_colour_of_its_ground_when_audited_then_it_says_so() {
+        let mut theme = preman_dark().clone();
+        let node = FLOW_TOKENS
+            .iter()
+            .position(|token| *token == "node")
+            .unwrap_or_default();
+        theme.flow[node] = theme.flow[0].clone();
+        assert!(
+            audit_flow(&theme).contains(&"node is 1.00:1 on flow-ground, below 1.08:1".to_owned()),
+            "{:?}",
+            audit_flow(&theme)
+        );
+    }
 
     #[test]
     fn given_preman_dark_when_audited_then_it_ships() {

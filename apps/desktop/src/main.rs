@@ -13,6 +13,7 @@ mod dialogs;
 mod editor;
 mod engine;
 mod engine_host;
+mod flows;
 mod hosts;
 mod lifecycle;
 mod live;
@@ -59,7 +60,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent};
 
 use crate::diagnostics::{Diagnostics, LOG_TAIL_LINES, Level, LogRecord};
-use crate::engine::Engine;
+use crate::engine::{Engine, SampleFlows};
 use crate::engine_host::{ENGINE_HOST_FLAG, HostCall};
 use crate::hosts::{HostEvent, Hosts, Reply};
 use crate::lifecycle::{Instance, NOT_A_WORKSPACE_MESSAGE, REFUSED_LAUNCH_PREFIX};
@@ -82,6 +83,8 @@ const HOST_FAILURE_EVENT: &str = "host-failure";
 /// `logLines`: the streamed log's batches.
 const LOG_LINES_EVENT: &str = "log-lines";
 const SHARED_PROTO_ROOT_ENV: &str = "PREMAN_SHARED_PROTO_ROOT";
+/// A moved id that is a flow's file, not a folder of flows.
+const FLOW_FILE_SUFFIX: &str = ".flow";
 
 struct Shell {
     store: Store,
@@ -322,9 +325,11 @@ fn intent(
     workspace: State<'_, Workspace>,
     runs: State<'_, Arc<Runs>>,
     scratch: State<'_, Arc<Scratch>>,
+    history: State<'_, Arc<History>>,
     intent: Intent,
 ) -> Option<Box<RawValue>> {
     workspace.record(intent.clone());
+    let applies = matches!(intent, Intent::Apply { .. });
     if let Some(root) = shell.attached() {
         let saved_draft = match &intent {
             Intent::Save { node_id, .. } => scratch.get(&root, node_id),
@@ -345,6 +350,9 @@ fn intent(
         {
             let _ = scratch.remove(&root, &item.node_id);
             scratch::changed(&app, &root);
+        }
+        if applies && let Some(Reply::Json(json)) = &reply {
+            follow_moved_flows(&history, &root, json);
         }
         return match reply {
             Some(Reply::Json(json)) => RawValue::from_string(json).ok().filter(|json| json.get() != "null"),
@@ -368,6 +376,23 @@ fn intent(
     None
 }
 
+/// A rename or a move gave flow files new paths: their recorded runs follow them (decision 116).
+fn follow_moved_flows(history: &History, root: &str, reply: &str) {
+    let Ok(EngineResponse::Ok { data, .. }) = serde_json::from_str::<EngineResponse>(reply) else {
+        return;
+    };
+    let Ok(result) = serde_json::from_value::<protocol::MutateResult>(data) else {
+        return;
+    };
+    let flows = result
+        .moved
+        .into_iter()
+        .filter(|moved| moved.from.ends_with(FLOW_FILE_SUFFIX))
+        .map(|moved| (moved.from, moved.to))
+        .collect();
+    history.move_flow_runs(root, flows);
+}
+
 fn sample_node(workspace: &Workspace, node_id: &str) -> Option<protocol::CatalogNode> {
     workspace.with_catalog(|catalog| {
         catalog.and_then(|catalog| catalog.nodes.iter().find(|node| node.id == node_id).cloned())
@@ -385,6 +410,7 @@ fn engine(
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
     runs: State<'_, Arc<Runs>>,
+    flows: State<'_, Arc<SampleFlows>>,
     scratch: State<'_, Arc<Scratch>>,
     request: EngineRequest,
 ) -> Box<RawValue> {
@@ -409,6 +435,16 @@ fn engine(
         }
         EngineCall::Cancel { run_id } => {
             runs.cancel(run_id);
+            return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
+        }
+        EngineCall::FlowRun { args } => {
+            return raw(&match flows.start(args) {
+                Ok(run_id) => EngineResponse::ok(request.id, &RunAcknowledgement { run_id }),
+                Err(error) => EngineResponse::err(request.id, error),
+            });
+        }
+        EngineCall::FlowCancel { run_id } => {
+            flows.cancel(run_id);
             return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
         }
         _ => {}
@@ -770,6 +806,51 @@ fn history_entry(history: State<'_, Arc<History>>, id: i64) -> Result<Option<His
     history.entry(id)
 }
 
+/// A workspace's flow runs, newest first; one still running has no exit code (record 105).
+#[tauri::command(async)]
+fn flow_runs(
+    history: State<'_, Arc<History>>,
+    query: protocol::history::FlowRunQuery,
+) -> Result<Vec<protocol::history::FlowRunRow>, String> {
+    history.flow_runs(&query)
+}
+
+/// One flow run whole, to replay on the canvas: its row, its kept events in order, its packets.
+#[tauri::command(async)]
+fn flow_run(history: State<'_, Arc<History>>, id: i64) -> Result<Option<protocol::history::FlowRunRecord>, String> {
+    history.flow_run(id)
+}
+
+/// One packet of the flow run `run` names in `root` (its run id or its history number), as far as
+/// the history kept it: what the canvas reads when the body store no longer holds the packet.
+#[tauri::command(async)]
+fn flow_run_packet(
+    history: State<'_, Arc<History>>,
+    root: String,
+    run: String,
+    packet: u64,
+) -> Result<Option<protocol::history::FlowPacket>, String> {
+    history.flow_packet(&root, &run, packet)
+}
+
+/// A flow run's kept events after `after` (every one when absent).
+#[tauri::command(async)]
+fn flow_run_events(
+    history: State<'_, Arc<History>>,
+    id: i64,
+    after: Option<u64>,
+) -> Result<Vec<protocol::flow::FlowEnvelope>, String> {
+    history.flow_events(id, after)
+}
+
+#[tauri::command(async)]
+fn flow_run_delete(app: AppHandle, history: State<'_, Arc<History>>, id: i64) -> Result<(), String> {
+    if let Some(root) = history.delete_flow_run(id)? {
+        let _ = app.emit(HISTORY_EVENT, Some(root));
+    }
+    Ok(())
+}
+
 /// A window of an entry's kept body, shaped as the engine's.
 #[tauri::command(async)]
 fn history_body(
@@ -1103,6 +1184,11 @@ impl preman_history::Ports for HistoryPorts {
     }
 }
 
+/// Why a flow run that was going when its engine died ends cut off in History.
+const ENGINE_STOPPED: &str = "the engine stopped";
+/// A failure's exit code when the engine's does not fit one.
+const ENGINE_FAILURE_EXIT: u8 = 1;
+
 /// How often the shell looks for entries another process wrote: `preman run` in a terminal.
 const HISTORY_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -1135,8 +1221,22 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
         match push {
             EnginePush::RunEvent { event } => history.observe(root, event),
             EnginePush::RunDone { run_id, .. } => history.run_done(root, run_id),
+            EnginePush::FlowEvent { events } => history.observe_flow(root, events),
+            EnginePush::FlowDone { run_id, error } => history.flow_done(
+                root,
+                run_id,
+                error.as_ref().map(|error| {
+                    (
+                        error.message.as_str(),
+                        u8::try_from(error.exit_code).unwrap_or(ENGINE_FAILURE_EXIT),
+                    )
+                }),
+            ),
             _ => {}
         }
+    }
+    if let (HostEvent::Stopped { root }, Some(history)) = (&event, app.try_state::<Arc<History>>()) {
+        history.flows_stopped(root, ENGINE_STOPPED);
     }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);
@@ -1352,6 +1452,11 @@ fn main() {
             regenerate_mcp_token,
             history_list,
             history_entry,
+            flow_runs,
+            flow_run,
+            flow_run_events,
+            flow_run_packet,
+            flow_run_delete,
             history_body,
             history_body_search,
             history_body_format,
@@ -1426,6 +1531,11 @@ fn main() {
         regenerate_mcp_token,
         history_list,
         history_entry,
+        flow_runs,
+        flow_run,
+        flow_run_events,
+        flow_run_packet,
+        flow_run_delete,
         history_body,
         history_body_search,
         history_body_format,
@@ -1484,6 +1594,7 @@ fn main() {
                 let _ = handle.emit(engine::PUSH_EVENT, push);
             });
             // The sample's run seam; a real workspace runs in its engine process.
+            app.manage(Arc::new(SampleFlows::new(Arc::clone(&bodies), Arc::clone(&post))));
             app.manage(Arc::new(Runs::new(engine.clone(), bodies, post)));
             app.manage(engine);
             let handle = app.handle().clone();

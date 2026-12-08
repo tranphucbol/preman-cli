@@ -54,9 +54,13 @@ const KB_PER_MB = 1024;
 const WEBKIT_HELPER = /com\.apple\.WebKit\./;
 const MEASURES_MEMORY = process.platform !== "win32";
 
-/** The page the app embeds, wasm first: it is what the webview compiles before anything shows. */
-const WASM_BUDGET_BYTES = 2_621_440;
-const PAGE_BUDGET_BYTES = 3_670_016;
+/**
+ * The page the app embeds, wasm first: it is what the webview compiles before anything shows.
+ * 4 and 5 MiB sit 4.6% and 6.4% over the page with the flow logic and loop blocks, 4,011,307 and
+ * 4,928,317 B through `wasm-opt` (decisions 106 and 111).
+ */
+const WASM_BUDGET_BYTES = 4_194_304;
+const PAGE_BUDGET_BYTES = 5_242_880;
 
 interface Started {
   launched: Launched;

@@ -2,7 +2,7 @@
 //! the fold-everything button goes, the name filter and the keyboard. Port of the pure half of
 //! `stores/catalog.ts` and of `model/treeFilter.ts`.
 
-use protocol::CatalogNode;
+use protocol::{CatalogNode, CatalogNodeKind};
 use std::collections::{HashMap, HashSet};
 
 /// The catalog's nodes with an id-to-position index; rows refer to nodes by position.
@@ -52,6 +52,11 @@ impl Tree {
         let mut rows = Vec::with_capacity(self.nodes.len());
         let mut hidden_below: Option<u32> = None;
         for (at, node) in self.nodes.iter().enumerate() {
+            // Flows and their folders have a section of their own; the tree keeps them so tabs
+            // find them by id.
+            if is_flows(node.kind) {
+                continue;
+            }
             if hidden_below.is_some_and(|depth| node.depth > depth) {
                 continue;
             }
@@ -103,6 +108,9 @@ impl Tree {
         // (position, depth, covered): the open ancestors of the node being read.
         let mut chain: Vec<(usize, u32, bool)> = Vec::new();
         for (at, node) in self.nodes.iter().enumerate() {
+            if is_flows(node.kind) {
+                continue;
+            }
             while chain.last().is_some_and(|open| open.1 >= node.depth) {
                 chain.pop();
             }
@@ -128,6 +136,27 @@ impl Tree {
             .filter_map(|(at, kept)| kept.then_some(at))
             .collect();
         Some(Filtered { rows, matched })
+    }
+
+    /// The flows, in catalog order: the Flows section's rows.
+    pub fn flows(&self) -> impl Iterator<Item = &CatalogNode> {
+        self.nodes.iter().filter(|node| node.kind == CatalogNodeKind::Flow)
+    }
+
+    /// The Flows section's rows, folders and flows in catalog order, skipping what a folded folder
+    /// holds (decision 116).
+    pub fn flow_rows(&self, collapsed: &HashSet<String>) -> Vec<usize> {
+        let mut rows = Vec::new();
+        let mut hidden_below: Option<u32> = None;
+        for (at, node) in self.nodes.iter().enumerate() {
+            if !is_flows(node.kind) || hidden_below.is_some_and(|depth| node.depth > depth) {
+                continue;
+            }
+            hidden_below =
+                (node.kind == CatalogNodeKind::FlowFolder && collapsed.contains(&node.id)).then_some(node.depth);
+            rows.push(at);
+        }
+        rows
     }
 
     /// The groups above `id`, outermost first: what must be unfolded for its row to show.
@@ -182,6 +211,11 @@ impl Tree {
         }
         groups
     }
+}
+
+/// A flow or a folder of flows: rows of the Flows section, not of Collections.
+pub fn is_flows(kind: CatalogNodeKind) -> bool {
+    matches!(kind, CatalogNodeKind::Flow | CatalogNodeKind::FlowFolder)
 }
 
 /// Trimmed and case-folded; empty when there is nothing to filter by.
@@ -298,6 +332,50 @@ mod tests {
         );
         assert_eq!(filtered.matched, HashSet::from([2]));
         assert_eq!(tree.holding(&held), HashSet::from([0, 1]));
+    }
+
+    #[test]
+    fn given_a_flow_row_when_visible_or_filtered_then_only_the_flows_section_lists_it() {
+        let mut nodes = sample().nodes;
+        let mut flow = collection("postman/flows/login.flow", 3000.0);
+        flow.kind = CatalogNodeKind::Flow;
+        flow.name = "Get login".to_owned();
+        nodes.push(flow);
+        let tree = Tree::new(nodes);
+        assert_eq!(tree.visible(&HashSet::new()).len(), 6);
+        assert_eq!(tree.filter("get").map(|filtered| filtered.rows), Some(vec![4, 5]));
+        assert_eq!(tree.flows().count(), 1);
+        assert!(tree.get("postman/flows/login.flow").is_some());
+    }
+
+    #[test]
+    fn given_flows_in_folders_when_the_flows_rows_are_asked_then_a_folded_folder_hides_what_it_holds() {
+        let mut nodes = sample().nodes;
+        let mut refunds = folder("postman/flows/Refunds", "", 0.0, 0);
+        refunds.kind = CatalogNodeKind::FlowFolder;
+        refunds.parent_id = None;
+        let mut pay = request("postman/flows/Refunds/Pay.flow", "postman/flows/Refunds", 0.0, 1);
+        pay.kind = CatalogNodeKind::Flow;
+        let mut login = collection("postman/flows/login.flow", 0.0);
+        login.kind = CatalogNodeKind::Flow;
+        nodes.extend([refunds, pay, login]);
+        let tree = Tree::new(nodes);
+        assert_eq!(tree.visible(&HashSet::new()).len(), 6);
+        assert_eq!(tree.filter("refunds").map(|filtered| filtered.rows.len()), Some(3));
+        let ids = |rows: Vec<usize>| -> Vec<String> { rows.iter().map(|at| tree.nodes[*at].id.clone()).collect() };
+        assert_eq!(
+            ids(tree.flow_rows(&HashSet::new())),
+            [
+                "postman/flows/Refunds",
+                "postman/flows/Refunds/Pay.flow",
+                "postman/flows/login.flow"
+            ]
+        );
+        let folded = HashSet::from(["postman/flows/Refunds".to_owned()]);
+        assert_eq!(
+            ids(tree.flow_rows(&folded)),
+            ["postman/flows/Refunds", "postman/flows/login.flow"]
+        );
     }
 
     #[test]

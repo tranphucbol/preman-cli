@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 preman-errors.workspace = true
+preman-flow = { path = "../preman-flow", default-features = false }
 preman-grpc.workspace = true
 preman-http.workspace = true
 preman-protobuf.workspace = true

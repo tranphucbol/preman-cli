@@ -22,7 +22,7 @@ use preman_workspace::discover::find_workspace;
 use preman_workspace::paths::node_id_for;
 use regex::Regex;
 
-use crate::args::{Parsed, parse_args};
+use crate::args::{FLOW_COMMAND, Parsed, parse_args};
 use crate::color::{bold, yellow};
 use crate::desktop::open_in_app;
 use crate::history::Recording;
@@ -248,6 +248,15 @@ pub fn main(argv: &[String]) -> Result<Exit, PremanError> {
         out(&format!("{VERSION}\n"));
         return Ok(Exit::Ok);
     }
+    if values.flag("help")
+        && values
+            .positionals
+            .first()
+            .is_some_and(|c| c == FLOW_COMMAND)
+    {
+        out(&format!("{}\n", crate::flow::help()));
+        return Ok(Exit::Ok);
+    }
     if values.flag("help") || values.positionals.is_empty() {
         out(&format!("{}\n", help()));
         let bare = values.positionals.is_empty() && !values.flag("help");
@@ -307,6 +316,7 @@ pub fn main(argv: &[String]) -> Result<Exit, PremanError> {
         }
         "migrate" => migrate_command(&values, json),
         "run" => run_command(&values, &dir, rest, json, verbose),
+        FLOW_COMMAND => crate::flow::command(&values, &dir, rest, json, verbose),
         "open" => {
             let root = open_in_app(rest.first().map_or(dir.as_str(), String::as_str))?;
             out(&format!("opened {root} in preman\n"));

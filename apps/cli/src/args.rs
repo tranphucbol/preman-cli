@@ -95,6 +95,76 @@ pub const OPTIONS: &[OptionSpec] = &[
     flag("version", None),
 ];
 
+/// `preman flow`'s own options (plan 034). None has a short letter, so no older one changes
+/// meaning, and only `preman flow` knows them: `preman run x --environment prod` still fails as
+/// an unknown option, as it did before flows.
+const FLOW_ONLY: &[OptionSpec] = &[
+    text("environment", None),
+    many("input", None),
+    text("scenario", None),
+    text("idle", None),
+    text("until", None),
+    text("max-loop", None),
+    text("log", None),
+    text("node", None),
+    flag("follow", None),
+];
+
+/// The options of [`OPTIONS`] a flow command reads; any other (`--insecure`, `--proto`, `--bail`
+/// …) is unknown to `preman flow`, not silently dropped.
+const FLOW_SHARED: &[&str] = &[
+    "dir",
+    "env",
+    "var",
+    "timeout",
+    "timeout-request",
+    "timeout-script",
+    "no-save",
+    "reporter",
+    "reporter-json-export",
+    "reporter-junit-export",
+    "json",
+    "verbose",
+    "help",
+    "version",
+];
+
+/// The one command with options of its own.
+pub const FLOW_COMMAND: &str = "flow";
+
+/// The options one command line is read against.
+#[derive(Clone, Copy)]
+struct Table {
+    /// Only these of [`OPTIONS`], or all of them.
+    shared: Option<&'static [&'static str]>,
+    extra: &'static [OptionSpec],
+}
+
+/// Every option of every command: only to find which command a line names.
+const ANY: Table = Table {
+    shared: None,
+    extra: FLOW_ONLY,
+};
+/// Every command but `flow`: `main.ts`'s table as it was.
+const COMMANDS: Table = Table {
+    shared: None,
+    extra: &[],
+};
+const FLOW: Table = Table {
+    shared: Some(FLOW_SHARED),
+    extra: FLOW_ONLY,
+};
+
+impl Table {
+    /// The options in lookup order: a short letter resolves to the first one naming it.
+    fn options(self) -> impl Iterator<Item = &'static OptionSpec> {
+        OPTIONS
+            .iter()
+            .filter(move |o| self.shared.is_none_or(|shared| shared.contains(&o.name)))
+            .chain(self.extra)
+    }
+}
+
 /// What `parseArgs` returns: `values` keyed by long name, and the positionals.
 #[derive(Debug, Default)]
 pub struct Parsed {
@@ -137,29 +207,29 @@ enum Item {
 const DASH: u16 = b'-' as u16;
 const EQUALS: u16 = b'=' as u16;
 
-fn spec(name: &[u16]) -> Option<&'static OptionSpec> {
-    OPTIONS
-        .iter()
+fn spec(table: Table, name: &[u16]) -> Option<&'static OptionSpec> {
+    table
+        .options()
         .find(|o| o.name.encode_utf16().eq(name.iter().copied()))
 }
 
 /// `findLongOptionForShort`: the long name, or the unit itself.
-fn long_for_short(unit: u16) -> Vec<u16> {
-    OPTIONS
-        .iter()
+fn long_for_short(table: Table, unit: u16) -> Vec<u16> {
+    table
+        .options()
         .find(|o| o.short.is_some_and(|s| u32::from(s) == u32::from(unit)))
         .map_or_else(|| vec![unit], |o| o.name.encode_utf16().collect())
 }
 
-fn is_string(name: &[u16]) -> bool {
-    spec(name).is_some_and(|o| o.kind == Kind::String)
+fn is_string(table: Table, name: &[u16]) -> bool {
+    spec(table, name).is_some_and(|o| o.kind == Kind::String)
 }
 
 fn utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn tokenize(args: &[String]) -> Vec<Item> {
+fn tokenize(table: Table, args: &[String]) -> Vec<Item> {
     let mut remaining: std::collections::VecDeque<Vec<u16>> =
         args.iter().map(|a| utf16(a)).collect();
     let mut items = Vec::new();
@@ -171,8 +241,8 @@ fn tokenize(args: &[String]) -> Vec<Item> {
             break;
         }
         if len == 2 && starts_dash && arg[1] != DASH {
-            let name = long_for_short(arg[1]);
-            let value = if is_string(&name) {
+            let name = long_for_short(table, arg[1]);
+            let value = if is_string(table, &name) {
                 remaining.pop_front()
             } else {
                 None
@@ -186,12 +256,12 @@ fn tokenize(args: &[String]) -> Vec<Item> {
             continue;
         }
         if len > 2 && starts_dash && arg[1] != DASH {
-            let first = long_for_short(arg[1]);
-            if !is_string(&first) {
+            let first = long_for_short(table, arg[1]);
+            if !is_string(table, &first) {
                 let mut expanded = Vec::new();
                 for index in 1..len {
                     let unit = arg[index];
-                    if !is_string(&long_for_short(unit)) || index == len - 1 {
+                    if !is_string(table, &long_for_short(table, unit)) || index == len - 1 {
                         expanded.push(vec![DASH, unit]);
                     } else {
                         let mut rest = vec![DASH];
@@ -217,7 +287,7 @@ fn tokenize(args: &[String]) -> Vec<Item> {
             match arg[3..].iter().position(|&u| u == EQUALS).map(|i| i + 3) {
                 None => {
                     let name = arg[2..].to_vec();
-                    let value = if is_string(&name) {
+                    let value = if is_string(table, &name) {
                         remaining.pop_front()
                     } else {
                         None
@@ -254,9 +324,9 @@ fn short_and_long(spec: &OptionSpec) -> String {
 }
 
 /// `checkOptionUsage` and `checkOptionLikeValue`, as `TypeError` messages.
-fn check(token: &Token) -> Result<&'static OptionSpec, String> {
+fn check(table: Table, token: &Token) -> Result<&'static OptionSpec, String> {
     let raw = lossy(&token.raw_name);
-    let Some(spec) = spec(&token.name) else {
+    let Some(spec) = spec(table, &token.name) else {
         return Err(format!(
             "Unknown option '{raw}'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- {}",
             json_quote(&token.raw_name)
@@ -294,13 +364,25 @@ fn check(token: &Token) -> Result<&'static OptionSpec, String> {
     Ok(spec)
 }
 
+/// The command a line names: its first positional, read with every option known.
+fn names_flow(args: &[String]) -> bool {
+    tokenize(ANY, args)
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Positional(units) => Some(units),
+            Item::Option(_) => None,
+        })
+        .is_some_and(|units| units.iter().copied().eq(FLOW_COMMAND.encode_utf16()))
+}
+
 pub fn parse_args(args: &[String]) -> Result<Parsed, String> {
+    let table = if names_flow(args) { FLOW } else { COMMANDS };
     let mut parsed = Parsed::default();
-    for item in tokenize(args) {
+    for item in tokenize(table, args) {
         match item {
             Item::Positional(units) => parsed.positionals.push(lossy(&units)),
             Item::Option(token) => {
-                let spec = check(&token)?;
+                let spec = check(table, &token)?;
                 match (spec.kind, token.value) {
                     (Kind::String, Some(value)) => {
                         let values = parsed.strings.entry(spec.name).or_default();
@@ -363,6 +445,73 @@ mod tests {
         );
         assert!(error(&["-k👍"]).starts_with("Unknown option '-\u{fffd}'. To specify"));
         assert!(error(&["-k👍"]).ends_with("as in '-- \"-\\ud83d\""));
+    }
+
+    #[test]
+    fn given_a_flow_option_on_another_command_when_parsed_then_it_is_unknown_as_before() {
+        assert_eq!(
+            error(&["run", "x", "--environment", "prod"]),
+            "Unknown option '--environment'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--environment\""
+        );
+        for option in [
+            "--input",
+            "--scenario",
+            "--idle",
+            "--until",
+            "--log",
+            "--node",
+            "--follow",
+        ] {
+            assert!(
+                error(&["run", "x", option, "y"])
+                    .starts_with(&format!("Unknown option '{option}'.")),
+                "{option}"
+            );
+        }
+        assert!(error(&["--log", "flow", "run", "x"]).starts_with("Unknown option '--log'."));
+    }
+
+    #[test]
+    fn given_a_run_option_flow_run_drops_when_parsed_then_it_is_unknown_to_flow() {
+        for option in [
+            "--insecure",
+            "--proto",
+            "--bail",
+            "--tls",
+            "--ssl-client-cert",
+            "-k",
+        ] {
+            assert!(
+                error(&["flow", "run", "x", option, "y"])
+                    .starts_with(&format!("Unknown option '{option}'.")),
+                "{option}"
+            );
+        }
+    }
+
+    #[test]
+    fn given_flow_options_anywhere_on_a_flow_line_when_parsed_then_they_are_read() {
+        let parsed = parse_args(&argv(&[
+            "--scenario",
+            "admin",
+            "flow",
+            "run",
+            "x",
+            "-e",
+            "QC",
+            "--input",
+            "a=1",
+            "--follow",
+            "-r",
+            "json",
+        ]))
+        .unwrap_or_default();
+        assert_eq!(parsed.positionals, ["flow", "run", "x"]);
+        assert_eq!(parsed.string("scenario"), Some("admin"));
+        assert_eq!(parsed.string("env"), Some("QC"));
+        assert_eq!(parsed.strings("input"), ["a=1"]);
+        assert_eq!(parsed.strings("reporter"), ["json"]);
+        assert!(parsed.flag("follow"));
     }
 
     #[test]

@@ -837,6 +837,10 @@ pub fn skeleton_block(width: Option<u32>, class: &str) -> Element {
 
 const SEGMENTED: &str =
     "inline-flex h-control-lg shrink-0 items-center gap-0.5 rounded-sm border border-line-strong bg-control p-0.5";
+/// The chrome tier sits in an `h-tab` row: a 26px frame with a 1px inset, so a segment's
+/// `rounded-xs` is the frame's `rounded-sm` less the inset and the two corners stay concentric.
+const SEGMENTED_CHROME: &str =
+    "inline-flex h-control shrink-0 items-center gap-px rounded-sm border border-line bg-control p-px";
 const SEGMENT: &str = "relative flex h-full cursor-default items-center rounded-xs px-2.5 text-xs select-none transition-[color,background-color] duration-(--duration-press) ease-out has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent";
 const SEGMENT_ON: &str = "bg-selected text-ink";
 const SEGMENT_OFF: &str = "text-ink-dim hover:bg-hover hover:text-ink";
@@ -858,10 +862,15 @@ pub fn Segmented(
     label: &'static str,
     segments: Vec<Segment>,
     selected: String,
+    #[props(default)] tier: Option<Tier>,
     on_pick: EventHandler<String>,
 ) -> Element {
+    let frame = match tier {
+        Some(Tier::Chrome) => SEGMENTED_CHROME,
+        _ => SEGMENTED,
+    };
     rsx! {
-        div { role: "radiogroup", aria_label: label, class: SEGMENTED,
+        div { role: "radiogroup", aria_label: label, class: frame,
             for segment in segments {
                 label {
                     key: "{segment.value}",

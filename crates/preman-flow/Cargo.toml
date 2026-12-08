@@ -1,0 +1,57 @@
+[package]
+name = "preman-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Postman Flows (`postman/flows/*.flow`) read, spliced and run: the node-kind registry, the dataflow scheduler on the existing request runner, and the run log's wire types (decision 104)."
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["engine"]
+# The run itself: everything but `kind` and `wire`. Without it the crate is its descriptor and
+# event types alone, which is what `preman-protocol` (and through it the wasm page) builds.
+engine = [
+    "preman-runner/engine",
+    "dep:preman-errors",
+    "dep:preman-scripts",
+    "dep:preman-workspace",
+    "dep:preman-yaml",
+    "dep:preman-vars",
+    "dep:indexmap",
+    "dep:jsonschema",
+    "dep:futures",
+    "dep:tokio",
+]
+
+[dependencies]
+# The request events a flow forwards, without the run itself.
+preman-runner = { path = "../preman-runner", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+preman-errors = { workspace = true, optional = true }
+preman-scripts = { workspace = true, optional = true }
+preman-workspace = { workspace = true, optional = true }
+preman-yaml = { workspace = true, optional = true }
+preman-vars = { workspace = true, optional = true }
+indexmap = { workspace = true, optional = true }
+# Validate's schemas. No defaults: a schema's $ref never reaches the network or the disk.
+jsonschema = { version = "0.64", default-features = false, optional = true }
+futures = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros"], optional = true }
+
+[dev-dependencies]
+bytes.workspace = true
+preman-grpc.workspace = true
+preman-protobuf.workspace = true
+tempfile.workspace = true
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["server", "router", "codegen"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+url.workspace = true
+
+[lints]
+workspace = true

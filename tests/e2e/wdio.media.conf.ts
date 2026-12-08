@@ -19,6 +19,9 @@ const FIXTURE = resolve(HERE, "..", "..", "tests", "fixtures", "http-ws");
 const WORKSPACE_NAME = "admin-api";
 const ENVIRONMENT_FILE = join("postman", "environments", "QC.environment.yaml");
 const EMPTY_ORIGIN = "key: http_url\n    value: ''";
+const FLOW_FILE = join("postman", "flows", "login-profile.flow");
+/** The flow's admin scenario comes first; its http_url points nowhere until the scene's server. */
+const ADMIN_ORIGIN = '"value": "http://127.0.0.1:9"';
 const PARENT_PREFIX = "preman-media-ws-";
 const LOCALHOST = "127.0.0.1";
 // What test/helpers.ts `startHttpServer` answers on the three routes the scenes send to.
@@ -28,6 +31,19 @@ const COOKIE = "sid=session-abc; Path=/; HttpOnly";
 if (!process.env.PREMAN_README_MEDIA) {
   console.log("Tauri README media skipped: set PREMAN_README_MEDIA=1 (cargo xtask media does).");
   process.exit(0);
+}
+
+// The polling scene's order: pending until its fourth status call, then paid, and pending again
+// after, so a second recording polls the same way.
+const ORDERS_PREFIX = "/orders/";
+const POLLS_UNTIL_PAID = 4;
+const polls = new Map<string, number>();
+
+function poll(path: string): { order: string; status: string } {
+  const order = path.slice(ORDERS_PREFIX.length).split("/")[0] ?? "";
+  const count = (polls.get(order) ?? 0) + 1;
+  polls.set(order, count % POLLS_UNTIL_PAID);
+  return { order, status: count >= POLLS_UNTIL_PAID ? "paid" : "pending" };
 }
 
 function reply(res: ServerResponse, status: number, payload: unknown, headers: Record<string, string> = {}): void {
@@ -46,6 +62,8 @@ function route(req: IncomingMessage, res: ServerResponse, body: string): void {
     else reply(res, 401, { return_code: "UNAUTHENTICATED", message: "bad token" });
   } else if (url.pathname === "/echo") {
     reply(res, 200, { method: req.method, query, body, cookie });
+  } else if (url.pathname.startsWith(ORDERS_PREFIX)) {
+    reply(res, 200, poll(url.pathname));
   } else {
     reply(res, 404, { return_code: "NOT_FOUND", message: `no route for ${url.pathname}` });
   }
@@ -76,6 +94,10 @@ function workspace(at: string): string {
   const source = readFileSync(file, "utf8");
   if (!source.includes(EMPTY_ORIGIN)) throw new Error(`${ENVIRONMENT_FILE} no longer has an empty http_url.`);
   writeFileSync(file, source.replace(EMPTY_ORIGIN, `key: http_url\n    value: '${at}'`));
+  const flow = join(root, FLOW_FILE);
+  const text = readFileSync(flow, "utf8");
+  if (!text.includes(ADMIN_ORIGIN)) throw new Error(`${FLOW_FILE} no longer has the admin scenario's dead origin.`);
+  writeFileSync(flow, text.replace(ADMIN_ORIGIN, `"value": "${at}"`));
   return root;
 }
 

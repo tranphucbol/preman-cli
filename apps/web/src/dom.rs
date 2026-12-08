@@ -17,6 +17,10 @@ pub async fn next_frame() {
 
 /// How long `next_frame_within` waits for a frame before going on without one.
 pub const FRAME_WAIT_MS: u32 = 250;
+/// The fields a person types into, which commit on `change`. Not a checkbox or a radio: those
+/// commit on their click, and a `change` sent again ran the handler twice, turning a toggle back.
+const TYPED_FIELD: &str = "input:not([type=checkbox]):not([type=radio]), textarea";
+const CHANGE_EVENT: &str = "change";
 
 /// The next frame, or `FRAME_WAIT_MS` if none comes first: a hidden page (a locked screen, an
 /// occluded window) runs no animation frames at all, and a wait on one would never end.
@@ -53,6 +57,17 @@ pub fn focus(selector: &str) {
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
         let _ = element.focus();
+    }
+}
+
+/// Clicks the element when it is a closed combobox, so its list opens as a press would open it.
+pub fn open_combobox(selector: &str) {
+    if let Some(element) = query(selector)
+        .filter(|element| element.get_attribute("role").as_deref() == Some("combobox"))
+        .filter(|element| element.get_attribute("aria-expanded").as_deref() != Some("true"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        element.click();
     }
 }
 
@@ -94,6 +109,48 @@ pub fn exists(selector: &str) -> bool {
         .is_some()
 }
 
+/// Whether a client point falls inside the element `selector` names.
+pub fn covers(selector: &str, x: f64, y: f64) -> bool {
+    query(selector).is_some_and(|element| {
+        let rect = element.get_bounding_client_rect();
+        x >= rect.left() && x <= rect.right() && y >= rect.top() && y <= rect.bottom()
+    })
+}
+
+/// Whether the reader has text selected: a click that ends a drag across text selects, it does
+/// not press what it lands on.
+pub fn selecting() -> bool {
+    web_sys::window()
+        .and_then(|window| window.get_selection().ok().flatten())
+        .is_some_and(|selection| !selection.is_collapsed())
+}
+
+/// Selects all the text of the element a double-click landed on: one value, where the browser
+/// would take one word of it.
+pub fn select_target(event: &dioxus::prelude::MouseEvent) {
+    let Some(target) = event
+        .data()
+        .downcast::<web_sys::MouseEvent>()
+        .and_then(|event| event.target())
+        .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+    else {
+        return;
+    };
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let (Ok(range), Some(selection)) = (
+        document.create_range(),
+        web_sys::window().and_then(|window| window.get_selection().ok().flatten()),
+    ) else {
+        return;
+    };
+    if range.select_node_contents(&target).is_ok() {
+        let _ = selection.remove_all_ranges();
+        let _ = selection.add_range(&range);
+    }
+}
+
 /// The DOM element behind an `onmounted` event, for code that reads geometry synchronously.
 pub fn element_of(data: &MountedData) -> Option<web_sys::Element> {
     data.downcast::<web_sys::Element>().cloned()
@@ -119,6 +176,25 @@ pub fn blur_active() {
     {
         let _ = element.blur();
     }
+}
+
+/// Commits the field being typed in, as leaving it would, then leaves it. The page sends its
+/// `change` itself: a window without the system's focus gets no blur, so no change either.
+pub fn commit_active() {
+    let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.active_element())
+    else {
+        return;
+    };
+    if element.matches(TYPED_FIELD).unwrap_or(false) {
+        let init = web_sys::EventInit::new();
+        init.set_bubbles(true);
+        if let Ok(change) = web_sys::Event::new_with_event_init_dict(CHANGE_EVENT, &init) {
+            let _ = element.dispatch_event(&change);
+        }
+    }
+    blur_active();
 }
 
 /// The size, along one axis, of the element holding the focused one: a divider's group.
@@ -179,6 +255,35 @@ pub async fn sleep(ms: u32) {
         let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, delay);
     });
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// An attribute of the element a pointer event landed on, or of its nearest ancestor that has it.
+pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Option<String> {
+    let native = event.data().downcast::<web_sys::PointerEvent>().cloned()?;
+    attribute_of(native.target(), name)
+}
+
+fn attribute_of(target: Option<web_sys::EventTarget>, name: &str) -> Option<String> {
+    target
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?
+        .closest(&format!("[{name}]"))
+        .ok()??
+        .get_attribute(name)
+}
+
+/// Whether a key event was pressed on `selector`'s element itself or on an element matching
+/// `owner` (a card), rather than on a control inside them that has keys of its own.
+pub fn key_on(event: &dioxus::prelude::KeyboardEvent, selector: &str, owner: &str) -> bool {
+    let Some(native) = event.data().downcast::<web_sys::KeyboardEvent>().cloned() else {
+        return true;
+    };
+    let Some(target) = native
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+    else {
+        return true;
+    };
+    target.matches(selector).unwrap_or(false) || target.matches(owner).unwrap_or(false)
 }
 
 /// Keeps a pointer's moves on the element it pressed, so a drag outlives the pointer leaving it;

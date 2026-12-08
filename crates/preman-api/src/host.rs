@@ -21,17 +21,20 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::interpolate::DynamicSource;
+use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::js;
 use preman_workspace::path;
 use preman_workspace::paths::{
-    ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, definition_path_for, node_id_for, path_for_personal_id,
-    personal_environments_dir_for,
+    ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, definition_path_for, is_flow_file, is_flow_folder,
+    node_id_for, path_for_personal_id, personal_environments_dir_for,
 };
 use preman_workspace::text::exists;
 use preman_yaml::parse::{Mode, parse};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, NodeKind, build_catalog, refresh_catalog};
+use crate::flow_file::{create_flow_file, duplicate_flow_file};
+use crate::flow_tree::{create_flow_folder, move_flow_node, rename_flow_node, require_flows_place};
 use crate::fs::{is_dir, usage};
 use crate::git::{GitStatus, read_git_status};
 use crate::grep::{GrepResult, grep_workspace};
@@ -46,6 +49,8 @@ use crate::watch::{DEFAULT_DEBOUNCE, WorkspaceWatch, watch_workspace};
 /// `GIT_STATUS_DEBOUNCE_MS`: a rebase is a burst of batches, and one status read follows it.
 pub const GIT_STATUS_DEBOUNCE: Duration = Duration::from_millis(400);
 const PARENT_SEGMENT: &str = "..";
+/// Why a flow cannot go among the collections: the catalog finds flows in one place only.
+const FLOW_STAYS: &str = "a flow lives in postman/flows or its folders, where preman finds it";
 
 /// What the host tells the window without being asked (`EnginePush`, minus the runs).
 #[derive(Clone, Debug, PartialEq)]
@@ -63,14 +68,17 @@ pub enum DocumentKind {
     Folder,
     Request,
     Environment,
+    /// A `.flow` file: `text` is its JSON, `data` what the engine makes of it.
+    Flow,
 }
 
 impl From<NodeKind> for DocumentKind {
     fn from(kind: NodeKind) -> Self {
         match kind {
             NodeKind::Collection => DocumentKind::Collection,
-            NodeKind::Folder => DocumentKind::Folder,
+            NodeKind::Folder | NodeKind::FlowFolder => DocumentKind::Folder,
             NodeKind::Request => DocumentKind::Request,
+            NodeKind::Flow => DocumentKind::Flow,
         }
     }
 }
@@ -127,6 +135,13 @@ pub enum MutateOp {
         #[serde(default)]
         personal: Option<bool>,
     },
+    /// An empty flow in `postman/flows`, or in the folder of flows `parent_id` names, in
+    /// Postman's own shape.
+    CreateFlow {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_id: Option<String>,
+    },
     DuplicateEnvironment {
         target_id: String,
         name: String,
@@ -169,6 +184,17 @@ pub enum MutateOp {
 pub struct MutateResult {
     pub node_id: Option<String>,
     pub revision: u64,
+    /// Every flow and folder of flows whose id the change gave a new one, so a window can follow
+    /// its tabs there (decision 116).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
+}
+
+/// A node's id before and after a rename or a move.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -443,6 +469,9 @@ impl EngineHost {
         if target.ends_with(ENVIRONMENT_SUFFIX) {
             return Ok(DocumentKind::Environment);
         }
+        if is_flow_file(&self.inner.root, target) {
+            return Ok(DocumentKind::Flow);
+        }
         match self
             .ensure_catalog(state)?
             .nodes
@@ -483,9 +512,16 @@ impl EngineHost {
             std::fs::read_to_string(&file)
                 .map_err(|e| usage(format!("cannot read {node_id}"), [format!("Error: {e}")]))?
         };
+        // A flow is JSON, which the engine reads itself: `data` is its parse, or null when it
+        // does not parse, so the tab still opens on the text and says why.
+        let data = if kind == DocumentKind::Flow {
+            serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
+        } else {
+            parsed(&text)?
+        };
         Ok(NodeDocument {
             node_id: node_id.to_string(),
-            data: parsed(&text)?,
+            data,
             file,
             kind,
             text,
@@ -513,6 +549,12 @@ impl EngineHost {
                     Vec::<String>::new(),
                 ));
             }
+            DocumentKind::Flow => {
+                return Err(usage(
+                    "a flow is edited through flow edits, not through field edits",
+                    Vec::<String>::new(),
+                ));
+            }
             DocumentKind::Request => mutate::edit_request_file(&file, edits)?,
             _ => mutate::edit_definition_file(&file, edits)?,
         }
@@ -531,6 +573,32 @@ impl EngineHost {
         Ok(document)
     }
 
+    /// A flow's text rewritten by `edit` under the write lock, answered with the re-read: the
+    /// caller owns what the edit is (the canvas's splices), the host owns when and how it lands.
+    pub fn edit_flow(
+        &self,
+        node_id: &str,
+        edit: impl FnOnce(&str) -> Result<String, PremanError>,
+    ) -> Result<NodeDocument, PremanError> {
+        let mut state = self.lock()?;
+        let (file, kind) = self.locate(&mut state, node_id)?;
+        if kind != DocumentKind::Flow {
+            return Err(usage(
+                format!("\"{node_id}\" is not a flow"),
+                ["flow edits apply to postman/flows/*.flow files"],
+            ));
+        }
+        let text = std::fs::read_to_string(&file)
+            .map_err(|e| usage(format!("cannot read {node_id}"), [format!("Error: {e}")]))?;
+        let next = edit(&text)?;
+        if next != text {
+            write_file_atomic(&file, &next)?;
+        }
+        let document = Self::read_located(node_id, file.clone(), kind)?;
+        state.written.insert(file, document.text.clone());
+        Ok(document)
+    }
+
     fn require_directory(&self, node_id: &str) -> Result<String, PremanError> {
         let target = resolve_within_root(&self.inner.root, node_id)?;
         if !is_dir(&target) {
@@ -542,10 +610,18 @@ impl EngineHost {
         Ok(target)
     }
 
+    /// `postman/flows` or one of its folders (decision 116).
+    fn holds_flows(&self, dir: &str) -> bool {
+        require_flows_place(&self.inner.root, dir).is_ok()
+    }
+
+    /// Applies `op`, answering the file or directory it made or moved, and adding to `moved`
+    /// every flow and folder of flows whose path it changed.
     fn apply_mutation(
         &self,
         state: &mut State,
         op: &MutateOp,
+        moved: &mut Vec<(String, String)>,
     ) -> Result<Option<String>, PremanError> {
         let root = &self.inner.root;
         let within = |id: &str| resolve_within_root(root, id);
@@ -568,6 +644,11 @@ impl EngineHost {
                 )?)
             }
             MutateOp::CreateFolder {
+                parent_id, name, ..
+            } if self.holds_flows(&within(parent_id)?) => {
+                Some(create_flow_folder(root, &within(parent_id)?, name)?)
+            }
+            MutateOp::CreateFolder {
                 parent_id,
                 name,
                 order,
@@ -587,6 +668,17 @@ impl EngineHost {
                 }
                 Some(created)
             }
+            MutateOp::CreateFlow { name, parent_id } => {
+                let dir = match parent_id {
+                    Some(parent_id) => {
+                        let dir = within(parent_id)?;
+                        require_flows_place(root, &dir)?;
+                        Some(dir)
+                    }
+                    None => None,
+                };
+                Some(create_flow_file(root, dir.as_deref(), name)?)
+            }
             MutateOp::DuplicateEnvironment {
                 target_id,
                 name,
@@ -600,10 +692,50 @@ impl EngineHost {
                 Some(created)
             }
             MutateOp::Duplicate { target_id, order } => {
-                Some(mutate::duplicate_request_file(&within(target_id)?, *order)?)
+                let target = within(target_id)?;
+                if is_flow_file(root, &target) {
+                    Some(duplicate_flow_file(&target)?)
+                } else {
+                    Some(mutate::duplicate_request_file(&target, *order)?)
+                }
             }
             MutateOp::Rename { target_id, name } => {
-                Some(mutate::rename_node(&within(target_id)?, name)?)
+                let target = within(target_id)?;
+                if is_flow_file(root, &target) || is_flow_folder(root, &target) {
+                    let placed = rename_flow_node(root, &target, name)?;
+                    moved.extend(placed.moved);
+                    Some(placed.path)
+                } else {
+                    Some(mutate::rename_node(&target, name)?)
+                }
+            }
+            MutateOp::Move {
+                target_id,
+                parent_id,
+                ..
+            } if is_flow_file(root, &within(target_id)?)
+                || is_flow_folder(root, &within(target_id)?) =>
+            {
+                let target = within(target_id)?;
+                let into = within(parent_id)?;
+                if !self.holds_flows(&into) {
+                    let what = if is_flow_file(root, &target) {
+                        "a flow"
+                    } else {
+                        "a folder of flows"
+                    };
+                    return Err(PremanError::new(format!("{target_id} is {what}"))
+                        .with_details([FLOW_STAYS]));
+                }
+                let placed = move_flow_node(root, &target, &into)?;
+                moved.extend(placed.moved);
+                Some(placed.path)
+            }
+            MutateOp::Move { parent_id, .. } if self.holds_flows(&within(parent_id)?) => {
+                return Err(usage(
+                    format!("\"{parent_id}\" holds flows"),
+                    ["only flows and their folders go in postman/flows"],
+                ));
             }
             MutateOp::Move {
                 target_id,
@@ -661,12 +793,21 @@ impl EngineHost {
     /// `mutate`: apply one tree change, then rebuild and push the catalog.
     pub fn mutate(&self, op: &MutateOp) -> Result<MutateResult, PremanError> {
         let mut state = self.lock()?;
-        let created = self.apply_mutation(&mut state, op)?;
+        let mut moved = Vec::new();
+        let created = self.apply_mutation(&mut state, op, &mut moved)?;
         let next = build_catalog(&self.inner.root)?;
         let revision = self.publish(&mut state, next);
+        let root = &self.inner.root;
         Ok(MutateResult {
-            node_id: created.map(|c| node_id_for(&self.inner.root, &c)),
+            node_id: created.map(|c| node_id_for(root, &c)),
             revision,
+            moved: moved
+                .iter()
+                .map(|(from, to)| Moved {
+                    from: node_id_for(root, from),
+                    to: node_id_for(root, to),
+                })
+                .collect(),
         })
     }
 

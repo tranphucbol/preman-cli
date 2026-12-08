@@ -1,4 +1,5 @@
 use crate::engine::RequestDraft;
+use crate::flow::FlowEditOp;
 use crate::run::double_option;
 use crate::{FieldEdit, MutateOp, RequestKind};
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,9 @@ pub enum Intent {
     },
     /// A drop in the tree, already resolved to the writes it takes.
     Apply { ops: Vec<MutateOp> },
+    /// The canvas's changes to one flow, applied in order as splices of its file (plan 034,
+    /// decision 4); the answer is a [`crate::flow::FlowEdited`].
+    FlowEdit { node_id: String, ops: Vec<FlowEditOp> },
 }
 
 #[cfg(test)]

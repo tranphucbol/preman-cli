@@ -37,12 +37,18 @@ const GIF_FILTER =
   `fps=${GIF_FPS},scale=${GIF_WIDTH_PX}:-1:flags=lanczos,` +
   "split[frames][copy];[copy]palettegen=stats_mode=diff[palette];" +
   "[frames][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
+/** When set, each scene is also written there as an MP4 a pull request can play; never committed. */
+const VIDEO_DIRECTORY_ENV = "PREMAN_MEDIA_VIDEO_DIR";
+const VIDEO_FILTER = "fps=30,scale='min(1600,iw)':-2:flags=lanczos,format=yuv420p";
+const VIDEO_CODEC = ["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-movflags", "+faststart"];
 const FFMPEG = "ffmpeg";
 const CONCAT_FILE = "frames.ffconcat";
 const FRAMES_PREFIX = "preman-tauri-frames-";
 const FRAME_DIGITS = 5;
 const MS_PER_SECOND = 1000;
 const CENTRE = 2;
+const DRAG_STEPS = 8;
+const DRAG_STEP_MS = 60;
 /** WebDriver's spelling of each chord key the badge names. */
 const CHORD_KEYS: Record<string, string> = { Mod: Key.Command, Enter: Key.Enter, Shift: Key.Shift };
 
@@ -55,15 +61,9 @@ export async function typeSlowly(text: string): Promise<void> {
   }
 }
 
-/** Moves the drawn pointer onto `selector`, then clicks it there. */
-export async function clickVisibly(selector: string): Promise<void> {
-  const element = $(selector);
-  await element.waitForDisplayed();
-  const at = await element.getLocation();
-  const size = await element.getSize();
-  const x = Math.round(at.x + size.width / CENTRE);
-  const y = Math.round(at.y + size.height / CENTRE);
-  await browser.execute(
+/** Moves the drawn pointer to a point in the page, without waiting for it to get there. */
+function point(x: number, y: number): Promise<void> {
+  return browser.execute(
     (left: number, top: number) => {
       const pointer = document.getElementById("readme-pointer");
       if (pointer) pointer.style.transform = `translate(${left}px, ${top}px)`;
@@ -71,8 +71,55 @@ export async function clickVisibly(selector: string): Promise<void> {
     x,
     y,
   );
+}
+
+/** Moves the drawn pointer onto `selector`, then clicks it there. */
+export async function clickVisibly(selector: string): Promise<void> {
+  const element = $(selector);
+  await element.waitForDisplayed();
+  const at = await element.getLocation();
+  const size = await element.getSize();
+  await point(Math.round(at.x + size.width / CENTRE), Math.round(at.y + size.height / CENTRE));
   await browser.pause(POINTER_MOVE_MS);
   await element.click();
+}
+
+/** Moves the drawn pointer to a point, then presses and releases there. */
+export async function clickAtVisibly(x: number, y: number): Promise<void> {
+  await point(x, y);
+  await browser.pause(POINTER_MOVE_MS);
+  await browser.action("pointer").move({ x, y }).down().up().perform();
+}
+
+/** Presses at `from`, carries the press to `to` and lets go; the drawn pointer follows the moves. */
+export async function dragVisibly(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await point(from.x, from.y);
+  await browser.pause(POINTER_MOVE_MS);
+  await browser.execute(() => {
+    const pointer = document.getElementById("readme-pointer");
+    if (!pointer) return;
+    const follow = (event: PointerEvent): void => {
+      pointer.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+    };
+    pointer.dataset.transition = pointer.style.transition;
+    pointer.style.transition = "none";
+    document.addEventListener("pointermove", follow, true);
+    (window as unknown as { __readmeFollow?: typeof follow }).__readmeFollow = follow;
+  });
+  const steps = { x: (to.x - from.x) / DRAG_STEPS, y: (to.y - from.y) / DRAG_STEPS };
+  let action = browser.action("pointer").move(from).down();
+  for (let step = 1; step <= DRAG_STEPS; step += 1) {
+    const x = Math.round(from.x + steps.x * step);
+    const y = Math.round(from.y + steps.y * step);
+    action = action.move({ x, y, duration: DRAG_STEP_MS });
+  }
+  await action.up().perform();
+  await browser.execute(() => {
+    const pointer = document.getElementById("readme-pointer");
+    const holder = window as unknown as { __readmeFollow?: (event: PointerEvent) => void };
+    if (holder.__readmeFollow) document.removeEventListener("pointermove", holder.__readmeFollow, true);
+    if (pointer) pointer.style.transition = pointer.dataset.transition ?? "";
+  });
 }
 
 /** `Mod+Enter` shows `⌘ ↵` for a moment, then presses it. */
@@ -131,7 +178,12 @@ async function startRecording(): Promise<Recording> {
         writeFileSync(join(directory, CONCAT_FILE), list.script);
         mkdirSync(MEDIA_DIRECTORY, { recursive: true });
         const path = join(MEDIA_DIRECTORY, `${name}.gif`);
-        encode(directory, path);
+        encode(directory, ["-filter_complex", GIF_FILTER, "-loop", "0", path]);
+        const videos = process.env[VIDEO_DIRECTORY_ENV];
+        if (videos) {
+          mkdirSync(videos, { recursive: true });
+          encode(directory, ["-vf", VIDEO_FILTER, ...VIDEO_CODEC, join(videos, `${name}.mp4`)]);
+        }
         return { path, bytes: statSync(path).size, seconds: list.seconds };
       } finally {
         rmSync(directory, { recursive: true, force: true });
@@ -140,9 +192,9 @@ async function startRecording(): Promise<Recording> {
   };
 }
 
-function encode(directory: string, path: string): void {
+function encode(directory: string, output: string[]): void {
   const args = ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", CONCAT_FILE];
-  const result = spawnSync(FFMPEG, [...args, "-filter_complex", GIF_FILTER, "-loop", "0", path], {
+  const result = spawnSync(FFMPEG, [...args, ...output], {
     cwd: directory,
     encoding: "utf8",
   });

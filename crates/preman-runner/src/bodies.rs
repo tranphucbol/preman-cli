@@ -17,6 +17,11 @@ use preman_errors::{Exit, PremanError};
 const PREVIEW_BYTES: u64 = 256 * 1024;
 /// How many bodies one store keeps. LRU, so the oldest handle goes first.
 const BODY_RETENTION: usize = 20;
+/// A flow run's packets are kept whole, outside the LRU, up to this many bytes a run: a run with
+/// more requests than [`BODY_RETENTION`] must not lose its first packets to its last ones.
+pub const KEPT_RUN_BYTES: usize = 64 * 1024 * 1024;
+/// How many runs' packets are kept; the oldest run goes first.
+const KEPT_RUNS: usize = 4;
 const SEARCH_MATCH_LIMIT: u64 = 500;
 /// How much of a matching line comes back with a search hit, in UTF-16 units as `slice` counts.
 const SEARCH_PREVIEW_UNITS: usize = 200;
@@ -43,7 +48,15 @@ struct Entry {
 pub struct BodyStore {
     /// Oldest first; a read moves its entry to the back, which makes this the LRU order.
     entries: VecDeque<Entry>,
+    /// Flow runs' packets, oldest run first; read in place, never reordered.
+    kept: VecDeque<Kept>,
     handles_issued: u64,
+}
+
+struct Kept {
+    run: String,
+    bytes: usize,
+    entries: Vec<Entry>,
 }
 
 fn is_continuation(byte: Option<&u8>) -> bool {
@@ -104,9 +117,50 @@ impl BodyStore {
         self.entries.len()
     }
 
-    pub fn put(&mut self, bytes: Vec<u8>, content_type: Option<String>) -> String {
+    fn issue(&mut self) -> String {
         self.handles_issued += 1;
-        let handle = format!("{HANDLE_PREFIX}{}", self.handles_issued);
+        format!("{HANDLE_PREFIX}{}", self.handles_issued)
+    }
+
+    /// Keep one of flow run `run`'s packets for as long as the run is among the last
+    /// [`KEPT_RUNS`]; `None` once the run has kept [`KEPT_RUN_BYTES`], so the packet is cut.
+    pub fn keep(
+        &mut self,
+        run: &str,
+        bytes: Vec<u8>,
+        content_type: Option<String>,
+    ) -> Option<String> {
+        let at = match self.kept.iter().position(|kept| kept.run == run) {
+            Some(at) => at,
+            None => {
+                self.kept.push_back(Kept {
+                    run: run.to_owned(),
+                    bytes: 0,
+                    entries: Vec::new(),
+                });
+                while self.kept.len() > KEPT_RUNS {
+                    self.kept.pop_front();
+                }
+                self.kept.len() - 1
+            }
+        };
+        let size = bytes.len();
+        if self.kept[at].bytes.saturating_add(size) > KEPT_RUN_BYTES {
+            return None;
+        }
+        let handle = self.issue();
+        let kept = &mut self.kept[at];
+        kept.bytes += size;
+        kept.entries.push(Entry {
+            handle: handle.clone(),
+            bytes,
+            content_type,
+        });
+        Some(handle)
+    }
+
+    pub fn put(&mut self, bytes: Vec<u8>, content_type: Option<String>) -> String {
+        let handle = self.issue();
         self.entries.push_back(Entry {
             handle: handle.clone(),
             bytes,
@@ -227,6 +281,8 @@ impl BodyStore {
         })
     }
 
+    /// A run's packets stay until newer runs push them out: closing a viewer on one does not
+    /// take it from the run's history, which may still be reading it.
     pub fn release(&mut self, handle: &str) {
         self.entries.retain(|entry| entry.handle != handle);
     }
@@ -234,11 +290,14 @@ impl BodyStore {
     /// A handle the store no longer holds is a normal outcome: retention is bounded, so a
     /// viewer left open on an old response has to be told, not guessed for.
     fn require(&mut self, handle: &str) -> Result<&Entry, PremanError> {
-        let at = self
-            .entries
-            .iter()
-            .position(|entry| entry.handle == handle)
-            .ok_or_else(|| missing(handle))?;
+        let Some(at) = self.entries.iter().position(|entry| entry.handle == handle) else {
+            return self
+                .kept
+                .iter()
+                .flat_map(|kept| &kept.entries)
+                .find(|entry| entry.handle == handle)
+                .ok_or_else(|| missing(handle));
+        };
         let entry = self.entries.remove(at).ok_or_else(|| missing(handle))?;
         self.entries.push_back(entry);
         self.entries.back().ok_or_else(|| missing(handle))

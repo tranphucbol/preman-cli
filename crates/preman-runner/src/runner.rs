@@ -243,6 +243,7 @@ pub fn collection_variables(entry: &RequestEntry) -> IndexMap<String, String> {
 pub(crate) struct Persisted {
     pub(crate) saved_vars: IndexMap<String, String>,
     pub(crate) saved_to: Option<String>,
+    pub(crate) unsaved_vars: IndexMap<String, String>,
 }
 
 /// `persist`: writes back the environment variables the scripts changed.
@@ -256,6 +257,7 @@ pub(crate) fn persist(
         return Ok(Persisted {
             saved_vars: IndexMap::new(),
             saved_to: None,
+            unsaved_vars: store.changes(Scope::Environment),
         });
     };
     let saved_vars = store.changes(Scope::Environment);
@@ -267,6 +269,7 @@ pub(crate) fn persist(
     Ok(Persisted {
         saved_vars,
         saved_to: Some(environment.file_path.clone()),
+        unsaved_vars: IndexMap::new(),
     })
 }
 

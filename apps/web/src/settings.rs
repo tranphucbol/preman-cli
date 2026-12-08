@@ -11,18 +11,19 @@ use appearance::islands::WindowStyle;
 use appearance::preferences::{MAX_EDITOR_FONT_PX, MIN_EDITOR_FONT_PX, Preferences, clamp_editor_font_size};
 use appearance::themes::themes;
 use dioxus::prelude::*;
-use protocol::DialogAsk;
+use protocol::flow::{FlowDefaults, ScriptsWrite};
 use protocol::update::UpdateStatus;
+use protocol::{DialogAsk, EngineCall};
 
 use crate::bridge;
 use crate::controls::{
-    Banner, BannerPresence, BannerTone, Button, Choice as SelectChoice, IconButton, Labelled, Select,
+    Banner, BannerPresence, BannerTone, Button, Choice as SelectChoice, IconButton, Labelled, Select, Switch,
     Variant as ButtonVariant, tone_tag,
 };
 use crate::diagnostics_pane::{DiagnosticsSection, ResourcesSection};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::response::Tone;
-use crate::model::settings::{GROUPS, SettingsView, dark_then_light, variant_note};
+use crate::model::settings::{GROUPS, SettingsView, dark_then_light, flows_summary, variant_note};
 use crate::session::{Failure, SessionStore};
 use crate::shell::AppearanceStore;
 use crate::style::is_font_available;
@@ -131,9 +132,24 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
             view.set(SettingsView::Mcp);
         }
     });
+    // A flow's "Workspace default" link lands here.
+    use_effect(move || {
+        let mut on_flows = session.settings_on_flows;
+        if on_flows() {
+            on_flows.set(false);
+            view.set(SettingsView::Flows);
+        }
+    });
     // Unclaimed Escape only: the log's search claims its own.
     use_escape(on_dismiss);
     let current = view();
+    let workspace = use_context::<WorkspaceStore>();
+    let summary = match current {
+        SettingsView::Flows => Some(flows_summary(
+            workspace_name(workspace.root.read().as_deref()).as_deref(),
+        )),
+        other => other.summary().map(str::to_owned),
+    };
     let mut pick = move |next: SettingsView| {
         if next != current {
             view_failure.set(None);
@@ -201,8 +217,8 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                                     if saved_shown() { "Saved" }
                                 }
                             }
-                            if let Some(summary) = current.summary() {
-                                p { class: "text-xs text-ink-faint", {summary} }
+                            if let Some(summary) = summary {
+                                p { id: "settings-summary", class: "text-xs text-ink-faint", {summary} }
                             }
                         }
                         match current {
@@ -210,6 +226,7 @@ pub fn SettingsPane(on_dismiss: EventHandler<()>) -> Element {
                             SettingsView::Protos => rsx! { ProtosSection {} },
                             SettingsView::Mcp => rsx! { crate::mcp_pane::McpSection {} },
                             SettingsView::History => rsx! { crate::history_settings::HistorySettingsSection {} },
+                            SettingsView::Flows => rsx! { FlowsSection {} },
                             SettingsView::Updates => rsx! { crate::update::UpdatesSection {} },
                             SettingsView::CommandLine => rsx! { crate::cli_pane::CommandLineSection {} },
                             SettingsView::Diagnostics => rsx! { DiagnosticsSection {} },
@@ -388,6 +405,82 @@ fn ProtosSection() -> Element {
     }
 }
 
+/// The workspace's folder name, as the title bar names it.
+fn workspace_name(root: Option<&str>) -> Option<String> {
+    let root = root?.trim_end_matches(['/', '\\']);
+    Some(root.rsplit(['/', '\\']).next().unwrap_or(root).to_owned())
+}
+
+/// The run defaults every flow of the open workspace starts from, kept in its
+/// `.postman/preman.yaml` so `preman flow run` reads them too (record 115). Only what a workspace
+/// keeps is here: a run's timeouts and loop limit are options of the run.
+#[component]
+fn FlowsSection() -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut session = use_context::<SessionStore>();
+    let saved = use_context::<Saved>();
+    let view_failure = use_context::<ViewFailure>();
+    let root = workspace.root.read().clone();
+    let mut defaults = use_resource(move || async move {
+        if workspace.root.read().is_none() {
+            return None;
+        }
+        bridge::engine::<FlowDefaults>(EngineCall::FlowDefaults).await.ok()
+    });
+    let Some(root) = root else {
+        return rsx! {};
+    };
+    let Some(current) = (*defaults.read()).flatten() else {
+        return rsx! {
+            SettingRow { title: "Request scripts", hint: FLOWS_SCRIPTS_HINT }
+        };
+    };
+    let write = move |scripts_write: Option<bool>| {
+        let root = root.clone();
+        spawn(async move {
+            match bridge::engine::<FlowDefaults>(EngineCall::SetFlowDefaults { scripts_write }).await {
+                Ok(read) => {
+                    saved.mark();
+                    defaults.restart();
+                    session.flow_defaults.set(Some((root, read)));
+                }
+                Err(error) => view_failure.fail(error),
+            }
+        });
+    };
+    let set = current.scripts_write.is_some();
+    let reset = write.clone();
+    rsx! {
+        SettingRow { id: "settings-flows-scripts".to_owned(), title: "Request scripts", hint: FLOWS_SCRIPTS_HINT,
+            div { class: PANEL,
+                Switch {
+                    id: "settings-flows-scripts-write",
+                    title: "Allow scripts to update environment variables",
+                    detail: FLOWS_SCRIPTS_DETAIL,
+                    checked: current.scripts_write.unwrap_or(ScriptsWrite::DEFAULT),
+                    on_change: move |on| write(Some(on)),
+                }
+                div { class: "flex items-center gap-2",
+                    p { id: "settings-flows-scripts-source", class: "min-w-0 flex-1 text-2xs text-ink-faint",
+                        if set { "Set for this workspace." } else { "Postman's default." }
+                    }
+                    Button {
+                        id: "settings-flows-scripts-default",
+                        variant: ButtonVariant::Neutral,
+                        disabled: !set,
+                        onclick: move |_| reset(None),
+                        "Use the default"
+                    }
+                }
+            }
+        }
+    }
+}
+
+const FLOWS_SCRIPTS_HINT: &str = "For request blocks, and flows, that say nothing themselves. A flow's settings panel can say otherwise for that flow.";
+const FLOWS_SCRIPTS_DETAIL: &str =
+    "What a request's scripts set with pm.environment.set is written to the run's environment file.";
+
 const PROTOS_ROW_HINT: &str = "Applies to this machine only. Workspaces still record the default.";
 const PROTOS_REOPEN: &str = "Press Enter to apply. Changing it re-opens the workspace.";
 
@@ -445,7 +538,7 @@ fn AppearanceSection() -> Element {
     let theme_choices: Vec<SelectChoice> = ordered
         .into_iter()
         .map(|theme| SelectChoice {
-            detail: variant_note(&theme.name, theme.variant),
+            detail: variant_note(&theme.name, theme.variant).map(str::to_owned),
             swatches: SWATCHES
                 .iter()
                 .map(|token| theme.color(token).unwrap_or_default().to_string())

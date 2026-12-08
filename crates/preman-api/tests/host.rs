@@ -584,3 +584,150 @@ fn given_a_watcher_batch_when_git_is_read_then_its_push_follows_the_catalog_and_
     );
     host.dispose();
 }
+
+#[test]
+fn given_create_flow_when_mutated_then_an_empty_postman_flow_is_written_and_listed() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+
+    let result = host
+        .mutate(&MutateOp::CreateFlow {
+            name: "Checkout".into(),
+            parent_id: None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        result.node_id.as_deref(),
+        Some("postman/flows/Checkout.flow")
+    );
+    let document = host.read_node("postman/flows/Checkout.flow").unwrap();
+    assert_eq!(document.kind, DocumentKind::Flow);
+    assert_eq!(document.data["version"], json!(1));
+    assert_eq!(document.data["flow"]["nodes"], json!({}));
+    assert_eq!(
+        document.data["_postman_exported_using"],
+        json!("Postman/Local Mode")
+    );
+    assert!(
+        document
+            .text
+            .contains("\n\t\"flow\": {\n\t\t\"description\": \"\",")
+    );
+    let catalog = host.catalog().unwrap();
+    let row = catalog
+        .nodes
+        .iter()
+        .find(|n| n.id == "postman/flows/Checkout.flow")
+        .unwrap();
+    assert_eq!((row.kind, row.name.as_str()), (NodeKind::Flow, "Checkout"));
+}
+
+#[test]
+fn given_a_flow_when_duplicated_then_a_copy_with_its_own_name_and_id_is_written_beside_it() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "Checkout".into(),
+        parent_id: None,
+    })
+    .unwrap();
+
+    let result = host
+        .mutate(&MutateOp::Duplicate {
+            target_id: "postman/flows/Checkout.flow".into(),
+            order: None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        result.node_id.as_deref(),
+        Some("postman/flows/Checkout copy.flow")
+    );
+    let original = host.read_node("postman/flows/Checkout.flow").unwrap();
+    let copy = host.read_node("postman/flows/Checkout copy.flow").unwrap();
+    assert_eq!(copy.data["name"], json!("Checkout copy"));
+    assert_ne!(
+        copy.data["info"]["_postman_id"],
+        original.data["info"]["_postman_id"]
+    );
+    assert_eq!(copy.data["flow"], original.data["flow"]);
+    assert!(
+        copy.text
+            .starts_with("{\n\t\"version\": 1,\n\t\"name\": \"Checkout copy\",")
+    );
+}
+
+#[test]
+fn given_a_flow_when_renamed_then_its_file_and_name_follow_and_a_move_is_refused() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "Checkout".into(),
+        parent_id: None,
+    })
+    .unwrap();
+
+    let renamed = host
+        .mutate(&MutateOp::Rename {
+            target_id: "postman/flows/Checkout.flow".into(),
+            name: "Pay".into(),
+        })
+        .unwrap();
+    let moved = host.mutate(&MutateOp::Move {
+        target_id: "postman/flows/Pay.flow".into(),
+        parent_id: "postman/collections/admin".into(),
+        order: None,
+    });
+
+    assert_eq!(renamed.node_id.as_deref(), Some("postman/flows/Pay.flow"));
+    let document = host.read_node("postman/flows/Pay.flow").unwrap();
+    assert_eq!(document.data["name"], json!("Pay"));
+    assert_eq!(document.kind, DocumentKind::Flow);
+    let error = moved.expect_err("a flow stays where flows are");
+    assert_eq!(error.message, "postman/flows/Pay.flow is a flow");
+    assert!(
+        std::path::Path::new(&clone.root)
+            .join("postman/flows/Pay.flow")
+            .exists()
+    );
+}
+
+#[test]
+fn given_a_flow_when_edited_through_the_host_then_the_edit_lands_and_reads_back() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "F".into(),
+        parent_id: None,
+    })
+    .unwrap();
+
+    let document = host
+        .edit_flow("postman/flows/F.flow", |text| {
+            Ok(text.replacen("\"description\": \"\"", "\"description\": \"edited\"", 1))
+        })
+        .unwrap();
+
+    assert_eq!(document.data["description"], json!("edited"));
+    let refused = usage(host.edit_flow(PING, |text| Ok(text.to_owned())));
+    assert_eq!(refused.message, format!("\"{PING}\" is not a flow"));
+}
+
+#[test]
+fn given_a_flow_text_that_is_not_a_flow_when_written_then_it_is_refused() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    host.mutate(&MutateOp::CreateFlow {
+        name: "F".into(),
+        parent_id: None,
+    })
+    .unwrap();
+
+    let refused = usage(host.write_text("postman/flows/F.flow", "{\"name\": \"x\"}"));
+    assert_eq!(refused.message, "F.flow is not a flow");
+    let written = host
+        .write_text("postman/flows/F.flow", "{\"name\": \"x\", \"flow\": {}}")
+        .unwrap();
+    assert_eq!(written.data["name"], json!("x"));
+}

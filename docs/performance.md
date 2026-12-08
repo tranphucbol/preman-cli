@@ -14,11 +14,12 @@ engine and page functions it leans on hardest.
 ```sh
 cargo test --release -p preman-api --test perf     # build_catalog and the warm switch
 cargo test --release -p preman-web perf            # the console merge and the sidebar filter
+cargo test --release -p preman-flow --test perf    # a 10000-item loop
 cargo xtask e2e sample                             # the in-page rows, with the default suite
 cargo xtask perf                                   # launch, the 5000-request open, memory, weight
 ```
 
-The two cargo suites skip their clock cases in a debug build, which measures the optimiser's
+The cargo suites skip their clock cases in a debug build, which measures the optimiser's
 absence, and under `PREMAN_SKIP_PERF=1`. Each case takes the best of three runs after a discarded
 first: the minimum is the least noisy estimate of the work, and the first attempt pays for a cold
 page cache.
@@ -46,12 +47,17 @@ Measured on an M4, release builds.
 | spawn to first row, 5000 requests          | ≤ 4000ms        | 1480-1810ms                  | `tests/e2e/perf/launch.e2e.ts`       |
 | 5600-node catalog arriving to first row    | ≤ 4000ms        | 24ms                         | `tests/e2e/specs/perf.e2e.ts`        |
 | `build_catalog`, 43 requests               | ≤ 50ms          | 2.7ms                        | `crates/preman-api/tests/perf.rs`    |
+| a For over 10000 items through Evaluate    | < 5s            | 1.36-1.59s                   | `crates/preman-flow/tests/perf.rs`   |
 | `build_catalog`, 1000 requests             | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`    |
 | proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
+| a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
+| a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
+| a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |
+| a 200-node flow laid out, one drag step    | ≤ 8ms           | 3ms                          | `apps/web/src/model/perf.rs`         |
 | sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`        |
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
@@ -59,12 +65,13 @@ Measured on an M4, release builds.
 | longest task in either of those            | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 2.5MiB        | 2,358,340B (823KB gzip)      | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 3.5MiB        | 3,235,745B (1.1MB gzip)      | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4MiB†         | 4,068,356B (1.55MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5MiB†         | 4,985,843B (1.84MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
 | send to first response paint, above net    | ≤ 30ms          | not asserted\*\*\*           |                                      |
+| a 200-node flow panned, frames             | 60 fps          | not asserted\*\*\*           |                                      |
 
 \* The app runs no code of its own before its page, so the clock starts at spawn and also pays for
 the process, the webview and the engine coming up: about 270ms before the page's `timeOrigin`. The
@@ -81,7 +88,19 @@ measured: WebView2's processes are not visible to `ps`.
 theme and density switches write every token in one frame (`apps/web/src/style.rs`). The resource
 sampler in `apps/desktop/src/resources.rs` holds a thread only between `watch(true)` and
 `watch(false)` ([decision 040](decisions/040-the-app-measures-itself-only-while-watched.md)), but
-no test counts its reads. Send to first paint was never asserted.
+no test counts its reads. Send to first paint was never asserted. A flow pans by rewriting one
+transform on the layer that holds every node and the one SVG of edges
+(`apps/web/src/flow_canvas.rs`), so a pan re-lays nothing out; a drag lays the flow out again only
+when a card lands on a new grid step, and that layout is the cargo row above. The frames themselves
+are still not timed in a window.
+
+† Raised with the flow canvas, 2026-12-06
+([decision 106](decisions/106-the-page-weighs-what-it-carries.md)). Before it, at `64e7452`, the
+page weighed 3,169,154B of wasm (1.20MB gzip) and 4,052,352B in all (1.48MB gzip), already over
+the 2.5MiB and 3.5MiB this table held; the canvas adds 588,651B of wasm (+18.6%). Raised again
+with the flow's logic and loop blocks, 2026-12-07
+([decision 111](decisions/111-the-page-budget-takes-the-logic-blocks.md)), from 3.75MiB and
+4.75MiB: the flows work before them weighed 3,926,398B of wasm, and they add 84,909B (+2.2%).
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
@@ -93,7 +112,7 @@ of the checkout.
 
 **Launch.** `launch.e2e.ts` starts the release binary itself, discards the first launch and times
 three more, from spawn to the first sidebar row the page reports painting. The page's share is the
-same moment read against the page's own `timeOrigin`. Where the page's 630ms goes (compiling 2.3MB
+same moment read against the page's own `timeOrigin`. Where the page's 630ms goes (compiling 3.8MB
 of wasm, the engine's first catalog) has not been taken apart.
 
 **The 5000-request open.** `tests/support/big-workspace.ts` writes the workspace, and the app is
@@ -123,7 +142,9 @@ budget holds at the median and the longest single task is held to 50ms, as
 [decision 017](decisions/017-interaction-budgets-measure-blocking-at-the-median.md) reads them.
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
-the build the shell embeds.
+the build the shell embeds. `cargo xtask web` builds it without debug symbols, so dx runs
+`wasm-opt` over it with the binaryen it downloads; a plain `dx build --release` keeps the symbols,
+skips `wasm-opt` and weighs about 4.5MB of wasm.
 
 ## What it weighs
 

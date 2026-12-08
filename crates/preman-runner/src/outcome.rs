@@ -26,6 +26,9 @@ pub struct RunReport {
     pub side_requests: Vec<SideRequestRecord>,
     pub saved_vars: IndexMap<String, String>,
     pub saved_to: Option<String>,
+    /// What the scripts set in the environment and nothing wrote, because the run was not saving
+    /// or had no environment file: a flow names what it dropped (record 115). In no report.
+    pub unsaved_vars: IndexMap<String, String>,
     /// Where each resolved certificate option came from; shown under `--verbose`.
     pub tls_sources: Vec<(String, String)>,
     pub exit_code: Exit,

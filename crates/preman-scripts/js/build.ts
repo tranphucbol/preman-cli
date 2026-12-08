@@ -1,6 +1,7 @@
 /**
  * Bundles the JavaScript the Rust sandbox embeds: the pm shim, chai with preman's gRPC assertions,
- * the eleven other sandbox modules and the dynamic-variable generators (faker). Run by hand after
+ * the eleven other sandbox modules, the dynamic-variable generators (faker), and what flow scripts
+ * use: sucrase to strip TypeScript and FQL (JSONata with Postman's functions). Run by hand after
  * changing a source or a module version; `--check` fails when the committed output is stale.
  *
  *   bun run crates/preman-scripts/js/build.ts [--check]
@@ -43,6 +44,8 @@ const MODULES: Record<string, string> = {
   "csv-parse": "csv-parse/sync",
   lodash: "lodash",
   moment: "moment",
+  // Not a `require`-able module: flow scripts strip their TypeScript with it (record 110).
+  sucrase: "sucrase",
   tv4: "tv4",
   uuid: "uuid",
   xml2js: "xml2js",
@@ -119,6 +122,16 @@ async function build(): Promise<Map<string, string>> {
       wrap(
         "crates/preman-scripts/js/src/dynamic/index.ts",
         await bundle(join(HERE, "src/dynamic/index.ts"), true, [virtualModules]),
+      ),
+    );
+    // FQL for flow scripts: JSONata and Postman's functions (record 110). JSONata ships as a
+    // browserify bundle that reads a free `require` before it falls back to its own modules, and
+    // the minifier drops the `typeof` guard around it, so the name has to exist.
+    files.set(
+      "fql.js",
+      wrap(
+        "crates/preman-scripts/js/src/fql.ts",
+        `var require;\n${await bundle(join(HERE, "src/fql.ts"), true, [virtualModules])}`,
       ),
     );
     // An ES module, not a factory: Rust compiles it once per process and loads the bytecode into

@@ -9,15 +9,17 @@ pub enum SettingsView {
     Protos,
     Mcp,
     History,
+    Flows,
     Updates,
     CommandLine,
     Diagnostics,
     Resources,
 }
 
-/// The side list, top to bottom: what this machine prefers, and what the app says about itself.
-/// MCP and History sit with the preferences: a group of one item is a heading over a single link.
-pub const GROUPS: [(&str, &[SettingsView]); 2] = [
+/// The side list, top to bottom: what this machine prefers, what the open workspace keeps, and
+/// what the app says about itself. MCP and History sit with the preferences: a group of one item
+/// is a heading over a single link, which is what the workspace's group is.
+pub const GROUPS: [(&str, &[SettingsView]); 3] = [
     (
         "Preferences",
         &[
@@ -27,6 +29,7 @@ pub const GROUPS: [(&str, &[SettingsView]); 2] = [
             SettingsView::History,
         ],
     ),
+    ("This workspace", &[SettingsView::Flows]),
     (
         "This app",
         &[
@@ -39,11 +42,12 @@ pub const GROUPS: [(&str, &[SettingsView]); 2] = [
 ];
 
 /// Every view in the side list's order, for the arrow keys.
-pub const ORDER: [SettingsView; 8] = [
+pub const ORDER: [SettingsView; 9] = [
     SettingsView::Appearance,
     SettingsView::Protos,
     SettingsView::Mcp,
     SettingsView::History,
+    SettingsView::Flows,
     SettingsView::Updates,
     SettingsView::CommandLine,
     SettingsView::Diagnostics,
@@ -57,6 +61,7 @@ impl SettingsView {
             Self::Protos => "protos",
             Self::Mcp => "mcp",
             Self::History => "history",
+            Self::Flows => "flows",
             Self::Updates => "updates",
             Self::CommandLine => "cli",
             Self::Diagnostics => "diagnostics",
@@ -70,6 +75,7 @@ impl SettingsView {
             Self::Protos => "Protos",
             Self::Mcp => "MCP",
             Self::History => "History",
+            Self::Flows => "Flows",
             Self::Updates => "Updates",
             Self::CommandLine => "Command line",
             Self::Diagnostics => "Diagnostics",
@@ -94,7 +100,8 @@ impl SettingsView {
             Self::History => Some("Every request preman sends, with its response. Kept on this computer only."),
             Self::Resources => Some("Sampled once a second while this view is open."),
             Self::CommandLine => Some("The preman command, from this app and updated with it."),
-            Self::Updates | Self::Diagnostics => None,
+            // Flows names its workspace, which a constant cannot: see `flows_summary`.
+            Self::Updates | Self::Diagnostics | Self::Flows => None,
         }
     }
 
@@ -103,6 +110,15 @@ impl SettingsView {
         let count = ORDER.len() as isize;
         let at = ORDER.iter().position(|view| *view == self).unwrap_or(0) as isize;
         ORDER[(at + delta).rem_euclid(count) as usize]
+    }
+}
+
+/// The line under Flows' heading: whose settings these are and where they are kept, since they
+/// travel with the workspace rather than stay on this machine.
+pub fn flows_summary(workspace: Option<&str>) -> String {
+    match workspace {
+        Some(name) => format!("For {name}. Kept in its .postman/preman.yaml, which preman flow run reads too."),
+        None => "Open a workspace to set its flow defaults.".to_owned(),
     }
 }
 
@@ -151,7 +167,8 @@ mod tests {
     fn given_the_last_view_when_stepped_down_then_it_wraps_to_the_first() {
         assert_eq!(SettingsView::Resources.step(1), SettingsView::Appearance);
         assert_eq!(SettingsView::Appearance.step(-1), SettingsView::Resources);
-        assert_eq!(SettingsView::History.step(1), SettingsView::Updates);
+        assert_eq!(SettingsView::History.step(1), SettingsView::Flows);
+        assert_eq!(SettingsView::Flows.step(1), SettingsView::Updates);
         assert_eq!(SettingsView::Updates.step(1), SettingsView::CommandLine);
     }
 
@@ -182,5 +199,14 @@ mod tests {
             assert!(!view.id().is_empty());
             assert!(view.summary().is_none_or(|summary| summary.ends_with('.')));
         }
+    }
+
+    #[test]
+    fn given_an_open_workspace_when_flows_is_summed_up_then_it_names_the_workspace_and_its_file() {
+        assert_eq!(
+            flows_summary(Some("refund-core")),
+            "For refund-core. Kept in its .postman/preman.yaml, which preman flow run reads too."
+        );
+        assert!(flows_summary(None).ends_with('.'));
     }
 }

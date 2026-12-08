@@ -5,10 +5,12 @@
 //! Every engine call here runs in `spawn_forever`: the menu or the row that asked for it may be
 //! gone before the answer arrives, and a task owned by it would be dropped with it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use protocol::flow::{KindDescriptor, PacketId};
 use protocol::{
     EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestDraft,
     RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
@@ -20,6 +22,8 @@ use crate::dom;
 use crate::editor;
 use crate::model::command::draft_of;
 use crate::model::destination::Destination;
+use crate::model::flow::packet::Kept;
+use crate::model::flow::run::Runs as FlowRuns;
 use crate::model::order::plan_duplicate;
 use crate::model::request::{edit, field, lacks_method, node_lacks_method, steps};
 use crate::model::runs::Runs;
@@ -150,6 +154,15 @@ pub struct SessionStore {
     pub settings_on_history: Signal<bool>,
     /// Set by the MCP chip when the server failed: Settings opens on MCP.
     pub settings_on_mcp: Signal<bool>,
+    /// Set by a flow's "Workspace default" link: Settings opens on Flows.
+    pub settings_on_flows: Signal<bool>,
+    /// The workspace's flow defaults as Settings > Flows last wrote them, for the open flows to
+    /// take in without reading their files again, beside the root of the workspace they are for.
+    /// `None` until it writes.
+    pub flow_defaults: Signal<Option<(String, protocol::flow::FlowDefaults)>>,
+    /// Each flow's own say on scripts updating the environment, as its Flow settings last wrote
+    /// it: an open tab's saved document still carries the view it was read with.
+    pub flow_scripts_write: Signal<HashMap<String, Option<bool>>>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
@@ -158,6 +171,37 @@ pub struct SessionStore {
     /// The gRPC request a Send found without a method, so its bar says "Pick a method first"
     /// rather than the engine's parse error for an empty `methodPath`.
     pub pick_method: Signal<Option<String>>,
+    /// The flow runs of this launch and the ones read back from history (plan 034).
+    pub flow_runs: Signal<FlowRuns>,
+    /// The node kinds the engine knows, asked once: the palette and the inspector are built
+    /// from them alone.
+    pub flow_kinds: Signal<Option<Rc<Vec<KindDescriptor>>>>,
+    /// What was read of each long packet beyond its preview, by run id and packet id.
+    pub flow_packets: Signal<HashMap<(String, PacketId), Kept>>,
+    /// A request dragged from the sidebar and let go over a flow's canvas.
+    pub flow_drop: Signal<Option<FlowDrop>>,
+    /// A request being dragged out of the sidebar. The canvas takes a release over it too, for
+    /// a pointer the sidebar could not capture.
+    pub flow_carried: Signal<Option<FlowDrop>>,
+    /// The scenario each flow runs with, by its node id; absent runs the flow's own inputs.
+    pub flow_scenarios: Signal<HashMap<String, String>>,
+    /// The timeout each flow's runs get, in milliseconds, by flow; none is the engine's default.
+    pub flow_timeouts: Signal<HashMap<String, u64>>,
+    /// Edits sent to each flow and not yet answered, by flow: a run waits for them.
+    pub flow_sending: Signal<HashMap<String, u32>>,
+    /// A flow Cmd+Enter or the palette asked to run: its tab decides, since it knows whether a
+    /// problem stands in the way.
+    pub flow_run_asked: Signal<Option<String>>,
+}
+
+/// A request let go over the canvas, at a point on the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowDrop {
+    pub node_id: String,
+    pub name: String,
+    pub method: Option<String>,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// The import dialog was asked for, from a group's menu (`parent_id`) or from anywhere else.
@@ -209,9 +253,21 @@ impl SessionStore {
             settings_on_updates: Signal::new(false),
             settings_on_history: Signal::new(false),
             settings_on_mcp: Signal::new(false),
+            settings_on_flows: Signal::new(false),
+            flow_defaults: Signal::new(None),
+            flow_scripts_write: Signal::new(HashMap::new()),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),
+            flow_runs: Signal::new(FlowRuns::default()),
+            flow_kinds: Signal::new(None),
+            flow_packets: Signal::new(HashMap::new()),
+            flow_drop: Signal::new(None),
+            flow_carried: Signal::new(None),
+            flow_scenarios: Signal::new(HashMap::new()),
+            flow_timeouts: Signal::new(HashMap::new()),
+            flow_sending: Signal::new(HashMap::new()),
+            flow_run_asked: Signal::new(None),
         }
     }
 
@@ -231,6 +287,14 @@ impl SessionStore {
         self.palette.set(false);
         self.degraded.set(None);
         self.pick_method.set(None);
+        self.flow_runs.set(FlowRuns::default());
+        self.flow_kinds.set(None);
+        self.flow_packets.write().clear();
+        self.flow_drop.set(None);
+        self.flow_carried.set(None);
+        self.flow_scenarios.write().clear();
+        self.flow_timeouts.write().clear();
+        self.flow_sending.write().clear();
     }
 
     pub fn fail(mut self, failure: impl Into<Failure>) {
@@ -302,6 +366,10 @@ impl SessionStore {
             EnginePush::ExternalChange { node_ids } => external_change(workspace, &node_ids),
             EnginePush::GitStatus { status } => workspace.apply_git(Some(status)),
             EnginePush::Degraded { message } => self.degraded.set(Some(message)),
+            EnginePush::FlowEvent { events } => self.flow_runs.write().events(&events, dom::epoch_ms()),
+            EnginePush::FlowDone { run_id, error } => {
+                self.flow_runs.write().done(&run_id, error.map(|error| error.message))
+            }
             EnginePush::Catalog { .. } => {}
         }
     }
@@ -497,8 +565,50 @@ const CREATED_FRAMES: u32 = 60;
 
 /// Each change in order, stopping at the first refusal; the node the last one made or moved.
 async fn apply(ops: Vec<MutateOp>) -> Result<Option<String>, EngineError> {
+    Ok(applied(ops).await?.and_then(|result| result.node_id))
+}
+
+async fn applied(ops: Vec<MutateOp>) -> Result<Option<MutateResult>, EngineError> {
     let applied = bridge::intent_answer::<Option<MutateResult>>(Intent::Apply { ops }).await?;
-    Ok(applied.flatten().and_then(|result| result.node_id))
+    Ok(applied.flatten())
+}
+
+impl SessionStore {
+    /// A rename or a move of flows and their folders: what it gave a new id is followed by the
+    /// open tabs, the folds and what this launch keeps per flow (decision 116). `Some(message)`
+    /// on a refusal, for the row or the title that asked to show it.
+    pub async fn move_flows(self, workspace: WorkspaceStore, op: MutateOp) -> Option<String> {
+        match applied(vec![op]).await {
+            Ok(result) => {
+                let moved = result.map(|result| result.moved).unwrap_or_default();
+                self.follow_moved(workspace, &moved);
+                None
+            }
+            Err(error) => Some(error.message),
+        }
+    }
+
+    fn follow_moved(mut self, workspace: WorkspaceStore, moved: &[protocol::Moved]) {
+        if moved.is_empty() {
+            return;
+        }
+        workspace.moved(moved);
+        for pair in moved {
+            rekey(&mut self.flow_scenarios, &pair.from, &pair.to);
+            rekey(&mut self.flow_timeouts, &pair.from, &pair.to);
+            rekey(&mut self.flow_scripts_write, &pair.from, &pair.to);
+        }
+    }
+}
+
+/// Moves what a map keeps under a flow's old id to its new one.
+fn rekey<V: 'static>(map: &mut Signal<HashMap<String, V>>, from: &str, to: &str) {
+    if map.peek().contains_key(from) {
+        let mut map = map.write();
+        if let Some(value) = map.remove(from) {
+            map.insert(to.to_owned(), value);
+        }
+    }
 }
 
 /// The method a new request was made with, saved as Save writes any edit: only the two values

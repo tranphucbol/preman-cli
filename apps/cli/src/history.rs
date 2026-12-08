@@ -8,6 +8,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use preman_errors::PremanError;
+use preman_flow::wire::FlowEnvelope;
 use preman_history::{History, HistoryAgent, HistoryVia, Origin, Ports};
 use preman_runner::wire::BodyWindow;
 use preman_runner::{BodyStore, RunEvent, RunEventSink};
@@ -41,7 +43,10 @@ const AGENT_NAMES: [(&str, &str); 7] = [
 ];
 /// The tool an agent's command-line run is recorded under.
 const RUN_TOOL: &str = "run";
+/// The tool an agent's `preman flow run` is recorded under.
+const FLOW_RUN_TOOL: &str = "flow run";
 const RUN_ID_PREFIX: &str = "cli-";
+const FLOW_RUN_ID_PREFIX: &str = "flow-cli-";
 
 /// The agent running this process, when one says so or its marker is set; `None` for a person.
 pub fn caller(var: impl Fn(&str) -> Option<String>) -> Option<HistoryAgent> {
@@ -102,6 +107,9 @@ impl Ports for CliPorts {
     }
 }
 
+/// Takes a flow run's events into history, from whichever thread the run emits on.
+pub type FlowObserver = Arc<dyn Fn(&[FlowEnvelope]) + Send + Sync>;
+
 /// One `preman run`'s recording: the sink and the bodies it lends the run, and the file.
 pub struct Recording {
     history: Arc<History>,
@@ -130,6 +138,27 @@ impl Recording {
     /// The app's history, opened for a run in the workspace at `root`; `None` when it is turned
     /// off, here or in the app's Settings → History.
     pub fn open(root: &str, environment: Option<String>, verbose: bool) -> Option<Self> {
+        Self::open_as(root, environment, verbose, RUN_TOOL, RUN_ID_PREFIX)
+    }
+
+    /// The same, for a `preman flow run`: its requests and its event log (record 105).
+    pub fn open_flow(root: &str, environment: Option<String>, verbose: bool) -> Option<Self> {
+        Self::open_as(
+            root,
+            environment,
+            verbose,
+            FLOW_RUN_TOOL,
+            FLOW_RUN_ID_PREFIX,
+        )
+    }
+
+    fn open_as(
+        root: &str,
+        environment: Option<String>,
+        verbose: bool,
+        tool: &str,
+        prefix: &str,
+    ) -> Option<Self> {
         if env(HISTORY_ENV).is_some_and(|value| value.eq_ignore_ascii_case(HISTORY_OFF)) {
             return None;
         }
@@ -141,7 +170,10 @@ impl Recording {
         };
         let origin = Origin {
             via: HistoryVia::Cli,
-            agent: caller(env),
+            agent: caller(env).map(|agent| HistoryAgent {
+                tool: tool.to_owned(),
+                ..agent
+            }),
         };
         let (profile, _) = preman_history::profile_dir();
         let history = History::open(&profile, origin, Arc::new(ports));
@@ -155,7 +187,7 @@ impl Recording {
         Some(Self {
             history: Arc::new(history),
             root: root.to_owned(),
-            run_id: format!("{RUN_ID_PREFIX}{started}"),
+            run_id: format!("{prefix}{started}"),
             bodies,
         })
     }
@@ -168,11 +200,55 @@ impl Recording {
         })
     }
 
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    /// What hands a flow run's events to the history, which keeps them as the run's log.
+    pub fn flow_observer(&self) -> FlowObserver {
+        let history = Arc::clone(&self.history);
+        let root = self.root.clone();
+        Arc::new(move |events: &[FlowEnvelope]| history.observe_flow(&root, events))
+    }
+
+    /// The flow run this recorded is over: one that failed before its `run-end` ends cut off.
+    pub fn flow_done(&self, error: Option<&PremanError>) {
+        let code = |error: &PremanError| u8::try_from(error.exit_code.code()).unwrap_or(u8::MAX);
+        self.history.flow_done(
+            &self.root,
+            &self.run_id,
+            error.map(|error| (error.message.as_str(), code(error))),
+        );
+    }
+
     /// Waits until every entry of the run is written, so the process can exit.
     pub fn finish(self) {
         self.history.run_done(&self.root, &self.run_id);
         self.history.close();
     }
+}
+
+/// The app's history, opened to read: what `preman flow runs` and `preman flow log` print.
+/// Reading ignores `PREMAN_HISTORY`, which only keeps a run from being written.
+pub fn reader(verbose: bool) -> Result<History, PremanError> {
+    let ports = CliPorts {
+        bodies: Arc::new(Mutex::new(BodyStore::new())),
+        environment: None,
+        verbose,
+    };
+    let origin = Origin {
+        via: HistoryVia::Cli,
+        agent: None,
+    };
+    let (profile, _) = preman_history::profile_dir();
+    let history = History::open(&profile, origin, Arc::new(ports));
+    if !history.enabled() {
+        history.close();
+        return Err(PremanError::new("history is turned off").with_details([
+            "turn it on in the app's Settings → History; flow runs are kept there",
+        ]));
+    }
+    Ok(history)
 }
 
 #[cfg(test)]

@@ -9,8 +9,9 @@
 //! `preman-runner`, which owns them so the engine depends on no front end), and the requests,
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
 //! plans and report text (`specs`); an import plan and the Postman migration's answers (`import`);
-//! the updater's phases (`update`). Settings → Command line's view (`cli`) is the Rust app's own.
-//! Not mirrored: phases, which only the performance budgets read.
+//! the updater's phases (`update`); a flow's node kinds and run events (`flow`, re-exported from
+//! `preman-flow`, which owns them for the same reason). Settings → Command line's view (`cli`) is
+//! the Rust app's own. Not mirrored: phases, which only the performance budgets read.
 
 use preman_runner::wire::{number, optional};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use std::collections::BTreeMap;
 pub mod cli;
 mod dialog;
 pub mod engine;
+pub mod flow;
 mod grep;
 pub mod history;
 mod import;
@@ -82,12 +84,16 @@ pub enum CatalogNodeKind {
     Collection,
     Folder,
     Request,
+    /// A `.flow` file in `postman/flows` or one of its folders, never inside a collection.
+    Flow,
+    /// A plain directory in `postman/flows` holding flows and folders (decision 116).
+    FlowFolder,
 }
 
 impl CatalogNodeKind {
     /// A collection or a folder: something that holds other nodes.
     pub fn is_group(self) -> bool {
-        self != Self::Request
+        matches!(self, Self::Collection | Self::Folder)
     }
 }
 
@@ -182,14 +188,17 @@ pub enum DocumentKind {
     Folder,
     Request,
     Environment,
+    /// A flow: `data` is a [`flow::FlowDocument`].
+    Flow,
 }
 
 impl From<CatalogNodeKind> for DocumentKind {
     fn from(kind: CatalogNodeKind) -> Self {
         match kind {
             CatalogNodeKind::Collection => Self::Collection,
-            CatalogNodeKind::Folder => Self::Folder,
+            CatalogNodeKind::Folder | CatalogNodeKind::FlowFolder => Self::Folder,
             CatalogNodeKind::Request => Self::Request,
+            CatalogNodeKind::Flow => Self::Flow,
         }
     }
 }
@@ -221,6 +230,13 @@ pub enum MutateOp {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         personal: Option<bool>,
+    },
+    /// An empty flow in `postman/flows`, or in the folder of flows `parent_id` names, in the
+    /// shape Postman writes one.
+    CreateFlow {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_id: Option<String>,
     },
     DuplicateEnvironment {
         target_id: String,
@@ -264,6 +280,17 @@ pub enum MutateOp {
 pub struct MutateResult {
     pub node_id: Option<String>,
     pub revision: u64,
+    /// Every flow and folder of flows whose id the change gave a new one, so tabs follow them
+    /// (decision 116).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
+}
+
+/// A node's id before and after a rename or a move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

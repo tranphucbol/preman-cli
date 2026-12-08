@@ -30,6 +30,12 @@ preman copy <collection/request>
 preman migrate --list
 preman migrate --workspace <id|name> --out <dir> [--dry-run]
 preman open [<dir>]
+preman flow run <file or name> [options]
+preman flow list
+preman flow lint [<file or name>]
+preman flow kinds
+preman flow runs [<file or name>]
+preman flow log <run-id | id | last> [--node <name>] [--follow]
 ```
 
 | Option                           | Behavior                                                                                                                                                             |
@@ -485,6 +491,203 @@ What is not:
   full path.
 - Monitors, mocks, APIs, and specifications are not migrated.
 
+## Flows
+
+A flow is a Postman Flows file, `postman/flows/<name>.flow`, kept beside the collections it calls
+(record 104). Its folders are plain directories under `postman/flows`, nested as deep as needed,
+as Postman's Local View writes them (record 116). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
+the runs that history kept (record 105).
+
+| Command                           | Behavior                                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flow run <file or name>`         | Run a flow. Prints one line as each node's firing ends, a line every 5 s for a node still waiting, then the sentence that says why the run stopped. |
+| `flow list`                       | Every flow in the workspace with its file, node count, whether it wires, its Start inputs and its scenarios.                                        |
+| `flow lint [<file or name>]`      | Wire one flow, or every flow, without running it. Prints each problem and warning.                                                                  |
+| `flow kinds`                      | The node kinds preman runs, with their ports and fields; a node of any other kind is drawn but does not run.                                        |
+| `flow runs [<file or name>]`      | The kept runs, newest first: id, start, flow, how it stopped, exit code, duration, and who ran it.                                                  |
+| `flow log <run-id \| id \| last>` | One kept run's log, as `flow run` printed it. `last` is the newest run of the workspace.                                                            |
+
+A flow is named by its node id (`postman/flows/login-profile.flow`, or
+`postman/flows/Refunds/pay.flow` in a folder), its file name with or without `.flow`, or its `name`
+when exactly one flow has it. A name two flows share, in one folder or two, is an error that lists
+both. `flow list` shows each flow's path, folder included.
+
+In the app, the sidebar's Flows section is a tree of folders and flows. A row renames with F2, a
+double-click or its menu, and the flow's title renames with a double-click; a rename writes the new
+name into the file and renames the file, and refuses a name another flow or folder there has. A row
+moves by dragging it onto a folder, or onto the section for the top, or with Move to…. A move or a
+rename carries the flow's `preman.yaml` entry, its `cloudResources` key in
+`.postman/resources.yaml`, the paths in `postman/flows/flow-resources.json`, the `flowId` of Module
+blocks that call it, its kept runs and its open tab along with it. A Module block whose `flowId` is
+another machine's path finds the flow under this workspace's `postman/flows` by its place there, or
+else as the one flow of that file name.
+
+`flow run` takes these options, beside the shared `-d, --dir`:
+
+| Option                                                            | Behavior                                                                                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `-e, --environment <name>`                                        | The environment the requests resolve `{{variables}}` from.                                                               |
+| `--input <key=value>`                                             | A Start input, over the scenario's value. Repeatable.                                                                    |
+| `--scenario <name>`                                               | One of the flow's scenarios, the data row its Start inputs come from.                                                    |
+| `--var <key=value>`                                               | A variable every request in the run sees, at the highest precedence. Repeatable.                                         |
+| `--timeout <ms>`                                                  | The whole run's budget. The default is `300000`.                                                                         |
+| `--idle <ms>`                                                     | End the run once only listening nodes remain and none has heard anything for this long. The default is `30000`.          |
+| `--until output`                                                  | End the run as soon as an Output node has fired.                                                                         |
+| `--timeout-request <ms>`                                          | Each request's deadline. The default is `600000`.                                                                        |
+| `--timeout-script <ms>`                                           | Each script's budget, a flow script's included. The default is `5000`.                                                   |
+| `--max-loop <n>`                                                  | The most times a node on a cycle runs before the run stops. The default is `1000`.                                       |
+| `--no-save`                                                       | Write nothing to the environment file, whatever a Request block's setting allows.                                        |
+| `-r, --reporter <names>`                                          | `cli`, `json`, `junit`, comma-separated, as for a collection run.                                                        |
+| `--reporter-json-export <path>`, `--reporter-junit-export <path>` | Write that reporter's output to a file.                                                                                  |
+| `--log <file.ndjson>`                                             | Write every event of the run as one JSON line, as it happens.                                                            |
+| `--json`                                                          | JSON instead of text: the json reporter for `run`, and the listing itself for `list`, `lint`, `kinds`, `runs` and `log`. |
+
+`flow log` takes two of its own:
+
+| Option          | Behavior                                                              |
+| --------------- | --------------------------------------------------------------------- |
+| `--node <name>` | Only the lines of the node with this title or id.                     |
+| `--follow`      | Keep reading a run that is still going until it ends, like `tail -f`. |
+
+A run prints its rows the way the app's run drawer shows them, from the same code:
+
+```text
++0.000  Start    http_url=http://127.0.0.1:18765 user=admin    ok
++0.022  Login    POST http://127.0.0.1:18765/login  200 · 4 ms  2 tests passed
++0.027  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 1 ms  1 test passed
++0.027  Output   "admin"                                       ok
++0.027  Viewer   {"status":200,"statusText":"OK","headers":{"content-type":"application/json","d…  ok
+output profile = {"status":200,"statusText":"OK","headers":{"content-type":"application/json",…
+output user = "admin"
+Completed in 27 ms. 5 nodes, 5 firings.
+```
+
+The last line names how the run stopped: completed; a node that failed, and why; the tests a node
+failed, and the first one's message; a timeout or an idle end, and what was still waiting; a node
+stuck on an input nothing will feed; a loop that reached `--max-loop`; or a cancel, and who sent it.
+Every run is kept in the history file unless `PREMAN_HISTORY=off`.
+
+A firing inside a loop ends its line with its pass, `[3/10]`, and the line for a node still waiting
+says which pass the innermost loop is on.
+
+A Request block takes one input per `{{variable}}` its request uses, wherever it uses it: the URL,
+params, path variables, headers that are not switched off, the body in any mode (a raw body that is
+not valid JSON included), auth, and a gRPC request's message and metadata. Each variable is one
+input, listed once in the order the request file first uses it; dynamic variables (`{{$guid}}`) are
+left out, and so are variables only a script reads. The flow file lists only the variables it binds
+in `requestVariables`; the rest are read from the request when the flow compiles, so a request that
+gains a variable gains an input. A variable nothing is wired to keeps its value from `--var` and the
+environment, as when the request runs on its own; a wire into it sends the whole packet. An entry
+Postman wrote with no value (`kind: null`, `value: null`) is read the same way (record 113).
+
+A Request block's "Allow scripts to update environment variables" (`scriptsModifyEnvVars`) decides
+what happens to what its scripts set with `pm.environment.set`. On, the values are written to the
+run's environment file when the request ends, as `preman run` writes them: the blocks after it send
+them, and so does the next run, and the log notes `saved order_no=o-42 → postman/environments/QC.environment.yaml`.
+Off, nothing is written, the next block reads the file as it was, and the log says what was not
+saved and why: `not saved order_no=o-42: scripts may not update the environment (from the flow)`.
+A block without the key reads the flow's default, then the workspace's, then on, Postman's default.
+Both defaults live in `.postman/preman.yaml`, which Postman does not read. The app sets the flow's in
+the flow's settings panel and the workspace's in Settings > Flows:
+
+```yaml
+flows:
+  scriptsModifyEnvVars: false # every flow in this workspace
+  files:
+    postman/flows/Normal Refund.flow:
+      scriptsModifyEnvVars: true # this flow
+```
+
+A block the app adds writes no key, so it follows the flow. Only environment values are written:
+request variables and `--var` never are. `--no-save` writes nothing for the whole run, whatever a
+layer says. `trackGlobalEnvironment` is kept for Postman and not read (records 114 and 115).
+
+### Logic and loop blocks
+
+Beside Postman's request, value, output and module blocks, preman runs nine blocks that branch,
+wait, compute and loop. Evaluate is Postman's own `logic/manipulate@1`; the other eight are written
+as `preman/<name>@1`. Postman's ids for them are not known yet, so this is what preman writes for
+now: a Postman app that opens such a file does not know these blocks. Record 107 keeps the one list
+of ids still owed.
+
+| Block     | Inputs                | Outputs                 | What it does                                                                                                     |
+| --------- | --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Evaluate  | its variables         | `Result`, `Tests`       | Runs a TypeScript script or an FQL query over its variables. A script's last statement is the result.            |
+| If        | `Data`, its variables | `Then`, `Else`          | Sends `Data` to Then when its expression is true, to Else when not.                                              |
+| Condition | `Data`, its variables | one per case, `Default` | Sends `Data` out of the first case whose expression is true, or out of Default.                                  |
+| Validate  | `Data`                | `Pass`, `Fail`          | Checks `Data` against a JSON Schema. Fail carries `{ data, errors }`, each error as Ajv writes it.               |
+| Delay     | `In`                  | `Out`                   | Waits its `Wait`, then passes the packet on. Packets that arrive together leave together, in order.              |
+| OR        | `A`, `B`              | `Out`                   | Passes on whichever branch arrives first; a second packet in the same pass is dropped with a note.               |
+| Repeat    | `Count`, `Start`      | `Index`                 | Opens a loop of `Count` passes, sending `0` to `Count - 1`.                                                      |
+| For       | `List`, `Start`       | `Item`                  | Opens a loop of one pass for each item of `List`.                                                                |
+| Collect   | `Item`                | `List`, `Finish`        | Closes the loop its item comes from: once every pass has arrived, sends the items in pass order and their count. |
+
+**A branch not taken.** When If, Condition, Validate or a request sends nothing on a wired output,
+the blocks downstream of that output are skipped rather than left waiting, and the run completes.
+A skipped block reads `skipped` on the canvas and says which branch was not taken. So a request
+whose Failure output is wired, and which succeeds, ends that path skipped instead of stopping the
+run as stuck (record 108).
+
+**Scripts.** Evaluate, If and Condition read their variables as globals. A script may call
+`pm.test` and `pm.expect`; a failed test fails the block with exit `4`. `console` lines are the
+block's notes. A script has no `require`, no `fetch` and no files, and gives up after
+`--timeout-script` with `script timed out after 5 s`. TypeScript is checked when the flow compiles:
+a syntax error names its line and column. FQL is JSONata with Postman's added functions (`$uuid()`,
+`$datePlus`, `$diffDate`, `$base64encode` and the rest); calling a function FQL does not have is
+a compile error that names it (record 110).
+
+**Loops.** For and Repeat number each pass; a Collect wired from inside the loop gathers it again.
+Passes may overlap, so Collect puts the items back in pass order, leaves out a pass whose item was
+skipped, and sends `[]` at once for an empty list. A block inside the loop that also reads a wire
+from outside it reuses that value on every pass; `flow lint` warns that Postman will not draw such a
+wire. A Collect fed by no loop, or by two, does not compile (record 109).
+
+A wire may also lead back to an earlier block, for polling, when the cycle has a way out: a branch
+(If, Condition, Validate, a request with Failure wired) with an output that leaves it, or a block
+that listens. Any node on such a cycle may run `--max-loop` times; one more stops the run with
+`Stop after Poll ran 1000 times, the loop limit. Raise it with --max-loop.` and exit `1`.
+
+### Data blocks
+
+preman runs Postman's Data group in the order Postman lists it. String, Number, Select and Get
+Configuration are written with Postman's own ids (`TYPE_STRING`, `TYPE_NUMBER`,
+`value/reference@2`, `portal/config@1`); the other ten are `preman/<name>@1` for now, listed in
+record 107 with the ids still owed. A block with nothing wired in sends once, as the run starts.
+
+| Block             | Inputs           | Outputs        | What it does                                                                                                   |
+| ----------------- | ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------- |
+| String            |                  | `Text`         | Sends its text.                                                                                                |
+| Bool              |                  | `Bool`         | Sends `true` or `false`.                                                                                       |
+| Number            |                  | `Number`       | Sends its number; Postman's file keeps it as text, `"1000"`, and preman reads either.                          |
+| Null              |                  | `Null`         | Sends `null`.                                                                                                  |
+| Select            | `Data`           | `Selected`     | Sends what `Data` holds at its path, written as a request variable's: `body.data.token`, `items[0]`.           |
+| Now               |                  | `Milliseconds` | Sends the time it fires, in milliseconds since 1970.                                                           |
+| Date              |                  | `Milliseconds` | Sends midnight UTC of its day, in milliseconds since 1970.                                                     |
+| Date & Time       |                  | `Milliseconds` | Sends its date and time, read as UTC, in milliseconds since 1970.                                              |
+| List              | its wired items  | `List`         | Sends its items in order, each its own value or read from a wire.                                              |
+| Record            | its wired fields | `Record`       | Sends an object of its fields, each its own value or read from a wire. Two fields with one key do not compile. |
+| Create Variable   | `Data`           |                | Keeps `Data` under its name for the Get Variable blocks that read it.                                          |
+| Get Variable      |                  | `Value`        | Sends what the Create Variable it names kept.                                                                  |
+| Template          | its variables    | `Text`         | Writes its variables into `{{name}}`, `{{a.b}}` and `{{#list}}…{{/list}}`; in JSON mode sends the parsed JSON. |
+| Get Configuration |                  | `Value`        | Sends one of the flow's configurations.                                                                        |
+
+**Dates are numbers.** Now, Date and Date & Time send milliseconds since 1970, as Postman does, so
+FQL's date functions and a script's `new Date(ms)` read them directly. A date or a time is UTC, never
+the machine's zone; the card says so beside the field.
+
+**Variables.** A Get Variable waits for the Create Variable it names, as if a wire joined them: it
+never runs first, it is skipped when the Create Variable is, and inside a loop it reads the value of
+its own pass. A Get Variable whose Create Variable is outside a loop sends once, and the loop reuses
+that value on every pass, the way a wire from outside a loop does. A Get Variable that names no
+block, or a block that is not a Create Variable, does not compile.
+
+**Configurations.** A configuration lives in the flow file where Postman keeps it: its name and type
+under `flow.config.definitions`, its value in the file's `lockbox`. A value may hold
+`{{variables}}`, which come from `--var`, then the run's environment; one neither has stops the run
+and names it. A Number or Bool configuration is read as one. The same configuration may be read
+inline, as a request variable or an Evaluate variable whose value is `@global/<id>`. preman does not
+hide a secret configuration's value.
+
 ## Exit codes
 
 | Code | Meaning                                                                     |
@@ -505,6 +708,13 @@ ambiguous `--into`, and a workspace with no collection are all `1`. Nothing is w
 `copy` uses only `0` and `1`, and for a stronger reason: it never sends, so there is no transport
 outcome for a `2`, `3` or `4` to describe. An ambiguous selector, a group selector, a request kind
 with no runner, an unresolved `{{token}}`, and a method whose schema will not load are all `1`.
+
+`flow run` uses all five, for the worst outcome of any node: `1` when the flow cannot be read or
+does not wire, a node is stuck on an input nothing will feed, or a loop reached `--max-loop`; `2` a transport failure, which
+includes a run that timed out or was cancelled; `3` a business `return_code`; `4` a failed
+`pm.test`. A run that ends idle, with only listening nodes left, is `0`. `flow list`, `kinds`, `runs`
+and `log` use only `0` and `1`; `flow lint` is `1` when any flow it reads has a problem, and a
+warning alone keeps `0`.
 
 `migrate` uses only `0`, `1`, and `2`. Postman Desktop not running, a missing or ambiguous
 `--workspace`, a missing `--out`, a destination that is not empty, and a name no filesystem accepts

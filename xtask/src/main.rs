@@ -74,6 +74,10 @@ const HEADLESS_COMPOSE: &str = "tests/e2e/docker/compose.yml";
 const HEADLESS_SERVICE: &str = "e2e";
 const HEADLESS_PROJECT_PREFIX: &str = "preman-e2e-";
 const WORKERS_ENV: &str = "PREMAN_E2E_WORKERS";
+/// Where a spec writes its screenshots. A host path means nothing in the box, so the box gets it
+/// mounted at `BOX_SCREENSHOTS` and the spec writes there.
+const SCREENSHOT_ENV: &str = "PREMAN_SCREENSHOT_DIR";
+const BOX_SCREENSHOTS: &str = "/screenshots";
 const BUN_VERSION_FILE: &str = ".bun-version";
 const DIOXUS_CRATE: &str = "dioxus";
 /// What one app (the shell, its engine host and WebKitGTK's web process) and its share of the
@@ -197,6 +201,8 @@ fn web() -> Result {
     run(tool("node").args([VITE, "build", "-c", ISLAND_CONFIG]))?;
     // dx keeps every hashed asset it ever wrote, and Tauri embeds the whole directory.
     remove_dir(&root().join(WEB_OUT))?;
+    // Without debug symbols dx runs wasm-opt over the page, fetching binaryen when it has none:
+    // the page the app ships, and the one the size budget weighs (decision 106).
     run(tool("dx").args([
         "build",
         "--release",
@@ -204,6 +210,8 @@ fn web() -> Result {
         "web",
         "-p",
         "preman-web",
+        "--debug-symbols",
+        "false",
     ]))
 }
 
@@ -294,7 +302,16 @@ fn headless(args: &[String]) -> Result {
         .arg(&compose)
         .args(["-p", &headless_project()])
         .args(["run", "--rm", "--build"])
-        .args(["-e", &format!("{WORKERS_ENV}={workers}")])
+        .args(["-e", &format!("{WORKERS_ENV}={workers}")]);
+    if let Some(shots) = env::var_os(SCREENSHOT_ENV).filter(|dir| !dir.is_empty()) {
+        let shots = PathBuf::from(shots);
+        fs::create_dir_all(&shots).map_err(|error| format!("{}: {error}", shots.display()))?;
+        command
+            .arg("-v")
+            .arg(format!("{}:{BOX_SCREENSHOTS}", shots.display()))
+            .args(["-e", &format!("{SCREENSHOT_ENV}={BOX_SCREENSHOTS}")]);
+    }
+    command
         .args([HEADLESS_SERVICE, "cargo", "xtask", "e2e"])
         .args(args)
         .env("DX_VERSION", locked_version(DIOXUS_CRATE)?)

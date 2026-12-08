@@ -6,12 +6,12 @@ use crate::model::{HistoryKind, HistoryOutcome, HistorySource, McpOutcome};
 
 use super::*;
 
-const ROOT: &str = "/ws";
+pub(super) const ROOT: &str = "/ws";
 
 #[derive(Default)]
-struct Fake {
+pub(super) struct Fake {
     /// The engine's bodies by handle.
-    bodies: Mutex<HashMap<String, Vec<u8>>>,
+    pub(super) bodies: Mutex<HashMap<String, Vec<u8>>>,
     changed: AtomicUsize,
 }
 
@@ -41,7 +41,7 @@ impl Ports for Fake {
     fn note(&self, _line: &str) {}
 }
 
-fn opened(settings: HistorySettings) -> (tempfile::TempDir, Arc<Fake>, History) {
+pub(super) fn opened(settings: HistorySettings) -> (tempfile::TempDir, Arc<Fake>, History) {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Fake::default());
     let history = History::open(

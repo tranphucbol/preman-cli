@@ -7,8 +7,8 @@ use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::environments::existing_environment_name;
 use preman_workspace::path;
 use preman_workspace::paths::{
-    DEFINITION_FILE, ENVIRONMENT_SUFFIX, REQUEST_SUFFIX, collections_dir_for, definition_path_for,
-    environment_path_for, environments_dir_for, group_path_for, next_order,
+    DEFINITION_FILE, ENVIRONMENT_SUFFIX, FLOW_SUFFIX, REQUEST_SUFFIX, collections_dir_for,
+    definition_path_for, environment_path_for, environments_dir_for, group_path_for, next_order,
     personal_environments_dir_for, request_path_for, sanitise_segment,
 };
 use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
@@ -182,6 +182,9 @@ fn is_environment_file(target: &str) -> bool {
 /// `replaceFileText`: the bytes written are the bytes given, validated as an edit is.
 pub fn replace_file_text(file: &str, text: &str) -> Result<(), PremanError> {
     let name = path::basename(file);
+    if name.ends_with(FLOW_SUFFIX) {
+        return replace_flow_text(file, &name, text);
+    }
     parse_document(text, Mode::Strict)
         .map_err(|m| usage(format!("the text is not valid YAML for {name}"), [m]))?;
     if is_request_file(file) {
@@ -194,6 +197,24 @@ pub fn replace_file_text(file: &str, text: &str) -> Result<(), PremanError> {
         return Err(usage(
             format!("{name} is not a request, environment or definition file"),
             ["only files the engine reads can be written"],
+        ));
+    }
+    write_file_atomic(file, text)
+}
+
+/// A flow's whole text, refused unless it is a JSON object with a `flow` object, so the canvas
+/// can always read back what the text tab saved.
+fn replace_flow_text(file: &str, name: &str, text: &str) -> Result<(), PremanError> {
+    let doc: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        usage(
+            format!("the text is not valid JSON for {name}"),
+            [e.to_string()],
+        )
+    })?;
+    if !doc.get("flow").is_some_and(serde_json::Value::is_object) {
+        return Err(usage(
+            format!("{name} is not a flow"),
+            ["a flow file is a JSON object with a \"flow\" object"],
         ));
     }
     write_file_atomic(file, text)

@@ -194,6 +194,30 @@ impl WorkspaceStore {
         self.reveal += 1;
     }
 
+    /// Flows and folders a rename or a move gave new ids: their tabs, folds and selection follow,
+    /// and each tab reads its file again under the new id (decision 116).
+    pub fn moved(mut self, moved: &[protocol::Moved]) {
+        for pair in moved {
+            if self.collapsed.peek().contains(&pair.from) {
+                let mut collapsed = self.collapsed.write();
+                collapsed.remove(&pair.from);
+                collapsed.insert(pair.to.clone());
+            }
+            if self.selected.peek().as_deref() == Some(pair.from.as_str()) {
+                self.selected.set(Some(pair.to.clone()));
+            }
+            let rekeyed = self.tabs.write().rekey(&pair.from, &pair.to);
+            if rekeyed {
+                // A catalog that arrived first left the tab its old title; a later one sets it.
+                let name = self.tree.peek().get(&pair.to).map(|node| node.name.clone());
+                if let Some(name) = name {
+                    self.tabs.write().retitle(&pair.to, name);
+                }
+                crate::session::load(self, pair.to.clone());
+            }
+        }
+    }
+
     /// Closes a tab without asking; the strip asks first for a dirty one.
     pub fn close(mut self, id: &str) {
         self.tabs.write().close(id);

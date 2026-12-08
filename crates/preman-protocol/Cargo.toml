@@ -20,6 +20,8 @@ sample = []
 preman-runner = { path = "../preman-runner", default-features = false }
 # History's types, without its file: the page builds this crate for wasm.
 preman-history = { path = "../preman-history", default-features = false }
+# A flow's kinds and run events, without the engine: the page builds this crate for wasm.
+preman-flow = { path = "../preman-flow", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 

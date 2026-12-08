@@ -1,0 +1,283 @@
+{
+	"version": 1,
+	"name": "Login then profile",
+	"description": "",
+	"flow": {
+		"description": "",
+		"nodes": {
+			"st4rt001": {
+				"type": "ev/endpoint@3",
+				"pos": {
+					"x": 0,
+					"y": 0
+				},
+				"config": {
+					"inputs": [
+						{
+							"id": "in0url01",
+							"type": "value/reference@2",
+							"key": "http_url",
+							"typeDef": {
+								"type": "string"
+							}
+						},
+						{
+							"id": "in0usr01",
+							"type": "value/reference@2",
+							"key": "user",
+							"typeDef": {
+								"type": "string"
+							}
+						}
+					],
+					"data": {},
+					"language": "json",
+					"allowAnyType": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"l0gin001": {
+				"type": "task/http-request@2",
+				"pos": {
+					"x": 320,
+					"y": -162
+				},
+				"config": {
+					"element": {
+						"name": "Login",
+						"method": "POST",
+						"path": "postman/collections/admin/Login.request.yaml"
+					},
+					"environment": "",
+					"parseBody": "auto",
+					"requestVariables": [
+						{
+							"id": "v0url001",
+							"type": "value/reference@2",
+							"kind": "reference",
+							"value": "",
+							"key": "http_url"
+						}
+					],
+					"scriptsModifyEnvVars": false,
+					"trackGlobalEnvironment": false,
+					"ignoreTestResults": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"pr0f1le1": {
+				"type": "task/http-request@2",
+				"pos": {
+					"x": 720,
+					"y": -304
+				},
+				"config": {
+					"element": {
+						"name": "Profile",
+						"method": "GET",
+						"path": "postman/collections/admin/Profile.request.yaml"
+					},
+					"environment": "",
+					"parseBody": "auto",
+					"requestVariables": [
+						{
+							"id": "v0url002",
+							"type": "value/reference@2",
+							"kind": "reference",
+							"value": "",
+							"key": "http_url"
+						},
+						{
+							"id": "v0tok001",
+							"type": "value/reference@2",
+							"kind": "reference",
+							"value": "body.data.token",
+							"key": "token"
+						}
+					],
+					"scriptsModifyEnvVars": false,
+					"trackGlobalEnvironment": false,
+					"ignoreTestResults": false
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"0utput01": {
+				"type": "ev/output@2",
+				"pos": {
+					"x": 1120,
+					"y": 40
+				},
+				"config": {
+					"outputs": [
+						{
+							"id": "o0prof01",
+							"key": "profile",
+							"typeDef": {
+								"type": "any"
+							}
+						},
+						{
+							"id": "o0user01",
+							"key": "user",
+							"typeDef": {
+								"type": "any"
+							}
+						}
+					]
+				},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			},
+			"v1ewer01": {
+				"type": "output/viewer@1",
+				"pos": {
+					"x": 1120,
+					"y": -240
+				},
+				"config": {},
+				"ui": {
+					"data": {},
+					"namedInputsExpanded": false
+				}
+			}
+		},
+		"connections": {
+			"c0nn0001": {
+				"source": "st4rt001",
+				"sourcePort": "output|in0url01",
+				"target": "l0gin001",
+				"targetPort": "requestVariables|v0url001"
+			},
+			"c0nn0002": {
+				"source": "st4rt001",
+				"sourcePort": "output|in0url01",
+				"target": "pr0f1le1",
+				"targetPort": "requestVariables|v0url002"
+			},
+			"c0nn0003": {
+				"source": "l0gin001",
+				"sourcePort": "success",
+				"target": "pr0f1le1",
+				"targetPort": "requestVariables|v0tok001"
+			},
+			"c0nn0004": {
+				"source": "pr0f1le1",
+				"sourcePort": "success",
+				"target": "0utput01",
+				"targetPort": "outputs|o0prof01"
+			},
+			"c0nn0005": {
+				"source": "st4rt001",
+				"sourcePort": "output|in0usr01",
+				"target": "0utput01",
+				"targetPort": "outputs|o0user01"
+			},
+			"c0nn0006": {
+				"source": "pr0f1le1",
+				"sourcePort": "success",
+				"target": "v1ewer01",
+				"targetPort": "value"
+			}
+		},
+		"annotations": {},
+		"groups": {},
+		"webhook": {
+			"payloadContent": "body-only",
+			"responseType": "default"
+		},
+		"forms": {},
+		"modules": {},
+		"io": {
+			"in0url01": {
+				"type": "input",
+				"name": "http_url",
+				"typeDef": {
+					"type": "string"
+				}
+			},
+			"in0usr01": {
+				"type": "input",
+				"name": "user",
+				"typeDef": {
+					"type": "string"
+				}
+			},
+			"o0prof01": {
+				"type": "output",
+				"name": "profile",
+				"typeDef": {
+					"type": "any"
+				}
+			},
+			"o0user01": {
+				"type": "output",
+				"name": "user",
+				"typeDef": {
+					"type": "any"
+				}
+			}
+		},
+		"ports": {},
+		"meta": {},
+		"scenes": {},
+		"scenarios": {
+			"sc0admin": {
+				"name": "admin",
+				"type": "scenario@2",
+				"createdOn": 1764493964512,
+				"updatedOn": 1764493964512,
+				"data": {
+					"d0url001": {
+						"id": "d0url001",
+						"key": "http_url",
+						"value": "http://127.0.0.1:9"
+					},
+					"d0usr001": {
+						"id": "d0usr001",
+						"key": "user",
+						"value": "admin"
+					}
+				}
+			},
+			"sc0guest": {
+				"name": "guest",
+				"type": "scenario@2",
+				"createdOn": 1764493970012,
+				"updatedOn": 1764493970012,
+				"data": {
+					"d0url002": {
+						"id": "d0url002",
+						"key": "http_url",
+						"value": "http://127.0.0.1:9"
+					},
+					"d0usr002": {
+						"id": "d0usr002",
+						"key": "user",
+						"value": "guest"
+					}
+				}
+			}
+		},
+		"config": {
+			"definitions": {},
+			"constants": {}
+		}
+	},
+	"lockbox": {},
+	"info": {
+		"_postman_id": "6f1c2a9e-3b7d-4c55-9a0e-2d8b1f4e7a10"
+	},
+	"_postman_exported_at": "2026-11-30T09:12:44.512Z",
+	"_postman_exported_using": "Postman/Local Mode"
+}

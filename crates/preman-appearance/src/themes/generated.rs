@@ -74,6 +74,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#82e2ff"), // template
         ],
         shadow_float: B("0 4px 12px rgb(11 11 14 / 0.55)"),
+        flow: [
+            B("#111116"),                  // flow-ground
+            B("#292834"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#6c687b"),                  // flow-handle
+            B("#1e1c26"),                  // node
+            B("#27262f"),                  // node-head
+            B("#2e2d36"),                  // node-head-hover
+            B("#16151d"),                  // node-well
+            B("#393548"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#59546a"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("aura-light"),
@@ -143,6 +158,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#85632d"), // template
         ],
         shadow_float: B("0 4px 12px rgb(73 72 76 / 0.16)"),
+        flow: [
+            B("#ece7f6"),              // flow-ground
+            B("#d3cae4"),              // flow-dot
+            B("#d4671c"),              // flow-data
+            B("#888096"),              // flow-handle
+            B("#fbf9ff"),              // node
+            B("#eeecf2"),              // node-head
+            B("#e4e2e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d2c8e6"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#968da5"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("ayu-dark"),
@@ -212,6 +242,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#d6dae0"), // template
         ],
         shadow_float: B("0 4px 12px rgb(8 11 13 / 0.55)"),
+        flow: [
+            B("#0c1014"),                  // flow-ground
+            B("#26292c"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#687079"),                  // flow-handle
+            B("#1b242e"),                  // node
+            B("#242d36"),                  // node-head
+            B("#2b343d"),                  // node-head-hover
+            B("#161e26"),                  // node-well
+            B("#323840"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#4e5762"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("ayu-light"),
@@ -281,6 +326,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#7061a0"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 75 73 / 0.16)"),
+        flow: [
+            B("#efece6"),              // flow-ground
+            B("#d6d0c5"),              // flow-dot
+            B("#d8691d"),              // flow-data
+            B("#8b857c"),              // flow-handle
+            B("#fefdfb"),              // node
+            B("#f1f0ee"),              // node-head
+            B("#e7e6e3"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d6cec2"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#999289"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("carbonfox-dark"),
@@ -350,6 +410,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#08bdba"), // template
         ],
         shadow_float: B("0 4px 12px rgb(12 12 12 / 0.55)"),
+        flow: [
+            B("#131313"),                  // flow-ground
+            B("#2b2a2a"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#707070"),                  // flow-handle
+            B("#242424"),                  // node
+            B("#2d2d2d"),                  // node-head
+            B("#343434"),                  // node-head-hover
+            B("#1e1e1e"),                  // node-well
+            B("#3d3c3c"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#585858"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("carbonfox-light"),
@@ -419,6 +494,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#161616"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#d3d2d2"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#878787"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d1d1d1"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#949494"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("catppuccin-dark"),
@@ -488,6 +578,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#89dceb"), // template
         ],
         shadow_float: B("0 4px 12px rgb(16 16 24 / 0.55)"),
+        flow: [
+            B("#1c1c2a"),                  // flow-ground
+            B("#312e45"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#767489"),                  // flow-handle
+            B("#2a293f"),                  // node
+            B("#333147"),                  // node-head
+            B("#39384d"),                  // node-head-hover
+            B("#252437"),                  // node-well
+            B("#3e3b56"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#5e5b75"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("catppuccin-light"),
@@ -557,6 +662,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#976014"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 74 73 / 0.16)"),
+        flow: [
+            B("#f2eae8"),              // flow-ground
+            B("#d8cdd0"),              // flow-dot
+            B("#d7691d"),              // flow-data
+            B("#8e8285"),              // flow-handle
+            B("#fffbfb"),              // node
+            B("#f2efee"),              // node-head
+            B("#e7e4e3"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d9cbce"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#9d8f92"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("dracula-dark"),
@@ -626,6 +746,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#8be9fd"), // template
         ],
         shadow_float: B("0 4px 12px rgb(11 11 16 / 0.55)"),
+        flow: [
+            B("#11121a"),                  // flow-ground
+            B("#282935"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#686a77"),                  // flow-handle
+            B("#1c1d29"),                  // node
+            B("#262732"),                  // node-head
+            B("#2d2e39"),                  // node-head-hover
+            B("#16161f"),                  // node-well
+            B("#313241"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#555665"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("dracula-light"),
@@ -695,6 +830,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#1a71af"), // template
         ],
         shadow_float: B("0 4px 12px rgb(74 74 73 / 0.16)"),
+        flow: [
+            B("#ecece6"),              // flow-ground
+            B("#d0d0c8"),              // flow-dot
+            B("#d7691d"),              // flow-data
+            B("#858680"),              // flow-handle
+            B("#fcfcfa"),              // node
+            B("#efefed"),              // node-head
+            B("#e5e5e3"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#cecfc7"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#92938d"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("fields-of-the-shire-dark"),
@@ -764,6 +914,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#7b8a95"), // template
         ],
         shadow_float: B("0 4px 12px rgb(14 13 11 / 0.55)"),
+        flow: [
+            B("#181512"),                  // flow-ground
+            B("#2e2b29"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#726e6a"),                  // flow-handle
+            B("#27231f"),                  // node
+            B("#2f2c28"),                  // node-head
+            B("#36322f"),                  // node-head-hover
+            B("#201d19"),                  // node-well
+            B("#403c37"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#5d5853"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("fields-of-the-shire-light"),
@@ -833,6 +998,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#3d4f5a"), // template
         ],
         shadow_float: B("0 4px 12px rgb(75 73 70 / 0.16)"),
+        flow: [
+            B("#eeeae1"),              // flow-ground
+            B("#d3cfc4"),              // flow-dot
+            B("#d6681d"),              // flow-data
+            B("#87847d"),              // flow-handle
+            B("#fdfbf7"),              // node
+            B("#f0eeea"),              // node-head
+            B("#e5e4e0"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d1cdc2"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#95928a"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("flexoki-dark"),
@@ -902,6 +1082,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#d0a215"), // template
         ],
         shadow_float: B("0 4px 12px rgb(12 11 11 / 0.55)"),
+        flow: [
+            B("#131212"),                  // flow-ground
+            B("#2b2a28"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#6c6a68"),                  // flow-handle
+            B("#1f1d1c"),                  // node
+            B("#282726"),                  // node-head
+            B("#2f2e2d"),                  // node-head-hover
+            B("#171615"),                  // node-well
+            B("#363432"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#595755"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("flexoki-light"),
@@ -971,6 +1166,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#8c6a01"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 73 / 0.16)"),
+        flow: [
+            B("#efede5"),              // flow-ground
+            B("#d4d2c9"),              // flow-dot
+            B("#d96a1d"),              // flow-data
+            B("#878780"),              // flow-handle
+            B("#fffefb"),              // node
+            B("#f2f1ee"),              // node-head
+            B("#e7e7e3"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d2d0c7"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#95948d"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("gruvbox-dark"),
@@ -1040,6 +1250,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#fabd2f"), // template
         ],
         shadow_float: B("0 4px 12px rgb(21 21 21 / 0.55)"),
+        flow: [
+            B("#262626"),                  // flow-ground
+            B("#3d3734"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#827c77"),                  // flow-handle
+            B("#313233"),                  // node
+            B("#393a3b"),                  // node-head
+            B("#3f4041"),                  // node-head-hover
+            B("#2c2d2e"),                  // node-well
+            B("#504943"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#6b645d"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("gruvbox-light"),
@@ -1109,6 +1334,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#3c3836"), // template
         ],
         shadow_float: B("0 4px 12px rgb(74 72 64 / 0.16)"),
+        flow: [
+            B("#f0e9ce"),              // flow-ground
+            B("#dcccad"),              // flow-dot
+            B("#d4671c"),              // flow-data
+            B("#8e826b"),              // flow-handle
+            B("#fcf9ee"),              // node
+            B("#efede2"),              // node-head
+            B("#e5e2d8"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d9c8a7"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#9c8f76"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("jetbrains-dark"),
@@ -1178,6 +1418,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#d5a563"), // template
         ],
         shadow_float: B("0 4px 12px rgb(16 16 18 / 0.55)"),
+        flow: [
+            B("#1b1c1f"),                  // flow-ground
+            B("#2f3135"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#71757c"),                  // flow-handle
+            B("#282a2d"),                  // node
+            B("#313335"),                  // node-head
+            B("#37393c"),                  // node-head-hover
+            B("#232527"),                  // node-well
+            B("#42454c"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#595e66"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("jetbrains-light"),
@@ -1247,6 +1502,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#a56103"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#cfd2dc"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#838792"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#c6cad6"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#9094a1"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("kanagawa-dark"),
@@ -1316,6 +1586,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#7e9cd8"), // template
         ],
         shadow_float: B("0 4px 12px rgb(16 16 21 / 0.55)"),
+        flow: [
+            B("#1c1c25"),                  // flow-ground
+            B("#30303f"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#717186"),                  // flow-handle
+            B("#272732"),                  // node
+            B("#2f2f3a"),                  // node-head
+            B("#363640"),                  // node-head-hover
+            B("#21212b"),                  // node-well
+            B("#444458"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#5c5c74"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("kanagawa-light"),
@@ -1385,6 +1670,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#4b6697"), // template
         ],
         shadow_float: B("0 4px 12px rgb(74 73 64 / 0.16)"),
+        flow: [
+            B("#edeace"),              // flow-ground
+            B("#d4ceb7"),              // flow-dot
+            B("#d4671c"),              // flow-data
+            B("#85847b"),              // flow-handle
+            B("#fbfaef"),              // node
+            B("#eeede2"),              // node-head
+            B("#e4e3d8"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#b1ad9d"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#8a8980"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("mono-dark"),
@@ -1454,6 +1754,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#7a7a79"), // template
         ],
         shadow_float: B("0 4px 12px rgb(0 0 0 / 0.55)"),
+        flow: [
+            B("#000000"),                  // flow-ground
+            B("#212121"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#616161"),                  // flow-handle
+            B("#101010"),                  // node
+            B("#1c1c1c"),                  // node-head
+            B("#242424"),                  // node-head-hover
+            B("#030303"),                  // node-well
+            B("#313131"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#505050"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("mono-light"),
@@ -1523,6 +1838,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#050505"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#d2d2d2"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#878787"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#cbcbcb"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#949494"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("mono-plus-dark"),
@@ -1592,6 +1922,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#6a7e9e"), // template
         ],
         shadow_float: B("0 4px 12px rgb(0 0 0 / 0.55)"),
+        flow: [
+            B("#000000"),                  // flow-ground
+            B("#212121"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#616161"),                  // flow-handle
+            B("#101010"),                  // node
+            B("#1c1c1c"),                  // node-head
+            B("#242424"),                  // node-head-hover
+            B("#030303"),                  // node-well
+            B("#313131"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#505050"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("mono-plus-light"),
@@ -1661,6 +2006,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#2a2a2a"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#d2d2d2"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#878787"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#cbcbcb"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#949494"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("monokai-dark"),
@@ -1730,6 +2090,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#66d9ef"), // template
         ],
         shadow_float: B("0 4px 12px rgb(19 19 16 / 0.55)"),
+        flow: [
+            B("#21221c"),                  // flow-ground
+            B("#343528"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#76766d"),                  // flow-handle
+            B("#2a2c23"),                  // node
+            B("#32342b"),                  // node-head
+            B("#393a32"),                  // node-head-hover
+            B("#25261e"),                  // node-well
+            B("#3e3f32"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#616257"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("monokai-light"),
@@ -1799,6 +2174,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#2274a2"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 74 71 / 0.16)"),
+        flow: [
+            B("#f0ebe0"),              // flow-ground
+            B("#d8cfbf"),              // flow-dot
+            B("#d7691d"),              // flow-data
+            B("#8b8579"),              // flow-handle
+            B("#fefcf7"),              // node
+            B("#f1efeb"),              // node-head
+            B("#e7e5e0"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d7cebd"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#999286"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("nightowl-dark"),
@@ -1868,6 +2258,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#c5e478"), // template
         ],
         shadow_float: B("0 4px 12px rgb(1 12 21 / 0.55)"),
+        flow: [
+            B("#011221"),                  // flow-ground
+            B("#232a2f"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#5a7388"),                  // flow-handle
+            B("#122739"),                  // node
+            B("#1c3041"),                  // node-head
+            B("#233647"),                  // node-head-hover
+            B("#0f202f"),                  // node-well
+            B("#273c4d"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#3c5a73"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("nightowl-light"),
@@ -1937,6 +2342,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#954abe"), // template
         ],
         shadow_float: B("0 4px 12px rgb(75 75 75 / 0.16)"),
+        flow: [
+            B("#ededed"),              // flow-ground
+            B("#d1d1d1"),              // flow-dot
+            B("#d8691d"),              // flow-data
+            B("#868686"),              // flow-handle
+            B("#fdfdfd"),              // node
+            B("#f0f0f0"),              // node-head
+            B("#e6e6e6"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#cfcfcf"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#939393"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("nord-dark"),
@@ -2006,6 +2426,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#eac196"), // template
         ],
         shadow_float: B("0 4px 12px rgb(16 19 25 / 0.55)"),
+        flow: [
+            B("#1d222d"),                  // flow-ground
+            B("#31353f"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#717682"),                  // flow-handle
+            B("#252b37"),                  // node
+            B("#2e333f"),                  // node-head
+            B("#343945"),                  // node-head-hover
+            B("#202530"),                  // node-well
+            B("#383e4d"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#5c6270"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("nord-light"),
@@ -2075,6 +2510,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#2e3440"), // template
         ],
         shadow_float: B("0 4px 12px rgb(71 72 73 / 0.16)"),
+        flow: [
+            B("#e5e8ed"),              // flow-ground
+            B("#c7cdd7"),              // flow-dot
+            B("#d3671c"),              // flow-data
+            B("#7f838c"),              // flow-handle
+            B("#f7f9fb"),              // node
+            B("#ebecee"),              // node-head
+            B("#e0e1e3"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#c5ccd7"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#8b909a"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("onedarkpro-dark"),
@@ -2144,6 +2594,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#e5c07b"), // template
         ],
         shadow_float: B("0 4px 12px rgb(16 18 22 / 0.55)"),
+        flow: [
+            B("#1c1f27"),                  // flow-ground
+            B("#2d3342"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#6e7383"),                  // flow-handle
+            B("#242933"),                  // node
+            B("#2c313b"),                  // node-head
+            B("#333841"),                  // node-head-hover
+            B("#1f232c"),                  // node-well
+            B("#353c4e"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#5a6071"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("onedarkpro-light"),
@@ -2213,6 +2678,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#896543"), // template
         ],
         shadow_float: B("0 4px 12px rgb(73 74 74 / 0.16)"),
+        flow: [
+            B("#eaebed"),              // flow-ground
+            B("#cccfd5"),              // flow-dot
+            B("#d6681d"),              // flow-data
+            B("#82858b"),              // flow-handle
+            B("#fbfbfc"),              // node
+            B("#eeefef"),              // node-head
+            B("#e4e4e5"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#caced5"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#8f9299"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("openchamber-dark"),
@@ -2282,6 +2762,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#34983a"), // template
         ],
         shadow_float: B("0 4px 12px rgb(10 8 7 / 0.55)"),
+        flow: [
+            B("#0d0b0a"),                  // flow-ground
+            B("#272626"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#686765"),                  // flow-handle
+            B("#1a1917"),                  // node
+            B("#242322"),                  // node-head
+            B("#2b2a29"),                  // node-head-hover
+            B("#11100f"),                  // node-well
+            B("#3a3938"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#565452"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("openchamber-light"),
@@ -2351,6 +2846,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#198044"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 75 / 0.16)"),
+        flow: [
+            B("#eeedeb"),              // flow-ground
+            B("#d4d1ce"),              // flow-dot
+            B("#d8691d"),              // flow-data
+            B("#898682"),              // flow-handle
+            B("#fefefd"),              // node
+            B("#f1f1f0"),              // node-head
+            B("#e7e6e6"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d3cfcb"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#969390"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("solarized-dark"),
@@ -2420,6 +2930,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#2aa198"), // template
         ],
         shadow_float: B("0 4px 12px rgb(0 16 20 / 0.55)"),
+        flow: [
+            B("#001b21"),                  // flow-ground
+            B("#1c3036"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#5e7177"),                  // flow-handle
+            B("#032530"),                  // node
+            B("#0e2f39"),                  // node-head
+            B("#16353f"),                  // node-head-hover
+            B("#031e27"),                  // node-well
+            B("#233c44"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#485e65"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("solarized-light"),
@@ -2489,6 +3014,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#1f7871"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 74 68 / 0.16)"),
+        flow: [
+            B("#f1ead8"),              // flow-ground
+            B("#d2d0bf"),              // flow-dot
+            B("#d6681d"),              // flow-data
+            B("#888579"),              // flow-handle
+            B("#fefbf4"),              // node
+            B("#f1efe7"),              // node-head
+            B("#e7e4dd"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d1cebd"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#969286"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("tokyonight-dark"),
@@ -2558,6 +3098,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#7dcfff"), // template
         ],
         shadow_float: B("0 4px 12px rgb(8 9 14 / 0.55)"),
+        flow: [
+            B("#0c0d14"),                  // flow-ground
+            B("#242636"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#656778"),                  // flow-handle
+            B("#16192c"),                  // node
+            B("#212336"),                  // node-head
+            B("#282b3c"),                  // node-head-hover
+            B("#10121f"),                  // node-well
+            B("#2d2f45"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#525467"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("tokyonight-light"),
@@ -2627,6 +3182,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#00688b"), // template
         ],
         shadow_float: B("0 4px 12px rgb(67 68 69 / 0.16)"),
+        flow: [
+            B("#e2e3e8"),              // flow-ground
+            B("#c6c8d2"),              // flow-dot
+            B("#ce641c"),              // flow-data
+            B("#7d7f87"),              // flow-handle
+            B("#f3f3f5"),              // node
+            B("#e6e7e9"),              // node-head
+            B("#dcdddf"),              // node-head-hover
+            B("#fcfcfd"),              // node-well
+            B("#c4c7d2"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#8a8c95"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("vesper-dark"),
@@ -2696,6 +3266,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#8b8b8b"), // template
         ],
         shadow_float: B("0 4px 12px rgb(11 11 11 / 0.55)"),
+        flow: [
+            B("#111111"),                  // flow-ground
+            B("#2a2929"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#6b6b6b"),                  // flow-handle
+            B("#201e1e"),                  // node
+            B("#292727"),                  // node-head
+            B("#302e2e"),                  // node-head-hover
+            B("#181717"),                  // node-well
+            B("#343333"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#575757"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("vesper-light"),
@@ -2765,6 +3350,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#101010"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#d6d1d1"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#878787"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d3d0d0"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#949494"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
     Theme {
         id: B("vitesse-dark-dark"),
@@ -2834,6 +3434,21 @@ pub static GENERATED: [Theme; 42] = [
             B("#ae92c2"), // template
         ],
         shadow_float: B("0 4px 12px rgb(10 10 10 / 0.55)"),
+        flow: [
+            B("#0e0e0e"),                  // flow-ground
+            B("#272727"),                  // flow-dot
+            B("#f0a35c"),                  // flow-data
+            B("#686868"),                  // flow-handle
+            B("#1b1b1b"),                  // node
+            B("#252525"),                  // node-head
+            B("#2c2c2c"),                  // node-head-hover
+            B("#131313"),                  // node-well
+            B("#373737"),                  // node-border
+            B("rgb(255 255 255 / 0.035)"), // node-halo
+            B("#555555"),                  // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(0 0 0 / 0.55), 0 8px 24px rgb(0 0 0 / 0.38)"),
+        shadow_node_lift: B("0 2px 4px rgb(0 0 0 / 0.55), 0 16px 40px rgb(0 0 0 / 0.50)"),
     },
     Theme {
         id: B("vitesse-light-light"),
@@ -2903,5 +3518,20 @@ pub static GENERATED: [Theme; 42] = [
             B("#3a631e"), // template
         ],
         shadow_float: B("0 4px 12px rgb(76 76 76 / 0.16)"),
+        flow: [
+            B("#eeeeee"),              // flow-ground
+            B("#d5d2d2"),              // flow-dot
+            B("#da6a1d"),              // flow-data
+            B("#898686"),              // flow-handle
+            B("#ffffff"),              // node
+            B("#f2f2f2"),              // node-head
+            B("#e7e7e7"),              // node-head-hover
+            B("#ffffff"),              // node-well
+            B("#d3d0d0"),              // node-border
+            B("rgb(16 24 40 / 0.05)"), // node-halo
+            B("#979494"),              // wire
+        ],
+        shadow_node: B("0 1px 2px rgb(16 24 40 / 0.10), 0 6px 18px rgb(16 24 40 / 0.09)"),
+        shadow_node_lift: B("0 2px 4px rgb(16 24 40 / 0.12), 0 16px 40px rgb(16 24 40 / 0.16)"),
     },
 ];

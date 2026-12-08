@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use protocol::flow::{FlowEnvelope, FlowEvent, StopReason};
 use protocol::{EngineError, EnginePush, RunEvent};
 use serde_json::{Map, Value, json};
 
@@ -42,6 +43,8 @@ pub struct Collected {
     pub root: String,
     pub run_id: String,
     pub events: Vec<RunEvent>,
+    /// A flow run's events (record 105); empty for a request run.
+    pub flow: Vec<FlowEnvelope>,
     pub dropped: usize,
     pub done: Option<Done>,
 }
@@ -84,6 +87,7 @@ impl Collector {
             root: root.to_owned(),
             run_id: run_id.to_owned(),
             events: Vec::new(),
+            flow: Vec::new(),
             dropped: 0,
             done: None,
         };
@@ -161,6 +165,31 @@ impl Collected {
                     error,
                 });
             }
+            EnginePush::FlowEvent { events } => {
+                for envelope in events {
+                    if self.flow.len() < KEPT_EVENTS {
+                        self.flow.push(envelope);
+                    } else {
+                        self.dropped += 1;
+                    }
+                }
+            }
+            EnginePush::FlowDone { error, .. } => {
+                let cancelled = self.flow.iter().any(|envelope| {
+                    matches!(
+                        envelope.event,
+                        FlowEvent::RunEnd {
+                            stop: StopReason::Cancelled { .. },
+                            ..
+                        }
+                    )
+                });
+                self.done = Some(Done {
+                    warnings: Vec::new(),
+                    cancelled,
+                    error,
+                });
+            }
             _ => {}
         }
     }
@@ -168,6 +197,30 @@ impl Collected {
     /// What an agent reads: one entry per request sent, in order, and how the run ended. Bodies
     /// are cut to [`BODY_TEXT_BYTES`]; the handle reads the rest.
     pub fn summary(&self) -> Value {
+        self.summary_titled(&super::flows::Titles::new())
+    }
+
+    /// The flow run's file, `postman/flows/<name>.flow`, when this is a flow run.
+    pub fn flow_file(&self) -> Option<&str> {
+        self.flow.iter().find_map(|envelope| match &envelope.event {
+            FlowEvent::RunStart { file, .. } => Some(file.as_str()),
+            _ => None,
+        })
+    }
+
+    /// [`Self::summary`], a flow run's nodes named by `titles`.
+    pub fn summary_titled(&self, titles: &super::flows::Titles) -> Value {
+        if !self.flow.is_empty() {
+            let mut summary = super::flows::summary(&self.flow, &[], titles);
+            summary["done"] = json!(self.done.is_some());
+            if let Some(error) = self.done.as_ref().and_then(|done| done.error.as_ref()) {
+                summary["error"] = json!(error);
+            }
+            if self.dropped > 0 {
+                summary["droppedEvents"] = json!(self.dropped);
+            }
+            return summary;
+        }
         let mut requests: Vec<Map<String, Value>> = Vec::new();
         let mut exit_code = None;
         for event in &self.events {
@@ -298,7 +351,8 @@ fn clip(text: &str, limit: usize) -> (&str, bool) {
 fn push_run_id(push: &EnginePush) -> Option<&str> {
     match push {
         EnginePush::RunEvent { event } => Some(event.run_id()),
-        EnginePush::RunDone { run_id, .. } => Some(run_id),
+        EnginePush::RunDone { run_id, .. } | EnginePush::FlowDone { run_id, .. } => Some(run_id),
+        EnginePush::FlowEvent { events } => events.first().map(|envelope| envelope.run_id.as_str()),
         _ => None,
     }
 }

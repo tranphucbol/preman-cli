@@ -228,13 +228,22 @@ not the markup: one component with a layout prop puts "which one" back in the ca
 A radio group in a **row** of two to four words is `Segmented` in `controls.rs`: one control-tier
 frame, the current segment in `bg-selected`. It is for a mode that changes how the content under it
 is shown (MCP's transport); a choice of which document or section is open is a `TabTrigger`, and a
-choice that is a value worth a picture is a `Choice`.
+choice that is a value worth a picture is a `Choice`. In an `h-tab` row it takes `tier:
+Tier::Chrome`, which draws the 26px frame with a 1px inset, so a `rounded-xs` segment stays
+concentric with the `rounded-sm` frame around it (the flow run drawer's Timeline / Log).
 
 A choice among more values than a grid can show at once is a `Select`, and a value worth a picture
 there carries it on its row: `swatches` on a `select::Choice` draws them at the row's end, and
 `detail` adds a faint word that tells two same-named rows apart. The theme picker is the case: 43
 cards were a wall to scroll past on the way to the rows below, and the list gives the same preview
 with typeahead and one separator between the dark themes and the light ones.
+
+A list too long to scan takes `filter: true`: the open list starts with a field that keeps the rows
+holding every typed word in their label or `detail`, in any order, while the arrows and Enter still
+work the rows. The list is then at most `max-w-md` wide and long rows truncate, so it stays on screen
+at the window's edge, and its height is capped to the room below the trigger so it scrolls. The flow
+inspector's request picker is the case: every request in the workspace, named, with its verb and
+the collection and folders it lives in as the detail (`Login  POST · admin`, `Echo  gRPC · payment`).
 
 An on/off setting that applies the moment it flips is `Switch` in `controls.rs`: a title, a line
 on what turning it on does, and the switch at the right on the title's line. `shell.css` draws it on
@@ -252,6 +261,12 @@ do. Add a setting as a row in the view it belongs to; a new view is an entry in
 to this pane to act. The last row of a view is where an action that cannot be undone goes, with a
 `Danger` button and a confirmation; the row's title stays in ink. A typed value committed on blur
 calls `Saved::mark`, so the heading says `Saved` for a moment.
+
+A view about the open workspace sits in the `This workspace` group and its line under the heading
+names the workspace and the file it writes (`For refund-core. Kept in its .postman/preman.yaml…`),
+since its values travel with the workspace rather than stay on this machine. Flows is that view: a
+`Switch` per setting, and beside it where the value comes from (`Postman's default.` or `Set for
+this workspace.`) and a `Use the default` button that takes the key away.
 
 ## Ink and surfaces
 
@@ -429,7 +444,8 @@ theme casts three to five times as dark as a light one because a stock black sha
 dark canvas. A rung keeps its shadow wherever it opens — over the frame, over an island — and both
 styles changed when it arrived, on purpose. Only what floats casts a shadow at all: a pane, a card or
 a control has none. The drag preview is the one exception, and it keeps the theme's own `shadow-float`
-because it is a row, not a surface.
+because it is a row, not a surface. A flow card is the one surface inside a pane that casts a
+shadow, `shadow-node`, because on the canvas it is what floats; the Flow canvas section says why.
 
 So the page never writes `rounded-lg`, a step of Tailwind's shadow scale, a literal
 `shadow-black/…`, or a `shadow-dialog` that is not `rounded-dialog`. `preman-appearance` is exempt,
@@ -469,6 +485,186 @@ child that painted `bg-accent/40` across the grab band, which put a full-width n
 translucent accent bar directly under the code editor — read by everyone who saw it as that
 editor's horizontal scrollbar. It is the sharpest illustration in this document of why the accent
 has no dimmed variant and is a fill exactly once per pane.
+
+## The flow canvas
+
+The flow tab draws a graph, and a graph is the one place in the app where surfaces sit on a ground
+rather than in a pane. It has its own short ladder, written by `preman-appearance` next to every
+theme's colours (`FLOW_TOKENS` in `theme.rs`; `generate.rs` derives it for the vendored palettes from
+canvas, panel, control and the two lines, and `audit_flow` holds every bundled theme to its
+contrasts):
+
+| Token              | What it paints                                                    |
+| ------------------ | ----------------------------------------------------------------- |
+| `flow-ground`      | the canvas under the cards, a step below `canvas`                 |
+| `flow-dot`         | the dot grid on the ground, barely there                          |
+| `flow-handle`      | a port handle, the short bar on a card's edge                     |
+| `flow-data`        | the dot on a port that carried a packet, and the panel's tab line |
+| `node`             | a card's body                                                     |
+| `node-head`        | a card's header band, one neutral step from `node` toward ink     |
+| `node-head-hover`  | that band under the pointer while editing, one step further       |
+| `node-well`        | the inset box that names a card's request                         |
+| `node-border`      | a card's 1px border at rest                                       |
+| `node-halo`        | the 7px ring around every card, drawn with its shadow             |
+| `wire`             | a wire                                                            |
+| `shadow-node`      | a card at rest, its halo included                                 |
+| `shadow-node-lift` | a selected or dragged card, and its Input and Output panel        |
+| `radius-node` 10px | a card's corners; off the island ladder, a card is not a control  |
+| `text-card` 15px   | a card's title, and nothing else                                  |
+
+A card follows Postman Flows' block. A dark card is a small step above its ground and its shadow
+and halo do the lifting; a light card is white on a grey ground. Every part comes from the kind's
+descriptor and the run, never from a type id, and its height is `geometry.rs`'s `Layout::of` from
+the density row, never measured:
+
+- the header band on `node-head` over a `line` hairline, rounded at the top inside the card's one
+  border: an 18px glyph, the title, and on the right the status or, for a sink with a choice, its
+  mode (`Auto ⌄`). A request block's glyph is a globe for HTTP or a plug for gRPC in its method's
+  colour; any other block has its palette group's glyph in `glyph`. The band is a tone, never the
+  kind's hue, and steps to `node-head-hover` only while editing. Start (an entry kind: no inputs)
+  has no band: a 12px `accent` trigger stripe on its left edge, then its title row and a row per
+  input with an output handle, both starting a card's 12px padding past the stripe;
+- the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
+  the catalog's verb in its colour (`gRPC` for a gRPC request) and the request's name. Never the
+  URL, never a `{{variable}}`. A press opens the request; an empty box says `Pick a request`, and a
+  press opens the side panel's picker with its list already open;
+- the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
+  signal glyph, a data port with its shape in mono `ink-faint` (`()` object, `[]` list, `Aa` text,
+  `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;
+- the variables, any grown input ports, under a folding header on `node-head` (`⌄ 2 request
+variables`), a 40px row each with its handle on the left and on the right an inline value, a chip
+  naming the wire's source (`Start user`) or the path read from it (`⌖ body.token Aa`). When the
+  kind says its entries can read a path (a request's variables), a reading entry always shows its
+  chip (`whole value` when wired with no path, `pick a path` when not wired) and a press on it
+  opens the path picker; an entry holding its own value reads `= value`; a last row, `+ Add
+variable`, adds a reading entry. After a run, a reading entry shows what it read beside its chip,
+  one line in `text-2xs` mono `ink-faint` (`danger` for a path that found nothing, `not resolved`
+  when the firing ended before reading), the whole value in its tooltip; while editing it shows
+  nothing. A request lists every `{{variable}}` it uses here, the ones the flow binds and the ones it
+  does not: an unbound one is a reading entry with no wire, its tooltip saying the run takes it from
+  the environment, and wiring or picking it writes its entry. A list of more than eight starts
+  folded to its header, as Postman folds named inputs; the handles meet on the header, and a press
+  turns it. The side panel's Config tab names the unbound ones under the request's variables in
+  `text-2xs` `ink-faint`, so it never reads `0` beside a card that lists nine;
+- a sink's value: the status as a bordered chip, then the JSON tree, and above the tree a `danger`
+  line per error (`/body: "refund_id" is a required property`) when the value is Validate's Fail
+  packet;
+- a block whose summary field is code (Evaluate, If) in a `node-well` box of mono `text-2xs`, at
+  most six lines with `…` after them, `Write the script` when empty. It is read-only: a press opens
+  the side panel's CodeMirror editor, where the language is picked and the script written. Before a
+  run, the header's right side names the language (`TypeScript ⌄`); after one, the status;
+- a schema (Validate) in the same box: a row per top-level key, the name left and its type right in
+  `ink-faint`, `?` after an optional key, and a last `Edit schema` line in `accent`. The side panel
+  holds the schema's editor and an example field with `Generate from example`;
+- a block with grown outputs (Condition) puts one per port row, before its fixed ones: the case's
+  name beside its handle and its expression in mono `ink-faint`, truncated, its whole text in the
+  tooltip. Cases are added and named in the side panel (`Add condition`); `Default` is the last row;
+- a duration (Delay) in a `node-well` row, the value and two 20px stepper buttons that move it one
+  step along a fixed ladder (0, 100 ms … 5 min), the shorter one disabled at 0;
+- a data block's own value (String, Number, Bool, Date, Date & Time) in the same `node-well` box,
+  editable where it sits: a text field in mono `text-xs`; a number with two 20px steppers that move
+  it by one (the browser's spinner hidden); a Bool as a switch, its track `line-strong` and `accent`
+  when on, with `true`/`false` beside it; a date or date and time as the native picker with a faint
+  `UTC` after it. A press inside the box edits and never drags the card;
+- a block that names another (Get Variable, Get Configuration) shows the name it points at, or
+  `Select a variable` while it points nowhere.
+
+A loop's blocks carry their pass in the header, before the status: `3/10`, mono `text-2xs`,
+`ink-dim`, tabular figures on `bg-control`. Collect's verdict is what it gathered, `10 items`.
+
+Handles are `flow-handle` bars, 6×18, half outside the edge, a 20px target around them. Wires are
+2px `wire`, orthogonal, with 10px rounded corners. A wire pointed at shows a round remove button at
+its middle (`bg-panel`, `border-line-strong`, `danger` on hover, the same size at any zoom); a
+right click offers `Delete connection`; a wire's end dragged off its input and dropped on empty
+canvas comes off. Values are never written on a card, but for a Data block's last output: after a
+run its output row shows what it sent, one line of mono `ink-faint`, truncated. Otherwise the
+selected card's Input and Output panel,
+8px under it at its width, shows the packets as a JSON tree in the syntax colours, and its pin
+keeps it open after the card is deselected. On the Input side an entry that reads a path shows the
+value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
+the packet it came from; the side panel's Last run lists a firing's inputs with the same rendering.
+The panel clips its corners, so its tabs and its pin draw their focus ring inward, inside their own
+padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px, and never
+further down than the room the floating toolbar and the run drawer leave: a panel never runs under
+them. With less than 160px left under the card, the panel rises over the card's lower rows, never
+past its header, rather than shrink further. A packet's tree is text a reader takes away, so it
+asks for selection the page otherwise withholds, there, in Last run and in the drawer: a drag
+selects keys and values across rows and never pans the canvas or moves the card, a double-click
+takes one whole value inside its quotes, and only the caret is a button: the rest of an object's
+row folds on a click that selected nothing. On the Output side a field shows a quiet `Use` button
+on hover, which offers the request blocks after this one and wires the field to a new variable.
+Anything else is edited in the side panel's Config tab, where a request variable switches between
+`Value` and `From input` with a two-button switch in the chrome tier. A setting a block may leave
+unset, as whether its scripts update the environment, is a checkbox with a faint `text-2xs` line
+after it naming where its value comes from (`On, from the flow`, `Off, from the workspace`,
+`On, Postman's default`, or `set on this block`), and a quiet `Inherit` button while the block has
+its own value. The flow's settings panel holds the layer above it as a select, `This flow`, whose
+empty choice reads what it inherits (`On, Postman's default`) rather than a bare `Default`. Under
+it the workspace's layer is one read-only line, `Workspace default: Off`, ending in a `text-accent`
+`Change in Settings` that opens Settings on Flows: a value is edited in one place.
+
+What a request's scripts set in the environment shows on the side panel's Last run tab as a small
+table, never as one sentence of `key=value` pairs: a `text-xs` prose heading naming where it went
+(`Saved to QC.environment.yaml`) or, in the warn tone with its glyph, why it did not (`Not saved:
+scripts may not update the environment (from the flow)`), then rows of the density's `h-row` in a
+`border-line` frame with `Variable`, `Before` when the earlier value is known, and `Value` columns.
+Names are mono `text-ink`, the earlier value `text-ink-faint` and the new one full ink; an empty
+value reads a muted `empty` in the prose font and a variable the file did not have `not set`. A
+value keeps to one line with an ellipsis, carries its whole self in the tooltip and copies on a
+click, turning `text-ok` for a moment.
+
+The path picker opens at the input a wire was dropped on, or at a chip pressed: a popover surface
+titled `Select from <block>`, a filter, the source port's last output as rows of the JSON tree
+(the picked row in `bg-selected`), the path field with its completions, the variable's name with
+the request's unset `{{variables}}` as quick picks, and Cancel and `Use` (primary). Before the
+source has run it shows the path field alone with a line saying to run first. Escape takes back the
+wire and the variable the drop made.
+
+State never tints a card, its header included. The status words carry it (`status_tone` for an
+HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `ink-faint` for
+waiting and never ran); the border turns 2px `accent` when selected and `danger` when failed, and a
+node a run never reached fades to 42%. A skipped node, on a branch the run did not take, fades the
+same way and its header reads `skipped` in `ink-faint`; its tooltip names the branch (`Skipped: If
+did not take Else`). Lineage lights wires and handles in `accent` and nothing else.
+
+**+ Block** opens the palette as groups of tiles, Requests, Logic, Looping, Data, Output,
+Messaging and Callbacks: a tile is a control-sized `bg-control` square holding the block's glyph in its
+group's colour, then its title in `text-xs` and its one-line blurb in `text-2xs` `ink-faint`
+(`Wait, then pass the packet on`). A filter matches the blurb as well as the title. The glyph comes
+from the descriptor's `glyph`, a closed set the page maps to Phosphor marks (`arrows-split`,
+`brackets-curly`, `code`, `timer`, `git-merge`, `repeat`, `list-numbers`, `tray-arrow-down`, and
+for Data `text-aa`, `toggle-left`, `hash`, `empty`, `path`, `clock`, `calendar-blank`,
+`calendar-dots`, `brackets-square`, `brackets-round`, `arrow-square-in`, `arrow-square-out`,
+`textbox`, `sliders-horizontal`); a kind with none takes its group's. Data lists its blocks in
+Postman's order, String first and Get Configuration last.
+
+The Input and Output panel of a block that fired more than once, a loop's, has a pass picker in its
+tab row: two mini buttons around `3 of 10`. A step moves the replay to that firing, so the canvas,
+the panel and every other card show the run as it was then. The run drawer's log folds a loop's
+rows under one line per pass (`⌄ For  pass 3/10  4 rows`), closed unless it holds the picked row,
+and the timeline draws a node's loop firings as one bar from the first pass's start to the last
+one's end, with a tick where each pass began.
+
+A flow being built is not a flow that went wrong, so what keeps it from running never takes a bar
+over the canvas. A required input nothing feeds turns its handle and label `warn`, with the
+sentence as their tooltip (`Connect a list to run this block`), and the card's header carries a
+`warning-fill` mark beside the title. The header's `N problems` tag is `warn`, never `danger`, and
+a button: it opens a popover listing each problem as the block's title over its sentence, and a
+row selects that block, pans to it and opens its side panel on Config, where the problem is a
+`warn` line under the field it is about (or at the top when it is about an input). Run with a
+problem left sends nothing: the same popover opens over Run, headed `Fix 1 problem to run`, and
+the first block is shown. Only a flow the engine cannot read at all is a `danger` tag
+(`does not compile`) and a banner. A run of
+an earlier version of the flow says so in a `warn` tag beside the run picker, `Earlier version`,
+its tooltip the whole sentence; the canvas keeps the nodes the file no longer has dashed, and a
+closed drawer says nothing.
+
+The rail, the minimap, the toolbar and the run drawer float over the canvas, and the canvas treats
+the room they take as an inset: Fit places the flow in what is left, shrinking to 50% before a
+card would sit under one of them, and selecting a card pans just far enough to show it, its
+toolbar and its Input and Output panel clear of them. The drawer opens at the larger of 220px and
+30% of the tab and keeps the height it is dragged to; a log shorter than the drawer leaves room for
+the picked row's firing, or for how the run ended, beside it.
 
 ## Saying something went wrong
 
@@ -522,6 +718,19 @@ flight, in a column of its own before the git mark. A request an agent drafted a
 yet (record 100) is told apart by its name in `ink-dim` italic, not by a badge, and not in
 `ink-faint`, which is the colour of a row the app cannot send: a draft can be sent. The row is a
 place the request will go, and its menu says how it gets there.
+
+The Flows section (`sidebar_flows.rs`) is a tree on the Collections tree's terms: rows `h-row`,
+12px a level, the `7ch` lead column holding a folder's caret and folder glyph or a flow's mark,
+folder names `font-medium`. It is not virtualized, as no section below Collections is. A rename
+happens in the row: F2, a double-click or Rename puts a `bg-control` field with an accent border in
+place of the name, at the row's height, so nothing below moves; Enter or leaving the field renames,
+Escape keeps the name. A name another flow or folder there has is refused under the row in `danger`
+`text-2xs`, the field still open with what was typed. The flow's title in its header renames the same
+way, the field at the title's own size. A dragged row carries the sidebar's drag pill; the folder it
+would land in, or the whole list for the top, wears the Collections tree's inside-drop ring, and
+nothing wears it where the row cannot go. Move to… lists the same places in a second menu, named
+from `Flows` down (`Flows / Archive`), and leaves out the row's own place and anything inside it.
+Deleting a folder asks first and names what it holds.
 
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines

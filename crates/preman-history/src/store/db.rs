@@ -12,7 +12,9 @@ use preman_runner::wire::{
     BodyWindow, ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame,
     Status, TestResult,
 };
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Row, Transaction, TransactionBehavior, params,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
@@ -21,8 +23,12 @@ use crate::model::{
 };
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+/// The version that added flow runs (record 105).
+const FLOWS_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long an open waits before trying a held file again.
+const BUSY_RETRY: Duration = Duration::from_millis(10);
 /// The MCP activity kept, across every workspace; the oldest go first.
 const KEPT_ACTIVITY: i64 = 1000;
 /// The most rows one list answers. Retention keeps a workspace well under it.
@@ -39,7 +45,7 @@ const TIMELINE_TOOLS: [&str; 4] = [
 #[cfg(unix)]
 const FILE_MODE: u32 = 0o600;
 
-const SCHEMA: &str = "
+pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY,
     root TEXT NOT NULL,
@@ -124,6 +130,9 @@ pub struct NewEntry {
     pub via: HistoryVia,
     pub detail: Detail,
     pub body: Option<Vec<u8>>,
+    /// The flow run that sent it, by its key; the writer turns it into the run's number.
+    pub flow_key: Option<String>,
+    pub flow_node: Option<String>,
 }
 
 /// Opens (or makes) the file, readable by its owner alone, and brings its tables up to date.
@@ -136,11 +145,13 @@ pub fn open(file: &Path) -> rusqlite::Result<Connection> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     // Before any table exists, or it has no effect: retention frees pages with
     // `incremental_vacuum` instead of rewriting the whole file.
-    connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
-    connection.pragma_update(None, "journal_mode", "WAL")?;
+    // A second process opening the file as it is made, or changing its journal, is told
+    // "locked" at once rather than waited for; it waits here as for any write.
+    patiently(|| connection.pragma_update(None, "auto_vacuum", "INCREMENTAL"))?;
+    patiently(|| connection.pragma_update(None, "journal_mode", "WAL"))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
-    migrate(&connection)?;
+    patiently(|| migrate(&connection))?;
     Ok(connection)
 }
 
@@ -158,24 +169,57 @@ fn restrict(file: &Path) {
 #[cfg(not(unix))]
 fn restrict(_file: &Path) {}
 
-fn migrate(connection: &Connection) -> rusqlite::Result<()> {
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < SCHEMA_VERSION {
-        connection.execute_batch(SCHEMA)?;
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
+    if user_version(connection)? >= SCHEMA_VERSION {
+        return Ok(());
     }
-    Ok(())
+    // Two processes may open an old file at once. The write lock is taken first and the
+    // version read again under it, so only one of them adds the columns, which cannot be
+    // added twice.
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let version = user_version(&transaction)?;
+    if version >= SCHEMA_VERSION {
+        return transaction.commit();
+    }
+    transaction.execute_batch(SCHEMA)?;
+    if version < FLOWS_VERSION {
+        transaction.execute_batch(super::flow_db::SCHEMA)?;
+    }
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    transaction.commit()
 }
 
-fn json<T: Serialize>(value: &T) -> String {
+/// Runs `step` again while another connection holds the file, up to `BUSY_TIMEOUT`.
+fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    let started = std::time::Instant::now();
+    loop {
+        match step() {
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if matches!(
+                    failure.code,
+                    ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+                ) && started.elapsed() < BUSY_TIMEOUT =>
+            {
+                std::thread::sleep(BUSY_RETRY);
+            }
+            other => return other,
+        }
+    }
+}
+
+fn user_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+pub(super) fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-fn signed(value: u64) -> i64 {
+pub(super) fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn unsigned(value: i64) -> u64 {
+pub(super) fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -188,8 +232,9 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
     transaction.execute(
         "INSERT INTO entries (root, at, run_key, run_id, iteration, node_id, name, method, target, status,
             exit_code, failure, duration_ms, size, environment, agent_client, agent_tool, agent_purpose, via, detail,
-            bytes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+            bytes, flow_run, flow_node)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+            (SELECT id FROM flow_runs WHERE key = ?22), ?23)",
         params![
             entry.root,
             signed(entry.at),
@@ -212,6 +257,8 @@ pub fn insert(connection: &mut Connection, entry: &NewEntry) -> rusqlite::Result
             via_text(entry.via),
             detail,
             signed(bytes as u64),
+            entry.flow_key,
+            entry.flow_node,
         ],
     )?;
     let id = transaction.last_insert_rowid();
@@ -237,7 +284,7 @@ pub fn attribute(
     )
 }
 
-fn via_text(via: HistoryVia) -> &'static str {
+pub(super) fn via_text(via: HistoryVia) -> &'static str {
     match via {
         HistoryVia::App => "app",
         HistoryVia::Mcp => "mcp",
@@ -245,7 +292,7 @@ fn via_text(via: HistoryVia) -> &'static str {
     }
 }
 
-fn via(text: &str) -> HistoryVia {
+pub(super) fn via(text: &str) -> HistoryVia {
     match text {
         "mcp" => HistoryVia::Mcp,
         "cli" => HistoryVia::Cli,
@@ -312,7 +359,7 @@ pub fn retain(
     Ok(removed)
 }
 
-fn vacuum(connection: &Connection) -> rusqlite::Result<()> {
+pub(super) fn vacuum(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch("PRAGMA incremental_vacuum;")
 }
 
@@ -519,7 +566,7 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
     connection
         .query_row(
             &format!(
-                "SELECT {ROW_COLUMNS}, root, run_id, iteration, environment, agent_purpose, detail FROM entries WHERE id = ?1"
+                "SELECT {ROW_COLUMNS}, root, run_id, iteration, environment, agent_purpose, detail, flow_run, flow_node FROM entries WHERE id = ?1"
             ),
             params![id],
             |row| {
@@ -546,6 +593,8 @@ pub fn entry(connection: &Connection, id: i64) -> rusqlite::Result<Option<Histor
                     tests: detail.tests,
                     console: detail.console,
                     return_code: detail.return_code,
+                    flow_run: row.get(20)?,
+                    flow_node: row.get(21)?,
                 })
             },
         )
@@ -640,19 +689,27 @@ pub fn clear(connection: &Connection, root: Option<&str>) -> rusqlite::Result<()
         Some(root) => {
             connection.execute("DELETE FROM entries WHERE root = ?1", params![root])?;
             connection.execute("DELETE FROM activity WHERE root = ?1", params![root])?;
+            connection.execute("DELETE FROM flow_runs WHERE root = ?1", params![root])?;
         }
         None => {
             connection.execute("DELETE FROM entries", [])?;
             connection.execute("DELETE FROM activity", [])?;
+            connection.execute("DELETE FROM flow_runs", [])?;
         }
     }
     vacuum(connection)
 }
 
-/// Per workspace: entries, how many an agent sent, and the bytes they take.
+/// Per workspace: entries, how many an agent sent, and the bytes they and its flow runs take.
+/// A workspace with flow runs alone is listed too, after the ones with entries.
 pub fn usage(connection: &Connection) -> rusqlite::Result<Vec<(String, u64, u64, u64)>> {
     let mut statement = connection.prepare(
-        "SELECT root, COUNT(*), SUM(agent_tool IS NOT NULL), SUM(bytes) FROM entries GROUP BY root ORDER BY MAX(id) DESC",
+        "SELECT root, SUM(entry), SUM(agent), SUM(bytes) FROM (
+            SELECT root, 1 AS entry, agent_tool IS NOT NULL AS agent, bytes, id AS newest, 0 AS run
+                FROM entries
+            UNION ALL
+            SELECT root, 0, 0, bytes, 0, id FROM flow_runs
+         ) GROUP BY root ORDER BY MAX(newest) DESC, MAX(run) DESC",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((

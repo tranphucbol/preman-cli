@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::audit::audit_theme;
+use crate::audit::{audit_flow, audit_theme};
 use crate::generate::{Overrides, convert};
-use crate::theme::{COLOR_TOKENS, SYNTAX_TOKENS, Theme, Variant};
+use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Text, Theme, Variant};
 
 const OVERRIDE_FILE: &str = "overrides.json";
 const JSON_EXTENSION: &str = "json";
@@ -59,7 +59,8 @@ pub fn convert_all(dir: &Path) -> Result<Vec<Converted>, String> {
         .iter()
         .map(|path| {
             let theme = convert(&parse(path)?, &overrides)?;
-            let violations = audit_theme(&theme);
+            let mut violations = audit_theme(&theme);
+            violations.extend(audit_flow(&theme));
             Ok(Converted { theme, violations })
         })
         .collect()
@@ -91,17 +92,23 @@ pub fn render(themes: &[Theme]) -> String {
         let _ = writeln!(out, "        variant: {},", variant_name(theme.variant));
         let _ = writeln!(out, "        source: B({:?}),", theme.source);
         let _ = writeln!(out, "        licence: B({:?}),", theme.licence);
-        for (field, tokens, values) in [
-            ("colors", &COLOR_TOKENS[..], &theme.colors[..]),
-            ("syntax", &SYNTAX_TOKENS[..], &theme.syntax[..]),
-        ] {
+        let list = |out: &mut String, field: &str, tokens: &[&str], values: &[Text]| {
             let _ = writeln!(out, "        {field}: [");
-            for (token, value) in tokens.iter().zip(values) {
-                let _ = writeln!(out, "            B({value:?}), // {token}");
+            let entries: Vec<String> = values.iter().map(|value| format!("B({value:?}),")).collect();
+            // rustfmt lines trailing comments up when the entries differ in length (the halo's rgb()
+            // beside hex), so the generator pads the same way or `cargo fmt` makes the file stale.
+            let width = entries.iter().map(String::len).max().unwrap_or(0);
+            for (token, entry) in tokens.iter().zip(entries) {
+                let _ = writeln!(out, "            {entry:width$} // {token}");
             }
             out.push_str("        ],\n");
-        }
+        };
+        list(&mut out, "colors", &COLOR_TOKENS, &theme.colors);
+        list(&mut out, "syntax", &SYNTAX_TOKENS, &theme.syntax);
         let _ = writeln!(out, "        shadow_float: B({:?}),", theme.shadow_float);
+        list(&mut out, "flow", &FLOW_TOKENS, &theme.flow);
+        let _ = writeln!(out, "        shadow_node: B({:?}),", theme.shadow_node);
+        let _ = writeln!(out, "        shadow_node_lift: B({:?}),", theme.shadow_node_lift);
         out.push_str("    },\n");
     }
     out.push_str("];\n");

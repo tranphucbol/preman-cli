@@ -63,6 +63,7 @@ describe("settings", () => {
       "Protos",
       "MCP",
       "History",
+      "Flows",
       "Updates",
       "Command line",
       "Diagnostics",
@@ -97,6 +98,12 @@ describe("settings", () => {
     await expect($$(options)).toBeElementsArrayOfSize(THEME_COUNT);
     // Dark themes, one separator, light themes: the split is the one grouping the list needs.
     await expect($$("#settings-theme-list [role=separator]")).toBeElementsArrayOfSize(1);
+    // The list takes the focus once it has mounted; keys sent before that reach the trigger,
+    // whose Enter opens the list again. Under load (several apps in the headless box) that came
+    // late enough to lose the typing.
+    await browser.waitUntil(() =>
+      browser.execute(() => document.activeElement?.closest("#settings-theme-list") != null),
+    );
     await browser.keys(["s", "o", "l"]);
     await browser.keys(Key.Enter);
     await expect($("#settings-theme-list")).not.toBeExisting();

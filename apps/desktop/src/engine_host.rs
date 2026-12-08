@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::{Level, tag_line};
 use crate::engine::Engine;
+use crate::flows::FlowRuns;
 use crate::live::{Live, Outgoing};
 use crate::run_live::LiveRunner;
 use crate::runs::{Post, Runs};
@@ -90,6 +91,7 @@ struct Served {
     live: Live,
     engine: Arc<Engine>,
     runs: Arc<Runs>,
+    flows: Arc<FlowRuns>,
 }
 
 /// An answer line's kind and body.
@@ -116,6 +118,7 @@ impl Served {
         Some(Self {
             live,
             engine,
+            flows: Arc::new(FlowRuns::new(root, Arc::clone(&bodies), Arc::clone(&post))),
             runs: Arc::new(Runs::new(runner, bodies, post)),
         })
     }
@@ -162,6 +165,16 @@ impl Served {
             }
             EngineCall::Cancel { run_id } => {
                 self.runs.cancel(run_id);
+                return EngineResponse::ok(request.id, &serde_json::Value::Null);
+            }
+            EngineCall::FlowRun { args } => {
+                return match self.flows.start(args) {
+                    Ok(run_id) => EngineResponse::ok(request.id, &RunAcknowledgement { run_id }),
+                    Err(error) => EngineResponse::err(request.id, error),
+                };
+            }
+            EngineCall::FlowCancel { run_id } => {
+                self.flows.cancel(run_id);
                 return EngineResponse::ok(request.id, &serde_json::Value::Null);
             }
             _ => {}

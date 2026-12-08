@@ -18,6 +18,7 @@ use crate::agent_window::{AgentsStore, held};
 use crate::bridge;
 use crate::controls::skeleton_block;
 use crate::dom;
+use crate::flow_editor::CANVAS_SELECTOR as FLOW_CANVAS;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::menu::{ContextMenu, Entry};
@@ -28,22 +29,23 @@ use crate::model::order::{DropSide, resolve_drop};
 use crate::model::tree::{Fold, Move, Tree, TreeKey, navigate, split_name};
 use crate::popover::Anchor;
 use crate::search_pane::{SearchPane, SearchStore};
-use crate::session::{Ask, ImportAsk, Overlay, SessionStore, open_node};
+use crate::session::{Ask, FlowDrop, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
+use crate::sidebar_flows::FlowsSection;
 use crate::sidebar_sections::{AgentsSection, EnvironmentsSection, Section, SectionToggle};
 use crate::workspace::{Status, WorkspaceStore};
 
 /// Rows mounted beyond each edge of the viewport, so a fast scroll does not show a gap.
 const OVERSCAN: usize = 8;
-const INDENT_PX: f64 = 12.0;
+pub(crate) const INDENT_PX: f64 = 12.0;
 /// Where a drop line starts, past the depth's indent: the caret's column.
 const DROP_LINE_INSET_PX: f64 = 16.0;
 /// How far the pointer moves before a press becomes a drag, so a click stays a click.
-const DRAG_THRESHOLD_PX: f64 = 4.0;
+pub(crate) const DRAG_THRESHOLD_PX: f64 = 4.0;
 /// The share of a group row at each edge that drops beside it; the middle drops inside.
 const EDGE_RATIO: f64 = 0.28;
 /// A click arriving this soon after a drop is the drop's own click, not an activation.
-const DROP_CLICK_MS: f64 = 50.0;
+pub(crate) const DROP_CLICK_MS: f64 = 50.0;
 /// Before the viewport is measured: tall enough that the first paint is not short of rows.
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 pub const TREE_ID: &str = "tree";
@@ -59,16 +61,16 @@ const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 border text-xs px-2 roun
 const ROW: &str = "absolute inset-x-0 top-0 flex h-row items-center gap-1.5 pr-gutter transition-transform duration-(--duration-panel) ease-out";
 const CARET_OPEN: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out rotate-90";
 const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
-const NAME_GROUP: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
+pub(crate) const NAME_GROUP: &str = "min-w-0 flex-1 truncate text-xs font-medium text-ink";
 const NAME_REQUEST: &str = "min-w-0 flex-1 truncate text-xs text-ink";
 const NAME_UNSUPPORTED: &str = "min-w-0 flex-1 truncate text-xs text-ink-faint";
 /// A draft can be sent, so it is not the grey of a row the app cannot send (record 100).
 const NAME_DRAFT: &str = "min-w-0 flex-1 truncate text-xs text-ink-dim italic";
-const DROP_INSIDE: &str =
+pub(crate) const DROP_INSIDE: &str =
     "pointer-events-none absolute inset-x-0 z-drag h-row rounded-xs ring-1 ring-accent ring-inset";
 const DROP_LINE: &str = "pointer-events-none absolute right-gutter z-drag h-0.5 -translate-y-px bg-accent";
-const DRAG_PILL: &str = "pointer-events-none fixed z-drag flex h-row max-w-64 items-center rounded-sm border bg-control px-2 text-xs shadow-float border-accent text-ink";
-const DRAG_PILL_REFUSED: &str = "pointer-events-none fixed z-drag flex h-row max-w-64 items-center rounded-sm border bg-control px-2 text-xs shadow-float border-line text-ink-faint";
+pub(crate) const DRAG_PILL: &str = "pointer-events-none fixed z-drag flex h-row max-w-64 items-center rounded-sm border bg-control px-2 text-xs shadow-float border-accent text-ink";
+pub(crate) const DRAG_PILL_REFUSED: &str = "pointer-events-none fixed z-drag flex h-row max-w-64 items-center rounded-sm border bg-control px-2 text-xs shadow-float border-line text-ink-faint";
 
 #[component]
 pub fn Sidebar() -> Element {
@@ -165,6 +167,7 @@ pub fn Sidebar() -> Element {
             TreeView {}
         }
         }
+        FlowsSection {}
         EnvironmentsSection {}
         AgentsSection {}
     }
@@ -786,7 +789,7 @@ fn TreeView() -> Element {
             Status::Ready => rsx! { EmptyPane { message: "No workspace open.", hint: "Open one with Cmd+Shift+O." } },
         };
     }
-    if tree.nodes.is_empty() {
+    if tree.nodes.iter().all(|node| crate::model::tree::is_flows(node.kind)) {
         return rsx! { EmptyPane { message: "This workspace has no requests yet.", hint: "Add one with New collection." } };
     }
     if rows.read().rows.is_empty() {
@@ -937,6 +940,8 @@ fn TreeView() -> Element {
                     menu.set(Some((menu_id.clone(), point.x, point.y)));
                 },
                 onpointerdown: move |event| {
+                    let mut carried = session.flow_carried;
+                    carried.set(None);
                     if filtering
                         || !draggable
                         || event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary)
@@ -1113,10 +1118,29 @@ fn TreeView() -> Element {
                     {
                         return;
                     }
+                    if !state.active {
+                        // Captured, so a request can be carried out of the sidebar onto a flow.
+                        dom::capture_pointer(&event);
+                        let tree = store.tree.peek().clone();
+                        if let Some(node) = tree.get(&state.id).filter(|node| node.kind == CatalogNodeKind::Request) {
+                            let mut carried = session.flow_carried;
+                            carried.set(Some(FlowDrop {
+                                node_id: node.id.clone(),
+                                name: node.name.clone(),
+                                method: node.label.clone(),
+                                x: point.x,
+                                y: point.y,
+                            }));
+                        }
+                    }
                     state.active = true;
                     state.pointer = (point.x, point.y);
                     let row = *row_height.peek();
                     let rect = element.get_bounding_client_rect();
+                    if point.x < rect.left() || point.x > rect.right() || point.y < rect.top() || point.y > rect.bottom() {
+                        state.target = None;
+                        return;
+                    }
                     let y = point.y - rect.top() + f64::from(element.scroll_top());
                     let tree = store.tree.peek().clone();
                     let rows = rows.peek();
@@ -1139,6 +1163,16 @@ fn TreeView() -> Element {
                         return;
                     }
                     dropped_at.set(dom::now());
+                    let (x, y) = state.pointer;
+                    let mut carried = session.flow_carried;
+                    let request = carried.take();
+                    if dom::covers(FLOW_CANVAS, x, y) {
+                        if let Some(request) = request {
+                            let mut flow_drop = session.flow_drop;
+                            flow_drop.set(Some(FlowDrop { x, y, ..request }));
+                        }
+                        return;
+                    }
                     if let Some((_, _, ops)) = state.target.filter(|target| !target.2.is_empty()) {
                         if let Some(parent) = destination(&ops) {
                             store.expand(parent);

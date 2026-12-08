@@ -328,6 +328,7 @@ pub(crate) fn run_http_request(
             side_requests: collected.side_requests,
             saved_vars: persisted.saved_vars,
             saved_to: persisted.saved_to,
+            unsaved_vars: persisted.unsaved_vars,
             tls_sources: options.tls_certs.sources.clone(),
             exit_code,
         },

@@ -378,6 +378,32 @@ impl Tabs {
         self.update(node_id, |tab| tab.orphaned = true);
     }
 
+    /// A renamed or moved flow's tab takes the node's new id and stays where it is, active if it
+    /// was; the caller reads the file again under that id (decision 116).
+    pub fn rekey(&mut self, from: &str, to: &str) -> bool {
+        if from == to || self.find(to).is_some() {
+            return false;
+        }
+        let Some(at) = self.find(from) else {
+            return false;
+        };
+        let tab = &mut self.tabs[at];
+        tab.node_id = to.to_owned();
+        tab.orphaned = false;
+        tab.error = None;
+        if let Some(saved) = &mut tab.saved {
+            saved.node_id = to.to_owned();
+        }
+        if self.active.as_deref() == Some(from) {
+            self.active = Some(to.to_owned());
+        }
+        true
+    }
+
+    pub fn retitle(&mut self, node_id: &str, title: String) {
+        self.update(node_id, |tab| tab.title = title);
+    }
+
     /// The conflict banner's Keep mine: the draft stays, and the next save overwrites the file.
     pub fn keep_mine(&mut self, node_id: &str) {
         self.update(node_id, |tab| tab.conflicted = false);
