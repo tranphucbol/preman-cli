@@ -85,7 +85,7 @@ its next call.
 - `list_history` lists what was sent in a workspace, newest first, by the user and by agents, and
   filters by `request`, `text`, `source` (`all`, `you`, `agents`) and `outcome` (`any`, `ok`,
   `failed`); `read_history` reads one entry whole, with its body's first 32 KiB.
-- `list_flows` lists the workspace's flows (`postman/flows/*.flow`) with their inputs, scenarios,
+- `list_flows` lists the workspace's flows (`postman/flows/*.flow`, and those in its folders) with their inputs, scenarios,
   problems and last run. `run_flow` runs one, named by its id, its file name or a unique name, with
   `inputs`, `scenario`, `environment` and `timeout_seconds`, and waits like `run`; it answers the
   stop explanation and every firing. `cancel_run` stops it. `read_flow_run` reads a kept run back

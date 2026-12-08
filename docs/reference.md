@@ -494,7 +494,8 @@ What is not:
 ## Flows
 
 A flow is a Postman Flows file, `postman/flows/<name>.flow`, kept beside the collections it calls
-(record 104). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
+(record 104). Its folders are plain directories under `postman/flows`, nested as deep as needed,
+as Postman's Local View writes them (record 116). `preman flow` runs one from the terminal the way the app's canvas does, and reads back
 the runs that history kept (record 105).
 
 | Command                           | Behavior                                                                                                                                            |
@@ -506,9 +507,20 @@ the runs that history kept (record 105).
 | `flow runs [<file or name>]`      | The kept runs, newest first: id, start, flow, how it stopped, exit code, duration, and who ran it.                                                  |
 | `flow log <run-id \| id \| last>` | One kept run's log, as `flow run` printed it. `last` is the newest run of the workspace.                                                            |
 
-A flow is named by its node id (`postman/flows/login-profile.flow`), its file name with or without
-`.flow`, or its `name` when exactly one flow has it. A name two flows share is an error that lists
-both.
+A flow is named by its node id (`postman/flows/login-profile.flow`, or
+`postman/flows/Refunds/pay.flow` in a folder), its file name with or without `.flow`, or its `name`
+when exactly one flow has it. A name two flows share, in one folder or two, is an error that lists
+both. `flow list` shows each flow's path, folder included.
+
+In the app, the sidebar's Flows section is a tree of folders and flows. A row renames with F2, a
+double-click or its menu, and the flow's title renames with a double-click; a rename writes the new
+name into the file and renames the file, and refuses a name another flow or folder there has. A row
+moves by dragging it onto a folder, or onto the section for the top, or with Move to…. A move or a
+rename carries the flow's `preman.yaml` entry, its `cloudResources` key in
+`.postman/resources.yaml`, the paths in `postman/flows/flow-resources.json`, the `flowId` of Module
+blocks that call it, its kept runs and its open tab along with it. A Module block whose `flowId` is
+another machine's path finds the flow under this workspace's `postman/flows` by its place there, or
+else as the one flow of that file name.
 
 `flow run` takes these options, beside the shared `-d, --dir`:
 

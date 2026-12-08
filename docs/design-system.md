@@ -719,6 +719,19 @@ yet (record 100) is told apart by its name in `ink-dim` italic, not by a badge, 
 `ink-faint`, which is the colour of a row the app cannot send: a draft can be sent. The row is a
 place the request will go, and its menu says how it gets there.
 
+The Flows section (`sidebar_flows.rs`) is a tree on the Collections tree's terms: rows `h-row`,
+12px a level, the `7ch` lead column holding a folder's caret and folder glyph or a flow's mark,
+folder names `font-medium`. It is not virtualized, as no section below Collections is. A rename
+happens in the row: F2, a double-click or Rename puts a `bg-control` field with an accent border in
+place of the name, at the row's height, so nothing below moves; Enter or leaving the field renames,
+Escape keeps the name. A name another flow or folder there has is refused under the row in `danger`
+`text-2xs`, the field still open with what was typed. The flow's title in its header renames the same
+way, the field at the title's own size. A dragged row carries the sidebar's drag pill; the folder it
+would land in, or the whole list for the top, wears the Collections tree's inside-drop ring, and
+nothing wears it where the row cannot go. Move to… lists the same places in a second menu, named
+from `Flows` down (`Flows / Archive`), and leaves out the row's own place and anything inside it.
+Deleting a folder asks first and names what it holds.
+
 `details` is capped at eight lines and scrolls past that, with the count said beside the message
 once there is more than the box shows. It is the box that is bounded and never the list: those lines
 come the whole way from the engine's `PremanError`, the CLI prints all of them, and a window that drops

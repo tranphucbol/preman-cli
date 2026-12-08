@@ -129,6 +129,7 @@ code, each naming the ADRs it came from.
 | [113](113-a-request-block-takes-every-variable-its-request-uses.md)        | A Request block takes every variable its request uses                                      |
 | [114](114-request-blocks-write-the-environment-when-allowed.md)            | A Request block writes the environment when Postman's setting allows it                    |
 | [115](115-whether-scripts-write-the-environment-is-layered.md)             | Whether scripts write the environment is layered: block, flow, workspace, on               |
+| [116](116-flows-live-in-folders-of-postman-flows.md)                       | Flows live in folders of postman/flows                                                     |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -691,5 +692,9 @@ a whole flow run.
 115 layers that setting: a block's own key, else the flow's default, else the workspace's, both
 kept in `.postman/preman.yaml`, else on; new blocks inherit, and a write refused says which layer
 refused it.
+
+116 puts flows in folders the way Postman's Local View writes them, plain subdirectories of
+`postman/flows`; a rename or a move refuses a taken name, and every place that writes a flow's path
+down follows it: `preman.yaml`, Postman's resource files, Module blocks, the history and the page.
 
 `TEMPLATE.md` is the shape of a new one.

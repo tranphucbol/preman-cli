@@ -77,7 +77,9 @@ for it; set `PREMAN_HISTORY=off` to send without writing it. See [History](histo
 
 ## Flows
 
-A Postman flow saved in `postman/flows/*.flow` runs from the terminal too:
+A Postman flow saved in `postman/flows`, or in a folder of it, runs from the terminal too. Name it
+by its path, its file name or its name; a name that flows in two folders share is an error that
+lists both:
 
 ```sh
 preman flow list                                   # each flow, its inputs, scenarios and problems

@@ -1,6 +1,7 @@
 # 104: A flow is Postman's `.flow` file
 
-Status: Accepted
+Status: Accepted; [116](116-flows-live-in-folders-of-postman-flows.md) adds folders under
+`postman/flows` and finds a Module block's flow in them
 
 ## Decision
 
