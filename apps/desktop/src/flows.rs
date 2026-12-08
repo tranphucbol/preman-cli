@@ -102,24 +102,34 @@ pub fn schema_from_example(json: &str) -> Result<serde_json::Value, EngineError>
         })
 }
 
-/// Writes whether request blocks' scripts may update the environment, for the flow `node_id` or
-/// for every flow (record 115), and answers what the flow now reads.
+/// Writes whether request blocks' scripts may update the environment for the flow `node_id`
+/// (record 115), and answers what the flow now reads.
 pub fn set_scripts_write(
     root: &str,
     node_id: &str,
-    workspace: bool,
     value: Option<bool>,
 ) -> Result<preman_flow::wire::ScriptsWrite, EngineError> {
     let file = resolve_within_root(root, node_id).map_err(engine_error)?;
     let ws = require_workspace(root).map_err(engine_error)?;
     let flow = preman_workspace::path::relative(&ws.root, &file).replace('\\', "/");
-    let scope = if workspace {
-        SettingScope::Workspace
-    } else {
-        SettingScope::Flow(&flow)
-    };
-    set_scripts_write_in(root, scope, value).map_err(engine_error)?;
+    set_scripts_write_in(root, SettingScope::Flow(&flow), value).map_err(engine_error)?;
     preman_flow::scripts_write(&ws, Path::new(&file)).map_err(engine_error)
+}
+
+/// What `.postman/preman.yaml` says for every flow of the workspace at `root`.
+pub fn flow_defaults(root: &str) -> Result<preman_flow::wire::FlowDefaults, EngineError> {
+    let ws = require_workspace(root).map_err(engine_error)?;
+    preman_flow::flow_defaults(&ws).map_err(engine_error)
+}
+
+/// Writes the workspace's flow defaults, as Settings > Flows edits them, and answers them as
+/// they now read.
+pub fn set_flow_defaults(
+    root: &str,
+    scripts_write: Option<bool>,
+) -> Result<preman_flow::wire::FlowDefaults, EngineError> {
+    set_scripts_write_in(root, SettingScope::Workspace, scripts_write).map_err(engine_error)?;
+    flow_defaults(root)
 }
 
 /// The events waiting for their batch, and whether the run is over.

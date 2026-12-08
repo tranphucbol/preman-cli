@@ -26,9 +26,12 @@ from the nearest place that sets it:
   A flow is named by its path from the workspace root, with `/`. The flow file itself holds no
   preman key.
 
-- The app edits both in the flow's settings panel ("This flow", "Every flow in this workspace"), each
-  with an inherit choice that says what it then reads ("On, Postman's default"). Clearing a value
-  removes its key, and the maps it leaves empty, and changes nothing else in the file (record 069).
+- The app edits the flow's value in the flow's settings panel ("This flow"), with an inherit choice
+  that says what it then reads ("On, Postman's default"), and the workspace's in one place only:
+  Settings > Flows, a view about the open workspace ("For refund-core"), with a switch and "Use the
+  default". The flow's panel shows the workspace's value as a read-only line, "Workspace default:
+  On", with a link to that view. Clearing a value removes its key, and the maps it leaves empty, and
+  changes nothing else in the file (record 069).
 - The block's checkbox says where its value comes from when the block has none of its own: "On, from
   the flow", "Off, from the workspace", "On, Postman's default". "Inherit" removes the block's key
   from the flow file and leaves the rest byte for byte.
@@ -70,7 +73,11 @@ without the key as its default, on, so the file round-trips the same either way.
   "Off" on the flow or workspace, stops it.
 - Renaming or moving a flow file outside preman orphans its entry in `preman.yaml`; the flow then
   reads the workspace's default. An older preman ignores the `flows` key.
-- Changing the workspace's default from one flow's panel is not pushed to other open flow tabs; they
-  read it again when their flow is next inspected or run.
+- Settings > Flows holds only what a workspace keeps. The other run defaults (`--max-loop`,
+  `--timeout-script`, `--timeout`, `--idle`, the environment) are options of a run with no
+  workspace value, so they are not there until one is stored.
+- A flow tab's saved document carries the view it was read with, so the page lays what it wrote to
+  `preman.yaml` since then over it; another window on the same workspace sees a change when it next
+  reads the flow.
 - Fixture flows that set the key `false` now log a "not saved" note where they logged nothing, so
   the recorded event log of `login-profile` gained one note.

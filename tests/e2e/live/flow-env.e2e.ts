@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { $, browser, expect } from "@wdio/globals";
 import { closeAll, closeSettings, pick, waitForTree } from "../support.js";
@@ -317,6 +317,7 @@ describe("a request block's scripts and the environment file, run by the real en
     writeFileSync(ENVIRONMENT_FILE, before_run);
     await settle("flow", "");
     await settle("workspace", "off");
+    await shoot("flow-layers-workspace-line");
     await config();
     await expect($(`#${FROM}`)).toHaveText("Off, from the workspace");
     await run();
@@ -394,8 +395,16 @@ async function config(): Promise<void> {
   ) {
     await $("#flow-tab-config").click();
   } else {
-    await pressHeader(SAVE);
-    await expect($("#flow-inspector-title")).toHaveText("Save Order");
+    // Pressed again while the canvas is still laying itself out, after Settings stood in its place.
+    await browser.waitUntil(
+      async () => {
+        await pressHeader(SAVE);
+        await browser.pause(300);
+        const title = $("#flow-inspector-title");
+        return (await title.isExisting()) && (await title.getText()) === "Save Order";
+      },
+      { timeoutMsg: "Save Order never opened in the side panel" },
+    );
   }
   if ((await $("#flow-settings-toggle").getAttribute("aria-expanded")) !== "true") {
     await $("#flow-settings-toggle").click();
@@ -404,12 +413,26 @@ async function config(): Promise<void> {
 }
 
 /**
- * Picks the flow's or the workspace's say in Flow settings, which takes the side panel's place,
- * and waits for preman.yaml to hold it.
+ * Says the flow's or the workspace's word and waits for preman.yaml to hold it. The flow's is
+ * picked in Flow settings, which takes the side panel's place; the workspace's is edited in
+ * Settings > Flows only, reached by the link under the flow's own.
  */
 async function settle(layer: "flow" | "workspace", value: "" | "on" | "off"): Promise<void> {
   if (!(await $("#flow-settings").isExisting())) await $("#flow-rail-settings").click();
-  await pick(`#flow-scripts-write-${layer}`, value);
+  if (layer === "flow") {
+    await pick("#flow-scripts-write-flow", value);
+  } else {
+    await $("#flow-scripts-write-workspace-link").click();
+    await expect($("#settings")).toHaveAttribute("data-tab", "flows");
+    await expect($("#settings-summary")).toHaveText(expect.stringContaining(`For ${basename(WORKSPACE)}.`));
+    const toggle = $("#settings-flows-scripts-write");
+    await toggle.waitForDisplayed();
+    if (value === "") {
+      await $("#settings-flows-scripts-default").click();
+    } else if ((await toggle.isSelected()) !== (value === "on")) {
+      await toggle.click();
+    }
+  }
   const key = layer === "flow" ? FLOW_ID : "flows:";
   await browser.waitUntil(
     () => {
@@ -422,6 +445,18 @@ async function settle(layer: "flow" | "workspace", value: "" | "on" | "off"): Pr
     },
     { timeoutMsg: `the ${layer}'s setting never reached .postman/preman.yaml` },
   );
+  if (layer === "workspace") {
+    await expect($("#settings-flows-scripts-source")).toHaveText(
+      value === "" ? "Postman's default." : "Set for this workspace.",
+    );
+    await shoot(`flow-settings-flows-${value || "default"}`);
+    await closeSettings();
+    // Settings stood in the tab's place, so the flow comes back with its side panel closed.
+    if (!(await $("#flow-settings").isExisting())) await $("#flow-rail-settings").click();
+    await expect($("#flow-scripts-write-workspace")).toHaveText(
+      `Workspace default: ${value === "" ? "On, Postman's default" : value === "on" ? "On" : "Off"}`,
+    );
+  }
 }
 
 async function sent(order: string): Promise<void> {

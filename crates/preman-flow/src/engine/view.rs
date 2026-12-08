@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::graph::{Compiled, compile_with};
 use crate::file::read_flow;
 use crate::kind::NodeKind;
-use crate::wire::ScriptsWrite;
+use crate::wire::{FlowDefaults, ScriptsWrite};
 
 const DOT_POSTMAN: &str = ".postman";
 const RESOURCES_FILE: &str = "resources.yaml";
@@ -343,6 +343,13 @@ pub fn scripts_write(workspace: &Workspace, flow_path: &Path) -> Result<ScriptsW
     Ok(ScriptsWrite {
         flow: config.flows.scripts_write_of(&flow),
         workspace: config.flows.scripts_write,
+    })
+}
+
+/// What `.postman/preman.yaml` says for every flow of the workspace (record 115).
+pub fn flow_defaults(workspace: &Workspace) -> Result<FlowDefaults, PremanError> {
+    Ok(FlowDefaults {
+        scripts_write: load_preman_config(workspace)?.and_then(|config| config.flows.scripts_write),
     })
 }
 

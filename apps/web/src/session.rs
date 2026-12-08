@@ -154,6 +154,15 @@ pub struct SessionStore {
     pub settings_on_history: Signal<bool>,
     /// Set by the MCP chip when the server failed: Settings opens on MCP.
     pub settings_on_mcp: Signal<bool>,
+    /// Set by a flow's "Workspace default" link: Settings opens on Flows.
+    pub settings_on_flows: Signal<bool>,
+    /// The workspace's flow defaults as Settings > Flows last wrote them, for the open flows to
+    /// take in without reading their files again, beside the root of the workspace they are for.
+    /// `None` until it writes.
+    pub flow_defaults: Signal<Option<(String, protocol::flow::FlowDefaults)>>,
+    /// Each flow's own say on scripts updating the environment, as its Flow settings last wrote
+    /// it: an open tab's saved document still carries the view it was read with.
+    pub flow_scripts_write: Signal<HashMap<String, Option<bool>>>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
@@ -244,6 +253,9 @@ impl SessionStore {
             settings_on_updates: Signal::new(false),
             settings_on_history: Signal::new(false),
             settings_on_mcp: Signal::new(false),
+            settings_on_flows: Signal::new(false),
+            flow_defaults: Signal::new(None),
+            flow_scripts_write: Signal::new(HashMap::new()),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),

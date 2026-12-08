@@ -13,7 +13,7 @@ use crate::flow_drawer::{pick_run, run_choices};
 use crate::flow_editor::{FlowState, Selection};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::flow::problem::readable;
-use crate::session::SessionStore;
+use crate::session::{Overlay, SessionStore};
 use crate::shell::AppearanceStore;
 
 const HEADER: &str = "flex h-tab shrink-0 items-center gap-2 border-b border-line pr-1 pl-gutter";
@@ -25,7 +25,9 @@ type Scenario = (String, String, Vec<(String, String)>);
 
 const SCRIPTS_WRITE_HEADING: &str = "Scripts may update the environment";
 const SCRIPTS_WRITE_HINT: &str =
-    "For request blocks without a setting of their own. Kept in .postman/preman.yaml, which Postman does not read.";
+    "For its request blocks without a setting of their own. Kept in .postman/preman.yaml, which Postman does not read.";
+/// A word that opens somewhere else, set as a link in the line it ends.
+const LINK: &str = "text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:underline";
 const INHERIT: &str = "";
 const ON: &str = "on";
 const OFF: &str = "off";
@@ -135,7 +137,8 @@ pub fn SettingsPanel() -> Element {
 }
 
 /// Whether request blocks' scripts may update the environment when a block says nothing itself:
-/// this flow's say, then every flow's, then Postman's default (record 115).
+/// this flow's say, then the workspace's, then Postman's default (record 115). The workspace's is
+/// only read here: Settings > Flows is the one place it is edited.
 #[component]
 fn ScriptsWriteSettings() -> Element {
     let mut state = use_context::<FlowState>();
@@ -149,18 +152,16 @@ fn ScriptsWriteSettings() -> Element {
         .unwrap_or_default();
     let below = ScriptsWrite { flow: None, ..layers };
     let (flow_inherits, flow_from) = below.of(None);
-    let (workspace_inherits, _) = ScriptsWrite::default().of(None);
     let flow_choices = vec![
         Choice::new(INHERIT, format!("{}, {}", on_off(flow_inherits), from(flow_from))),
         Choice::new(ON, "On"),
         Choice::new(OFF, "Off"),
     ];
-    let workspace_choices = vec![
-        Choice::new(INHERIT, format!("{}, Postman's default", on_off(workspace_inherits))),
-        Choice::new(ON, "On"),
-        Choice::new(OFF, "Off"),
-    ];
-    let write = move |workspace: bool, picked: String| {
+    let workspace_said = match layers.workspace {
+        Some(on) => on_off(on).to_owned(),
+        None => format!("{}, Postman's default", on_off(ScriptsWrite::DEFAULT)),
+    };
+    let write = move |picked: String| {
         let flow = state.node_id.peek().clone();
         let value = match picked.as_str() {
             ON => Some(true),
@@ -168,9 +169,10 @@ fn ScriptsWriteSettings() -> Element {
             _ => None,
         };
         spawn(async move {
-            let call = EngineCall::FlowScriptsWrite { flow, workspace, value };
-            match bridge::engine::<ScriptsWrite>(call).await {
+            match bridge::engine::<ScriptsWrite>(EngineCall::FlowScriptsWrite { flow, value }).await {
                 Ok(read) => {
+                    let mut said = session.flow_scripts_write;
+                    said.write().insert(state.node_id.peek().clone(), read.flow);
                     if let Some(view) = state.draft.write().as_mut().and_then(|draft| draft.view.as_mut()) {
                         view.scripts_write = read;
                     }
@@ -179,12 +181,19 @@ fn ScriptsWriteSettings() -> Element {
             }
         });
     };
+    let open_settings = move |_| {
+        let mut wanted = session.settings_on_flows;
+        wanted.set(true);
+        let mut overlay = session.overlay;
+        overlay.set(Some(Overlay::Settings));
+    };
     rsx! {
         div { id: "flow-scripts-write", class: "flex flex-col gap-3 border-t border-line p-gutter",
             h3 { class: "text-xs font-semibold text-ink-dim", "{SCRIPTS_WRITE_HEADING}" }
             Labelled {
                 label: "This flow".to_owned(),
                 id: "flow-scripts-write-flow".to_owned(),
+                hint: Some(SCRIPTS_WRITE_HINT.to_owned()),
                 Select {
                     id: "flow-scripts-write-flow",
                     label: "This flow",
@@ -192,21 +201,17 @@ fn ScriptsWriteSettings() -> Element {
                     full: true,
                     value: picked(layers.flow),
                     choices: flow_choices,
-                    on_change: move |picked: String| write(false, picked),
+                    on_change: write,
                 }
             }
-            Labelled {
-                label: "Every flow in this workspace".to_owned(),
-                id: "flow-scripts-write-workspace".to_owned(),
-                hint: Some(SCRIPTS_WRITE_HINT.to_owned()),
-                Select {
-                    id: "flow-scripts-write-workspace",
-                    label: "Every flow in this workspace",
-                    tier: Tier::Content,
-                    full: true,
-                    value: picked(layers.workspace),
-                    choices: workspace_choices,
-                    on_change: move |picked: String| write(true, picked),
+            p { class: "flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-2xs text-ink-dim",
+                span { id: "flow-scripts-write-workspace", "Workspace default: {workspace_said}" }
+                button {
+                    id: "flow-scripts-write-workspace-link",
+                    r#type: "button",
+                    class: LINK,
+                    onclick: open_settings,
+                    "Change in Settings"
                 }
             }
         }

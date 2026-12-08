@@ -26,7 +26,7 @@ pub use edit::apply_edits;
 #[cfg(feature = "engine")]
 pub use engine::{
     Compiled, FlowEventSink, FlowOutcome, FlowPorts, FlowRunArgs, NodeCtx, NodeError, Resource,
-    compile, inspect, run_flow, scripts_write,
+    compile, flow_defaults, inspect, run_flow, scripts_write,
 };
 #[cfg(feature = "engine")]
 pub use file::{RawFlow, read_flow};

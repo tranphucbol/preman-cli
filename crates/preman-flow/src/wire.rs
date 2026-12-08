@@ -668,6 +668,17 @@ impl ScriptsWrite {
     }
 }
 
+/// What `.postman/preman.yaml` says for every flow of the workspace, as Settings > Flows edits it.
+/// Only what a workspace keeps: the other run defaults are options of a run, not settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowDefaults {
+    /// Whether request blocks' scripts may update the environment, for a flow and a block that
+    /// say nothing (record 115). `None` is unsaid: Postman's default, on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts_write: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeView {

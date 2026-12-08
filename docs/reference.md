@@ -575,8 +575,8 @@ them, and so does the next run, and the log notes `saved order_no=o-42 → postm
 Off, nothing is written, the next block reads the file as it was, and the log says what was not
 saved and why: `not saved order_no=o-42: scripts may not update the environment (from the flow)`.
 A block without the key reads the flow's default, then the workspace's, then on, Postman's default.
-Both defaults live in `.postman/preman.yaml`, which Postman does not read, and the app sets them in
-the flow's settings panel:
+Both defaults live in `.postman/preman.yaml`, which Postman does not read. The app sets the flow's in
+the flow's settings panel and the workspace's in Settings > Flows:
 
 ```yaml
 flows:

@@ -738,6 +738,15 @@ pub fn FlowEditor(node_id: String) -> Element {
             try_run(state, session, &scene.peek());
         }
     });
+    // Settings > Flows wrote the workspace's default while this flow was open: its blocks read it
+    // at once.
+    use_effect(move || {
+        session.flow_defaults.read();
+        let mut draft = state.draft;
+        if let Some(view) = draft.write().as_mut().and_then(|draft| draft.view.as_mut()) {
+            fresh_layers(session, workspace, &state.node_id.peek(), view);
+        }
+    });
 
     use_hook(move || {
         if session.flow_kinds.peek().is_none() {
@@ -770,8 +779,11 @@ pub fn FlowEditor(node_id: String) -> Element {
             state.forget_history();
         }
         match serde_json::from_value::<FlowDocument>(document.data) {
-            Ok(flow) => {
+            Ok(mut flow) => {
                 state.error.set(flow.error.clone());
+                if let Some(view) = flow.view.as_mut() {
+                    fresh_layers(session, workspace, &state.node_id.peek(), view);
+                }
                 state.draft.set(Some(Draft::new(flow.doc, flow.view)));
             }
             Err(cause) => state.error.set(Some(cause.to_string())),
@@ -1062,5 +1074,18 @@ fn Rail(panel: Option<Panel>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// What this session wrote to `.postman/preman.yaml` since the flow's saved document was read:
+/// the flow's own say from its Flow settings, the workspace's from Settings > Flows (record 115).
+fn fresh_layers(session: SessionStore, workspace: WorkspaceStore, flow: &str, view: &mut protocol::flow::FlowView) {
+    if let Some(said) = session.flow_scripts_write.peek().get(flow) {
+        view.scripts_write.flow = *said;
+    }
+    if let Some((root, defaults)) = session.flow_defaults.peek().as_ref()
+        && workspace.root.peek().as_deref() == Some(root.as_str())
+    {
+        view.scripts_write.workspace = defaults.scripts_write;
     }
 }

@@ -262,6 +262,12 @@ to this pane to act. The last row of a view is where an action that cannot be un
 `Danger` button and a confirmation; the row's title stays in ink. A typed value committed on blur
 calls `Saved::mark`, so the heading says `Saved` for a moment.
 
+A view about the open workspace sits in the `This workspace` group and its line under the heading
+names the workspace and the file it writes (`For refund-core. Kept in its .postman/preman.yaml…`),
+since its values travel with the workspace rather than stay on this machine. Flows is that view: a
+`Switch` per setting, and beside it where the value comes from (`Postman's default.` or `Set for
+this workspace.`) and a `Use the default` button that takes the key away.
+
 ## Ink and surfaces
 
 Five surfaces, darkest to lightest, and each has one job.
@@ -585,9 +591,10 @@ Anything else is edited in the side panel's Config tab, where a request variable
 unset, as whether its scripts update the environment, is a checkbox with a faint `text-2xs` line
 after it naming where its value comes from (`On, from the flow`, `Off, from the workspace`,
 `On, Postman's default`, or `set on this block`), and a quiet `Inherit` button while the block has
-its own value. The flow's settings panel holds the two layers above it as selects, `This flow` and
-`Every flow in this workspace`, whose empty choice reads what it inherits (`On, Postman's default`)
-rather than a bare `Default`.
+its own value. The flow's settings panel holds the layer above it as a select, `This flow`, whose
+empty choice reads what it inherits (`On, Postman's default`) rather than a bare `Default`. Under
+it the workspace's layer is one read-only line, `Workspace default: Off`, ending in a `text-accent`
+`Change in Settings` that opens Settings on Flows: a value is edited in one place.
 
 What a request's scripts set in the environment shows on the side panel's Last run tab as a small
 table, never as one sentence of `key=value` pairs: a `text-xs` prose heading naming where it went

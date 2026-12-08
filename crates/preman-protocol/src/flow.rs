@@ -9,11 +9,11 @@ pub use preman_flow::kind::{
 /// The run log's rows and stop sentences, so the CLI and the window print the same words.
 pub use preman_flow::log;
 pub use preman_flow::wire::{
-    Canceller, DropKind, EnvValue, EnvWrite, FailedTest, FiringStatus, FlowDocument, FlowEditOp, FlowEditResult,
-    FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowView, Frame, FrameKey, ItemPreview, Level, Listening, MissReason,
-    NamedPacket, NodeErrorWire, NodeId, NodeName, NodeView, PacketId, PacketRef, PortId, PortView, Position, Record,
-    ResolvedInput, ScenarioView, ScriptsWrite, SettingLayer, SkipCause, StopReason, StuckCause, Verdict, Waited,
-    duration, emitted, lineage, pass,
+    Canceller, DropKind, EnvValue, EnvWrite, FailedTest, FiringStatus, FlowDefaults, FlowDocument, FlowEditOp,
+    FlowEditResult, FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowView, Frame, FrameKey, ItemPreview, Level, Listening,
+    MissReason, NamedPacket, NodeErrorWire, NodeId, NodeName, NodeView, PacketId, PacketRef, PortId, PortView,
+    Position, Record, ResolvedInput, ScenarioView, ScriptsWrite, SettingLayer, SkipCause, StopReason, StuckCause,
+    Verdict, Waited, duration, emitted, lineage, pass,
 };
 
 use serde::{Deserialize, Serialize};

@@ -63,6 +63,7 @@ describe("settings", () => {
       "Protos",
       "MCP",
       "History",
+      "Flows",
       "Updates",
       "Command line",
       "Diagnostics",
