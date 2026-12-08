@@ -74,7 +74,7 @@ Current assignment, which is the audit as much as the rule:
   holding a single button took a tenth of a narrow aside to say what a glyph beside the title says.
 - `h-tab` — everything else: the tab bar and sidebar header and status bar (`shell.rs`), the
   breadcrumb (`DocumentChrome`), the message and body toolbars (`RequestEditor`), `KeyValueGrid`,
-  `RunnerPane`, `VariablesPane`, `ConsoleDrawer`, the `CommandPane` header, both `BodyViewer`
+  `RunnerPane`, `VariablesPane`, `ConsoleDrawer`, the `CommandPane` header, the `FlowEditor` header, both `BodyViewer`
   strips, and the sub-tab triggers in `RequestEditor`, `GroupEditor` and `ResponsePane`, which are
   text and take the shorter row. `GroupEditor` hangs its Save in that row, because a group has no
   request bar to put it in and the alternative was a footer band for one glyph.
@@ -263,7 +263,7 @@ to this pane to act. The last row of a view is where an action that cannot be un
 calls `Saved::mark`, so the heading says `Saved` for a moment.
 
 A view about the open workspace sits in the `This workspace` group and its line under the heading
-names the workspace and the file it writes (`For refund-core. Kept in its .postman/preman.yaml…`),
+names the workspace and the file it writes (`For refund-core. Saved in .postman/preman.yaml, which the CLI also reads.`),
 since its values travel with the workspace rather than stay on this machine. Flows is that view: a
 `Switch` per setting, and beside it where the value comes from (`Postman's default.` or `Set for
 this workspace.`) and a `Use the default` button that takes the key away.
@@ -430,6 +430,7 @@ shadow, both tokens, never a Tailwind literal.
 | ------- | ------------------------------------------------------------------- | ----------------- | ------------ | ------- | ---------------- |
 | dialog  | a dialog, the import and migrate panes, the palette                 | `rounded-dialog`  | the island's | 8px     | `shadow-dialog`  |
 | popover | a list of choices: menu, select popup, `TokenBox`, the proto chip's | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
+| popover | a bar that floats on the flow canvas: its toolbar, the node bar     | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 | tooltip | text and nothing else, CodeMirror's included                        | `rounded-tooltip` | 4px          | 4px     | `shadow-popover` |
 | alert   | a notice with no pane, in a corner: `Alert` in `controls.rs`        | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 
@@ -623,8 +624,9 @@ wire and the variable the drop made.
 State never tints a card, its header included. The status words carry it (`status_tone` for an
 HTTP code, `ok` for a done node, `danger` for a failure, `accent` for running, `ink-faint` for
 waiting and never ran); the border turns 2px `accent` when selected and `danger` when failed, and a
-node a run never reached fades to 42%. A skipped node, on a branch the run did not take, fades the
-same way and its header reads `skipped` in `ink-faint`; its tooltip names the branch (`Skipped: If
+node a run never reached fades to 42% below its header, its title kept readable in `ink-dim`. A
+skipped node, on a branch the run did not take, fades the same way and its header reads `skipped`
+in `ink-faint`; its tooltip names the branch (`Skipped: If
 did not take Else`). Lineage lights wires and handles in `accent` and nothing else.
 
 **+ Block** opens the palette as groups of tiles, Requests, Logic, Looping, Data, Output,
@@ -636,7 +638,10 @@ from the descriptor's `glyph`, a closed set the page maps to Phosphor marks (`ar
 for Data `text-aa`, `toggle-left`, `hash`, `empty`, `path`, `clock`, `calendar-blank`,
 `calendar-dots`, `brackets-square`, `brackets-round`, `arrow-square-in`, `arrow-square-out`,
 `textbox`, `sliders-horizontal`); a kind with none takes its group's. Data lists its blocks in
-Postman's order, String first and Get Configuration last.
+Postman's order, String first and Get Configuration last. The palette lists only the blocks the
+engine runs today, and a group with none is left out. An empty canvas holds the first actions
+where the first card will land: a neutral `+ Block` that opens the same palette under it, and a
+quiet `Add a request` that adds a request block and opens its request picker.
 
 The Input and Output panel of a block that fired more than once, a loop's, has a pass picker in its
 tab row: two mini buttons around `3 of 10`. A step moves the replay to that firing, so the canvas,
@@ -660,9 +665,12 @@ its tooltip the whole sentence; the canvas keeps the nodes the file no longer ha
 closed drawer says nothing.
 
 The rail, the minimap, the toolbar and the run drawer float over the canvas, and the canvas treats
-the room they take as an inset: Fit places the flow in what is left, shrinking to 50% before a
-card would sit under one of them, and selecting a card pans just far enough to show it, its
-toolbar and its Input and Output panel clear of them. The drawer opens at the larger of 220px and
+the room they take as an inset: Fit places the flow in what is left, shrinking to no less than 80%,
+where a card's `text-2xs` still reads; a larger flow runs off the far edge and Fit pans to its
+start card. Selecting a card, or opening the side panel or the drawer while one is selected, pans
+just far enough to show it, its toolbar and its Input and Output panel clear of them; with nothing
+selected the card the shown run is at, the one running or the one that failed, is panned clear the
+same way until the view is moved by hand. The drawer opens at the larger of 220px and
 30% of the tab and keeps the height it is dragged to; a log shorter than the drawer leaves room for
 the picked row's firing, or for how the run ended, beside it.
 

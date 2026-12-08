@@ -20,7 +20,7 @@ use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::body::CodeLanguage;
 use crate::model::flow::edit::{
-    GLOBAL_PREFIX, configuration, configuration_value, configurations, named_nodes, new_id,
+    GLOBAL_PREFIX, configuration, configuration_value, configurations, named_nodes, new_id, unfilled,
 };
 use crate::model::flow::pick::Reading;
 use crate::model::flow::problem::{Concern, Problem, problem_of};
@@ -40,6 +40,10 @@ const CUSTOM_INSPECTORS: &[(&str, CustomInspector)] = &[("task/http-request@2", 
 const ROW: &str = "flex flex-col gap-1 px-gutter py-1.5";
 const LABEL: &str = "text-xs text-ink-dim";
 const HELP: &str = "text-2xs text-ink-faint";
+/// Beside a required field's label while it is empty: the run cannot start without it.
+const REQUIRED: &str = "ml-1.5 text-2xs text-warn";
+const REQUIRED_WORD: &str = "Required";
+const RUN_ENVIRONMENT: &str = "The run's environment";
 const AREA: &str = "min-h-20 w-full min-w-0 resize-y rounded-sm border border-line-strong bg-control p-2 font-mono text-xs text-ink outline-none focus:border-accent";
 pub const PACKET: &str = "max-h-48 overflow-auto rounded-sm bg-control p-2 font-mono text-2xs whitespace-pre text-ink";
 /// An unset choice: the engine applies the kind's own default.
@@ -47,8 +51,6 @@ const DEFAULT_CHOICE: &str = "Default";
 pub const SECTION: &str = "pt-2 text-xs text-ink-dim";
 /// A Config section's heading: what the card's footer and settings row used to say.
 const CONFIG_HEADING: &str = "px-gutter pt-3 pb-1 text-xs font-semibold text-ink-dim";
-/// The `no environment` choice's value; the field is then absent.
-const NONE: &str = "";
 /// A variable's two ways to get its value, as two chrome-tier buttons in one frame.
 const MODE_SWITCH: &str =
     "inline-flex h-control w-max shrink-0 items-center gap-px rounded-sm border border-line bg-control p-px";
@@ -90,7 +92,8 @@ const COPIED_MS: u32 = 1500;
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
-        LogTone::Ok => "text-ok",
+        // A step that went as expected reads quietly; only a failure takes a tone.
+        LogTone::Ok => "text-ink-dim",
         LogTone::Danger => "text-danger",
         LogTone::Dim => "text-ink-dim",
         LogTone::Plain => "text-ink",
@@ -264,7 +267,8 @@ fn NodeInspector(node: String) -> Element {
             }
             match kind {
                 None => hint(&format!("preman does not know {}; the node stays as the file has it.", view.type_id)),
-                Some(kind) if kind.fields.is_empty() => hint("This node has no settings."),
+                // A block with nothing to set shows nothing: an empty tab says so on its own.
+                Some(kind) if kind.fields.is_empty() => rsx! {},
                 Some(kind) => {
                     let sections = Sections::of(&kind);
                     let picked = sections.language.map(|field| chosen(field, &config));
@@ -603,27 +607,11 @@ fn FieldEditor(
                 }
             }
         }
-        FieldKind::EnvironmentRef => {
-            let choices = std::iter::once(Choice::new(NONE, "The run's environment"))
-                .chain(
-                    workspace
-                        .environments
-                        .read()
-                        .iter()
-                        .map(|environment| Choice::new(environment.name.clone(), environment.name.clone())),
-                )
-                .collect::<Vec<_>>();
-            rsx! {
-                Select {
-                    id: id.clone(),
-                    label: field.label.to_string(),
-                    full: true,
-                    value: text.clone(),
-                    choices,
-                    on_change: move |value: String| set(if value == NONE { Value::Null } else { Value::String(value) }),
-                }
-            }
-        }
+        // preman runs every request with the run's environment, whatever the file names, so
+        // there is nothing to choose: a select here offered a choice that did nothing.
+        FieldKind::EnvironmentRef => rsx! {
+            p { id: id.clone(), class: "text-xs text-ink", "{RUN_ENVIRONMENT}" }
+        },
         FieldKind::Json => {
             let shown = if value.is_null() {
                 String::new()
@@ -718,10 +706,15 @@ fn FieldEditor(
             ConfigField { node: node.clone(), id: id.clone(), value: text.clone() }
         },
     };
-    let required = if field.required { " · required" } else { "" };
+    let missing = field.required && unfilled(&value);
     rsx! {
         div { class: ROW,
-            label { r#for: "{id}", class: LABEL, "{field.label}{required}" }
+            label { r#for: "{id}", class: LABEL,
+                "{field.label}"
+                if missing {
+                    span { class: REQUIRED, "{REQUIRED_WORD}" }
+                }
+            }
             {editor}
             if let Some(error) = invalid() {
                 p { class: "text-2xs text-danger", "{error}" }
@@ -1177,7 +1170,7 @@ fn KeyValues(
                             }
                         }
                     });
-                    let placeholder = if reads == Some(true) { "path, as body.token" } else { "" };
+                    let placeholder = if reads == Some(true) { "body.token" } else { "" };
                     rsx! {
                         div { key: "{row}", class: "flex flex-col gap-1", "data-entry": "{row}",
                             div { class: "flex items-center gap-1",
@@ -1393,7 +1386,7 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
                     for link in lineage.chain.iter() {
                         li { key: "{link.packet.id}", class: "flex h-row items-center gap-2 text-xs",
                             span { class: "min-w-0 truncate text-ink", {title(&link.node)} }
-                            span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{link.port}" }
+                            span { class: "shrink-0 text-2xs text-ink-faint", title: "{link.port}", {port_label_of(state, &link.node, &link.port)} }
                             span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim", "{link.packet.preview}" }
                         }
                     }
@@ -1553,6 +1546,24 @@ pub fn title_of(state: FlowState, id: &str) -> String {
         .and_then(|draft| draft.view.as_ref())
         .and_then(|view| view.nodes.iter().find(|node| node.id == id))
         .map_or_else(|| id.to_owned(), |node| node.title.clone())
+}
+
+/// A port's label on a node as drawn: the file's port id is a key the reader never sees, so it is
+/// said only when the node or its port is gone.
+pub fn port_label_of(state: FlowState, node: &str, port: &str) -> String {
+    state
+        .draft
+        .peek()
+        .as_ref()
+        .and_then(|draft| draft.view.as_ref())
+        .and_then(|view| view.nodes.iter().find(|candidate| candidate.id == node))
+        .and_then(|node| {
+            node.inputs
+                .iter()
+                .chain(node.outputs.iter())
+                .find(|candidate| candidate.id == port)
+        })
+        .map_or_else(|| port.to_owned(), |port| port.label.clone())
 }
 
 #[cfg(test)]

@@ -10,7 +10,8 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::flow::{
-    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, Glyph, KindDescriptor, PaletteGroup, Position,
+    FieldKind, FieldSpec, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, Glyph, KindDescriptor, PaletteGroup,
+    Position,
 };
 use protocol::history::{FlowRunQuery, FlowRunRow};
 use protocol::{DocumentKind, EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
@@ -22,7 +23,7 @@ use crate::dom;
 use crate::flow_canvas::{FlowCanvas, Minimap, provide_scene};
 use crate::flow_drawer::RunDrawer;
 use crate::flow_inspector::Inspector;
-use crate::flow_panels::{OutlinePanel, RunsPanel, SettingsPanel, VariablesPanel};
+use crate::flow_panels::{OutlinePanel, SettingsPanel, VariablesPanel};
 use crate::flow_problems::{ProblemsPopover, try_run};
 use crate::flow_toolbar::Toolbar;
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
@@ -37,7 +38,7 @@ use crate::model::tabs::Tabs;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore, load};
 use crate::shell::Handle;
-use crate::sidebar_flows::RenameField;
+use crate::sidebar_flows::{FLOW_DELETE_WARNING, RenameField};
 use crate::workspace::WorkspaceStore;
 
 /// The canvas a request dragged from the sidebar is dropped on.
@@ -53,7 +54,7 @@ const MIN_DRAWER: f64 = 120.0;
 /// The exit code of an edit the engine refuses: a usage error.
 const EDIT_REFUSED: i32 = 1;
 const TICK_MS: u32 = 250;
-/// How many recorded runs of a flow the picker and the Runs panel list.
+/// How many recorded runs of a flow the run picker lists.
 const HISTORY_LIMIT: u32 = 20;
 /// How long a run waits for the edits sent before it, at most; an engine that never answers
 /// does not hold the run back for good.
@@ -61,7 +62,7 @@ const EDITS_WAIT_MS: u32 = 5_000;
 /// How often a waiting run looks again.
 const EDITS_POLL_MS: u32 = 20;
 const HISTORY_ERROR: &str = "The run history could not be read.";
-const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
+const FLOATING: &str = "absolute z-chrome rounded-popover border border-line bg-panel shadow-popover";
 const RAIL_BUTTON: &str = "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
 /// The header's problem count: a status tag's shape, pressable.
 const PROBLEMS_CHIP: &str = "inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-px text-2xs hover:bg-warn/20";
@@ -101,7 +102,6 @@ pub enum Panel {
     Settings,
     Variables,
     Outline,
-    Runs,
 }
 
 /// What a card's attached panel shows of its last firing.
@@ -116,6 +116,8 @@ pub enum Io {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Popup {
     Blocks,
+    /// The block menu opened from an empty canvas, under its own `+ Block`.
+    StartBlocks,
     RunOptions,
     /// Opened from the header's chip.
     Problems,
@@ -417,10 +419,10 @@ impl FlowState {
         type_id: &str,
         at: Point,
         config: Option<Value>,
-    ) {
+    ) -> Option<String> {
         let id = self.new_id();
         if id.is_empty() {
-            return;
+            return None;
         }
         let pos = Position {
             x: snap(at.x - TASK_WIDTH / 2.0),
@@ -435,7 +437,19 @@ impl FlowState {
             config: starting(kind, config),
         };
         self.edit(session, workspace, vec![op]);
-        self.select(Selection::Nodes(vec![id]));
+        self.select(Selection::Nodes(vec![id.clone()]));
+        Some(id)
+    }
+
+    /// Adds a request block at the canvas's centre and opens the inspector's request picker on it.
+    pub fn add_request(self, session: SessionStore, workspace: WorkspaceStore) {
+        let kinds = Self::kinds(session);
+        let Some((kind, field)) = request_kind(&kinds) else {
+            return;
+        };
+        if let Some(id) = self.add_node(session, workspace, &kind.type_id, self.centre(), None) {
+            self.inspect(&id, Some(field.key.to_string()));
+        }
     }
 
     /// Selects, and opens the inspector on a single node or an edge or closes it on nothing; a side panel
@@ -600,6 +614,16 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
         PaletteGroup::Callbacks => (icons::CALLBACK, "text-method-post"),
         PaletteGroup::Output => (icons::OUTPUT, "text-ink-dim"),
     }
+}
+
+/// The kind a request becomes, and its field naming the request: the first with a request picker.
+fn request_kind(kinds: &[KindDescriptor]) -> Option<(&KindDescriptor, &FieldSpec)> {
+    kinds.iter().find_map(|kind| {
+        kind.fields
+            .iter()
+            .find(|field| field.kind == FieldKind::RequestRef)
+            .map(|field| (kind, field))
+    })
 }
 
 /// A kind's glyph and colour in the block menu. A kind that names a request draws the HTTP globe
@@ -844,12 +868,7 @@ pub fn FlowEditor(node_id: String) -> Element {
         let mut pending_drop = session.flow_drop;
         pending_drop.set(None);
         let kinds = FlowState::kinds(session);
-        let Some((kind, field)) = kinds.iter().find_map(|kind| {
-            kind.fields
-                .iter()
-                .find(|field| field.kind == FieldKind::RequestRef)
-                .map(|field| (kind, field))
-        }) else {
+        let Some((kind, field)) = request_kind(&kinds) else {
             return;
         };
         let at = state.viewport.peek().to_world(state.local(Point::new(drop.x, drop.y)));
@@ -920,7 +939,8 @@ pub fn FlowEditor(node_id: String) -> Element {
     } else if warnings > 0 {
         tone_tag(&plural(warnings, "warning"), Tone::Warn)
     } else {
-        tone_tag("compiles", Tone::Ok)
+        // A flow that compiles is the normal case, and says nothing.
+        rsx! {}
     };
     let panel = (state.panel)();
     let drawer_open = (state.drawer)();
@@ -944,7 +964,7 @@ pub fn FlowEditor(node_id: String) -> Element {
                     state.panel.set(if open { None } else { Some(Panel::Inspector) });
                 }
             },
-            header { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
+            header { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
                 if title_renaming.read().as_deref() == Some(node_id.as_str()) {
                     RenameField {
                         id: node_id.clone(),
@@ -1002,7 +1022,7 @@ pub fn FlowEditor(node_id: String) -> Element {
                             let target = delete_id.clone();
                             session.ask(Ask::Confirm {
                                 title: format!("Delete {delete_name}?"),
-                                body: "The flow's file is deleted; its recorded runs stay in the history.".to_owned(),
+                                body: FLOW_DELETE_WARNING.to_owned(),
                                 submit: "Delete".to_owned(),
                                 on_confirm: Rc::new(move || {
                                     let target = target.clone();
@@ -1067,7 +1087,6 @@ pub fn FlowEditor(node_id: String) -> Element {
                             Panel::Settings => rsx! { SettingsPanel {} },
                             Panel::Variables => rsx! { VariablesPanel {} },
                             Panel::Outline => rsx! { OutlinePanel {} },
-                            Panel::Runs => rsx! { RunsPanel {} },
                         }
                     }
                 }
@@ -1090,7 +1109,6 @@ fn Rail(panel: Option<Panel>) -> Element {
             icons::DATA,
         ),
         (Panel::Outline, "flow-rail-outline", "Outline", icons::OUTLINE),
-        (Panel::Runs, "flow-rail-runs", "Runs", icons::HISTORY),
     ];
     rsx! {
         div {

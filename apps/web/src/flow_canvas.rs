@@ -2,21 +2,27 @@
 //! on a dot grid, and the minimap at its bottom left. Every card's parts sit where
 //! `geometry::Layout` puts them, so the handles the edges end on line up without a measurement.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
+use appearance::density::DEFAULT_DENSITY;
 use dioxus::prelude::*;
 use protocol::flow::{
     DynamicPorts, FieldKind, FieldSpec, FlowEditOp, FlowView, KindDescriptor, NodeView, PacketRef, PaletteGroup,
     PortRole, PortSide, PortSource, PortView, Position, Role, ValueShape, duration,
 };
 use serde_json::Value;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 
 use crate::dom;
 use crate::flow_editor::{
-    CANVAS_SELECTOR, FlowState, Io, Selection, Using, cancel_flow, kind_glyph, refused, shown_run,
+    CANVAS_SELECTOR, FlowState, Io, Popup, Selection, Using, cancel_flow, kind_glyph, refused, shown_run,
 };
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::flow_pick::{self, PathPicker, UseMenu};
+use crate::flow_toolbar::Blocks;
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
@@ -92,9 +98,8 @@ const MINIMAP_ZOOM_ROW: f64 = 33.0;
 const MINIMAP_GAP: f64 = 8.0;
 /// The minimap's height with its zoom row, its inset and a gap above it.
 const MINIMAP_ROOM_HEIGHT: f64 = MINIMAP_HEIGHT + MINIMAP_ZOOM_ROW + INSET + MINIMAP_GAP;
-/// What a selected card keeps clear above it for its toolbar and below it for its Input | Output
-/// panel when it is brought into view.
-const REVEAL_ABOVE: f64 = NODE_BAR_GAP + NODE_BAR_HEIGHT + REVEAL_GAP;
+/// What a selected card keeps clear below it for its Input | Output panel when it is brought into
+/// view; above it, `reveal_above` keeps room for its toolbar.
 const REVEAL_BELOW: f64 = IO_GAP + IO_PANEL_SEEN;
 const REVEAL_GAP: f64 = 8.0;
 /// How much of the Input | Output panel a reveal keeps in view: its tabs and the first lines of
@@ -107,7 +112,6 @@ const GLYPH_SIZE: u32 = 18;
 const NO_REQUEST: &str = "Pick a request";
 /// A skip whose cause the engine did not name: an older log, or a skip from a nested flow.
 const SKIPPED_UPSTREAM: &str = "Skipped: a branch upstream was not taken";
-const NO_VALUE: &str = "Run the flow to see the value here.";
 const NO_FIRING: &str = "Run the flow to see what this block took and gave.";
 /// An input whose firing ended before reading it: the Input tab and the card say so.
 const NOT_RESOLVED: &str = "not resolved";
@@ -155,6 +159,9 @@ const NODE_LIFTED: &str = "group/card absolute z-drag rounded-node bg-node shado
 const NODE_DRAGGED: &str =
     "group/card absolute z-drag -translate-y-0.5 rounded-node bg-node shadow-node-lift outline-none";
 /// The border is drawn over the card, so a part's offset is the same with or without it.
+/// A card a run never reached, or skipped: everything under the header fades, its border too, and
+/// the title stays readable in `ink-dim`. Fading the whole card lost the title on a pale ground.
+const FADED: &str = "[&>:not([data-head])]:opacity-42";
 const NODE_EDGE: &str = "pointer-events-none absolute inset-0 rounded-node";
 /// The header band: its own neutral tone over the body, square at the bottom where a `line`
 /// hairline parts it from the body, the card's radius at the top so the card's border wraps both.
@@ -191,7 +198,11 @@ const SWITCH_KNOB: &str = "size-3 rounded-full bg-node";
 /// A number literal steps with the card's own buttons, so the browser's spinner is hidden.
 const LITERAL_NUMBER: &str = "h-full min-w-0 flex-1 bg-transparent font-mono text-xs text-ink tabular-nums outline-none placeholder:text-ink-faint [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const STEPPER: &str = "inline-flex size-5 items-center justify-center rounded-sm text-ink-dim hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent";
-const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center truncate px-3 text-xs text-danger";
+const ERROR_LINE: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-2 px-3 text-xs";
+/// Beside a failed request's error: the way to fix it. Run is the retry, as the tooltip says.
+const ERROR_ACTION: &str =
+    "pointer-events-auto shrink-0 rounded-xs px-1 text-2xs text-ink-dim hover:bg-hover hover:text-ink";
+const ERROR_NEXT: &str = "Open the request to fix it, then press Run to try again.";
 const PORT_ROW: &str = "pointer-events-none absolute inset-x-0 flex items-center gap-3 px-3.5 text-xs text-ink-dim";
 const TYPE_MARK: &str = "relative shrink-0 font-mono text-2xs text-ink-faint";
 /// The data dot on a type mark: a packet went through the port in the run on show.
@@ -216,7 +227,7 @@ const JSON_FIELD: &str = "group/json w-full pr-1 hover:bg-hover";
 const USE_BUTTON: &str = "invisible ml-auto shrink-0 rounded-xs border border-line-strong bg-panel px-1.5 font-sans text-2xs text-ink-dim group-hover/json:visible hover:border-accent hover:text-ink";
 /// A handle's hit square: invisible, centred on the card's edge, the visible bar in its middle.
 const HANDLE_BOX: &str = "group absolute flex items-center justify-center";
-const FLOATING: &str = "absolute z-chrome rounded-md border border-line bg-panel shadow-float";
+const FLOATING: &str = "absolute z-chrome rounded-popover border border-line bg-panel shadow-popover";
 const MINI_BUTTON: &str =
     "flex size-control items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink";
 /// The panel attached under the selected card: the same width, the selection's accent round it.
@@ -226,19 +237,28 @@ const IO_PANEL: &str =
 /// its own rather than over its label.
 const IO_TAB: &str = "flex h-full items-center gap-1.5 rounded-xs border-b-2 border-transparent px-1.5 text-xs text-ink-dim hover:text-ink focus-visible:-outline-offset-2";
 const IO_TAB_ACTIVE: &str = "flex h-full items-center gap-1.5 rounded-xs border-b-2 border-flow-data px-1.5 text-xs font-semibold text-ink focus-visible:-outline-offset-2";
-/// The pill that floats over the selected card: the menus' surface.
 /// The round button on a wire's middle that removes it.
-const WIRE_BUTTON: &str = "absolute z-chrome flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-panel text-ink-dim shadow-float hover:border-danger hover:text-danger";
-const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-full border border-line-strong bg-panel px-1 whitespace-nowrap shadow-float";
-const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-full text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent focus-visible:-outline-offset-2";
+const WIRE_BUTTON: &str = "absolute z-chrome flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-panel text-ink-dim shadow-popover hover:border-danger hover:text-danger";
+/// The bar that floats over the selected card: the popover rung, as every menu and floating bar.
+const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-popover border border-line-strong bg-panel p-1 whitespace-nowrap shadow-popover";
+const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent focus-visible:-outline-offset-2";
+/// Delete rests in the glyph tone like its neighbours and turns danger only under the pointer.
+const NODE_BAR_DELETE: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-danger focus-visible:-outline-offset-2";
+/// An empty canvas's first actions, where the first card will land: `+ Block` a neutral button,
+/// since Run keeps the one accent fill, and "Add a request" quieter beside it.
+const EMPTY_BLOCK: &str = "inline-flex h-control items-center gap-1.5 rounded-sm border border-line-strong bg-control px-2.5 text-xs text-ink hover:bg-hover";
+const EMPTY_REQUEST: &str =
+    "inline-flex h-control items-center rounded-sm px-2.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 const NODE_BAR_SPLIT: &str = "mx-0.5 h-4 w-px bg-line";
-/// How high the bar is, and its gap above the card.
-const NODE_BAR_HEIGHT: f64 = 34.0;
+/// The bar's `p-1` and its border, round a control-sized button.
+const NODE_BAR_PAD: f64 = 4.0;
+const NODE_BAR_BORDER: f64 = 1.0;
+/// The bar's gap above the card.
 const NODE_BAR_GAP: f64 = 8.0;
-/// The width a card's bar needs beside it: five buttons and the split between them.
-const NODE_BAR_ROOM: f64 = 180.0;
-const RUN_FROM_HERE: &str =
-    "Run from here: the engine starts a flow at its start node; starting from one node is not built yet.";
+/// The most buttons the bar holds: open, duplicate, copy id and delete.
+const NODE_BAR_BUTTONS: f64 = 4.0;
+/// What the bar adds to its buttons across: the gaps, the split and its margins, the padding.
+const NODE_BAR_CHROME: f64 = 24.0;
 /// Where a duplicated node lands, from the original.
 const DUPLICATE_OFFSET: f64 = 32.0;
 
@@ -350,23 +370,88 @@ pub fn request_verb(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) 
 
 /// Shows the whole flow, and lets a resize fit it again until the user pans or zooms.
 pub fn fit(mut state: FlowState, scene: Memo<Scene>) {
-    if let Some(bounds) = scene.peek().bounds() {
-        state.viewport.set(Viewport::fit(bounds, clear_area(state)));
+    if let Some(viewport) = scene.peek().fit(clear_area(state)) {
+        state.viewport.set(viewport);
     }
     state.touched.set(false);
 }
 
+/// The node bar's height: a control-sized button in the bar's padding and border, so it follows
+/// the density.
+fn node_bar_height(control: f64) -> f64 {
+    control + 2.0 * (NODE_BAR_PAD + NODE_BAR_BORDER)
+}
+
+/// The width the node bar needs beside a card when there is no room above it.
+fn node_bar_room(control: f64) -> f64 {
+    NODE_BAR_BUTTONS * control + NODE_BAR_CHROME
+}
+
+/// What a revealed card keeps clear above it: its toolbar and the gaps round it.
+fn reveal_above() -> f64 {
+    let control = try_consume_context::<AppearanceStore>().map_or(DEFAULT_DENSITY.tokens().control, |appearance| {
+        appearance.preferences.peek().density.tokens().control
+    });
+    NODE_BAR_GAP + node_bar_height(control) + REVEAL_GAP
+}
+
 /// Pans just far enough that `node`, its toolbar and its panel are clear of what floats.
 pub fn reveal(mut state: FlowState, scene: &Scene, node: &str) {
-    let Some(shape) = scene.node(node) else {
-        return;
-    };
-    let current = *state.viewport.peek();
-    let next = current.reveal(shape.rect, REVEAL_ABOVE, REVEAL_BELOW, clear_area(state));
-    if next != current {
-        state.viewport.set(next);
+    if uncover(state, scene, node) {
         state.touched.set(true);
     }
+}
+
+/// [`reveal`] for a pan the canvas makes on its own: the view still counts as untouched, so the
+/// next resize fits the flow again. Whether it moved.
+fn uncover(mut state: FlowState, scene: &Scene, node: &str) -> bool {
+    let Some(shape) = scene.node(node) else {
+        return false;
+    };
+    let current = *state.viewport.peek();
+    let next = current.reveal(shape.rect, reveal_above(), REVEAL_BELOW, clear_area(state));
+    if next == current {
+        return false;
+    }
+    state.viewport.set(next);
+    true
+}
+
+/// What the canvas last placed its view for: the selection, its size, what the drawer covers and
+/// the card the shown run is at.
+type Placed = (Selection, (f64, f64), f64, Option<String>);
+
+/// The release a press ends with, heard on the window when the canvas misses it.
+const RELEASE_EVENT: &str = "pointerup";
+
+/// Ends a press the canvas never heard released. Pressing a card selects it, and the side panel
+/// that opens for it can slide under the pointer and take the release; a press still held would
+/// keep the canvas from fitting or panning, and drag the card after the next pointer that passes.
+fn use_release_elsewhere(mut gesture: Signal<Option<Gesture>>, mut state: FlowState) {
+    let listener = use_hook(|| {
+        let release = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let on_canvas = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|element| element.closest(CANVAS_SELECTOR).ok().flatten().is_some());
+            if on_canvas || gesture.peek().is_none() {
+                return;
+            }
+            gesture.set(None);
+            state.dragging.set(false);
+            state.detaching.set(None);
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback(RELEASE_EVENT, release.as_ref().unchecked_ref());
+        }
+        Rc::new(release)
+    });
+    use_drop(move || {
+        if let Some(window) = web_sys::window() {
+            let _ =
+                window.remove_event_listener_with_callback(RELEASE_EVENT, listener.as_ref().as_ref().unchecked_ref());
+        }
+    });
 }
 
 /// Whether the minimap has room: not on a narrow canvas, where it would sit under the toolbar,
@@ -457,39 +542,76 @@ pub fn FlowCanvas() -> Element {
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
+    let LookMemo(look) = use_context::<LookMemo>();
     let appearance = use_context::<AppearanceStore>();
     let row = appearance.preferences.read().density.tokens().row;
     let mut gesture = use_signal(|| None::<Gesture>);
     let mut wire_menu = use_signal(|| None::<(String, Anchor)>);
 
     let held = use_memo(move || gesture.read().is_some());
+    use_release_elsewhere(gesture, state);
+    let placed = use_hook(|| Rc::new(RefCell::new(None::<Placed>)));
 
     // The canvas fits the flow once it has nodes, and again on every resize or drawer change
     // until it is panned or zoomed by hand. Edits after the first fit never move the view, and
     // neither does a resize under a held press: pressing a card opens the side panel, and a
     // card refitted mid-drag would leap away from the pointer. The fit waits for the release.
+    //
+    // Then what the canvas is about is panned clear of what floats over it: a card just selected,
+    // or still selected when the side panel or the drawer opens, and otherwise the card the shown
+    // run is at, while the reader has not moved the view. Each pans only on its own change, so a
+    // card the reader panned away from stays where they left it.
     use_effect(move || {
-        let (width, _) = (state.size)();
-        let _ = (state.covered)();
-        if held() || *state.touched.peek() || width <= 0.0 {
+        let size = (state.size)();
+        let covered = (state.covered)();
+        let selected = state.selected.read().clone();
+        let focus = look.read().as_ref().and_then(|(look, ..)| look.focus().cloned());
+        if held() {
+            // A press selects what it lands on and a drag places it by hand: the release pans
+            // for nothing but a resize the press caused.
+            if let Some(last) = placed.borrow_mut().as_mut() {
+                last.0 = selected;
+            }
             return;
         }
-        let bounds = if *state.fitted.peek() {
-            scene.peek().bounds()
-        } else {
-            scene.read().bounds()
-        };
-        let Some(bounds) = bounds else {
+        if size.0 <= 0.0 {
+            return;
+        }
+        let before = placed.replace(Some((selected.clone(), size, covered, focus.clone())));
+        let resized = before
+            .as_ref()
+            .is_none_or(|(_, was, under, _)| (*was, *under) != (size, covered));
+        let touched = *state.touched.peek();
+        if !touched && (resized || !*state.fitted.peek()) {
+            let fitted = if *state.fitted.peek() {
+                scene.peek().fit(clear_area(state))
+            } else {
+                scene.read().fit(clear_area(state))
+            };
+            let Some(fitted) = fitted else {
+                return;
+            };
+            state.viewport.set(fitted);
+            state.fitted.set(true);
+            dom::record("flow-fitted", 1.0);
+        }
+        let Some((was, _, _, focused)) = before else {
             return;
         };
-        state.viewport.set(Viewport::fit(bounds, clear_area(state)));
-        state.fitted.set(true);
-        dom::record("flow-fitted", 1.0);
+        let card = match &selected {
+            Selection::Nodes(nodes) if nodes.len() == 1 && (resized || was != selected) => nodes.first().cloned(),
+            Selection::None if resized || (!touched && focused != focus) => focus,
+            _ => None,
+        };
+        if let Some(card) = card {
+            uncover(state, &scene.peek(), &card);
+        }
     });
 
     let viewport = (state.viewport)();
     let current = gesture.read().clone();
     let empty = scene.read().nodes.is_empty();
+    let popup = (state.popup)();
     let screen = |p: &Point| Point::new(p.x * viewport.zoom + viewport.x, p.y * viewport.zoom + viewport.y);
     let preview = match &current {
         Some(Gesture::Connect { from, to, .. }) => {
@@ -538,6 +660,23 @@ pub fn FlowCanvas() -> Element {
                 if let Ok(size) = event.data().get_content_box_size() {
                     state.size.set((size.width, size.height));
                 }
+            },
+            // The canvas is moved by its view alone, yet the browser scrolls even a clipped box to
+            // bring a focused card into sight. Left alone, that scroll shifts what is drawn away
+            // from where presses land, so it is folded into the view: the card stays in sight and
+            // a press meets what it sees.
+            onscroll: move |_| {
+                let Some(element) = state.canvas.peek().clone() else {
+                    return;
+                };
+                let (left, top) = (f64::from(element.scroll_left()), f64::from(element.scroll_top()));
+                if left == 0.0 && top == 0.0 {
+                    return;
+                }
+                element.set_scroll_left(0);
+                element.set_scroll_top(0);
+                let current = *state.viewport.peek();
+                state.viewport.set(current.panned(-left, -top));
             },
             onwheel: move |event: WheelEvent| {
                 event.prevent_default();
@@ -688,6 +827,15 @@ pub fn FlowCanvas() -> Element {
                     }
                     return;
                 };
+                // A release the canvas never heard: pressing a card opens the side panel, which
+                // can slide under the pointer and take its release. With no button down the press
+                // is over, so a card is not dragged along by a pointer that merely passes by.
+                if event.held_buttons().is_empty() {
+                    gesture.set(None);
+                    state.dragging.set(false);
+                    state.detaching.set(None);
+                    return;
+                }
                 match current {
                     Gesture::Pan { from, origin } => {
                         state.viewport.set(origin.panned(at.x - from.x, at.y - from.y));
@@ -779,8 +927,10 @@ pub fn FlowCanvas() -> Element {
                     Gesture::Move { moved: false, click: Some(Click::Open(request)), .. } => {
                         open_node(workspace, &request);
                     }
+                    // The canvas makes this pan, not the hand: the view stays untouched, so the
+                    // card the next run stops at is still brought into sight.
                     Gesture::Move { node, moved: false, click: None, .. } => {
-                        reveal(state, &scene.peek(), &node);
+                        uncover(state, &scene.peek(), &node);
                     }
                     Gesture::Move { node, moved: false, click: Some(Click::Pick(item)), .. } => {
                         flow_pick::repick(state, &node, &item);
@@ -909,7 +1059,43 @@ pub fn FlowCanvas() -> Element {
             }
             if empty {
                 div { class: "pointer-events-none absolute inset-0 flex items-center justify-center",
-                    p { class: "text-sm text-ink-faint", "Add a block with + Block, or drag a request in from the sidebar." }
+                    div {
+                        id: "flow-empty",
+                        class: "pointer-events-auto relative flex items-center gap-2",
+                        onpointerdown: move |event| event.stop_propagation(),
+                        onkeydown: move |event: KeyboardEvent| {
+                            if event.key() == Key::Escape && state.popup.peek().is_some() {
+                                event.stop_propagation();
+                                state.popup.set(None);
+                            }
+                        },
+                        button {
+                            id: "flow-empty-block",
+                            r#type: "button",
+                            class: EMPTY_BLOCK,
+                            "aria-haspopup": "menu",
+                            "aria-expanded": "{popup == Some(Popup::StartBlocks)}",
+                            onclick: move |_| {
+                                let open = *state.popup.peek() == Some(Popup::StartBlocks);
+                                state.popup.set(if open { None } else { Some(Popup::StartBlocks) });
+                            },
+                            {glyph(icons::ADD, ICON_SIZE, "")}
+                            "Block"
+                        }
+                        button {
+                            id: "flow-empty-request",
+                            r#type: "button",
+                            class: EMPTY_REQUEST,
+                            onclick: move |_| {
+                                state.popup.set(None);
+                                state.add_request(session, workspace);
+                            },
+                            "Add a request"
+                        }
+                        if popup == Some(Popup::StartBlocks) {
+                            Blocks { under: true }
+                        }
+                    }
                 }
             }
         }
@@ -1709,6 +1895,11 @@ fn Card(
         node.type_id.clone()
     };
     let error = summary.and_then(|summary| summary.error.clone());
+    let opens = sections
+        .request
+        .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned);
     let line = sections.summary_in(&config).map(|field| {
         let value = config.get(field.key.as_ref());
         match field.kind {
@@ -1778,11 +1969,9 @@ fn Card(
         (true, false) => NODE_LIFTED,
         _ => NODE,
     };
-    let opacity = if dim || never || skipped.is_some() {
-        "opacity-42"
-    } else {
-        ""
-    };
+    let faded = dim || never || skipped.is_some();
+    let opacity = if faded { FADED } else { "" };
+    let title_ink = if faded { "text-ink-dim" } else { "text-ink" };
     let header_class = if ran {
         HEADER.to_owned()
     } else {
@@ -1819,15 +2008,15 @@ fn Card(
             },
             if entry {
                 span { class: STRIPE, style: "width: {STRIPE_WIDTH}px", "data-stripe": "{id}" }
-                div { class: ENTRY_TITLE, style: "height: {layout.header}px; {inset}",
-                    span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "data-title": "{id}", "{title}" }
+                div { class: ENTRY_TITLE, style: "height: {layout.header}px; {inset}", "data-head": "{id}",
+                    span { class: "min-w-0 flex-1 truncate text-card font-semibold {title_ink}", "data-title": "{id}", "{title}" }
                     {status}
                 }
             } else {
-                div { class: header_class, style: "height: {layout.header}px; {inset}",
+                div { class: header_class, style: "height: {layout.header}px; {inset}", "data-head": "{id}",
                     {glyph(icon, GLYPH_SIZE, &format!("shrink-0 {tint}"))}
                     if node.known {
-                        span { class: "min-w-0 flex-1 truncate text-card font-semibold text-ink", "data-title": "{id}", "{title}" }
+                        span { class: "min-w-0 flex-1 truncate text-card font-semibold {title_ink}", "data-title": "{id}", "{title}" }
                     } else {
                         span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink-dim", "{title}" }
                     }
@@ -1985,7 +2174,22 @@ fn Card(
                 }
             }
             if let (Some(top), Some(error)) = (layout.error, error) {
-                p { class: ERROR_LINE, style: "top: {top}px; height: {layout.error_height}px", title: "{error}", "data-error": "{id}", "{error}" }
+                div { class: ERROR_LINE, style: "top: {top}px; height: {layout.error_height}px", "data-error": "{id}",
+                    if let Some(path) = &opens {
+                        span { class: "min-w-0 flex-1 truncate text-danger", title: "{error}\n{ERROR_NEXT}", "{error}" }
+                        button {
+                            r#type: "button",
+                            tabindex: "-1",
+                            class: ERROR_ACTION,
+                            title: "{ERROR_NEXT}",
+                            "data-open-request": "{path}",
+                            "data-error-open": "{id}",
+                            "Open request"
+                        }
+                    } else {
+                        span { class: "min-w-0 flex-1 truncate text-danger", title: "{error}", "{error}" }
+                    }
+                }
             }
             for (index, (left, right)) in rows.into_iter().enumerate() {
                 div {
@@ -2164,7 +2368,7 @@ fn Card(
                 div { class: BODY, style: "top: {top}px; height: {layout.body_height}px", "data-body": "{id}",
                     match value {
                         Some(value) => rsx! { SinkValue { value } },
-                        None => rsx! { p { class: "text-xs text-ink-faint", "{NO_VALUE}" } },
+                        None => rsx! { p { class: "text-xs text-ink-faint", "{NONE_VALUE}" } },
                     }
                 }
             }
@@ -3113,6 +3317,7 @@ fn NodeToolbar(node: String) -> Element {
     let session = use_context::<SessionStore>();
     let workspace = use_context::<WorkspaceStore>();
     let SceneMemo(scene) = use_context::<SceneMemo>();
+    let appearance = use_context::<AppearanceStore>();
     let viewport = (state.viewport)();
     let Some(rect) = scene.read().node(&node).map(|shape| shape.rect) else {
         return rsx! {};
@@ -3138,6 +3343,8 @@ fn NodeToolbar(node: String) -> Element {
         .and_then(|kind| Sections::of(kind).request)
         .and_then(|field| config.get(field.key.as_ref())?.get("path")?.as_str().map(str::to_owned));
     let has_request = kind.is_some_and(|kind| Sections::of(kind).request.is_some());
+    let control = appearance.preferences.read().density.tokens().control;
+    let bar_height = node_bar_height(control);
     // Above the card, left-aligned with it, but never past the canvas: a card running off the
     // right edge gets its bar pinned to that edge. A card too near the top for it gets the bar
     // beside it, right or else left, so the bar never lies over the card it acts on.
@@ -3145,7 +3352,7 @@ fn NodeToolbar(node: String) -> Element {
     let left = rect.x * viewport.zoom + viewport.x;
     let right = rect.right() * viewport.zoom + viewport.x;
     let card_top = rect.y * viewport.zoom + viewport.y;
-    let above = card_top - NODE_BAR_GAP - NODE_BAR_HEIGHT;
+    let above = card_top - NODE_BAR_GAP - bar_height;
     let (across, top) = if above >= INSET {
         let across = if right > width - INSET {
             format!("left: auto; right: {INSET}px")
@@ -3153,7 +3360,7 @@ fn NodeToolbar(node: String) -> Element {
             format!("left: {}px; right: auto", left.max(INSET))
         };
         (across, above)
-    } else if right + NODE_BAR_GAP + NODE_BAR_ROOM <= width - INSET {
+    } else if right + NODE_BAR_GAP + node_bar_room(control) <= width - INSET {
         (
             format!("left: {}px; right: auto", right + NODE_BAR_GAP),
             card_top.max(INSET),
@@ -3173,17 +3380,8 @@ fn NodeToolbar(node: String) -> Element {
             role: "toolbar",
             "aria-label": "Node actions",
             class: NODE_BAR,
-            style: "{across}; top: {top}px; height: {NODE_BAR_HEIGHT}px",
+            style: "{across}; top: {top}px",
             onpointerdown: move |event| event.stop_propagation(),
-            button {
-                id: "flow-node-run",
-                r#type: "button",
-                class: NODE_BAR_BUTTON,
-                disabled: true,
-                "aria-label": "Run from here",
-                title: RUN_FROM_HERE,
-                {glyph(icons::PLAY, ICON_SIZE, "")}
-            }
             if has_request {
                 button {
                     id: "flow-node-open",
@@ -3222,7 +3420,7 @@ fn NodeToolbar(node: String) -> Element {
             button {
                 id: "flow-node-delete",
                 r#type: "button",
-                class: "{NODE_BAR_BUTTON} text-danger hover:text-danger",
+                class: NODE_BAR_DELETE,
                 "aria-label": "Delete",
                 title: "Delete",
                 onclick: act(NodeAction::Delete, node.clone()),

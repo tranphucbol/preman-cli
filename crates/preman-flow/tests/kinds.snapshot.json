@@ -65,7 +65,7 @@
           "kind": "environment-ref"
         },
         "required": false,
-        "help": "Kept for Postman; preman runs every request with the run's environment."
+        "help": null
       },
       {
         "key": "parseBody",
@@ -88,7 +88,7 @@
           "kind": "key-values"
         },
         "required": false,
-        "help": "Local scope for this request; a connected port feeds each."
+        "help": null
       },
       {
         "key": "scriptsModifyEnvVars",

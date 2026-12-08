@@ -33,7 +33,8 @@ const DROP_INTO: &str = "rounded-xs ring-1 ring-accent ring-inset";
 const RENAME_FIELD: &str =
     "h-control min-w-0 flex-1 rounded-sm border border-accent bg-control px-1 text-xs text-ink outline-none";
 const REFUSED: &str = "pr-gutter pb-1 text-2xs text-danger";
-const FLOW_DELETE_WARNING: &str = "The flow's file is removed from disk; its recorded runs stay in the history. preman has no undo for this, so recover it with git if you need to.";
+/// What deleting a flow does, said the same way wherever a flow can be deleted.
+pub const FLOW_DELETE_WARNING: &str = "Deletes the flow's file. Its runs stay in history. This can't be undone.";
 /// The drag pill's offset from the pointer, as Collections places its own.
 const PILL_OFFSET_PX: f64 = 8.0;
 const ROW_HALF_PX: f64 = 12.0;

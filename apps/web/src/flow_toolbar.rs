@@ -7,7 +7,7 @@ use protocol::flow::{FlowEditOp, KindDescriptor, PaletteGroup};
 use crate::controls::{Choice, Labelled, Select, Tier};
 use crate::dom;
 use crate::flow_canvas::{INSET, SceneMemo, fit};
-use crate::flow_editor::{FlowState, Popup, cancel_flow, group_glyph, kind_glyph};
+use crate::flow_editor::{FlowState, Popup, cancel_flow, kind_glyph};
 use crate::flow_problems::{ProblemsPopover, try_run};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::model::flow::edit::node_position;
@@ -16,27 +16,27 @@ use crate::session::SessionStore;
 use crate::shell::FIELD;
 use crate::workspace::WorkspaceStore;
 
-const BAR: &str = "absolute left-1/2 z-chrome flex -translate-x-1/2 items-center gap-1 rounded-md border border-line bg-panel p-1 shadow-float";
+const BAR: &str = "absolute left-1/2 z-chrome flex -translate-x-1/2 items-center gap-1 rounded-popover border border-line bg-panel p-1 shadow-popover";
 const TOOL: &str = "inline-flex h-control shrink-0 items-center justify-center gap-1.5 rounded-sm px-1.5 text-xs text-ink-dim hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent aria-pressed:bg-selected aria-pressed:text-ink";
 const DIVIDER: &str = "mx-1 h-4 w-px shrink-0 bg-line";
 const RUN: &str = "inline-flex h-control items-center gap-1.5 rounded-l-sm bg-accent pr-2.5 pl-2 text-xs font-medium text-canvas hover:bg-accent/85 disabled:bg-control disabled:text-ink-faint";
 const RUN_OPTIONS: &str = "inline-flex h-control items-center rounded-r-sm border-l border-canvas/40 bg-accent px-1 text-canvas hover:bg-accent/85";
 const CANCEL: &str = "inline-flex h-control items-center gap-1.5 rounded-sm border border-line-strong bg-control px-2.5 text-xs text-ink hover:bg-hover";
-const POPUP: &str =
-    "absolute bottom-full mb-2 flex flex-col rounded-popover border border-line-strong bg-panel shadow-popover";
-const BLOCK_ROW: &str = "flex h-row w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-ink hover:bg-hover focus-visible:bg-hover outline-none";
+const POPUP: &str = "absolute bottom-full mb-2";
+const SURFACE: &str = "flex flex-col rounded-popover border border-line-strong bg-panel shadow-popover";
+/// Where the block menu opens: above the toolbar's `+ Block`, or under the empty canvas's.
+const BLOCKS_ABOVE: &str = "absolute bottom-full right-0 mb-2";
+const BLOCKS_UNDER: &str = "absolute top-full left-1/2 mt-2 -translate-x-1/2";
 /// A block in the menu reads like Postman's tile: the glyph in its own square, the title, and one
 /// line saying what the block does.
 const BLOCK_TILE: &str = "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover outline-none disabled:hover:bg-transparent";
 const TILE_GLYPH: &str = "flex size-control shrink-0 items-center justify-center rounded-sm bg-control";
 const GROUP_LABEL: &str = "flex h-control items-center px-2 text-2xs text-ink-faint";
-const NOT_BUILT: &str = "Not built yet";
 const NO_SCENARIO: &str = "";
 const NO_ENVIRONMENT: &str = "\u{0}none";
 const TAB_BAR_ENVIRONMENT: &str = "\u{0}unchosen";
 const MS_PER_SECOND: f64 = 1000.0;
-/// Below this canvas width the toolbar drops auto layout and the text tool and shows "+ Block"
-/// as its glyph, so it never runs past the canvas's edges.
+/// Below this canvas width the toolbar drops auto layout and shows "+ Block" as its glyph, so it never runs past the canvas's edges.
 const COMPACT_BELOW: f64 = 560.0;
 
 /// The block menu's groups, in the order Postman's own menu lists them.
@@ -200,17 +200,7 @@ pub fn Toolbar(bottom: f64) -> Element {
                     }
                 }
                 if popup == Some(Popup::Blocks) {
-                    Blocks {}
-                }
-            }
-            if !compact {
-                button {
-                    r#type: "button",
-                    class: TOOL,
-                    title: "Text annotations are not built yet",
-                    "aria-label": "Text annotation",
-                    disabled: true,
-                    {glyph(icons::TEXT, ICON_SIZE, "")}
+                    Blocks { under: false }
                 }
             }
         }
@@ -230,10 +220,12 @@ fn arrange_ops(state: FlowState, scene: &crate::model::flow::view::Scene) -> Vec
         .collect()
 }
 
-/// The menu of blocks a flow can hold, from the kinds' descriptors only.
+/// The menu of blocks a flow can hold, from the kinds' descriptors only; `under` opens it below
+/// its button instead of above.
 #[component]
-fn Blocks() -> Element {
+pub fn Blocks(under: bool) -> Element {
     let session = use_context::<SessionStore>();
+    let place = if under { BLOCKS_UNDER } else { BLOCKS_ABOVE };
     let mut query = use_signal(String::new);
     use_effect(move || {
         spawn(async move {
@@ -243,11 +235,14 @@ fn Blocks() -> Element {
     });
     let kinds = session.flow_kinds.read().clone().unwrap_or_default();
     let needle = query.read().trim().to_lowercase();
+    // A kind the engine cannot run yet is left out, and so is a group with none it can: the menu
+    // offers only what a flow can hold today.
     let matches = |kind: &KindDescriptor| {
-        needle.is_empty()
-            || kind.title.to_lowercase().contains(&needle)
-            || kind.type_id.to_lowercase().contains(&needle)
-            || kind.blurb.to_lowercase().contains(&needle)
+        kind.feature.is_none()
+            && (needle.is_empty()
+                || kind.title.to_lowercase().contains(&needle)
+                || kind.type_id.to_lowercase().contains(&needle)
+                || kind.blurb.to_lowercase().contains(&needle))
     };
     let groups: Vec<(PaletteGroup, &str, Vec<KindDescriptor>)> = GROUPS
         .iter()
@@ -259,13 +254,13 @@ fn Blocks() -> Element {
                 .collect();
             (*group, *label, listed)
         })
-        .filter(|(_, _, listed): &(PaletteGroup, &str, Vec<KindDescriptor>)| !listed.is_empty() || needle.is_empty())
+        .filter(|(_, _, listed): &(PaletteGroup, &str, Vec<KindDescriptor>)| !listed.is_empty())
         .collect();
 
     rsx! {
         div {
             id: "flow-blocks",
-            class: "{POPUP} right-0 max-h-96 w-72",
+            class: "{SURFACE} {place} z-menu max-h-96 w-72",
             role: "menu",
             "aria-label": "Blocks",
             div { class: "shrink-0 border-b border-line p-2",
@@ -280,15 +275,9 @@ fn Blocks() -> Element {
                 }
             }
             div { class: "min-h-0 flex-1 overflow-y-auto p-1",
-                for (group, label, listed) in groups {
+                for (_, label, listed) in groups {
                     div { key: "{label}", role: "group", "aria-label": label,
                         div { class: GROUP_LABEL, "{label}" }
-                        if listed.is_empty() {
-                            div { class: "{BLOCK_ROW} text-ink-faint hover:bg-transparent", "aria-disabled": "true",
-                                {glyph(group_glyph(group).0, ICON_SIZE, "text-ink-faint")}
-                                "{NOT_BUILT}"
-                            }
-                        }
                         for kind in listed {
                             BlockRow { key: "{kind.type_id}", kind: kind.clone() }
                         }
@@ -308,7 +297,6 @@ fn BlockRow(kind: KindDescriptor) -> Element {
     let type_id = kind.type_id.to_string();
     let title = kind.title.to_string();
     let blurb = kind.blurb.to_string();
-    let built = kind.feature.is_none();
     rsx! {
         button {
             r#type: "button",
@@ -316,20 +304,17 @@ fn BlockRow(kind: KindDescriptor) -> Element {
             class: BLOCK_TILE,
             "data-kind": "{type_id}",
             title: "{blurb}",
-            disabled: !built,
             onclick: move |_| {
                 state.popup.set(None);
                 let at = state.centre();
                 state.add_node(session, workspace, &type_id, at, None);
             },
             span { class: TILE_GLYPH,
-                {glyph(path, ICON_SIZE, if built { tint } else { "text-ink-faint" })}
+                {glyph(path, ICON_SIZE, tint)}
             }
             span { class: "flex min-w-0 flex-1 flex-col",
-                span { class: if built { "truncate text-xs text-ink" } else { "truncate text-xs text-ink-faint" }, "{title}" }
-                if !built {
-                    span { class: "truncate text-2xs text-ink-faint", "{NOT_BUILT}" }
-                } else if !blurb.is_empty() {
+                span { class: "truncate text-xs text-ink", "{title}" }
+                if !blurb.is_empty() {
                     span { class: "truncate text-2xs text-ink-faint", "{blurb}" }
                 }
             }
@@ -392,7 +377,7 @@ fn RunOptions() -> Element {
     rsx! {
         div {
             id: "flow-run-panel",
-            class: "{POPUP} left-1/2 w-72 -translate-x-1/2 gap-3 p-gutter",
+            class: "{POPUP} {SURFACE} left-1/2 w-72 -translate-x-1/2 gap-3 p-gutter",
             role: "dialog",
             "aria-label": "Run options",
             if !scenarios.is_empty() {

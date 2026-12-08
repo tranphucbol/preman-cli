@@ -7,9 +7,8 @@ use protocol::flow::{FlowView, ScriptsWrite, SettingLayer};
 use serde_json::Value;
 
 use crate::bridge;
-use crate::controls::{Choice, IconButton, Labelled, Select, Tier, hint};
+use crate::controls::{Choice, IconButton, Labelled, Select, Tier};
 use crate::flow_canvas::{SceneMemo, centre_node, outline};
-use crate::flow_drawer::{pick_run, run_choices};
 use crate::flow_editor::{FlowState, Selection};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::flow::problem::readable;
@@ -341,38 +340,6 @@ pub fn OutlinePanel() -> Element {
                             centre_node(state, &scene.peek(), &id);
                         },
                         span { class: "min-w-0 truncate", "{title}" }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// This flow's runs, newest first; a click shows one in the drawer and on the canvas.
-#[component]
-pub fn RunsPanel() -> Element {
-    let mut state = use_context::<FlowState>();
-    let session = use_context::<SessionStore>();
-    let (choices, value) = run_choices(state, session);
-    rsx! {
-        div { id: "flow-runs", class: "flex min-h-0 flex-1 flex-col",
-            PanelHeader { title: "Runs" }
-            if choices.is_empty() {
-                {hint("No runs yet. Run the flow and it shows here.")}
-            }
-            div { class: "flex min-h-0 flex-1 flex-col overflow-y-auto p-1", role: "list",
-                for choice in choices {
-                    button {
-                        key: "{choice.value}",
-                        r#type: "button",
-                        role: "listitem",
-                        "data-run": "{choice.value}",
-                        class: if choice.value == value { "{ROW} bg-selected text-ink" } else { "{ROW} text-ink hover:bg-hover" },
-                        onclick: move |_| {
-                            pick_run(state, session, &choice.value);
-                            state.drawer.set(true);
-                        },
-                        span { class: "min-w-0 truncate", "{choice.label}" }
                     }
                 }
             }

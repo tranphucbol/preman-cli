@@ -35,6 +35,10 @@ const FOLLOW_THRESHOLD_PX: f64 = 40.0;
 const SESSION_PREFIX: &str = "s:";
 const HISTORY_PREFIX: &str = "h:";
 const LOG_ROW: &str = "absolute inset-x-0 flex h-row cursor-default items-center gap-3 px-2 text-left text-xs";
+/// The least width a firing's bar takes on the timeline, however quick it was.
+const BAR_LEAST: f64 = 3.0;
+/// The timeline's scale is labelled at its start, its end and the quarters between.
+const SCALE_STEPS: u32 = 4;
 const LANE_LABEL: &str = "flex h-row w-40 shrink-0 items-center truncate px-2 text-xs text-ink";
 /// Below this drawer width Follow and Copy log fold into "More", so the header's controls fit
 /// beside a run picker and a line of the stop sentence.
@@ -42,6 +46,10 @@ const FOLD_BELOW: f64 = 720.0;
 const EARLIER_VERSION: &str =
     "This run ran an earlier version of the flow. Nodes it ran that the file no longer has are drawn dashed.";
 const NO_ENVIRONMENT: &str = "None";
+/// The Earlier version tag, folded into the picker's label when the drawer is narrow.
+const EARLIER_SHORT: &str = "earlier version";
+/// The run picker gives way to the stop sentence, but never below "13:46:15 failed".
+const PICKER: &str = "min-w-36 max-w-64 shrink";
 
 /// A line of the log as the list draws it.
 enum Shown {
@@ -61,9 +69,12 @@ enum More {
     Copy,
 }
 
-fn picker_label(started: f64, verdict: &str, ms: Option<f64>) -> String {
+/// A run as the picker names it. A narrow drawer keeps the time and the verdict and drops the rest,
+/// so the picker never shrinks to "Run …".
+fn picker_label(started: f64, verdict: &str, ms: Option<f64>, narrow: bool) -> String {
     let clock = dom::local_clock(started);
     match ms {
+        _ if narrow => format!("{clock} {verdict}"),
         Some(ms) => format!("Run {clock} · {verdict} · {}", protocol::flow::duration(ms)),
         None => format!("Run {clock} · {verdict}"),
     }
@@ -80,7 +91,7 @@ fn history_verdict(row: &FlowRunRow) -> &'static str {
 
 /// The runs of this flow, this launch's first and then the recorded ones, newest first; and the
 /// value of the one shown.
-pub fn run_choices(state: FlowState, session: SessionStore) -> (Vec<Choice>, String) {
+fn run_choices(state: FlowState, session: SessionStore, narrow: bool) -> (Vec<Choice>, String) {
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
     let file = state.node_id.read().clone();
@@ -93,7 +104,7 @@ pub fn run_choices(state: FlowState, session: SessionStore) -> (Vec<Choice>, Str
             let ms = (!run.live).then(|| run.span_ms());
             Choice::new(
                 format!("{SESSION_PREFIX}{}", run.id),
-                picker_label(run.started, run.verdict(), ms),
+                picker_label(run.started, run.verdict(), ms, narrow),
             )
         })
         .collect();
@@ -101,7 +112,7 @@ pub fn run_choices(state: FlowState, session: SessionStore) -> (Vec<Choice>, Str
         for row in rows.iter().filter(|row| !session_ids.contains(&row.run_id)) {
             choices.push(Choice::new(
                 format!("{HISTORY_PREFIX}{}", row.id),
-                picker_label(row.started as f64, history_verdict(row), row.duration_ms),
+                picker_label(row.started as f64, history_verdict(row), row.duration_ms, narrow),
             ));
         }
     }
@@ -114,7 +125,7 @@ pub fn run_choices(state: FlowState, session: SessionStore) -> (Vec<Choice>, Str
 }
 
 /// Shows the run a choice of `run_choices` names.
-pub fn pick_run(state: FlowState, session: SessionStore, value: &str) {
+fn pick_run(state: FlowState, session: SessionStore, value: &str) {
     if let Some(run_id) = value.strip_prefix(SESSION_PREFIX) {
         state.open_session_run(run_id);
     } else if let Some(id) = value.strip_prefix(HISTORY_PREFIX).and_then(|id| id.parse().ok()) {
@@ -130,7 +141,8 @@ pub fn RunDrawer() -> Element {
     let mut width = use_signal(|| f64::INFINITY);
     let mut more = use_signal(|| None::<Anchor>);
 
-    let (choices, value) = run_choices(state, session);
+    let folded = width() < FOLD_BELOW;
+    let (mut choices, value) = run_choices(state, session, folded);
     let runs = session.flow_runs.read();
     let replayed = state.replayed.read();
     let file = state.node_id.read().clone();
@@ -139,12 +151,7 @@ pub fn RunDrawer() -> Element {
     let scrubbed = state.scrub.read().is_some();
     let live = run.is_some_and(|run| run.live);
     let follow = (state.follow)();
-    let (sentence, sentence_class) = match run {
-        Some(run) if run.live => (run.sentence(), "text-ink-dim"),
-        Some(run) if run.passed() => (run.sentence(), "text-ink-dim"),
-        Some(run) => (run.sentence(), "text-danger"),
-        None => (String::new(), "text-ink-dim"),
-    };
+    let sentence = run.map(Run::sentence).unwrap_or_default();
     let copy_text = run.map(
         |run| match state.draft.peek().as_ref().and_then(|draft| draft.view.clone()) {
             Some(view) => log_text(run, &view),
@@ -168,8 +175,17 @@ pub fn RunDrawer() -> Element {
     });
     drop(runs);
     drop(replayed);
-
-    let folded = width() < FOLD_BELOW;
+    // A narrow drawer has no room for the tag beside the picker: the shown run's name says it.
+    if folded
+        && earlier
+        && let Some(shown) = choices.iter_mut().find(|choice| choice.value == value)
+    {
+        shown.label = format!("{}, {EARLIER_SHORT}", shown.label);
+    }
+    // How the run ended is said once: in the aside while it shows the end, otherwise in the
+    // header, beside the picker or on its own line when the drawer is narrow.
+    let aside_says_end = has_run && !folded && state.row.read().is_none();
+    let header_says_end = !folded && !aside_says_end;
     let toggle_follow = move || {
         let mut following = state.follow;
         let on = !*following.peek();
@@ -207,7 +223,7 @@ pub fn RunDrawer() -> Element {
                     if choices.is_empty() {
                         span { class: "shrink-0 text-xs text-ink-faint", "No runs yet" }
                     } else {
-                        div { class: "min-w-0 max-w-64 shrink",
+                        div { class: PICKER,
                             Select {
                                 id: "flow-run-picker",
                                 label: "Run",
@@ -219,7 +235,7 @@ pub fn RunDrawer() -> Element {
                             }
                         }
                     }
-                    if earlier {
+                    if earlier && !folded {
                         span {
                             id: "flow-run-earlier",
                             class: "shrink-0 rounded-sm px-1.5 py-px text-2xs {tone_tag_class(Tone::Warn)}",
@@ -227,10 +243,10 @@ pub fn RunDrawer() -> Element {
                             "Earlier version"
                         }
                     }
-                    if !folded {
+                    if header_says_end {
                         span {
                             id: "flow-stop",
-                            class: "line-clamp-2 min-w-0 flex-1 text-xs leading-tight break-words {sentence_class}",
+                            class: "line-clamp-2 min-w-0 flex-1 text-xs leading-tight break-words text-ink",
                             title: "{sentence}",
                             "{sentence}"
                         }
@@ -292,7 +308,7 @@ pub fn RunDrawer() -> Element {
             if folded {
                 p {
                     id: "flow-stop",
-                    class: "line-clamp-2 shrink-0 border-b border-line px-gutter py-1 text-xs leading-tight break-words {sentence_class}",
+                    class: "line-clamp-2 shrink-0 border-b border-line px-gutter py-1 text-xs leading-tight break-words text-ink",
                     title: "{sentence}",
                     "{sentence}"
                 }
@@ -519,9 +535,12 @@ fn Timeline() -> Element {
                 _ if firing.requests.iter().any(|request| request.failed > 0) => "bg-danger",
                 _ => "bg-line-strong",
             };
+            // A firing too quick to see at this scale still gets a bar a reader can find, kept
+            // inside the axis so a bar at the end never scrolls the timeline sideways.
             let bar = |from: f64, until: f64, class| {
                 let left = scale(from);
-                (left, (scale(until) - left).max(2.0), class)
+                let width = (scale(until) - left).max(BAR_LEAST);
+                (left.min((w - width).max(0.0)), width, class)
             };
             let mut bars: Vec<_> = single
                 .iter()
@@ -556,10 +575,22 @@ fn Timeline() -> Element {
         let rect = lanes.peek().as_ref().map(|element| element.get_bounding_client_rect());
         rect.map_or(0.0, |rect| (x - rect.left()) / rect.width().max(1.0) * span)
     };
+    let marks: Vec<(f64, String, &'static str)> = (0..=SCALE_STEPS)
+        .map(|step| {
+            let t = span * f64::from(step) / f64::from(SCALE_STEPS);
+            let align = match step {
+                0 => "",
+                SCALE_STEPS => "-translate-x-full",
+                _ => "-translate-x-1/2",
+            };
+            (scale(t), duration(t), align)
+        })
+        .collect();
 
     rsx! {
-        div { id: "flow-timeline", class: "flex min-h-0 min-w-0 flex-1 overflow-y-auto",
+        div { id: "flow-timeline", class: "flex min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto",
             div { class: "flex shrink-0 flex-col",
+                div { class: "h-row shrink-0 border-b border-line/50" }
                 for (id, title, _, _) in lanes_data.iter() {
                     div { key: "{id}", class: LANE_LABEL, "{title}" }
                 }
@@ -585,6 +616,16 @@ fn Timeline() -> Element {
                 },
                 onpointerup: move |_| pressed.set(false),
                 onpointercancel: move |_| pressed.set(false),
+                div { id: "flow-timeline-scale", class: "relative h-row border-b border-line/50",
+                    for (index, (x, label, align)) in marks.iter().enumerate() {
+                        span {
+                            key: "{index}",
+                            class: "pointer-events-none absolute top-1/2 -translate-y-1/2 font-mono text-2xs whitespace-nowrap text-ink-faint tabular-nums {align}",
+                            style: "left: {x}px",
+                            "{label}"
+                        }
+                    }
+                }
                 for (id, _, bars, ticks) in lanes_data.iter() {
                     div {
                         key: "{id}",
@@ -682,8 +723,13 @@ fn Detail(narrow: bool) -> Element {
             let firing = culprit.and_then(|node| run.fold.latest(node));
             let facts = run_facts(run);
             rsx! {
-                p { class: "text-sm text-ink", "How it ended" }
-                p { id: "flow-detail-stop", class: "text-xs break-words {sentence_class(run)}", "{run.sentence()}" }
+                // A live run's sentence is only "Running.", so it is the heading itself.
+                if run.live {
+                    p { id: "flow-stop", class: "text-sm text-ink", "{run.sentence()}" }
+                } else {
+                    p { class: "text-sm text-ink", "How it ended" }
+                    p { id: "flow-stop", class: "text-xs break-words text-ink", "{run.sentence()}" }
+                }
                 dl { class: "grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs",
                     for (term, value) in facts {
                         dt { key: "{term}", class: "text-ink-faint", "{term}" }
@@ -719,22 +765,10 @@ fn stopped_at(stop: &StopReason) -> Option<&str> {
     }
 }
 
-fn sentence_class(run: &Run) -> &'static str {
-    match run.verdict() {
-        "failed" => "text-danger",
-        _ => "text-ink-dim",
-    }
-}
-
-/// When the run started, how long it took, how much of the flow fired, and what it ran with.
+/// When the run started and what it ran with. How long it took and how much fired are in the
+/// sentence above them, so they are not said again.
 fn run_facts(run: &Run) -> Vec<(&'static str, String)> {
-    let mut facts = vec![
-        ("Started", dom::local_clock(run.started)),
-        ("Took", duration(run.span_ms())),
-    ];
-    let fired = run.fold.nodes.values().filter(|node| node.firings > 0).count();
-    facts.push(("Nodes fired", fired.to_string()));
-    facts.push(("Firings", run.fold.reader.digest.firings.len().to_string()));
+    let mut facts = vec![("Started", dom::local_clock(run.started))];
     if let Some(FlowEvent::RunStart {
         scenario, environment, ..
     }) = run.events.first().map(|envelope| &envelope.event)

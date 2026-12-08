@@ -15,9 +15,9 @@ use super::pick::Reading;
 
 pub const MIN_ZOOM: f64 = 0.25;
 pub const MAX_ZOOM: f64 = 2.0;
-/// The smallest zoom `fit` picks to show a whole flow: below it a card's labels stop reading, so a
-/// larger flow runs off the far edge instead.
-pub const FIT_MIN_ZOOM: f64 = 0.5;
+/// The smallest zoom `fit` picks to show a whole flow: below it a card's `text-2xs` port labels
+/// fall under 9 px and stop reading, so a larger flow runs off the far edge instead.
+pub const FIT_MIN_ZOOM: f64 = 0.8;
 /// The space `fit` leaves around a flow that fits at full size, in screen pixels; a flow that has
 /// to shrink keeps only `FIT_EDGE`, since every pixel of margin is a smaller card.
 const FIT_MARGIN: f64 = 96.0;
@@ -319,6 +319,24 @@ impl Scene {
             .iter()
             .map(|shape| shape.rect)
             .reduce(|all, rect| all.union(&rect))
+    }
+
+    /// The flow's start: its entry card, the leftmost then topmost when there are several.
+    pub fn start(&self) -> Option<&NodeShape> {
+        self.nodes
+            .iter()
+            .filter(|shape| shape.plan.form == Form::Entry)
+            .min_by(|a, b| a.rect.x.total_cmp(&b.rect.x).then(a.rect.y.total_cmp(&b.rect.y)))
+    }
+
+    /// The viewport that shows the whole flow in `area`, and when it is too large to read whole,
+    /// pans on to its start card, where a reader begins.
+    pub fn fit(&self, area: Rect) -> Option<Viewport> {
+        let fitted = Viewport::fit(self.bounds()?, area);
+        Some(match self.start() {
+            Some(start) => fitted.reveal(start.rect, 0.0, 0.0, area),
+            None => fitted,
+        })
     }
 
     /// What a pointer at `world` is over: a port before its node, the topmost (last drawn) node
@@ -1168,12 +1186,12 @@ mod tests {
         assert_eq!((viewport.x, viewport.y), (450.0, 250.0));
         let wide = Viewport::fit(
             Rect {
-                width: 1500.0,
+                width: 1100.0,
                 ..bounds
             },
             screen,
         );
-        assert!(wide.zoom < FIT_MIN_ZOOM.max(0.8) && wide.zoom > FIT_MIN_ZOOM);
+        assert!(wide.zoom < 1.0 && wide.zoom > FIT_MIN_ZOOM);
         let left = wide.x + bounds.x * wide.zoom;
         assert!(
             (left - FIT_EDGE).abs() < 1e-9,
@@ -1186,7 +1204,7 @@ mod tests {
         let bounds = Rect {
             x: 0.0,
             y: 0.0,
-            width: 1600.0,
+            width: 1300.0,
             height: 500.0,
         };
         let insets = Insets {
@@ -1201,7 +1219,7 @@ mod tests {
         let right = viewport.x + bounds.right() * viewport.zoom;
         let bottom = viewport.y + bounds.bottom() * viewport.zoom;
         assert!(
-            viewport.zoom < 0.8 && viewport.zoom >= FIT_MIN_ZOOM,
+            viewport.zoom < 1.0 && viewport.zoom >= FIT_MIN_ZOOM,
             "{}",
             viewport.zoom
         );
@@ -1294,6 +1312,33 @@ mod tests {
         assert_eq!(viewport.zoom, FIT_MIN_ZOOM);
         let start = viewport.to_world(Point::new(FIT_EDGE, 300.0));
         assert!((start.x - 100.0).abs() < 1e-9 && (start.y - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_a_flow_too_large_to_read_whole_when_the_scene_is_fitted_then_its_start_card_is_in_view() {
+        let scene = scene();
+        let area = Insets {
+            right: 60.0,
+            bottom: 300.0,
+            ..Insets::default()
+        }
+        .area(700.0, 600.0);
+        let viewport = scene.fit(area).unwrap_or_else(|| unreachable!());
+        let start = scene.start().unwrap_or_else(|| unreachable!()).rect;
+        let (left, top) = (
+            start.x * viewport.zoom + viewport.x,
+            start.y * viewport.zoom + viewport.y,
+        );
+
+        assert_eq!(viewport.zoom, FIT_MIN_ZOOM);
+        assert!(
+            left >= area.x && left + start.width * viewport.zoom <= area.right(),
+            "{left}"
+        );
+        assert!(
+            top >= area.y && top + start.height * viewport.zoom <= area.bottom(),
+            "{top}"
+        );
     }
 
     #[test]

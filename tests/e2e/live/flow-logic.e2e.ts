@@ -141,8 +141,24 @@ async function state(id: string): Promise<string> {
   return (await $(`#flow-canvas [data-node="${id}"]`).getAttribute("data-state")) ?? "";
 }
 
+/**
+ * Pans the canvas with the wheel until the card that holds `selector` sits near its top, centred:
+ * Fit keeps the cards readable, so a flow this wide runs off the canvas's far edge.
+ */
+async function inView(selector: string): Promise<void> {
+  await browser.execute((target) => {
+    const canvas = document.querySelector<HTMLElement>("#flow-canvas")!;
+    const box = canvas.getBoundingClientRect();
+    const card = document.querySelector(target)!.closest("[data-node]")!.getBoundingClientRect();
+    const deltaX = card.left + card.width / 2 - (box.left + box.width / 2);
+    const deltaY = card.top - (box.top + 48);
+    canvas.dispatchEvent(new WheelEvent("wheel", { deltaX, deltaY, bubbles: true, cancelable: true }));
+  }, selector);
+}
+
 /** A press on a node's header, as a pointer: the canvas reads pointer gestures, not clicks. */
 async function pressHeader(id: string): Promise<void> {
+  await inView(`[data-node="${id}"]`);
   const at = await browser.execute((node) => {
     const rect = document.querySelector(`[data-node="${node}"]`)!.getBoundingClientRect();
     return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + 4) };
@@ -172,6 +188,7 @@ async function pressWhenStill(selector: string): Promise<void> {
  * the canvas is still settling from the last one selects nothing, so it is tried again.
  */
 async function openInSidePanel(selector: string, title: string): Promise<void> {
+  await inView(selector);
   await browser.waitUntil(
     async () => {
       const shown = $("#flow-inspector-title");
