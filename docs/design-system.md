@@ -589,6 +589,16 @@ its own value. The flow's settings panel holds the two layers above it as select
 `Every flow in this workspace`, whose empty choice reads what it inherits (`On, Postman's default`)
 rather than a bare `Default`.
 
+What a request's scripts set in the environment shows on the side panel's Last run tab as a small
+table, never as one sentence of `key=value` pairs: a `text-xs` prose heading naming where it went
+(`Saved to QC.environment.yaml`) or, in the warn tone with its glyph, why it did not (`Not saved:
+scripts may not update the environment (from the flow)`), then rows of the density's `h-row` in a
+`border-line` frame with `Variable`, `Before` when the earlier value is known, and `Value` columns.
+Names are mono `text-ink`, the earlier value `text-ink-faint` and the new one full ink; an empty
+value reads a muted `empty` in the prose font and a variable the file did not have `not set`. A
+value keeps to one line with an ellipsis, carries its whole self in the tooltip and copies on a
+click, turning `text-ok` for a moment.
+
 The path picker opens at the input a wire was dropped on, or at a chip pressed: a popover surface
 titled `Select from <block>`, a filter, the source port's last output as rows of the JSON tree
 (the picked row in `bg-selected`), the path field with its completions, the variable's name with

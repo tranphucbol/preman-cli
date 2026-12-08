@@ -46,6 +46,54 @@ method: GET
 order: 60
 `;
 
+/** A script that sets twenty values, as a refund flow's first request does. */
+const LONG_VALUE = "251208_000123456789_refund_core_fx_order_request_with_a_long_suffix";
+const MANY: [string, string][] = [
+  ["order_no", "<query>"],
+  ["ac_app_trans_id", LONG_VALUE],
+  ["ac_order_no", "251208000000123"],
+  ["ac_fee_amount", ""],
+  ["ac_currency", "VND"],
+  ["ac_amount", "150000"],
+  ["ac_app_id", "2554"],
+  ["ac_app_time", "1796601600000"],
+  ["ac_user_id", "201209000000007"],
+  ["ac_product_code", "FX001"],
+  ["ac_merchant_id", "m-001"],
+  ["ac_refund_reason", "customer asked"],
+  ["ac_trans_status", "1"],
+  ["ac_zp_trans_id", "251208000000456"],
+  ["ac_bank_code", "ZPVCB"],
+  ["ac_channel", "app"],
+  ["ac_discount_amount", "0"],
+  ["ac_order_type", "PAY"],
+  ["ac_payment_method", "WALLET"],
+  ["ac_callback_url", "https://merchant.example/callback/refund"],
+];
+const MANY_KEYS = MANY.map(([key]) => key);
+const MANY_REQUEST = `$kind: http-request
+name: Save Order
+url: "{{http_url}}/echo?order=${NEW_ORDER}"
+method: GET
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const order = pm.response.json().query.order;
+      const values = ${JSON.stringify(Object.fromEntries(MANY))};
+      for (const [key, value] of Object.entries(values)) {
+        pm.environment.set(key, value === "<query>" ? order : value);
+      }
+order: 50
+`;
+/**
+ * What the environment held before: all of them but the refund reason, each with another value,
+ * since a value set to what the file already holds is no write and no row.
+ */
+const MANY_BEFORE = MANY.filter(([key]) => key !== "order_no" && key !== "ac_refund_reason")
+  .map(([key], index) => `  - key: ${key}\n    value: 'old-${index}'\n`)
+  .join("");
+
 type Json = Record<string, unknown>;
 
 function route(request: IncomingMessage, response: ServerResponse): void {
@@ -224,10 +272,8 @@ describe("a request block's scripts and the environment file, run by the real en
     keep("after-on");
     // Save Order's last run says what it wrote, and where.
     await $("#flow-tab-last-run").click();
-    await browser.waitUntil(
-      async () => (await $("#flow-inspector").getText()).includes(`saved order_no=${NEW_ORDER} → postman/environments`),
-      { timeoutMsg: "Save Order's last run never said what it saved" },
-    );
+    await written("saved", "Saved to QC.environment.yaml", 1);
+    await expect($('[data-env-row="order_no"]')).toHaveText(expect.stringContaining(NEW_ORDER));
     await shoot("flow-env-on");
   });
 
@@ -251,7 +297,7 @@ describe("a request block's scripts and the environment file, run by the real en
     await run();
     await sent(OLD_ORDER);
     expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toBe(before_run);
-    await lastRun(`not saved order_no=${NEW_ORDER}: scripts may not update the environment (from the flow)`);
+    await lastRun("Not saved: scripts may not update the environment (from the flow)");
     keep("after-flow-off");
     keepSettings("flow-off");
     await shoot("flow-layers-flow-off-run");
@@ -276,7 +322,7 @@ describe("a request block's scripts and the environment file, run by the real en
     await run();
     await sent(OLD_ORDER);
     expect(readFileSync(ENVIRONMENT_FILE, "utf8")).toBe(before_run);
-    await lastRun(`not saved order_no=${NEW_ORDER}: scripts may not update the environment (from the workspace)`);
+    await lastRun("Not saved: scripts may not update the environment (from the workspace)");
     keep("after-workspace-off");
     keepSettings("workspace-off");
     await shoot("flow-layers-workspace-off");
@@ -292,6 +338,49 @@ describe("a request block's scripts and the environment file, run by the real en
     keep("after-workspace-on");
     keepSettings("workspace-on");
     await shoot("flow-layers-workspace-on");
+  });
+
+  it("givenAScriptSettingTwentyValues_whenSaved_thenLastRunListsThemOneARow", async () => {
+    writeFileSync(join(WORKSPACE, "postman", "collections", "orders", "Save Order.request.yaml"), MANY_REQUEST);
+    writeFileSync(ENVIRONMENT_FILE, `${before_run}${MANY_BEFORE}`);
+    await run();
+    await config();
+    await $("#flow-tab-last-run").click();
+    await written("saved", "Saved to QC.environment.yaml", MANY_KEYS.length);
+    const table = $('#flow-inspector [data-env-write="saved"]');
+    await expect(table.$("thead")).toHaveText(expect.stringContaining("Before"));
+    await expect($('[data-env-row="order_no"]')).toHaveText(expect.stringContaining(`${OLD_ORDER}${NEW_ORDER}`));
+    await expect($('[data-env-row="order_no"] [data-changed]')).toHaveAttribute("data-changed", "true");
+    // An empty value says so in words, and so does a variable the environment did not have.
+    await expect($('[data-env-row="ac_fee_amount"] [data-changed]')).toHaveText("empty");
+    await expect($('[data-env-row="ac_refund_reason"]')).toHaveText(expect.stringContaining("not set"));
+    // A long value stays on one line with its whole self in the tooltip.
+    const long = $('[data-env-row="ac_app_trans_id"] [data-changed]');
+    await expect(long).toHaveAttribute("title", LONG_VALUE);
+    const cut = await browser.execute(
+      (cell) =>
+        getComputedStyle(cell).textOverflow === "ellipsis" &&
+        (cell.firstElementChild?.getBoundingClientRect().width ?? 0) > cell.getBoundingClientRect().width,
+      await long.getElement(),
+    );
+    expect(cut).toBe(true);
+    await long.click();
+    await expect(long).toHaveAttribute("data-copied", "true");
+    await shoot("flow-env-saved-table");
+  });
+
+  it("givenTheWorkspaceSayingOffAgain_whenRun_thenTheRefusedValuesAreATableUnderTheirReason", async () => {
+    await settle("workspace", "off");
+    writeFileSync(ENVIRONMENT_FILE, `${before_run}${MANY_BEFORE}`);
+    await run();
+    await config();
+    await $("#flow-tab-last-run").click();
+    await written(
+      "refused",
+      "Not saved: scripts may not update the environment (from the workspace)",
+      MANY_KEYS.length,
+    );
+    await shoot("flow-env-refused-table");
   });
 });
 
@@ -341,11 +430,29 @@ async function sent(order: string): Promise<void> {
   });
 }
 
-/** Save Order's last run, which says what its script set and whether it was written. */
-async function lastRun(said: string): Promise<void> {
+/** Save Order's last run, whose table says what its script set and that none of it was written. */
+async function lastRun(heading: string): Promise<void> {
   await config();
   await $("#flow-tab-last-run").click();
-  await browser.waitUntil(async () => (await $("#flow-inspector").getText()).includes(said), {
-    timeoutMsg: `Save Order's last run never said: ${said}`,
-  });
+  await written("refused", heading, 1);
+  await expect($('[data-env-row="order_no"]')).toHaveText(expect.stringContaining(NEW_ORDER));
+}
+
+/** Waits for the last run's table of written values to have this heading and this many rows. */
+async function written(kind: "saved" | "refused", heading: string, rows: number): Promise<void> {
+  let seen = "nothing";
+  await browser
+    .waitUntil(
+      async () => {
+        seen = await $("#flow-inspector").getText();
+        const table = $(`#flow-inspector [data-env-write="${kind}"]`);
+        if (!(await table.isExisting())) return false;
+        const text = await table.$("p").getText();
+        return text === heading && (await table.$$("[data-env-row]").length) === rows;
+      },
+      { timeoutMsg: `the last run never showed "${heading}" over ${rows} rows` },
+    )
+    .catch((error: unknown) => {
+      throw new Error(`${String(error)}; the side panel read: ${seen}`);
+    });
 }

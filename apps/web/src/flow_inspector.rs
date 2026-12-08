@@ -26,6 +26,7 @@ use crate::model::flow::pick::Reading;
 use crate::model::flow::problem::{Concern, Problem, problem_of};
 use crate::model::flow::run::{Run, lineage_of};
 use crate::model::flow::view::{Sections, chosen, option_label};
+use crate::model::flow::write::{WriteTable, write_table};
 use crate::model::tree::Tree;
 use crate::session::SessionStore;
 use crate::shell::{AppearanceStore, FIELD};
@@ -67,6 +68,25 @@ const NO_CONFIGURATION: &str = "Select a configuration";
 const STRING_TYPE: &str = "string";
 /// The types a configuration's value is read as, and how the panel names each.
 const CONFIGURATION_TYPES: [(&str, &str); 3] = [("string", "Text"), ("number", "Number"), ("boolean", "Bool")];
+/// What a request's scripts set in the environment, one row a variable, the rules stopping at the
+/// frame as a settings table's do.
+const WRITE_FRAME: &str = "rounded-sm border border-line px-2";
+const WRITE_TABLE: &str = "w-full table-fixed border-collapse text-2xs";
+const WRITE_HEAD_ROW: &str = "h-row border-b border-line-strong";
+const WRITE_ROW: &str = "h-row border-b border-line last:border-b-0";
+const WRITE_HEAD_CELL: &str = "truncate px-2 text-left font-normal text-ink-faint first:pl-0 last:pr-0";
+const WRITE_NAME: &str = "truncate px-2 pl-0 font-mono text-ink";
+/// A value: one line, the whole of it in the tooltip, copied on a click.
+const WRITE_VALUE: &str = "cursor-copy truncate px-2 font-mono last:pr-0 data-[copied=true]:text-ok";
+/// A value the request changed, in full ink beside the faint one it replaced. Not a fill: the
+/// runner reports only values that differ from the file, so nearly every row is one, and a fill
+/// on every row marks nothing.
+const WRITE_CHANGED: &str = "text-ink";
+/// What an empty value or a variable the environment did not have reads as: words, not a bare `=`.
+const WRITE_ABSENT: &str = "font-sans text-ink-faint";
+const EMPTY_VALUE: &str = "empty";
+const NOT_SET: &str = "not set";
+const COPIED_MS: u32 = 1500;
 
 pub fn log_tone_class(tone: LogTone) -> &'static str {
     match tone {
@@ -1364,8 +1384,8 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
             for note in firing.notes.iter() {
                 p { class: "text-xs text-ink-dim", "{note}" }
             }
-            for write in firing.writes.iter() {
-                p { class: "text-xs text-ink-dim", {write.sentence()} }
+            for (index, write) in firing.writes.iter().enumerate() {
+                WrittenValues { key: "{index}", table: write_table(write) }
             }
             if !lineage.chain.is_empty() {
                 p { class: SECTION, "Where this came from" }
@@ -1388,6 +1408,87 @@ pub fn firing_detail(state: FlowState, run: &Run, firing: &Firing, type_id: &str
                 }
             }
         }
+    }
+}
+
+/// What a request's scripts set in the environment: saved to its file, or refused and why.
+#[component]
+fn WrittenValues(table: WriteTable) -> Element {
+    let copied = use_signal(|| None::<usize>);
+    let tone = if table.refused { "text-warn" } else { "text-ink" };
+    let title = table.file.clone().unwrap_or_default();
+    // The name is what a reader looks for, so it keeps the widest share; Before is the one to cut.
+    let width = if table.before { "w-2/5" } else { "w-1/2" };
+    rsx! {
+        div { class: "flex flex-col gap-1 pt-2", "data-env-write": if table.refused { "refused" } else { "saved" },
+            p { class: "flex items-center gap-1.5 text-xs {tone}", title: "{title}",
+                if table.refused {
+                    {glyph(icons::WARNING_FILL, MARK_SIZE, "shrink-0")}
+                }
+                span { class: "min-w-0", "{table.heading}" }
+            }
+            div { class: WRITE_FRAME,
+                table { class: WRITE_TABLE,
+                    thead {
+                        tr { class: WRITE_HEAD_ROW,
+                            th { class: "{WRITE_HEAD_CELL} {width}", "Variable" }
+                            if table.before {
+                                th { class: "{WRITE_HEAD_CELL} w-1/4", "Before" }
+                            }
+                            th { class: WRITE_HEAD_CELL, "Value" }
+                        }
+                    }
+                    tbody {
+                        for (index, row) in table.rows.iter().enumerate() {
+                            tr { key: "{row.key}", class: WRITE_ROW, "data-env-row": "{row.key}",
+                                td { class: WRITE_NAME, title: "{row.key}", "{row.key}" }
+                                if table.before {
+                                    td { class: "{WRITE_VALUE} text-ink-faint", title: row.before.clone().unwrap_or_default(),
+                                        onclick: copy_on_click(row.before.clone().unwrap_or_default(), index, copied),
+                                        {written(row.before.as_deref(), false)}
+                                    }
+                                }
+                                td {
+                                    class: "{WRITE_VALUE} text-ink-dim",
+                                    title: "{row.value}",
+                                    "data-changed": if row.changed && table.before { "true" } else { "false" },
+                                    "data-copied": if copied() == Some(index) { "true" } else { "false" },
+                                    onclick: copy_on_click(row.value.clone(), index, copied),
+                                    {written(Some(&row.value), row.changed && table.before)}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A cell's words: the value, `empty` for an empty one, `not set` for a variable the environment
+/// did not have.
+fn written(value: Option<&str>, changed: bool) -> Element {
+    match value {
+        None => rsx! { span { class: WRITE_ABSENT, "{NOT_SET}" } },
+        Some("") => rsx! { span { class: WRITE_ABSENT, "{EMPTY_VALUE}" } },
+        Some(value) if changed => rsx! { span { class: WRITE_CHANGED, "{value}" } },
+        Some(value) => rsx! { "{value}" },
+    }
+}
+
+/// Copies a cell's whole value; the row says so for a moment.
+fn copy_on_click(text: String, index: usize, mut copied: Signal<Option<usize>>) -> impl FnMut(MouseEvent) {
+    move |_| {
+        let text = text.clone();
+        spawn(async move {
+            if dom::copy_text(&text).await {
+                copied.set(Some(index));
+                dom::sleep(COPIED_MS).await;
+                if copied() == Some(index) {
+                    copied.set(None);
+                }
+            }
+        });
     }
 }
 

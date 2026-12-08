@@ -8,3 +8,4 @@ pub mod pick;
 pub mod problem;
 pub mod run;
 pub mod view;
+pub mod write;
