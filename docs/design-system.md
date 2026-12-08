@@ -581,7 +581,13 @@ The panel clips its corners, so its tabs and its pin draw their focus ring inwar
 padding, as a toolbar pill's buttons do. On the Output side a field shows a quiet `Use` button
 on hover, which offers the request blocks after this one and wires the field to a new variable.
 Anything else is edited in the side panel's Config tab, where a request variable switches between
-`Value` and `From input` with a two-button switch in the chrome tier.
+`Value` and `From input` with a two-button switch in the chrome tier. A setting a block may leave
+unset, as whether its scripts update the environment, is a checkbox with a faint `text-2xs` line
+after it naming where its value comes from (`On, from the flow`, `Off, from the workspace`,
+`On, Postman's default`, or `set on this block`), and a quiet `Inherit` button while the block has
+its own value. The flow's settings panel holds the two layers above it as selects, `This flow` and
+`Every flow in this workspace`, whose empty choice reads what it inherits (`On, Postman's default`)
+rather than a bare `Default`.
 
 The path picker opens at the input a wire was dropped on, or at a chip pressed: a popover surface
 titled `Select from <block>`, a filter, the source port's last output as rows of the JSON tree

@@ -572,10 +572,23 @@ A Request block's "Allow scripts to update environment variables" (`scriptsModif
 what happens to what its scripts set with `pm.environment.set`. On, the values are written to the
 run's environment file when the request ends, as `preman run` writes them: the blocks after it send
 them, and so does the next run, and the log notes `saved order_no=o-42 → postman/environments/QC.environment.yaml`.
-Off, or not in the file, nothing is written and the next block reads the file as it was. A block
-the app adds starts with it on, as in Postman. Only environment values are written: request
-variables and `--var` never are. `--no-save` writes nothing for the whole run.
-`trackGlobalEnvironment` is kept for Postman and not read (record 114).
+Off, nothing is written, the next block reads the file as it was, and the log says what was not
+saved and why: `not saved order_no=o-42: scripts may not update the environment (from the flow)`.
+A block without the key reads the flow's default, then the workspace's, then on, Postman's default.
+Both defaults live in `.postman/preman.yaml`, which Postman does not read, and the app sets them in
+the flow's settings panel:
+
+```yaml
+flows:
+  scriptsModifyEnvVars: false # every flow in this workspace
+  files:
+    postman/flows/Normal Refund.flow:
+      scriptsModifyEnvVars: true # this flow
+```
+
+A block the app adds writes no key, so it follows the flow. Only environment values are written:
+request variables and `--var` never are. `--no-save` writes nothing for the whole run, whatever a
+layer says. `trackGlobalEnvironment` is kept for Postman and not read (records 114 and 115).
 
 ### Logic and loop blocks
 

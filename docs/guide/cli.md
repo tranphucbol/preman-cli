@@ -105,8 +105,11 @@ wire, `2` transport (also a timeout or a cancel), `3` a business `return_code`, 
 `--timeout` (5 minutes) bounds the run, `--idle` (30 s) ends a run whose listeners hear nothing,
 `--until output` ends it at the first packet an Output node gets, and `--max-loop` (1000) is how many
 times a block on a polling cycle may run. A Request block whose "Allow scripts to update environment
-variables" is on writes what its scripts set to the environment file, as `preman run` does;
-`--no-save` turns that off for the run. A firing inside a For or Repeat loop ends its line with its
+variables" is on writes what its scripts set to the environment file, as `preman run` does, and
+prints `saved …` under its line. A block without the setting takes the flow's default, then the
+workspace's, both in `.postman/preman.yaml`, then on; when the answer is off it prints
+`not saved order_no=o-42: scripts may not update the environment (from the flow)` instead.
+`--no-save` turns writing off for the run, whatever any of them says. A firing inside a For or Repeat loop ends its line with its
 pass, `[3/10]`. `--log` writes every event as one JSON line as it happens. The run is kept in
 [History](history.md) unless `PREMAN_HISTORY=off`. The logic and loop blocks are in
 [the reference](../reference.md#logic-and-loop-blocks).

@@ -1,6 +1,8 @@
 # 114: A Request block writes the environment when Postman's setting allows it
 
-Status: Accepted
+Status: Accepted; a block without the setting is read by
+[115](115-whether-scripts-write-the-environment-is-layered.md) instead, and new blocks no longer
+write it
 
 ## Decision
 
