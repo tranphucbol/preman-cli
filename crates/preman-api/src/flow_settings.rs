@@ -14,7 +14,7 @@ use preman_workspace::discover::{
 };
 use preman_workspace::text::read_utf8;
 use preman_yaml::Value;
-use preman_yaml::edit_in::{Step, delete_in, set_in};
+use preman_yaml::edit_in::{Step, delete_in, rename_key_in, set_in};
 use preman_yaml::parse::{Mode, parse};
 
 /// Whose setting a write changes.
@@ -48,6 +48,28 @@ pub fn set_scripts_write(
         },
     };
     write_file_atomic(&file, &written)
+}
+
+/// Moves each flow's setting from its old path to its new one, `(from, to)` from the workspace
+/// root, when it has one: a renamed or moved flow keeps what it said (decision 116). Only the
+/// keys change.
+pub fn move_flow_settings(dir: &str, moves: &[(String, String)]) -> Result<(), PremanError> {
+    let ws = require_workspace(dir)?;
+    let file = preman_config_path(&ws);
+    if !Path::new(&file).exists() {
+        return Ok(());
+    }
+    let original = read(&file)?;
+    let mut text = original.clone();
+    for (from, to) in moves {
+        let key = |k: &str| Step::Key(k.to_string());
+        let path = [key(FLOWS_KEY), key(FLOW_FILES_KEY), key(from)];
+        text = rename_key_in(&text, &path, to).map_err(PremanError::new)?;
+    }
+    if text == original {
+        return Ok(());
+    }
+    write_file_atomic(&file, &text)
 }
 
 fn setting_path(scope: SettingScope<'_>) -> Vec<Step> {

@@ -486,6 +486,25 @@ pub fn record(connection: &Connection, id: i64) -> rusqlite::Result<Option<FlowR
     }))
 }
 
+/// Gives the runs of each moved flow file its new path, so its history follows a rename or a
+/// move into a folder (decision 116). Answers how many runs changed.
+pub fn move_files(
+    connection: &mut Connection,
+    root: &str,
+    moves: &[(String, String)],
+) -> rusqlite::Result<usize> {
+    let transaction = connection.transaction()?;
+    let mut changed = 0;
+    for (from, to) in moves {
+        changed += transaction.execute(
+            "UPDATE flow_runs SET file = ?3 WHERE root = ?1 AND file = ?2",
+            params![root, from, to],
+        )?;
+    }
+    transaction.commit()?;
+    Ok(changed)
+}
+
 pub fn delete(connection: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     let root: Option<String> = connection
         .query_row(

@@ -659,6 +659,34 @@ fn given_a_claim_after_the_run_when_attributed_then_the_row_becomes_the_agents()
 }
 
 #[test]
+fn given_a_flow_moved_into_a_folder_when_its_runs_are_listed_then_they_follow_it() {
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    let mut run = Run::new("flow-moved");
+    run.end(Vec::new());
+    record(&history, &run);
+    let of = |file: &str| {
+        history
+            .flow_runs(&FlowRunQuery {
+                root: ROOT.to_owned(),
+                file: Some(file.to_owned()),
+                limit: None,
+            })
+            .unwrap()
+            .len()
+    };
+    history.move_flow_runs(
+        ROOT,
+        vec![(
+            "postman/flows/login-profile.flow".to_owned(),
+            "postman/flows/Logins/login-profile.flow".to_owned(),
+        )],
+    );
+    history.flush();
+    assert_eq!(of("postman/flows/login-profile.flow"), 0);
+    assert_eq!(of("postman/flows/Logins/login-profile.flow"), 1);
+}
+
+#[test]
 fn given_references_when_found_then_last_a_number_and_a_run_id_resolve() {
     let (_dir, _fake, history) = opened(HistorySettings::default());
     for id in ["flow-a", "flow-b"] {

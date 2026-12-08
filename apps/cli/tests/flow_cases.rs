@@ -449,6 +449,107 @@ fn given_a_name_two_flows_share_when_run_then_the_error_lists_both() {
     assert!(stderr(&unknown).contains("no flow \"nope\" in this workspace"));
 }
 
+/// Moves login-profile into `postman/flows/Refunds/Admin` and leaves a twin of its file name in
+/// `postman/flows/Archive` (decision 116).
+fn foldered(case: &Case) -> (PathBuf, PathBuf) {
+    let inner = case.flow("Refunds/Admin");
+    std::fs::create_dir_all(&inner).expect("the folders");
+    let moved = inner.join("login-profile.flow");
+    std::fs::rename(case.flow("login-profile.flow"), &moved).expect("moved");
+    let archive = case.flow("Archive");
+    std::fs::create_dir_all(&archive).expect("the archive");
+    let twin = archive.join("login-profile.flow");
+    let text = std::fs::read_to_string(&moved).expect("the flow");
+    std::fs::write(
+        &twin,
+        text.replacen("\"Login then profile\"", "\"Archived login\"", 1),
+    )
+    .expect("the twin");
+    (moved, twin)
+}
+
+#[test]
+fn given_a_flow_in_a_folder_when_run_by_its_path_or_its_name_then_it_runs() {
+    let case = Case::new();
+    foldered(&case);
+    let url = format!("http_url={}", origin());
+    for given in [
+        "postman/flows/Refunds/Admin/login-profile.flow",
+        "Login then profile",
+    ] {
+        let output = case.preman(&[
+            "flow",
+            "run",
+            given,
+            "-e",
+            "QC",
+            "--input",
+            &url,
+            "--input",
+            "user=admin",
+        ]);
+        let text = stdout(&output);
+        assert_eq!(code(&output), 0, "{given}: {text}{}", stderr(&output));
+        assert!(
+            text.lines()
+                .last()
+                .is_some_and(|line| line.starts_with("Completed in ")),
+            "{text}"
+        );
+    }
+    let lint = case.preman(&["flow", "lint", "Archived login"]);
+    assert_eq!(code(&lint), 0, "{}", stderr(&lint));
+}
+
+#[test]
+fn given_one_file_name_in_two_folders_when_run_by_it_then_the_error_lists_both() {
+    let case = Case::new();
+    foldered(&case);
+    let output = case.preman(&["flow", "run", "login-profile"]);
+    assert_eq!(code(&output), 1);
+    let text = stderr(&output);
+    assert!(text.contains("\"login-profile\" names 2 flows"), "{text}");
+    assert!(
+        text.contains("postman/flows/Refunds/Admin/login-profile.flow (Login then profile)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("postman/flows/Archive/login-profile.flow (Archived login)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn given_flows_in_folders_when_listed_then_each_shows_its_folder() {
+    let case = Case::new();
+    foldered(&case);
+    let list: Value =
+        serde_json::from_str(&stdout(&case.preman(&["flow", "list", "--json"]))).expect("JSON");
+    let ids: Vec<&str> = list["flows"]
+        .as_array()
+        .expect("flows")
+        .iter()
+        .filter_map(|flow| flow["id"].as_str())
+        .collect();
+    assert!(
+        ids.contains(&"postman/flows/Refunds/Admin/login-profile.flow"),
+        "{ids:?}"
+    );
+    assert!(
+        ids.contains(&"postman/flows/Archive/login-profile.flow"),
+        "{ids:?}"
+    );
+    let human = stdout(&case.preman(&["flow", "list"]));
+    let line = human
+        .lines()
+        .find(|line| line.contains("Login then profile"))
+        .expect("its line");
+    assert!(
+        line.contains("postman/flows/Refunds/Admin/login-profile.flow"),
+        "{human}"
+    );
+}
+
 #[test]
 fn given_flow_list_and_kinds_when_asked_for_json_then_each_reads_back() {
     let case = Case::new();

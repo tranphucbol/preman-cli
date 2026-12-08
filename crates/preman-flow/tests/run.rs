@@ -221,6 +221,45 @@ fn given_a_start_with_scenario_rows_when_a_scenario_is_chosen_then_its_values_ar
 }
 
 #[test]
+fn given_a_module_flow_in_a_folder_when_its_path_is_another_machines_then_the_folder_or_the_name_finds_it()
+ {
+    let ws = Ws::new();
+    let folder = ws.flow_path("Refunds");
+    std::fs::create_dir(&folder).expect("a folder of flows");
+    std::fs::rename(ws.flow_path("nested.flow"), folder.join("nested.flow")).expect("moved");
+    let compiled = ws.compile("with-module.flow").expect("compiles");
+    assert_eq!(
+        compiled.warnings,
+        vec!["module flow \"/Users/someone/Postman/flows/nested.flow\" not found; using postman/flows/Refunds/nested.flow".to_owned()]
+    );
+
+    let text = std::fs::read_to_string(ws.flow_path("with-module.flow")).expect("read");
+    let elsewhere = "C:\\\\Users\\\\someone\\\\repo\\\\postman\\\\flows\\\\Refunds\\\\nested.flow";
+    let pointed = text.replace("/Users/someone/Postman/flows/nested.flow", elsewhere);
+    std::fs::write(ws.flow_path("pointed.flow"), pointed).expect("written");
+    let compiled = ws.compile("pointed.flow").expect("compiles");
+    assert_eq!(
+        compiled.warnings,
+        vec![
+            "module flow \"C:\\Users\\someone\\repo\\postman\\flows\\Refunds\\nested.flow\" not found; using postman/flows/Refunds/nested.flow"
+                .to_owned()
+        ]
+    );
+
+    std::fs::copy(folder.join("nested.flow"), ws.flow_path("nested.flow")).expect("a twin");
+    let error = ws
+        .compile("with-module.flow")
+        .expect_err("two flows of that name");
+    assert!(
+        error.message.contains(
+            "module flow \"/Users/someone/Postman/flows/nested.flow\" not found, and 2 flows have its file name"
+        ),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn given_a_module_node_when_run_then_the_nested_flow_outputs_become_its_ports() {
     let ws = Ws::new();
     let compiled = ws.compile("with-module.flow").expect("compiles");

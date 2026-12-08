@@ -83,6 +83,8 @@ const HOST_FAILURE_EVENT: &str = "host-failure";
 /// `logLines`: the streamed log's batches.
 const LOG_LINES_EVENT: &str = "log-lines";
 const SHARED_PROTO_ROOT_ENV: &str = "PREMAN_SHARED_PROTO_ROOT";
+/// A moved id that is a flow's file, not a folder of flows.
+const FLOW_FILE_SUFFIX: &str = ".flow";
 
 struct Shell {
     store: Store,
@@ -323,9 +325,11 @@ fn intent(
     workspace: State<'_, Workspace>,
     runs: State<'_, Arc<Runs>>,
     scratch: State<'_, Arc<Scratch>>,
+    history: State<'_, Arc<History>>,
     intent: Intent,
 ) -> Option<Box<RawValue>> {
     workspace.record(intent.clone());
+    let applies = matches!(intent, Intent::Apply { .. });
     if let Some(root) = shell.attached() {
         let saved_draft = match &intent {
             Intent::Save { node_id, .. } => scratch.get(&root, node_id),
@@ -347,6 +351,9 @@ fn intent(
             let _ = scratch.remove(&root, &item.node_id);
             scratch::changed(&app, &root);
         }
+        if applies && let Some(Reply::Json(json)) = &reply {
+            follow_moved_flows(&history, &root, json);
+        }
         return match reply {
             Some(Reply::Json(json)) => RawValue::from_string(json).ok().filter(|json| json.get() != "null"),
             _ => Some(raw(&EngineResponse::err(0, hosts::stopped()))),
@@ -367,6 +374,23 @@ fn intent(
         _ => {}
     }
     None
+}
+
+/// A rename or a move gave flow files new paths: their recorded runs follow them (decision 116).
+fn follow_moved_flows(history: &History, root: &str, reply: &str) {
+    let Ok(EngineResponse::Ok { data, .. }) = serde_json::from_str::<EngineResponse>(reply) else {
+        return;
+    };
+    let Ok(result) = serde_json::from_value::<protocol::MutateResult>(data) else {
+        return;
+    };
+    let flows = result
+        .moved
+        .into_iter()
+        .filter(|moved| moved.from.ends_with(FLOW_FILE_SUFFIX))
+        .map(|moved| (moved.from, moved.to))
+        .collect();
+    history.move_flow_runs(root, flows);
 }
 
 fn sample_node(workspace: &Workspace, node_id: &str) -> Option<protocol::CatalogNode> {

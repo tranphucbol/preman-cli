@@ -14,7 +14,8 @@ pub const RESOURCES_DIR: &str = ".resources";
 pub const DEFINITION_FILE: &str = "definition.yaml";
 pub const COLLECTIONS_DIR: &str = "collections";
 pub const ENVIRONMENTS_DIR: &str = "environments";
-/// Postman's flows live flat in `postman/flows`, one `<name>.flow` each (decision 104).
+/// Postman's flows live in `postman/flows`, one `<name>.flow` each (decision 104), and in its
+/// plain subdirectories, which are the flows' folders (decision 116).
 pub const FLOWS_DIR: &str = "flows";
 pub const FLOW_SUFFIX: &str = ".flow";
 pub const POSTMAN_DIR: &str = "postman";
@@ -231,10 +232,23 @@ pub fn flows_dir_for(root: &str) -> String {
     path::join(&[root, POSTMAN_DIR, FLOWS_DIR])
 }
 
-/// A flow is a `.flow` file directly in `postman/flows/`, where preman lists them: a `.flow`
-/// anywhere else under the root is not one of the workspace's flows (decision 104).
+/// A flow is a `.flow` file in `postman/flows/` or a folder of it, where preman lists them: a
+/// `.flow` anywhere else under the root is not one of the workspace's flows (decisions 104 and
+/// 116). A hidden directory is no folder.
 pub fn is_flow_file(root: &str, target: &str) -> bool {
-    target.ends_with(FLOW_SUFFIX) && path::dirname(target) == flows_dir_for(root)
+    target.ends_with(FLOW_SUFFIX) && flow_steps(root, target).is_some()
+}
+
+/// A folder of flows: a directory inside `postman/flows/`, at any depth, none of it hidden
+/// (decision 116). `postman/flows/` itself is not one.
+pub fn is_flow_folder(root: &str, target: &str) -> bool {
+    !target.ends_with(FLOW_SUFFIX) && flow_steps(root, target).is_some()
+}
+
+/// The steps from `postman/flows/` down to `target`, when it lies inside it and no step is hidden.
+fn flow_steps(root: &str, target: &str) -> Option<String> {
+    within_dir(&flows_dir_for(root), target)
+        .filter(|step| step.split(SEP).all(|segment| !segment.starts_with('.')))
 }
 
 pub fn flow_path_for(dir: &str, name: &str) -> Result<String, PremanError> {
@@ -282,7 +296,19 @@ mod flow_file_tests {
             root,
             "/ws/postman/collections/admin/login.flow"
         ));
-        assert!(!is_flow_file(root, "/ws/postman/flows/nested/login.flow"));
+        assert!(is_flow_file(root, "/ws/postman/flows/nested/login.flow"));
+        assert!(!is_flow_file(root, "/ws/postman/flows/.trash/login.flow"));
         assert!(!is_flow_file(root, "/ws/postman/flows/login.request.yaml"));
+    }
+
+    #[test]
+    fn given_directories_in_and_out_of_the_flows_folder_when_asked_then_only_those_in_it_are_folders()
+     {
+        let root = "/ws";
+        assert!(is_flow_folder(root, "/ws/postman/flows/refunds"));
+        assert!(is_flow_folder(root, "/ws/postman/flows/refunds/fx"));
+        assert!(!is_flow_folder(root, "/ws/postman/flows"));
+        assert!(!is_flow_folder(root, "/ws/postman/flows/.git"));
+        assert!(!is_flow_folder(root, "/ws/postman/collections/admin"));
     }
 }

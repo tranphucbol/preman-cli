@@ -205,8 +205,9 @@ impl<'a> WorkspaceView<'a> {
         Err(PremanError::new(format!("no request matches {element}")))
     }
 
-    /// A module's `flowId`: the path as written (relative to this flow), then a file of the same
-    /// name under `postman/flows/`, which Postman's absolute paths from another machine need.
+    /// A module's `flowId`: the path as written (relative to this flow), then the same place under
+    /// this workspace's `postman/flows/`, then the one flow of that file name in it or its folders
+    /// (decision 116), which Postman's absolute paths from another machine need.
     /// Only a file inside the workspace is read: a flow names its modules, not any file on disk.
     pub fn resolve_flow(&self, flow_id: &str) -> Result<PathBuf, PremanError> {
         let written = Path::new(flow_id);
@@ -222,14 +223,47 @@ impl<'a> WorkspaceView<'a> {
         if as_given.is_file() && !outside {
             return Ok(as_given);
         }
+        let root = Path::new(&self.workspace.root);
+        let flows = root.join(FLOWS_DIR);
+        // Another machine's absolute path still says which folder of flows it meant.
+        let tail = flow_id.replace('\\', "/");
+        if let Some((_, tail)) = tail.rsplit_once(&format!("{FLOWS_DIR}/"))
+            && !tail
+                .split('/')
+                .any(|step| step.is_empty() || step.starts_with('.'))
+            && flows.join(tail).is_file()
+        {
+            self.warn(format!(
+                "module flow \"{flow_id}\" not found; using {FLOWS_DIR}/{tail}"
+            ));
+            return Ok(flows.join(tail));
+        }
         if let Some(name) = written.file_name() {
-            let by_name = Path::new(&self.workspace.root).join(FLOWS_DIR).join(name);
-            if by_name.is_file() {
-                self.warn(format!(
-                    "module flow \"{flow_id}\" not found; using {FLOWS_DIR}/{}",
-                    name.to_string_lossy()
-                ));
-                return Ok(by_name);
+            let mut found = Vec::new();
+            flows_named(&flows, name, &mut found);
+            found.sort();
+            match found.as_slice() {
+                [one] => {
+                    let shown = one.strip_prefix(root).unwrap_or(one);
+                    self.warn(format!(
+                        "module flow \"{flow_id}\" not found; using {}",
+                        shown.to_string_lossy().replace('\\', "/")
+                    ));
+                    return Ok(one.clone());
+                }
+                [] => {}
+                many => {
+                    return Err(PremanError::new(format!(
+                        "module flow \"{flow_id}\" not found, and {} flows have its file name",
+                        many.len()
+                    ))
+                    .with_details(many.iter().map(|path| {
+                        path.strip_prefix(root)
+                            .unwrap_or(path)
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                    })));
+                }
             }
         }
         if outside {
@@ -360,6 +394,24 @@ fn collect_pairs(value: &preman_yaml::Value, found: &mut dyn FnMut(&str, &str)) 
                 Some(id) => found(key, id),
                 None => collect_pairs(inner, found),
             }
+        }
+    }
+}
+
+/// Every flow file called `name` in `dir` and its folders, hidden directories left out.
+fn flows_named(dir: &Path, name: &std::ffi::OsStr, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            flows_named(&path, name, found);
+        } else if entry.file_name() == name {
+            found.push(path);
         }
     }
 }

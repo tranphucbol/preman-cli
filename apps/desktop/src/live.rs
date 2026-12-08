@@ -358,11 +358,18 @@ impl Live {
     /// An import may declare the spec its request names, so the proto cache goes with it, as
     /// `host.ts` drops `protos` after `import-request`.
     fn mutate(&self, host: &EngineHost, ops: &[protocol::MutateOp]) -> Result<Option<MutateResult>, EngineError> {
-        let mut last = None;
+        let mut last: Option<MutateResult> = None;
         for op in ops {
             let imports = matches!(op, protocol::MutateOp::ImportRequest { .. });
             let op: MutateOp = convert(op)?;
-            last = Some(host.mutate(&op).map_err(engine_error)?);
+            let mut result = host.mutate(&op).map_err(engine_error)?;
+            // Every flow an earlier change moved is still moved: the page re-keys its tabs by them.
+            if let Some(earlier) = last.take() {
+                let mut moved = earlier.moved;
+                moved.append(&mut result.moved);
+                result.moved = moved;
+            }
+            last = Some(result);
             if imports {
                 self.protos.forget();
             }

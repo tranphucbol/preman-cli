@@ -84,8 +84,10 @@ pub enum CatalogNodeKind {
     Collection,
     Folder,
     Request,
-    /// A `.flow` file in `postman/flows`: a top-level row of its own, never inside a collection.
+    /// A `.flow` file in `postman/flows` or one of its folders, never inside a collection.
     Flow,
+    /// A plain directory in `postman/flows` holding flows and folders (decision 116).
+    FlowFolder,
 }
 
 impl CatalogNodeKind {
@@ -194,7 +196,7 @@ impl From<CatalogNodeKind> for DocumentKind {
     fn from(kind: CatalogNodeKind) -> Self {
         match kind {
             CatalogNodeKind::Collection => Self::Collection,
-            CatalogNodeKind::Folder => Self::Folder,
+            CatalogNodeKind::Folder | CatalogNodeKind::FlowFolder => Self::Folder,
             CatalogNodeKind::Request => Self::Request,
             CatalogNodeKind::Flow => Self::Flow,
         }
@@ -229,9 +231,12 @@ pub enum MutateOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         personal: Option<bool>,
     },
-    /// An empty flow in `postman/flows`, in the shape Postman writes one.
+    /// An empty flow in `postman/flows`, or in the folder of flows `parent_id` names, in the
+    /// shape Postman writes one.
     CreateFlow {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_id: Option<String>,
     },
     DuplicateEnvironment {
         target_id: String,
@@ -275,6 +280,17 @@ pub enum MutateOp {
 pub struct MutateResult {
     pub node_id: Option<String>,
     pub revision: u64,
+    /// Every flow and folder of flows whose id the change gave a new one, so tabs follow them
+    /// (decision 116).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
+}
+
+/// A node's id before and after a rename or a move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

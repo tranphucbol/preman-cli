@@ -428,6 +428,17 @@ impl History {
         )
     }
 
+    /// The runs of flow files a rename or a move gave new paths (workspace-relative, `from` to
+    /// `to`) follow them, after every run already recorded (decision 116).
+    pub fn move_flow_runs(&self, root: &str, moves: Vec<(String, String)>) {
+        if !moves.is_empty() {
+            self.send(Job::MoveFlows {
+                root: root.to_owned(),
+                moves,
+            });
+        }
+    }
+
     /// Answers the workspace the run was in, so the change can be announced there.
     pub fn delete_flow_run(&self, id: i64) -> Result<Option<String>, String> {
         self.read(|connection| flow_db::delete(connection, id))

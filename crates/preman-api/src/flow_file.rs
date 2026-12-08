@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::ser::{PrettyFormatter, Serializer};
 use serde_json::{Value, json};
 
+use crate::flow_tree::refuse_taken;
 use crate::fs::{io_error, usage};
 
 const FLOW_INDENT: &[u8] = b"\t";
@@ -32,10 +33,11 @@ const POSTMAN_ID_KEY: &str = "_postman_id";
 const COPY_SUFFIX: &str = "copy";
 const NOT_AN_OBJECT: &str = "a flow file is a JSON object";
 
-/// Writes `<name>.flow` into `postman/flows` and answers its path.
-pub fn create_flow_file(root: &str, name: &str) -> Result<String, PremanError> {
+/// Writes `<name>.flow` into `dir`, `postman/flows` or one of its folders when `None`
+/// (decision 116), and answers its path.
+pub fn create_flow_file(root: &str, dir: Option<&str>, name: &str) -> Result<String, PremanError> {
     let clean = sanitise_segment(name)?;
-    let dir = flows_dir_for(root);
+    let dir = dir.map_or_else(|| flows_dir_for(root), str::to_owned);
     std::fs::create_dir_all(&dir).map_err(|e| io_error(&e, "mkdir", &dir))?;
     let file = flow_path_for(&dir, &clean)?;
     write_file_atomic(&file, &skeleton(&clean, &uuid()?, &now_iso()))?;
@@ -71,19 +73,17 @@ pub fn duplicate_flow_file(target: &str) -> Result<String, PremanError> {
 }
 
 /// Renames the flow at `target` to `<name>.flow` beside it and writes `name` into it, every other
-/// byte as it was (record 069), and answers its path.
-pub fn rename_flow_file(target: &str, name: &str) -> Result<String, PremanError> {
+/// byte as it was (record 069), and answers its path. A name another flow beside it has is
+/// refused (decision 116); `root` names where it is in that error.
+pub fn rename_flow_file(root: &str, target: &str, name: &str) -> Result<String, PremanError> {
     let clean = sanitise_segment(name)?;
     let text = std::fs::read_to_string(target).map_err(|e| io_error(&e, "read", target))?;
     let base = path::basename(target);
     let stem = base.strip_suffix(FLOW_SUFFIX).unwrap_or(&base);
     let span = top_level_string(&text, NAME_KEY)
         .map_err(|reason| usage(format!("{stem} is not a flow"), [reason]))?;
-    let next = if base == format!("{clean}{FLOW_SUFFIX}") {
-        target.to_owned()
-    } else {
-        flow_path_for(&path::dirname(target), &clean)?
-    };
+    let next = path::join(&[&path::dirname(target), &format!("{clean}{FLOW_SUFFIX}")]);
+    refuse_taken(root, target, &next)?;
     if let Some((start, end)) = span {
         let quoted = serde_json::to_string(&clean).expect("a string always serializes");
         let renamed = format!("{}{quoted}{}", &text[..start], &text[end..]);
@@ -340,7 +340,8 @@ mod tests {
         let from = dir.path().join("Checkout.flow");
         let text = "{\r\n\t\"version\": 1,\r\n\t\"name\": \"Check\\\"out\",\r\n\t\"flow\": {\"name\": \"inner\"}\r\n}\r\n";
         std::fs::write(&from, text).expect("written");
-        let to = rename_flow_file(&from.to_string_lossy(), "Pay now").expect("renamed");
+        let root = dir.path().to_string_lossy();
+        let to = rename_flow_file(&root, &from.to_string_lossy(), "Pay now").expect("renamed");
         assert!(to.ends_with("Pay now.flow"), "{to}");
         assert!(!from.exists());
         assert_eq!(
@@ -355,7 +356,8 @@ mod tests {
         let from = dir.path().join("Old.flow");
         let text = "{ \"flow\": { \"name\": [1, 2] }, \"version\": 1 }\n";
         std::fs::write(&from, text).expect("written");
-        let to = rename_flow_file(&from.to_string_lossy(), "New").expect("renamed");
+        let root = dir.path().to_string_lossy();
+        let to = rename_flow_file(&root, &from.to_string_lossy(), "New").expect("renamed");
         assert_eq!(std::fs::read_to_string(&to).expect("read"), text);
     }
 

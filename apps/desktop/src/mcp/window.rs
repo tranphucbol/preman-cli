@@ -206,7 +206,7 @@ impl Server {
                 args.folder.as_deref(),
                 Some(&args.request),
             )?;
-            if node.kind.is_group() {
+            if node.kind.is_group() || node.kind == CatalogNodeKind::FlowFolder {
                 return Err(Refusal::new(format!(
                     "\"{}\" is a {}; reveal shows it in the tree, open_request opens a request",
                     path(&catalog, &node),
@@ -663,6 +663,7 @@ fn kind_name(kind: CatalogNodeKind) -> &'static str {
         CatalogNodeKind::Folder => "folder",
         CatalogNodeKind::Request => "request",
         CatalogNodeKind::Flow => "flow",
+        CatalogNodeKind::FlowFolder => "flow-folder",
     }
 }
 

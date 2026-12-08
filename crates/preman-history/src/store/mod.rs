@@ -183,6 +183,10 @@ enum Job {
         end: Box<flow_db::FlowEnd>,
         settings: HistorySettings,
     },
+    MoveFlows {
+        root: String,
+        moves: Vec<(String, String)>,
+    },
     AttributeFlow {
         root: String,
         key: String,
@@ -772,6 +776,11 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
             }
             Job::AttributeFlow { root, key, agent } => {
                 let changed = flow_db::attribute(&lock(db), &key, &agent).map(|rows| rows > 0);
+                (Some(root), changed)
+            }
+            Job::MoveFlows { root, moves } => {
+                let changed =
+                    flow_db::move_files(&mut lock(db), &root, &moves).map(|rows| rows > 0);
                 (Some(root), changed)
             }
             Job::Activity(activity) => {

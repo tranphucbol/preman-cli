@@ -1062,7 +1062,7 @@ impl Server {
             let root = workspace(shared, args.workspace.as_deref())?;
             let catalog = catalog(shared, &root)?;
             let node = resolve(&catalog, &args.request)?;
-            if node.kind.is_group() {
+            if node.kind.is_group() || node.kind == protocol::CatalogNodeKind::FlowFolder {
                 return Err(Refusal::new(format!("\"{}\" is not a request", node.id)));
             }
             let item = redraft(shared, &root, &catalog, &node, args.text, client)?;

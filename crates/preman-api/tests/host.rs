@@ -593,6 +593,7 @@ fn given_create_flow_when_mutated_then_an_empty_postman_flow_is_written_and_list
     let result = host
         .mutate(&MutateOp::CreateFlow {
             name: "Checkout".into(),
+            parent_id: None,
         })
         .unwrap();
 
@@ -628,6 +629,7 @@ fn given_a_flow_when_duplicated_then_a_copy_with_its_own_name_and_id_is_written_
     let (host, _) = host(&clone.root);
     host.mutate(&MutateOp::CreateFlow {
         name: "Checkout".into(),
+        parent_id: None,
     })
     .unwrap();
 
@@ -662,6 +664,7 @@ fn given_a_flow_when_renamed_then_its_file_and_name_follow_and_a_move_is_refused
     let (host, _) = host(&clone.root);
     host.mutate(&MutateOp::CreateFlow {
         name: "Checkout".into(),
+        parent_id: None,
     })
     .unwrap();
 
@@ -694,8 +697,11 @@ fn given_a_flow_when_renamed_then_its_file_and_name_follow_and_a_move_is_refused
 fn given_a_flow_when_edited_through_the_host_then_the_edit_lands_and_reads_back() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);
-    host.mutate(&MutateOp::CreateFlow { name: "F".into() })
-        .unwrap();
+    host.mutate(&MutateOp::CreateFlow {
+        name: "F".into(),
+        parent_id: None,
+    })
+    .unwrap();
 
     let document = host
         .edit_flow("postman/flows/F.flow", |text| {
@@ -712,8 +718,11 @@ fn given_a_flow_when_edited_through_the_host_then_the_edit_lands_and_reads_back(
 fn given_a_flow_text_that_is_not_a_flow_when_written_then_it_is_refused() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);
-    host.mutate(&MutateOp::CreateFlow { name: "F".into() })
-        .unwrap();
+    host.mutate(&MutateOp::CreateFlow {
+        name: "F".into(),
+        parent_id: None,
+    })
+    .unwrap();
 
     let refused = usage(host.write_text("postman/flows/F.flow", "{\"name\": \"x\"}"));
     assert_eq!(refused.message, "F.flow is not a flow");
