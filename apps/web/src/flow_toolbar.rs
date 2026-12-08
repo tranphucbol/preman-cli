@@ -22,11 +22,8 @@ const DIVIDER: &str = "mx-1 h-4 w-px shrink-0 bg-line";
 const RUN: &str = "inline-flex h-control items-center gap-1.5 rounded-l-sm bg-accent pr-2.5 pl-2 text-xs font-medium text-canvas hover:bg-accent/85 disabled:bg-control disabled:text-ink-faint";
 const RUN_OPTIONS: &str = "inline-flex h-control items-center rounded-r-sm border-l border-canvas/40 bg-accent px-1 text-canvas hover:bg-accent/85";
 const CANCEL: &str = "inline-flex h-control items-center gap-1.5 rounded-sm border border-line-strong bg-control px-2.5 text-xs text-ink hover:bg-hover";
-const POPUP: &str = "absolute bottom-full mb-2";
-const SURFACE: &str = "flex flex-col rounded-popover border border-line-strong bg-panel shadow-popover";
-/// Where the block menu opens: above the toolbar's `+ Block`, or under the empty canvas's.
-const BLOCKS_ABOVE: &str = "absolute bottom-full right-0 mb-2";
-const BLOCKS_UNDER: &str = "absolute top-full left-1/2 mt-2 -translate-x-1/2";
+const POPUP: &str =
+    "absolute bottom-full mb-2 flex flex-col rounded-popover border border-line-strong bg-panel shadow-popover";
 /// A block in the menu reads like Postman's tile: the glyph in its own square, the title, and one
 /// line saying what the block does.
 const BLOCK_TILE: &str = "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover outline-none disabled:hover:bg-transparent";
@@ -200,7 +197,7 @@ pub fn Toolbar(bottom: f64) -> Element {
                     }
                 }
                 if popup == Some(Popup::Blocks) {
-                    Blocks { under: false }
+                    Blocks {}
                 }
             }
         }
@@ -220,12 +217,10 @@ fn arrange_ops(state: FlowState, scene: &crate::model::flow::view::Scene) -> Vec
         .collect()
 }
 
-/// The menu of blocks a flow can hold, from the kinds' descriptors only; `under` opens it below
-/// its button instead of above.
+/// The menu of blocks a flow can hold, from the kinds' descriptors only.
 #[component]
-pub fn Blocks(under: bool) -> Element {
+fn Blocks() -> Element {
     let session = use_context::<SessionStore>();
-    let place = if under { BLOCKS_UNDER } else { BLOCKS_ABOVE };
     let mut query = use_signal(String::new);
     use_effect(move || {
         spawn(async move {
@@ -260,7 +255,7 @@ pub fn Blocks(under: bool) -> Element {
     rsx! {
         div {
             id: "flow-blocks",
-            class: "{SURFACE} {place} z-menu max-h-96 w-72",
+            class: "{POPUP} right-0 max-h-96 w-72",
             role: "menu",
             "aria-label": "Blocks",
             div { class: "shrink-0 border-b border-line p-2",
@@ -377,7 +372,7 @@ fn RunOptions() -> Element {
     rsx! {
         div {
             id: "flow-run-panel",
-            class: "{POPUP} {SURFACE} left-1/2 w-72 -translate-x-1/2 gap-3 p-gutter",
+            class: "{POPUP} left-1/2 w-72 -translate-x-1/2 gap-3 p-gutter",
             role: "dialog",
             "aria-label": "Run options",
             if !scenarios.is_empty() {

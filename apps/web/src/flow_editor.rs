@@ -10,8 +10,7 @@ use std::rc::Rc;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::flow::{
-    FieldKind, FieldSpec, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, Glyph, KindDescriptor, PaletteGroup,
-    Position,
+    FieldKind, FlowDocument, FlowEditOp, FlowEdited, FlowRunRequest, Glyph, KindDescriptor, PaletteGroup, Position,
 };
 use protocol::history::{FlowRunQuery, FlowRunRow};
 use protocol::{DocumentKind, EngineCall, EngineError, Intent, MutateOp, NodeDocument, RunAcknowledgement};
@@ -116,8 +115,6 @@ pub enum Io {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Popup {
     Blocks,
-    /// The block menu opened from an empty canvas, under its own `+ Block`.
-    StartBlocks,
     RunOptions,
     /// Opened from the header's chip.
     Problems,
@@ -419,10 +416,10 @@ impl FlowState {
         type_id: &str,
         at: Point,
         config: Option<Value>,
-    ) -> Option<String> {
+    ) {
         let id = self.new_id();
         if id.is_empty() {
-            return None;
+            return;
         }
         let pos = Position {
             x: snap(at.x - TASK_WIDTH / 2.0),
@@ -437,19 +434,7 @@ impl FlowState {
             config: starting(kind, config),
         };
         self.edit(session, workspace, vec![op]);
-        self.select(Selection::Nodes(vec![id.clone()]));
-        Some(id)
-    }
-
-    /// Adds a request block at the canvas's centre and opens the inspector's request picker on it.
-    pub fn add_request(self, session: SessionStore, workspace: WorkspaceStore) {
-        let kinds = Self::kinds(session);
-        let Some((kind, field)) = request_kind(&kinds) else {
-            return;
-        };
-        if let Some(id) = self.add_node(session, workspace, &kind.type_id, self.centre(), None) {
-            self.inspect(&id, Some(field.key.to_string()));
-        }
+        self.select(Selection::Nodes(vec![id]));
     }
 
     /// Selects, and opens the inspector on a single node or an edge or closes it on nothing; a side panel
@@ -614,16 +599,6 @@ pub fn group_glyph(group: PaletteGroup) -> (&'static str, &'static str) {
         PaletteGroup::Callbacks => (icons::CALLBACK, "text-method-post"),
         PaletteGroup::Output => (icons::OUTPUT, "text-ink-dim"),
     }
-}
-
-/// The kind a request becomes, and its field naming the request: the first with a request picker.
-fn request_kind(kinds: &[KindDescriptor]) -> Option<(&KindDescriptor, &FieldSpec)> {
-    kinds.iter().find_map(|kind| {
-        kind.fields
-            .iter()
-            .find(|field| field.kind == FieldKind::RequestRef)
-            .map(|field| (kind, field))
-    })
 }
 
 /// A kind's glyph and colour in the block menu. A kind that names a request draws the HTTP globe
@@ -868,7 +843,12 @@ pub fn FlowEditor(node_id: String) -> Element {
         let mut pending_drop = session.flow_drop;
         pending_drop.set(None);
         let kinds = FlowState::kinds(session);
-        let Some((kind, field)) = request_kind(&kinds) else {
+        let Some((kind, field)) = kinds.iter().find_map(|kind| {
+            kind.fields
+                .iter()
+                .find(|field| field.kind == FieldKind::RequestRef)
+                .map(|field| (kind, field))
+        }) else {
             return;
         };
         let at = state.viewport.peek().to_world(state.local(Point::new(drop.x, drop.y)));

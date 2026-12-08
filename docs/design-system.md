@@ -639,9 +639,7 @@ for Data `text-aa`, `toggle-left`, `hash`, `empty`, `path`, `clock`, `calendar-b
 `calendar-dots`, `brackets-square`, `brackets-round`, `arrow-square-in`, `arrow-square-out`,
 `textbox`, `sliders-horizontal`); a kind with none takes its group's. Data lists its blocks in
 Postman's order, String first and Get Configuration last. The palette lists only the blocks the
-engine runs today, and a group with none is left out. An empty canvas holds the first actions
-where the first card will land: a neutral `+ Block` that opens the same palette under it, and a
-quiet `Add a request` that adds a request block and opens its request picker.
+engine runs today, and a group with none is left out.
 
 The Input and Output panel of a block that fired more than once, a loop's, has a pass picker in its
 tab row: two mini buttons around `3 of 10`. A step moves the replay to that firing, so the canvas,

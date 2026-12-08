@@ -18,11 +18,10 @@ use wasm_bindgen::closure::Closure;
 
 use crate::dom;
 use crate::flow_editor::{
-    CANVAS_SELECTOR, FlowState, Io, Popup, Selection, Using, cancel_flow, kind_glyph, refused, shown_run,
+    CANVAS_SELECTOR, FlowState, Io, Selection, Using, cancel_flow, kind_glyph, refused, shown_run,
 };
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::flow_pick::{self, PathPicker, UseMenu};
-use crate::flow_toolbar::Blocks;
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::method::{GRPC_LABEL, Verb, method_class, verb};
@@ -244,11 +243,6 @@ const NODE_BAR: &str = "absolute z-menu flex items-center gap-0.5 rounded-popove
 const NODE_BAR_BUTTON: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-ink disabled:text-ink-faint disabled:hover:bg-transparent focus-visible:-outline-offset-2";
 /// Delete rests in the glyph tone like its neighbours and turns danger only under the pointer.
 const NODE_BAR_DELETE: &str = "flex size-control shrink-0 items-center justify-center rounded-sm text-glyph hover:bg-hover hover:text-danger focus-visible:-outline-offset-2";
-/// An empty canvas's first actions, where the first card will land: `+ Block` a neutral button,
-/// since Run keeps the one accent fill, and "Add a request" quieter beside it.
-const EMPTY_BLOCK: &str = "inline-flex h-control items-center gap-1.5 rounded-sm border border-line-strong bg-control px-2.5 text-xs text-ink hover:bg-hover";
-const EMPTY_REQUEST: &str =
-    "inline-flex h-control items-center rounded-sm px-2.5 text-xs text-ink-dim hover:bg-hover hover:text-ink";
 const NODE_BAR_SPLIT: &str = "mx-0.5 h-4 w-px bg-line";
 /// The bar's `p-1` and its border, round a control-sized button.
 const NODE_BAR_PAD: f64 = 4.0;
@@ -611,7 +605,6 @@ pub fn FlowCanvas() -> Element {
     let viewport = (state.viewport)();
     let current = gesture.read().clone();
     let empty = scene.read().nodes.is_empty();
-    let popup = (state.popup)();
     let screen = |p: &Point| Point::new(p.x * viewport.zoom + viewport.x, p.y * viewport.zoom + viewport.y);
     let preview = match &current {
         Some(Gesture::Connect { from, to, .. }) => {
@@ -1059,43 +1052,7 @@ pub fn FlowCanvas() -> Element {
             }
             if empty {
                 div { class: "pointer-events-none absolute inset-0 flex items-center justify-center",
-                    div {
-                        id: "flow-empty",
-                        class: "pointer-events-auto relative flex items-center gap-2",
-                        onpointerdown: move |event| event.stop_propagation(),
-                        onkeydown: move |event: KeyboardEvent| {
-                            if event.key() == Key::Escape && state.popup.peek().is_some() {
-                                event.stop_propagation();
-                                state.popup.set(None);
-                            }
-                        },
-                        button {
-                            id: "flow-empty-block",
-                            r#type: "button",
-                            class: EMPTY_BLOCK,
-                            "aria-haspopup": "menu",
-                            "aria-expanded": "{popup == Some(Popup::StartBlocks)}",
-                            onclick: move |_| {
-                                let open = *state.popup.peek() == Some(Popup::StartBlocks);
-                                state.popup.set(if open { None } else { Some(Popup::StartBlocks) });
-                            },
-                            {glyph(icons::ADD, ICON_SIZE, "")}
-                            "Block"
-                        }
-                        button {
-                            id: "flow-empty-request",
-                            r#type: "button",
-                            class: EMPTY_REQUEST,
-                            onclick: move |_| {
-                                state.popup.set(None);
-                                state.add_request(session, workspace);
-                            },
-                            "Add a request"
-                        }
-                        if popup == Some(Popup::StartBlocks) {
-                            Blocks { under: true }
-                        }
-                    }
+                    p { class: "text-sm text-ink-faint", "Add a block with + Block, or drag a request in from the sidebar." }
                 }
             }
         }
