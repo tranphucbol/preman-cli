@@ -107,14 +107,24 @@ async function onEdge(id: string): Promise<Point> {
   return alongEdge(id, ALONG_WIRE);
 }
 
+/**
+ * The point `share` of the way along a connection, in viewport pixels. It maps the line's own
+ * coordinates through its box on screen and the canvas's zoom, not `getScreenCTM`: WebKitGTK leaves
+ * the canvas's CSS transform out of that matrix, and the point lands a card away.
+ */
 async function alongEdge(id: string, share: number): Promise<Point> {
   return browser.execute(
     (edge: string, at: number) => {
       const path = document.querySelector<SVGPathElement>(`[data-edge-hit="${edge}"]`);
-      const matrix = path?.getScreenCTM();
-      if (!path || !matrix) throw new Error(`no edge ${edge}`);
-      const point = path.getPointAtLength(path.getTotalLength() * at).matrixTransform(matrix);
-      return { x: Math.round(point.x), y: Math.round(point.y) };
+      const zoom = Number(document.querySelector<HTMLElement>("#flow-canvas")?.dataset.zoom);
+      if (!path || !zoom) throw new Error(`no edge ${edge}`);
+      const local = path.getBBox();
+      const screen = path.getBoundingClientRect();
+      const point = path.getPointAtLength(path.getTotalLength() * at);
+      return {
+        x: Math.round(screen.left + (point.x - local.x) * zoom),
+        y: Math.round(screen.top + (point.y - local.y) * zoom),
+      };
     },
     id,
     share,
