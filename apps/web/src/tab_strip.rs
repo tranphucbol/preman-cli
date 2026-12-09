@@ -69,18 +69,29 @@ struct TabMenu {
 
 #[derive(Clone, Copy, PartialEq)]
 enum TabAction {
+    New,
+    Duplicate,
     Close,
+    ForceClose,
     CloseOthers,
     CloseAll,
+    ForceCloseAll,
+    Reveal,
 }
 
-fn tab_entries(count: usize) -> Vec<Entry<TabAction>> {
-    let mut entries = vec![Entry::item("Close", rsx! {}, TabAction::Close)];
-    if count > 1 {
-        entries.push(Entry::item("Close others", rsx! {}, TabAction::CloseOthers));
-    }
-    entries.push(Entry::item("Close all", rsx! {}, TabAction::CloseAll));
-    entries
+fn tab_entries(can_duplicate: bool, can_reveal: bool, count: usize) -> Vec<Entry<TabAction>> {
+    vec![
+        Entry::item("New Request", rsx! {}, TabAction::New).shortcut("⌘T"),
+        Entry::item("Duplicate Tab", rsx! {}, TabAction::Duplicate).disabled(!can_duplicate),
+        Entry::Separator,
+        Entry::item("Close Tab", rsx! {}, TabAction::Close).shortcut("⌘W"),
+        Entry::item("Force Close Tab", rsx! {}, TabAction::ForceClose).shortcut("⌥⌘W"),
+        Entry::item("Close Other Tabs", rsx! {}, TabAction::CloseOthers).disabled(count < 2),
+        Entry::item("Close All Tabs", rsx! {}, TabAction::CloseAll),
+        Entry::item("Force Close All Tabs", rsx! {}, TabAction::ForceCloseAll),
+        Entry::Separator,
+        Entry::item("Reveal in Sidebar", rsx! {}, TabAction::Reveal).disabled(!can_reveal),
+    ]
 }
 
 /// The tab of `id`, for a menu opened from the keyboard to hang under.
@@ -137,11 +148,47 @@ fn close_many(store: WorkspaceStore, session: SessionStore, keep: Option<String>
 fn perform_tab(
     store: WorkspaceStore,
     session: SessionStore,
+    mut layout: crate::layout::LayoutStore,
     confirm: Signal<Option<String>>,
     action: TabAction,
     id: &str,
 ) {
     match action {
+        TabAction::New => crate::shell::ask_create_request(store, session),
+        TabAction::Duplicate => {
+            if store
+                .tabs
+                .peek()
+                .get(id)
+                .is_some_and(|tab| tab.kind == DocumentKind::Request)
+                && store.tree.peek().get(id).is_some()
+            {
+                session.duplicate(store, id);
+            }
+        }
+        TabAction::ForceClose => {
+            store.close(id);
+            focus_active();
+        }
+        TabAction::ForceCloseAll => {
+            let mut tabs = store.tabs;
+            tabs.write().close_all();
+        }
+        TabAction::Reveal => {
+            layout.sidebar_open.set(true);
+            layout.sections.write().collections = true;
+            let mut store = store;
+            let hidden = {
+                let tree = store.tree.peek();
+                tree.filter(&store.filter.peek())
+                    .is_some_and(|filtered| tree.position(id).is_some_and(|at| !filtered.rows.contains(&at)))
+            };
+            if hidden {
+                store.filter.set(String::new());
+            }
+            store.held_only.set(false);
+            store.reveal_node(id);
+        }
         TabAction::Close => {
             close_or_ask(store, confirm, id);
             // A dirty tab is still open behind its question, which holds the focus.
@@ -210,6 +257,7 @@ fn drop_index(strip: &web_sys::Element, dragged: &str, x: f64) -> usize {
 pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
     let mut store = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
+    let layout = use_context::<crate::layout::LayoutStore>();
     let mut strip = use_signal(|| None::<web_sys::Element>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dropped_at = use_signal(|| f64::NEG_INFINITY);
@@ -391,10 +439,15 @@ pub fn TabStrip(confirm: Signal<Option<String>>) -> Element {
             ContextMenu {
                 key: "{target.id}-{target.anchor.rect.left}-{target.anchor.rect.top}",
                 anchor: target.anchor,
-                entries: tab_entries(tabs.tabs.len()),
+                entries: tab_entries(
+                    tabs.get(&target.id).is_some_and(|tab| tab.kind == DocumentKind::Request)
+                        && store.tree.read().get(&target.id).is_some(),
+                    store.tree.read().get(&target.id).is_some(),
+                    tabs.tabs.len(),
+                ),
                 on_pick: {
                     let id = target.id.clone();
-                    move |action| perform_tab(store, session, confirm, action, &id)
+                    move |action| perform_tab(store, session, layout, confirm, action, &id)
                 },
                 on_dismiss: move |()| {
                     menu.set(None);

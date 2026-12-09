@@ -29,13 +29,29 @@ fn file_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
         .accelerator("CmdOrCtrl+Shift+O")
         .build(app)?;
     let builder = SubmenuBuilder::new(app, "File")
+        .item(
+            &MenuItemBuilder::with_id("new-request", "New Request…")
+                .accelerator("CmdOrCtrl+T")
+                .build(app)?,
+        )
         .item(&open)
         .item(&item(CREATE_WORKSPACE, "Create New Workspace…")?)
         .item(&item(MIGRATE_POSTMAN, "Migrate from Postman…")?)
         .item(&item(IMPORT_COMMAND, "Import from cURL or grpcurl…")?)
-        .item(&item(COPY_COMMAND, "Copy as cURL or grpcurl")?);
+        .item(&item(COPY_COMMAND, "Copy as cURL or grpcurl")?)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("close-tab", "Close Tab")
+                .accelerator("CmdOrCtrl+W")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("force-close-tab", "Force Close Tab")
+                .accelerator("Alt+CmdOrCtrl+W")
+                .build(app)?,
+        );
     let builder = if cfg!(target_os = "macos") {
-        builder.separator().close_window()
+        builder
     } else {
         builder.separator().item(&settings_item(app)?).separator().quit()
     };
@@ -79,12 +95,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .paste()
         .select_all()
         .build()?;
-    let window = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .maximize()
-        .separator()
-        .close_window()
-        .build()?;
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().build()?;
     menu.append_items(&[&edit, &view_menu(app)?, &window])?;
     Ok(menu)
 }

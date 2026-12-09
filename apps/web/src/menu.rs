@@ -27,6 +27,7 @@ pub enum Entry<A: Clone + PartialEq + 'static> {
         icon: Element,
         shortcut: Option<&'static str>,
         danger: bool,
+        disabled: bool,
         /// `Some` in a menu that picks one of its items: the tick, or the empty slot it takes.
         checked: Option<bool>,
         action: A,
@@ -43,6 +44,7 @@ impl<A: Clone + PartialEq + 'static> Entry<A> {
             icon,
             shortcut: None,
             danger: false,
+            disabled: false,
             checked: None,
             action,
         }
@@ -65,6 +67,12 @@ impl<A: Clone + PartialEq + 'static> Entry<A> {
         }
         self
     }
+    pub fn disabled(mut self, value: bool) -> Self {
+        if let Self::Item { disabled, .. } = &mut self {
+            *disabled = value;
+        }
+        self
+    }
 
     pub fn checked(mut self, on: bool) -> Self {
         if let Self::Item { checked, .. } = &mut self {
@@ -83,7 +91,7 @@ fn step_highlight<A: Clone + PartialEq>(entries: &[Entry<A>], from: Option<usize
     let mut at = from.map_or(if step > 0 { -1 } else { len }, usize::cast_signed);
     for _ in 0..len {
         at = (at + step).rem_euclid(len);
-        if matches!(entries[at.cast_unsigned()], Entry::Item { .. }) {
+        if matches!(entries[at.cast_unsigned()], Entry::Item { disabled: false, .. }) {
             return Some(at.cast_unsigned());
         }
     }
@@ -104,7 +112,12 @@ pub fn ContextMenu<A: Clone + PartialEq + 'static>(
     let count = entries.len();
     let pick_entries = entries.clone();
     let pick = move |index: usize| {
-        if let Some(Entry::Item { action, .. }) = pick_entries.get(index) {
+        if let Some(Entry::Item {
+            action,
+            disabled: false,
+            ..
+        }) = pick_entries.get(index)
+        {
             on_dismiss.call(());
             on_pick.call(action.clone());
         }
@@ -174,16 +187,18 @@ pub fn ContextMenu<A: Clone + PartialEq + 'static>(
                     Entry::Label(text) => rsx! {
                         div { key: "{index}", class: LABEL_CLASS, role: "presentation", "{text}" }
                     },
-                    Entry::Item { label, icon, shortcut, danger, checked, .. } => {
+                    Entry::Item { label, icon, shortcut, danger, checked, disabled, .. } => {
                         let click_pick = pick.clone();
                         rsx! {
                             div {
                                 key: "{index}",
                                 class: if danger { DANGER_ITEM_CLASS } else { ITEM_CLASS },
                                 role: "menuitem",
+                                "aria-disabled": disabled,
+                                "data-disabled": disabled.then_some(""),
                                 "data-highlighted": (highlighted() == Some(index)).then_some(""),
                                 onpointermove: move |_| {
-                                    if highlighted() != Some(index) {
+                                    if !disabled && highlighted() != Some(index) {
                                         highlighted.set(Some(index));
                                     }
                                 },
@@ -236,5 +251,16 @@ mod tests {
         assert_eq!(step_highlight(&entries(), Some(0), 1), Some(2));
         assert_eq!(step_highlight(&entries(), Some(2), 1), Some(0));
         assert_eq!(step_highlight(&entries(), Some(0), -1), Some(2));
+    }
+
+    #[test]
+    fn given_disabled_items_when_stepping_then_keyboard_skips_them() {
+        let entries = vec![
+            Entry::item("disabled", VNode::empty(), 1).disabled(true),
+            Entry::item("enabled", VNode::empty(), 2),
+        ];
+        assert_eq!(step_highlight(&entries, None, 1), Some(1));
+        assert_eq!(step_highlight(&entries, Some(1), 1), Some(1));
+        assert_eq!(step_highlight(&entries[..1], None, 1), None);
     }
 }

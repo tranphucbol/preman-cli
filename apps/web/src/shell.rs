@@ -349,6 +349,17 @@ pub fn App() -> Element {
                     overlay.set(Some(Overlay::Settings));
                 }
                 MENU_CREATE_WORKSPACE => ask_create_workspace(session),
+                "new-request" => ask_create_request(workspace, session),
+                "close-tab" | "force-close-tab" => {
+                    let active = workspace.tabs.peek().active.clone();
+                    if let Some(active) = active {
+                        if id == "force-close-tab" {
+                            workspace.close(&active);
+                        } else {
+                            crate::tab_strip::close_or_ask(workspace, confirm, &active);
+                        }
+                    }
+                }
                 MENU_IMPORT if workspace.root.peek().is_some() => {
                     let mut import = session.import;
                     import.set(Some(ImportAsk { parent_id: None }));
@@ -1408,29 +1419,47 @@ fn CreateButton() -> Element {
             id: "create-node",
             label: if open { "New request or folder" } else { "Open a workspace first" },
             disabled: !open,
-            onclick: move |_| {
-                let tree = workspace.tree.peek().clone();
-                let active = workspace.tabs.peek().active.clone();
-                let selected = workspace.selected.peek().clone();
-                session.ask(Ask::Create {
-                    title: "New request or folder".to_owned(),
-                    initial_target: RequestKind::HttpRequest,
-                    destinations: group_destinations(&tree.nodes),
-                    initial_destination_id: default_destination(&tree.nodes, active.as_deref(), selected.as_deref()),
-                    root_destination_id: ROOT_DESTINATION_ID.to_owned(),
-                    on_confirm: std::rc::Rc::new(move |name: String, destination: String, target: CreateTarget, method: Option<MethodChoice>| {
-                        let op = match target {
-                            CreateTarget::Request(kind) => MutateOp::CreateRequest { parent_id: destination, name, kind, order: None },
-                            CreateTarget::Folder if destination == ROOT_DESTINATION_ID => MutateOp::CreateCollection { name, order: None },
-                            CreateTarget::Folder => MutateOp::CreateFolder { parent_id: destination, name, order: None },
-                        };
-                        session.create_and_open(workspace, op, method);
-                    }),
-                });
-            },
+            onclick: move |_| ask_create_request(workspace, session),
             {glyph(icons::ADD, ICON_SIZE, "")}
         }
     }
+}
+
+pub(crate) fn ask_create_request(workspace: WorkspaceStore, session: SessionStore) {
+    if workspace.root.peek().is_none() {
+        return;
+    }
+    let tree = workspace.tree.peek().clone();
+    let active = workspace.tabs.peek().active.clone();
+    let selected = workspace.selected.peek().clone();
+    session.ask(Ask::Create {
+        title: "New request or folder".to_owned(),
+        initial_target: RequestKind::HttpRequest,
+        destinations: group_destinations(&tree.nodes),
+        initial_destination_id: default_destination(&tree.nodes, active.as_deref(), selected.as_deref()),
+        root_destination_id: ROOT_DESTINATION_ID.to_owned(),
+        on_confirm: std::rc::Rc::new(
+            move |name: String, destination: String, target: CreateTarget, method: Option<MethodChoice>| {
+                let op = match target {
+                    CreateTarget::Request(kind) => MutateOp::CreateRequest {
+                        parent_id: destination,
+                        name,
+                        kind,
+                        order: None,
+                    },
+                    CreateTarget::Folder if destination == ROOT_DESTINATION_ID => {
+                        MutateOp::CreateCollection { name, order: None }
+                    }
+                    CreateTarget::Folder => MutateOp::CreateFolder {
+                        parent_id: destination,
+                        name,
+                        order: None,
+                    },
+                };
+                session.create_and_open(workspace, op, method);
+            },
+        ),
+    });
 }
 
 #[component]
