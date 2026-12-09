@@ -67,6 +67,11 @@ const WIRE_REMOVE: &str = "data-edge-remove";
 const PICK_PATH: &str = "data-pick-path";
 /// The row that adds a variable, naming its card.
 const ADD_VARIABLE: &str = "data-add-variable";
+/// The box naming a card's request, its path: a double-click on it opens the request.
+const OPEN_REQUEST: &str = "data-open-request";
+const OPEN_TITLE: &str = "Double-click to open the request";
+/// A failed request's `Open request` action, naming the request it opens on one press.
+const ERROR_OPEN: &str = "data-error-open";
 /// A reading variable with a wire but no path takes the whole value.
 const WHOLE_VALUE: &str = "whole value";
 const NO_PATH: &str = "pick a path";
@@ -482,7 +487,8 @@ pub fn zoom_by(mut state: FlowState, factor: f64) {
 #[derive(Debug, Clone, PartialEq)]
 enum Click {
     Field(String),
-    /// The request a card's summary names.
+    /// A failed request's `Open request` action. The box naming the request opens it on a
+    /// double-click only: a single press there selects the card, as anywhere else on it.
     Open(String),
     /// A card's variables header: folds them or unfolds them.
     Fold,
@@ -679,6 +685,11 @@ pub fn FlowCanvas() -> Element {
                 }
                 state.touched.set(true);
             },
+            ondoubleclick: move |event: MouseEvent| {
+                if let Some(request) = dom::mouse_target_attribute(&event, OPEN_REQUEST) {
+                    open_node(workspace, &request);
+                }
+            },
             onpointerdown: move |event: PointerEvent| {
                 let mut carried = session.flow_carried;
                 carried.set(None);
@@ -775,7 +786,7 @@ pub fn FlowCanvas() -> Element {
                         };
                         let click = dom::target_attribute(&event, "data-open-field")
                             .map(Click::Field)
-                            .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open))
+                            .or_else(|| dom::target_attribute(&event, ERROR_OPEN).map(Click::Open))
                             .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold))
                             .or_else(|| dom::target_attribute(&event, PICK_PATH).map(Click::Pick))
                             .or_else(|| dom::target_attribute(&event, ADD_VARIABLE).map(|_| Click::Add))
@@ -1994,7 +2005,8 @@ fn Card(
             }
             if let (Some(top), Some(line)) = (layout.request, line) {
                 match line {
-                    // An empty box picks the request in the side panel; a picked one opens it.
+                    // An empty box picks the request in the side panel; a picked one opens it on a
+                    // double-click, so pressing the card's largest part only selects the card.
                     Line::Request { key, path, name } if path.is_empty() => rsx! {
                         button {
                             r#type: "button",
@@ -2014,7 +2026,7 @@ fn Card(
                             tabindex: "-1",
                             class: REQUEST_BOX,
                             style: "top: {top}px; height: {layout.request_height}px",
-                            title: "Open the request",
+                            title: "{OPEN_TITLE}",
                             "data-open-request": "{path}",
                             span { class: "w-full truncate text-xs text-ink-faint", "{collection}" }
                             span { class: "flex w-full min-w-0 items-baseline gap-1.5",
@@ -2133,8 +2145,7 @@ fn Card(
                             tabindex: "-1",
                             class: ERROR_ACTION,
                             title: "{ERROR_NEXT}",
-                            "data-open-request": "{path}",
-                            "data-error-open": "{id}",
+                            "data-error-open": "{path}",
                             "Open request"
                         }
                     } else {

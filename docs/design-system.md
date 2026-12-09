@@ -527,8 +527,10 @@ the density row, never measured:
   input with an output handle, both starting a card's 12px padding past the stripe;
 - the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
   the catalog's verb in its colour (`gRPC` for a gRPC request) and the request's name. Never the
-  URL, never a `{{variable}}`. A press opens the request; an empty box says `Pick a request`, and a
-  press opens the side panel's picker with its list already open;
+  URL, never a `{{variable}}`. A double-click opens the request; a single press selects the card,
+  as anywhere else on it, since the box is the card's largest part. A failed request's error line
+  keeps a one-press `Open request`. An empty box says `Pick a request`, and a press opens the side
+  panel's picker with its list already open;
 - the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
   signal glyph, a data port with its shape in mono `ink-faint` (`()` object, `[]` list, `Aa` text,
   `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;
