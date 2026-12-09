@@ -585,10 +585,11 @@ keeps it open after the card is deselected. On the Input side an entry that read
 value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
 the packet it came from; the side panel's Last run lists a firing's inputs with the same rendering.
 The panel clips its corners, so its tabs and its pin draw their focus ring inward, inside their own
-padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px, and never
-further down than the room the floating toolbar and the run drawer leave: a panel never runs under
-them. With less than 160px left under the card, the panel rises over the card's lower rows, never
-past its header, rather than shrink further. A packet's tree is text a reader takes away, so it
+padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px. The panel
+hangs under its card at that full size whatever room is left: it never covers the card and never
+shrinks to fit above the floating toolbar and the run drawer, it runs on under them and the reader
+pans to the rest. Selecting a card pans the canvas just enough to leave the card and 160px of panel
+clear (scaled by the zoom). A packet's tree is text a reader takes away, so it
 asks for selection the page otherwise withholds, there, in Last run and in the drawer: a drag
 selects keys and values across rows and never pans the canvas or moves the card, a double-click
 takes one whole value inside its quotes, and only the caret is a button: the rest of an object's
