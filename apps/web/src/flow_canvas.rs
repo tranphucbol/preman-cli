@@ -3303,30 +3303,23 @@ fn NodeToolbar(node: String) -> Element {
     let has_request = kind.is_some_and(|kind| Sections::of(kind).request.is_some());
     let control = appearance.preferences.read().density.tokens().control;
     let bar_height = node_bar_height(control);
-    // Above the card, left-aligned with it, but never past the canvas: a card running off the
-    // right edge gets its bar pinned to that edge. A card too near the top for it gets the bar
-    // beside it, right or else left, so the bar never lies over the card it acts on.
+    // Above the card, left-aligned with it; a card too near the top for it gets the bar beside
+    // its top, right or else left, so the bar never lies over the card it acts on. Never held
+    // inside the canvas: a bar pinned to an edge stayed on screen after its card was panned away,
+    // floating over whatever the pan brought there.
     let width = state.size.read().0;
     let left = rect.x * viewport.zoom + viewport.x;
     let right = rect.right() * viewport.zoom + viewport.x;
     let card_top = rect.y * viewport.zoom + viewport.y;
     let above = card_top - NODE_BAR_GAP - bar_height;
     let (across, top) = if above >= INSET {
-        let across = if right > width - INSET {
-            format!("left: auto; right: {INSET}px")
-        } else {
-            format!("left: {}px; right: auto", left.max(INSET))
-        };
-        (across, above)
+        (format!("left: {left}px; right: auto"), above)
     } else if right + NODE_BAR_GAP + node_bar_room(control) <= width - INSET {
-        (
-            format!("left: {}px; right: auto", right + NODE_BAR_GAP),
-            card_top.max(INSET),
-        )
+        (format!("left: {}px; right: auto", right + NODE_BAR_GAP), card_top)
     } else {
         (
             format!("left: auto; right: {}px", width - left + NODE_BAR_GAP),
-            card_top.max(INSET),
+            card_top,
         )
     };
     let act = move |action: NodeAction, node: String| {
