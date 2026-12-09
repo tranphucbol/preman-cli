@@ -17,6 +17,16 @@ const FIXTURE_ROW_COUNT = 7;
 const PING_ID = "postman/collections/payment/Ping.request.yaml";
 /** How far inside the last tab's right edge a drag ends. */
 const EDGE_PX = 4;
+const TAB_MENU = [
+  "New Request",
+  "Duplicate Tab",
+  "Close Tab",
+  "Force Close Tab",
+  "Close Other Tabs",
+  "Close All Tabs",
+  "Force Close All Tabs",
+  "Reveal in Sidebar",
+];
 
 function focusActiveTab(): Promise<void> {
   return browser.execute((selector: string) => {
@@ -46,8 +56,24 @@ async function rightClickTab(title: string): Promise<void> {
 async function menuItems(): Promise<string[]> {
   await $("[role=menuitem]").waitForDisplayed();
   const items: string[] = [];
-  for (const item of await $$("[role=menuitem]")) items.push(await item.getText());
+  for (const item of await $$("[role=menuitem]")) items.push(withoutShortcut(await item.getText()));
   return items;
+}
+
+/** A menu item's text carries its shortcut (`Close Tab ⌘W`); the label is what a spec names. */
+function withoutShortcut(text: string): string {
+  return text.replace(/\s*[⌘⌥].*$/s, "").trim();
+}
+
+/** `pickItem` matches the whole text, so it cannot reach an item that shows a shortcut. */
+async function pickLabelled(label: string): Promise<void> {
+  for (const item of await $$("[role=menuitem]")) {
+    if (withoutShortcut(await item.getText()) === label) {
+      await item.click();
+      return;
+    }
+  }
+  throw new Error(`no menu item labelled ${label}`);
 }
 
 /** An edit to the editor's text, committed by leaving it: what marks the active tab unsaved. */
@@ -75,11 +101,10 @@ describe("the tab strip", () => {
   it("givenThreeTabs_whenCloseOthersIsPickedOnOne_thenOnlyThatTabStaysAndIsActive", async () => {
     await open("Ping", "Echo", "Descriptor Only");
     await rightClickTab("Echo");
-    await pickItem("Close others");
+    await pickItem("Close Other Tabs");
     expect(await tabState()).toEqual({ titles: ["Echo"], active: "Echo" });
-    // One tab has no others to close.
     await rightClickTab("Echo");
-    expect(await menuItems()).toEqual(["Close", "Close all"]);
+    expect(await menuItems()).toEqual(TAB_MENU);
     await browser.keys(Key.Escape);
   });
 
@@ -87,8 +112,8 @@ describe("the tab strip", () => {
     await open("Ping", "Echo");
     await focusActiveTab();
     await browser.keys([Key.Shift, Key.F10]);
-    expect(await menuItems()).toEqual(["Close", "Close others", "Close all"]);
-    await pickItem("Close all");
+    expect(await menuItems()).toEqual(TAB_MENU);
+    await pickItem("Close All Tabs");
     expect(await tabState()).toEqual({ titles: [], active: null });
   });
 
@@ -96,7 +121,7 @@ describe("the tab strip", () => {
     await open("Echo", "Ping");
     await editTheBody();
     await rightClickTab("Echo");
-    await pickItem("Close all");
+    await pickItem("Close All Tabs");
     await expect($("#ask-dialog")).toBeDisplayed();
     expect(await $("#ask-dialog").getText()).toContain("Close 2 tabs?");
     expect(await $("#ask-dialog").getText()).toContain("One of them has unsaved changes.");
@@ -105,7 +130,7 @@ describe("the tab strip", () => {
     expect((await tabState()).titles).toEqual(["Echo", "Ping"]);
 
     await rightClickTab("Echo");
-    await pickItem("Close all");
+    await pickItem("Close All Tabs");
     await $("#ask-submit").click();
     expect((await tabState()).titles).toEqual([]);
   });
@@ -117,6 +142,25 @@ describe("the tab strip", () => {
     await expect($(`${TAB_SELECTOR}[title="Ping"]`).$("span=gRPC")).toBeDisplayed();
     // Opening also selects the row, as Electron's `openNode` does.
     expect(await row("Ping").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("givenAnUnsavedTab_whenForceClosedFromAnotherTab_thenOnlyTheTargetClosesWithoutAsking", async () => {
+    await open("Echo", "Ping");
+    await editTheBody();
+    await $(`${TAB_SELECTOR}[title="Echo"]`).click();
+    await rightClickTab("Ping");
+    await pickLabelled("Force Close Tab");
+    expect(await tabState()).toEqual({ titles: ["Echo"], active: "Echo" });
+    await expect($("#close-confirm")).not.toBeExisting();
+  });
+
+  it("givenUnsavedTabs_whenForceCloseAllIsPicked_thenNoConfirmationIsShown", async () => {
+    await open("Echo", "Ping");
+    await editTheBody();
+    await rightClickTab("Echo");
+    await pickItem("Force Close All Tabs");
+    expect(await tabState()).toEqual({ titles: [], active: null });
+    await expect($("#ask-dialog")).not.toBeExisting();
   });
 
   it("givenThreeTabs_whenTheActiveOneCloses_thenItsRightNeighbourTakesOver", async () => {

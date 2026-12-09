@@ -350,13 +350,15 @@ describe("the app's lifecycle and the data it keeps", () => {
     const { browser } = await start({ [PROFILE_ENV]: throwawayProfile() });
     const menus = (await invoke<[string, string[]][]>(browser, "e2e_menu_items")) ?? [];
     const file = menus.find(([title]) => title === "File")?.[1];
-    expect(file?.slice(0, 5)).toEqual([
+    expect(file?.slice(0, 6)).toEqual([
+      "New Request…",
       "Open Workspace…",
       "Create New Workspace…",
       "Migrate from Postman…",
       "Import from cURL or grpcurl…",
       "Copy as cURL or grpcurl",
     ]);
+    expect(file).toEqual(expect.arrayContaining(["Close Tab", "Force Close Tab"]));
     expect(menus.map(([title]) => title).slice(-4)).toEqual(["File", "Edit", "View", "Window"]);
     const view = menus.find(([title]) => title === "View")?.[1] ?? [];
     expect(view).toEqual(expect.arrayContaining(["Reload", "Force Reload", "Actual Size", "Zoom In", "Zoom Out"]));
@@ -374,6 +376,14 @@ describe("the app's lifecycle and the data it keeps", () => {
     await invoke(browser, "e2e_menu", { id: "open-workspace" });
     await expect(browser.$("#workspace-picker")).toHaveText(expect.stringContaining(basename(workspace)));
     await waitForTree(browser);
+  });
+
+  it("givenTheCloseTabMenu_whenNoTabIsOpen_thenTheWindowStaysOpen", async () => {
+    const { browser } = await start({ [PROFILE_ENV]: throwawayProfile() });
+    await invoke(browser, "e2e_menu", { id: "close-tab" });
+    await expect(browser.$("#workspace-picker")).toBeExisting();
+    await invoke(browser, "e2e_menu", { id: "force-close-tab" });
+    await expect(browser.$("#workspace-picker")).toBeExisting();
   });
 
   it("givenAnEngineThatDies_whenItRestarts_thenTheWindowResumesAndTheFourthDeathIsReported", async () => {
