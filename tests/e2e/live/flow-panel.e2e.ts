@@ -15,6 +15,8 @@ const ORDER = "0rder001";
 const OUTPUT = "0utput01";
 const RUN_TIMEOUT_MS = 30_000;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
+// The height the panel's value scrolls in, in world pixels, whatever room the canvas leaves.
+const SCROLL_HEIGHT = 288;
 
 const REQUEST = `$kind: http-request
 name: Get Order
@@ -127,7 +129,7 @@ describe("the Input | Output panel under a card, with a long answer", () => {
     await new Promise<void>((done) => server.close(() => done()));
   });
 
-  it("givenALongAnswerAndTheDrawerOpen_whenItsOutputIsShown_thenTheTreeScrollsInsideThePanelAboveTheToolbar", async () => {
+  it("givenALongAnswerAndTheDrawerOpen_whenItsOutputIsShown_thenTheTreeScrollsInsideTheFullPanelUnderTheCard", async () => {
     await $(`[data-flow="${FLOW_ID}"]`).click();
     await pick("#environment-select", "QC");
     await $("#flow-run").click();
@@ -157,14 +159,13 @@ describe("the Input | Output panel under a card, with a long answer", () => {
     await shoot("flow-panel-scrolled");
   });
 
-  it("givenTheDrawerClosed_whenThePanelIsShown_thenItTakesTheRoomTheDrawerLeft", async () => {
+  it("givenTheDrawerClosed_whenThePanelIsShown_thenItKeepsItsSize", async () => {
     const before = await measure();
     await $("#flow-drawer-close").click();
     await expect($("#flow-drawer")).not.toBeExisting();
-    await browser.waitUntil(async () => (await measure()).clientHeight > before.clientHeight, {
-      timeoutMsg: "the panel never grew into the room the drawer left",
-    });
-    expectContained(await measure());
+    const after = await measure();
+    expectContained(after);
+    expect(after.clientHeight).toBe(before.clientHeight);
     await shoot("flow-panel-no-drawer");
   });
 
@@ -297,9 +298,9 @@ async function placement() {
 
 type Box = { top: number; bottom: number; left: number; right: number };
 
-/** The panel, its scrolling value and what floats over the canvas, in screen pixels. */
+/** The panel, its scrolling value, its card and the zoom, in screen pixels. */
 async function measure() {
-  return browser.execute(() => {
+  return browser.execute((node) => {
     const box = (element: Element | null) => {
       if (!element) return null;
       const rect = element.getBoundingClientRect();
@@ -316,23 +317,23 @@ async function measure() {
       scroll: box(scroll)!,
       scrollHeight: scroll.scrollHeight,
       clientHeight: scroll.clientHeight,
-      toolbar: box(document.querySelector("#flow-toolbar")),
-      drawer: box(document.querySelector("#flow-drawer")),
       loaded: panel.textContent?.includes("field_39") ?? false,
       lastField: box(last),
       underIsPanel: under?.closest("#flow-io-panel") != null,
+      card: box(document.querySelector(`[data-node="${node}"]`))!,
+      zoom: Number(document.querySelector("#flow-canvas")!.getAttribute("data-zoom")),
     };
-  });
+  }, ORDER);
 }
 
 /**
- * The value scrolls inside the panel's box, and the box ends above the toolbar and the drawer:
- * nothing of the tree lies under what floats over the canvas.
+ * The value scrolls inside the panel's box, and the box hangs under its card at its full size
+ * without covering it, though the toolbar or the drawer floats over its lower part.
  */
 function expectContained(shown: Awaited<ReturnType<typeof measure>>): void {
   const inside = (inner: Box, outer: Box) => inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
   expect(inside(shown.scroll, shown.panel)).toBe(true);
+  expect(shown.panel.top).toBeGreaterThanOrEqual(shown.card.bottom);
   expect(shown.underIsPanel).toBe(false);
-  if (shown.toolbar) expect(shown.panel.bottom).toBeLessThanOrEqual(shown.toolbar.top + 1);
-  if (shown.drawer) expect(shown.panel.bottom).toBeLessThanOrEqual(shown.drawer.top + 1);
+  expect(Math.abs(shown.scroll.bottom - shown.scroll.top - SCROLL_HEIGHT * shown.zoom)).toBeLessThanOrEqual(1);
 }

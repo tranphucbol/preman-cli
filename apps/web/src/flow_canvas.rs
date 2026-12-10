@@ -35,7 +35,7 @@ use crate::model::flow::pick::{self, Reading, Step};
 use crate::model::flow::problem::{Concern, Problem, plural, problems};
 use crate::model::flow::run::{Fold, Lineage, Look, NodeLook, Phase, Read, Reads, Run, one_line};
 use crate::model::flow::view::{
-    EdgeShape, Hang, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label, schema_keys,
+    EdgeShape, Hit, Insets, Scene, Sections, Viewport, chosen, code_lines, option_label, schema_keys,
 };
 use crate::model::response::{status_tone, tone_class};
 use crate::model::tree::Tree;
@@ -67,6 +67,11 @@ const WIRE_REMOVE: &str = "data-edge-remove";
 const PICK_PATH: &str = "data-pick-path";
 /// The row that adds a variable, naming its card.
 const ADD_VARIABLE: &str = "data-add-variable";
+/// The box naming a card's request, its path: a double-click on it opens the request.
+const OPEN_REQUEST: &str = "data-open-request";
+const OPEN_TITLE: &str = "Double-click to open the request";
+/// A failed request's `Open request` action, naming the request it opens on one press.
+const ERROR_OPEN: &str = "data-error-open";
 /// A reading variable with a wire but no path takes the whole value.
 const WHOLE_VALUE: &str = "whole value";
 const NO_PATH: &str = "pick a path";
@@ -137,17 +142,9 @@ const JSON_LIMIT: usize = 200;
 const JSON_CARET: u32 = 10;
 /// The attached panel's gap under its card.
 const IO_GAP: f64 = 8.0;
-/// The tallest the panel's value scrolls, and what its tab row and two-pixel border take above
-/// and below it.
+/// The height the panel's value scrolls in, whatever room the canvas has left: it hangs under its
+/// card at its full size, and what runs past the edge is panned to.
 const IO_SCROLL_MAX: f64 = 288.0;
-const IO_CHROME: f64 = 40.0;
-/// How the panel hangs: it keeps at least what selecting a card leaves clear for it.
-const IO_HANG: Hang = Hang {
-    gap: IO_GAP,
-    chrome: IO_CHROME,
-    least: IO_PANEL_SEEN - IO_CHROME,
-    most: IO_SCROLL_MAX,
-};
 
 /// A card is opaque and casts its own shadow and halo, the ring Postman frames every block with:
 /// the one surface inside a pane that floats.
@@ -403,7 +400,9 @@ fn uncover(mut state: FlowState, scene: &Scene, node: &str) -> bool {
         return false;
     };
     let current = *state.viewport.peek();
-    let next = current.reveal(shape.rect, reveal_above(), REVEAL_BELOW, clear_area(state));
+    // The panel hangs in the zoomed layer, so the room it needs grows with the zoom.
+    let below = REVEAL_BELOW * current.zoom;
+    let next = current.reveal(shape.rect, reveal_above(), below, clear_area(state));
     if next == current {
         return false;
     }
@@ -488,7 +487,8 @@ pub fn zoom_by(mut state: FlowState, factor: f64) {
 #[derive(Debug, Clone, PartialEq)]
 enum Click {
     Field(String),
-    /// The request a card's summary names.
+    /// A failed request's `Open request` action. The box naming the request opens it on a
+    /// double-click only: a single press there selects the card, as anywhere else on it.
     Open(String),
     /// A card's variables header: folds them or unfolds them.
     Fold,
@@ -685,6 +685,11 @@ pub fn FlowCanvas() -> Element {
                 }
                 state.touched.set(true);
             },
+            ondoubleclick: move |event: MouseEvent| {
+                if let Some(request) = dom::mouse_target_attribute(&event, OPEN_REQUEST) {
+                    open_node(workspace, &request);
+                }
+            },
             onpointerdown: move |event: PointerEvent| {
                 let mut carried = session.flow_carried;
                 carried.set(None);
@@ -781,7 +786,7 @@ pub fn FlowCanvas() -> Element {
                         };
                         let click = dom::target_attribute(&event, "data-open-field")
                             .map(Click::Field)
-                            .or_else(|| dom::target_attribute(&event, "data-open-request").map(Click::Open))
+                            .or_else(|| dom::target_attribute(&event, ERROR_OPEN).map(Click::Open))
                             .or_else(|| dom::target_attribute(&event, "data-fold").map(|_| Click::Fold))
                             .or_else(|| dom::target_attribute(&event, PICK_PATH).map(Click::Pick))
                             .or_else(|| dom::target_attribute(&event, ADD_VARIABLE).map(|_| Click::Add))
@@ -2000,7 +2005,8 @@ fn Card(
             }
             if let (Some(top), Some(line)) = (layout.request, line) {
                 match line {
-                    // An empty box picks the request in the side panel; a picked one opens it.
+                    // An empty box picks the request in the side panel; a picked one opens it on a
+                    // double-click, so pressing the card's largest part only selects the card.
                     Line::Request { key, path, name } if path.is_empty() => rsx! {
                         button {
                             r#type: "button",
@@ -2020,7 +2026,7 @@ fn Card(
                             tabindex: "-1",
                             class: REQUEST_BOX,
                             style: "top: {top}px; height: {layout.request_height}px",
-                            title: "Open the request",
+                            title: "{OPEN_TITLE}",
                             "data-open-request": "{path}",
                             span { class: "w-full truncate text-xs text-ink-faint", "{collection}" }
                             span { class: "flex w-full min-w-0 items-baseline gap-1.5",
@@ -2139,8 +2145,7 @@ fn Card(
                             tabindex: "-1",
                             class: ERROR_ACTION,
                             title: "{ERROR_NEXT}",
-                            "data-open-request": "{path}",
-                            "data-error-open": "{id}",
+                            "data-error-open": "{path}",
                             "Open request"
                         }
                     } else {
@@ -2888,12 +2893,9 @@ fn IoPanel(node: String) -> Element {
         return rsx! {};
     };
     let rect = shape.rect;
-    // The value scrolls in what the canvas leaves above the toolbar and the drawer. A panel that
-    // ran on under them was a scroller in the zoomed layer, which WebKit paints on a layer of its
-    // own, outside the panel's rounded clip and over the drawer and the toolbar.
-    let _ = ((state.size)(), (state.covered)());
-    // Short of room, it rises over the card's lower rows rather than run under them.
-    let (top, scroll_max) = (state.viewport)().hang(rect, clear_area(state).bottom(), IO_HANG);
+    // Neither shrunk to the room left above the toolbar and the drawer nor risen over the card's
+    // rows: a panel squeezed to its tabs, or covering the variables, hid what it is opened for.
+    let top = rect.bottom() + IO_GAP;
     let draft = state.draft.read();
     let view = draft.as_ref().and_then(|draft| draft.view.as_ref());
     let ports = view.and_then(|view| view.nodes.iter().find(|candidate| candidate.id == node));
@@ -3036,9 +3038,8 @@ fn IoPanel(node: String) -> Element {
             }
             div {
                 class: "min-h-0 overflow-auto",
-                style: "max-height: {scroll_max}px",
+                style: "max-height: {IO_SCROLL_MAX}px",
                 "data-io-scroll": "true",
-                // The padding sits inside, so a panel with no room left scrolls nothing at all.
                 div { class: "py-1",
                     if firing.is_none() {
                         p { class: "px-3 py-2 text-xs text-ink-faint", "{NO_FIRING}" }
@@ -3302,30 +3303,23 @@ fn NodeToolbar(node: String) -> Element {
     let has_request = kind.is_some_and(|kind| Sections::of(kind).request.is_some());
     let control = appearance.preferences.read().density.tokens().control;
     let bar_height = node_bar_height(control);
-    // Above the card, left-aligned with it, but never past the canvas: a card running off the
-    // right edge gets its bar pinned to that edge. A card too near the top for it gets the bar
-    // beside it, right or else left, so the bar never lies over the card it acts on.
+    // Above the card, left-aligned with it; a card too near the top for it gets the bar beside
+    // its top, right or else left, so the bar never lies over the card it acts on. Never held
+    // inside the canvas: a bar pinned to an edge stayed on screen after its card was panned away,
+    // floating over whatever the pan brought there.
     let width = state.size.read().0;
     let left = rect.x * viewport.zoom + viewport.x;
     let right = rect.right() * viewport.zoom + viewport.x;
     let card_top = rect.y * viewport.zoom + viewport.y;
     let above = card_top - NODE_BAR_GAP - bar_height;
     let (across, top) = if above >= INSET {
-        let across = if right > width - INSET {
-            format!("left: auto; right: {INSET}px")
-        } else {
-            format!("left: {}px; right: auto", left.max(INSET))
-        };
-        (across, above)
+        (format!("left: {left}px; right: auto"), above)
     } else if right + NODE_BAR_GAP + node_bar_room(control) <= width - INSET {
-        (
-            format!("left: {}px; right: auto", right + NODE_BAR_GAP),
-            card_top.max(INSET),
-        )
+        (format!("left: {}px; right: auto", right + NODE_BAR_GAP), card_top)
     } else {
         (
             format!("left: auto; right: {}px", width - left + NODE_BAR_GAP),
-            card_top.max(INSET),
+            card_top,
         )
     };
     let act = move |action: NodeAction, node: String| {

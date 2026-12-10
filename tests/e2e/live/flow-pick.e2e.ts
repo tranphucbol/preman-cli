@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -14,6 +14,7 @@ import { closeAll, closeSettings, pick, waitForTree } from "../support.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HTTP_FIXTURE = resolve(HERE, "..", "..", "fixtures", "http-ws", "postman");
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 const FIXTURE_ROW_COUNT = 7;
 const FLOW_NAME = "Pick one";
 const REQUEST_KIND = "task/http-request@2";
@@ -24,6 +25,9 @@ const TOKEN = "jwt-123";
 const RUN_TIMEOUT_MS = 30_000;
 /** How often the press checks that the element has stopped moving. */
 const SETTLE_MS = 150;
+/** The gap between a double-click's two presses, well inside any system's double-click time. */
+const DOUBLE_CLICK_GAP_MS = 50;
+const ECHO = "Echo";
 
 function reply(response: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -82,6 +86,12 @@ async function press(selector: string): Promise<void> {
     { interval: SETTLE_MS, timeoutMsg: `${selector} never stopped moving` },
   );
   await browser.action("pointer").move(last!).down().up().perform();
+}
+
+async function shoot(name: string): Promise<void> {
+  if (!SCREENSHOT_DIR) return;
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
 }
 
 async function optionTexts(): Promise<string[]> {
@@ -190,5 +200,27 @@ describe("a request picked on a new flow's card", () => {
     await expect(box).toHaveText(expect.stringContaining("gRPC"));
     await expect(box).toHaveText(expect.stringContaining("Echo"));
     await expect($("#flow-compile")).not.toHaveText(expect.stringContaining("problem"));
+  });
+
+  it("givenAPickedRequest_whenItsBoxIsPressedOnce_thenOnlyTheCardIsSelectedAndADoubleClickOpensIt", async () => {
+    const box = "#flow-canvas [data-open-request]";
+    await press(box);
+    await expect($("#flow-canvas [data-node]")).toHaveAttribute("data-selected", "true");
+    // A tab opening is asynchronous, so a single press is given the time one would take.
+    await browser.pause(SETTLE_MS);
+    await expect($(`[role=tab][title="${ECHO}"]`)).not.toBeExisting();
+    await shoot("flow-pick-pressed");
+
+    // The embedded WebDriver's pointer is synthetic and raises no `dblclick`: its two presses are
+    // two single presses, which must not open it either, and the spec raises the `dblclick`.
+    const at = await centre(box);
+    await browser.action("pointer").move(at).down().up().pause(DOUBLE_CLICK_GAP_MS).down().up().perform();
+    await browser.pause(SETTLE_MS);
+    await expect($(`[role=tab][title="${ECHO}"]`)).not.toBeExisting();
+    await browser.execute((query) => {
+      document.querySelector(query)!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    }, box);
+    await expect($(`[role=tab][aria-selected=true][title="${ECHO}"]`)).toBeDisplayed();
+    await shoot("flow-pick-double-clicked");
   });
 });

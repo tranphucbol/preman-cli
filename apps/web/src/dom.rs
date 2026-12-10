@@ -263,6 +263,12 @@ pub fn target_attribute(event: &dioxus::prelude::PointerEvent, name: &str) -> Op
     attribute_of(native.target(), name)
 }
 
+/// [`target_attribute`] for a click or a double-click.
+pub fn mouse_target_attribute(event: &dioxus::prelude::MouseEvent, name: &str) -> Option<String> {
+    let native = event.data().downcast::<web_sys::MouseEvent>().cloned()?;
+    attribute_of(native.target(), name)
+}
+
 fn attribute_of(target: Option<web_sys::EventTarget>, name: &str) -> Option<String> {
     target
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?

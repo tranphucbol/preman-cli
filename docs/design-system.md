@@ -527,8 +527,10 @@ the density row, never measured:
   input with an output handle, both starting a card's 12px padding past the stripe;
 - the request, when the kind names one, in a `node-well` box: the collection in `ink-faint`, then
   the catalog's verb in its colour (`gRPC` for a gRPC request) and the request's name. Never the
-  URL, never a `{{variable}}`. A press opens the request; an empty box says `Pick a request`, and a
-  press opens the side panel's picker with its list already open;
+  URL, never a `{{variable}}`. A double-click opens the request; a single press selects the card,
+  as anywhere else on it, since the box is the card's largest part. A failed request's error line
+  keeps a one-press `Open request`. An empty box says `Pick a request`, and a press opens the side
+  panel's picker with its list already open;
 - the port rows, 32px: inputs on the left, outputs on the right of the same rows, a trigger with the
   signal glyph, a data port with its shape in mono `ink-faint` (`()` object, `[]` list, `Aa` text,
   `123` number, `?` any) and a `flow-data` dot when the run on screen carried a packet through it;
@@ -585,10 +587,11 @@ keeps it open after the card is deselected. On the Input side an entry that read
 value it read, a faint `from Create Order · body.order_no` line, and a `Whole response` toggle for
 the packet it came from; the side panel's Last run lists a firing's inputs with the same rendering.
 The panel clips its corners, so its tabs and its pin draw their focus ring inward, inside their own
-padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px, and never
-further down than the room the floating toolbar and the run drawer leave: a panel never runs under
-them. With less than 160px left under the card, the panel rises over the card's lower rows, never
-past its header, rather than shrink further. A packet's tree is text a reader takes away, so it
+padding, as a toolbar pill's buttons do. Its tree scrolls inside the panel, at most 288px. The panel
+hangs under its card at that full size whatever room is left: it never covers the card and never
+shrinks to fit above the floating toolbar and the run drawer, it runs on under them and the reader
+pans to the rest. Selecting a card pans the canvas just enough to leave the card and 160px of panel
+clear (scaled by the zoom). A packet's tree is text a reader takes away, so it
 asks for selection the page otherwise withholds, there, in Last run and in the drawer: a drag
 selects keys and values across rows and never pans the canvas or moves the card, a double-click
 takes one whole value inside its quotes, and only the caret is a button: the rest of an object's

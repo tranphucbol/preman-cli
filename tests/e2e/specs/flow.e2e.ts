@@ -41,6 +41,8 @@ const RIGHT_BUTTON = 2;
 /** How far into the canvas's corner a press lands on nothing. */
 const EMPTY_INSET = 24;
 const ALONG_WIRE = 0.3;
+/** A sideways pan that takes any card on screen past the canvas's left edge. */
+const PAST_THE_EDGE = 2000;
 /** Profile's request variable that Login's response feeds. */
 const PROFILE_TOKEN = "requestVariables|v0tok001";
 const PROFILE = "pr0f1le1";
@@ -511,6 +513,33 @@ describe("the flow canvas", () => {
     await expect($("#flow-node-toolbar")).not.toBeExisting();
     if (await $("#flow-sidebar").isExisting()) await $("#flow-rail-inspector").click();
     await expect($("#flow-sidebar")).not.toBeExisting();
+  });
+
+  it("givenASelectedCard_whenTheCanvasIsPannedPastIt_thenItsBarGoesWithItAndIsNotHeldOnScreen", async () => {
+    await press(await header("l0gin001"));
+    await expect($("#flow-node-toolbar")).toBeDisplayed();
+    const pan = (dx: number) =>
+      browser.execute((x: number) => {
+        const canvas = document.querySelector("#flow-canvas")!;
+        canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: x, bubbles: true, cancelable: true }));
+      }, dx);
+    const lefts = () =>
+      browser.execute(() => ({
+        card: document.querySelector('[data-node="l0gin001"]')!.getBoundingClientRect().left,
+        bar: document.querySelector("#flow-node-toolbar")!.getBoundingClientRect().left,
+        canvas: document.querySelector("#flow-canvas")!.getBoundingClientRect().left,
+      }));
+    await pan(PAST_THE_EDGE);
+    await browser.waitUntil(async () => (await lefts()).card < (await lefts()).canvas, {
+      timeoutMsg: "the pan never took Login past the canvas's left edge",
+    });
+    const shown = await lefts();
+    expect(Math.abs(shown.bar - shown.card)).toBeLessThan(1);
+    await shoot("flow-toolbar-panned");
+    await pan(-PAST_THE_EDGE);
+    await browser.keys(Key.Escape);
+    await expect($("#flow-node-toolbar")).not.toBeExisting();
+    if (await $("#flow-sidebar").isExisting()) await $("#flow-rail-inspector").click();
   });
 
   it("givenAConnection_whenSelectedAndDeleted_thenItIsDisconnected", async () => {
