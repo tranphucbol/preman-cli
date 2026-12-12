@@ -22,6 +22,14 @@ crates/preman-scripts/*
 !crates/preman-scripts/js/
 crates/preman-scripts/js/.build/
 apps/*
+!apps/website/
+apps/website/.astro/
+# Written by `scripts/sync.ts` from docs/ and README.md, and by `cargo xtask codegen` from the
+# app's themes: the sources are formatted, the copies are not edited.
+apps/website/src/content/docs/
+apps/website/src/generated/
+apps/website/src/styles/tokens.css
+apps/website/public/
 !apps/web/
 apps/web/*
 !apps/web/island/

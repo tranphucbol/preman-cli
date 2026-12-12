@@ -1,0 +1,77 @@
+---
+import { Code } from "@astrojs/starlight/components";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import Shot from "../components/Shot.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { docsRoute } from "../../scripts/guide";
+import { FEATURES, HERO_LEAD, HERO_TITLE, HIGHLIGHTS, INSTALL_COMMAND, QUICK_START } from "../../scripts/landing";
+import { DOCS_ROUTE, RELEASES_URL, SITE_DESCRIPTION, SITE_TAGLINE, withBase } from "../../scripts/site";
+
+const page = (slug: string) => {
+  const [name = "", anchor] = slug.split("#", 2);
+  return withBase(docsRoute(name, anchor === undefined ? "" : `#${anchor}`));
+};
+---
+
+<StarlightPage
+  frontmatter={{
+    title: SITE_TAGLINE,
+    description: SITE_DESCRIPTION,
+    template: "splash",
+    pagefind: false,
+    editUrl: false,
+    hero: { title: SITE_TAGLINE },
+  }}
+>
+  <div class="site-page site-landing not-content">
+    <section class="site-hero">
+      <h1 class="site-display">{HERO_TITLE}</h1>
+      <p class="site-lead">{HERO_LEAD}</p>
+      <div class="site-actions">
+        <a class="site-button" data-variant="primary" href={withBase(DOCS_ROUTE)}>Read the docs</a>
+        <a class="site-button" href={RELEASES_URL}>Download</a>
+        <code class="site-install">{INSTALL_COMMAND}</code>
+      </div>
+      <Shot class="site-hero-shot" file="send.gif" eager alt="Opening a request in the preman desktop app, sending it, and reading its tests" />
+    </section>
+
+    <section class="site-section" aria-labelledby="highlights-title">
+      <h2 id="highlights-title" class="site-section-title">What it runs</h2>
+      <ul class="site-grid">
+        {
+          HIGHLIGHTS.map((highlight) => (
+            <li>
+              <a class="site-card" href={page(highlight.page)}>
+                <h3>{highlight.title}</h3>
+                <p>{highlight.text}</p>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    {
+      FEATURES.map((feature, index) => (
+        <section class:list={["site-split", { "site-split-flip": index % 2 === 1 }]}>
+          <div class="site-split-text">
+            <h2 class="site-section-title">{feature.title}</h2>
+            <p class="site-lead">{feature.text}</p>
+            <a class="site-link" href={page(feature.page)}>
+              Read more
+            </a>
+          </div>
+          <Shot file={feature.file} alt={feature.alt} />
+        </section>
+      ))
+    }
+
+    <section class="site-section site-start" aria-labelledby="start-title">
+      <h2 id="start-title" class="site-section-title">From a repository connected to Postman Local View</h2>
+      <Code code={QUICK_START} lang="sh" />
+      <a class="site-link" href={page("cli")}>Running from the terminal</a>
+    </section>
+
+    <SiteFooter />
+  </div>
+</StarlightPage>

@@ -1,0 +1,109 @@
+---
+import config from "virtual:starlight/user-config";
+import Search from "virtual:starlight/components/Search";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import { Icon } from "@astrojs/starlight/components";
+import { DOCS_ROUTE, RELEASES_URL, REPOSITORY_URL, withBase } from "../../scripts/site";
+
+const docs = withBase(DOCS_ROUTE);
+const onDocs = Astro.url.pathname.startsWith(docs);
+---
+
+<div class="header">
+  <div class="title-wrapper sl-flex"><SiteTitle /></div>
+  <div class="sl-flex print:hidden search">{config.pagefind && <Search />}</div>
+  <div class="sl-flex print:hidden right-group">
+    <nav class="site-nav sl-flex" aria-label="Site">
+      <a href={docs} aria-current={onDocs ? "page" : undefined}>Docs</a>
+      <a href={RELEASES_URL}>Releases</a>
+    </nav>
+    <a class="icon-link" href={REPOSITORY_URL} aria-label="preman on GitHub">
+      <Icon name="github" size="1.125rem" />
+    </a>
+    <ThemeSelect />
+  </div>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const mark = () => root.toggleAttribute("data-scrolled", window.scrollY > 0);
+  mark();
+  window.addEventListener("scroll", mark, { passive: true });
+</script>
+
+<style>
+  .header {
+    display: flex;
+    gap: var(--sl-nav-gap);
+    justify-content: space-between;
+    align-items: center;
+    height: 100%;
+  }
+  .title-wrapper {
+    overflow: clip;
+    padding: 0.25rem;
+    margin: -0.25rem;
+    min-width: 0;
+  }
+  .right-group {
+    gap: 0.75rem;
+    align-items: center;
+  }
+  .site-nav {
+    gap: 1.5rem;
+    margin-inline-end: 0.5rem;
+    font-size: var(--sl-text-sm);
+  }
+  .site-nav a {
+    color: var(--color-ink-dim);
+    text-decoration: none;
+    transition: color var(--site-motion) ease-out;
+  }
+  .site-nav a:hover,
+  .site-nav a[aria-current="page"] {
+    color: var(--color-ink);
+  }
+  .icon-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--site-radius-control);
+    color: var(--color-ink-dim);
+    transition: color var(--site-motion) ease-out;
+  }
+  .icon-link:hover {
+    color: var(--color-ink);
+    background: var(--color-hover);
+  }
+  .icon-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (max-width: 40rem) {
+    .site-nav {
+      display: none;
+    }
+  }
+  @media (min-width: 50rem) {
+    .header {
+      display: grid;
+      grid-template-columns: minmax(calc(var(--sl-sidebar-width) - var(--sl-nav-pad-x)), auto) 1fr auto;
+      align-content: center;
+    }
+    /* Without a sidebar the bar lines up with the page's content column. */
+    :global(html:not([data-has-sidebar])) .header {
+      grid-template-columns: auto 1fr auto;
+      max-width: var(--site-page-width);
+      margin-inline: auto;
+    }
+    :global(html:not([data-has-sidebar])) .search {
+      justify-content: flex-end;
+    }
+    :global(html:not([data-has-sidebar])) .search :global(button[data-open-modal]) {
+      max-width: 15rem;
+    }
+  }
+</style>

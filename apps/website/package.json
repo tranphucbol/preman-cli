@@ -1,0 +1,24 @@
+{
+  "name": "@preman/website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The preman website: a landing page and the guide as docs, deployed to GitHub Pages",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "sync": "bun scripts/sync.ts",
+    "dev": "bun scripts/sync.ts && astro dev",
+    "build": "bun scripts/sync.ts && astro build",
+    "preview": "astro preview",
+    "test": "bun test test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@astrojs/starlight": "^0.43.1",
+    "@types/bun": "1.3.4",
+    "@types/node": "^22",
+    "astro": "^7.4.12",
+    "sharp": "^0.35.5",
+    "starlight-links-validator": "^0.27.0"
+  }
+}

@@ -1,0 +1,332 @@
+/*
+ * The site's look on top of tokens.css (record 118). tokens.css is the app's Catppuccin themes as
+ * `cargo xtask codegen` writes them, dark on :root and light under [data-theme="light"]; this file
+ * holds no colour of its own, only which token each surface takes, so both themes follow the app.
+ */
+
+:root {
+  --site-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --site-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --site-radius-control: 6px;
+  --site-radius-card: 10px;
+  --site-radius-code: 8px;
+  --site-radius-button: 8px;
+  --site-motion: 120ms;
+  --site-page-width: 72rem;
+  --site-display-size: clamp(2.25rem, 5vw, 3.5rem);
+  --site-display-weight: 650;
+  --site-display-tracking: -0.025em;
+  --site-title-size: clamp(1.5rem, 3vw, 2rem);
+  --site-section-gap: 6rem;
+  --site-card-fill: var(--color-panel);
+  --site-card-ring: transparent;
+  --site-card-hover: var(--color-hover);
+  --site-shot-ring: transparent;
+
+  /* Starlight's palette, from the app's tokens. White is the strongest ink and black the page in
+     both themes, because tokens.css flips the tokens themselves. */
+  --sl-color-white: var(--color-ink);
+  --sl-color-gray-1: var(--color-ink);
+  --sl-color-gray-2: color-mix(in srgb, var(--color-ink) 70%, var(--color-ink-dim));
+  --sl-color-gray-3: var(--color-ink-dim);
+  --sl-color-gray-4: var(--color-ink-faint);
+  --sl-color-gray-5: var(--color-line-strong);
+  --sl-color-gray-6: var(--color-panel);
+  --sl-color-gray-7: var(--color-canvas);
+  --sl-color-black: var(--color-canvas);
+  --sl-color-accent-low: color-mix(in srgb, var(--color-accent) 22%, var(--color-canvas));
+  --sl-color-accent: var(--color-accent);
+  --sl-color-accent-high: color-mix(in srgb, var(--color-accent) 60%, var(--color-ink));
+  --sl-color-text: var(--sl-color-gray-2);
+  --sl-color-text-accent: var(--color-accent);
+  --sl-color-text-invert: var(--color-canvas);
+  --sl-color-bg: var(--color-canvas);
+  --sl-color-bg-nav: var(--color-canvas);
+  --sl-color-bg-sidebar: var(--color-canvas);
+  --sl-color-bg-inline-code: var(--color-panel);
+  --sl-color-bg-accent: var(--color-accent);
+  --sl-color-hairline-light: var(--color-line);
+  --sl-color-hairline: var(--color-line);
+  --sl-color-hairline-shade: var(--color-line);
+  --sl-color-blue-low: color-mix(in srgb, var(--color-accent) 22%, var(--color-canvas));
+  --sl-color-blue: var(--color-accent);
+  --sl-color-blue-high: color-mix(in srgb, var(--color-accent) 60%, var(--color-ink));
+  --sl-color-green-low: color-mix(in srgb, var(--color-ok) 22%, var(--color-canvas));
+  --sl-color-green: var(--color-ok);
+  --sl-color-green-high: color-mix(in srgb, var(--color-ok) 60%, var(--color-ink));
+  --sl-color-orange-low: color-mix(in srgb, var(--color-warn) 22%, var(--color-canvas));
+  --sl-color-orange: var(--color-warn);
+  --sl-color-orange-high: color-mix(in srgb, var(--color-warn) 60%, var(--color-ink));
+  --sl-color-red-low: color-mix(in srgb, var(--color-danger) 22%, var(--color-canvas));
+  --sl-color-red: var(--color-danger);
+  --sl-color-red-high: color-mix(in srgb, var(--color-danger) 60%, var(--color-ink));
+  --sl-color-purple-low: color-mix(in srgb, var(--syntax-keyword) 22%, var(--color-canvas));
+  --sl-color-purple: var(--syntax-keyword);
+  --sl-color-purple-high: color-mix(in srgb, var(--syntax-keyword) 60%, var(--color-ink));
+
+  --sl-font: var(--site-font-sans);
+  --sl-font-mono: var(--site-font-mono);
+  --sl-content-width: 46rem;
+}
+
+/* The header: the page's own colour, frosted once the page scrolls under it. */
+.header {
+  transition: background-color var(--site-motion) ease-out;
+}
+:root[data-scrolled] header.header {
+  background: color-mix(in srgb, var(--color-canvas) 85%, transparent);
+  backdrop-filter: blur(12px);
+}
+.site-title img {
+  height: 1.75rem;
+  width: auto;
+}
+.site-title {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+site-search button[data-open-modal] {
+  border-radius: var(--site-radius-control);
+}
+
+/* The sidebar: the current page is the app's selection, as a row in the app's sidebar is. */
+.sidebar-content a[aria-current="page"] {
+  background: var(--color-selected);
+  color: var(--color-ink);
+  font-weight: 550;
+}
+.sidebar-content a {
+  border-radius: var(--site-radius-control);
+}
+
+/* Content. */
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.sl-markdown-content img {
+  border-radius: var(--site-radius-card);
+}
+.sl-link-card {
+  background: var(--site-card-fill);
+  border: 1px solid var(--site-card-ring);
+  border-radius: var(--site-radius-card);
+  box-shadow: none;
+}
+.sl-link-card:hover {
+  background: var(--site-card-hover);
+}
+.pagination-links a {
+  background: var(--site-card-fill);
+  border: 1px solid var(--site-card-ring);
+  border-radius: var(--site-radius-card);
+  box-shadow: none;
+}
+
+/* The landing page. */
+.site-page {
+  max-width: var(--site-page-width);
+  margin-inline: auto;
+  padding-block: 3rem 2rem;
+}
+.site-hero {
+  display: grid;
+  justify-items: center;
+  gap: 1.5rem;
+  text-align: center;
+}
+.site-display {
+  max-width: 18ch;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--site-display-size);
+  font-weight: var(--site-display-weight);
+  letter-spacing: var(--site-display-tracking);
+  line-height: 1.08;
+}
+.site-lead {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--color-ink-dim);
+  font-size: var(--sl-text-lg);
+  line-height: 1.6;
+}
+.site-hero .site-lead {
+  margin-inline: auto;
+}
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+}
+.site-button {
+  display: inline-flex;
+  align-items: center;
+  height: 2.5rem;
+  padding-inline: 1.125rem;
+  border-radius: var(--site-radius-button);
+  background: var(--color-control);
+  color: var(--color-ink);
+  font-size: var(--sl-text-sm);
+  font-weight: 550;
+  text-decoration: none;
+  transition: background-color var(--site-motion) ease-out;
+}
+.site-button:hover {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+.site-button[data-variant="primary"] {
+  background: var(--color-accent);
+  color: var(--color-canvas);
+}
+.site-button[data-variant="primary"]:hover {
+  background: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink));
+  color: var(--color-canvas);
+}
+.site-button:focus-visible,
+.site-card:focus-visible,
+.site-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.site-install {
+  padding: 0.55rem 0.9rem;
+  border-radius: var(--site-radius-button);
+  background: var(--color-panel);
+  color: var(--color-ink-dim);
+  font-family: var(--site-font-mono);
+  font-size: var(--sl-text-sm);
+}
+.site-install::before {
+  content: "$ ";
+  color: var(--color-ink-faint);
+}
+.site-shot {
+  margin: 0;
+}
+.site-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--site-radius-card);
+  box-shadow: 0 0 0 1px var(--site-shot-ring);
+}
+.site-hero-shot {
+  width: 100%;
+  margin-top: 2.5rem;
+}
+.site-section,
+.site-split {
+  margin-top: var(--site-section-gap);
+}
+.site-section-title {
+  margin: 0 0 1rem;
+  color: var(--color-ink);
+  font-size: var(--site-title-size);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+.site-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.site-card {
+  display: block;
+  height: 100%;
+  padding: 1.25rem;
+  border: 1px solid var(--site-card-ring);
+  border-radius: var(--site-radius-card);
+  background: var(--site-card-fill);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--site-motion) ease-out;
+}
+.site-card:hover {
+  background: var(--site-card-hover);
+}
+.site-card h3 {
+  margin: 0 0 0.5rem;
+  color: var(--color-ink);
+  font-size: var(--sl-text-base);
+  font-weight: 600;
+}
+.site-card p {
+  margin: 0;
+  color: var(--color-ink-dim);
+  font-size: var(--sl-text-sm);
+  line-height: 1.55;
+}
+.site-split {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+}
+@media (min-width: 60rem) {
+  .site-split {
+    grid-template-columns: 2fr 3fr;
+    gap: 3.5rem;
+  }
+  .site-split-flip .site-split-text {
+    order: 2;
+  }
+}
+.site-split-text {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.site-split-text .site-section-title {
+  margin: 0;
+}
+.site-link {
+  color: var(--color-accent);
+  font-size: var(--sl-text-sm);
+  font-weight: 550;
+  text-decoration: none;
+}
+.site-link::after {
+  content: " →";
+}
+.site-link:hover {
+  color: var(--sl-color-accent-high);
+}
+.site-start {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.site-start .expressive-code {
+  width: 100%;
+}
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: var(--site-section-gap);
+  padding-top: 2rem;
+  font-size: var(--sl-text-sm);
+}
+.site-footer nav {
+  display: flex;
+  gap: 1.5rem;
+}
+.site-footer a {
+  color: var(--color-ink-dim);
+  text-decoration: none;
+}
+.site-footer a:hover {
+  color: var(--color-ink);
+}
+.site-muted {
+  margin: 0;
+  color: var(--color-ink-faint);
+}

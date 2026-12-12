@@ -1,0 +1,8 @@
+# Written by scripts/sync.ts from the README, docs/guide, docs/reference.md, docs/media and the app icon.
+src/content/docs/
+src/generated/
+public/media/
+public/icons/
+# Astro's types, cache and build.
+.astro/
+dist/

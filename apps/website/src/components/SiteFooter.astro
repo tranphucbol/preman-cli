@@ -1,0 +1,17 @@
+---
+import { DOCS_ROUTE, ISSUES_URL, RELEASES_URL, REPOSITORY_URL, SITE_TITLE, withBase } from "../../scripts/site";
+
+const links = [
+  { label: "Docs", href: withBase(DOCS_ROUTE) },
+  { label: "Releases", href: RELEASES_URL },
+  { label: "GitHub", href: REPOSITORY_URL },
+  { label: "Report a bug", href: ISSUES_URL },
+];
+---
+
+<footer class="site-footer">
+  <p class="site-muted">{SITE_TITLE} is MIT licensed.</p>
+  <nav aria-label="Footer">
+    {links.map((link) => <a href={link.href}>{link.label}</a>)}
+  </nav>
+</footer>

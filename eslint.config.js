@@ -6,14 +6,15 @@ import tseslint from "typescript-eslint";
 
 /**
  * The TypeScript left in a Rust repository, one program each: the editor island and its tests,
- * the JavaScript the script sandbox embeds, and the desktop's WebDriver suites with the workspace
- * generator they share. Every file here belongs to exactly one of these tsconfigs.
+ * the JavaScript the script sandbox embeds, the desktop's WebDriver suites with the workspace
+ * generator they share, and the website's build scripts. Every file here belongs to exactly one of these tsconfigs.
  */
 const TS_PROJECTS = [
   "apps/web/island/tsconfig.json",
   "apps/web/island/test/tsconfig.json",
   "crates/preman-scripts/js/tsconfig.json",
   "tests/e2e/tsconfig.json",
+  "apps/website/tsconfig.json",
 ];
 const TYPED_FILES = [
   "apps/web/island/src/**/*.{ts,tsx}",
@@ -22,6 +23,8 @@ const TYPED_FILES = [
   "crates/preman-scripts/js/src/**/*.ts",
   "tests/e2e/**/*.ts",
   "tests/support/**/*.ts",
+  "apps/website/astro.config.ts",
+  "apps/website/{src,scripts,test}/**/*.ts",
 ];
 const TYPED_IGNORES = ["**/vite*.config.ts"];
 /** Node scripts and build configs that no tsconfig describes: linted, but not type-aware. */
@@ -84,6 +87,8 @@ export default tseslint.config(
       "apps/desktop/e2e/generated/**",
       "tests/fixtures/**",
       "tests/cases/files/**",
+      "apps/website/.astro/**",
+      "apps/website/dist/**",
     ],
   },
   js.configs.recommended,
