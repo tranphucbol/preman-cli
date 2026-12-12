@@ -6,6 +6,7 @@
  */
 
 import type { MessageShape } from "./model/messageCompletion.js";
+import type { ScriptContext } from "./model/pmSurface.js";
 import type { Scope } from "./types.js";
 
 export type Variant = "dark" | "light";
@@ -49,6 +50,8 @@ export type EditorCommand =
   | { readonly type: "setVariables"; readonly variables: VariablesMessage }
   /** A gRPC message's fields, from the engine; null when the schema did not resolve. */
   | { readonly type: "setMessageShape"; readonly shape: MessageShape | null }
+  /** Where a script runs, which decides the pm members its editor offers. */
+  | { readonly type: "setScriptContext"; readonly context: ScriptContext }
   | { readonly type: "setVariant"; readonly variant: Variant }
   | { readonly type: "setReadOnly"; readonly readOnly: boolean }
   | { readonly type: "setUnresolved"; readonly unresolved: UnresolvedMessage | null }

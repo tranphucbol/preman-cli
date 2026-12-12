@@ -26,6 +26,45 @@ pub struct VariableNames {
     pub dynamic: Rc<[String]>,
 }
 
+/// Which protocol a script's request speaks: its pm members differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScriptProtocol {
+    Http,
+    Grpc,
+}
+
+/// Which side of the call a script runs on: `pm.response` exists only after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScriptPhase {
+    Before,
+    After,
+}
+
+/// Where a script runs, as the island's `ScriptContext` reads it; an absent part offers every
+/// member rather than guessing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ScriptContext {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ScriptProtocol>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<ScriptPhase>,
+}
+
+impl ScriptContext {
+    pub fn new(grpc: bool, phase: Option<ScriptPhase>) -> Self {
+        Self {
+            protocol: Some(if grpc {
+                ScriptProtocol::Grpc
+            } else {
+                ScriptProtocol::Http
+            }),
+            phase,
+        }
+    }
+}
+
 /// The most rows a native input's list renders, `MAX_RENDERED` in the island's `completion.ts`.
 pub const MAX_SUGGESTIONS: usize = 50;
 const CLOSE: &str = "}}";

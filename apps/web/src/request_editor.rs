@@ -39,8 +39,10 @@ use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
     edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_text_form, lacks_method,
-    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, steps,
+    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase,
+    steps,
 };
+use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::open_file::open_file;
 use crate::palette::{PaletteDialog, PaletteIds};
@@ -1764,6 +1766,7 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let code = active.code.clone();
     let editing = active.clone();
     let editor_node = node_id.clone();
+    let script = Some(ScriptContext::new(is_grpc(&data), script_phase(&active.r#type)));
     rsx! {
         div { class: "flex min-h-0 flex-1",
             div {
@@ -1810,6 +1813,7 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
                             variant,
                             language: CodeLanguage::Javascript,
                             placeholder: SCRIPT_PLACEHOLDER,
+                            script,
                             on_event: {
                                 let node_id = editor_node.clone();
                                 let data = data.clone();

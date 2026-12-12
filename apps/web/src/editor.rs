@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::model::body::CodeLanguage;
-use crate::model::suggest::{NameEntry, VariableNames};
+use crate::model::suggest::{NameEntry, ScriptContext, VariableNames};
 
 /// What a view is built from. A change to any of these but `doc` builds a new view, as
 /// `CodeEditor.tsx`'s mount effect does: the component remounts the island rather than
@@ -59,6 +59,10 @@ pub enum EditorCommand {
     /// resolve, which clears a shape sent before.
     SetMessageShape {
         shape: Option<protocol::MessageShape>,
+    },
+    /// Where a script runs, which decides the pm members its list offers (record 117).
+    SetScriptContext {
+        context: ScriptContext,
     },
     Focus,
     /// Select a range, in UTF-16 units, and scroll it to the middle.
@@ -228,6 +232,9 @@ pub fn CodeEditor(
     /// The fields its list offers in a gRPC message; `None` until the engine answered.
     #[props(default)]
     shape: ReadSignal<Option<protocol::MessageShape>>,
+    /// Where its script runs; `None` for an editor that holds no script.
+    #[props(default)]
+    script: ReadSignal<Option<ScriptContext>>,
     /// Each change moves the caret into the editor.
     #[props(default)]
     focus_requests: ReadSignal<u32>,
@@ -315,6 +322,11 @@ pub fn CodeEditor(
             {
                 island.post(&EditorCommand::SetMessageShape { shape });
             }
+            if let Some(context) = *script.peek()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetScriptContext { context });
+            }
         }
     };
 
@@ -365,6 +377,14 @@ pub fn CodeEditor(
     {
         let post = post.clone();
         use_effect(move || post(EditorCommand::SetMessageShape { shape: shape() }));
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if let Some(context) = script() {
+                post(EditorCommand::SetScriptContext { context });
+            }
+        });
     }
     {
         let post = post.clone();
@@ -421,6 +441,7 @@ pub fn CodeEditor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::suggest::ScriptPhase;
 
     #[test]
     fn messages_have_the_island_shape() {
@@ -507,6 +528,18 @@ mod tests {
         assert_eq!(
             json(EditorCommand::SetMessageShape { shape: None }),
             r#"{"type":"setMessageShape","shape":null}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetScriptContext {
+                context: ScriptContext::new(true, Some(ScriptPhase::After)),
+            }),
+            r#"{"type":"setScriptContext","context":{"protocol":"grpc","phase":"after"}}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetScriptContext {
+                context: ScriptContext::new(false, None),
+            }),
+            r#"{"type":"setScriptContext","context":{"protocol":"http"}}"#
         );
         let init = EditorInit {
             doc: "{}".into(),

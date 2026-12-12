@@ -128,4 +128,8 @@ describe("the completion list's install", () => {
     expect(offersData({ type: "setVariables", variables: { names: [], dynamic: ["$guid"] } })).toBe(true);
     expect(offersData({ type: "setVariables", variables: { names: [], dynamic: [] } })).toBe(false);
   });
+
+  it("givenAScriptContext_whenSent_thenItInstallsTheList", () => {
+    expect(offersData({ type: "setScriptContext", context: { protocol: "http", phase: "before" } })).toBe(true);
+  });
 });

@@ -122,3 +122,49 @@ describe("the header lists", () => {
     await browser.keys(Key.Escape);
   });
 });
+
+// The script editor's list (record 117): pm's members depend on where the script runs, so a
+// pre-request script never offers `pm.response`. The tree is the island's own.
+const SCRIPT = "[data-editor='javascript'] .cm-content";
+const SCRIPT_LIST = ".cm-tooltip-autocomplete";
+
+async function scriptOffered(): Promise<string[]> {
+  return browser.execute(
+    (list: string) =>
+      [...document.querySelectorAll(`${list} .cm-completionLabel`)].map((label) => label.textContent ?? ""),
+    SCRIPT_LIST,
+  );
+}
+
+async function retypeScript(text: string): Promise<void> {
+  await $(SCRIPT).click();
+  await browser.keys([MOD, "a"]);
+  await browser.keys(Key.Backspace);
+  await typeKeys(text);
+}
+
+describe("the script list", () => {
+  before(async () => {
+    await open("Profile");
+    await $("#request-tab-scripts").click();
+  });
+
+  it("givenATestScript_whenPmDotResIsTyped_thenResponseIsOffered", async () => {
+    await $("#script-phase-test").click();
+    await retypeScript("pm.res");
+    await expect($(SCRIPT_LIST)).toBeDisplayed();
+    expect(await scriptOffered()).toContain("response");
+    await shoot("suggest-script-pm");
+    await browser.keys(Key.Escape);
+  });
+
+  it("givenAPreRequestScript_whenPmDotIsTyped_thenResponseIsAbsent", async () => {
+    await $("#script-phase-prerequest").click();
+    await retypeScript("pm.re");
+    await expect($(SCRIPT_LIST)).toBeDisplayed();
+    const offered = await scriptOffered();
+    expect(offered).toContain("request");
+    expect(offered).not.toContain("response");
+    await browser.keys(Key.Escape);
+  });
+});

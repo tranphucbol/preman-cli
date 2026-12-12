@@ -48,7 +48,8 @@ export function completionFor(offering: boolean, readOnly: boolean): Extension {
 
 /**
  * Whether a command hands an editor its first thing to offer, which installs the list: any variable
- * name or generator, or a message shape. A failed shape is null and installs nothing.
+ * name or generator, a message shape, or a script's context. A failed shape is null and installs
+ * nothing.
  */
 export function offersData(command: EditorCommand): boolean {
   switch (command.type) {
@@ -56,6 +57,8 @@ export function offersData(command: EditorCommand): boolean {
       return command.variables.names.length > 0 || command.variables.dynamic.length > 0;
     case "setMessageShape":
       return command.shape !== null;
+    case "setScriptContext":
+      return true;
     default:
       return false;
   }

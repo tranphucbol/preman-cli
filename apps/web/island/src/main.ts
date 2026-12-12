@@ -38,6 +38,7 @@ import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
 import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
 import { fql } from "./ui/fql.js";
+import { scriptJavascript, setScriptContext } from "./ui/script.js";
 import { shellCommand } from "./ui/shell.js";
 import {
   jsonTemplate,
@@ -64,7 +65,7 @@ const LANGUAGE_EXTENSION: Record<Language, (unresolved?: StateField<UnresolvedNa
   json: () => json(),
   "json-template": (unresolved) => jsonTemplate(unresolved),
   yaml: () => yaml(),
-  javascript: () => javascript(),
+  javascript: () => scriptJavascript(),
   typescript: () => javascript({ typescript: true }),
   fql: () => fql(),
   xml: () => xml(),
@@ -265,6 +266,15 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         const effects: StateEffect<unknown>[] = [setMessageShape.of(command.shape)];
         // No list is opened on arrival, unlike names: the shape lands on focus, before any key
         // is typed, and an explicit open there would offer every field to someone who only clicked.
+        if (!offering && offersData(command)) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
+        return;
+      }
+      case "setScriptContext": {
+        const effects: StateEffect<unknown>[] = [setScriptContext.of(command.context)];
         if (!offering && offersData(command)) {
           offering = true;
           effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
