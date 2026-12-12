@@ -11,8 +11,10 @@ use std::rc::Rc;
 use crate::dom;
 use crate::icons::{self, glyph};
 use crate::model::response::{status_text, status_tone, tone_tag_class};
+use crate::model::suggest::Offer;
 use crate::motion;
 pub use crate::select::{Choice, Select};
+use crate::suggest::use_input_suggest;
 use crate::token_box::{ClickedToken, TokenOverlay, clicked_token, follow, pills_changed};
 
 const BASE_CONTROL: &str = "inline-flex select-none items-center justify-center gap-1.5 rounded-sm text-xs whitespace-nowrap transition-[color,background-color,border-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:active:scale-100";
@@ -274,6 +276,21 @@ fn FieldInput(
     let mut pills = use_signal(|| initial.clone());
     let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
     let input_element = move || element.peek().clone();
+    // The list goes wherever the pills do: both mark a value core interpolates.
+    let list = use_input_suggest(
+        Offer::Variables,
+        use_callback(move |text: String| {
+            if let Some(input) = input_element() {
+                follow(&input);
+            }
+            if pills_changed(&pills.peek(), &text) {
+                pills.set(text);
+            }
+        }),
+    );
+    let listing = on_token.is_some();
+    let rows = if listing { list.rows() } else { Vec::new() };
+    let aria = list.aria(listing, &rows);
     rsx! {
         if on_token.is_some() {
             TokenOverlay { value: pills(), class: overlay_class }
@@ -286,6 +303,11 @@ fn FieldInput(
             autocomplete: "off",
             placeholder: "{placeholder}",
             "aria-label": "{label}",
+            role: aria.role,
+            "aria-autocomplete": aria.autocomplete,
+            "aria-expanded": aria.expanded,
+            "aria-controls": aria.controls,
+            "aria-activedescendant": aria.active,
             initial_value: "{initial}",
             onmounted: move |event| {
                 element.set(
@@ -303,6 +325,7 @@ fn FieldInput(
                 }
                 if let Some(input) = input_element() {
                     follow(&input);
+                    list.on_input(&input);
                 }
                 if pills_changed(&pills.peek(), &next) {
                     pills.set(next);
@@ -324,13 +347,25 @@ fn FieldInput(
                 }
             },
             onkeydown: move |event: KeyboardEvent| {
+                if listing
+                    && let Some(input) = input_element()
+                    && list.on_keydown(&event, &input)
+                {
+                    return;
+                }
                 if event.key() == Key::Enter {
                     crate::dom::blur_active();
+                }
+            },
+            onkeyup: move |_| {
+                if listing && let Some(input) = input_element() {
+                    list.on_keyup(&input);
                 }
             },
             onblur: {
                 let initial = initial.clone();
                 move |event: FocusEvent| {
+                    list.close();
                     let typed = crate::dom::event_value(&event);
                     if typed.as_deref().is_some_and(|typed| typed != initial) {
                         on_commit.call(typed.unwrap_or_default());
@@ -338,6 +373,7 @@ fn FieldInput(
                 }
             },
         }
+        {list.render(rows, element())}
     }
 }
 

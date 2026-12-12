@@ -196,6 +196,10 @@ impl Live {
                 host.variables(environment.as_deref(), at.as_deref())
                     .map_err(engine_error),
             ),
+            EngineCall::DynamicVariables => respond(
+                id,
+                Ok::<_, EngineError>(preman_api::variables::dynamic_variable_names()),
+            ),
             EngineCall::WriteVariable { write } => respond(
                 id,
                 convert::<_, VariableWrite>(write).and_then(|write| host.write_variable(&write).map_err(engine_error)),
@@ -253,6 +257,12 @@ impl Live {
                             draft: draft.as_ref(),
                         },
                     )
+                    .map_err(engine_error),
+            ),
+            EngineCall::MessageShape { node_id, draft } => respond(
+                id,
+                self.protos
+                    .message_shape(host, node_id, draft.as_ref())
                     .map_err(engine_error),
             ),
             EngineCall::PlanCommand {
@@ -720,6 +730,41 @@ pub(crate) mod tests {
             parent_id: None,
         }));
         assert!(refused.unwrap().into_result::<protocol::ImportPlan>().is_err());
+        live.dispose();
+    }
+
+    #[test]
+    fn given_the_live_engine_when_dynamic_variables_are_asked_then_guid_is_listed() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let names: Vec<String> = live
+            .answer(&request(EngineCall::DynamicVariables))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert!(names.iter().any(|name| name == "$guid"), "{names:?}");
+        live.dispose();
+    }
+
+    #[test]
+    fn given_the_echo_request_when_its_shape_is_asked_then_the_page_type_reads_its_mode_values() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let shape: protocol::MessageShape = live
+            .answer(&request(EngineCall::MessageShape {
+                node_id: ECHO.to_owned(),
+                draft: None,
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        let mode = shape.messages[&shape.root]
+            .fields
+            .iter()
+            .find(|field| field.key == "mode")
+            .unwrap();
+        assert_eq!(mode.kind, protocol::FieldKind::Enum);
+        assert!(mode.values.iter().any(|value| value == "BUSINESS_FAIL"), "{mode:?}");
         live.dispose();
     }
 

@@ -1,5 +1,6 @@
 import { $, browser, expect } from "@wdio/globals";
 import { CLOCK_BUDGETS, TAB_SELECTOR, closeAll, closeSettings, loadSample, open, waitForTree } from "../support.js";
+import { Key } from "webdriverio";
 
 const FIXTURE_ROW_COUNT = 7;
 
@@ -13,6 +14,12 @@ const TAB_SWITCHES = 10;
 const INTERACTION_IDLE_MS = 50;
 const INTERACTION_SETTLE_MS = 1_000;
 const TYPED_TEXT = "preman keystroke budget sample";
+const MESSAGE_EDITOR = "[data-editor='json-template'] .cm-content";
+const COMPLETION_LIST = ".cm-tooltip-autocomplete";
+const OPEN_TOKEN = ["{", "{"];
+/** Typed inside `{{`: every key keeps the list open over the sample engine's collection names
+ * (`sample::variables`), and the list draws its cap of rows until the last few keys. */
+const LIST_TYPED_TEXT = "sample_c04";
 const SAMPLE_FLOOR_MS = 1;
 const PROBE_KEY = "__premanProbe";
 const RESPONSE_NODES = 5;
@@ -83,6 +90,12 @@ function report(name: string, costs: number[]): void {
   );
 }
 
+async function discardAll(): Promise<void> {
+  if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
+  await closeAll();
+  if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
+}
+
 describe("the editor's budget", () => {
   before(async function () {
     if (!CLOCK_BUDGETS) this.skip();
@@ -132,7 +145,7 @@ describe("the editor's budget", () => {
 
   it("givenTheMessageEditor_whenTyping_thenNoKeystrokeBlocksLongerThanEightMs", async () => {
     await open("Ping");
-    const editor = $("[data-editor='json-template'] .cm-content");
+    const editor = $(MESSAGE_EDITOR);
     await editor.click();
     await browser.pause(INTERACTION_SETTLE_MS);
     await startProbe();
@@ -143,9 +156,28 @@ describe("the editor's budget", () => {
     expect(costs).toHaveLength(TYPED_TEXT.length);
     expect(percentile(costs, 50)).toBeLessThanOrEqual(KEYSTROKE_BUDGET_MS);
     expect(percentile(costs, 100)).toBeLessThanOrEqual(LONG_TASK_BUDGET_MS);
-    if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
-    await closeAll();
-    if (await $("#close-confirm").isExisting()) await $("#close-discard").click();
+    await discardAll();
+  });
+
+  it("givenTheVariableListOpen_whenTyping_thenNoKeystrokeBlocksLongerThanEightMs", async () => {
+    await open("Ping");
+    const editor = $(MESSAGE_EDITOR);
+    // The first focus asks the engine for the names; the pause lets them land before `{{`.
+    await editor.click();
+    await browser.pause(INTERACTION_SETTLE_MS);
+    await browser.keys(OPEN_TOKEN);
+    await expect($(COMPLETION_LIST)).toBeDisplayed();
+    await startProbe();
+    for (const key of LIST_TYPED_TEXT) await browser.keys(key);
+    const costs = interactionCosts(await stopProbe());
+    report("keystroke blocking, list open", costs);
+    await expect($(COMPLETION_LIST)).toBeDisplayed();
+    await expect(editor).toHaveText(expect.stringContaining(`{{${LIST_TYPED_TEXT}`));
+    expect(costs).toHaveLength(LIST_TYPED_TEXT.length);
+    expect(percentile(costs, 50)).toBeLessThanOrEqual(KEYSTROKE_BUDGET_MS);
+    expect(percentile(costs, 100)).toBeLessThanOrEqual(LONG_TASK_BUDGET_MS);
+    await browser.keys(Key.Escape);
+    await discardAll();
   });
 
   it("givenAFiveMegabyteResponse_whenSent_thenItsFirstWindowIsPaintedSoon", async () => {

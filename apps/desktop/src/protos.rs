@@ -12,7 +12,7 @@ use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
 use preman_api::include_dirs;
 use preman_api::proto_health::SpecHealth;
-use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_skeleton};
+use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_shape, request_skeleton};
 use preman_api::spec_check::CheckFailure;
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
@@ -23,8 +23,8 @@ use preman_workspace::text::read_utf8;
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
 use protocol::{
-    LinkOverrides, MethodChoice, MethodChoices, MethodSource, RequestDraft, SchemaDescription, SchemaFailure,
-    SchemaHealth,
+    LinkOverrides, MessageShape, MethodChoice, MethodChoices, MethodSource, RequestDraft, SchemaDescription,
+    SchemaFailure, SchemaHealth,
 };
 
 use crate::run_live::{WindowSelection, environment, selector_for};
@@ -198,6 +198,23 @@ impl Protos {
             eprintln!("{SKELETON_WARNING_LABEL}{warning}");
         }
         Ok(template.text)
+    }
+
+    /// The input message the message editor's list walks, from the schema `message_skeleton`
+    /// builds from. A request that cannot be read or resolved fails; the page shows nothing then,
+    /// since the method bar's chip already says why.
+    pub fn message_shape(
+        &self,
+        host: &EngineHost,
+        node_id: &str,
+        draft: Option<&RequestDraft>,
+    ) -> Result<MessageShape, PremanError> {
+        let root = host.root();
+        let file = resolve_within_root(root, node_id)?;
+        let request = request_document(&file, draft)?;
+        // Its warnings travel in the answer and are not printed: the page asks on every focus, so
+        // the log would repeat the lines the Protos pane and the skeleton already report.
+        convert(&request_shape(root, &file, &request)?)
     }
 
     /// `proto-health`: the Protos pane's rows. `fresh` drops the cache first, because it only

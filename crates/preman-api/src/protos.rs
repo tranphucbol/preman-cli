@@ -8,7 +8,7 @@
 //! another message, resolves to `null` there. The walk below reproduces those names and that
 //! lookup over the protox descriptors, so a template reads the same whichever engine wrote it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use indexmap::IndexMap;
@@ -96,6 +96,34 @@ pub fn request_skeleton<S: AsRef<str>>(
     request: &Yaml,
     tokens: &[S],
 ) -> Result<MessageTemplate, PremanError> {
+    let found = resolve_input(root, request_file_path, request)?;
+    let package = Package::new(found.schema);
+    let mut context = Skeleton {
+        package: &package,
+        tokens: tokens.iter().map(|t| t.as_ref().to_owned()).collect(),
+        visiting: HashSet::new(),
+    };
+    let name = qualify(&package, &found.input, &found.service_name);
+    Ok(MessageTemplate {
+        text: stringify(&context.message(&found.input, &name), SKELETON_INDENT),
+        warnings: found.warnings,
+    })
+}
+
+/// The method's input message and the schema it came from, as Send would pick them.
+struct ResolvedInput {
+    schema: Schema,
+    input: MessageDescriptor,
+    service_name: String,
+    warnings: Vec<String>,
+}
+
+/// One resolution for the skeleton and the shape, so the two cannot describe different schemas.
+fn resolve_input(
+    root: &str,
+    request_file_path: &str,
+    request: &Yaml,
+) -> Result<ResolvedInput, PremanError> {
     let method_path = request_text(request, "methodPath").unwrap_or_default();
     let (service_name, method_name) = split_method_path(method_path)?;
     let resources = load_resources(&require_workspace(root)?)?;
@@ -110,17 +138,140 @@ pub fn request_skeleton<S: AsRef<str>>(
         prefer_descriptor: false,
     })?;
     let input = find_method(&resolved.schema, &service_name, &method_name)?.input;
-    let package = Package::new(resolved.schema);
-    let mut context = Skeleton {
-        package: &package,
-        tokens: tokens.iter().map(|t| t.as_ref().to_owned()).collect(),
-        visiting: HashSet::new(),
-    };
-    let name = qualify(&package, &input, &service_name);
-    Ok(MessageTemplate {
-        text: stringify(&context.message(&input, &name), SKELETON_INDENT),
+    Ok(ResolvedInput {
+        schema: resolved.schema,
+        input,
+        service_name,
         warnings: resolved.warnings,
     })
+}
+
+/// What a message editor's list knows about a request's input: every message reachable from the
+/// root, once each by full name, so a recursive type is a reference rather than an endless tree.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageShape {
+    pub root: String,
+    pub messages: BTreeMap<String, MessageFields>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MessageFields {
+    pub fields: Vec<FieldShape>,
+}
+
+/// One field, keyed as Send reads it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldShape {
+    pub key: String,
+    pub kind: FieldKind,
+    pub repeated: bool,
+    pub map: bool,
+    /// The full name of its message in [`MessageShape::messages`]; never set for a map.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// An enum's value names in declaration order, aliases included.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    /// The real oneof it belongs to; proto3 `optional`'s synthetic one is not a choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oneof: Option<String>,
+}
+
+/// What a field's JSON value looks like, which is all a list writing a default needs to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    String,
+    Bytes,
+    Bool,
+    Number,
+    /// A 64-bit integer, written as a string so a 19-digit id stays lossless.
+    Int64,
+    Message,
+    Enum,
+}
+
+/// The input message of the method `request` names, as a shape the editor walks: the same
+/// schema [`request_skeleton`] builds from, read through the descriptor Send encodes with.
+pub fn request_shape(
+    root: &str,
+    request_file_path: &str,
+    request: &Yaml,
+) -> Result<MessageShape, PremanError> {
+    let found = resolve_input(root, request_file_path, request)?;
+    let proto_file = found.schema.is_proto_file();
+    let mut messages = BTreeMap::new();
+    let mut pending = vec![found.input.clone()];
+    while let Some(message) = pending.pop() {
+        if messages.contains_key(message.full_name()) {
+            continue;
+        }
+        let fields = message
+            .fields()
+            .filter(|field| !field.is_group())
+            .map(|field| {
+                let shape = field_shape(&field, proto_file);
+                if let (Kind::Message(nested), false) = (field.kind(), field.is_map()) {
+                    pending.push(nested);
+                }
+                shape
+            })
+            .collect();
+        messages.insert(message.full_name().to_owned(), MessageFields { fields });
+    }
+    Ok(MessageShape {
+        root: found.input.full_name().to_owned(),
+        messages,
+        warnings: found.warnings,
+    })
+}
+
+fn field_shape(field: &FieldDescriptor, proto_file: bool) -> FieldShape {
+    let map = field.is_map();
+    let (kind, message, values) = match field.kind() {
+        Kind::String => (FieldKind::String, None, Vec::new()),
+        Kind::Bytes => (FieldKind::Bytes, None, Vec::new()),
+        Kind::Bool => (FieldKind::Bool, None, Vec::new()),
+        Kind::Double
+        | Kind::Float
+        | Kind::Int32
+        | Kind::Uint32
+        | Kind::Sint32
+        | Kind::Fixed32
+        | Kind::Sfixed32 => (FieldKind::Number, None, Vec::new()),
+        Kind::Int64 | Kind::Uint64 | Kind::Sint64 | Kind::Fixed64 | Kind::Sfixed64 => {
+            (FieldKind::Int64, None, Vec::new())
+        }
+        Kind::Message(nested) => (
+            FieldKind::Message,
+            (!map).then(|| nested.full_name().to_owned()),
+            Vec::new(),
+        ),
+        Kind::Enum(enumeration) => (
+            FieldKind::Enum,
+            None,
+            enumeration
+                .enum_descriptor_proto()
+                .value
+                .iter()
+                .map(|value| value.name().to_owned())
+                .collect(),
+        ),
+    };
+    FieldShape {
+        key: field_key(field, proto_file),
+        kind,
+        repeated: field.is_list(),
+        map,
+        message,
+        values,
+        oneof: field
+            .containing_oneof()
+            .filter(|oneof| !oneof.is_synthetic())
+            .map(|oneof| oneof.name().to_owned()),
+    }
 }
 
 /// The methods of a request's embedded `methodDescriptor`, when it has one that loads.

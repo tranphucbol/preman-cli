@@ -34,6 +34,7 @@
  * simplicity of a single length-preserving substitution.
  */
 
+import type { CompletionSource } from "@codemirror/autocomplete";
 import type { CommentTokens } from "@codemirror/commands";
 import { jsonLanguage } from "@codemirror/lang-json";
 import { Language, LanguageSupport } from "@codemirror/language";
@@ -52,7 +53,9 @@ import { type Input, Parser, type PartialParse, type TreeFragment } from "@lezer
 
 import { VARIABLE_TOKEN_SOURCE } from "../model/tokenSource.js";
 import { BLOCK_CLOSE, BLOCK_OPEN, LINE_COMMENT, commentRanges, maskComments } from "../model/comments.js";
+import { messageCompletions, type MessageShape } from "../model/messageCompletion.js";
 import { tokenAt } from "../model/tokens.js";
+import { NO_NAMES, variableCompletions, type VariableNames } from "../model/variableCompletion.js";
 
 /**
  * Two compiled instances of one pattern. A global regex carries `lastIndex`, and `MatchDecorator`
@@ -348,6 +351,42 @@ export function tokenClicks(report: TokenReporter): Extension {
   });
 }
 
+/** How the engine's names reach a live editor: the page sends them on the editor's first focus. */
+export const setVariables = StateEffect.define<VariableNames>();
+
+/**
+ * One module-level field, unlike `unresolvedField`: it costs nothing until names arrive, and the
+ * same instance surviving `language$` being reconfigured for the linter is what keeps the names.
+ */
+export const variablesField = StateField.define<VariableNames>({
+  create: () => NO_NAMES,
+  update: (value, transaction) => {
+    let next = value;
+    for (const effect of transaction.effects) if (effect.is(setVariables)) next = effect.value;
+    return next;
+  },
+});
+
+/** Read at the moment the list asks, so names that land after the editor mounted are offered. */
+const variableSource: CompletionSource = (context) =>
+  variableCompletions(context.state.field(variablesField, false) ?? NO_NAMES)(context);
+
+/** How a gRPC message's shape reaches its editor: the page asks the engine on the editor's focus. */
+export const setMessageShape = StateEffect.define<MessageShape | null>();
+
+/** Module-level for the reason `variablesField` is; null where no shape was sent or it failed. */
+export const shapeField = StateField.define<MessageShape | null>({
+  create: () => null,
+  update: (value, transaction) => {
+    let next = value;
+    for (const effect of transaction.effects) if (effect.is(setMessageShape)) next = effect.value;
+    return next;
+  },
+});
+
+const messageSource: CompletionSource = (context) =>
+  messageCompletions(context.state.field(shapeField, false) ?? null)(context);
+
 /**
  * `Prec.highest` is not a detail, and it is the opposite of what reading the docs suggests.
  * Overlapping mark decorations nest, and `color` on the *innermost* span is what the reader sees —
@@ -375,7 +414,10 @@ export function jsonTemplate(unresolved?: StateField<UnresolvedNames>): Language
       ? NO_EXTRA_EXTENSIONS
       : [unresolved, linter((view) => unresolvedDiagnostics(view.state.doc.toString(), view.state.field(unresolved)))];
   return new LanguageSupport(templateJsonLanguage, [
-    templateJsonLanguage.data.of({ commentTokens: COMMENT_TOKENS }),
+    templateJsonLanguage.data.of({ commentTokens: COMMENT_TOKENS, autocomplete: variableSource }),
+    templateJsonLanguage.data.of({ autocomplete: messageSource }),
+    variablesField,
+    shapeField,
     Prec.highest(tokenPainter),
     Prec.highest(commentPainter),
     ...lint,

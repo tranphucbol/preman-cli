@@ -1,16 +1,19 @@
 /**
  * The FQL editor: its function menu offers what the engine runs, no more and no fewer.
  */
-import { CompletionContext } from "@codemirror/autocomplete";
+import { CompletionContext, type CompletionResult, type CompletionSource } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "bun:test";
 
 import { FUNCTIONS } from "../../../../crates/preman-scripts/js/src/fql.js";
-import { FQL_FUNCTIONS, fqlCompletions } from "../src/ui/fql.js";
+import { fql, FQL_FUNCTIONS } from "../src/ui/fql.js";
 
-function complete(doc: string, explicit = false) {
-  const state = EditorState.create({ doc });
-  return fqlCompletions(new CompletionContext(state, doc.length, explicit));
+/** Through the language data, as the editor's one list reads it, not by calling the source. */
+function complete(doc: string, explicit = false): CompletionResult | null {
+  const state = EditorState.create({ doc, extensions: fql() });
+  const [source] = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
+  if (source === undefined) throw new Error("the FQL language publishes no completion source");
+  return source(new CompletionContext(state, doc.length, explicit)) as CompletionResult | null;
 }
 
 describe("the FQL function menu", () => {

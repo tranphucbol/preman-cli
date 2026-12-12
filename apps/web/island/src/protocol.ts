@@ -5,6 +5,10 @@
  * `messages_have_the_island_shape` pins the JSON both sides write. Change one, change both.
  */
 
+import type { MessageShape } from "./model/messageCompletion.js";
+import type { ScriptContext } from "./model/pmSurface.js";
+import type { Scope } from "./types.js";
+
 export type Variant = "dark" | "light";
 
 /** `CodeEditor.tsx`'s `CodeLanguage`. */
@@ -35,8 +39,27 @@ export interface UnresolvedMessage {
   readonly environment: string;
 }
 
+/**
+ * The names an editor offers after `{{` or in `pm.environment.get('…')`: the engine's, with the
+ * scope that wins, the scopes under it, and no values.
+ */
+export interface VariablesMessage {
+  readonly names: readonly {
+    readonly name: string;
+    readonly scope: Scope;
+    readonly layer: string;
+    readonly shadowed?: readonly Scope[];
+  }[];
+  readonly dynamic: readonly string[];
+}
+
 export type EditorCommand =
   | { readonly type: "setDoc"; readonly doc: string }
+  | { readonly type: "setVariables"; readonly variables: VariablesMessage }
+  /** A gRPC message's fields, from the engine; null when the schema did not resolve. */
+  | { readonly type: "setMessageShape"; readonly shape: MessageShape | null }
+  /** Where a script runs, which decides the pm members its editor offers. */
+  | { readonly type: "setScriptContext"; readonly context: ScriptContext }
   | { readonly type: "setVariant"; readonly variant: Variant }
   | { readonly type: "setReadOnly"; readonly readOnly: boolean }
   | { readonly type: "setUnresolved"; readonly unresolved: UnresolvedMessage | null }
@@ -63,6 +86,8 @@ export interface TokenRect {
 export type EditorEvent =
   | { readonly type: "ready" }
   | { readonly type: "commit"; readonly doc: string }
+  /** The editor took the focus: the page fetches what it offers on the first one, not on mount. */
+  | { readonly type: "focus" }
   | { readonly type: "tokenClick"; readonly name: string; readonly at: TokenRect }
   | { readonly type: "edge"; readonly edge: ScrollEdge }
   | { readonly type: "findSearch"; readonly serial: number; readonly query: string }

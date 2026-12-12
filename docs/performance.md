@@ -52,8 +52,10 @@ Measured on an M4, release builds.
 | workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`    |
 | proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
+| a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
+| a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`         |
 | a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |
@@ -62,11 +64,12 @@ Measured on an M4, release builds.
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | keystroke in the message editor, p50       | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| longest task in either of those            | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
+| keystroke with the variable list open, p50 | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
+| longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4MiB†         | 4,068,356B (1.55MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5MiB†         | 4,985,843B (1.84MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,308,299B (1.63MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5.25MiB†      | 5,247,536B (1.94MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -101,6 +104,11 @@ the 2.5MiB and 3.5MiB this table held; the canvas adds 588,651B of wasm (+18.6%)
 with the flow's logic and loop blocks, 2026-12-07
 ([decision 111](decisions/111-the-page-budget-takes-the-logic-blocks.md)), from 3.75MiB and
 4.75MiB: the flows work before them weighed 3,926,398B of wasm, and they add 84,909B (+2.2%).
+Raised a third time with the editors' suggestions, 2026-12-12
+([decision 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
+the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4MiB, and 5,133,807B
+in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
+because 4.25MiB would sit less than 4% over the page.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
@@ -140,6 +148,12 @@ asserts that no more than 200 rows are mounted at once, which is what keeps the 
 interaction that caused it, over ten switches and one keystroke per character of a sentence. The
 budget holds at the median and the longest single task is held to 50ms, as
 [decision 017](decisions/017-interaction-budgets-measure-blocking-at-the-median.md) reads them.
+The sentence has no `{{`, so that row keeps measuring the plain path. A second keystroke row types
+`{{` and then a prefix of the sample engine's names (`sample::variables`, 200 keys over three
+layers), so every key filters an open list drawing its cap of rows; it is held to the same median
+and the same 50ms. [Record 025](decisions/025-variable-resolution-stays-in-the-engine.md) found a linter
+installed in every editor cost 78.5ms, which is why the list is installed only once an editor has
+something to offer ([record 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)).
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
 the build the shell embeds. `cargo xtask web` builds it without debug symbols, so dx runs

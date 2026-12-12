@@ -169,6 +169,7 @@ pub fn App() -> Element {
     });
     let workspace = use_context_provider(WorkspaceStore::new);
     let session = use_context_provider(SessionStore::new);
+    use_context_provider(crate::suggest::SuggestStore::new);
     crate::update::use_updates();
     let search = use_context_provider(SearchStore::new);
     let feed = use_context_provider(|| MigrationFeed(Signal::new(None)));

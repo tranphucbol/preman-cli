@@ -5,7 +5,10 @@ mod support;
 
 use preman_api::lint::lint_workspace_in;
 use preman_api::proto_health::SpecState;
-use preman_api::protos::{ProtoCache, ProtoOrigin, SchemaState, request_proto, request_skeleton};
+use preman_api::protos::{
+    FieldKind, MessageShape, ProtoCache, ProtoOrigin, SchemaState, request_proto, request_shape,
+    request_skeleton,
+};
 use preman_api::specs::find_proto_files;
 use preman_workspace::path;
 use preman_yaml::Value as Yaml;
@@ -383,4 +386,181 @@ fn given_a_request_without_a_location_or_descriptor_when_described_then_nothing_
     assert_eq!(report.state, SchemaState::Absent);
     assert!(report.file.is_none());
     assert!(report.methods.is_empty());
+}
+
+const TREE_PROTO: &str = r#"syntax = "proto3";
+package test.tree;
+enum Colour {
+  COLOUR_UNSPECIFIED = 0;
+  GREEN = 1;
+}
+message Node {
+  string name = 1;
+  repeated Node children = 2;
+  map<string, string> labels = 3;
+  oneof pick {
+    string leaf = 4;
+    int64 branch = 5;
+  }
+  optional Colour colour = 6;
+}
+service TreeService {
+  rpc Plant(Node) returns (Node);
+}
+"#;
+const TREE_LOCATION: &str = "../../../src/main/proto/echo/tree.proto";
+
+/// Ping's request pointed at a proto whose input contains itself, holds a map and a oneof.
+fn tree_request(root: &str, file: &str) -> Yaml {
+    std::fs::write(
+        path::join(&[root, "src", "main", "proto", "echo", "tree.proto"]),
+        TREE_PROTO,
+    )
+    .unwrap();
+    let mut draft = with_location(file, TREE_LOCATION);
+    let Yaml::Map(fields) = &mut draft else {
+        panic!("a request document is a map")
+    };
+    fields.insert(
+        "methodPath",
+        Yaml::Str("test.tree.TreeService.Plant".to_owned()),
+    );
+    draft
+}
+
+fn keys(shape: &MessageShape, message: &str) -> Vec<String> {
+    shape.messages[message]
+        .fields
+        .iter()
+        .map(|field| field.key.clone())
+        .collect()
+}
+
+#[test]
+fn given_the_echo_request_when_its_shape_is_asked_then_its_four_keys_are_listed() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Echo.request.yaml"]);
+
+    let shape = request_shape(&ws.root, &file, &request(&file)).unwrap();
+
+    assert_eq!(shape.root, "test.echo.EchoRequest");
+    assert_eq!(
+        keys(&shape, &shape.root),
+        ["text", "amount", "trans_id", "mode"]
+    );
+    let kinds: Vec<FieldKind> = shape.messages[&shape.root]
+        .fields
+        .iter()
+        .map(|f| f.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            FieldKind::String,
+            FieldKind::Int64,
+            FieldKind::String,
+            FieldKind::Enum
+        ]
+    );
+}
+
+#[test]
+fn given_an_enum_field_when_shaped_then_its_values_are_in_declaration_order() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Echo.request.yaml"]);
+
+    let shape = request_shape(&ws.root, &file, &request(&file)).unwrap();
+
+    let mode = &shape.messages[&shape.root].fields[3];
+    assert_eq!(
+        mode.values,
+        [
+            "MODE_UNSPECIFIED",
+            "SUCCEED",
+            "BUSINESS_FAIL",
+            "TRANSPORT_FAIL"
+        ]
+    );
+}
+
+#[test]
+fn given_a_recursive_message_when_shaped_then_it_is_listed_once() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+
+    let shape = request_shape(&ws.root, &file, &tree_request(&ws.root, &file)).unwrap();
+
+    assert_eq!(
+        shape.messages.keys().collect::<Vec<_>>(),
+        ["test.tree.Node"]
+    );
+    let fields = &shape.messages["test.tree.Node"].fields;
+    let children = &fields[1];
+    assert!(children.repeated && !children.map);
+    assert_eq!(children.message.as_deref(), Some("test.tree.Node"));
+    let labels = &fields[2];
+    assert!(labels.map && !labels.repeated && labels.message.is_none());
+}
+
+#[test]
+fn given_a_oneof_and_an_optional_when_shaped_then_only_the_real_oneof_is_named() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+
+    let shape = request_shape(&ws.root, &file, &tree_request(&ws.root, &file)).unwrap();
+
+    let oneofs: Vec<(&str, Option<&str>)> = shape.messages["test.tree.Node"]
+        .fields
+        .iter()
+        .map(|field| (field.key.as_str(), field.oneof.as_deref()))
+        .collect();
+    assert_eq!(
+        oneofs,
+        [
+            ("name", None),
+            ("children", None),
+            ("labels", None),
+            ("leaf", Some("pick")),
+            ("branch", Some("pick")),
+            ("colour", None),
+        ]
+    );
+}
+
+#[test]
+fn given_a_descriptor_only_request_when_shaped_then_the_embedded_descriptor_answers() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Descriptor Only.request.yaml"]);
+
+    let shape = request_shape(&ws.root, &file, &request(&file)).unwrap();
+
+    assert!(keys(&shape, &shape.root).contains(&"product_code".to_owned()));
+    assert!(
+        shape
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("schema file not found:")),
+        "{:?}",
+        shape.warnings
+    );
+}
+
+#[test]
+fn given_a_shape_and_a_skeleton_when_compared_then_they_name_the_same_keys() {
+    let ws = clone_ws();
+    let ping = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+    let tree = (ping.clone(), tree_request(&ws.root, &ping));
+    let fixtures = ["Echo.request.yaml", "Descriptor Only.request.yaml"].map(|name| {
+        let file = collection_path(&ws.root, &["payment", name]);
+        let document = request(&file);
+        (file, document)
+    });
+    for (file, document) in fixtures.into_iter().chain([tree]) {
+        let shape = request_shape(&ws.root, &file, &document).unwrap();
+        let skeleton = request_skeleton(&ws.root, &file, &document, NO_TOKENS).unwrap();
+
+        let parsed: serde_json::Value = serde_json::from_str(&skeleton.text).unwrap();
+        let skeleton_keys: Vec<String> = parsed.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys(&shape, &shape.root), skeleton_keys, "{file}");
+    }
 }

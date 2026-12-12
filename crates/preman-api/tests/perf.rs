@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use preman_api::catalog::{NodeKind, build_catalog};
 use preman_api::host::EngineHost;
-use preman_api::protos::ProtoCache;
+use preman_api::protos::{ProtoCache, request_shape};
+use preman_yaml::parse::{Mode, parse};
 
 /// The workspace that drove the plan: 43 requests across nine collections.
 const REAL_WORKSPACE_REQUESTS: usize = 43;
@@ -26,6 +27,11 @@ const COLD_HEALTH_BUDGET: Duration = Duration::from_millis(400);
 const PERF_PROTO: &str = "src/main/proto/perf/perf.proto";
 const PERF_PROTO_TEXT: &str = "syntax = \"proto3\";\npackage perf.v1;\nmessage MeasureRequest {\n  string text = 1;\n  string trans_id = 2;\n  int64 amount = 3;\n}\nmessage MeasureReply {\n  string text = 1;\n}\nservice PerfService {\n  rpc Measure (MeasureRequest) returns (MeasureReply);\n}\n";
 const PERF_RESOURCES: &str = "workspace:\n  id: 99999999-8888-7777-6666-555555555555\nlocalResources:\n  specs:\n    - ../src/main/proto/perf/perf.proto\n";
+/// A message editor's focus asking for its request's shape (record 121).
+const SHAPE_BUDGET: Duration = Duration::from_millis(50);
+/// Read in place: shaping a request writes nothing.
+const FIXTURE_WORKSPACE: &str = "../../tests/fixtures/ws";
+const ECHO_REQUEST: &str = "/postman/collections/payment/Echo.request.yaml";
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
@@ -352,4 +358,31 @@ fn given_warm_proto_cache_when_proto_health_is_asked_then_under_fifty_ms() {
         elapsed <= WARM_HEALTH_BUDGET,
         "{elapsed:?} > {WARM_HEALTH_BUDGET:?}"
     );
+}
+
+/// A message editor asking again on focus: the request's schema resolved and its input shaped,
+/// with nothing held between asks, so the budget is the whole of what a focus costs the engine.
+#[test]
+fn given_the_echo_request_when_its_shape_is_asked_again_then_under_fifty_ms() {
+    if clock_skipped() {
+        return;
+    }
+    let ws = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE_WORKSPACE);
+    let root = root(&ws);
+    let file = root.clone() + ECHO_REQUEST;
+    let text = std::fs::read_to_string(&file).unwrap();
+    let request = parse(&text, Mode::Strict).unwrap();
+    assert_eq!(
+        request_shape(&root, &file, &request)
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+
+    let elapsed = best(|| {
+        request_shape(&root, &file, &request).unwrap();
+    });
+    eprintln!("request_shape(Echo): {elapsed:?}");
+    assert!(elapsed <= SHAPE_BUDGET, "{elapsed:?} > {SHAPE_BUDGET:?}");
 }

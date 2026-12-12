@@ -25,6 +25,14 @@ const PANEL_FONT_SIZE = "var(--text-xs)";
 const PANEL_LABEL_SIZE = "var(--text-2xs)";
 const GUTTER_MIN_WIDTH = "2.25rem";
 
+/** `menu.rs`'s `p-1`, `min-w-44` and `px-2`, so the list is the page's menu drawn by CodeMirror. */
+const COMPLETION_PADDING = "4px";
+const COMPLETION_MIN_WIDTH = "11rem";
+const COMPLETION_ROW_PADDING = "0 8px";
+const COMPLETION_DETAIL_GAP = "12px";
+/** Ten rows, then the list scrolls. */
+const COMPLETION_MAX_HEIGHT = "calc(var(--spacing-control) * 10)";
+
 /**
  * The line box, as a number rather than a string, because two callers need it.
  *
@@ -203,6 +211,47 @@ export const THEME_SPEC = {
     overflow: "hidden",
     zIndex: "var(--z-index-tooltip)",
   },
+  // The completion list is a menu, so it is the popover rung `menu.rs` draws, not the tooltip rung
+  // above: the popover radius, its layer, and rows the height of a control. The page's own list for
+  // the native inputs copies the same classes, so the two read as one list.
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    borderRadius: "var(--radius-popover)",
+    padding: COMPLETION_PADDING,
+    zIndex: "var(--z-index-menu)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--font-mono)",
+    fontSize: PANEL_FONT_SIZE,
+    maxHeight: COMPLETION_MAX_HEIGHT,
+    minWidth: COMPLETION_MIN_WIDTH,
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    alignItems: "center",
+    borderRadius: "var(--radius-sm)",
+    color: "var(--color-ink)",
+    cursor: "default",
+    display: "flex",
+    height: "var(--spacing-control)",
+    padding: COMPLETION_ROW_PADDING,
+  },
+  // One class deeper than the base theme's `&dark .cm-tooltip-autocomplete ul li[aria-selected]`,
+  // which is three: anything as shallow as that loses to `#347` whatever it says.
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    background: "var(--color-hover)",
+    color: "var(--color-ink)",
+  },
+  ".cm-completionLabel": { color: "var(--color-ink)" },
+  ".cm-completionDetail": {
+    color: "var(--color-ink-faint)",
+    fontFamily: "var(--font-sans)",
+    fontSize: PANEL_LABEL_SIZE,
+    fontStyle: "normal",
+    marginLeft: "auto",
+    paddingLeft: COMPLETION_DETAIL_GAP,
+  },
+  ".cm-completionMatchedText": { color: "var(--color-accent)", textDecoration: "none" },
+  // The info beside the list is text, so it keeps the tooltip rung `.cm-tooltip` already gives it.
+  ".cm-tooltip.cm-completionInfo": { padding: "4px 8px" },
   ".cm-diagnostic": { padding: "4px 8px" },
   ".cm-diagnostic-warning": { borderLeft: "2px solid var(--color-warn)" },
   ".cm-diagnostic-error": { borderLeft: "2px solid var(--color-danger)" },

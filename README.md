@@ -86,6 +86,12 @@ A pasted `curl` becomes a request file you can send straight away:
 
 <img src="docs/media/import.gif" alt="Importing a curl command as a request and sending it" width="900">
 
+While you type, the app suggests what the engine knows: variable names after `{{` in any field that
+takes one, header names and common values in the HTTP headers grid, a gRPC message's fields and enum
+values from its schema, and in scripts the `pm` API, the packages `require()` loads, the sandbox's
+JavaScript built-ins and the names a `pm.environment.get('…')` can read. A variable suggestion shows
+its name and the scope it comes from, never its value.
+
 ## Install
 
 **CLI**: one native binary for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64). The npm

@@ -10,6 +10,7 @@ use protocol::{CatalogNode, CatalogProtocol, FieldEdit, PathStep};
 use serde_json::{Map, Value};
 
 use crate::model::format::{js_trim, number_text};
+use crate::model::suggest::ScriptPhase;
 
 const HTTP_KIND: &str = "http-request";
 const GRPC_KIND: &str = "grpc-request";
@@ -638,6 +639,19 @@ fn script_entries(data: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
+/// Which side of the call a script slot's `type` runs on, by the aliases core accepts; `None`
+/// for a type core would not run.
+pub fn script_phase(r#type: &str) -> Option<ScriptPhase> {
+    let kind = js_trim(r#type).to_lowercase();
+    if PRE_SCRIPT_ALIASES.contains(&kind.as_str()) {
+        Some(ScriptPhase::Before)
+    } else if POST_SCRIPT_ALIASES.contains(&kind.as_str()) {
+        Some(ScriptPhase::After)
+    } else {
+        None
+    }
+}
+
 pub fn read_scripts(data: &Value, types: &[ScriptTypeDef]) -> Vec<ScriptSlot> {
     let existing = script_entries(data);
     types
@@ -683,6 +697,16 @@ pub fn read_settings(data: &Value) -> Vec<Pair> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn given_every_slot_type_when_its_phase_is_read_then_aliases_land_on_their_side() {
+        assert_eq!(script_phase("beforeInvoke"), Some(ScriptPhase::Before));
+        assert_eq!(script_phase("prerequest"), Some(ScriptPhase::Before));
+        assert_eq!(script_phase(" Pre-Request "), Some(ScriptPhase::Before));
+        assert_eq!(script_phase("test"), Some(ScriptPhase::After));
+        assert_eq!(script_phase("afterResponse"), Some(ScriptPhase::After));
+        assert_eq!(script_phase("onMessage"), None);
+    }
 
     fn scripts_of(entries: &[(&str, &str)]) -> Value {
         let scripts: Vec<Value> = entries

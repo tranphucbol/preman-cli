@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::model::body::CodeLanguage;
+use crate::model::suggest::{NameEntry, ScriptContext, VariableNames};
 
 /// What a view is built from. A change to any of these but `doc` builds a new view, as
 /// `CodeEditor.tsx`'s mount effect does: the component remounts the island rather than
@@ -50,6 +51,19 @@ pub enum EditorCommand {
     SetUnresolved {
         unresolved: Option<Unresolved>,
     },
+    /// The names offered after `{{` (record 121): names and scopes, never values.
+    SetVariables {
+        variables: VariablesMessage,
+    },
+    /// A gRPC message's fields and enum values (record 121); `None` when the schema did not
+    /// resolve, which clears a shape sent before.
+    SetMessageShape {
+        shape: Option<protocol::MessageShape>,
+    },
+    /// Where a script runs, which decides the pm members its list offers (record 121).
+    SetScriptContext {
+        context: ScriptContext,
+    },
     Focus,
     /// Select a range, in UTF-16 units, and scroll it to the middle.
     Reveal {
@@ -68,6 +82,21 @@ pub enum EditorCommand {
 pub struct Unresolved {
     pub names: Vec<String>,
     pub environment: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct VariablesMessage {
+    pub names: Vec<NameEntry>,
+    pub dynamic: Vec<String>,
+}
+
+impl From<&VariableNames> for VariablesMessage {
+    fn from(names: &VariableNames) -> Self {
+        Self {
+            names: names.entries.to_vec(),
+            dynamic: names.dynamic.to_vec(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -115,6 +144,8 @@ pub enum EditorEvent {
     Commit {
         doc: String,
     },
+    /// The editor took the focus: what it offers is fetched on the first one, not on mount.
+    Focus,
     TokenClick {
         name: String,
         at: TokenRect,
@@ -195,6 +226,15 @@ pub fn CodeEditor(
     #[props(default)] edges: bool,
     #[props(default)] remote_find: bool,
     #[props(default)] unresolved: ReadSignal<Option<Unresolved>>,
+    /// The names its list offers after `{{`; `None` until the editor's first focus asked for them.
+    #[props(default)]
+    variables: ReadSignal<Option<VariableNames>>,
+    /// The fields its list offers in a gRPC message; `None` until the engine answered.
+    #[props(default)]
+    shape: ReadSignal<Option<protocol::MessageShape>>,
+    /// Where its script runs; `None` for an editor that holds no script.
+    #[props(default)]
+    script: ReadSignal<Option<ScriptContext>>,
     /// Each change moves the caret into the editor.
     #[props(default)]
     focus_requests: ReadSignal<u32>,
@@ -268,6 +308,25 @@ pub fn CodeEditor(
             {
                 island.post(&EditorCommand::SetUnresolved { unresolved });
             }
+            if let Some(names) = variables.peek().as_ref()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetVariables {
+                    variables: names.into(),
+                });
+            }
+            // An island starts with no shape, so a `None` here has nothing to clear.
+            let shape = shape.peek().clone();
+            if shape.is_some()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetMessageShape { shape });
+            }
+            if let Some(context) = *script.peek()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetScriptContext { context });
+            }
         }
     };
 
@@ -303,6 +362,28 @@ pub fn CodeEditor(
             post(EditorCommand::SetUnresolved {
                 unresolved: unresolved(),
             });
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if let Some(names) = variables().as_ref() {
+                post(EditorCommand::SetVariables {
+                    variables: names.into(),
+                });
+            }
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || post(EditorCommand::SetMessageShape { shape: shape() }));
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if let Some(context) = script() {
+                post(EditorCommand::SetScriptContext { context });
+            }
         });
     }
     {
@@ -360,6 +441,7 @@ pub fn CodeEditor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::suggest::ScriptPhase;
 
     #[test]
     fn messages_have_the_island_shape() {
@@ -408,6 +490,58 @@ mod tests {
             }),
             r#"{"type":"setUnresolved","unresolved":{"names":["host"],"environment":"Local"}}"#
         );
+        assert_eq!(
+            json(EditorCommand::SetVariables {
+                variables: VariablesMessage {
+                    names: vec![NameEntry {
+                        name: "greeting".into(),
+                        scope: "environment".into(),
+                        layer: "LOCAL".into(),
+                        shadowed: vec!["globals".into()],
+                    }],
+                    dynamic: vec!["$guid".into()],
+                }
+            }),
+            r#"{"type":"setVariables","variables":{"names":[{"name":"greeting","scope":"environment","layer":"LOCAL","shadowed":["globals"]}],"dynamic":["$guid"]}}"#
+        );
+        let mode = protocol::FieldShape {
+            key: "mode".into(),
+            kind: protocol::FieldKind::Enum,
+            repeated: false,
+            map: false,
+            message: None,
+            values: vec!["SUCCEED".into()],
+            oneof: None,
+        };
+        let shape = protocol::MessageShape {
+            root: "test.echo.EchoRequest".into(),
+            messages: [(
+                "test.echo.EchoRequest".to_owned(),
+                protocol::MessageFields { fields: vec![mode] },
+            )]
+            .into(),
+            warnings: Vec::new(),
+        };
+        assert_eq!(
+            json(EditorCommand::SetMessageShape { shape: Some(shape) }),
+            r#"{"type":"setMessageShape","shape":{"root":"test.echo.EchoRequest","messages":{"test.echo.EchoRequest":{"fields":[{"key":"mode","kind":"enum","repeated":false,"map":false,"values":["SUCCEED"]}]}},"warnings":[]}}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetMessageShape { shape: None }),
+            r#"{"type":"setMessageShape","shape":null}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetScriptContext {
+                context: ScriptContext::new(true, Some(ScriptPhase::After)),
+            }),
+            r#"{"type":"setScriptContext","context":{"protocol":"grpc","phase":"after"}}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetScriptContext {
+                context: ScriptContext::new(false, None),
+            }),
+            r#"{"type":"setScriptContext","context":{"protocol":"http"}}"#
+        );
         let init = EditorInit {
             doc: "{}".into(),
             variant: "dark",
@@ -425,6 +559,7 @@ mod tests {
         );
         let event = |text: &str| serde_json::from_str::<EditorEvent>(text).ok();
         assert_eq!(event(r#"{"type":"ready"}"#), Some(EditorEvent::Ready));
+        assert_eq!(event(r#"{"type":"focus"}"#), Some(EditorEvent::Focus));
         assert_eq!(
             event(r#"{"type":"commit","doc":"x"}"#),
             Some(EditorEvent::Commit { doc: "x".into() })

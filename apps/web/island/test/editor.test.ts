@@ -1,5 +1,5 @@
 /**
- * The two editor rules that cannot be checked by reading them.
+ * The editor rules that cannot be checked by reading them.
  *
  * Both are facts about CodeMirror's cascade rather than about the style object, and both were
  * once wrong in a way that looked entirely reasonable in a diff: the selection band was styled,
@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from "bun:test";
 
+import { completionFor, offersData, offersOnMount } from "../src/ui/completion.js";
 import { SELECTING_CLASS, THEME_SPEC } from "../src/ui/editorTheme.js";
 
 /** The class CodeMirror's own base theme reaches the focused band through. Five classes deep. */
@@ -22,6 +23,15 @@ const ACCENT = "--color-accent";
 /** The row tint. Correct for a tree row, 1.2:1 against the panel, and never the band. */
 const ROW_TINT = "--color-selected";
 const TRANSPARENT = "transparent";
+const COMPLETION_LIST = ".cm-tooltip.cm-tooltip-autocomplete";
+const HIGHLIGHTED = "[aria-selected]";
+const POPOVER_RADIUS = "var(--radius-popover)";
+const MENU_LAYER = "var(--z-index-menu)";
+const CONTROL_HEIGHT = "var(--spacing-control)";
+const HOVER_TINT = "var(--color-hover)";
+const COMPLETION_SELECTOR = /autocomplete|completion/;
+const COLOUR_PROPERTY = /^(color|background|backgroundColor|borderColor)$/;
+const TOKEN_COLOUR = /^var\(--color-[a-z-]+\)$/;
 
 const RULES: Readonly<Record<string, Record<string, string>>> = THEME_SPEC;
 
@@ -57,5 +67,69 @@ describe("the editor theme", () => {
     expect(rest).toEqual([]);
     expect(selector).toContain(ACTIVE_LINE);
     expect(RULES[selector ?? ""]?.backgroundColor).toBe(TRANSPARENT);
+  });
+
+  it("givenTheCompletionList_whenRead_thenItWearsThePopoverRung", () => {
+    const list = RULES[COMPLETION_LIST] ?? {};
+
+    expect(list.borderRadius).toBe(POPOVER_RADIUS);
+    expect(list.zIndex).toBe(MENU_LAYER);
+    expect(RULES[`${COMPLETION_LIST} > ul > li`]?.height).toBe(CONTROL_HEIGHT);
+  });
+
+  it("givenTheHighlightedOption_whenRead_thenItIsTheHoverTintAndNotTheRowTint", () => {
+    const [selector, ...rest] = selectorsMentioning(HIGHLIGHTED);
+
+    expect(rest).toEqual([]);
+    // Four classes, one deeper than the base theme's `&dark .cm-tooltip-autocomplete ul
+    // li[aria-selected]`: any fewer and CodeMirror's blue wins the cascade.
+    expect(selector).toBe(`${COMPLETION_LIST} > ul > li${HIGHLIGHTED}`);
+    expect(RULES[selector ?? ""]?.background).toBe(HOVER_TINT);
+    expect(RULES[selector ?? ""]?.background).not.toContain(ROW_TINT);
+  });
+
+  it("givenTheCompletionRules_whenRead_thenEveryColourIsAToken", () => {
+    const completionRules = Object.entries(RULES).filter(([selector]) => COMPLETION_SELECTOR.test(selector));
+    const colours = completionRules.flatMap(([, rule]) =>
+      Object.entries(rule)
+        .filter(([property]) => COLOUR_PROPERTY.test(property))
+        .map(([, value]) => value),
+    );
+
+    expect(colours.length).toBeGreaterThan(0);
+    for (const colour of colours) expect(colour).toMatch(TOKEN_COLOUR);
+  });
+});
+
+describe("the completion list's install", () => {
+  it("givenAnFqlEditor_whenEditable_thenItCarriesTheList", () => {
+    expect(completionFor(offersOnMount("fql"), false)).not.toEqual([]);
+  });
+
+  it("givenAnFqlEditor_whenReadOnly_thenItCarriesNoList", () => {
+    expect(completionFor(offersOnMount("fql"), true)).toEqual([]);
+  });
+
+  it("givenAPlainEditor_whenMounted_thenItCarriesNoList", () => {
+    for (const language of ["json", "json-template", "javascript", "yaml", "text"] as const) {
+      expect(completionFor(offersOnMount(language), false)).toEqual([]);
+    }
+  });
+
+  it("givenAMessageShape_whenSent_thenItInstallsTheListAndAFailedOneDoesNot", () => {
+    const shape = { root: "a.B", messages: { "a.B": { fields: [] } }, warnings: [] };
+    expect(offersData({ type: "setMessageShape", shape })).toBe(true);
+    expect(offersData({ type: "setMessageShape", shape: null })).toBe(false);
+  });
+
+  it("givenVariables_whenSent_thenOnlyANonEmptyListInstallsTheList", () => {
+    const name = { name: "greeting", scope: "environment" as const, layer: "LOCAL" };
+    expect(offersData({ type: "setVariables", variables: { names: [name], dynamic: [] } })).toBe(true);
+    expect(offersData({ type: "setVariables", variables: { names: [], dynamic: ["$guid"] } })).toBe(true);
+    expect(offersData({ type: "setVariables", variables: { names: [], dynamic: [] } })).toBe(false);
+  });
+
+  it("givenAScriptContext_whenSent_thenItInstallsTheList", () => {
+    expect(offersData({ type: "setScriptContext", context: { protocol: "http", phase: "before" } })).toBe(true);
   });
 });

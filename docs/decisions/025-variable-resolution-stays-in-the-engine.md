@@ -1,6 +1,6 @@
 # 025: Variable resolution stays in the engine
 
-Status: Accepted; amended by 117 (globals are written)
+Status: Accepted; amended by 117 (globals are written) and 121 (completion from the variable scope)
 
 ## Decision
 
