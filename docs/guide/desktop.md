@@ -49,7 +49,7 @@ has no definition file yet opens empty, and saving writes it
    in the request.
 2. **Point it at a server.** The URL field takes a host and port; its placeholder is
    `{{grpc_url}}`. With no scheme, TLS is decided by the target (`:443`, or a known TLS host);
-   the lock beside it pins `grpcs://`.
+   the lock beside it pins `grpcs://`, and with the lock on a host without a port dials `:443`.
 3. **Give it a proto.** The chip at the start of the method bar names the request's `.proto` and
    says whether it loads — `choose a proto` on a new request. **Choose a .proto file…** on its card
    sets `schema.location` relative to the request file; a proto the workspace does not declare yet

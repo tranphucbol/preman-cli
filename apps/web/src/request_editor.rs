@@ -59,7 +59,7 @@ const URL_PLACEHOLDER: &str = "{{base_url}}/path";
 /// The names the fixtures and the docs use, so the empty field shows the form the parser reads.
 const AUTHORITY_PLACEHOLDER: &str = "{{grpc_url}}";
 const METHOD_PATH_PLACEHOLDER: &str = "package.Service.Method";
-const TLS_PINNED_LABEL: &str = "grpcs:// with TLS pinned on. Click to let the target decide.";
+const TLS_PINNED_LABEL: &str = "grpcs:// with TLS pinned on; no port means :443. Click to let the target decide.";
 const TLS_UNPINNED_LABEL: &str =
     "No scheme. TLS decided by the target (:443, or a known TLS host). Click to pin grpcs://.";
 const PICK_METHOD_LABEL: &str = "Pick a method";

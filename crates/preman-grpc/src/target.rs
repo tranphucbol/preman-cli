@@ -131,6 +131,20 @@ pub fn read_local_grpc_port(workspace_root: &str) -> Option<f64> {
     (parsed.is_finite() && parsed.fract() == 0.0 && parsed > 0.0).then_some(parsed)
 }
 
+/// A `grpcs://` or `https://` url without a port means TLS's own port, as it does for a browser.
+/// Only the scheme pins it: a bare host stays an error, so preman never guesses a port.
+fn default_tls_port(mut parsed: ParsedAuthority) -> ParsedAuthority {
+    let pinned = parsed
+        .scheme
+        .as_deref()
+        .is_some_and(|s| TLS_SCHEMES.contains(&s));
+    if pinned && !parsed.host.is_empty() && parsed.port.as_deref().is_none_or(str::is_empty) {
+        parsed.authority = format!("{}:{TLS_PORT}", parsed.host);
+        parsed.port = Some(TLS_PORT.to_owned());
+    }
+    parsed
+}
+
 fn apply_tls(
     parsed: ParsedAuthority,
     source: &str,
@@ -141,6 +155,7 @@ fn apply_tls(
             "could not determine a gRPC target from {source}"
         )));
     }
+    let parsed = default_tls_port(parsed);
     if parsed.port.as_deref().is_none_or(str::is_empty) {
         return Err(PremanError::new(format!(
             "gRPC target \"{}\" from {source} has no port",
@@ -189,4 +204,57 @@ pub fn resolve_target(options: &ResolveTargetOptions) -> Result<GrpcTarget, Prem
     };
     let authority = format!("localhost:{}", preman_yaml::value::number_to_string(port));
     apply_tls(parse_authority(&authority), &source, options.tls_override)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resolve(url: &str, tls_override: Option<bool>) -> Result<GrpcTarget, PremanError> {
+        resolve_target(&ResolveTargetOptions {
+            url: url.to_owned(),
+            tls_override,
+            ..ResolveTargetOptions::default()
+        })
+    }
+
+    #[test]
+    fn given_tls_scheme_without_port_when_resolved_then_dials_443_over_tls() {
+        for url in [
+            "grpcs://api.example.com",
+            "https://api.example.com/x",
+            "grpcs://api.example.com:",
+        ] {
+            let target = resolve(url, None).expect(url);
+            assert_eq!(target.authority, "api.example.com:443", "{url}");
+            assert!(target.tls, "{url}");
+        }
+        assert_eq!(
+            resolve("grpcs://[::1]", None).unwrap().authority,
+            "[::1]:443"
+        );
+    }
+
+    #[test]
+    fn given_tls_scheme_with_port_when_resolved_then_port_is_kept() {
+        let target = resolve("grpcs://api.example.com:8443", None).unwrap();
+        assert_eq!(target.authority, "api.example.com:8443");
+        assert!(target.tls);
+    }
+
+    #[test]
+    fn given_no_tls_scheme_without_port_when_resolved_then_no_port_error() {
+        let known_tls_host = format!("api{}", TLS_HOST_SUFFIXES[0]);
+        for url in ["api.example.com", "grpc://api.example.com", &known_tls_host] {
+            assert!(resolve(url, None).is_err(), "{url}");
+            assert!(resolve(url, Some(true)).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn given_tls_scheme_without_port_and_plaintext_when_resolved_then_plaintext_on_443() {
+        let target = resolve("grpcs://api.example.com", Some(false)).unwrap();
+        assert_eq!(target.authority, "api.example.com:443");
+        assert!(!target.tls);
+    }
 }
