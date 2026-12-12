@@ -1,5 +1,5 @@
 // Writes everything the site reads from the rest of the repository, before `astro dev` and
-// `astro build` (record 118). Every output is git-ignored; the colour tokens are not written here
+// `astro build` (record 120). Every output is git-ignored; the colour tokens are not written here
 // but by `cargo xtask codegen`, from the app's themes.
 //   bun run --cwd apps/website sync
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";

@@ -1,27 +1,41 @@
 /*
- * The site's look on top of tokens.css (record 118). tokens.css is the app's Catppuccin themes as
+ * The site's look on top of tokens.css (record 120). tokens.css is the app's Catppuccin themes as
  * `cargo xtask codegen` writes them, dark on :root and light under [data-theme="light"]; this file
  * holds no colour of its own, only which token each surface takes, so both themes follow the app.
+ *
+ * The layout follows Raycast's DESIGN.md from awesome-design-md: surfaces step up in tone instead of
+ * being drawn with hairlines, display type is large and tight, and raised things (cards, frames,
+ * buttons, keys) carry a lit top edge and a faint ring instead of a drop shadow.
  */
 
 :root {
   --site-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --site-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --site-radius-control: 6px;
-  --site-radius-card: 10px;
+  --site-radius-control: 8px;
+  --site-radius-card: 12px;
   --site-radius-code: 8px;
   --site-radius-button: 8px;
+  --site-radius-key: 5px;
   --site-motion: 120ms;
-  --site-page-width: 72rem;
-  --site-display-size: clamp(2.25rem, 5vw, 3.5rem);
-  --site-display-weight: 650;
-  --site-display-tracking: -0.025em;
-  --site-title-size: clamp(1.5rem, 3vw, 2rem);
-  --site-section-gap: 6rem;
-  --site-card-fill: var(--color-panel);
-  --site-card-ring: transparent;
-  --site-card-hover: var(--color-hover);
-  --site-shot-ring: transparent;
+  --site-page-width: 77.5rem;
+  --site-display-size: clamp(2.75rem, 6.5vw, 4.25rem);
+  --site-display-weight: 600;
+  --site-display-tracking: -0.035em;
+  --site-title-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  --site-section-gap: 8rem;
+  --site-card-fill: color-mix(in srgb, var(--color-panel) 70%, var(--color-canvas));
+  --site-card-hover: var(--color-panel);
+  --site-sidebar-fill: color-mix(in srgb, var(--color-panel) 45%, var(--color-canvas));
+  /* The lit edge: a top highlight and a ring, each a little ink over what is under it, so one rule
+     reads in both themes. */
+  --site-edge:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ink) 7%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-ink) 5%, transparent);
+  --site-key-fill: linear-gradient(180deg, var(--color-hover), var(--color-control));
+  --site-key-edge: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 15%, transparent), 0 1px 0 var(--color-canvas);
+  --site-shot-glow:
+    0 30px 80px -20px color-mix(in srgb, var(--color-accent) 35%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-ink) 8%, transparent);
 
   /* Starlight's palette, from the app's tokens. White is the strongest ink and black the page in
      both themes, because tokens.css flips the tokens themselves. */
@@ -42,12 +56,12 @@
   --sl-color-text-invert: var(--color-canvas);
   --sl-color-bg: var(--color-canvas);
   --sl-color-bg-nav: var(--color-canvas);
-  --sl-color-bg-sidebar: var(--color-canvas);
+  --sl-color-bg-sidebar: var(--site-sidebar-fill);
   --sl-color-bg-inline-code: var(--color-panel);
   --sl-color-bg-accent: var(--color-accent);
-  --sl-color-hairline-light: var(--color-line);
-  --sl-color-hairline: var(--color-line);
-  --sl-color-hairline-shade: var(--color-line);
+  --sl-color-hairline-light: transparent;
+  --sl-color-hairline: transparent;
+  --sl-color-hairline-shade: transparent;
   --sl-color-blue-low: color-mix(in srgb, var(--color-accent) 22%, var(--color-canvas));
   --sl-color-blue: var(--color-accent);
   --sl-color-blue-high: color-mix(in srgb, var(--color-accent) 60%, var(--color-ink));
@@ -67,6 +81,10 @@
   --sl-font: var(--site-font-sans);
   --sl-font-mono: var(--site-font-mono);
   --sl-content-width: 46rem;
+}
+
+body {
+  letter-spacing: 0.005em;
 }
 
 /* The header: the page's own colour, frosted once the page scrolls under it. */
@@ -92,6 +110,7 @@ site-search button[data-open-modal] {
 /* The sidebar: the current page is the app's selection, as a row in the app's sidebar is. */
 .sidebar-content a[aria-current="page"] {
   background: var(--color-selected);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 6%, transparent);
   color: var(--color-ink);
   font-weight: 550;
 }
@@ -107,20 +126,30 @@ site-search button[data-open-modal] {
 .sl-markdown-content img {
   border-radius: var(--site-radius-card);
 }
+kbd {
+  padding: 0.1em 0.45em;
+  border-radius: var(--site-radius-key);
+  background: var(--site-key-fill);
+  box-shadow: var(--site-key-edge);
+  font-family: var(--site-font-sans);
+}
+.expressive-code .frame {
+  box-shadow: var(--site-edge);
+}
 .sl-link-card {
   background: var(--site-card-fill);
-  border: 1px solid var(--site-card-ring);
+  border: 0;
   border-radius: var(--site-radius-card);
-  box-shadow: none;
+  box-shadow: var(--site-edge);
 }
 .sl-link-card:hover {
   background: var(--site-card-hover);
 }
 .pagination-links a {
   background: var(--site-card-fill);
-  border: 1px solid var(--site-card-ring);
+  border: 0;
   border-radius: var(--site-radius-card);
-  box-shadow: none;
+  box-shadow: var(--site-edge);
 }
 
 /* The landing page. */
@@ -167,23 +196,31 @@ site-search button[data-open-modal] {
   height: 2.5rem;
   padding-inline: 1.125rem;
   border-radius: var(--site-radius-button);
-  background: var(--color-control);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-ink) 10%, var(--color-control)),
+    var(--color-control)
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 12%, transparent);
   color: var(--color-ink);
   font-size: var(--sl-text-sm);
   font-weight: 550;
   text-decoration: none;
-  transition: background-color var(--site-motion) ease-out;
+  transition: filter var(--site-motion) ease-out;
 }
 .site-button:hover {
-  background: var(--color-hover);
   color: var(--color-ink);
+  filter: brightness(1.08);
 }
 .site-button[data-variant="primary"] {
-  background: var(--color-accent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-ink) 18%, var(--color-accent)),
+    var(--color-accent)
+  );
   color: var(--color-canvas);
 }
 .site-button[data-variant="primary"]:hover {
-  background: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink));
   color: var(--color-canvas);
 }
 .site-button:focus-visible,
@@ -193,6 +230,8 @@ site-search button[data-open-modal] {
   outline-offset: 2px;
 }
 .site-install {
+  display: inline-flex;
+  align-items: center;
   padding: 0.55rem 0.9rem;
   border-radius: var(--site-radius-button);
   background: var(--color-panel);
@@ -201,8 +240,16 @@ site-search button[data-open-modal] {
   font-size: var(--sl-text-sm);
 }
 .site-install::before {
-  content: "$ ";
-  color: var(--color-ink-faint);
+  content: "$";
+  display: inline-grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  margin-inline-end: 0.6em;
+  border-radius: var(--site-radius-key);
+  background: var(--site-key-fill);
+  box-shadow: var(--site-key-edge);
+  color: var(--color-ink-dim);
 }
 .site-shot {
   margin: 0;
@@ -212,11 +259,14 @@ site-search button[data-open-modal] {
   width: 100%;
   height: auto;
   border-radius: var(--site-radius-card);
-  box-shadow: 0 0 0 1px var(--site-shot-ring);
+  box-shadow: var(--site-edge);
 }
 .site-hero-shot {
   width: 100%;
   margin-top: 2.5rem;
+}
+.site-hero-shot img {
+  box-shadow: var(--site-shot-glow);
 }
 .site-section,
 .site-split {
@@ -242,9 +292,9 @@ site-search button[data-open-modal] {
   display: block;
   height: 100%;
   padding: 1.25rem;
-  border: 1px solid var(--site-card-ring);
   border-radius: var(--site-radius-card);
   background: var(--site-card-fill);
+  box-shadow: var(--site-edge);
   color: inherit;
   text-decoration: none;
   transition: background-color var(--site-motion) ease-out;

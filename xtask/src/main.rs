@@ -64,7 +64,7 @@ const ARCHIVE_FILES: &[&str] = &["README.md", "LICENSE"];
 const DIST_OUT: &str = "target/dist";
 const NPM_PACK: &str = "npm/pack.mjs";
 const SCRIPT_BUNDLES: &str = "crates/preman-scripts/js/build.ts";
-/// The website's colours, written from the app's themes by `site-tokens` (record 118).
+/// The website's colours, written from the app's themes by `site-tokens` (record 120).
 const SITE_TOKENS: &str = "apps/website/src/styles/tokens.css";
 /// The cases were recorded with these unset: picocolors, and the port after it, colours output
 /// for any `CI`, which every runner sets.

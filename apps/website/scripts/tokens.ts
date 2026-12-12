@@ -1,4 +1,4 @@
-// Reads the tokens `cargo xtask codegen` writes from the app's themes (record 118). The stylesheet
+// Reads the tokens `cargo xtask codegen` writes from the app's themes (record 120). The stylesheet
 // uses them as custom properties; Expressive Code needs the values themselves, since it builds its
 // code themes at build time.
 

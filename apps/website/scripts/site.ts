@@ -11,7 +11,7 @@ export const ISSUES_URL = `${REPOSITORY_URL}/issues/new`;
 
 /**
  * GitHub Pages serves a project site under the repository's name, so every page lives below
- * `BASE_PATH` (record 118). Astro prefixes it on its own routes and Starlight on the sidebar; links
+ * `BASE_PATH` (record 120). Astro prefixes it on its own routes and Starlight on the sidebar; links
  * the sync writes into Markdown carry it themselves, through `withBase`.
  */
 export const SITE_ORIGIN = "https://tranphucbol.github.io";

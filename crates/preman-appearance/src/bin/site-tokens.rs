@@ -2,7 +2,7 @@
 //!
 //! Writes the website's colour tokens: the app's own `--color-*` and `--syntax-*` declarations for
 //! Catppuccin dark on `:root` and Catppuccin light under Starlight's `data-theme="light"`, so the
-//! site never holds a hex of its own (record 118). The path is an argument because the engine's
+//! site never holds a hex of its own (record 120). The path is an argument because the engine's
 //! crates do not know where a front end lives; `cargo xtask codegen` passes it. `--check` writes
 //! nothing and fails when the file is stale.
 
