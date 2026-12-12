@@ -2,7 +2,8 @@
 
 use crate::{
     Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, FieldKind, FieldShape,
-    MessageFields, MessageShape, NodeDocument, ORDER_STEP, SnapshotEnvironment,
+    MessageFields, MessageShape, NodeDocument, ORDER_STEP, SnapshotEnvironment, VariableBinding, VariableLayer,
+    VariableView,
 };
 
 /// What `scripts/fixtures.ts` writes in place of the machine's absolute root.
@@ -397,9 +398,125 @@ pub fn message_shape() -> MessageShape {
     }
 }
 
+/// How many keys the sample's three layers hold together when an environment is chosen: enough
+/// that a keystroke with the variable list open is measured against a full list.
+pub const SAMPLE_VARIABLES: usize = 200;
+/// The stem every filler name starts with, so one typed prefix keeps the list long.
+pub const SAMPLE_VARIABLE_STEM: &str = "sample_";
+const GLOBALS_SCOPE: &str = "globals";
+const COLLECTION_SCOPE: &str = "collection";
+const ENVIRONMENT_SCOPE: &str = "environment";
+const GLOBALS_FILE: &str = "postman/globals/workspace.globals.yaml";
+const COLLECTION_LABEL: &str = "payment";
+const COLLECTION_FILE: &str = "postman/collections/payment/.resources/definition.yaml";
+/// `greeting` is a global too, so the environment's hides it, as it does in the fixtures.
+const GLOBAL_NAMES: [&str; 2] = ["greeting", "global_only"];
+const GLOBAL_KEYS: usize = 50;
+const COLLECTION_KEYS: usize = 50;
+
+/// One layer's names: the named ones, then filler up to `keys`, each valued `"<label> <name>"`.
+fn sample_names(named: &[&str], keys: usize, tag: char) -> Vec<String> {
+    let filler = (named.len() + 1..=keys).map(|n| format!("{SAMPLE_VARIABLE_STEM}{tag}{n:03}"));
+    named.iter().map(|name| (*name).to_owned()).chain(filler).collect()
+}
+
+fn sample_layer(scope: &str, label: &str, file: String, names: &[String]) -> VariableLayer {
+    let values = names
+        .iter()
+        .map(|name| (name.clone(), serde_json::Value::String(format!("{label} {name}"))))
+        .collect();
+    VariableLayer {
+        scope: scope.to_owned(),
+        label: label.to_owned(),
+        file,
+        writable: scope != GLOBALS_SCOPE,
+        values,
+    }
+}
+
+/// What `variables` answers in the sample: globals and a collection always, and the chosen
+/// environment's layer when there is one, lowest precedence first. A later layer hides an earlier
+/// one and the hidden scopes are listed lowest first, as the engine does; the keys are sorted by
+/// byte, which for these names is the order the engine's locale sort gives.
+pub fn variables(environment: Option<&str>) -> VariableView {
+    let environment_keys = SAMPLE_VARIABLES - GLOBAL_KEYS - COLLECTION_KEYS;
+    let mut named = vec![
+        (
+            GLOBALS_SCOPE,
+            GLOBALS_SCOPE.to_owned(),
+            format!("{ROOT}/{GLOBALS_FILE}"),
+            sample_names(&GLOBAL_NAMES, GLOBAL_KEYS, 'g'),
+        ),
+        (
+            COLLECTION_SCOPE,
+            COLLECTION_LABEL.to_owned(),
+            format!("{ROOT}/{COLLECTION_FILE}"),
+            sample_names(&[], COLLECTION_KEYS, 'c'),
+        ),
+    ];
+    if let Some(name) = environment {
+        named.push((
+            ENVIRONMENT_SCOPE,
+            name.to_owned(),
+            format!("{ROOT}/{ENVIRONMENTS_DIR}/{name}{ENVIRONMENT_SUFFIX}"),
+            sample_names(&ENVIRONMENT_KEYS, environment_keys, 'e'),
+        ));
+    }
+    let mut bindings: Vec<VariableBinding> = Vec::new();
+    for (scope, label, _, names) in &named {
+        for key in names {
+            let value = format!("{label} {key}");
+            match bindings.iter_mut().find(|binding| &binding.key == key) {
+                Some(binding) => {
+                    let hidden = std::mem::replace(&mut binding.scope, (*scope).to_owned());
+                    binding.shadowed.push(hidden);
+                    binding.value = value;
+                }
+                None => bindings.push(VariableBinding {
+                    key: key.clone(),
+                    value,
+                    scope: (*scope).to_owned(),
+                    shadowed: Vec::new(),
+                }),
+            }
+        }
+    }
+    bindings.sort_by(|a, b| a.key.cmp(&b.key));
+    let layers = named
+        .into_iter()
+        .map(|(scope, label, file, names)| sample_layer(scope, &label, file, &names))
+        .collect();
+    VariableView {
+        environment: environment.map(str::to_owned),
+        layers,
+        bindings,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_an_environment_when_the_sample_variables_are_read_then_three_layers_hold_the_measured_count() {
+        let view = variables(Some("LOCAL"));
+        let keys: usize = view.layers.iter().map(|layer| layer.values.len()).sum();
+        assert_eq!(keys, SAMPLE_VARIABLES);
+        assert_eq!(view.bindings.len(), SAMPLE_VARIABLES - 1);
+        let greeting = view.bindings.iter().find(|binding| binding.key == "greeting").unwrap();
+        assert_eq!(greeting.scope, ENVIRONMENT_SCOPE);
+        assert_eq!(greeting.shadowed, vec![GLOBALS_SCOPE.to_owned()]);
+    }
+
+    #[test]
+    fn given_no_environment_when_the_sample_variables_are_read_then_only_globals_and_the_collection_answer() {
+        let view = variables(None);
+        let scopes: Vec<&str> = view.layers.iter().map(|layer| layer.scope.as_str()).collect();
+        assert_eq!(scopes, [GLOBALS_SCOPE, COLLECTION_SCOPE]);
+        let greeting = view.bindings.iter().find(|binding| binding.key == "greeting").unwrap();
+        assert_eq!(greeting.scope, GLOBALS_SCOPE);
+        assert!(greeting.shadowed.is_empty());
+    }
 
     #[test]
     fn given_the_sample_shape_when_read_then_its_root_has_the_measured_field_count() {

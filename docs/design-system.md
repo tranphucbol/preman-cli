@@ -277,7 +277,7 @@ Five surfaces, darkest to lightest, and each has one job.
 | `bg-canvas`   | the window itself, and the two chrome rows that belong to the window |
 | `bg-panel`    | a pane that sits on the window, and every floating surface           |
 | `bg-control`  | the fill of an input, a select or a neutral button                   |
-| `bg-hover`    | pointer hover, and a highlighted menu item                           |
+| `bg-hover`    | pointer hover, and a highlighted menu item or suggestion             |
 | `bg-selected` | the selected row — tinted toward the accent, not a lighter grey      |
 
 Two more sit behind them under Islands, and neither is a sixth surface a component reaches for:
@@ -456,6 +456,7 @@ shadow, both tokens, never a Tailwind literal.
 | dialog  | a dialog, the import and migrate panes, the palette                 | `rounded-dialog`  | the island's | 8px     | `shadow-dialog`  |
 | popover | a list of choices: menu, select popup, `TokenBox`, the proto chip's | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 | popover | a bar that floats on the flow canvas: its toolbar, the node bar     | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
+| popover | suggestions as you type, CodeMirror's and `SuggestList`             | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 | tooltip | text and nothing else, CodeMirror's included                        | `rounded-tooltip` | 4px          | 4px     | `shadow-popover` |
 | alert   | a notice with no pane, in a corner: `Alert` in `controls.rs`        | `rounded-popover` | 8px          | 6px     | `shadow-popover` |
 
@@ -473,19 +474,29 @@ a control has none. The drag preview is the one exception, and it keeps the them
 because it is a row, not a surface. A flow card is the one surface inside a pane that casts a
 shadow, `shadow-node`, because on the canvas it is what floats; the Flow canvas section says why.
 
+**A suggestion list is one surface drawn twice.** The CodeMirror editors draw
+`@codemirror/autocomplete`'s list, which `editorTheme.ts` dresses on the popover rung; a native
+input draws `SuggestList` in `suggest.rs`, whose classes mirror `menu.rs`'s two constants with three
+differences: the list scrolls, a row's name and scope sit `gap-3` apart, and no row is disabled.
+Both put a row at
+`--spacing-control`, the name in `--font-mono` and its scope after it at `--text-2xs` in
+`ink-faint`, show no icons, and draw the highlighted row in `--color-hover`, not `--color-selected`:
+it follows the keyboard the way a menu's highlight does
+([record 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)).
+
 So the page never writes `rounded-lg`, a step of Tailwind's shadow scale, a literal
 `shadow-black/…`, or a `shadow-dialog` that is not `rounded-dialog`. `preman-appearance` is exempt,
 because it is where the values are written down. The Electron renderer had a test that scanned for
 all four; the page has none yet, so a review is what holds it.
 
-| Layer                         | Token       |
-| ----------------------------- | ----------- |
-| sticky pane chrome            | `z-chrome`  |
-| resize handles                | `z-handle`  |
-| the sidebar drag preview      | `z-drag`    |
-| the window's floating alerts  | `z-alert`   |
-| menus, select popups, dialogs | `z-menu`    |
-| tooltips                      | `z-tooltip` |
+| Layer                                           | Token       |
+| ----------------------------------------------- | ----------- |
+| sticky pane chrome                              | `z-chrome`  |
+| resize handles                                  | `z-handle`  |
+| the sidebar drag preview                        | `z-drag`    |
+| the window's floating alerts                    | `z-alert`   |
+| menus, select popups, suggestion lists, dialogs | `z-menu`    |
+| tooltips                                        | `z-tooltip` |
 
 The scale is closed. An arbitrary `z-50` at the point of pain is how a tool ends up with a dropdown
 behind a drawer. `z-chrome` is currently unused; it is kept because a sticky pane header is the

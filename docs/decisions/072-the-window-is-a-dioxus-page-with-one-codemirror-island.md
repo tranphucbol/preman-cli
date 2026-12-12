@@ -1,6 +1,6 @@
 # 072: The window is a Dioxus page in Tauri, with CodeMirror as its one island
 
-Status: Accepted; supersedes 008 and 009; amends 014, 020, 021, 022 and 026
+Status: Accepted; supersedes 008 and 009; amends 014, 020, 021, 022 and 026; amended by 117
 
 Condenses ADR-001, ADR-002, ADR-014, ADR-015, ADR-042, ADR-053, ADR-060 and ADR-061 of the
 migration ([docs/migration/DECISIONS.md](../migration/DECISIONS.md)).

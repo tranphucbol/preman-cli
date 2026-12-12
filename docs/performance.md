@@ -64,7 +64,8 @@ Measured on an M4, release builds.
 | sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
 | tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | keystroke in the message editor, p50       | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| longest task in either of those            | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
+| keystroke with the variable list open, p50 | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
+| longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
 | the embedded page's wasm                   | ≤ 4MiB†         | 4,068,356B (1.55MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
@@ -142,6 +143,12 @@ asserts that no more than 200 rows are mounted at once, which is what keeps the 
 interaction that caused it, over ten switches and one keystroke per character of a sentence. The
 budget holds at the median and the longest single task is held to 50ms, as
 [decision 017](decisions/017-interaction-budgets-measure-blocking-at-the-median.md) reads them.
+The sentence has no `{{`, so that row keeps measuring the plain path. A second keystroke row types
+`{{` and then a prefix of the sample engine's names (`sample::variables`, 200 keys over three
+layers), so every key filters an open list drawing its cap of rows; it is held to the same median
+and the same 50ms. [Record 025](decisions/025-variable-resolution-stays-in-the-engine.md) found a linter
+installed in every editor cost 78.5ms, which is why the list is installed only once an editor has
+something to offer ([record 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)).
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
 the build the shell embeds. `cargo xtask web` builds it without debug symbols, so dx runs
