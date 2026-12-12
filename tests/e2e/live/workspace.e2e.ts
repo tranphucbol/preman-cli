@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
@@ -17,6 +17,11 @@ const PING_REST = ["methodPath: test.echo.EchoService.Ping", "  # Never sent. `E
 // The watcher's debounce, the reconcile and the push: generous, since a slow disk only delays.
 const DISK_TIMEOUT_MS = 10_000;
 const SETTLE_PAUSE_MS = 100;
+const TYPED_URL = "localhost:50052";
+// The token box's status line, as apps/web/src/token_box.rs words it.
+const UNSAVED_HINT = "Enter to save";
+const SAVED = "Saved";
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 function ping(): string {
   return readFileSync(PING_FILE, "utf8");
@@ -152,26 +157,30 @@ describe("a real workspace", () => {
     await open("Echo Two");
     // The tab is active before its document is painted: click the pill of Echo Two, once it rests.
     await expect($("#request-editor")).toHaveAttribute("data-node", expect.stringContaining("Echo Two.request.yaml"));
-    const pill = $("#request-editor [data-token-from]");
-    await expect(pill).toBeExisting();
-    let at = await pill.getLocation();
-    await browser.waitUntil(async () => {
-      await browser.pause(SETTLE_PAUSE_MS);
-      const next = await pill.getLocation();
-      const still = next.x === at.x && next.y === at.y;
-      at = next;
-      return still;
-    });
-    const size = await pill.getSize();
-    await browser
-      .action("pointer")
-      .move({ x: Math.round(at.x + size.width / 2), y: Math.round(at.y + size.height / 2) })
-      .down()
-      .up()
-      .perform();
-    await expect($("#token-box")).toBeDisplayed();
+    await clickPill("#request-editor [data-token-from]");
     await expect($("#token-box")).toHaveAttribute("data-token", "grpc_url");
     await expect($("#token-value")).toHaveValue("");
+    await expect($("#token-status")).toHaveText("");
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
+  });
+
+  it("givenTheTokenBox_whenAValueIsTypedAndEntered_thenItSaysUnsavedThenSaved", async () => {
+    await clickPill("#request-editor [data-token-from]");
+    await $("#token-value").setValue(TYPED_URL);
+    await expect($("#token-status")).toHaveText(UNSAVED_HINT);
+    await screenshot("token-box-unsaved.png");
+    await browser.keys("Enter");
+    await expect($("#token-status")).toHaveText(SAVED);
+    await screenshot("token-box-saved.png");
+    await waitForEnvironment((text) => text.includes(TYPED_URL));
+    await expect($("#token-value")).toHaveValue(TYPED_URL);
+
+    // Back to the empty value the fixture holds, so the tests below read it as it was.
+    await $("#token-value").clearValue();
+    await browser.keys("Enter");
+    await expect($("#token-status")).toHaveText(SAVED);
+    await waitForEnvironment((text) => !text.includes(TYPED_URL));
     await browser.keys("Escape");
     await expect($("#token-box")).not.toBeExisting();
   });
@@ -198,6 +207,20 @@ describe("a real workspace", () => {
     expect(labels).toEqual(["Auth", "Variables", "YAML"]);
     await $("#group-tab-yaml").click();
     await expect($("#group-editor .cm-content")).toHaveText(expect.stringContaining("$kind: collection"));
+  });
+
+  // A gRPC request has no Auth tab; the collection's Auth pane is the same one an HTTP request shows.
+  it("givenATokenInABearerToken_whenItsPillIsClicked_thenTheTokenBoxOpens", async () => {
+    await $("#group-tab-auth").click();
+    await pick("#auth-type", "bearer");
+    await $("#auth-credential-token").setValue("{{greeting}}");
+    await $("#auth-pane").click();
+    await clickPill("#auth-pane [data-token-from]");
+    await expect($("#token-box")).toHaveAttribute("data-token", "greeting");
+    await expect($("#token-value")).toHaveValue("hello");
+    await screenshot("token-box-bearer-token.png");
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
   });
 
   it("givenTheVariablesOverlay_whenAValueIsEdited_thenTheEnvironmentFileChanges", async () => {
@@ -255,6 +278,53 @@ describe("a real workspace", () => {
     await expect($("[role=menu]")).not.toBeExisting();
   });
 });
+
+/**
+ * Clicks the first pill `selector` finds, once it rests: a tab is active before its document is
+ * painted, and a pill still moving takes the click on the wrong character.
+ */
+async function clickPill(selector: string): Promise<void> {
+  const pill = $(selector);
+  await expect(pill).toBeExisting();
+  let at = await pill.getLocation();
+  await browser.waitUntil(async () => {
+    await browser.pause(SETTLE_PAUSE_MS);
+    const next = await pill.getLocation();
+    const still = next.x === at.x && next.y === at.y;
+    at = next;
+    return still;
+  });
+  const size = await pill.getSize();
+  await browser
+    .action("pointer")
+    .move({ x: Math.round(at.x + size.width / 2), y: Math.round(at.y + size.height / 2) })
+    .down()
+    .up()
+    .perform();
+  await expect($("#token-box")).toBeDisplayed();
+}
+
+async function waitForEnvironment(holds: (text: string) => boolean): Promise<void> {
+  await browser.waitUntil(() => Promise.resolve(holds(readFileSync(ENVIRONMENT_FILE, "utf8"))), {
+    timeout: DISK_TIMEOUT_MS,
+    timeoutMsg: "the environment file never took the value",
+  });
+}
+
+/** A screenshot into `PREMAN_SCREENSHOT_DIR` when set, for a pull request's evidence. */
+async function screenshot(name: string): Promise<void> {
+  if (!SCREENSHOT_DIR) return;
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  // A surface's entrance is a transition a hidden window never plays: end it, so the shot shows
+  // what the user sees once it has arrived.
+  await browser.execute(() => {
+    for (const animation of document.getAnimations()) {
+      // An endless animation (a spinner) cannot finish, and is not what the shot is about.
+      if (animation.effect?.getTiming().iterations !== Infinity) animation.finish();
+    }
+  });
+  await browser.saveScreenshot(join(SCREENSHOT_DIR, name));
+}
 
 /** `rightClick` for a row of the Environments section, named by its environment. */
 async function rightClickEnvironment(name: string): Promise<void> {

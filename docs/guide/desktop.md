@@ -90,11 +90,15 @@ already holds is refused rather than resolved to `Foo (2)`: an environment is re
 the picker and by `-e` alike, so two files answering to one name would be one of them silently
 ignored. The picker is present in every workspace, including one with no environments yet.
 
+A `{{token}}` in a field preman sends is painted as a pill; clicking it opens a box that says where
+the name resolves and lets you change it there. The value is written when you press `Enter` or leave
+the field: until then the line above it says **Enter to save**, then **Saving…**, then **Saved**.
+
 ## Auth
 
 The **Auth** sub-tab picks a type — **No Auth**, **Bearer Token**, **Basic Auth** or **API Key** —
 and then asks for exactly the credentials that type sends, so a `{{token}}` goes in a field named
-Token rather than a row you had to know to add. Its first option, **Inherit from parent**, removes
+Token rather than a row you had to know to add, and is a pill there like the URL's. Its first option, **Inherit from parent**, removes
 the request's own `auth:` block, which is how the format spells inheritance; the pane then names the
 collection or folder your token is coming from and which type it is, and that name is a button that
 opens it. A type preman cannot send says so in the pane instead of at the send. Credentials the file

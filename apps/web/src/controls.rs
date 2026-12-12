@@ -205,7 +205,8 @@ impl Tone {
 /// replaced the way React's `key` replaces it.
 ///
 /// `on_token` is present only where core interpolates the value: it paints `{{token}}`s as pills
-/// behind the text and reports the one clicked.
+/// behind the text and reports the one clicked. `on_edit` reports every keystroke's text, for a
+/// caller that says whether there is something left to commit.
 #[component]
 pub fn Field(
     value: String,
@@ -216,6 +217,7 @@ pub fn Field(
     #[props(default)] tone: Tone,
     #[props(default)] lead: Option<Element>,
     #[props(default)] on_token: Option<EventHandler<ClickedToken>>,
+    #[props(default)] on_edit: Option<EventHandler<String>>,
     on_commit: EventHandler<String>,
 ) -> Element {
     let pad = if lead.is_some() { FIELD_LEAD_PAD } else { FIELD_PAD };
@@ -236,6 +238,7 @@ pub fn Field(
                 placeholder: placeholder.clone(),
                 label: label.clone(),
                 on_token,
+                on_edit,
                 on_commit,
             }
         }
@@ -265,6 +268,7 @@ fn FieldInput(
     placeholder: String,
     label: String,
     on_token: Option<EventHandler<ClickedToken>>,
+    #[props(default)] on_edit: Option<EventHandler<String>>,
     on_commit: EventHandler<String>,
 ) -> Element {
     let mut pills = use_signal(|| initial.clone());
@@ -290,10 +294,13 @@ fn FieldInput(
                 );
             },
             oninput: move |event: FormEvent| {
+                let next = event.value();
+                if let Some(on_edit) = on_edit {
+                    on_edit.call(next.clone());
+                }
                 if on_token.is_none() {
                     return;
                 }
-                let next = event.value();
                 if let Some(input) = input_element() {
                     follow(&input);
                 }

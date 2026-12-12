@@ -1153,6 +1153,7 @@ fn AuthPane(node_id: String, data: Value) -> Element {
         AuthChoice::Scheme(scheme) => scheme.fields(),
         _ => &[],
     };
+    let mut clicked = use_signal(|| None::<ClickedToken>);
     let choose = {
         let node_id = node_id.clone();
         let block = block.clone();
@@ -1211,6 +1212,7 @@ fn AuthPane(node_id: String, data: Value) -> Element {
                             key: "{credential.key}",
                             credential,
                             value: credential_value(&block, credential.key).to_owned(),
+                            on_token: move |token| clicked.set(Some(token)),
                             on_commit: {
                                 let node_id = node_id.clone();
                                 let block = block.clone();
@@ -1256,11 +1258,24 @@ fn AuthPane(node_id: String, data: Value) -> Element {
                 }
             }
         }
+        for token in clicked().into_iter() {
+            TokenBox {
+                key: "{token.name}",
+                clicked: token.clone(),
+                on_dismiss: move |()| clicked.set(None),
+            }
+        }
     }
 }
 
+/// A typed credential is interpolated at send time, so its `{{token}}`s are pills like the URL's.
 #[component]
-fn CredentialRow(credential: CredentialField, value: String, on_commit: EventHandler<String>) -> Element {
+fn CredentialRow(
+    credential: CredentialField,
+    value: String,
+    on_token: EventHandler<ClickedToken>,
+    on_commit: EventHandler<String>,
+) -> Element {
     let id = format!("auth-credential-{}", credential.key);
     let hint = credential.hint.map(str::to_owned);
     if !credential.choices.is_empty() {
@@ -1296,6 +1311,7 @@ fn CredentialRow(credential: CredentialField, value: String, on_commit: EventHan
                 value,
                 label: credential.label,
                 mono: true,
+                on_token,
                 on_commit: move |next| on_commit.call(next),
             }
         }

@@ -10,12 +10,14 @@
 //! carries on. It never decides which layer wins either: the engine answers `variables` and
 //! `write-variable` with the resolved view (ADR 025), and every value on screen came from it.
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::{EngineCall, VariableScope, VariableView, VariableWrite};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use crate::controls::{Button, Field, Tier, Variant};
+use crate::icons::{self, glyph};
 use crate::model::tokens::{TokenState, could_have_tokens, find_tokens, token_at, token_state};
 use crate::popover;
 use crate::session::SessionStore;
@@ -40,6 +42,25 @@ const PILL_CLASS: &str = "rounded-sm";
 /// What ties a painted pill back to the offset it was painted for; `TokenOverlay` writes it.
 const PILL_OFFSET_ATTR: &str = "data-token-from";
 const ESCAPE: &str = "Escape";
+/// The field commits on Enter or on leaving it, and has no button to say so: while what is typed
+/// differs from the file, the line above it says how to keep it.
+const UNSAVED_HINT: &str = "Enter to save";
+const SAVING: &str = "Saving…";
+const SAVED: &str = "Saved";
+/// How long "Saved" stays, as long as Settings' own.
+const SAVED_FOR_MS: u32 = 2000;
+const STATUS_CLASS: &str = "flex shrink-0 items-center gap-1 text-2xs";
+const STATUS_ICON_SIZE: u32 = 12;
+
+/// Where the last write stands. `Saved` carries the write it was for, so the timer that clears it
+/// never clears a later one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Status {
+    #[default]
+    Idle,
+    Saving,
+    Saved(u64),
+}
 
 /// Where to hang a box, in viewport pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -233,6 +254,10 @@ pub fn TokenBox(
         });
     }));
 
+    let mut status = use_signal(Status::default);
+    let mut dirty = use_signal(|| false);
+    let mut written = use_signal(|| 0_u64);
+
     let name = clicked.name.clone();
     let commit = {
         let name = name.clone();
@@ -248,18 +273,41 @@ pub fn TokenBox(
                 value,
             };
             let key = write.key.clone();
-            spawn(async move {
+            dirty.set(false);
+            status.set(Status::Saving);
+            written += 1;
+            let mine = *written.peek();
+            // Leaving the field commits it, and so does the click outside that closes the box: the
+            // write must outlive the box, and what it would have said lands in the window instead.
+            spawn_forever(async move {
                 match crate::bridge::engine::<VariableView>(EngineCall::WriteVariable { write }).await {
                     Ok(answer) => {
-                        view.set(Some(answer));
-                        failure.set(None);
                         let mut writes = session.variable_writes;
                         writes += 1;
+                        if let Ok(mut shown) = view.try_write() {
+                            *shown = Some(answer);
+                        } else {
+                            return;
+                        }
+                        let _ = failure.try_write().map(|mut shown| *shown = None);
+                        let _ = status.try_write().map(|mut shown| *shown = Status::Saved(mine));
                         if let Some(on_write) = on_write {
                             on_write.call(key);
                         }
+                        crate::dom::sleep(SAVED_FOR_MS).await;
+                        if let Ok(mut shown) = status.try_write()
+                            && *shown == Status::Saved(mine)
+                        {
+                            *shown = Status::Idle;
+                        }
                     }
-                    Err(error) => failure.set(Some(error.message)),
+                    Err(error) => match failure.try_write() {
+                        Ok(mut shown) => {
+                            *shown = Some(error.message);
+                            let _ = status.try_write().map(|mut shown| *shown = Status::Idle);
+                        }
+                        Err(_) => session.fail(error),
+                    },
                 }
             });
         }
@@ -301,7 +349,16 @@ pub fn TokenBox(
             }
             match state {
                 None => rsx! { p { class: NOTE_CLASS, "{LOADING}" } },
-                Some(state) => rsx! { TokenBody { name: name.clone(), state, on_commit: commit } },
+                Some(state) => rsx! {
+                    TokenBody {
+                        name: name.clone(),
+                        state,
+                        status: status(),
+                        dirty: dirty(),
+                        on_edit: move |changed| dirty.set(changed),
+                        on_commit: commit,
+                    }
+                },
             }
         }
     }
@@ -309,7 +366,15 @@ pub fn TokenBox(
 
 /// One arm per state, and every arm says which one it is: a box that offers no field says why.
 #[component]
-fn TokenBody(name: String, state: TokenState, on_commit: EventHandler<(VariableScope, String, String)>) -> Element {
+fn TokenBody(
+    name: String,
+    state: TokenState,
+    status: Status,
+    dirty: bool,
+    /// Whether what is typed now differs from the stored value.
+    on_edit: EventHandler<bool>,
+    on_commit: EventHandler<(VariableScope, String, String)>,
+) -> Element {
     match state {
         TokenState::Dynamic => rsx! { p { class: NOTE_CLASS, "{DYNAMIC_NOTE}" } },
         TokenState::NoEnvironment => rsx! { p { class: NOTE_CLASS, "{NO_ENVIRONMENT_NOTE}" } },
@@ -325,13 +390,18 @@ fn TokenBody(name: String, state: TokenState, on_commit: EventHandler<(VariableS
             shadows,
         } => {
             let field_label = format!("Value in {label}");
+            let stored = value.clone();
             rsx! {
-                span { class: LABEL_CLASS, "{field_label}" }
+                div { class: "flex min-w-0 items-baseline justify-between gap-2",
+                    span { class: "min-w-0 truncate {LABEL_CLASS}", "{field_label}" }
+                    SaveStatus { status, dirty }
+                }
                 Field {
                     id: "token-value",
                     value,
                     label: field_label.clone(),
                     mono: true,
+                    on_edit: move |typed: String| on_edit.call(typed != stored),
                     on_commit: move |next: String| on_commit.call((scope, label.clone(), next)),
                 }
                 if !shadows.is_empty() {
@@ -342,6 +412,31 @@ fn TokenBody(name: String, state: TokenState, on_commit: EventHandler<(VariableS
         TokenState::Absent { scope, label } => rsx! {
             Define { name, scope, into: label, on_commit }
         },
+    }
+}
+
+/// The field's state in one word, on the label's line: typed and not kept, being written, or
+/// written. A write that is under way outranks newer typing; newer typing outranks a past write.
+/// The slot is always there, so a word appearing never moves the field.
+#[component]
+fn SaveStatus(status: Status, dirty: bool) -> Element {
+    let shown = match (status, dirty) {
+        (Status::Saving, _) => Some(("text-ink-faint", false, SAVING)),
+        (_, true) => Some(("text-ink-faint", false, UNSAVED_HINT)),
+        (Status::Saved(_), false) => Some(("text-ok", true, SAVED)),
+        (Status::Idle, false) => None,
+    };
+    rsx! {
+        span { id: "token-status", role: "status", class: STATUS_CLASS,
+            if let Some((tone, check, text)) = shown {
+                span { class: "flex items-center gap-1 {tone}", "data-status": "{text}",
+                    if check {
+                        {glyph(icons::CHECK, STATUS_ICON_SIZE, "")}
+                    }
+                    "{text}"
+                }
+            }
+        }
     }
 }
 
