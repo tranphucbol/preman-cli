@@ -29,8 +29,9 @@ lists every command.
   it by default; the on-screen `cargo xtask e2e` is only for looking at the app. A
   `PREMAN_SCREENSHOT_DIR` on this machine is mounted into the box, so specs' screenshots land there
 - `cargo xtask perf` - the budgets that need a window (`docs/performance.md`)
-- `cargo xtask media` - re-record the README GIFs into `apps/desktop/media/`, then copy them over
-  `docs/media/`, which the README shows, in the same commit (record 080)
+- `cargo xtask media [--theme <id>]` - re-record the README GIFs in `catppuccin-dark` into
+  `apps/desktop/media/`; when every scene passes it copies them over `docs/media/`, which the
+  README shows. Commit both in the same commit (records 080, 119)
 - `cargo xtask dist [--target T] [--out DIR]` - CLI binaries and archives into `target/dist`
 - `cargo xtask npm <version> <binaries-dir> <out-dir>` - the npm packages from built binaries
 - `cargo xtask codegen [--check]` - regenerate the themes and the sandbox bundles; `--check` fails

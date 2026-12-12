@@ -1,7 +1,8 @@
 // The README's GIFs from the Tauri app (`media/`), against Electron's scene workspace: a copy of
 // tests/fixtures/http-ws named `admin-api`, its QC environment pointed at a server in this process.
 // Gated twice, like Electron's: PREMAN_TAURI_APP=1, and PREMAN_README_MEDIA because a run rewrites
-// the tracked GIFs under `apps/desktop/media/`. `cargo xtask media` sets both.
+// the tracked GIFs under `apps/desktop/media/`. `cargo xtask media` sets both. Every scene is
+// painted in one theme, catppuccin-dark unless PREMAN_MEDIA_THEME names another (record 119).
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ORIGIN_ENV } from "./media/origin.js";
+import { CANVAS_ENV, mediaTheme, seedTheme } from "./media/theme.js";
 import { configFor } from "./wdio.conf.js";
 import { WORKSPACE_ENV } from "./wdio.live.conf.js";
 
@@ -101,7 +103,14 @@ function workspace(at: string): string {
   return root;
 }
 
-export const config = configFor(["./media/**/*.e2e.ts"], async () => {
-  const at = await server();
-  return { [WORKSPACE_ENV]: workspace(at), [ORIGIN_ENV]: at };
-});
+// Read once, so a misspelt `--theme` fails before any app starts.
+const theme = mediaTheme();
+
+export const config = configFor(
+  ["./media/**/*.e2e.ts"],
+  async () => {
+    const at = await server();
+    return { [WORKSPACE_ENV]: workspace(at), [ORIGIN_ENV]: at, [CANVAS_ENV]: theme.canvas };
+  },
+  (profile) => seedTheme(profile, theme),
+);

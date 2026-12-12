@@ -132,6 +132,7 @@ code, each naming the ADRs it came from.
 | [116](116-flows-live-in-folders-of-postman-flows.md)                       | Flows live in folders of postman/flows                                                     |
 | [117](117-globals-are-written-and-the-token-box-adds-to-any-layer.md)      | Globals are written, and the token box adds to any layer                                   |
 | [118](118-the-token-box-moves-a-value-between-layers.md)                   | The token box moves a value between layers                                                 |
+| [119](119-readme-gifs-are-painted-in-catppuccin.md)                        | The README GIFs are painted in Catppuccin                                                  |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -705,5 +706,8 @@ from inside the box when none is.
 
 118 turns the box's _Value in_ label into a layer picker, and lets it move the winning value to
 another layer, removing it from its own: preman's first removal of a variable.
+
+119 records the README GIFs in Catppuccin Mocha, seeded through the profile and checked on the
+canvas, and copies them over `docs/media/` once every scene passes; 080 copied them by hand.
 
 `TEMPLATE.md` is the shape of a new one.

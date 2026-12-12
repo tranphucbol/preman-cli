@@ -108,8 +108,10 @@ shows in them; it needs ffmpeg:
 cargo xtask media
 ```
 
-The scenes are in `tests/e2e/media/`. Each GIF must stay under 2 MiB and 25 seconds. Commit the
-GIFs with the change.
+The scenes are in `tests/e2e/media/` and are painted in the `catppuccin-dark` theme; pass
+`--theme <id>` to record them in another one. Each GIF must stay under 2 MiB and 25 seconds. When
+every scene passes, the command copies the GIFs from `apps/desktop/media/` over `docs/media/`, which
+the README shows. Commit both copies with the change.
 
 ## Performance budgets
 

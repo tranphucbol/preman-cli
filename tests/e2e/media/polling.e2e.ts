@@ -110,6 +110,10 @@ describe("the README's media", () => {
           timeoutMsg: "the polling flow never completed",
         });
         await pause();
+        // The run drawer opens when the run ends and takes the canvas's lower part, pushing the
+        // cards out of the top; fitting again brings the whole cycle back before a card is picked.
+        await clickVisibly("#flow-fit");
+        await pause();
         const poll = await header(POLL);
         await clickAtVisibly(poll.x, poll.y);
         await expect($("#flow-io-panel")).toBeDisplayed();

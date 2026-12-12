@@ -23,6 +23,7 @@ import {
   POINTER_MOVE_MS,
   STEP_PAUSE_MS,
 } from "./pace.js";
+import { CANVAS_ENV } from "./theme.js";
 import { concatList, type Frame } from "./timeline.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -41,6 +42,7 @@ const GIF_FILTER =
 const VIDEO_DIRECTORY_ENV = "PREMAN_MEDIA_VIDEO_DIR";
 const VIDEO_FILTER = "fps=30,scale='min(1600,iw)':-2:flags=lanczos,format=yuv420p";
 const VIDEO_CODEC = ["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-movflags", "+faststart"];
+const CANVAS_PROPERTY = "--color-canvas";
 const FFMPEG = "ffmpeg";
 const CONCAT_FILE = "frames.ffconcat";
 const FRAMES_PREFIX = "preman-tauri-frames-";
@@ -209,8 +211,23 @@ export interface Scene {
   run(): Promise<void>;
 }
 
+/** Waits until the page paints the canvas of the theme the media config seeded. */
+async function expectTheme(): Promise<void> {
+  const canvas = process.env[CANVAS_ENV];
+  if (!canvas) throw new Error(`${CANVAS_ENV} is not set; wdio.media.conf.ts sets it.`);
+  await browser.waitUntil(
+    async () =>
+      (await browser.execute(
+        (property: string) => document.documentElement.style.getPropertyValue(property).trim(),
+        CANVAS_PROPERTY,
+      )) === canvas,
+    { timeoutMsg: `${CANVAS_PROPERTY} never became ${canvas}: the seeded theme did not apply.` },
+  );
+}
+
 /** Records one scene into `<name>.gif` and checks it stays as small as Electron's. */
 export async function scene(name: string, definition: Scene): Promise<void> {
+  await expectTheme();
   await browser.execute(OVERLAY_SCRIPT);
   await definition.setup?.();
   await pause();

@@ -28,7 +28,9 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
                         the same, built and run in a Linux container with virtual displays
                         (tests/e2e/docker); $PREMAN_E2E_WORKERS apps at once, else by its memory
   perf [wdio args]      the e2e binary as a release build, then the performance gate
-  media [wdio args]     the e2e binary, then the README scenes -> apps/desktop/media/*.gif
+  media [--theme <id>] [wdio args]
+                        the e2e binary, then the README scenes in <id> (default catppuccin-dark)
+                        -> apps/desktop/media/*.gif, copied over docs/media/ when all pass
   dist [--target <triple>] [--out <dir>]
                         release CLI, staged as <out>/cli/<triple>/ and archived with the google
                         protos as <out>/archive/preman-<version>-<triple>.{tar.gz,zip};
@@ -84,6 +86,13 @@ const DIOXUS_CRATE: &str = "dioxus";
 /// suite's node processes take in the box, with room left for the build before it.
 const WORKER_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_WORKERS: usize = 4;
+const MEDIA_THEME_FLAG: &str = "--theme";
+/// Read by `tests/e2e/wdio.media.conf.ts`, which owns the default theme (record 119).
+const MEDIA_THEME_ENV: &str = "PREMAN_MEDIA_THEME";
+const MEDIA_OUT: &str = "apps/desktop/media";
+/// What the README shows (record 080).
+const README_MEDIA: &str = "docs/media";
+const GIF_EXTENSION: &str = "gif";
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -402,12 +411,51 @@ fn perf(args: &[String]) -> Result {
 }
 
 fn media(args: &[String]) -> Result {
+    let theme = flag(args, MEDIA_THEME_FLAG)?;
+    let passed = without_flag(args, MEDIA_THEME_FLAG);
+    let mut vars = vec![("PREMAN_README_MEDIA", "1")];
+    if let Some(theme) = theme {
+        vars.push((MEDIA_THEME_ENV, theme));
+    }
     e2e_build(&[])?;
-    run(&mut wdio(
-        "wdio.media.conf.ts",
-        &[("PREMAN_README_MEDIA", "1")],
-        args,
-    ))
+    run(&mut wdio("wdio.media.conf.ts", &vars, &passed))?;
+    copy_gifs(MEDIA_OUT, README_MEDIA)
+}
+
+/// `args` less `name` and the value after it.
+fn without_flag(args: &[String], name: &str) -> Vec<String> {
+    let mut kept = Vec::with_capacity(args.len());
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == name {
+            rest.next();
+        } else {
+            kept.push(arg.clone());
+        }
+    }
+    kept
+}
+
+/// Only after a green run, so a scene that broke its size or length cap never reaches the README.
+fn copy_gifs(from: &str, to: &str) -> Result {
+    let source = root().join(from);
+    let target = root().join(to);
+    let entries = fs::read_dir(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    for entry in entries {
+        let path = entry
+            .map_err(|e| format!("{}: {e}", source.display()))?
+            .path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some(GIF_EXTENSION) {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let copy = target.join(name);
+        eprintln!("==> copy {} -> {}", path.display(), copy.display());
+        fs::copy(&path, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+    }
+    Ok(())
 }
 
 /// The page, the suite's own packages, the WebDriver plugin's page half, then the shell with
