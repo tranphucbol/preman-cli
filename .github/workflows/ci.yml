@@ -49,8 +49,12 @@ jobs:
       # has its own install (`tests/e2e/package-lock.json`), which typed lint reads too.
       - run: bun run typecheck
       - run: bun run lint
-      # The island's `bun test` suites: the template language, find, the editor and its keymap.
+      # The island's `bun test` suites: the template language, find, the editor and its keymap,
+      # then the website's scripts.
       - run: bun run test
+      # The website from the guide, so a guide page that breaks it fails here and not at release
+      # (record 120). Its link check fails the build on a broken internal link.
+      - run: bun run website:build
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
