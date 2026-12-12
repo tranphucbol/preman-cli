@@ -5,7 +5,7 @@ import { Key } from "webdriverio";
 
 import { closeSettings, loadSample, MOD, open, waitForTree } from "../support.js";
 
-// The Headers grid's lists (record 117): a key cell offers header names, and a known header's
+// The Headers grid's lists (record 121): a key cell offers header names, and a known header's
 // value cell its usual values. Both are the page's own, so the sample engine is enough.
 const HTTP_NODES = 10;
 const FIXTURE_ROW_COUNT = 7;
@@ -123,7 +123,7 @@ describe("the header lists", () => {
   });
 });
 
-// The script editor's list (record 117): pm's members depend on where the script runs, so a
+// The script editor's list (record 121): pm's members depend on where the script runs, so a
 // pre-request script never offers `pm.response`. The tree is the island's own.
 const SCRIPT = "[data-editor='javascript'] .cm-content";
 const SCRIPT_LIST = ".cm-tooltip-autocomplete";

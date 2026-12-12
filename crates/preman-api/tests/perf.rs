@@ -27,7 +27,7 @@ const COLD_HEALTH_BUDGET: Duration = Duration::from_millis(400);
 const PERF_PROTO: &str = "src/main/proto/perf/perf.proto";
 const PERF_PROTO_TEXT: &str = "syntax = \"proto3\";\npackage perf.v1;\nmessage MeasureRequest {\n  string text = 1;\n  string trans_id = 2;\n  int64 amount = 3;\n}\nmessage MeasureReply {\n  string text = 1;\n}\nservice PerfService {\n  rpc Measure (MeasureRequest) returns (MeasureReply);\n}\n";
 const PERF_RESOURCES: &str = "workspace:\n  id: 99999999-8888-7777-6666-555555555555\nlocalResources:\n  specs:\n    - ../src/main/proto/perf/perf.proto\n";
-/// A message editor's focus asking for its request's shape (record 117).
+/// A message editor's focus asking for its request's shape (record 121).
 const SHAPE_BUDGET: Duration = Duration::from_millis(50);
 /// Read in place: shaping a request writes nothing.
 const FIXTURE_WORKSPACE: &str = "../../tests/fixtures/ws";

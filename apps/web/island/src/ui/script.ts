@@ -2,7 +2,7 @@
  * The script editor's language: lang-javascript with pm's tree offered beside its own keyword and
  * local-name completion. Which members exist depends on where the script runs, and the page says
  * so with `setScriptContext`; the names `pm.environment.get('…')` offers come with `setVariables`,
- * into the field the template editors read (record 117).
+ * into the field the template editors read (record 121).
  */
 import type { CompletionSource } from "@codemirror/autocomplete";
 import { javascript, javascriptLanguage } from "@codemirror/lang-javascript";

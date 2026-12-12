@@ -1,6 +1,6 @@
 /**
  * What the list offers in a gRPC message: the fields of the message at the caret, and the values of
- * an enum or a bool (record 117).
+ * an enum or a bool (record 121).
  *
  * The shape is the engine's answer, handed in whole: `MessageShape` walks the request's input
  * message from the same descriptors Send encodes with, so a key offered here is a key Send reads.

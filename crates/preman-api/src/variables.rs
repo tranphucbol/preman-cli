@@ -300,7 +300,7 @@ pub fn write_globals_value(dir: &str, key: &str, value: &str) -> Result<(), Prem
     write_file_atomic(&file, &stringify(&Value::Map(document)))
 }
 
-/// Every `{{$name}}` generator the runner resolves, for a template's completion list (record 117).
+/// Every `{{$name}}` generator the runner resolves, for a template's completion list (record 121).
 /// Here so a front end reaches the names through `preman-api`, the one engine crate it depends on.
 pub fn dynamic_variable_names() -> Vec<String> {
     supported_names()

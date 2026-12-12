@@ -68,8 +68,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4.25MiB†      | 4,268,385B (1.62MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5.25MiB†      | 5,207,594B (1.92MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,308,299B (1.63MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5.25MiB†      | 5,247,536B (1.94MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -105,9 +105,10 @@ with the flow's logic and loop blocks, 2026-12-07
 ([decision 111](decisions/111-the-page-budget-takes-the-logic-blocks.md)), from 3.75MiB and
 4.75MiB: the flows work before them weighed 3,926,398B of wasm, and they add 84,909B (+2.2%).
 Raised a third time with the editors' suggestions, 2026-12-12
-([decision 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
-the page before them weighed 4,173,343B of wasm and 5,091,776B in all, and they add 95,042B of
-wasm (+2.3%) and 115,818B in all.
+([decision 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
+the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4MiB, and 5,133,807B
+in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
+because 4.25MiB would sit less than 4% over the page.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
@@ -152,7 +153,7 @@ The sentence has no `{{`, so that row keeps measuring the plain path. A second k
 layers), so every key filters an open list drawing its cap of rows; it is held to the same median
 and the same 50ms. [Record 025](decisions/025-variable-resolution-stays-in-the-engine.md) found a linter
 installed in every editor cost 78.5ms, which is why the list is installed only once an editor has
-something to offer ([record 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)).
+something to offer ([record 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)).
 
 **Weight.** The wasm and the whole page are weighed in `target/dx/preman-web/release/web/public`,
 the build the shell embeds. `cargo xtask web` builds it without debug symbols, so dx runs

@@ -51,16 +51,16 @@ pub enum EditorCommand {
     SetUnresolved {
         unresolved: Option<Unresolved>,
     },
-    /// The names offered after `{{` (record 117): names and scopes, never values.
+    /// The names offered after `{{` (record 121): names and scopes, never values.
     SetVariables {
         variables: VariablesMessage,
     },
-    /// A gRPC message's fields and enum values (record 117); `None` when the schema did not
+    /// A gRPC message's fields and enum values (record 121); `None` when the schema did not
     /// resolve, which clears a shape sent before.
     SetMessageShape {
         shape: Option<protocol::MessageShape>,
     },
-    /// Where a script runs, which decides the pm members its list offers (record 117).
+    /// Where a script runs, which decides the pm members its list offers (record 121).
     SetScriptContext {
         context: ScriptContext,
     },

@@ -6,7 +6,7 @@ import { Key } from "webdriverio";
 
 import { MOD, open, pick, pickItem, rightClick, waitForTree } from "../support.js";
 
-// The completion lists, against a real engine (record 117): the names the workspace defines are
+// The completion lists, against a real engine (record 121): the names the workspace defines are
 // offered after `{{`, each once with the scope that wins, and accepting one writes the token.
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const ECHO_FILE = join(WORKSPACE, "postman", "collections", "payment", "Echo.request.yaml");

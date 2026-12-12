@@ -26,7 +26,7 @@ pub fn KeyValueGrid(
     #[props(default)]
     toggles: bool,
     /// An HTTP request's headers: the key cells list header names and a known header's value
-    /// cell its usual values (record 117).
+    /// cell its usual values (record 121).
     #[props(default)]
     headers: bool,
     on_toggle: EventHandler<(usize, bool)>,
@@ -321,7 +321,7 @@ fn AddRow(
                             list.on_keyup(input);
                         }
                     },
-                    // Tab is not the list's (record 117): it leaves the input as it always did,
+                    // Tab is not the list's (record 121): it leaves the input as it always did,
                     // adding what was typed, not the highlighted row.
                     onblur: move |event: FocusEvent| {
                         list.close();

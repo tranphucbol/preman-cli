@@ -1,4 +1,4 @@
-//! The page's one cache of what the completion lists offer (record 117).
+//! The page's one cache of what the completion lists offer (record 121).
 //!
 //! Asked for on an editor's first focus and never on mount: a window with ten panes open must not
 //! read the variables ten times for lists nobody opened. The answer is kept per environment, active
@@ -145,7 +145,7 @@ thread_local! {
     static LISTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The list a native input opens after `{{` (record 117): the island's list for a field the
+/// The list a native input opens after `{{` (record 121): the island's list for a field the
 /// island does not own. The input keeps the focus and the keys; the list only shows the rows and
 /// takes a click. A header's cells also list names and values (see [`Offer`]).
 #[derive(Clone, Copy)]

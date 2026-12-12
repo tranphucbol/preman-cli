@@ -1443,7 +1443,7 @@ fn TemplateEditor(
     let mut clicked = use_signal(|| None::<ClickedToken>);
     let suggest = crate::suggest::use_suggest();
     // Only an editor that took the focus is handed names: its island installs the list on the
-    // first answer, and one nobody focused should carry none (record 117).
+    // first answer, and one nobody focused should carry none (record 121).
     let mut focused = use_signal(|| false);
     let variables = use_memo(move || if focused() { suggest.names() } else { None });
     if view == BodyView::Preview {

@@ -1,4 +1,4 @@
-//! What the completion lists offer (record 117): the engine's variable names with the scope that
+//! What the completion lists offer (record 121): the engine's variable names with the scope that
 //! wins, never their values. Pure, so the shape a list is built from is tested on the host.
 
 use std::rc::Rc;

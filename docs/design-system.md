@@ -482,7 +482,7 @@ Both put a row at
 `--spacing-control`, the name in `--font-mono` and its scope after it at `--text-2xs` in
 `ink-faint`, show no icons, and draw the highlighted row in `--color-hover`, not `--color-selected`:
 it follows the keyboard the way a menu's highlight does
-([record 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)).
+([record 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)).
 
 So the page never writes `rounded-lg`, a step of Tailwind's shadow scale, a literal
 `shadow-black/…`, or a `shadow-dialog` that is not `rounded-dialog`. `preman-appearance` is exempt,

@@ -5,7 +5,7 @@
  * in, a CodeMirror source goes out.
  *
  * The walk only follows a dotted path that starts at a known global, so it never guesses what a
- * user's own expression holds (record 117): `x.` and `a().` offer nothing, and lang-javascript's
+ * user's own expression holds (record 121): `x.` and `a().` offer nothing, and lang-javascript's
  * own keyword and local-name completion carries on beside it.
  */
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
@@ -59,7 +59,7 @@ const SCOPE_APIS: readonly (readonly [string, NameLayer])[] = [
 ];
 const NAME_METHODS = ["get", "set", "has", "unset"] as const;
 /**
- * The calls whose first argument is a variable's name, and the layer each reads (record 117).
+ * The calls whose first argument is a variable's name, and the layer each reads (record 121).
  * `pm.iterationData` is not here: its names come from a data file the editor never sees.
  */
 const NAME_CALLEES: ReadonlyMap<string, NameLayer> = new Map([
