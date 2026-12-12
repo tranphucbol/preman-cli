@@ -8,7 +8,6 @@
  * `FUNCTIONS`); `test/fql.test.ts` fails when the two part.
  */
 import {
-  autocompletion,
   snippetCompletion,
   type Completion,
   type CompletionContext,
@@ -204,7 +203,12 @@ const fqlParser: StreamParser<FqlState> = {
   },
 };
 
-/** The extension `CodeEditor` installs for `language="fql"`. */
+const FQL_LANGUAGE = StreamLanguage.define(fqlParser);
+
+/**
+ * The extension `CodeEditor` installs for `language="fql"`. The menu is language data, so the one
+ * list `completion.ts` builds reads it like every other editor's source.
+ */
 export function fql(): Extension {
-  return [StreamLanguage.define(fqlParser), autocompletion({ override: [fqlCompletions], icons: false })];
+  return [FQL_LANGUAGE, FQL_LANGUAGE.data.of({ autocomplete: fqlCompletions })];
 }

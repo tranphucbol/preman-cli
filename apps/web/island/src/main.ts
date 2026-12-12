@@ -31,6 +31,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { RemoteFind } from "./model/find.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
+import { completionFor, offersOnMount } from "./ui/completion.js";
 import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
@@ -87,6 +88,8 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   const language$ = new Compartment();
   const theme$ = new Compartment();
   const editable$ = new Compartment();
+  const completion$ = new Compartment();
+  const offering = offersOnMount(init.language);
   // Installed on the first answer and not before: a linter over a document nobody asked about
   // costs a typing burst its worst keystroke (`CodeEditor.tsx`), and can report nothing.
   let lint: StateField<UnresolvedNames> | null = null;
@@ -177,6 +180,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         ...(init.gutter ? [lineNumbers(), highlightActiveLineGutter(), foldGutter()] : []),
         ...(init.placeholder === "" ? [] : [placeholderExtension(init.placeholder)]),
         editable$.of(editability(init.readOnly)),
+        completion$.of(completionFor(offering, init.readOnly)),
         ...(init.tokenClicks
           ? [
               tokenClicks((name, at) => {
@@ -244,7 +248,12 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         return;
       case "setReadOnly":
         readOnly = command.readOnly;
-        view.dispatch({ effects: editable$.reconfigure(editability(command.readOnly)) });
+        view.dispatch({
+          effects: [
+            editable$.reconfigure(editability(command.readOnly)),
+            completion$.reconfigure(completionFor(offering, command.readOnly)),
+          ],
+        });
         renderFind();
         return;
       case "setUnresolved": {
