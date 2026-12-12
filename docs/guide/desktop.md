@@ -101,6 +101,12 @@ makes a new one. If the name is defined in another environment, **Switch environ
 from the same list, and the box reads the name again. Globals are written to
 `postman/globals/workspace.globals.yaml`, which is created on the first one.
 
+For a defined name, the label above the field, _Value in QC_, opens the layers: each one preman
+writes, with what it holds for the name. Pick one to edit it there; the box says when another layer
+overrides it. **Move to** takes the winning value to another layer and out of its own, so a URL
+kept in one environment can move to the collection or globals for every environment. A layer that
+already holds the name reads **Replace in**, and the line above the field says **Moved**.
+
 ## Auth
 
 The **Auth** sub-tab picks a type — **No Auth**, **Bearer Token**, **Basic Auth** or **API Key** —

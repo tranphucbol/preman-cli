@@ -8,7 +8,7 @@
 //! The pattern is the wire's name-extracting one, `\{\{\s*([^{}]+?)\s*\}\}`, matched by hand: a
 //! box that opens on a name needs the name, so `{{}}` is not a token here.
 
-use protocol::{VariableScope, VariableView};
+use protocol::{VariableLayer, VariableScope, VariableView};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenSpan {
@@ -123,6 +123,13 @@ pub struct Target {
     pub label: String,
 }
 
+/// One writable layer as the box's layer picker lists it, with what it holds for the name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub target: Target,
+    pub value: Option<String>,
+}
+
 fn writable_scope(scope: &str) -> Option<VariableScope> {
     match scope {
         "environment" => Some(VariableScope::Environment),
@@ -132,6 +139,34 @@ fn writable_scope(scope: &str) -> Option<VariableScope> {
     }
 }
 
+/// A layer's value as text: the files hold strings, and anything else is shown as written.
+pub fn layer_value(layer: &VariableLayer, key: &str) -> Option<String> {
+    layer.values.get(key).map(|value| match value {
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    })
+}
+
+/// Every layer preman writes, with what each holds for `name`. Postman's Add to lists the
+/// environment, then the collection, then globals: the order in which a value put there would
+/// win, which is the reverse of the view's.
+pub fn slots(view: &VariableView, name: &str) -> Vec<Slot> {
+    view.layers
+        .iter()
+        .rev()
+        .filter(|layer| layer.writable)
+        .filter_map(|layer| {
+            writable_scope(&layer.scope).map(|scope| Slot {
+                target: Target {
+                    scope,
+                    label: layer.label.clone(),
+                },
+                value: layer_value(layer, name),
+            })
+        })
+        .collect()
+}
+
 /// Which [`TokenState`] a name is in. Reads the binding's own `scope` and `shadowed`, so which
 /// layer wins stays the engine's answer.
 pub fn token_state(view: &VariableView, name: &str) -> TokenState {
@@ -139,20 +174,7 @@ pub fn token_state(view: &VariableView, name: &str) -> TokenState {
         return TokenState::Dynamic;
     }
     let Some(binding) = view.bindings.iter().find(|binding| binding.key == name) else {
-        // Postman's Add to lists the environment, then the collection, then globals: the order in
-        // which a value put there would win, which is the reverse of the view's.
-        let targets = view
-            .layers
-            .iter()
-            .rev()
-            .filter(|layer| layer.writable)
-            .filter_map(|layer| {
-                writable_scope(&layer.scope).map(|scope| Target {
-                    scope,
-                    label: layer.label.clone(),
-                })
-            })
-            .collect();
+        let targets = slots(view, name).into_iter().map(|slot| slot.target).collect();
         return TokenState::Absent { targets };
     };
     let layer = view.layers.iter().find(|layer| layer.scope == binding.scope);
@@ -175,7 +197,7 @@ pub fn token_state(view: &VariableView, name: &str) -> TokenState {
 
 #[cfg(test)]
 mod tests {
-    use protocol::{VariableBinding, VariableLayer};
+    use protocol::VariableBinding;
 
     use super::*;
 
@@ -312,5 +334,42 @@ mod tests {
                 targets: vec![target(VariableScope::Globals, "globals")]
             }
         );
+    }
+
+    #[test]
+    fn given_a_name_in_two_layers_when_slotted_then_each_writable_layer_says_what_it_holds() {
+        let mut globals = layer("globals", "globals", true);
+        globals.values.insert("host".into(), "g.example".into());
+        let mut environment = layer("environment", "LOCAL", true);
+        environment.values.insert("host".into(), "e.example".into());
+        environment.values.insert("port".into(), serde_json::json!(8080));
+        let view = VariableView {
+            environment: Some("LOCAL".into()),
+            layers: vec![
+                globals,
+                layer("collection", "Graph", true),
+                environment,
+                layer("data", "rows", false),
+            ],
+            bindings: Vec::new(),
+        };
+        let held =
+            |name: &str| -> Vec<Option<String>> { slots(&view, name).into_iter().map(|slot| slot.value).collect() };
+        assert_eq!(
+            slots(&view, "host")
+                .into_iter()
+                .map(|slot| slot.target)
+                .collect::<Vec<_>>(),
+            vec![
+                target(VariableScope::Environment, "LOCAL"),
+                target(VariableScope::Collection, "Graph"),
+                target(VariableScope::Globals, "globals"),
+            ]
+        );
+        assert_eq!(
+            held("host"),
+            vec![Some("e.example".into()), None, Some("g.example".into())]
+        );
+        assert_eq!(held("port"), vec![Some("8080".into()), None, None]);
     }
 }

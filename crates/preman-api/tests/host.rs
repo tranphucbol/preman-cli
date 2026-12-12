@@ -399,6 +399,48 @@ fn given_a_globals_write_when_applied_then_the_file_takes_it_and_is_created_when
 }
 
 #[test]
+fn given_an_environment_value_when_moved_then_it_leaves_the_environment_for_the_new_layer() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    let environment = format!("{}/postman/environments/LOCAL.environment.yaml", clone.root);
+    let before = read(&environment);
+    let moved = |scope: VariableScope, from: VariableScope| {
+        host.move_variable(
+            &VariableWrite {
+                scope,
+                environment: Some("LOCAL".into()),
+                at: Some(PING.into()),
+                key: "greeting".into(),
+                value: "hello".into(),
+            },
+            from,
+        )
+    };
+
+    let to_collection = moved(VariableScope::Collection, VariableScope::Environment).unwrap();
+    let after = read(&environment);
+    let to_globals = moved(VariableScope::Globals, VariableScope::Collection).unwrap();
+
+    let greeting = |view: &preman_api::variables::VariableView| {
+        let b = view.bindings.iter().find(|b| b.key == "greeting").unwrap();
+        (b.value.clone(), b.scope)
+    };
+    assert_eq!(greeting(&to_collection), ("hello".into(), "collection"));
+    assert!(!after.contains("key: greeting"), "{after}");
+    let removed = ["  - key: greeting", "    value: hello"];
+    let untouched: Vec<&str> = before.lines().filter(|l| !removed.contains(l)).collect();
+    assert_eq!(after.lines().collect::<Vec<_>>(), untouched);
+    assert_eq!(greeting(&to_globals), ("hello".into(), "globals"));
+    let collection = to_globals
+        .layers
+        .iter()
+        .find(|l| l.scope == "collection")
+        .unwrap();
+    assert!(!collection.values.contains_key("greeting"));
+    host.dispose();
+}
+
+#[test]
 fn given_text_when_previewed_then_tokens_resolve_through_the_scope_chain() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);

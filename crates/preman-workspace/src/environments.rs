@@ -5,7 +5,7 @@ use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_yaml::Value;
 use preman_yaml::check::safe_parse;
-use preman_yaml::edit::set_keyed_values;
+use preman_yaml::edit::{remove_keyed_value, set_keyed_values};
 use preman_yaml::parse::{Mode, parse};
 
 use super::discover::{ROOT_PATH, Workspace, or_empty};
@@ -182,6 +182,18 @@ pub fn save_environment_values(
     }
     let text = read_utf8(file_path).map_err(PremanError::new)?;
     let edited = set_keyed_values(&text, VALUES_FIELD, updates).map_err(PremanError::new)?;
+    std::fs::write(file_path, edited)
+        .map_err(|e| PremanError::new(io_message(&e, "open", file_path)))
+}
+
+/// The inverse of [`save_environment_values`]: `key`'s entry spliced out, every other byte left
+/// alone. A file without the key is not rewritten.
+pub fn remove_environment_value(file_path: &str, key: &str) -> Result<(), PremanError> {
+    let text = read_utf8(file_path).map_err(PremanError::new)?;
+    let edited = remove_keyed_value(&text, VALUES_FIELD, key).map_err(PremanError::new)?;
+    if edited == text {
+        return Ok(());
+    }
     std::fs::write(file_path, edited)
         .map_err(|e| PremanError::new(io_message(&e, "open", file_path)))
 }

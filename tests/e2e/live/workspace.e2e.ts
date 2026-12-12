@@ -22,6 +22,7 @@ const TYPED_URL = "localhost:50052";
 // The token box's status line, as apps/web/src/token_box.rs words it.
 const UNSAVED_HINT = "Enter to save";
 const SAVED = "Saved";
+const MOVED = "Moved";
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 function ping(): string {
@@ -254,6 +255,42 @@ describe("a real workspace", () => {
     await screenshot("token-box-switch-environment.png");
     await local.click();
     await expect($("#token-environments")).not.toBeExisting();
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
+  });
+
+  // Moves greeting to the collection and back, so the overlay test after it still finds it in LOCAL.
+  it("givenADefinedName_whenMovedToTheCollection_thenItLeavesTheEnvironment", async () => {
+    await $("#auth-credential-token").setValue("{{greeting}}");
+    await $("#auth-pane").click();
+    await clickPill("#auth-pane [data-token-from]");
+    await expect($("#token-layer")).toHaveText("Value in LOCAL");
+    await $("#token-layer").click();
+    await expect($("#token-layer-environment")).toHaveAttribute("aria-pressed", "true");
+    await expect($("#token-layer-collection")).toHaveText(expect.stringContaining("not set"));
+    await expect($("#token-layer-globals")).toHaveText(expect.stringContaining("overridden-by-environment"));
+    await expect($("#token-move-collection")).toHaveText("Collection");
+    await expect($("#token-move-globals")).toHaveText("Replace in Globals");
+    await screenshot("token-box-layers.png");
+
+    await $("#token-layer-globals").click();
+    await expect($("#token-layer")).toHaveText("Value in Globals");
+    await expect($("#token-value")).toHaveValue("overridden-by-environment");
+    await expect($("#token-box")).toHaveText(expect.stringContaining("LOCAL overrides this."));
+    await screenshot("token-box-edit-globals.png");
+
+    await $("#token-layer").click();
+    await $("#token-move-collection").click();
+    await waitForEnvironment((text) => !text.includes("key: greeting"));
+    await expect($("#token-layer")).toHaveText("Value in payment");
+    await expect($("#token-value")).toHaveValue("hello");
+    await expect($("#token-status")).toHaveText(MOVED);
+    await screenshot("token-box-moved.png");
+
+    await $("#token-layer").click();
+    await $("#token-move-environment").click();
+    await waitForEnvironment((text) => text.includes("key: greeting"));
+    await expect($("#token-layer")).toHaveText("Value in LOCAL");
     await browser.keys("Escape");
     await expect($("#token-box")).not.toBeExisting();
   });

@@ -314,6 +314,12 @@ pub enum EngineCall {
     WriteVariable {
         write: VariableWrite,
     },
+    /// `write`, then the same key removed from `from`, which reads `environment` and `at` off
+    /// the write: moving a value out of the layer that wins.
+    MoveVariable {
+        write: VariableWrite,
+        from: VariableScope,
+    },
     /// What `text` would become on the next run.
     Preview {
         text: String,

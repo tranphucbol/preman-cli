@@ -41,7 +41,8 @@ use crate::grep::{GrepResult, grep_workspace};
 use crate::import::{CommandFormat, ImportPlan, PlanImportArgs, apply_import_plan, plan_import};
 use crate::mutate::{self, FieldEdit, RequestKind};
 use crate::variables::{
-    TextPreview, VariableView, preview_text, read_variables, write_collection_variable,
+    TextPreview, VariableView, preview_text, read_variables, remove_collection_variable,
+    remove_environment_variable, remove_globals_value, write_collection_variable,
     write_environment_value, write_globals_value,
 };
 use crate::watch::{DEFAULT_DEBOUNCE, WorkspaceWatch, watch_workspace};
@@ -294,6 +295,53 @@ pub fn parsed(text: &str) -> Result<serde_json::Value, PremanError> {
     parse(text, Mode::Strict)
         .map(|v| v.to_json(&js::number))
         .map_err(PremanError::new)
+}
+
+fn collection_at(write: &VariableWrite) -> Result<&str, PremanError> {
+    write.at.as_deref().ok_or_else(|| {
+        usage(
+            "a collection variable needs a request, folder or collection to belong to",
+            Vec::<String>::new(),
+        )
+    })
+}
+
+fn chosen_environment(write: &VariableWrite) -> Result<&str, PremanError> {
+    write.environment.as_deref().ok_or_else(|| {
+        usage(
+            "pick an environment before writing to it",
+            Vec::<String>::new(),
+        )
+    })
+}
+
+fn apply_write(root: &str, write: &VariableWrite) -> Result<(), PremanError> {
+    let (key, value) = (&write.key, &write.value);
+    match write.scope {
+        VariableScope::Collection => {
+            write_collection_variable(root, collection_at(write)?, key, value)
+        }
+        VariableScope::Environment => {
+            write_environment_value(root, chosen_environment(write)?, key, value)
+        }
+        VariableScope::Globals => write_globals_value(root, key, value),
+    }
+}
+
+/// `write.key` removed from `from`, the layer named by `write`'s environment and `at`.
+fn apply_removal(
+    root: &str,
+    from: VariableScope,
+    write: &VariableWrite,
+) -> Result<(), PremanError> {
+    let key = &write.key;
+    match from {
+        VariableScope::Collection => remove_collection_variable(root, collection_at(write)?, key),
+        VariableScope::Environment => {
+            remove_environment_variable(root, chosen_environment(write)?, key)
+        }
+        VariableScope::Globals => remove_globals_value(root, key),
+    }
 }
 
 fn matches_own_write(written: &HashMap<String, String>, changed: &str) -> bool {
@@ -816,27 +864,21 @@ impl EngineHost {
     pub fn write_variable(&self, write: &VariableWrite) -> Result<VariableView, PremanError> {
         let _state = self.lock()?;
         let root = &self.inner.root;
-        match write.scope {
-            VariableScope::Collection => {
-                let Some(at) = &write.at else {
-                    return Err(usage(
-                        "a collection variable needs a request, folder or collection to belong to",
-                        Vec::<String>::new(),
-                    ));
-                };
-                write_collection_variable(root, at, &write.key, &write.value)?;
-            }
-            VariableScope::Environment => {
-                let Some(environment) = &write.environment else {
-                    return Err(usage(
-                        "pick an environment before writing to it",
-                        Vec::<String>::new(),
-                    ));
-                };
-                write_environment_value(root, environment, &write.key, &write.value)?;
-            }
-            VariableScope::Globals => write_globals_value(root, &write.key, &write.value)?,
-        }
+        apply_write(root, write)?;
+        read_variables(root, write.environment.as_deref(), write.at.as_deref())
+    }
+
+    /// `write` applied, then its key removed from `from`, answered with the re-read view. The
+    /// write goes first: a removal that fails leaves the value in both layers, never in none.
+    pub fn move_variable(
+        &self,
+        write: &VariableWrite,
+        from: VariableScope,
+    ) -> Result<VariableView, PremanError> {
+        let _state = self.lock()?;
+        let root = &self.inner.root;
+        apply_write(root, write)?;
+        apply_removal(root, from, write)?;
         read_variables(root, write.environment.as_deref(), write.at.as_deref())
     }
 

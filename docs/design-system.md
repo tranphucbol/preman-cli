@@ -383,6 +383,14 @@ environment chosen a faint line heads the list, _No environment selected._, with
 environment_; Select and Switch environment open the environments as the same rows, the chosen one
 with a check.
 
+A defined name's label, _Value in QC_, is the layer picker (record 118): the same `text-2xs` words
+with a caret, a hover tone and no border, so it still reads as a label first. Its list is the Add
+to rows again, each with the layer's value for the name in `ink-faint` mono on the right (or _not
+set_) and a check slot that is always there, so values line up. Under it, past a `border-line`
+rule, a `LABEL_CLASS` _Move to_ and one neutral chrome button per other layer, named by its kind;
+one that would overwrite a value says _Replace in Globals_. A move ends on _Moved_ in the save
+status's slot, styled as _Saved_.
+
 ## Islands
 
 The default window style (ADR 058). The shell's three panes — sidebar, editor, console — are rounded

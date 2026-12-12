@@ -18,6 +18,7 @@ use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
 use crate::model::stream::row_window;
+use crate::model::tokens::layer_value;
 use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
@@ -85,13 +86,6 @@ fn template(layers: &[VariableLayer]) -> String {
         .chain(layers.iter().map(|_| LAYER_COLUMN))
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn value_text(layer: &VariableLayer, key: &str) -> Option<String> {
-    layer.values.get(key).map(|value| match value {
-        serde_json::Value::String(text) => text.clone(),
-        other => other.to_string(),
-    })
 }
 
 /// `useEscapeToDismiss`: every cell commits on blur, so Escape saves a half-typed value the way
@@ -391,7 +385,7 @@ fn Cell(
     on_token: EventHandler<ClickedToken>,
     on_commit: EventHandler<(VariableLayer, String, String)>,
 ) -> Element {
-    let value = value_text(&layer, &binding.key);
+    let value = layer_value(&layer, &binding.key);
     let tone = tone_for(&layer.scope, &binding, value.is_some());
     if !layer.writable {
         let shown = value.clone().unwrap_or_else(|| ABSENT.to_owned());

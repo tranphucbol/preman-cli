@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::Closure;
 
 use crate::controls::{Field, Tier, Variant, button_class};
 use crate::icons::{self, glyph};
-use crate::model::tokens::{Target, TokenState, could_have_tokens, find_tokens, token_at, token_state};
+use crate::model::tokens::{Slot, Target, TokenState, could_have_tokens, find_tokens, slots, token_at, token_state};
 use crate::popover;
 use crate::session::{Overlay, SessionStore};
 use crate::workspace::WorkspaceStore;
@@ -51,6 +51,13 @@ const ROW_CLASS: &str = "flex h-control w-full min-w-0 items-center gap-2 rounde
 const MARK_CLASS: &str =
     "inline-flex size-4 shrink-0 items-center justify-center rounded-sm bg-control text-2xs font-medium text-ink-dim";
 const LIST_CLASS: &str = "-mx-1 flex flex-col gap-px";
+/// The label that is also the layer picker: a line of text until hovered, as small as the label.
+const PICKER_CLASS: &str = "-mx-1 inline-flex min-w-0 items-center gap-0.5 rounded-sm px-1 text-2xs text-ink-dim outline-none hover:bg-hover hover:text-ink focus-visible:bg-hover";
+const LAYERS: &str = "Layers";
+const NOT_SET: &str = "not set";
+const MOVE_TO: &str = "Move to";
+const REPLACE_IN: &str = "Replace in";
+const MOVED: &str = "Moved";
 
 const OVERLAY_CLASS: &str = "pointer-events-none absolute inset-0 flex select-none items-center overflow-hidden";
 /// The editor's token colour, at the weight a background can carry.
@@ -77,6 +84,16 @@ enum Status {
     Idle,
     Saving,
     Saved(u64),
+    Moved(u64),
+}
+
+/// One write the box sends: a value into a layer and, for a move, the layer the key leaves.
+#[derive(Clone, Debug, PartialEq)]
+struct Commit {
+    scope: VariableScope,
+    label: String,
+    value: String,
+    from: Option<VariableScope>,
 }
 
 /// Where to hang a box, in viewport pixels.
@@ -274,11 +291,19 @@ pub fn TokenBox(
     let mut status = use_signal(Status::default);
     let mut dirty = use_signal(|| false);
     let mut written = use_signal(|| 0_u64);
+    // The layer the field writes when it is not the winner's; `None` follows whichever layer wins.
+    let mut editing = use_signal(|| None::<VariableScope>);
 
     let name = clicked.name.clone();
     let commit = {
         let name = name.clone();
-        move |(scope, label, value): (VariableScope, String, String)| {
+        EventHandler::new(move |commit: Commit| {
+            let Commit {
+                scope,
+                label,
+                value,
+                from,
+            } = commit;
             let write = VariableWrite {
                 scope,
                 environment: match scope {
@@ -294,10 +319,14 @@ pub fn TokenBox(
             status.set(Status::Saving);
             written += 1;
             let mine = *written.peek();
+            let (call, done) = match from {
+                Some(from) => (EngineCall::MoveVariable { write, from }, Status::Moved(mine)),
+                None => (EngineCall::WriteVariable { write }, Status::Saved(mine)),
+            };
             // Leaving the field commits it, and so does the click outside that closes the box: the
             // write must outlive the box, and what it would have said lands in the window instead.
             spawn_forever(async move {
-                match crate::bridge::engine::<VariableView>(EngineCall::WriteVariable { write }).await {
+                match crate::bridge::engine::<VariableView>(call).await {
                     Ok(answer) => {
                         let mut writes = session.variable_writes;
                         writes += 1;
@@ -307,13 +336,17 @@ pub fn TokenBox(
                             return;
                         }
                         let _ = failure.try_write().map(|mut shown| *shown = None);
-                        let _ = status.try_write().map(|mut shown| *shown = Status::Saved(mine));
+                        let _ = status.try_write().map(|mut shown| *shown = done);
+                        // A moved value wins wherever it went, so the field follows it there.
+                        if matches!(done, Status::Moved(_)) {
+                            let _ = editing.try_write().map(|mut shown| *shown = None);
+                        }
                         if let Some(on_write) = on_write {
                             on_write.call(key);
                         }
                         crate::dom::sleep(SAVED_FOR_MS).await;
                         if let Ok(mut shown) = status.try_write()
-                            && *shown == Status::Saved(mine)
+                            && *shown == done
                         {
                             *shown = Status::Idle;
                         }
@@ -327,7 +360,7 @@ pub fn TokenBox(
                     },
                 }
             });
-        }
+        })
     };
 
     // `side="bottom" align="start"` with Radix's collision handling, placed again whenever the
@@ -344,7 +377,10 @@ pub fn TokenBox(
         align: popover::Align::Start,
         offset: SIDE_OFFSET,
     };
-    let state = view.read().as_ref().map(|view| token_state(view, &name));
+    let state = view
+        .read()
+        .as_ref()
+        .map(|view| (token_state(view, &name), slots(view, &name)));
     let following = use_hook(popover::Following::default);
     rsx! {
         div { class: popover::PROBE_CLASS, "aria-hidden": "true" }
@@ -366,13 +402,19 @@ pub fn TokenBox(
             }
             match state {
                 None => rsx! { p { class: NOTE_CLASS, "{LOADING}" } },
-                Some(state) => rsx! {
+                Some((state, slots)) => rsx! {
                     TokenBody {
                         name: name.clone(),
                         state,
+                        slots,
+                        editing: editing(),
                         status: status(),
                         dirty: dirty(),
                         on_edit: move |changed| dirty.set(changed),
+                        on_pick: move |scope| {
+                            dirty.set(false);
+                            editing.set(scope);
+                        },
                         on_commit: commit,
                         on_dismiss,
                     }
@@ -387,11 +429,14 @@ pub fn TokenBox(
 fn TokenBody(
     name: String,
     state: TokenState,
+    slots: Vec<Slot>,
+    editing: Option<VariableScope>,
     status: Status,
     dirty: bool,
     /// Whether what is typed now differs from the stored value.
     on_edit: EventHandler<bool>,
-    on_commit: EventHandler<(VariableScope, String, String)>,
+    on_pick: EventHandler<Option<VariableScope>>,
+    on_commit: EventHandler<Commit>,
     on_dismiss: EventHandler<()>,
 ) -> Element {
     match state {
@@ -406,30 +451,188 @@ fn TokenBody(
             scope,
             label,
             shadows,
-        } => {
-            let field_label = format!("Value in {}", layer_name(scope, &label));
-            let stored = value.clone();
-            rsx! {
-                div { class: "flex min-w-0 items-baseline justify-between gap-2",
-                    span { class: "min-w-0 truncate {LABEL_CLASS}", "{field_label}" }
-                    SaveStatus { status, dirty }
+        } => rsx! {
+            Edit {
+                winner: Target { scope, label },
+                value,
+                shadows,
+                slots,
+                editing,
+                status,
+                dirty,
+                on_edit,
+                on_pick,
+                on_commit,
+            }
+        },
+        TokenState::Absent { targets } => rsx! {
+            Define {
+                name,
+                targets,
+                status,
+                on_commit: move |(scope, label, value)| on_commit.call(Commit { scope, label, value, from: None }),
+                on_dismiss,
+            }
+        },
+    }
+}
+
+/// A defined name's field, under a label that is also the layer picker. The field writes the
+/// winning layer unless a layer beneath it was picked; moving takes the winner's value to another
+/// layer and out of its own, the one way to change which layer holds a name without the overlay.
+#[component]
+fn Edit(
+    winner: Target,
+    value: String,
+    shadows: Vec<String>,
+    slots: Vec<Slot>,
+    editing: Option<VariableScope>,
+    status: Status,
+    dirty: bool,
+    on_edit: EventHandler<bool>,
+    on_pick: EventHandler<Option<VariableScope>>,
+    on_commit: EventHandler<Commit>,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let picked = editing
+        .filter(|scope| *scope != winner.scope)
+        .and_then(|scope| slots.iter().find(|slot| slot.target.scope == scope).cloned());
+    let (target, stored) = match &picked {
+        Some(slot) => (slot.target.clone(), slot.value.clone().unwrap_or_default()),
+        None => (winner.clone(), value.clone()),
+    };
+    let field_label = format!("Value in {}", layer_name(target.scope, &target.label));
+    let winner_name = layer_name(winner.scope, &winner.label);
+    let others: Vec<Slot> = slots
+        .iter()
+        .filter(|slot| slot.target.scope != winner.scope)
+        .cloned()
+        .collect();
+    let typed_against = stored.clone();
+    let from = winner.scope;
+    rsx! {
+        div { class: "flex min-w-0 items-center justify-between gap-2",
+            button {
+                id: "token-layer",
+                r#type: "button",
+                class: PICKER_CLASS,
+                "aria-expanded": "{open()}",
+                "aria-controls": "token-layers",
+                onclick: move |_| open.toggle(),
+                span { class: "min-w-0 truncate", "{field_label}" }
+                {glyph(icons::PICKER, icons::CARET_SIZE, "shrink-0")}
+            }
+            SaveStatus { status, dirty }
+        }
+        // Keyed by the layer, so picking another one never carries text typed for the last.
+        for edited in [target.clone()] {
+            Field {
+                key: "{edited.scope:?}",
+                id: "token-value",
+                value: stored.clone(),
+                label: field_label.clone(),
+                mono: true,
+                on_edit: {
+                    let typed_against = typed_against.clone();
+                    move |typed: String| on_edit.call(typed != typed_against)
+                },
+                on_commit: move |next: String| {
+                    on_commit
+                        .call(Commit {
+                            scope: edited.scope,
+                            label: edited.label.clone(),
+                            value: next,
+                            from: None,
+                        })
+                },
+            }
+        }
+        if picked.is_some() {
+            p { class: NOTE_CLASS, "{winner_name} overrides this." }
+        } else if !shadows.is_empty() {
+            p { class: NOTE_CLASS, "Overrides {shadows.join(\", \")}." }
+        }
+        if open() {
+            div { id: "token-layers", role: "group", "aria-label": "{LAYERS}", class: LIST_CLASS,
+                for slot in slots.iter().cloned() {
+                    LayerRow {
+                        key: "{slot.target.scope:?}",
+                        current: slot.target.scope == target.scope,
+                        slot,
+                        on_pick: move |scope: VariableScope| {
+                            open.set(false);
+                            on_pick.call((scope != from).then_some(scope));
+                        },
+                    }
                 }
-                Field {
-                    id: "token-value",
-                    value,
-                    label: field_label.clone(),
-                    mono: true,
-                    on_edit: move |typed: String| on_edit.call(typed != stored),
-                    on_commit: move |next: String| on_commit.call((scope, label.clone(), next)),
-                }
-                if !shadows.is_empty() {
-                    p { class: NOTE_CLASS, "Overrides {shadows.join(\", \")}." }
+            }
+            if !others.is_empty() {
+                div { class: "flex flex-col gap-1.5 border-t border-line pt-2",
+                    span { class: LABEL_CLASS, "{MOVE_TO}" }
+                    div { class: "flex flex-wrap gap-1.5",
+                    for slot in others {
+                        {
+                            let (_, kind) = layer_kind(slot.target.scope);
+                            let text = if slot.value.is_some() { format!("{REPLACE_IN} {kind}") } else { kind.to_owned() };
+                            let moving = value.clone();
+                            rsx! {
+                                button {
+                                    key: "{kind}",
+                                    id: "token-move-{kind.to_lowercase()}",
+                                    r#type: "button",
+                                    class: button_class(Variant::Neutral, Some(Tier::Chrome)),
+                                    onclick: move |_| {
+                                        open.set(false);
+                                        on_commit
+                                            .call(Commit {
+                                                scope: slot.target.scope,
+                                                label: slot.target.label.clone(),
+                                                value: moving.clone(),
+                                                from: Some(from),
+                                            });
+                                    },
+                                    "{text}"
+                                }
+                            }
+                        }
+                    }
+                    }
                 }
             }
         }
-        TokenState::Absent { targets } => rsx! {
-            Define { name, targets, status, on_commit, on_dismiss }
-        },
+    }
+}
+
+/// One layer in the picker: its initial, its name, what it holds for the name, and a check on the
+/// one the field writes.
+#[component]
+fn LayerRow(slot: Slot, current: bool, on_pick: EventHandler<VariableScope>) -> Element {
+    let (initial, kind) = layer_kind(slot.target.scope);
+    let shown = layer_name(slot.target.scope, &slot.target.label);
+    let scope = slot.target.scope;
+    rsx! {
+        button {
+            id: "token-layer-{kind.to_lowercase()}",
+            r#type: "button",
+            class: ROW_CLASS,
+            "aria-pressed": "{current}",
+            onclick: move |_| on_pick.call(scope),
+            span { class: MARK_CLASS, "aria-hidden": "true", "{initial}" }
+            span { class: "min-w-0 shrink truncate", "{shown}" }
+            match slot.value {
+                Some(value) => rsx! {
+                    span { class: "ml-auto min-w-0 max-w-[50%] truncate font-mono text-2xs text-ink-faint", "{value}" }
+                },
+                None => rsx! {
+                    span { class: "ml-auto shrink-0 text-2xs text-ink-faint", "{NOT_SET}" }
+                },
+            }
+            span { class: "flex w-3 shrink-0 justify-end text-ink-dim",
+                if current {
+                    {glyph(icons::CHECK, STATUS_ICON_SIZE, "")}
+                }
+            }
+        }
     }
 }
 
@@ -469,6 +672,7 @@ fn SaveStatus(status: Status, dirty: bool) -> Element {
         (Status::Saving, _) => Some(("text-ink-faint", false, SAVING)),
         (_, true) => Some(("text-ink-faint", false, UNSAVED_HINT)),
         (Status::Saved(_), false) => Some(("text-ok", true, SAVED)),
+        (Status::Moved(_), false) => Some(("text-ok", true, MOVED)),
         (Status::Idle, false) => None,
     };
     rsx! {
