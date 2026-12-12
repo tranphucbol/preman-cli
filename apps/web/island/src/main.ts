@@ -6,7 +6,7 @@
  * the Dioxus page may know about it. The find bar is React, so React comes with it, mounted into
  * the one panel CodeMirror opens for it and nowhere else.
  */
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { closeBrackets, closeBracketsKeymap, startCompletion } from "@codemirror/autocomplete";
 import { history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -14,7 +14,7 @@ import { xml } from "@codemirror/lang-xml";
 import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension, type StateField } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, type StateEffect, type StateField } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -29,6 +29,7 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import type { RemoteFind } from "./model/find.js";
+import { tokenOpenAt } from "./model/variableCompletion.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
 import { completionFor, offersOnMount } from "./ui/completion.js";
@@ -42,6 +43,7 @@ import {
   jsonTemplate,
   NOTHING_ASKED,
   setUnresolved,
+  setVariables,
   tokenClicks,
   unresolvedField,
   type UnresolvedNames,
@@ -89,7 +91,9 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   const theme$ = new Compartment();
   const editable$ = new Compartment();
   const completion$ = new Compartment();
-  const offering = offersOnMount(init.language);
+  // A language with its own list carries it from the start; one fed by the engine gets it on the
+  // first answer that has something in it, like the linter below.
+  let offering = offersOnMount(init.language);
   // Installed on the first answer and not before: a linter over a document nobody asked about
   // costs a typing burst its worst keystroke (`CodeEditor.tsx`), and can report nothing.
   let lint: StateField<UnresolvedNames> | null = null;
@@ -205,6 +209,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
               commit(instance);
             };
             focusedFlush = ownFlush;
+            emit({ type: "focus" });
             return false;
           },
           blur: (_event, instance) => {
@@ -241,6 +246,18 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         }
         view.dispatch({ changes: { from: 0, to: current.length, insert: command.doc } });
         view.scrollDOM.scrollTop = SCROLL_TOP;
+        return;
+      }
+      case "setVariables": {
+        const { names, dynamic } = command.variables;
+        const effects: StateEffect<unknown>[] = [setVariables.of({ names, dynamic })];
+        const installing = !offering && (names.length > 0 || dynamic.length > 0);
+        if (installing) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
+        if (installing && !readOnly && view.hasFocus && tokenOpenAt(view.state)) startCompletion(view);
         return;
       }
       case "setVariant":

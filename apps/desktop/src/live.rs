@@ -196,6 +196,10 @@ impl Live {
                 host.variables(environment.as_deref(), at.as_deref())
                     .map_err(engine_error),
             ),
+            EngineCall::DynamicVariables => respond(
+                id,
+                Ok::<_, EngineError>(preman_api::variables::dynamic_variable_names()),
+            ),
             EngineCall::WriteVariable { write } => respond(
                 id,
                 convert::<_, VariableWrite>(write).and_then(|write| host.write_variable(&write).map_err(engine_error)),
@@ -720,6 +724,19 @@ pub(crate) mod tests {
             parent_id: None,
         }));
         assert!(refused.unwrap().into_result::<protocol::ImportPlan>().is_err());
+        live.dispose();
+    }
+
+    #[test]
+    fn given_the_live_engine_when_dynamic_variables_are_asked_then_guid_is_listed() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let names: Vec<String> = live
+            .answer(&request(EngineCall::DynamicVariables))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert!(names.iter().any(|name| name == "$guid"), "{names:?}");
         live.dispose();
     }
 

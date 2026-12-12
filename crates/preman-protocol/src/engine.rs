@@ -311,6 +311,9 @@ pub enum EngineCall {
         environment: Option<String>,
         at: Option<String>,
     },
+    /// Every `{{$name}}` generator the engine runs, `$` included: what a template's list offers
+    /// after `{{$`. Names only; a generator has no value until it runs.
+    DynamicVariables,
     WriteVariable {
         write: VariableWrite,
     },

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::model::body::CodeLanguage;
+use crate::model::suggest::{NameEntry, VariableNames};
 
 /// What a view is built from. A change to any of these but `doc` builds a new view, as
 /// `CodeEditor.tsx`'s mount effect does: the component remounts the island rather than
@@ -50,6 +51,10 @@ pub enum EditorCommand {
     SetUnresolved {
         unresolved: Option<Unresolved>,
     },
+    /// The names offered after `{{` (record 117): names and scopes, never values.
+    SetVariables {
+        variables: VariablesMessage,
+    },
     Focus,
     /// Select a range, in UTF-16 units, and scroll it to the middle.
     Reveal {
@@ -68,6 +73,21 @@ pub enum EditorCommand {
 pub struct Unresolved {
     pub names: Vec<String>,
     pub environment: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct VariablesMessage {
+    pub names: Vec<NameEntry>,
+    pub dynamic: Vec<String>,
+}
+
+impl From<&VariableNames> for VariablesMessage {
+    fn from(names: &VariableNames) -> Self {
+        Self {
+            names: names.entries.to_vec(),
+            dynamic: names.dynamic.to_vec(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -115,6 +135,8 @@ pub enum EditorEvent {
     Commit {
         doc: String,
     },
+    /// The editor took the focus: what it offers is fetched on the first one, not on mount.
+    Focus,
     TokenClick {
         name: String,
         at: TokenRect,
@@ -195,6 +217,9 @@ pub fn CodeEditor(
     #[props(default)] edges: bool,
     #[props(default)] remote_find: bool,
     #[props(default)] unresolved: ReadSignal<Option<Unresolved>>,
+    /// The names its list offers after `{{`; `None` until the editor's first focus asked for them.
+    #[props(default)]
+    variables: ReadSignal<Option<VariableNames>>,
     /// Each change moves the caret into the editor.
     #[props(default)]
     focus_requests: ReadSignal<u32>,
@@ -268,6 +293,13 @@ pub fn CodeEditor(
             {
                 island.post(&EditorCommand::SetUnresolved { unresolved });
             }
+            if let Some(names) = variables.peek().as_ref()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetVariables {
+                    variables: names.into(),
+                });
+            }
         }
     };
 
@@ -303,6 +335,16 @@ pub fn CodeEditor(
             post(EditorCommand::SetUnresolved {
                 unresolved: unresolved(),
             });
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if let Some(names) = variables().as_ref() {
+                post(EditorCommand::SetVariables {
+                    variables: names.into(),
+                });
+            }
         });
     }
     {
@@ -408,6 +450,19 @@ mod tests {
             }),
             r#"{"type":"setUnresolved","unresolved":{"names":["host"],"environment":"Local"}}"#
         );
+        assert_eq!(
+            json(EditorCommand::SetVariables {
+                variables: VariablesMessage {
+                    names: vec![NameEntry {
+                        name: "greeting".into(),
+                        scope: "environment".into(),
+                        layer: "LOCAL".into(),
+                    }],
+                    dynamic: vec!["$guid".into()],
+                }
+            }),
+            r#"{"type":"setVariables","variables":{"names":[{"name":"greeting","scope":"environment","layer":"LOCAL"}],"dynamic":["$guid"]}}"#
+        );
         let init = EditorInit {
             doc: "{}".into(),
             variant: "dark",
@@ -425,6 +480,7 @@ mod tests {
         );
         let event = |text: &str| serde_json::from_str::<EditorEvent>(text).ok();
         assert_eq!(event(r#"{"type":"ready"}"#), Some(EditorEvent::Ready));
+        assert_eq!(event(r#"{"type":"focus"}"#), Some(EditorEvent::Focus));
         assert_eq!(
             event(r#"{"type":"commit","doc":"x"}"#),
             Some(EditorEvent::Commit { doc: "x".into() })

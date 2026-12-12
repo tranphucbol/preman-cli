@@ -4,6 +4,7 @@
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
+use preman_vars::dynamic::supported_names;
 use preman_vars::interpolate::{DynamicSource, interpolate};
 use preman_vars::store::{Scope, VariableStore};
 use preman_workspace::atomic::write_file_atomic;
@@ -297,6 +298,15 @@ pub fn write_globals_value(dir: &str, key: &str, value: &str) -> Result<(), Prem
     document.insert(NAME_FIELD, Value::Str(GLOBALS_NAME.into()));
     document.insert(VALUES_FIELD, Value::Seq(vec![Value::Map(entry)]));
     write_file_atomic(&file, &stringify(&Value::Map(document)))
+}
+
+/// Every `{{$name}}` generator the runner resolves, for a template's completion list (record 117).
+/// Here so a front end reaches the names through `preman-api`, the one engine crate it depends on.
+pub fn dynamic_variable_names() -> Vec<String> {
+    supported_names()
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// `previewText`: what `text` would become on the next run, resolved by the runner's own

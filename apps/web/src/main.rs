@@ -63,6 +63,7 @@ mod sidebar_flows;
 mod sidebar_sections;
 mod stream_viewer;
 mod style;
+mod suggest;
 mod tab_strip;
 mod token_box;
 mod update;

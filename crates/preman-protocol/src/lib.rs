@@ -403,6 +403,16 @@ mod tests {
     }
 
     #[test]
+    fn given_dynamic_variables_call_when_serialised_then_it_has_the_wire_shape() {
+        let text = serde_json::to_string(&EngineCall::DynamicVariables).unwrap();
+        assert_eq!(text, r#"{"kind":"dynamic-variables"}"#);
+        assert_eq!(
+            serde_json::from_str::<EngineCall>(&text).unwrap(),
+            EngineCall::DynamicVariables
+        );
+    }
+
+    #[test]
     fn given_git_status_when_read_then_statuses_parse() {
         let text = r#"{"repository":true,"branch":"main","files":{"a.request.yaml":"modified","b":"untracked"}}"#;
         let status: GitStatus = serde_json::from_str(text).unwrap();

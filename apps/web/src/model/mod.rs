@@ -32,6 +32,7 @@ pub mod runs;
 pub mod search;
 pub mod settings;
 pub mod stream;
+pub mod suggest;
 pub mod tabs;
 pub mod tokens;
 pub mod tree;

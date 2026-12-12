@@ -1429,6 +1429,11 @@ fn TemplateEditor(
     let variant = use_memo(move || (store.preferences)().theme().variant);
     let mut unresolved = use_signal(|| None::<Unresolved>);
     let mut clicked = use_signal(|| None::<ClickedToken>);
+    let suggest = crate::suggest::use_suggest();
+    // Only an editor that took the focus is handed names: its island installs the list on the
+    // first answer, and one nobody focused should carry none (record 117).
+    let mut focused = use_signal(|| false);
+    let variables = use_memo(move || if focused() { suggest.names() } else { None });
     if view == BodyView::Preview {
         return rsx! {
             BodyPreview { text: value, on_resolved: move |names| unresolved.set(Some(names)) }
@@ -1443,8 +1448,15 @@ fn TemplateEditor(
             placeholder: hint,
             token_clicks: true,
             unresolved,
+            variables,
             on_event: move |event: EditorEvent| match event {
                 EditorEvent::Commit { doc } => commit(workspace, &node_id, path, &current, doc),
+                EditorEvent::Focus => {
+                    if !*focused.peek() {
+                        focused.set(true);
+                    }
+                    suggest.want();
+                }
                 EditorEvent::TokenClick { name, at } => clicked.set(Some(ClickedToken {
                     name,
                     at: Anchor {
