@@ -22,6 +22,8 @@ export interface VariableName {
   readonly scope: Scope;
   /** That layer's label: the environment's or collection's name, or the globals label. */
   readonly layer: string;
+  /** The scopes that also hold the name under the winner; absent when none does. */
+  readonly shadowed?: readonly Scope[];
 }
 
 export interface VariableNames {

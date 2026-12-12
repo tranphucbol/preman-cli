@@ -497,11 +497,12 @@ mod tests {
                         name: "greeting".into(),
                         scope: "environment".into(),
                         layer: "LOCAL".into(),
+                        shadowed: vec!["globals".into()],
                     }],
                     dynamic: vec!["$guid".into()],
                 }
             }),
-            r#"{"type":"setVariables","variables":{"names":[{"name":"greeting","scope":"environment","layer":"LOCAL"}],"dynamic":["$guid"]}}"#
+            r#"{"type":"setVariables","variables":{"names":[{"name":"greeting","scope":"environment","layer":"LOCAL","shadowed":["globals"]}],"dynamic":["$guid"]}}"#
         );
         let mode = protocol::FieldShape {
             key: "mode".into(),

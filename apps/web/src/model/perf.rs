@@ -158,6 +158,7 @@ fn given_a_thousand_variable_names_when_a_keystroke_ranks_them_then_it_stays_wit
                 name: format!("variable_{at}_name"),
                 scope: "environment".to_owned(),
                 layer: "PERF".to_owned(),
+                shadowed: Vec::new(),
             })
             .collect(),
         dynamic: Rc::from(Vec::new()),

@@ -39,9 +39,17 @@ export interface UnresolvedMessage {
   readonly environment: string;
 }
 
-/** The names an editor offers after `{{`: the engine's, with the scope that wins and no values. */
+/**
+ * The names an editor offers after `{{` or in `pm.environment.get('…')`: the engine's, with the
+ * scope that wins, the scopes under it, and no values.
+ */
 export interface VariablesMessage {
-  readonly names: readonly { readonly name: string; readonly scope: Scope; readonly layer: string }[];
+  readonly names: readonly {
+    readonly name: string;
+    readonly scope: Scope;
+    readonly layer: string;
+    readonly shadowed?: readonly Scope[];
+  }[];
   readonly dynamic: readonly string[];
 }
 

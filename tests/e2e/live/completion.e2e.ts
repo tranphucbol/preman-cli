@@ -13,6 +13,7 @@ const ECHO_FILE = join(WORKSPACE, "postman", "collections", "payment", "Echo.req
 const FIXTURE_ROW_COUNT = 7;
 const MESSAGE = "#request-editor [data-editor='json-template'] .cm-content";
 const LIST = ".cm-tooltip-autocomplete";
+const SCRIPT = "#request-editor [data-editor='javascript'] .cm-content";
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 // The list ignores a key that comes in the first moments after it opened.
 const LIST_SETTLE_MS = 200;
@@ -212,5 +213,25 @@ describe("the completion lists", () => {
     await shoot("completion-auth-token-box");
     await browser.keys("Escape");
     await expect($("#token-box")).not.toBeExisting();
+  });
+
+  it("givenTheEchoBeforeInvokeScript_whenEnvironmentGetQuoteIsTyped_thenTransIdIsOffered", async () => {
+    await open("Echo");
+    await $("#request-tab-scripts").click();
+    await $("#script-phase-beforeInvoke").click();
+    await $(SCRIPT).click();
+    await browser.keys([MOD, "a"]);
+    await browser.keys(Key.Backspace);
+    // closeBrackets closes the parenthesis and the quote, so the caret lands between the quotes.
+    for (const key of "pm.environment.get('tr") await browser.keys(key);
+    await expect($(LIST)).toHaveText(expect.stringContaining("trans_id"));
+    const options = await offered();
+    // LOCAL's names only, and only trans_id holds "tr": Enter below can pick no other row.
+    expect(options).toEqual([{ label: "trans_id", detail: "environment" }]);
+    await shoot("completion-script-names");
+    await browser.pause(LIST_SETTLE_MS);
+    await browser.keys("Enter");
+    await expect($(LIST)).not.toBeExisting();
+    await expect($(SCRIPT)).toHaveText("pm.environment.get('trans_id')");
   });
 });

@@ -1749,6 +1749,11 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
+    // Names for `pm.environment.get('…')` and its siblings, asked for on focus as a template
+    // editor asks for them.
+    let suggest = crate::suggest::use_suggest();
+    let mut focused = use_signal(|| false);
+    let variables = use_memo(move || if focused() { suggest.names() } else { None });
     let types = if is_grpc(&data) {
         &GRPC_SCRIPT_TYPES[..]
     } else {
@@ -1814,16 +1819,22 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
                             language: CodeLanguage::Javascript,
                             placeholder: SCRIPT_PLACEHOLDER,
                             script,
+                            variables,
                             on_event: {
                                 let node_id = editor_node.clone();
                                 let data = data.clone();
                                 let editing = editing.clone();
-                                move |event: EditorEvent| {
-                                    if let EditorEvent::Commit { doc } = event
-                                        && doc != editing.code
-                                    {
+                                move |event: EditorEvent| match event {
+                                    EditorEvent::Commit { doc } if doc != editing.code => {
                                         apply(workspace, &node_id, edit_script(&data, &editing, &doc));
                                     }
+                                    EditorEvent::Focus => {
+                                        if !*focused.peek() {
+                                            focused.set(true);
+                                        }
+                                        suggest.want();
+                                    }
+                                    _ => {}
                                 }
                             },
                         }

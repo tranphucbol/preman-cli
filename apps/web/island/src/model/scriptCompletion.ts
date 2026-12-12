@@ -1,7 +1,8 @@
 /**
  * What the script editor offers after a name or a dot: pm's API, the two global libraries,
- * JavaScript's built-ins, and the packages `require('…')` loads. Pure: the context and the tree
- * come in, a CodeMirror source goes out.
+ * JavaScript's built-ins, the packages `require('…')` loads, and the variable names
+ * `pm.environment.get('…')` and its siblings read. Pure: the context, the names and the tree come
+ * in, a CodeMirror source goes out.
  *
  * The walk only follows a dotted path that starts at a known global, so it never guesses what a
  * user's own expression holds (record 117): `x.` and `a().` offer nothing, and lang-javascript's
@@ -12,7 +13,10 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 
+import type { Scope } from "../types.js";
+
 import { REQUIRABLE, ROOTS, visibleIn, type Member, type ScriptContext } from "./pmSurface.js";
+import { NO_NAMES, type VariableNames } from "./variableCompletion.js";
 
 // An identifier never starts with a digit, so `5|` and `0x1f|` are not a name to complete.
 const PATH = /[A-Za-z_$][\w$]*(?:\.[\w$]*)*$/;
@@ -41,9 +45,43 @@ const SKIPPED_NODES: ReadonlySet<string> = new Set([
 ]);
 const REQUIRE_CALLEES: ReadonlySet<string> = new Set(["require", "pm.require"]);
 
+/**
+ * `pm.variables` reads every layer, so its list is every persisted binding, by the scope that
+ * wins. Names a run sets (`pm.variables.set`, data rows) exist only while it runs.
+ */
+const ANY_LAYER = "any";
+type NameLayer = Scope | typeof ANY_LAYER;
+const SCOPE_APIS: readonly (readonly [string, NameLayer])[] = [
+  ["environment", "environment"],
+  ["collectionVariables", "collection"],
+  ["globals", "globals"],
+  ["variables", ANY_LAYER],
+];
+const NAME_METHODS = ["get", "set", "has", "unset"] as const;
+/**
+ * The calls whose first argument is a variable's name, and the layer each reads (record 117).
+ * `pm.iterationData` is not here: its names come from a data file the editor never sees.
+ */
+const NAME_CALLEES: ReadonlyMap<string, NameLayer> = new Map([
+  ...SCOPE_APIS.flatMap(([api, layer]) => NAME_METHODS.map((method) => [`pm.${api}.${method}`, layer] as const)),
+  ["postman.getEnvironmentVariable", "environment"],
+  ["postman.setEnvironmentVariable", "environment"],
+  ["postman.setGlobalVariable", "globals"],
+]);
+/** A name may hold anything a quote, a backslash or a line break would not end. */
+const NAME_VALID_FOR = /^[^'"`\\\n]*$/;
+
 const TYPE_OF = { method: "function", namespace: "namespace", property: "property" } as const;
 const PACKAGE_TYPE = "module";
 const PACKAGE_DETAIL = "package";
+const PACKAGES: readonly QuotedEntry[] = REQUIRABLE.map((label) => ({ label, detail: PACKAGE_DETAIL }));
+const VARIABLE_TYPE = "variable";
+
+/** One row of a quoted argument's list. */
+export interface QuotedEntry {
+  readonly label: string;
+  readonly detail: string;
+}
 
 /** The call a string is the first argument of, as its callee's text, or null. */
 export function calleeOfArgument(state: EditorState, string: SyntaxNode): string | null {
@@ -73,7 +111,7 @@ function contentEnd(state: EditorState, string: SyntaxNode): number {
 /** The end of the string whose text starts at `from`, read from the state at accept time. */
 function endAt(state: EditorState, from: number): number {
   const string = syntaxTree(state).resolveInner(from, -1);
-  return string.name === STRING ? Math.max(from, contentEnd(state, string)) : state.selection.main.head;
+  return string.name === STRING ? Math.max(from, contentEnd(state, string)) : from;
 }
 
 /**
@@ -84,16 +122,18 @@ function endAt(state: EditorState, from: number): number {
 export function quotedArgument(
   context: CompletionContext,
   string: SyntaxNode,
-  labels: readonly string[],
+  entries: readonly QuotedEntry[],
   type: string,
-  detail: string,
+  validFor: RegExp,
 ): CompletionResult | null {
   const from = string.from + QUOTE_WIDTH;
-  if (context.pos < from || context.pos > contentEnd(context.state, string)) return null;
+  if (entries.length === 0 || context.pos < from || context.pos > contentEnd(context.state, string)) return null;
+  // Text no row could be, an escape say, gets no list rather than one that cannot match.
+  if (!validFor.test(context.state.sliceDoc(from, context.pos))) return null;
   return {
     from,
     to: context.pos,
-    options: labels.map((label) => ({
+    options: entries.map(({ label, detail }) => ({
       label,
       type,
       detail,
@@ -107,8 +147,20 @@ export function quotedArgument(
           }),
         ),
     })),
-    validFor: PACKAGE_VALID_FOR,
+    validFor,
   };
+}
+
+/**
+ * The names a quoted first argument may take, by the layer its callee reads. Each row reads the
+ * scope it comes from, as the template list does: a shadowed name has only its scope to show,
+ * the engine sending no label for the layers under the winner.
+ */
+function namesIn(names: VariableNames, layer: NameLayer): QuotedEntry[] {
+  if (layer === ANY_LAYER) return names.names.map(({ name, scope }) => ({ label: name, detail: scope }));
+  return names.names
+    .filter(({ scope, shadowed }) => scope === layer || (shadowed?.includes(layer) ?? false))
+    .map(({ name }) => ({ label: name, detail: layer }));
 }
 
 function option(member: Member): Completion {
@@ -126,16 +178,11 @@ function membersAt(path: readonly string[], context: ScriptContext): readonly Me
   return members;
 }
 
-export function scriptCompletions(context: ScriptContext | null): CompletionSource {
+export function scriptCompletions(context: ScriptContext | null, names: VariableNames = NO_NAMES): CompletionSource {
   return (completion: CompletionContext): CompletionResult | null => {
     if (context === null) return null;
     const node = syntaxTree(completion.state).resolveInner(completion.pos, -1);
-    if (node.name === STRING) {
-      const callee = calleeOfArgument(completion.state, node);
-      return callee !== null && REQUIRE_CALLEES.has(callee)
-        ? quotedArgument(completion, node, REQUIRABLE, PACKAGE_TYPE, PACKAGE_DETAIL)
-        : null;
-    }
+    if (node.name === STRING) return inString(completion, node, names);
     if (SKIPPED_NODES.has(node.name)) return null;
 
     const match = completion.matchBefore(PATH);
@@ -152,6 +199,16 @@ export function scriptCompletions(context: ScriptContext | null): CompletionSour
     if (members === null) return null;
     return offer(members, completion.pos - typed.length, context);
   };
+}
+
+/** A string offers only as a known call's first argument: a package, or a variable's name. */
+function inString(completion: CompletionContext, string: SyntaxNode, names: VariableNames): CompletionResult | null {
+  const callee = calleeOfArgument(completion.state, string);
+  if (callee === null) return null;
+  if (REQUIRE_CALLEES.has(callee)) return quotedArgument(completion, string, PACKAGES, PACKAGE_TYPE, PACKAGE_VALID_FOR);
+  const layer = NAME_CALLEES.get(callee);
+  if (layer === undefined) return null;
+  return quotedArgument(completion, string, namesIn(names, layer), VARIABLE_TYPE, NAME_VALID_FOR);
 }
 
 function offer(members: readonly Member[], from: number, context: ScriptContext): CompletionResult | null {

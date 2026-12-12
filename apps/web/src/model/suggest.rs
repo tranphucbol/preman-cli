@@ -16,6 +16,10 @@ pub struct NameEntry {
     pub scope: String,
     /// That layer's label: the environment's or collection's name, or the globals label.
     pub layer: String,
+    /// The scopes that also hold the name under the winner: `pm.globals.get('…')` reads a global
+    /// an environment shadows, so a script's list by layer still offers it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shadowed: Vec<String>,
 }
 
 /// The names a list offers, shared by every editor that asked: cloning is two pointer copies.
@@ -344,6 +348,7 @@ pub fn variable_names(view: &VariableView, dynamic: Rc<[String]>) -> VariableNam
                 .find(|layer| layer.scope == binding.scope)
                 .map(|layer| layer.label.clone())
                 .unwrap_or_default(),
+            shadowed: binding.shadowed.clone(),
         })
         .collect();
     VariableNames { entries, dynamic }
@@ -399,6 +404,7 @@ mod tests {
                 name: "greeting".to_owned(),
                 scope: "environment".to_owned(),
                 layer: "LOCAL".to_owned(),
+                shadowed: vec!["globals".to_owned()],
             }]
         );
         assert_eq!(names.entries.len(), 3);
@@ -432,6 +438,7 @@ mod tests {
                     name: (*name).to_owned(),
                     scope: (*scope).to_owned(),
                     layer: String::new(),
+                    shadowed: Vec::new(),
                 })
                 .collect(),
             dynamic: dynamic.iter().map(|name| (*name).to_owned()).collect(),
@@ -653,5 +660,25 @@ mod tests {
         let names = variable_names(&view, Rc::from(Vec::new()));
         let text = serde_json::to_string(&*names.entries).unwrap();
         assert!(!text.contains("secret"), "{text}");
+    }
+
+    #[test]
+    fn given_a_shadowed_name_when_serialised_then_the_layers_under_the_winner_travel_with_it() {
+        let view = VariableView {
+            environment: Some("LOCAL".to_owned()),
+            layers: vec![
+                layer("globals", "globals", &["greeting", "global_only"]),
+                layer("environment", "LOCAL", &["greeting"]),
+            ],
+            bindings: vec![
+                binding("global_only", "globals", &[]),
+                binding("greeting", "environment", &["globals"]),
+            ],
+        };
+        let names = variable_names(&view, Rc::from(Vec::new()));
+        assert_eq!(
+            serde_json::to_string(&*names.entries).unwrap(),
+            r#"[{"name":"global_only","scope":"globals","layer":"globals"},{"name":"greeting","scope":"environment","layer":"LOCAL","shadowed":["globals"]}]"#
+        );
     }
 }

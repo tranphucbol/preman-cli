@@ -5,7 +5,9 @@ import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "bun:test";
 
 import type { ScriptContext } from "../src/model/pmSurface.js";
+import type { VariableNames } from "../src/model/variableCompletion.js";
 import { scriptJavascript, scriptSource, setScriptContext } from "../src/ui/script.js";
+import { setVariables } from "../src/ui/template.js";
 
 const CARET = "|";
 const PARSE_TIMEOUT_MS = 1000;
@@ -161,5 +163,107 @@ describe("pm's API in a script", () => {
     const result = ask("p|", HTTP_BEFORE);
     expect(result?.from).toBe(0);
     expectAll(labels(result), ["pm", "postman"]);
+  });
+});
+
+/** `greeting` is in both layers and the environment wins, as the fixture workspace has it. */
+const NAMES: VariableNames = {
+  names: [
+    { name: "global_only", scope: "globals", layer: "globals" },
+    { name: "greeting", scope: "environment", layer: "LOCAL", shadowed: ["globals"] },
+    { name: "base_url", scope: "collection", layer: "payment" },
+    { name: "trans_id", scope: "environment", layer: "LOCAL" },
+  ],
+  dynamic: ["$guid"],
+};
+
+function askNames(marked: string, names: VariableNames = NAMES, explicit = false): CompletionResult | null {
+  const { state: bare, pos } = stateOf(marked, HTTP_BEFORE);
+  const state = bare.update({ effects: setVariables.of(names) }).state;
+  return pmSource(state, pos)(new CompletionContext(state, pos, explicit)) as CompletionResult | null;
+}
+
+describe("variable names in a script", () => {
+  it("givenEnvironmentGet_whenItsQuoteIsTyped_thenOnlyEnvironmentNamesAreOffered", () => {
+    const result = askNames("pm.environment.get('|')");
+    expect(labels(result)).toEqual(["greeting", "trans_id"]);
+    expect(result?.from).toBe("pm.environment.get('".length);
+    expect(result?.options.map((option) => option.detail)).toEqual(["environment", "environment"]);
+  });
+
+  it("givenAShadowedName_whenItsLayerIsCompleted_thenItReadsTheSameScopeAsTheOthers", () => {
+    const result = askNames("pm.globals.get('|')");
+    expect(result?.options.map((option) => option.detail)).toEqual(["globals", "globals"]);
+  });
+
+  it("givenACaretAfterTheClosingQuote_whenCompleted_thenNoNamesAreOffered", () => {
+    expect(askNames("pm.environment.get('trans_id'|)")).toBeNull();
+  });
+
+  it("givenABackslashInTheName_whenTyped_thenNoListIsOffered", () => {
+    expect(askNames("pm.environment.get('tr\\|')")).toBeNull();
+    expect(askNames("pm.environment.get('it\\'s|')")).toBeNull();
+  });
+
+  it("givenTheLegacyEnvironmentCalls_whenCompleted_thenTheyOfferTheEnvironmentsNames", () => {
+    expect(labels(askNames("postman.getEnvironmentVariable('|')"))).toEqual(["greeting", "trans_id"]);
+    expect(labels(askNames("postman.setEnvironmentVariable('|', 1)"))).toEqual(["greeting", "trans_id"]);
+  });
+
+  it("givenGlobalsGet_whenCompleted_thenOnlyGlobalsNamesAreOffered", () => {
+    expect(labels(askNames('pm.globals.get("|")'))).toEqual(["global_only", "greeting"]);
+  });
+
+  it("givenCollectionVariablesSet_whenCompleted_thenOnlyCollectionNamesAreOffered", () => {
+    expect(labels(askNames("pm.collectionVariables.set('b|', 1)"))).toEqual(["base_url"]);
+  });
+
+  it("givenVariablesGet_whenCompleted_thenEveryBindingIsOffered", () => {
+    const result = askNames("pm.variables.get('|')");
+    expect(labels(result)).toEqual(["global_only", "greeting", "base_url", "trans_id"]);
+    expect(result?.options.find((option) => option.label === "greeting")?.detail).toBe("environment");
+  });
+
+  it("givenEveryNameMethod_whenCompleted_thenEachOffersTheLayersNames", () => {
+    for (const method of ["get", "set", "has", "unset"]) {
+      expect(labels(askNames(`pm.environment.${method}('|')`))).toEqual(["greeting", "trans_id"]);
+    }
+    expect(labels(askNames("postman.setGlobalVariable('|', 1)"))).toEqual(["global_only", "greeting"]);
+  });
+
+  it("givenIterationDataGet_whenCompleted_thenNothingIsOffered", () => {
+    expect(askNames("pm.iterationData.get('|')")).toBeNull();
+  });
+
+  it("givenATemplateLiteral_whenCompleted_thenNothingIsOffered", () => {
+    expect(askNames("pm.environment.get(`|`)")).toBeNull();
+  });
+
+  it("givenASecondArgument_whenCompleted_thenNothingIsOffered", () => {
+    expect(askNames("pm.environment.set('mode', '|')")).toBeNull();
+  });
+
+  it("givenAnUnclosedQuote_whenTyped_thenTheNamesAreOffered", () => {
+    expect(labels(askNames("pm.environment.get('tr|"))).toEqual(["greeting", "trans_id"]);
+  });
+
+  it("givenNoNamesYet_whenEnvironmentGetIsCompleted_thenNothingIsOffered", () => {
+    expect(askNames("pm.environment.get('|')", { names: [], dynamic: [] })).toBeNull();
+  });
+
+  it("givenANameBeingRetyped_whenAccepted_thenTheClosingQuoteIsKept", () => {
+    const { state: bare, pos } = stateOf("pm.environment.get('gre|eting')", HTTP_BEFORE);
+    const state = bare.update({ effects: setVariables.of(NAMES) }).state;
+    const result = pmSource(state, pos)(new CompletionContext(state, pos, false)) as CompletionResult;
+    const transId = result.options.find((option) => option.label === "trans_id");
+    let next = state;
+    const view = { state, dispatch: (spec: { changes: unknown }) => (next = state.update(spec as never).state) };
+    (transId?.apply as (view: unknown, completion: unknown, from: number, to: number) => void)(
+      view,
+      transId,
+      result.from,
+      pos,
+    );
+    expect(next.doc.toString()).toBe("pm.environment.get('trans_id')");
   });
 });
