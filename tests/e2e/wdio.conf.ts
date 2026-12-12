@@ -75,7 +75,10 @@ function handoff(cid: string): string {
   return join(RUN_DIR, `${cid}.json`);
 }
 
-export function configFor(specs: string[], environment: AppEnvironment): WebdriverIO.Config {
+/** Writes into one spec file's fresh profile before its app starts and reads it. */
+export type ProfileSeed = (profile: string) => void;
+
+export function configFor(specs: string[], environment: AppEnvironment, seed?: ProfileSeed): WebdriverIO.Config {
   const apps = new Map<string, Launched>();
   const displays = new Map<string, number>();
   const freeDisplays = Array.from({ length: WORKERS }, (_, index) => index + 1);
@@ -91,7 +94,9 @@ export function configFor(specs: string[], environment: AppEnvironment): Webdriv
     logLevel: "warn",
     waitforTimeout: 10_000,
     onWorkerStart: async (cid, capabilities) => {
-      const env: Record<string, string> = { ...(await environment()), [PROFILE_ENV]: throwawayProfile() };
+      const profile = throwawayProfile();
+      seed?.(profile);
+      const env: Record<string, string> = { ...(await environment()), [PROFILE_ENV]: profile };
       // In the headless box each app draws on its own display (record 098), so focus and keys
       // never cross between the apps running at once.
       const display = HEADLESS ? freeDisplays.shift() : undefined;

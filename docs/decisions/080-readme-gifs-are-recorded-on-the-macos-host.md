@@ -1,6 +1,6 @@
 # 080: The README GIFs are recorded on the macOS host
 
-Status: Accepted
+Status: Accepted, amended by 119
 
 Condenses ADR-021 and ADR-055 of the migration
 ([docs/migration/DECISIONS.md](../migration/DECISIONS.md)).
