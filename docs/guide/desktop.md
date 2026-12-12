@@ -90,11 +90,28 @@ already holds is refused rather than resolved to `Foo (2)`: an environment is re
 the picker and by `-e` alike, so two files answering to one name would be one of them silently
 ignored. The picker is present in every workspace, including one with no environments yet.
 
+A `{{token}}` in a field preman sends is painted as a pill; clicking it opens a box that says where
+the name resolves and lets you change it there. The value is written when you press `Enter` or leave
+the field: until then the line above it says **Enter to save**, then **Saving…**, then **Saved**.
+
+A name defined nowhere opens the box Postman shows: type a value, then **Add to** lists the chosen
+environment, the request's collection and globals, the one that would win first; `Enter` adds it to
+that first one. With no environment chosen, **Select** picks one inside the box and **Create one**
+makes a new one. If the name is defined in another environment, **Switch environment** chooses it
+from the same list, and the box reads the name again. Globals are written to
+`postman/globals/workspace.globals.yaml`, which is created on the first one.
+
+For a defined name, the label above the field, _Value in QC_, opens the layers: each one preman
+writes, with what it holds for the name. Pick one to edit it there; the box says when another layer
+overrides it. **Move to** takes the winning value to another layer and out of its own, so a URL
+kept in one environment can move to the collection or globals for every environment. A layer that
+already holds the name reads **Replace in**, and the line above the field says **Moved**.
+
 ## Auth
 
 The **Auth** sub-tab picks a type — **No Auth**, **Bearer Token**, **Basic Auth** or **API Key** —
 and then asks for exactly the credentials that type sends, so a `{{token}}` goes in a field named
-Token rather than a row you had to know to add. Its first option, **Inherit from parent**, removes
+Token rather than a row you had to know to add, and is a pill there like the URL's. Its first option, **Inherit from parent**, removes
 the request's own `auth:` block, which is how the format spells inheritance; the pane then names the
 collection or folder your token is coming from and which type it is, and that name is a button that
 opens it. A type preman cannot send says so in the pane instead of at the send. Credentials the file

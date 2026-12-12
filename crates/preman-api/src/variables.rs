@@ -1,23 +1,33 @@
 //! `api/variables.ts`, `api/environments.ts` (the write) and `api/preview.ts`: the scope chain
-//! behind a `{{token}}` for a reader, and the two writes the variables view makes.
+//! behind a `{{token}}` for a reader, the three writes the variables view makes, and the
+//! removals that let the token box move a value from one layer to another.
 
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::interpolate::{DynamicSource, interpolate};
 use preman_vars::store::{Scope, VariableStore};
+use preman_workspace::atomic::write_file_atomic;
 use preman_workspace::definitions::{GroupKind, read_group_definition};
 use preman_workspace::discover::{Workspace, require_workspace};
 use preman_workspace::environments::{
     EnvironmentEntry, find_environment, globals_file, list_environments, load_globals,
-    save_environment_values,
+    remove_environment_value, save_environment_values,
 };
 use preman_workspace::paths::{collection_dir_of, definition_path_for};
-use preman_workspace::text::locale_compare;
+use preman_workspace::text::{exists, locale_compare};
+use preman_yaml::emit::stringify;
+use preman_yaml::{Map, Value};
 use serde::Serialize;
 
-use crate::mutate::set_definition_variable;
+use crate::mutate::{remove_definition_variable, set_definition_variable};
 
 const GLOBALS_LABEL: &str = "globals";
+/// The `name` Postman gives its own globals file.
+const GLOBALS_NAME: &str = "Globals";
+const NAME_FIELD: &str = "name";
+const VALUES_FIELD: &str = "values";
+const KEY_FIELD: &str = "key";
+const VALUE_FIELD: &str = "value";
 /// The scopes a workspace persists, lowest precedence first; `data` and `local` live for a run.
 const READER_SCOPES: [Scope; 3] = [Scope::Globals, Scope::Collection, Scope::Environment];
 
@@ -148,7 +158,7 @@ pub fn read_variables(
         scope: Scope::Globals.name(),
         label: GLOBALS_LABEL.into(),
         file: globals_file(&ws),
-        writable: false,
+        writable: true,
         values: globals,
     }];
     if let Some(c) = collection {
@@ -209,15 +219,20 @@ pub fn write_collection_variable(
     key: &str,
     value: &str,
 ) -> Result<(), PremanError> {
+    set_definition_variable(&collection_file(dir, at)?, key, value)
+}
+
+/// The definition file of the collection holding `at`.
+fn collection_file(dir: &str, at: &str) -> Result<String, PremanError> {
     let ws = require_workspace(dir)?;
-    let Some(collection) = reader_collection(&ws, Some(at))? else {
-        return Err(
+    match reader_collection(&ws, Some(at))? {
+        Some(collection) => Ok(collection.file),
+        None => Err(
             PremanError::new(format!("\"{at}\" is not inside a collection")).with_details([
                 "collection variables belong to a collection under postman/collections",
             ]),
-        );
-    };
-    set_definition_variable(&collection.file, key, value)
+        ),
+    }
 }
 
 /// `writeEnvironmentValue`: one value spliced into the named environment's file.
@@ -227,6 +242,11 @@ pub fn write_environment_value(
     key: &str,
     value: &str,
 ) -> Result<(), PremanError> {
+    save_environment_values(&environment_file(dir, name)?, &[(key.into(), value.into())])
+}
+
+/// The file of the environment named `name`.
+fn environment_file(dir: &str, name: &str) -> Result<String, PremanError> {
     let ws = require_workspace(dir)?;
     let all = list_environments(&ws)?;
     if all.is_empty() {
@@ -234,13 +254,49 @@ pub fn write_environment_value(
             "no environments found under postman/environments",
         ));
     }
-    let Some(env) = find_environment(&ws, name)? else {
-        return Err(
+    match find_environment(&ws, name)? {
+        Some(env) => Ok(env.file_path),
+        None => Err(
             PremanError::new(format!("environment \"{name}\" not found"))
                 .with_details(available(&all)),
-        );
-    };
-    save_environment_values(&env.file_path, &[(key.into(), value.into())])
+        ),
+    }
+}
+
+/// One variable taken out of the definition of the collection holding `at`.
+pub fn remove_collection_variable(dir: &str, at: &str, key: &str) -> Result<(), PremanError> {
+    remove_definition_variable(&collection_file(dir, at)?, key)
+}
+
+/// One value taken out of the named environment's file.
+pub fn remove_environment_variable(dir: &str, name: &str, key: &str) -> Result<(), PremanError> {
+    remove_environment_value(&environment_file(dir, name)?, key)
+}
+
+/// One value taken out of the globals file; with no file there is nothing to take.
+pub fn remove_globals_value(dir: &str, key: &str) -> Result<(), PremanError> {
+    let file = globals_file(&require_workspace(dir)?);
+    if !exists(&file) {
+        return Ok(());
+    }
+    remove_environment_value(&file, key)
+}
+
+/// One value spliced into the workspace's globals file. Postman's Local View writes that file
+/// only once a global exists, so the first write creates it, holding that one value.
+pub fn write_globals_value(dir: &str, key: &str, value: &str) -> Result<(), PremanError> {
+    let ws = require_workspace(dir)?;
+    let file = globals_file(&ws);
+    if exists(&file) {
+        return save_environment_values(&file, &[(key.into(), value.into())]);
+    }
+    let mut entry = Map::new();
+    entry.insert(KEY_FIELD, Value::Str(key.into()));
+    entry.insert(VALUE_FIELD, Value::Str(value.into()));
+    let mut document = Map::new();
+    document.insert(NAME_FIELD, Value::Str(GLOBALS_NAME.into()));
+    document.insert(VALUES_FIELD, Value::Seq(vec![Value::Map(entry)]));
+    write_file_atomic(&file, &stringify(&Value::Map(document)))
 }
 
 /// `previewText`: what `text` would become on the next run, resolved by the runner's own

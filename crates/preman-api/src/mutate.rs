@@ -17,7 +17,7 @@ use preman_workspace::schemas::{
 };
 use preman_workspace::text::{exists, read_utf8, trim};
 use preman_yaml::check::{Schema, safe_parse};
-use preman_yaml::edit::set_keyed_values;
+use preman_yaml::edit::{remove_keyed_value, set_keyed_values};
 use preman_yaml::edit_in::{Step, delete_in, set_in};
 use preman_yaml::emit::stringify;
 use preman_yaml::parse::{Mode, parse_document};
@@ -167,6 +167,17 @@ pub fn set_definition_variable(file: &str, key: &str, value: &str) -> Result<(),
     let text = definition_text(file)?;
     let text = set_keyed_values(&text, VARIABLES_FIELD, &[(key.into(), value.into())])
         .map_err(yaml_error)?;
+    validate_definition(file, &text)?;
+    write_file_atomic(file, &text)
+}
+
+/// The inverse of [`set_definition_variable`]. A definition without the key is not rewritten.
+pub fn remove_definition_variable(file: &str, key: &str) -> Result<(), PremanError> {
+    let before = definition_text(file)?;
+    let text = remove_keyed_value(&before, VARIABLES_FIELD, key).map_err(yaml_error)?;
+    if text == before {
+        return Ok(());
+    }
     validate_definition(file, &text)?;
     write_file_atomic(file, &text)
 }

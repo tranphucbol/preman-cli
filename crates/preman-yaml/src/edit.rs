@@ -2,6 +2,7 @@
 //! byte for byte (ADR-013). The `yaml` package re-prints the whole document instead; the two
 //! agree on what the result reads back as, which is how edits are compared.
 
+use crate::edit_in::{Step, delete_in};
 use crate::emit::{self, Ctx};
 use crate::parse::{self, Kind, Mode, Node};
 use crate::value::{Map, Value};
@@ -23,6 +24,36 @@ pub fn set_keyed_values(
         text = set_keyed_value(&text, field, key, value)?;
     }
     Ok(text)
+}
+
+/// The inverse of [`set_keyed_values`]: every item of the `{ key, value }` list under `field`
+/// whose `key` matches is removed, the rest spliced around byte for byte. A document without
+/// the key is returned as it is.
+pub fn remove_keyed_value(text: &str, field: &str, key: &str) -> Result<String, String> {
+    let mut text = text.to_string();
+    while let Some(index) = keyed_index(&text, field, key)? {
+        text = delete_in(&text, &[Step::Key(field.into()), Step::Index(index)])?;
+    }
+    Ok(text)
+}
+
+/// Where the first item keyed `key` sits in the list under `field`.
+fn keyed_index(text: &str, field: &str, key: &str) -> Result<Option<usize>, String> {
+    let doc = document(text)?;
+    let Some((_, list)) = doc.root.as_ref().and_then(|r| r.pair(field)) else {
+        return Ok(None);
+    };
+    let Kind::Seq { items, .. } = &list.kind else {
+        return Ok(None);
+    };
+    Ok(items.iter().position(|item| is_keyed(item, key)))
+}
+
+fn is_keyed(item: &Node, key: &str) -> bool {
+    matches!(item.kind, Kind::Map { .. })
+        && item.pair("key").is_some_and(|(_, v)| {
+            matches!(v.kind, Kind::Scalar { .. }) && v.value == Value::Str(key.into())
+        })
 }
 
 pub(crate) fn document(text: &str) -> Result<parse::Document, String> {
@@ -142,12 +173,7 @@ fn set_keyed_value(text: &str, field: &str, key: &str, value: &str) -> Result<St
     let Kind::Seq { flow, items } = &list.kind else {
         return Ok(text.to_string());
     };
-    let existing = items.iter().find(|item| {
-        matches!(item.kind, Kind::Map { .. })
-            && item.pair("key").is_some_and(|(_, v)| {
-                matches!(v.kind, Kind::Scalar { .. }) && v.value == Value::Str(key.into())
-            })
-    });
+    let existing = items.iter().find(|item| is_keyed(item, key));
     let Some(existing) = existing else {
         if *flow {
             let entry = emit::node(&item(key, value), &Ctx::flow(""));

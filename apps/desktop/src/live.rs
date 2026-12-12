@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use preman_api::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableWrite};
+use preman_api::host::{EngineHost, HostOptions, HostPush, MutateOp, MutateResult, VariableScope, VariableWrite};
 use preman_api::mutate::FieldEdit;
 use preman_api::specs;
 use preman_api::{PremanError, Step, Value};
@@ -199,6 +199,13 @@ impl Live {
             EngineCall::WriteVariable { write } => respond(
                 id,
                 convert::<_, VariableWrite>(write).and_then(|write| host.write_variable(&write).map_err(engine_error)),
+            ),
+            EngineCall::MoveVariable { write, from } => respond(
+                id,
+                convert::<_, VariableWrite>(write).and_then(|write| {
+                    convert::<_, VariableScope>(from)
+                        .and_then(|from| host.move_variable(&write, from).map_err(engine_error))
+                }),
             ),
             EngineCall::Preview { text, environment, at } => respond(
                 id,

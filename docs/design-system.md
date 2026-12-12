@@ -364,7 +364,32 @@ An unresolved name gets CodeMirror's own `linter()` underline rather than a colo
 because a warning squiggle is a shape the editor already speaks and a second red would have to be
 audited against the other 36. Decision 25 is why. The pill is opt-in per call site: `Field` and
 `CellField` paint one only where `on_token` is passed, because the search box and the rename dialog
-hold text nothing will ever interpolate.
+hold text nothing will ever interpolate; a typed auth credential is interpolated, so it passes one.
+
+The box's field saves itself the way Settings does, on `Enter` or blur with no button, so the label's
+line carries its status on the right, `text-2xs`: _Enter to save_ in `ink-faint` while the text
+differs from the file, _Saving…_ while the write is out, and a check with _Saved_ in `ok` for
+`SAVED_FOR_MS` after. The slot is always there, so a word arriving never moves the field. The write
+outlives the box (`spawn_forever`), because the click outside that closes it also commits.
+
+A name defined nowhere gets Postman's box (record 117): _Not defined_ on the label's line, an
+_Enter value_ field, then a neutral chrome **Add to** button with a caret on the left and a
+`text-2xs` accent link, _Variables in request_, on the right. Add to opens its list inside the box,
+never a second floating surface, so the box's own outside press still closes everything: one row
+of the density's `h-control` per writable layer, winner first, each with the layer's initial in a
+`bg-control` square, its name, and the kind of layer in `ink-faint` on the right. With no
+environment chosen a faint line heads the list, _No environment selected._, with **Select** and
+**Create one** as accent links. The footer is one faint line, _Variable defined already? Switch
+environment_; Select and Switch environment open the environments as the same rows, the chosen one
+with a check.
+
+A defined name's label, _Value in QC_, is the layer picker (record 118): the same `text-2xs` words
+with a caret, a hover tone and no border, so it still reads as a label first. Its list is the Add
+to rows again, each with the layer's value for the name in `ink-faint` mono on the right (or _not
+set_) and a check slot that is always there, so values line up. Under it, past a `border-line`
+rule, a `LABEL_CLASS` _Move to_ and one neutral chrome button per other layer, named by its kind;
+one that would overwrite a value says _Replace in Globals_. A move ends on _Moved_ in the save
+status's slot, styled as _Saved_.
 
 ## Islands
 
