@@ -13,6 +13,7 @@ pub mod flow;
 pub mod flow_tree;
 pub mod format;
 pub mod git;
+pub mod headers;
 pub mod history;
 pub mod import;
 pub mod log;

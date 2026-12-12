@@ -170,4 +170,24 @@ describe("the completion lists", () => {
     expect(await focusedId()).toBe("auth-credential-token");
     await expect($(FIELD_LIST)).not.toBeExisting();
   });
+
+  it("givenATokenInAnAuthCredential_whenItsPillIsClicked_thenTheTokenBoxOpens", async () => {
+    // The field's own Enter commits and leaves it, so the pill shows.
+    await browser.keys("Enter");
+    const pill = $(`#group-editor [data-token-from]`);
+    await expect(pill).toBeExisting();
+    const at = await pill.getLocation();
+    const size = await pill.getSize();
+    await browser
+      .action("pointer")
+      .move({ x: Math.round(at.x + size.width / 2), y: Math.round(at.y + size.height / 2) })
+      .down()
+      .up()
+      .perform();
+    await expect($("#token-box")).toBeDisplayed();
+    await expect($("#token-box")).toHaveAttribute("data-token", "greeting");
+    await shoot("completion-auth-token-box");
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
+  });
 });

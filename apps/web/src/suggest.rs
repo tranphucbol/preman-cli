@@ -14,7 +14,9 @@ use protocol::{EngineCall, VariableView};
 use wasm_bindgen::JsCast;
 
 use crate::dom;
-use crate::model::suggest::{Query, Suggestion, VariableNames, accept, query_at, rank, variable_names};
+use crate::model::suggest::{
+    Ask, Offer, Query, Suggestion, VariableNames, accept, query_for, suggestions, variable_names,
+};
 use crate::popover::{self, Align, Anchor, MENU_PADDING_PX, PROBE_CLASS, Rect};
 use crate::session::SessionStore;
 use crate::token_box::session_environment;
@@ -145,10 +147,15 @@ thread_local! {
 
 /// The list a native input opens after `{{` (record 117): the island's list for a field the
 /// island does not own. The input keeps the focus and the keys; the list only shows the rows and
-/// takes a click.
+/// takes a click. A header's cells also list names and values (see [`Offer`]).
 #[derive(Clone, Copy)]
 pub struct InputSuggest {
     suggest: Suggest,
+    /// Not a signal: what a cell offers follows its props, so the render that brings new props
+    /// stores it before [`Self::rows`] reads it in that same render, and writing a signal there
+    /// would render again. A list open when the offer changes keeps its query until the next key
+    /// or the blur that closes it; its rows already follow the new offer.
+    offer: CopyValue<Offer>,
     query: Signal<Option<Query>>,
     highlighted: Signal<usize>,
     id: u32,
@@ -157,9 +164,14 @@ pub struct InputSuggest {
 
 /// `on_accept` gets the input's text after an accept, which is already in the input: the field
 /// runs it down the path a typed character takes (the pills, the debounce, the commit on blur).
-pub fn use_input_suggest(on_accept: Callback<String>) -> InputSuggest {
+pub fn use_input_suggest(offer: Offer, on_accept: Callback<String>) -> InputSuggest {
+    let mut held = use_hook(|| CopyValue::new(offer.clone()));
+    if *held.peek() != offer {
+        held.set(offer);
+    }
     InputSuggest {
         on_accept,
+        offer: held,
         suggest: use_suggest(),
         query: use_signal(|| None),
         highlighted: use_signal(|| 0),
@@ -207,7 +219,8 @@ impl InputSuggest {
         let Some(query) = query.as_ref() else {
             return Vec::new();
         };
-        self.suggest.names().map_or_else(Vec::new, |names| rank(&names, query))
+        let names = if query.whole { None } else { self.suggest.names() };
+        suggestions(&self.offer.peek(), names.as_ref(), query)
     }
 
     /// The combobox attributes of an input that lists, `None` throughout on one that does not.
@@ -225,12 +238,13 @@ impl InputSuggest {
         }
     }
 
-    /// Re-reads the token at the caret; `true` when the caret is in one. Each change of what was
-    /// typed puts the highlight back on the first row: the rows it pointed into are gone.
-    fn ask(mut self, input: &web_sys::HtmlInputElement, explicit: bool) -> bool {
-        let query = caret(input).and_then(|caret| query_at(&input.value(), caret, explicit));
+    /// Re-reads the query at the caret; `true` when there is one. Each change of what was typed
+    /// puts the highlight back on the first row: the rows it pointed into are gone.
+    fn ask(mut self, input: &web_sys::HtmlInputElement, ask: Ask) -> bool {
+        let offer = self.offer.peek().clone();
+        let query = caret(input).and_then(|caret| query_for(&offer, &input.value(), caret, ask));
         let open = query.is_some();
-        if open {
+        if query.as_ref().is_some_and(|query| !query.whole) {
             self.suggest.want();
         }
         if *self.query.peek() != query {
@@ -244,14 +258,26 @@ impl InputSuggest {
 
     /// After every keystroke that changed the text.
     pub fn on_input(self, input: &web_sys::HtmlInputElement) {
-        self.ask(input, false);
+        self.ask(input, Ask::Typed);
     }
 
-    /// After a key that may have moved the caret out of the token.
+    /// A value cell with a short list shows it on focus, before a key is pressed; the model
+    /// decides which cells do ([`query_for`]).
+    pub fn on_focus(self, input: &web_sys::HtmlInputElement) {
+        self.ask(input, Ask::Focus);
+    }
+
+    /// After a key that may have moved the caret out of the token. A whole-text list does not
+    /// hang on the caret, and asking again would shut the one a focus opened.
     pub fn on_keyup(self, input: &web_sys::HtmlInputElement) {
-        let explicit = self.query.peek().as_ref().map(|query| query.explicit);
-        if let Some(explicit) = explicit {
-            self.ask(input, explicit);
+        let again = self
+            .query
+            .peek()
+            .as_ref()
+            .filter(|query| !query.whole)
+            .map(|query| if query.explicit { Ask::Explicit } else { Ask::Typed });
+        if let Some(ask) = again {
+            self.ask(input, ask);
         }
     }
 
@@ -265,7 +291,7 @@ impl InputSuggest {
     /// the key was the list's, so the field's own Enter (commit by blurring) does not also run.
     pub fn on_keydown(mut self, event: &KeyboardEvent, input: &web_sys::HtmlInputElement) -> bool {
         if event.key() == Key::Character(OPEN_KEY.to_owned()) && event.modifiers().ctrl() {
-            if !self.ask(input, true) {
+            if !self.ask(input, Ask::Explicit) {
                 return false;
             }
             event.prevent_default();

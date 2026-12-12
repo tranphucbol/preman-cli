@@ -1018,6 +1018,7 @@ fn PairPane(
     field: &'static str,
     noun: &'static str,
     #[props(default)] nested: bool,
+    #[props(default)] headers: bool,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let holder = if nested {
@@ -1058,6 +1059,7 @@ fn PairPane(
             pairs,
             noun,
             toggles: true,
+            headers,
             on_toggle: move |(at, disabled): (usize, bool)| {
                 if let Some(pair) = toggle.pairs.get(at) {
                     s1(edit_pair_enabled(field, &toggle, pair, disabled));
@@ -1124,7 +1126,7 @@ fn HeadersPane(node_id: String, data: Value) -> Element {
                 }
             },
         }
-        PairPane { node_id, data, field: "headers", noun: "header" }
+        PairPane { node_id, data, field: "headers", noun: "header", headers: true }
     }
 }
 

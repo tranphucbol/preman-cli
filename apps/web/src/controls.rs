@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::dom;
 use crate::icons::{self, glyph};
 use crate::model::response::{status_text, status_tone, tone_tag_class};
+use crate::model::suggest::Offer;
 use crate::motion;
 pub use crate::select::{Choice, Select};
 use crate::suggest::use_input_suggest;
@@ -276,14 +277,17 @@ fn FieldInput(
     let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
     let input_element = move || element.peek().clone();
     // The list goes wherever the pills do: both mark a value core interpolates.
-    let list = use_input_suggest(use_callback(move |text: String| {
-        if let Some(input) = input_element() {
-            follow(&input);
-        }
-        if pills_changed(&pills.peek(), &text) {
-            pills.set(text);
-        }
-    }));
+    let list = use_input_suggest(
+        Offer::Variables,
+        use_callback(move |text: String| {
+            if let Some(input) = input_element() {
+                follow(&input);
+            }
+            if pills_changed(&pills.peek(), &text) {
+                pills.set(text);
+            }
+        }),
+    );
     let listing = on_token.is_some();
     let rows = if listing { list.rows() } else { Vec::new() };
     let aria = list.aria(listing, &rows);

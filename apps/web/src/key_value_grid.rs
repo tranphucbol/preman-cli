@@ -7,11 +7,15 @@ use crate::controls::{IconButton, Tone, cell_class, cell_metrics, cell_token_cla
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::request::{Pair, PairEntry, pairs_to_text, text_to_pairs};
+use crate::model::suggest::{Offer, header_names_besides, value_offer};
 use crate::suggest::use_input_suggest;
 use crate::token_box::{ClickedToken, TokenBox, TokenOverlay, clicked_token, follow};
 
 const COMMIT_DEBOUNCE_MS: u32 = 150;
 const GRID_TEMPLATE: &str = "grid-template-columns: 1.75rem minmax(8rem, 1fr) minmax(10rem, 2fr) 1.75rem";
+const TOKEN_CELL_CLASS: &str = "relative block w-full min-w-0 focus-within:bg-control";
+/// Holds a cell and the list beside it in the one grid column.
+const LIST_CELL_CLASS: &str = "block w-full min-w-0";
 const HEADER_CELL: &str = "px-2 text-2xs font-medium tracking-wide text-ink-faint uppercase";
 
 #[component]
@@ -21,6 +25,10 @@ pub fn KeyValueGrid(
     /// Absent where a pair cannot be switched off; the checkbox column stays, empty.
     #[props(default)]
     toggles: bool,
+    /// An HTTP request's headers: the key cells list header names and a known header's value
+    /// cell its usual values (record 117).
+    #[props(default)]
+    headers: bool,
     on_toggle: EventHandler<(usize, bool)>,
     on_key: EventHandler<(usize, String)>,
     on_value: EventHandler<(usize, String)>,
@@ -33,6 +41,7 @@ pub fn KeyValueGrid(
     let mut clicked = use_signal(|| None::<ClickedToken>);
     let count = pairs.len();
     let plural = if count == 1 { "" } else { "s" };
+    let keys: Vec<&str> = pairs.iter().map(|pair| pair.key.as_str()).collect();
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
@@ -92,6 +101,7 @@ pub fn KeyValueGrid(
                                 value: pair.key.clone(),
                                 label: format!("{noun} key"),
                                 tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
+                                offer: headers.then(|| header_names_besides(&keys, Some(at))),
                                 on_commit: move |text| on_key.call((at, text)),
                             }
                             DebouncedCell {
@@ -100,6 +110,7 @@ pub fn KeyValueGrid(
                                 tone: if pair.disabled { Tone::Struck } else { Tone::Normal },
                                 // Core interpolates a pair's value and never its key.
                                 on_token: move |token| clicked.set(Some(token)),
+                                offer: Some(value_offer(headers, &pair.key)),
                                 on_commit: move |text| on_value.call((at, text)),
                             }
                             div { class: "flex h-row items-center justify-center opacity-0 group-hover:opacity-100 focus-within:opacity-100",
@@ -111,7 +122,7 @@ pub fn KeyValueGrid(
                             }
                         }
                     }
-                    AddRow { noun, on_add }
+                    AddRow { noun, offer: headers.then(|| header_names_besides(&keys, None)), on_add }
                     for token in clicked().into_iter() {
                         TokenBox {
                             key: "{token.name}",
@@ -135,6 +146,9 @@ fn DebouncedCell(
     /// Absent on the key column; present, the cell paints its `{{token}}`s and reports a click.
     #[props(default)]
     on_token: Option<EventHandler<ClickedToken>>,
+    /// What the cell's list offers; absent, it has none.
+    #[props(default)]
+    offer: Option<Offer>,
     on_commit: EventHandler<String>,
 ) -> Element {
     let mut draft = use_signal(|| None::<String>);
@@ -166,9 +180,8 @@ fn DebouncedCell(
             });
         }
     });
-    // The list goes wherever the pills do: both mark a value core interpolates.
-    let list = use_input_suggest(typed_text);
-    let listing = on_token.is_some();
+    let listing = offer.is_some();
+    let list = use_input_suggest(offer.unwrap_or_default(), typed_text);
     let rows = if listing { list.rows() } else { Vec::new() };
     let aria = list.aria(listing, &rows);
     let input = rsx! {
@@ -217,6 +230,11 @@ fn DebouncedCell(
                     list.on_keyup(input);
                 }
             },
+            onfocus: move |_| {
+                if listing && let Some(input) = element.peek().as_ref() {
+                    list.on_focus(input);
+                }
+            },
             onblur: move |_| {
                 list.close();
                 typed += 1;
@@ -225,12 +243,14 @@ fn DebouncedCell(
             },
         }
     };
-    if on_token.is_none() {
+    if on_token.is_none() && !listing {
         return input;
     }
     rsx! {
-        span { class: "relative block w-full min-w-0 focus-within:bg-control",
-            TokenOverlay { value: shown.clone(), class: cell_metrics(true) }
+        span { class: if on_token.is_some() { TOKEN_CELL_CLASS } else { LIST_CELL_CLASS },
+            if on_token.is_some() {
+                TokenOverlay { value: shown.clone(), class: cell_metrics(true) }
+            }
             {input}
             {list.render(rows, element())}
         }
@@ -238,8 +258,20 @@ fn DebouncedCell(
 }
 
 #[component]
-fn AddRow(noun: &'static str, on_add: EventHandler<String>) -> Element {
+fn AddRow(
+    noun: &'static str,
+    /// The header names a new header's key may take.
+    #[props(default)]
+    offer: Option<Offer>,
+    on_add: EventHandler<String>,
+) -> Element {
     let mut generation = use_signal(|| 0_u32);
+    let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
+    let listing = offer.is_some();
+    // The name is in the input once accepted; Enter or leaving adds it, as with a typed one.
+    let list = use_input_suggest(offer.unwrap_or_default(), use_callback(|_: String| {}));
+    let rows = if listing { list.rows() } else { Vec::new() };
+    let aria = list.aria(listing, &rows);
     let mut submit = move |text: Option<String>| {
         let key = text.unwrap_or_default().trim().to_owned();
         if !key.is_empty() {
@@ -261,14 +293,43 @@ fn AddRow(noun: &'static str, on_add: EventHandler<String>) -> Element {
                     autocomplete: "off",
                     placeholder: "New {noun}",
                     "aria-label": "New {noun}",
+                    role: aria.role,
+                    "aria-autocomplete": aria.autocomplete,
+                    "aria-expanded": aria.expanded,
+                    "aria-controls": aria.controls.clone(),
+                    "aria-activedescendant": aria.active.clone(),
+                    onmounted: move |event| {
+                        element.set(
+                            dom::element_of(&event.data()).and_then(|element| wasm_bindgen::JsCast::dyn_into(element).ok()),
+                        );
+                    },
+                    oninput: move |_| {
+                        if listing && let Some(input) = element.peek().as_ref() {
+                            list.on_input(input);
+                        }
+                    },
                     onkeydown: move |event: KeyboardEvent| {
+                        if listing && let Some(input) = element.peek().as_ref() && list.on_keydown(&event, input) {
+                            return;
+                        }
                         if event.key() == Key::Enter {
                             dom::blur_active();
                         }
                     },
-                    onblur: move |event: FocusEvent| submit(dom::event_value(&event)),
+                    onkeyup: move |_| {
+                        if listing && let Some(input) = element.peek().as_ref() {
+                            list.on_keyup(input);
+                        }
+                    },
+                    // Tab is not the list's (record 117): it leaves the input as it always did,
+                    // adding what was typed, not the highlighted row.
+                    onblur: move |event: FocusEvent| {
+                        list.close();
+                        submit(dom::event_value(&event));
+                    },
                 }
             }
+            {list.render(rows, element())}
             span {}
             span {}
         }
