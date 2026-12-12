@@ -90,7 +90,7 @@ sudo apt install ./preman-desktop-<version>-x86_64-unknown-linux-gnu.deb
 ## Updates
 
 That is the first install only. From then on the app checks for new versions itself — the app
-menu's **Check for Updates**, or Settings → Diagnostics → Updates, which also carries the switch
+menu's **Check for Updates**, or Settings → Updates, which also carries the switch
 that turns the automatic check off. What it downloads is verified against an Ed25519 signature the
 app ships the public half of, rather than by the platform's updater, which cannot update an
 ad-hoc-signed or unsigned app ([ADR 054](../decisions/054-the-app-signs-its-own-updates.md),

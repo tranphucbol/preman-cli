@@ -123,13 +123,16 @@ when none has called lately, `MCP · 2 agents` for the agents seen in the last 1
 a call is under way, and `MCP` in red when the server stopped. Click it for the **Agents** section
 of the sidebar, or for Settings → MCP when the server stopped.
 
-The sidebar folds into **Collections**, **Environments** (click one to choose it; its
+The sidebar folds into **Collections**, **Flows**, **Environments** (click one to choose it; its
 **Variables** action shows what it holds) and **Agents**, which lists each agent's last 20 calls
 grouped by the request they were about, with calls on no request under **Workspace**. The same
 call made several times in a row is one row with its count, and a refused call says `failed`;
-agents and requests fold, and a click on a call opens its request. An agent is named by what its client calls itself at `initialize`. A robot mark on a tab, on its row in the tree and on a folded folder above it
-says an agent opened or edited it; hover for which agent. While anything is marked, the robot
-button beside the tree's filter shows only those rows.
+agents and requests fold, and a click on a call opens its request. An agent is named by what its
+client calls itself at `initialize`.
+
+A robot mark on a tab, on its row in the tree and on a folded folder above it says an agent opened
+or edited it; hover for which agent. While anything is marked, the robot button beside the tree's
+filter shows only those rows.
 
 ## An agent's drafts
 

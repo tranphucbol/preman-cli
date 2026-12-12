@@ -41,8 +41,10 @@ it without notice. See [ADR 033](../decisions/033-migrating-from-postman-cloud.m
 
 Postman's cloud copy of the embedded descriptor is truncated — 184 of 188 requests in the workspace
 this was measured against came back cut to 300 characters, and a truncated descriptor does not
-decode. Where Postman recorded the path to the `.proto` it was built from, the migration keeps that
-path exactly as recorded and lists it in `.postman/resources.yaml`, so on the machine that authored
+decode.
+
+Where Postman recorded the path to the `.proto` it was built from, the migration keeps that path
+exactly as recorded and lists it in `.postman/resources.yaml`, so on the machine that authored
 the request it runs against the live file, which is the better source anyway. Where it did not, or
 where the file is not on this machine, the request is still written and says which `.proto` it wants
 when you run it. Request kinds `preman` cannot run, websockets among them, are skipped and named one

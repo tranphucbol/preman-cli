@@ -23,9 +23,10 @@ preman env show
 preman env set <key> <value>
 preman protos [--check]
 preman protos link <name> <dir> [--repoint]
+preman protos unlink [<name>]
 preman lint [--strict]
-preman import [curl|grpcurl] --into <group> [--name <name>] [--from <path>] [--dry-run]
-preman import [curl|grpcurl] --into <group> -- <pasted command…>
+preman import [curl|grpcurl] [--into <group>] [--name <name>] [--from <path>] [--dry-run]
+preman import [curl|grpcurl] [--into <group>] -- <pasted command…>
 preman copy <collection/request>
 preman migrate --list
 preman migrate --workspace <id|name> --out <dir> [--dry-run]

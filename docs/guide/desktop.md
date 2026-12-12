@@ -4,8 +4,8 @@ The desktop app (`apps/desktop`) puts a window in front of the same engine: it o
 edits requests and environments, and runs them. The CLI and the app read and write the same files,
 so a request created in the window runs from the terminal, and a file changed by either one appears
 in the other on its next read. [Install](install.md#the-desktop-app) covers getting it onto macOS,
-Windows or Linux. Shortcuts below are written for macOS; on Windows and Linux `Cmd` is `Ctrl` and
-`Option` is `Alt`.
+Windows or Linux. Shortcuts below are written for macOS; on Windows and Linux `Cmd` (`⌘`) is `Ctrl`
+and `Option` (`⌥`) is `Alt`.
 
 ## Workspaces
 
@@ -41,6 +41,22 @@ menu opens its `.resources/definition.yaml` as a tab, with an **Auth** tab of it
 one. There is no Send: a group is not an exchange, and running one is still **Run…**. A group that
 has no definition file yet opens empty, and saving writes it
 ([ADR 049](../decisions/049-a-group-is-a-document-you-can-open.md)).
+
+## Tabs
+
+Each open request, collection, folder or flow has a tab in the row above the editor. `Ctrl+Tab`
+moves to the next tab and `Ctrl+Shift+Tab` to the previous one, with `Ctrl` on macOS too.
+
+Right-click a tab, or focus it and press the menu key, for its menu:
+
+- **New Request** (`⌘T`) asks for a new request, as the `+` in the tab row does.
+- **Duplicate Tab** copies the request's file to `Foo copy`, as **Duplicate** in the sidebar does.
+  It is there for request tabs only.
+- **Close Tab** (`⌘W`) asks first when the tab has unsaved changes. **Force Close Tab** (`⌥⌘W`)
+  closes it without asking and drops them.
+- **Close Other Tabs** and **Close All Tabs** ask once for the lot when any of them has unsaved
+  changes. **Force Close All Tabs** does not ask.
+- **Reveal in Sidebar** opens the sidebar's **Collections** section and selects the tab's row.
 
 ## A gRPC request, end to end
 
@@ -111,8 +127,9 @@ already holds the name reads **Replace in**, and the line above the field says *
 
 The **Auth** sub-tab picks a type — **No Auth**, **Bearer Token**, **Basic Auth** or **API Key** —
 and then asks for exactly the credentials that type sends, so a `{{token}}` goes in a field named
-Token rather than a row you had to know to add, and is a pill there like the URL's. Its first option, **Inherit from parent**, removes
-the request's own `auth:` block, which is how the format spells inheritance; the pane then names the
+Token rather than a row you had to know to add, and is a pill there like the URL's.
+
+Its first option, **Inherit from parent**, removes the request's own `auth:` block, which is how the format spells inheritance; the pane then names the
 collection or folder your token is coming from and which type it is, and that name is a button that
 opens it. A type preman cannot send says so in the pane instead of at the send. Credentials the file
 carries that the chosen type does not read are kept and shown below, because nothing here deletes
@@ -133,6 +150,13 @@ reserialises them sends a different request. `Cmd+Z` reverts it, and a body it c
 rather than being quietly changed. The response pane's pretty-print toggle is the same gesture on the
 other half of the app; that one does reserialise, because a response has already been sent
 ([ADR 031](../decisions/031-an-authored-body-is-re-indented-not-reserialised.md)).
+
+The **Body** tab's type picker offers none, raw, urlencoded, formdata, file and graphql. A
+urlencoded or formdata body is edited as a grid of keys and values, written to `body.content`. A
+formdata row is text with a `value` or a file with a `src`, and switching a row off keeps the rest
+of it. A request that still carries Postman's older `body.urlencoded` or `body.formdata` list is
+edited there instead, and `preman lint` warns about it. A file body takes a path relative to the
+workspace root ([record 103](../decisions/103-a-form-body-lives-in-body-content.md)).
 
 ## Responses
 
@@ -161,3 +185,63 @@ the network cut short instead says so above the list. `preman run` does not stre
 The console drawer logs every call the app makes, not only what the scripts said: each request
 appears where it happened, with the logs and `pm.sendRequest` calls it caused indented under it, and
 expands to show what was sent and what came back.
+
+## Flows
+
+A Postman flow opens on a canvas from the sidebar's **Flows** section, where it is built, run and
+read back. After a run, a request block's **Last run** tab shows a table of what its scripts set in
+the environment, with the value before and after, and whether it was saved. See [Flows](flows.md).
+
+## Settings
+
+**Settings…** (`⌘,`) is in the app menu on macOS and the File menu elsewhere. It opens on
+**Appearance** each time, and the arrow keys move between views in its side list:
+
+- **Preferences**: **Appearance** (themes, density, fonts, and where alerts appear), **Protos**
+  (where a declared proto path is found on this machine), **MCP** (the server agents call; see
+  [Agents over MCP](mcp.md)) and **History** (see [History](history.md)).
+- **This workspace**: **Flows**, the workspace's flow defaults, saved in `.postman/preman.yaml`
+  where the CLI reads them too.
+- **This app**: **Updates** (see [Install](install.md)), **Command line** (the `preman` command that
+  ships with the app), **Diagnostics** (see [The log and debugging](diagnostics.md)) and
+  **Resources** (the CPU and memory of the app's processes, sampled once a second while the view is open).
+
+## Notices
+
+A failure with no pane of its own floats as an alert in a corner of the workspace column, bottom
+right by default. A refused rename, move, duplicate or delete in the sidebar shows there, and so does
+a file that could not be opened or revealed. So does the engine's state: an engine that could not
+open the workspace shows an alert with **Reopen**, and one that is degraded shows a warning.
+
+An alert stays until its close button or `Escape` closes it, and at most three stack at once. Each
+has a button that copies its text. A request's failure is a banner in its editor instead, and a
+setting's failure is a banner in its view. To move alerts to the top right, open **Settings →
+Appearance** and change **Alerts** ([record 097](../decisions/097-window-notices-float-in-a-corner.md)).
+
+## Keyboard shortcuts
+
+| Shortcut                | Action                                                  |
+| ----------------------- | ------------------------------------------------------- |
+| `⌘K`                    | Open the command palette                                |
+| `⌘⇧F`                   | Search the workspace from the sidebar                   |
+| `⌘F`                    | Filter the sidebar, when the focus is not in an editor  |
+| `⌘B`                    | Show or hide the sidebar                                |
+| `⌘,`                    | Open Settings                                           |
+| `⌘Y`                    | Open History                                            |
+| `⌘S`                    | Save the active tab                                     |
+| `⌘↩`                    | Send the active request, or run the active flow         |
+| `⌘T`                    | New request                                             |
+| `⌘W`                    | Close the tab                                           |
+| `⌥⌘W`                   | Close the tab without asking to save                    |
+| `Ctrl+Tab`, `Ctrl+⇧Tab` | Next tab, previous tab                                  |
+| `⌘⇧O`                   | Open a workspace                                        |
+| `Enter`                 | Open the selected sidebar row, or fold a collection     |
+| `F2`                    | Rename the selected flow or flow folder                 |
+| `⌘R`, `⌘⇧R`             | Reload the window, force reload                         |
+| `⌘0`, `⌘=`, `⌘-`        | Actual size, zoom in, zoom out                          |
+| `⌘F`                    | In an editor: find                                      |
+| `⌥⌘F`                   | In an editable editor: find and replace                 |
+| `⌘G` or `F3`            | In an editor: next match; add `⇧` for the previous one  |
+| `Delete` or `Backspace` | On the flow canvas: delete the selected blocks or wire  |
+| `Escape`                | On the flow canvas: cancel a pick or a run, or deselect |
+| `⌘Z`, `⌘⇧Z`             | Undo, redo                                              |
