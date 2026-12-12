@@ -767,6 +767,9 @@ The target is selected in this order:
 TLS is inferred from a `grpcs` or `https` scheme, port `443`, or a `.zalopay.vn` hostname. Use
 `--tls` or `--plaintext` to override the inference.
 
+A target needs a port. The one exception is a `grpcs` or `https` scheme without a port, which
+dials `443`; a port written after it is always kept.
+
 ### When the call is refused
 
 A non-`OK` status exits `2` and prints the status name, the server's message and the trailers. The
