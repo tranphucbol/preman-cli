@@ -37,8 +37,8 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
                         <out> defaults to target/dist, the version to $PREMAN_VERSION
   npm <version> <binaries-dir> <out-dir>
                         the CLI's npm package (npm/pack.mjs)
-  codegen [--check]     the generated themes and the sandbox's script bundles; --check fails
-                        when either is stale instead of rewriting it
+  codegen [--check]     the generated themes, the website's colour tokens and the sandbox's
+                        script bundles; --check fails when one is stale instead of rewriting it
   verify                everything a release needs: the bun checks, `codegen --check`, `check`,
                         `cases`, then both e2e suites
 ";
@@ -64,12 +64,14 @@ const ARCHIVE_FILES: &[&str] = &["README.md", "LICENSE"];
 const DIST_OUT: &str = "target/dist";
 const NPM_PACK: &str = "npm/pack.mjs";
 const SCRIPT_BUNDLES: &str = "crates/preman-scripts/js/build.ts";
+/// The website's colours, written from the app's themes by `site-tokens` (record 120).
+const SITE_TOKENS: &str = "apps/website/src/styles/tokens.css";
 /// The cases were recorded with these unset: picocolors, and the port after it, colours output
 /// for any `CI`, which every runner sets.
 const COLOUR_ENV: &[&str] = &["CI", "FORCE_COLOR", "NO_COLOR"];
 const CHECK_FLAG: &str = "--check";
 /// The root `package.json` scripts over the TypeScript that remains and the docs.
-const BUN_CHECKS: &[&str] = &["typecheck", "lint", "format:check", "test"];
+const BUN_CHECKS: &[&str] = &["typecheck", "lint", "format:check", "test", "website:build"];
 const RELEASE_FLAG: &str = "--release";
 const HEADLESS: &str = "headless";
 const HEADLESS_COMPOSE: &str = "tests/e2e/docker/compose.yml";
@@ -591,6 +593,19 @@ fn codegen(args: &[String]) -> Result {
             "generate-themes",
             "--",
         ])
+        .args(check))?;
+    run(cargo()
+        .args([
+            "run",
+            "--locked",
+            "-q",
+            "-p",
+            "preman-appearance",
+            "--bin",
+            "site-tokens",
+            "--",
+        ])
+        .arg(root().join(SITE_TOKENS))
         .args(check))?;
     run(tool("bun").args(["run", SCRIPT_BUNDLES]).args(check))
 }

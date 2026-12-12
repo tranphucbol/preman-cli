@@ -26,15 +26,16 @@ cargo xtask help                # every build step, in the order CI runs them
 ```sh
 cargo xtask check        # rustfmt, clippy in its three configurations, every cargo test
 cargo xtask cases        # the 741 recorded CLI cases; needs `npm i -g rust-anything@5.0.1`
-bun run typecheck        # the island, its tests, the sandbox and the WebdriverIO suites
-bun run test             # the island's bun tests
+bun run typecheck        # the island, its tests, the sandbox, the website and the WebdriverIO suites
+bun run test             # the island's and the website's bun tests
+bun run website:build    # the website, with its check for broken links
 bun run lint
 bun run format:check
 ```
 
 All of them must be clean. `bun run lint:fix` and `bun run format` are the fixing variants, and
-`cargo xtask codegen` regenerates the themes and the sandbox's script bundles when you change
-their sources; CI fails when either is stale.
+`cargo xtask codegen` regenerates the themes, the website's colours and the sandbox's script
+bundles when you change their sources; CI fails when any of them is stale.
 
 ## Branches
 
@@ -112,6 +113,41 @@ The scenes are in `tests/e2e/media/` and are painted in the `catppuccin-dark` th
 `--theme <id>` to record them in another one. Each GIF must stay under 2 MiB and 25 seconds. When
 every scene passes, the command copies the GIFs from `apps/desktop/media/` over `docs/media/`, which
 the README shows. Commit both copies with the change.
+
+## The guide and the website
+
+The website at <https://tranphucbol.github.io/preman-cli/> is built from `docs/guide/`,
+`docs/reference.md`, `docs/media/` and the README's Documentation index, so it has no copy of the
+docs to keep in step ([120](docs/decisions/120-the-website-is-built-from-the-guide.md)). A new
+guide page goes in that index too, or the build fails. Run it locally with:
+
+```sh
+bun run website          # http://localhost:4321/preman-cli/, rebuilt as you edit
+```
+
+Publishing a release publishes the site. Behaviour lives in the guide page; the README changes only
+for a Highlight, the Quick start or the Documentation index.
+
+### Write the guide
+
+A guide page is read by someone who wants one answer, so it is written as tasks they can follow:
+
+- Open with one or two sentences on what the feature is and where it sits, then the GIF of its main
+  scene when it has one.
+- A `##` heading names an area with a noun ("Flows section", "Runs"). Keep the text of one that
+  exists: links and the website point at its anchor. A `###` heading names a task with a verb, in
+  sentence case ("Create a flow").
+- A task with three or more actions is a numbered list, one action per step, ending with what you
+  see. Name the control first and the shortcut second: "Click **Send** or press `⌘↩`." A task with
+  one or two actions stays a sentence.
+- Modes and options are a list of `**Name**` and what it does, with "Use it when ..." where the
+  choice is not obvious.
+- Say a limit where it applies, in one plain sentence. Write menu paths with `→`:
+  **Settings → Flows**.
+- Write to the reader in the present tense, with preman or the control as the subject. Skip openers
+  such as "In preman, you can", "This section describes" and "Note that".
+- Keep prose paragraphs under 120 words. `apps/website/test/docs.test.ts` checks this, the index
+  and every relative link.
 
 ## Performance budgets
 

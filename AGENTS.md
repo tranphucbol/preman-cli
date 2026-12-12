@@ -34,9 +34,11 @@ lists every command.
   README shows. Commit both in the same commit (records 080, 119)
 - `cargo xtask dist [--target T] [--out DIR]` - CLI binaries and archives into `target/dist`
 - `cargo xtask npm <version> <binaries-dir> <out-dir>` - the npm packages from built binaries
-- `cargo xtask codegen [--check]` - regenerate the themes and the sandbox bundles; `--check` fails
-  when a generated file is stale
+- `cargo xtask codegen [--check]` - regenerate the themes, the website's tokens.css and the sandbox
+  bundles; `--check` fails when a generated file is stale
 - `cargo xtask verify` - everything a release needs, the way `ci.yml` and `release.yml` run it
+- `bun run website`, `bun run website:build` - the docs website (`apps/website`) on a dev server, or
+  built into `apps/website/dist/` with its broken-link check (record 120)
 - `cargo run -p preman -- <args>` - run the CLI from source
 - `bun install` - the TypeScript that remains: the CodeMirror island (`apps/web/island`), the
   sandbox's library bundles (`crates/preman-scripts/js`), and the e2e suites (`tests/e2e`, which
@@ -96,6 +98,10 @@ apps/web/                        the page: Dioxus 0.7 on wasm, served by the she
   src/bridge.rs                  the page's side of the shell: window.__TAURI__ and the engine calls
   island/                        @preman/island: the CodeMirror island, app.css (the tokens and
                                  their why) and shell.css
+apps/website/                    the docs website: Astro + Starlight, deployed to GitHub Pages by
+                                 `website.yml` on a release (record 120). scripts/sync.ts turns
+                                 docs/guide, docs/reference.md and the README index into its pages;
+                                 its colours are tokens.css, which `cargo xtask codegen` writes
 xtask/                           `cargo xtask`; `.cargo/config.toml` holds the alias
 tests/cases/                     the CLI's recorded cases; `replay.sh` replays a build against them
 tests/e2e/                       the desktop's WebdriverIO suites: specs/ (sample engine), live/

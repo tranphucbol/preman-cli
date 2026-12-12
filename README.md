@@ -72,8 +72,8 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
 - [Agents over MCP](docs/guide/mcp.md): turn it on in the app, and a coding agent can list, run and
   edit requests, open and edit tabs in the window, and the window shows which agent did what. What
   an agent writes stays a draft until you save it into the collection.
-- [History](docs/guide/history.md): every request preman sent, from the app, MCP or the CLI, yours and your agents', kept as sent
-  with what came back, to read again, compare or send again.
+- [History](docs/guide/history.md): every request preman sent, from the app, MCP or the CLI, yours and your
+  agents', kept as sent with what came back, to read again, compare or send again.
 - [Mutual TLS and private CAs](docs/reference.md#tls-and-certificates): from flags or
   `.postman/preman.yaml`.
 
@@ -157,57 +157,12 @@ target localhost:9095 [plaintext] (request url) · schema proto-file
 
 ## Flows
 
-A flow is a Postman Flows file, `postman/flows/<name>.flow`, checked in beside the collections:
-blocks that send requests from those collections, wired so one request's response feeds the next.
-preman reads the file Postman writes and runs it locally, no Postman account involved:
-
-```sh
-preman flow run login-profile -e QC --scenario admin --input http_url=http://127.0.0.1:18765
-```
-
-```text
-+0.000  Start    http_url=http://127.0.0.1:18765 user=admin    ok
-+0.022  Login    POST http://127.0.0.1:18765/login  200 · 4 ms  2 tests passed
-+0.027  Profile  GET http://127.0.0.1:18765/profile?tab=main&page=2  200 · 1 ms  1 test passed
-+0.027  Output   "admin"                                       ok
-+0.027  Viewer   {"status":200,"statusText":"OK","headers":{"content-type":"application/json","d…  ok
-output profile = {"status":200,"statusText":"OK","headers":{"content-type":"application/json",…
-output user = "admin"
-Completed in 27 ms. 5 nodes, 5 firings.
-```
-
-The last line says why the run stopped, in a sentence: which block failed and how, which input a
-stuck block was still waiting for, or that it completed. The exit code follows the same rules as
-`preman run`, so a refused connection is `2` and a failed test `4`. `preman flow list` shows every
-flow with its inputs and scenarios, and `preman flow lint` wires every flow without sending
-anything and names what would stop it from running.
-
-In the app, a flow opens on a canvas from the **Flows** section of the sidebar. Its blocks are
-Postman's: a request block names its collection and request, the variables it takes, and where each
-one comes from. Drag a block, wire an output to an input, or add a block from **+ Block**; the edit
-is written to the `.flow` file at once, and `Cmd+Z` undoes it. **Run** streams the run onto the
-cards, each one turning to its status as it fires, and selecting a card shows the packets it took
-and gave.
+A flow is a Postman Flows file, `postman/flows/<name>.flow`, checked in beside the collections. Its
+blocks send requests from those collections, wired so one response feeds the next, and they can
+branch, loop and poll. preman runs it locally, on a canvas in the app or with
+`preman flow run login-profile -e QC`, with no Postman account. See [Flows](docs/guide/flows.md).
 
 <img src="docs/media/flow.gif" alt="Running a flow on the canvas, reading the Login block's output and the run log" width="900">
-
-Beside requests, a flow can branch and loop. If and Condition pick a path with a TypeScript or FQL
-expression, Evaluate computes a value, Validate checks one against a JSON Schema, Delay waits and OR
-joins two branches. For and Repeat run the blocks after them once per item, and Collect gathers the
-answers back into a list in order. A branch not taken is skipped, so a run ends when its work is
-done, and a wire may lead back to poll a request until its answer changes, bounded by `--max-loop`.
-Postman's Data blocks are there too: String, Number, Bool, Null, dates, List and Record hold values
-edited on the card, Select picks a path out of a packet, Template writes text from variables,
-Create and Get Variable carry a value across the canvas, and Get Configuration reads the flow's
-settings with `{{variables}}` from the environment.
-
-<img src="docs/media/polling.gif" alt="A flow polling an order's status: the request runs four times, its pass picker steps back through the answers, and the timeline shows each wait" width="900">
-
-Every run, from the app, the CLI or an agent, is kept as an event log in the history file. The run
-drawer under the canvas reads it as a log or a timeline; scrubbing the timeline replays the canvas
-at that moment, and a packet's **Where this came from** lights its path back to the start.
-`preman flow runs` lists the runs and `preman flow log last` prints one again. See
-[Running from the terminal](docs/guide/cli.md#flows) and [the reference](docs/reference.md#flows).
 
 ## How it works
 
@@ -236,13 +191,16 @@ the record of the port.
 - [Protos](docs/guide/protos.md): a request's `.proto`, the method picker, declaring protos, links.
 - [Importing and copying commands](docs/guide/import-and-copy.md): `curl` and `grpcurl`, in and out.
 - [Migrating from Postman cloud](docs/guide/migrate.md): a cloud workspace onto disk.
+- [Flows](docs/guide/flows.md): building, running and reading back Postman flows, on the canvas and
+  from the terminal.
 
 **The desktop app**
 
-- [The desktop app](docs/guide/desktop.md): workspaces, requests, environments, auth, bodies and
-  responses.
+- [The desktop app](docs/guide/desktop.md): workspaces, requests, tabs, environments, auth, bodies,
+  responses, settings and keyboard shortcuts.
 - [Agents over MCP](docs/guide/mcp.md): letting a coding agent list, run and edit requests.
-- [History](docs/guide/history.md): what preman sent, from the app or the CLI, yours and your agents', and where it is kept.
+- [History](docs/guide/history.md): what preman sent, from the app or the CLI, yours and your
+  agents', and where it is kept.
 - [The log and debugging](docs/guide/diagnostics.md): what the log holds, and where to find it.
 
 **Reference**

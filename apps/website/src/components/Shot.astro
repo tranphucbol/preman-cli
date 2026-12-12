@@ -1,0 +1,27 @@
+---
+// A README GIF at its own size, so the page reserves the box before the file arrives.
+import media from "../generated/media.json";
+import { MEDIA_ROUTE, type MediaSize, withBase } from "../../scripts/site";
+
+interface Props {
+  file: string;
+  alt: string;
+  eager?: boolean;
+  class?: string;
+}
+
+const { file, alt, eager = false, class: className } = Astro.props;
+const size = (media as Record<string, MediaSize>)[file];
+if (!size) throw new Error(`${file} is not in docs/media; the sync copies only the GIFs there.`);
+---
+
+<figure class:list={["site-shot", className]}>
+  <img
+    src={withBase(`${MEDIA_ROUTE}${file}`)}
+    width={size.width}
+    height={size.height}
+    alt={alt}
+    loading={eager ? "eager" : "lazy"}
+    decoding="async"
+  />
+</figure>
