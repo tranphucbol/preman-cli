@@ -52,8 +52,10 @@ Measured on an M4, release builds.
 | workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`    |
 | proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
+| a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
+| a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`         |
 | a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
 | a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |

@@ -8,7 +8,9 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{CatalogNode, DialogAsk, EngineCall, FieldEdit, MethodChoices, PathStep, ProtoOrigin, SpecHealth};
+use protocol::{
+    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, SpecHealth,
+};
 use serde_json::Value;
 
 use crate::body_preview::BodyPreview;
@@ -1425,6 +1427,12 @@ fn TemplateEditor(
     value: String,
     view: BodyView,
     #[props(default)] hint: String,
+    /// A gRPC message's fields for the list; a body has none.
+    #[props(default)]
+    shape: ReadSignal<Option<MessageShape>>,
+    /// Each focus of the editor, for a pane that asks the engine something then.
+    #[props(default)]
+    on_focus: Option<EventHandler<()>>,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
@@ -1451,6 +1459,7 @@ fn TemplateEditor(
             token_clicks: true,
             unresolved,
             variables,
+            shape,
             on_event: move |event: EditorEvent| match event {
                 EditorEvent::Commit { doc } => commit(workspace, &node_id, path, &current, doc),
                 EditorEvent::Focus => {
@@ -1458,6 +1467,9 @@ fn TemplateEditor(
                         focused.set(true);
                     }
                     suggest.want();
+                    if let Some(on_focus) = on_focus {
+                        on_focus.call(());
+                    }
                 }
                 EditorEvent::TokenClick { name, at } => clicked.set(Some(ClickedToken {
                     name,
@@ -1493,8 +1505,38 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let method_path = read_text(&data, field::METHOD_PATH);
+    let schema_location = read_text(&data, field::SCHEMA_LOCATION);
     let message = read_text(&data, field::MESSAGE);
     let environment = session.environment.read().clone().flatten();
+    let mut shape = use_signal(|| None::<MessageShape>);
+    let mut asked = use_signal(|| false);
+    let mut serial = use_signal(|| 0_u32);
+    // Asked on every focus, so an edit to the .proto is in the next list, and again when the method
+    // or the schema changes under an editor that already asked. A failure clears the list: the
+    // proto chip is where a broken schema is reported (record 088), not here.
+    let ask_shape = move |node_id: String| {
+        let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
+        let asking = serial.peek().wrapping_add(1);
+        serial.set(asking);
+        asked.set(true);
+        spawn(async move {
+            let answer = bridge::engine::<MessageShape>(EngineCall::MessageShape { node_id, draft }).await;
+            if *serial.peek() == asking {
+                shape.set(answer.ok());
+            }
+        });
+    };
+    // The node is part of the question: the effect keeps its first closure, so whatever it asks
+    // about must come in through the question rather than be captured. The old shape goes at once:
+    // until the new answer lands, another method's fields would be offered and could be accepted.
+    let question = (node_id.clone(), method_path.clone(), schema_location);
+    use_effect(use_reactive!(|question| {
+        if *asked.peek() {
+            shape.set(None);
+            let mut ask_shape = ask_shape;
+            ask_shape(question.0);
+        }
+    }));
     let generate = {
         let node_id = node_id.clone();
         move || {
@@ -1520,6 +1562,13 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
         }
     };
     let empty = message.trim().is_empty();
+    let on_focus = {
+        let node_id = node_id.clone();
+        move |()| {
+            let mut ask_shape = ask_shape;
+            ask_shape(node_id.clone());
+        }
+    };
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
@@ -1559,6 +1608,8 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                 value: message,
                 view,
                 hint: MESSAGE_HINT,
+                shape,
+                on_focus,
             }
         }
     }

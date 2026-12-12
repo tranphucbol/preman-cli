@@ -154,6 +154,7 @@ impl Engine {
             EngineCall::ListMethods { .. } => EngineResponse::ok(id, &methods(catalog)),
             EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
+            EngineCall::MessageShape { .. } => EngineResponse::ok(id, &sample::message_shape()),
             EngineCall::FlowKinds => EngineResponse::ok(id, &sample::flow_kinds()),
             EngineCall::DynamicVariables => EngineResponse::ok(id, &preman_api::variables::dynamic_variable_names()),
             EngineCall::FlowSchemaFromExample { json } => answer(id, crate::flows::schema_from_example(&json)),

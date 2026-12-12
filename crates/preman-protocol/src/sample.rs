@@ -1,8 +1,8 @@
 //! Catalogs to show before there is an engine to build one.
 
 use crate::{
-    Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, NodeDocument, ORDER_STEP,
-    SnapshotEnvironment,
+    Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, FieldKind, FieldShape,
+    MessageFields, MessageShape, NodeDocument, ORDER_STEP, SnapshotEnvironment,
 };
 
 /// What `scripts/fixtures.ts` writes in place of the machine's absolute root.
@@ -323,9 +323,94 @@ pub fn document(catalog: &Catalog, node_id: &str) -> Option<NodeDocument> {
     })
 }
 
+const SHAPE_ROOT: &str = "test.echo.EchoRequest";
+const SHAPE_META: &str = "test.echo.Meta";
+const SHAPE_ITEM: &str = "test.echo.Item";
+/// The root fields a sample message editor offers: a full list, so a keystroke with it open is
+/// measured against the most the list draws.
+pub const SHAPE_FIELDS: usize = 50;
+const SHAPE_MODES: [&str; 4] = ["MODE_UNSPECIFIED", "SUCCEED", "BUSINESS_FAIL", "TRANSPORT_FAIL"];
+
+fn shape_field(key: &str, kind: FieldKind) -> FieldShape {
+    FieldShape {
+        key: key.to_owned(),
+        kind,
+        repeated: false,
+        map: false,
+        message: None,
+        values: Vec::new(),
+        oneof: None,
+    }
+}
+
+/// The input `message-shape` answers for every sample gRPC request: Echo's four fields first, so
+/// a spec reads the same names as against the real engine, then two nested messages and filler
+/// up to [`SHAPE_FIELDS`].
+pub fn message_shape() -> MessageShape {
+    let mut root = vec![
+        shape_field("text", FieldKind::String),
+        shape_field("amount", FieldKind::Int64),
+        shape_field("trans_id", FieldKind::String),
+        FieldShape {
+            values: SHAPE_MODES.iter().map(|mode| (*mode).to_owned()).collect(),
+            ..shape_field("mode", FieldKind::Enum)
+        },
+        FieldShape {
+            message: Some(SHAPE_META.to_owned()),
+            ..shape_field("meta", FieldKind::Message)
+        },
+        FieldShape {
+            repeated: true,
+            message: Some(SHAPE_ITEM.to_owned()),
+            ..shape_field("items", FieldKind::Message)
+        },
+    ];
+    let filler = SHAPE_FIELDS - root.len();
+    root.extend((1..=filler).map(|n| shape_field(&format!("extra_{n:02}"), FieldKind::String)));
+    let messages = [
+        (SHAPE_ROOT, root),
+        (
+            SHAPE_META,
+            vec![
+                shape_field("source", FieldKind::String),
+                FieldShape {
+                    repeated: true,
+                    ..shape_field("tags", FieldKind::String)
+                },
+            ],
+        ),
+        (
+            SHAPE_ITEM,
+            vec![
+                shape_field("sku", FieldKind::String),
+                shape_field("quantity", FieldKind::Number),
+            ],
+        ),
+    ]
+    .into_iter()
+    .map(|(name, fields)| (name.to_owned(), MessageFields { fields }))
+    .collect();
+    MessageShape {
+        root: SHAPE_ROOT.to_owned(),
+        messages,
+        warnings: Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_the_sample_shape_when_read_then_its_root_has_the_measured_field_count() {
+        let shape = message_shape();
+        assert_eq!(shape.messages[&shape.root].fields.len(), SHAPE_FIELDS);
+        for field in shape.messages.values().flat_map(|message| &message.fields) {
+            if let Some(nested) = &field.message {
+                assert!(shape.messages.contains_key(nested), "{nested}");
+            }
+        }
+    }
 
     #[test]
     fn given_the_samples_when_a_request_is_read_then_each_has_a_document() {

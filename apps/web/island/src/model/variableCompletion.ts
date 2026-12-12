@@ -65,12 +65,16 @@ const VARIABLE_TYPE = "variable";
  * and the list only asks on input, so the arrival opens it itself.
  */
 export function tokenOpenAt(state: EditorState): boolean {
-  const pos = state.selection.main.head;
+  return tokenOpenBefore(state, state.selection.main.head);
+}
+
+/** Whether `pos` sits in an open token, outside a comment: where only a variable name belongs. */
+export function tokenOpenBefore(state: EditorState, pos: number): boolean {
   const line = state.doc.lineAt(pos);
   return OPEN_TOKEN.test(line.text.slice(0, pos - line.from)) && !insideComment(state.doc.toString(), pos);
 }
 
-function insideComment(text: string, pos: number): boolean {
+export function insideComment(text: string, pos: number): boolean {
   return commentRanges(text).some((range) => range.from < pos && pos <= range.to);
 }
 

@@ -259,6 +259,12 @@ impl Live {
                     )
                     .map_err(engine_error),
             ),
+            EngineCall::MessageShape { node_id, draft } => respond(
+                id,
+                self.protos
+                    .message_shape(host, node_id, draft.as_ref())
+                    .map_err(engine_error),
+            ),
             EngineCall::PlanCommand {
                 node_id,
                 environment,
@@ -737,6 +743,28 @@ pub(crate) mod tests {
             .into_result()
             .unwrap();
         assert!(names.iter().any(|name| name == "$guid"), "{names:?}");
+        live.dispose();
+    }
+
+    #[test]
+    fn given_the_echo_request_when_its_shape_is_asked_then_the_page_type_reads_its_mode_values() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let shape: protocol::MessageShape = live
+            .answer(&request(EngineCall::MessageShape {
+                node_id: ECHO.to_owned(),
+                draft: None,
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        let mode = shape.messages[&shape.root]
+            .fields
+            .iter()
+            .find(|field| field.key == "mode")
+            .unwrap();
+        assert_eq!(mode.kind, protocol::FieldKind::Enum);
+        assert!(mode.values.iter().any(|value| value == "BUSINESS_FAIL"), "{mode:?}");
         live.dispose();
     }
 

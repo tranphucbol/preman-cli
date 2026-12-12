@@ -32,7 +32,7 @@ import type { RemoteFind } from "./model/find.js";
 import { tokenOpenAt } from "./model/variableCompletion.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
-import { completionFor, offersOnMount } from "./ui/completion.js";
+import { completionFor, offersData, offersOnMount } from "./ui/completion.js";
 import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
@@ -43,6 +43,7 @@ import {
   jsonTemplate,
   NOTHING_ASKED,
   setUnresolved,
+  setMessageShape,
   setVariables,
   tokenClicks,
   unresolvedField,
@@ -251,13 +252,24 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       case "setVariables": {
         const { names, dynamic } = command.variables;
         const effects: StateEffect<unknown>[] = [setVariables.of({ names, dynamic })];
-        const installing = !offering && (names.length > 0 || dynamic.length > 0);
+        const installing = !offering && offersData(command);
         if (installing) {
           offering = true;
           effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
         }
         view.dispatch({ effects });
         if (installing && !readOnly && view.hasFocus && tokenOpenAt(view.state)) startCompletion(view);
+        return;
+      }
+      case "setMessageShape": {
+        const effects: StateEffect<unknown>[] = [setMessageShape.of(command.shape)];
+        // No list is opened on arrival, unlike names: the shape lands on focus, before any key
+        // is typed, and an explicit open there would offer every field to someone who only clicked.
+        if (!offering && offersData(command)) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
         return;
       }
       case "setVariant":

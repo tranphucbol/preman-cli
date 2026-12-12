@@ -5,6 +5,7 @@
  * `messages_have_the_island_shape` pins the JSON both sides write. Change one, change both.
  */
 
+import type { MessageShape } from "./model/messageCompletion.js";
 import type { Scope } from "./types.js";
 
 export type Variant = "dark" | "light";
@@ -46,6 +47,8 @@ export interface VariablesMessage {
 export type EditorCommand =
   | { readonly type: "setDoc"; readonly doc: string }
   | { readonly type: "setVariables"; readonly variables: VariablesMessage }
+  /** A gRPC message's fields, from the engine; null when the schema did not resolve. */
+  | { readonly type: "setMessageShape"; readonly shape: MessageShape | null }
   | { readonly type: "setVariant"; readonly variant: Variant }
   | { readonly type: "setReadOnly"; readonly readOnly: boolean }
   | { readonly type: "setUnresolved"; readonly unresolved: UnresolvedMessage | null }

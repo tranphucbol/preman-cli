@@ -37,9 +37,9 @@ pub mod update;
 pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
-    EngineResponse, FieldEdit, MethodChoice, MethodChoices, MethodSource, NodeDocument, PathStep, ProtoOrigin,
-    RequestDraft, SchemaDescription, SchemaFailure, SchemaHealth, TextPreview, VariableBinding, VariableLayer,
-    VariableScope, VariableView, VariableWrite,
+    EngineResponse, FieldEdit, FieldKind, FieldShape, MessageFields, MessageShape, MethodChoice, MethodChoices,
+    MethodSource, NodeDocument, PathStep, ProtoOrigin, RequestDraft, SchemaDescription, SchemaFailure, SchemaHealth,
+    TextPreview, VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
@@ -410,6 +410,36 @@ mod tests {
             serde_json::from_str::<EngineCall>(&text).unwrap(),
             EngineCall::DynamicVariables
         );
+    }
+
+    #[test]
+    fn given_a_message_shape_call_when_serialised_then_it_has_the_wire_shape() {
+        let call = EngineCall::MessageShape {
+            node_id: "payment/Echo".to_owned(),
+            draft: None,
+        };
+        let text = serde_json::to_string(&call).unwrap();
+        assert_eq!(text, r#"{"kind":"message-shape","nodeId":"payment/Echo"}"#);
+        assert_eq!(serde_json::from_str::<EngineCall>(&text).unwrap(), call);
+    }
+
+    #[test]
+    fn given_a_field_shape_when_serialised_then_empty_parts_are_left_out() {
+        let field = FieldShape {
+            key: "mode".to_owned(),
+            kind: FieldKind::Enum,
+            repeated: false,
+            map: false,
+            message: None,
+            values: vec!["SUCCEED".to_owned()],
+            oneof: None,
+        };
+        let text = serde_json::to_string(&field).unwrap();
+        assert_eq!(
+            text,
+            r#"{"key":"mode","kind":"enum","repeated":false,"map":false,"values":["SUCCEED"]}"#
+        );
+        assert_eq!(serde_json::from_str::<FieldShape>(&text).unwrap(), field);
     }
 
     #[test]

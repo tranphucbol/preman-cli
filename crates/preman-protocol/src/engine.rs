@@ -132,6 +132,46 @@ pub struct TextPreview {
     pub unsupported: Vec<String>,
 }
 
+/// A request's input message: every message reachable from `root`, once each by full name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageShape {
+    pub root: String,
+    pub messages: std::collections::BTreeMap<String, MessageFields>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageFields {
+    pub fields: Vec<FieldShape>,
+}
+
+/// One field, keyed as Send reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldShape {
+    pub key: String,
+    pub kind: FieldKind,
+    pub repeated: bool,
+    pub map: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oneof: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    String,
+    Bytes,
+    Bool,
+    Number,
+    Int64,
+    Message,
+    Enum,
+}
+
 /// One method the picker offers, with what writing it into a request needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,6 +342,13 @@ pub enum EngineCall {
         at: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         node_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<RequestDraft>,
+    },
+    /// The request's input message as the message editor's list walks it: fields and enum values,
+    /// from the schema `MessageSkeleton` would build from, read from `draft` when the tab has one.
+    MessageShape {
+        node_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
     },

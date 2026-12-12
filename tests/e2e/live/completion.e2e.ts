@@ -119,6 +119,29 @@ describe("the completion lists", () => {
     );
   });
 
+  it("givenTheEchoMessage_whenANewKeyIsStarted_thenItsMissingFieldsAreOffered", async () => {
+    // closeBrackets closes each quote and brace as it opens, and typing the closer steps over it.
+    await retype('{"text": "a", "');
+    await expect($(LIST)).toBeDisplayed();
+    const labels = (await offered()).map((option) => option.label).sort();
+    // The fields of EchoRequest the message does not have yet, as Send's JSON names them.
+    expect(labels).toEqual(["amount", "mode", "trans_id"]);
+    await shoot("completion-message-fields");
+  });
+
+  it("givenTheModeValue_whenItsQuoteIsTyped_thenTheModeValuesAreOffered", async () => {
+    await retype('{"mode": "');
+    await expect($(LIST)).toBeDisplayed();
+    const labels = (await offered()).map((option) => option.label);
+    expect(labels).toEqual(expect.arrayContaining(["SUCCEED", "BUSINESS_FAIL"]));
+    for (const key of "SU") await browser.keys(key);
+    await expect($(LIST)).toHaveText(expect.stringContaining("SUCCEED"));
+    await browser.pause(LIST_SETTLE_MS);
+    await browser.keys("Enter");
+    await expect($(LIST)).not.toBeExisting();
+    await expect($(MESSAGE)).toHaveText('{"mode": "SUCCEED"}');
+  });
+
   it("givenTheAuthorityField_whenDoubleBracesAreTyped_thenTheListOffersGrpcUrl", async () => {
     await retypeField(AUTHORITY, "{{grp");
     await expect($(FIELD_LIST)).toBeDisplayed();

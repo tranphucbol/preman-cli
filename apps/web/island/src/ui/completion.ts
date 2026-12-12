@@ -12,7 +12,7 @@
 import { autocompletion } from "@codemirror/autocomplete";
 import type { Extension } from "@codemirror/state";
 
-import type { Language } from "../protocol.js";
+import type { EditorCommand, Language } from "../protocol.js";
 
 /** Options drawn at once. The sidebar filter's cap: a longer list is a query to narrow, not read. */
 export const MAX_RENDERED = 50;
@@ -44,4 +44,19 @@ export function offersOnMount(language: Language): boolean {
 /** The list an editor carries: one only while it has something to offer and can be edited. */
 export function completionFor(offering: boolean, readOnly: boolean): Extension {
   return offering && !readOnly ? completionExtension() : [];
+}
+
+/**
+ * Whether a command hands an editor its first thing to offer, which installs the list: any variable
+ * name or generator, or a message shape. A failed shape is null and installs nothing.
+ */
+export function offersData(command: EditorCommand): boolean {
+  switch (command.type) {
+    case "setVariables":
+      return command.variables.names.length > 0 || command.variables.dynamic.length > 0;
+    case "setMessageShape":
+      return command.shape !== null;
+    default:
+      return false;
+  }
 }

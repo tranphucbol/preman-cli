@@ -55,6 +55,11 @@ pub enum EditorCommand {
     SetVariables {
         variables: VariablesMessage,
     },
+    /// A gRPC message's fields and enum values (record 117); `None` when the schema did not
+    /// resolve, which clears a shape sent before.
+    SetMessageShape {
+        shape: Option<protocol::MessageShape>,
+    },
     Focus,
     /// Select a range, in UTF-16 units, and scroll it to the middle.
     Reveal {
@@ -220,6 +225,9 @@ pub fn CodeEditor(
     /// The names its list offers after `{{`; `None` until the editor's first focus asked for them.
     #[props(default)]
     variables: ReadSignal<Option<VariableNames>>,
+    /// The fields its list offers in a gRPC message; `None` until the engine answered.
+    #[props(default)]
+    shape: ReadSignal<Option<protocol::MessageShape>>,
     /// Each change moves the caret into the editor.
     #[props(default)]
     focus_requests: ReadSignal<u32>,
@@ -300,6 +308,13 @@ pub fn CodeEditor(
                     variables: names.into(),
                 });
             }
+            // An island starts with no shape, so a `None` here has nothing to clear.
+            let shape = shape.peek().clone();
+            if shape.is_some()
+                && let Some(island) = slot.borrow().as_ref()
+            {
+                island.post(&EditorCommand::SetMessageShape { shape });
+            }
         }
     };
 
@@ -346,6 +361,10 @@ pub fn CodeEditor(
                 });
             }
         });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || post(EditorCommand::SetMessageShape { shape: shape() }));
     }
     {
         let post = post.clone();
@@ -462,6 +481,32 @@ mod tests {
                 }
             }),
             r#"{"type":"setVariables","variables":{"names":[{"name":"greeting","scope":"environment","layer":"LOCAL"}],"dynamic":["$guid"]}}"#
+        );
+        let mode = protocol::FieldShape {
+            key: "mode".into(),
+            kind: protocol::FieldKind::Enum,
+            repeated: false,
+            map: false,
+            message: None,
+            values: vec!["SUCCEED".into()],
+            oneof: None,
+        };
+        let shape = protocol::MessageShape {
+            root: "test.echo.EchoRequest".into(),
+            messages: [(
+                "test.echo.EchoRequest".to_owned(),
+                protocol::MessageFields { fields: vec![mode] },
+            )]
+            .into(),
+            warnings: Vec::new(),
+        };
+        assert_eq!(
+            json(EditorCommand::SetMessageShape { shape: Some(shape) }),
+            r#"{"type":"setMessageShape","shape":{"root":"test.echo.EchoRequest","messages":{"test.echo.EchoRequest":{"fields":[{"key":"mode","kind":"enum","repeated":false,"map":false,"values":["SUCCEED"]}]}},"warnings":[]}}"#
+        );
+        assert_eq!(
+            json(EditorCommand::SetMessageShape { shape: None }),
+            r#"{"type":"setMessageShape","shape":null}"#
         );
         let init = EditorInit {
             doc: "{}".into(),

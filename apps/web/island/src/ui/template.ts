@@ -53,6 +53,7 @@ import { type Input, Parser, type PartialParse, type TreeFragment } from "@lezer
 
 import { VARIABLE_TOKEN_SOURCE } from "../model/tokenSource.js";
 import { BLOCK_CLOSE, BLOCK_OPEN, LINE_COMMENT, commentRanges, maskComments } from "../model/comments.js";
+import { messageCompletions, type MessageShape } from "../model/messageCompletion.js";
 import { tokenAt } from "../model/tokens.js";
 import { NO_NAMES, variableCompletions, type VariableNames } from "../model/variableCompletion.js";
 
@@ -370,6 +371,22 @@ export const variablesField = StateField.define<VariableNames>({
 const variableSource: CompletionSource = (context) =>
   variableCompletions(context.state.field(variablesField, false) ?? NO_NAMES)(context);
 
+/** How a gRPC message's shape reaches its editor: the page asks the engine on the editor's focus. */
+export const setMessageShape = StateEffect.define<MessageShape | null>();
+
+/** Module-level for the reason `variablesField` is; null where no shape was sent or it failed. */
+export const shapeField = StateField.define<MessageShape | null>({
+  create: () => null,
+  update: (value, transaction) => {
+    let next = value;
+    for (const effect of transaction.effects) if (effect.is(setMessageShape)) next = effect.value;
+    return next;
+  },
+});
+
+const messageSource: CompletionSource = (context) =>
+  messageCompletions(context.state.field(shapeField, false) ?? null)(context);
+
 /**
  * `Prec.highest` is not a detail, and it is the opposite of what reading the docs suggests.
  * Overlapping mark decorations nest, and `color` on the *innermost* span is what the reader sees —
@@ -398,7 +415,9 @@ export function jsonTemplate(unresolved?: StateField<UnresolvedNames>): Language
       : [unresolved, linter((view) => unresolvedDiagnostics(view.state.doc.toString(), view.state.field(unresolved)))];
   return new LanguageSupport(templateJsonLanguage, [
     templateJsonLanguage.data.of({ commentTokens: COMMENT_TOKENS, autocomplete: variableSource }),
+    templateJsonLanguage.data.of({ autocomplete: messageSource }),
     variablesField,
+    shapeField,
     Prec.highest(tokenPainter),
     Prec.highest(commentPainter),
     ...lint,

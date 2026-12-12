@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "bun:test";
 
-import { completionFor, offersOnMount } from "../src/ui/completion.js";
+import { completionFor, offersData, offersOnMount } from "../src/ui/completion.js";
 import { SELECTING_CLASS, THEME_SPEC } from "../src/ui/editorTheme.js";
 
 /** The class CodeMirror's own base theme reaches the focused band through. Five classes deep. */
@@ -114,5 +114,18 @@ describe("the completion list's install", () => {
     for (const language of ["json", "json-template", "javascript", "yaml", "text"] as const) {
       expect(completionFor(offersOnMount(language), false)).toEqual([]);
     }
+  });
+
+  it("givenAMessageShape_whenSent_thenItInstallsTheListAndAFailedOneDoesNot", () => {
+    const shape = { root: "a.B", messages: { "a.B": { fields: [] } }, warnings: [] };
+    expect(offersData({ type: "setMessageShape", shape })).toBe(true);
+    expect(offersData({ type: "setMessageShape", shape: null })).toBe(false);
+  });
+
+  it("givenVariables_whenSent_thenOnlyANonEmptyListInstallsTheList", () => {
+    const name = { name: "greeting", scope: "environment" as const, layer: "LOCAL" };
+    expect(offersData({ type: "setVariables", variables: { names: [name], dynamic: [] } })).toBe(true);
+    expect(offersData({ type: "setVariables", variables: { names: [], dynamic: ["$guid"] } })).toBe(true);
+    expect(offersData({ type: "setVariables", variables: { names: [], dynamic: [] } })).toBe(false);
   });
 });
