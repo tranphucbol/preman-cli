@@ -1,6 +1,7 @@
 # 111: The page's size budget takes the logic blocks
 
-Status: Accepted; amends 106 (the two size budgets only)
+Status: Accepted; amends 106 (the two size budgets only); its two budgets are raised by
+[117](117-the-editors-suggest-what-the-engine-knows.md)
 
 ## Decision
 

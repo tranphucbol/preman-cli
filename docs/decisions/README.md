@@ -720,6 +720,8 @@ and deployed when a release is published.
 gRPC message's fields and enum values, and in scripts the `pm` API, `require()`'s packages, the
 names a `pm.<scope>.get` reads and the sandbox's built-ins. Variables, generators and message fields
 come from the engine; the header list and the `pm` tree are written in the page, and the tree is
-pinned to the sandbox's real surface. No variable's value is shown.
+pinned to the sandbox's real surface. No variable's value is shown. It also raises 111's page
+budgets to 4.25 MiB of wasm and 5.25 MiB in all: the suggestions put the wasm 74 KB over 4 MiB,
+spread over the page's own code with no cheap cut.
 
 `TEMPLATE.md` is the shape of a new one.

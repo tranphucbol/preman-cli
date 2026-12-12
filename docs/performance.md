@@ -68,8 +68,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4MiB†         | 4,068,356B (1.55MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5MiB†         | 4,985,843B (1.84MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4.25MiB†      | 4,268,385B (1.62MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5.25MiB†      | 5,207,594B (1.92MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -104,6 +104,10 @@ the 2.5MiB and 3.5MiB this table held; the canvas adds 588,651B of wasm (+18.6%)
 with the flow's logic and loop blocks, 2026-12-07
 ([decision 111](decisions/111-the-page-budget-takes-the-logic-blocks.md)), from 3.75MiB and
 4.75MiB: the flows work before them weighed 3,926,398B of wasm, and they add 84,909B (+2.2%).
+Raised a third time with the editors' suggestions, 2026-12-12
+([decision 117](decisions/117-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
+the page before them weighed 4,173,343B of wasm and 5,091,776B in all, and they add 95,042B of
+wasm (+2.3%) and 115,818B in all.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
