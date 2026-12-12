@@ -134,6 +134,7 @@ code, each naming the ADRs it came from.
 | [118](118-the-token-box-moves-a-value-between-layers.md)                   | The token box moves a value between layers                                                 |
 | [119](119-readme-gifs-are-painted-in-catppuccin.md)                        | The README GIFs are painted in Catppuccin                                                  |
 | [120](120-the-website-is-built-from-the-guide.md)                          | The website is built from the guide                                                        |
+| [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -714,5 +715,13 @@ canvas, and copies them over `docs/media/` once every scene passes; 080 copied t
 120 publishes the guide as a website on GitHub Pages, generated from `docs/` at build time with no
 copy of its own, coloured by the app's Catppuccin tokens and laid out after Raycast's `DESIGN.md`,
 and deployed when a release is published.
+
+121 makes the editors suggest as you type: variable names after `{{`, header names and values, a
+gRPC message's fields and enum values, and in scripts the `pm` API, `require()`'s packages, the
+names a `pm.<scope>.get` reads and the sandbox's built-ins. Variables, generators and message fields
+come from the engine; the header list and the `pm` tree are written in the page, and the tree is
+pinned to the sandbox's real surface. No variable's value is shown. It also raises 111's page
+budgets to 4.5 MiB of wasm and 5.25 MiB in all: the suggestions put the wasm 114 KB over 4 MiB,
+spread over the page's own code with no cheap cut.
 
 `TEMPLATE.md` is the shape of a new one.

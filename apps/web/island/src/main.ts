@@ -6,7 +6,7 @@
  * the Dioxus page may know about it. The find bar is React, so React comes with it, mounted into
  * the one panel CodeMirror opens for it and nowhere else.
  */
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { closeBrackets, closeBracketsKeymap, startCompletion } from "@codemirror/autocomplete";
 import { history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -14,7 +14,7 @@ import { xml } from "@codemirror/lang-xml";
 import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension, type StateField } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, type StateEffect, type StateField } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -29,18 +29,23 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import type { RemoteFind } from "./model/find.js";
+import { tokenOpenAt } from "./model/variableCompletion.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
+import { completionFor, offersData, offersOnMount } from "./ui/completion.js";
 import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
 import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
 import { fql } from "./ui/fql.js";
+import { scriptJavascript, setScriptContext } from "./ui/script.js";
 import { shellCommand } from "./ui/shell.js";
 import {
   jsonTemplate,
   NOTHING_ASKED,
   setUnresolved,
+  setMessageShape,
+  setVariables,
   tokenClicks,
   unresolvedField,
   type UnresolvedNames,
@@ -60,7 +65,7 @@ const LANGUAGE_EXTENSION: Record<Language, (unresolved?: StateField<UnresolvedNa
   json: () => json(),
   "json-template": (unresolved) => jsonTemplate(unresolved),
   yaml: () => yaml(),
-  javascript: () => javascript(),
+  javascript: () => scriptJavascript(),
   typescript: () => javascript({ typescript: true }),
   fql: () => fql(),
   xml: () => xml(),
@@ -87,6 +92,10 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   const language$ = new Compartment();
   const theme$ = new Compartment();
   const editable$ = new Compartment();
+  const completion$ = new Compartment();
+  // A language with its own list carries it from the start; one fed by the engine gets it on the
+  // first answer that has something in it, like the linter below.
+  let offering = offersOnMount(init.language);
   // Installed on the first answer and not before: a linter over a document nobody asked about
   // costs a typing burst its worst keystroke (`CodeEditor.tsx`), and can report nothing.
   let lint: StateField<UnresolvedNames> | null = null;
@@ -177,6 +186,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         ...(init.gutter ? [lineNumbers(), highlightActiveLineGutter(), foldGutter()] : []),
         ...(init.placeholder === "" ? [] : [placeholderExtension(init.placeholder)]),
         editable$.of(editability(init.readOnly)),
+        completion$.of(completionFor(offering, init.readOnly)),
         ...(init.tokenClicks
           ? [
               tokenClicks((name, at) => {
@@ -201,6 +211,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
               commit(instance);
             };
             focusedFlush = ownFlush;
+            emit({ type: "focus" });
             return false;
           },
           blur: (_event, instance) => {
@@ -239,12 +250,49 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         view.scrollDOM.scrollTop = SCROLL_TOP;
         return;
       }
+      case "setVariables": {
+        const { names, dynamic } = command.variables;
+        const effects: StateEffect<unknown>[] = [setVariables.of({ names, dynamic })];
+        const installing = !offering && offersData(command);
+        if (installing) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
+        if (installing && !readOnly && view.hasFocus && tokenOpenAt(view.state)) startCompletion(view);
+        return;
+      }
+      case "setMessageShape": {
+        const effects: StateEffect<unknown>[] = [setMessageShape.of(command.shape)];
+        // No list is opened on arrival, unlike names: the shape lands on focus, before any key
+        // is typed, and an explicit open there would offer every field to someone who only clicked.
+        if (!offering && offersData(command)) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
+        return;
+      }
+      case "setScriptContext": {
+        const effects: StateEffect<unknown>[] = [setScriptContext.of(command.context)];
+        if (!offering && offersData(command)) {
+          offering = true;
+          effects.push(completion$.reconfigure(completionFor(offering, readOnly)));
+        }
+        view.dispatch({ effects });
+        return;
+      }
       case "setVariant":
         view.dispatch({ effects: theme$.reconfigure(THEMES[command.variant]) });
         return;
       case "setReadOnly":
         readOnly = command.readOnly;
-        view.dispatch({ effects: editable$.reconfigure(editability(command.readOnly)) });
+        view.dispatch({
+          effects: [
+            editable$.reconfigure(editability(command.readOnly)),
+            completion$.reconfigure(completionFor(offering, command.readOnly)),
+          ],
+        });
         renderFind();
         return;
       case "setUnresolved": {

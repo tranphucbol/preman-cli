@@ -8,7 +8,9 @@
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{CatalogNode, DialogAsk, EngineCall, FieldEdit, MethodChoices, PathStep, ProtoOrigin, SpecHealth};
+use protocol::{
+    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, SpecHealth,
+};
 use serde_json::Value;
 
 use crate::body_preview::BodyPreview;
@@ -37,8 +39,10 @@ use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
     edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_text_form, lacks_method,
-    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, steps,
+    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase,
+    steps,
 };
+use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::open_file::open_file;
 use crate::palette::{PaletteDialog, PaletteIds};
@@ -1018,6 +1022,7 @@ fn PairPane(
     field: &'static str,
     noun: &'static str,
     #[props(default)] nested: bool,
+    #[props(default)] headers: bool,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let holder = if nested {
@@ -1058,6 +1063,7 @@ fn PairPane(
             pairs,
             noun,
             toggles: true,
+            headers,
             on_toggle: move |(at, disabled): (usize, bool)| {
                 if let Some(pair) = toggle.pairs.get(at) {
                     s1(edit_pair_enabled(field, &toggle, pair, disabled));
@@ -1124,7 +1130,7 @@ fn HeadersPane(node_id: String, data: Value) -> Element {
                 }
             },
         }
-        PairPane { node_id, data, field: "headers", noun: "header" }
+        PairPane { node_id, data, field: "headers", noun: "header", headers: true }
     }
 }
 
@@ -1423,12 +1429,23 @@ fn TemplateEditor(
     value: String,
     view: BodyView,
     #[props(default)] hint: String,
+    /// A gRPC message's fields for the list; a body has none.
+    #[props(default)]
+    shape: ReadSignal<Option<MessageShape>>,
+    /// Each focus of the editor, for a pane that asks the engine something then.
+    #[props(default)]
+    on_focus: Option<EventHandler<()>>,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
     let mut unresolved = use_signal(|| None::<Unresolved>);
     let mut clicked = use_signal(|| None::<ClickedToken>);
+    let suggest = crate::suggest::use_suggest();
+    // Only an editor that took the focus is handed names: its island installs the list on the
+    // first answer, and one nobody focused should carry none (record 121).
+    let mut focused = use_signal(|| false);
+    let variables = use_memo(move || if focused() { suggest.names() } else { None });
     if view == BodyView::Preview {
         return rsx! {
             BodyPreview { text: value, on_resolved: move |names| unresolved.set(Some(names)) }
@@ -1443,8 +1460,19 @@ fn TemplateEditor(
             placeholder: hint,
             token_clicks: true,
             unresolved,
+            variables,
+            shape,
             on_event: move |event: EditorEvent| match event {
                 EditorEvent::Commit { doc } => commit(workspace, &node_id, path, &current, doc),
+                EditorEvent::Focus => {
+                    if !*focused.peek() {
+                        focused.set(true);
+                    }
+                    suggest.want();
+                    if let Some(on_focus) = on_focus {
+                        on_focus.call(());
+                    }
+                }
                 EditorEvent::TokenClick { name, at } => clicked.set(Some(ClickedToken {
                     name,
                     at: Anchor {
@@ -1479,8 +1507,38 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let method_path = read_text(&data, field::METHOD_PATH);
+    let schema_location = read_text(&data, field::SCHEMA_LOCATION);
     let message = read_text(&data, field::MESSAGE);
     let environment = session.environment.read().clone().flatten();
+    let mut shape = use_signal(|| None::<MessageShape>);
+    let mut asked = use_signal(|| false);
+    let mut serial = use_signal(|| 0_u32);
+    // Asked on every focus, so an edit to the .proto is in the next list, and again when the method
+    // or the schema changes under an editor that already asked. A failure clears the list: the
+    // proto chip is where a broken schema is reported (record 088), not here.
+    let ask_shape = move |node_id: String| {
+        let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
+        let asking = serial.peek().wrapping_add(1);
+        serial.set(asking);
+        asked.set(true);
+        spawn(async move {
+            let answer = bridge::engine::<MessageShape>(EngineCall::MessageShape { node_id, draft }).await;
+            if *serial.peek() == asking {
+                shape.set(answer.ok());
+            }
+        });
+    };
+    // The node is part of the question: the effect keeps its first closure, so whatever it asks
+    // about must come in through the question rather than be captured. The old shape goes at once:
+    // until the new answer lands, another method's fields would be offered and could be accepted.
+    let question = (node_id.clone(), method_path.clone(), schema_location);
+    use_effect(use_reactive!(|question| {
+        if *asked.peek() {
+            shape.set(None);
+            let mut ask_shape = ask_shape;
+            ask_shape(question.0);
+        }
+    }));
     let generate = {
         let node_id = node_id.clone();
         move || {
@@ -1506,6 +1564,13 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
         }
     };
     let empty = message.trim().is_empty();
+    let on_focus = {
+        let node_id = node_id.clone();
+        move |()| {
+            let mut ask_shape = ask_shape;
+            ask_shape(node_id.clone());
+        }
+    };
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
@@ -1545,6 +1610,8 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                 value: message,
                 view,
                 hint: MESSAGE_HINT,
+                shape,
+                on_focus,
             }
         }
     }
@@ -1682,6 +1749,11 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
+    // Names for `pm.environment.get('…')` and its siblings, asked for on focus as a template
+    // editor asks for them.
+    let suggest = crate::suggest::use_suggest();
+    let mut focused = use_signal(|| false);
+    let variables = use_memo(move || if focused() { suggest.names() } else { None });
     let types = if is_grpc(&data) {
         &GRPC_SCRIPT_TYPES[..]
     } else {
@@ -1699,6 +1771,7 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let code = active.code.clone();
     let editing = active.clone();
     let editor_node = node_id.clone();
+    let script = Some(ScriptContext::new(is_grpc(&data), script_phase(&active.r#type)));
     rsx! {
         div { class: "flex min-h-0 flex-1",
             div {
@@ -1745,16 +1818,23 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
                             variant,
                             language: CodeLanguage::Javascript,
                             placeholder: SCRIPT_PLACEHOLDER,
+                            script,
+                            variables,
                             on_event: {
                                 let node_id = editor_node.clone();
                                 let data = data.clone();
                                 let editing = editing.clone();
-                                move |event: EditorEvent| {
-                                    if let EditorEvent::Commit { doc } = event
-                                        && doc != editing.code
-                                    {
+                                move |event: EditorEvent| match event {
+                                    EditorEvent::Commit { doc } if doc != editing.code => {
                                         apply(workspace, &node_id, edit_script(&data, &editing, &doc));
                                     }
+                                    EditorEvent::Focus => {
+                                        if !*focused.peek() {
+                                            focused.set(true);
+                                        }
+                                        suggest.want();
+                                    }
+                                    _ => {}
                                 }
                             },
                         }

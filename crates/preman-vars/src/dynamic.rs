@@ -173,7 +173,9 @@ static SUPPORTED_NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     names
 });
 
-fn supported_names() -> &'static [&'static str] {
+/// Every generator name, sorted. Infallible, unlike the ported `supported_dynamic_variables`, for a
+/// caller that is not a port of anything.
+pub fn supported_names() -> &'static [&'static str] {
     &SUPPORTED_NAMES
 }
 
