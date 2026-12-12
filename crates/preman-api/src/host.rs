@@ -42,7 +42,7 @@ use crate::import::{CommandFormat, ImportPlan, PlanImportArgs, apply_import_plan
 use crate::mutate::{self, FieldEdit, RequestKind};
 use crate::variables::{
     TextPreview, VariableView, preview_text, read_variables, write_collection_variable,
-    write_environment_value,
+    write_environment_value, write_globals_value,
 };
 use crate::watch::{DEFAULT_DEBOUNCE, WorkspaceWatch, watch_workspace};
 
@@ -202,6 +202,7 @@ pub struct Moved {
 pub enum VariableScope {
     Environment,
     Collection,
+    Globals,
 }
 
 /// `VariableWrite`.
@@ -834,6 +835,7 @@ impl EngineHost {
                 };
                 write_environment_value(root, environment, &write.key, &write.value)?;
             }
+            VariableScope::Globals => write_globals_value(root, &write.key, &write.value)?,
         }
         read_variables(root, write.environment.as_deref(), write.at.as_deref())
     }

@@ -10,6 +10,7 @@ const COLLECTION = join(WORKSPACE, "postman", "collections", "payment");
 const PING_FILE = join(COLLECTION, "Ping.request.yaml");
 const ENVIRONMENTS = join(WORKSPACE, "postman", "environments");
 const ENVIRONMENT_FILE = join(ENVIRONMENTS, "LOCAL.environment.yaml");
+const GLOBALS_FILE = join(WORKSPACE, "postman", "globals", "workspace.globals.yaml");
 const FIXTURE_ROWS = ["payment", "Ping", "Echo", "Legacy Http", "Descriptor Only", "nested", "Deep Echo"];
 const PING_URL = 'url: "{{grpc_url}}"';
 /** Every line of Ping but its url, which each test below rewrites. */
@@ -223,6 +224,40 @@ describe("a real workspace", () => {
     await expect($("#token-box")).not.toBeExisting();
   });
 
+  it("givenANameDefinedNowhere_whenAddedToGlobals_thenTheGlobalsFileTakesIt", async () => {
+    await $("#auth-credential-token").setValue("{{added_global}}");
+    await $("#auth-pane").click();
+    await clickPill("#auth-pane [data-token-from]");
+    await expect($("#token-box")).toHaveAttribute("data-token", "added_global");
+    await $("#token-define-value").setValue("from-the-box");
+    await $("#token-add-to").click();
+    await expect($("#token-add-environment")).toHaveText("LOCAL", { containing: true });
+    await expect($("#token-add-collection")).toBeDisplayed();
+    await expect($("#token-add-globals")).toBeDisplayed();
+    await screenshot("token-box-add-to.png");
+    await $("#token-add-globals").click();
+    await waitForText(GLOBALS_FILE, (text) => text.includes("added_global") && text.includes("from-the-box"));
+    await expect($("#token-value")).toHaveValue("from-the-box");
+    await expect($("#token-status")).toHaveText(SAVED);
+    await screenshot("token-box-added-to-globals.png");
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
+  });
+
+  it("givenANameDefinedNowhere_whenSwitchEnvironmentIsPressed_thenTheEnvironmentsOpenInTheBox", async () => {
+    await $("#auth-credential-token").setValue("{{defined_nowhere}}");
+    await $("#auth-pane").click();
+    await clickPill("#auth-pane [data-token-from]");
+    await $("#token-switch-environment").click();
+    const local = $("#token-environments [data-environment='LOCAL']");
+    await expect(local).toHaveAttribute("aria-pressed", "true");
+    await screenshot("token-box-switch-environment.png");
+    await local.click();
+    await expect($("#token-environments")).not.toBeExisting();
+    await browser.keys("Escape");
+    await expect($("#token-box")).not.toBeExisting();
+  });
+
   it("givenTheVariablesOverlay_whenAValueIsEdited_thenTheEnvironmentFileChanges", async () => {
     await pick("#environment-select", "LOCAL");
     await $("#environment-variables").click();
@@ -305,9 +340,13 @@ async function clickPill(selector: string): Promise<void> {
 }
 
 async function waitForEnvironment(holds: (text: string) => boolean): Promise<void> {
-  await browser.waitUntil(() => Promise.resolve(holds(readFileSync(ENVIRONMENT_FILE, "utf8"))), {
+  await waitForText(ENVIRONMENT_FILE, holds);
+}
+
+async function waitForText(path: string, holds: (text: string) => boolean): Promise<void> {
+  await browser.waitUntil(() => Promise.resolve(existsSync(path) && holds(readFileSync(path, "utf8"))), {
     timeout: DISK_TIMEOUT_MS,
-    timeoutMsg: "the environment file never took the value",
+    timeoutMsg: `${path} never took the value`,
   });
 }
 

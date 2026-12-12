@@ -94,6 +94,13 @@ A `{{token}}` in a field preman sends is painted as a pill; clicking it opens a 
 the name resolves and lets you change it there. The value is written when you press `Enter` or leave
 the field: until then the line above it says **Enter to save**, then **Saving…**, then **Saved**.
 
+A name defined nowhere opens the box Postman shows: type a value, then **Add to** lists the chosen
+environment, the request's collection and globals, the one that would win first; `Enter` adds it to
+that first one. With no environment chosen, **Select** picks one inside the box and **Create one**
+makes a new one. If the name is defined in another environment, **Switch environment** chooses it
+from the same list, and the box reads the name again. Globals are written to
+`postman/globals/workspace.globals.yaml`, which is created on the first one.
+
 ## Auth
 
 The **Auth** sub-tab picks a type — **No Auth**, **Bearer Token**, **Basic Auth** or **API Key** —

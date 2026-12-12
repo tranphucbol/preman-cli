@@ -372,6 +372,17 @@ differs from the file, _Saving…_ while the write is out, and a check with _Sav
 `SAVED_FOR_MS` after. The slot is always there, so a word arriving never moves the field. The write
 outlives the box (`spawn_forever`), because the click outside that closes it also commits.
 
+A name defined nowhere gets Postman's box (record 117): _Not defined_ on the label's line, an
+_Enter value_ field, then a neutral chrome **Add to** button with a caret on the left and a
+`text-2xs` accent link, _Variables in request_, on the right. Add to opens its list inside the box,
+never a second floating surface, so the box's own outside press still closes everything: one row
+of the density's `h-control` per writable layer, winner first, each with the layer's initial in a
+`bg-control` square, its name, and the kind of layer in `ink-faint` on the right. With no
+environment chosen a faint line heads the list, _No environment selected._, with **Select** and
+**Create one** as accent links. The footer is one faint line, _Variable defined already? Switch
+environment_; Select and Switch environment open the environments as the same rows, the chosen one
+with a check.
+
 ## Islands
 
 The default window style (ADR 058). The shell's three panes — sidebar, editor, console — are rounded

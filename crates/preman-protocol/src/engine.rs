@@ -73,12 +73,13 @@ pub enum RequestDraft {
     Text { text: String },
 }
 
-/// Which layer a variable write lands in. Globals are read-only.
+/// Which layer a variable write lands in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VariableScope {
     Environment,
     Collection,
+    Globals,
 }
 
 /// A layer the variable editors write to and the value to put there. `environment` and `at` are

@@ -21,7 +21,7 @@ use crate::model::stream::row_window;
 use crate::popover::{Align, Anchor};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
-use crate::token_box::{ClickedToken, GLOBALS_READ_ONLY_HINT, TokenBox, session_environment};
+use crate::token_box::{ClickedToken, READ_ONLY_HINT, TokenBox, session_environment};
 use crate::workspace::WorkspaceStore;
 
 const OVERSCAN: usize = 12;
@@ -166,17 +166,16 @@ pub fn VariablesPane(environment: Option<String>, on_dismiss: EventHandler<()>) 
         let environment = environment.clone();
         let at = at.clone();
         move |(layer, key, value): (VariableLayer, String, String)| {
-            let collection = layer.scope == "collection";
+            let scope = match layer.scope.as_str() {
+                "collection" => protocol::VariableScope::Collection,
+                "globals" => protocol::VariableScope::Globals,
+                _ => protocol::VariableScope::Environment,
+            };
             let write = VariableWrite {
-                scope: if collection {
-                    protocol::VariableScope::Collection
-                } else {
-                    protocol::VariableScope::Environment
-                },
-                environment: if collection {
-                    environment.clone()
-                } else {
-                    Some(layer.label.clone())
+                scope,
+                environment: match scope {
+                    protocol::VariableScope::Environment => Some(layer.label.clone()),
+                    protocol::VariableScope::Collection | protocol::VariableScope::Globals => environment.clone(),
                 },
                 at: at.clone(),
                 key,
@@ -347,7 +346,7 @@ fn Table(view: VariableView, on_commit: EventHandler<(VariableLayer, String, Str
             }
             match writable {
                 None => rsx! {
-                    p { class: "shrink-0 border-t border-line px-gutter py-1.5 text-2xs text-ink-faint", "{GLOBALS_READ_ONLY_HINT}" }
+                    p { class: "shrink-0 border-t border-line px-gutter py-1.5 text-2xs text-ink-faint", "{READ_ONLY_HINT}" }
                 },
                 Some(layer) => rsx! {
                     AddRow { layer, template: template.clone(), columns, on_commit }

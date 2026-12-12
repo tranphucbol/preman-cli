@@ -16,11 +16,11 @@ use protocol::{EngineCall, VariableScope, VariableView, VariableWrite};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-use crate::controls::{Button, Field, Tier, Variant};
+use crate::controls::{Field, Tier, Variant, button_class};
 use crate::icons::{self, glyph};
-use crate::model::tokens::{TokenState, could_have_tokens, find_tokens, token_at, token_state};
+use crate::model::tokens::{Target, TokenState, could_have_tokens, find_tokens, token_at, token_state};
 use crate::popover;
-use crate::session::SessionStore;
+use crate::session::{Overlay, SessionStore};
 use crate::workspace::WorkspaceStore;
 
 /// `Menu.tsx`'s surface: there is one kind of floating panel in this app.
@@ -31,9 +31,26 @@ const LABEL_CLASS: &str = "text-2xs text-ink-dim";
 const SIDE_OFFSET: f64 = 6.0;
 const LOADING: &str = "Reading the environment…";
 /// Said once for the whole app; the variables overlay says it too.
-pub const GLOBALS_READ_ONLY_HINT: &str = "preman has no writer for globals. Edit the file and this pane follows.";
+pub const READ_ONLY_HINT: &str = "preman does not write this layer. Edit the file and this pane follows.";
 const DYNAMIC_NOTE: &str = "A dynamic variable. preman generates one at send time, so there is no value to store.";
-const NO_ENVIRONMENT_NOTE: &str = "No environment is chosen and this tab is in no collection, so there is nowhere to define this. Choose an environment in the toolbar and it can be set here.";
+const NOT_DEFINED: &str = "Not defined";
+const ADD_PLACEHOLDER: &str = "Enter value";
+const ADD_TO: &str = "Add to";
+const VARIABLES_IN_REQUEST: &str = "Variables in request";
+const NO_ENVIRONMENT_SELECTED: &str = "No environment selected.";
+const NO_ENVIRONMENTS: &str = "No environments yet.";
+const DEFINED_ALREADY: &str = "Variable defined already?";
+const SWITCH_ENVIRONMENT: &str = "Switch environment";
+const SELECT: &str = "Select";
+const CREATE_ONE: &str = "Create one";
+const GLOBALS_NAME: &str = "Globals";
+/// `flow_panels.rs`'s link: an action inside a sentence reads as one.
+const LINK_CLASS: &str = "text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:underline";
+const ROW_CLASS: &str = "flex h-control w-full min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-xs text-ink outline-none hover:bg-hover focus-visible:bg-hover";
+/// A layer's initial, as Postman marks its Add to rows; the tone step is the one a chip takes.
+const MARK_CLASS: &str =
+    "inline-flex size-4 shrink-0 items-center justify-center rounded-sm bg-control text-2xs font-medium text-ink-dim";
+const LIST_CLASS: &str = "-mx-1 flex flex-col gap-px";
 
 const OVERLAY_CLASS: &str = "pointer-events-none absolute inset-0 flex select-none items-center overflow-hidden";
 /// The editor's token colour, at the weight a background can carry.
@@ -265,7 +282,7 @@ pub fn TokenBox(
             let write = VariableWrite {
                 scope,
                 environment: match scope {
-                    VariableScope::Collection => environment.clone(),
+                    VariableScope::Collection | VariableScope::Globals => environment.clone(),
                     VariableScope::Environment => Some(label),
                 },
                 at: active.clone(),
@@ -357,6 +374,7 @@ pub fn TokenBox(
                         dirty: dirty(),
                         on_edit: move |changed| dirty.set(changed),
                         on_commit: commit,
+                        on_dismiss,
                     }
                 },
             }
@@ -374,13 +392,13 @@ fn TokenBody(
     /// Whether what is typed now differs from the stored value.
     on_edit: EventHandler<bool>,
     on_commit: EventHandler<(VariableScope, String, String)>,
+    on_dismiss: EventHandler<()>,
 ) -> Element {
     match state {
         TokenState::Dynamic => rsx! { p { class: NOTE_CLASS, "{DYNAMIC_NOTE}" } },
-        TokenState::NoEnvironment => rsx! { p { class: NOTE_CLASS, "{NO_ENVIRONMENT_NOTE}" } },
         TokenState::ReadOnly { value, file } => rsx! {
             p { class: "font-mono text-xs break-all text-ink-dim", "{value}" }
-            p { class: NOTE_CLASS, "{GLOBALS_READ_ONLY_HINT}" }
+            p { class: NOTE_CLASS, "{READ_ONLY_HINT}" }
             p { class: "font-mono text-2xs break-all text-ink-faint", "{file}" }
         },
         TokenState::Writable {
@@ -389,7 +407,7 @@ fn TokenBody(
             label,
             shadows,
         } => {
-            let field_label = format!("Value in {label}");
+            let field_label = format!("Value in {}", layer_name(scope, &label));
             let stored = value.clone();
             rsx! {
                 div { class: "flex min-w-0 items-baseline justify-between gap-2",
@@ -409,10 +427,37 @@ fn TokenBody(
                 }
             }
         }
-        TokenState::Absent { scope, label } => rsx! {
-            Define { name, scope, into: label, on_commit }
+        TokenState::Absent { targets } => rsx! {
+            Define { name, targets, status, on_commit, on_dismiss }
         },
     }
+}
+
+/// What a layer is called in the box: an environment or a collection by its own name, globals by
+/// the name Postman gives them.
+fn layer_name(scope: VariableScope, label: &str) -> String {
+    match scope {
+        VariableScope::Globals => GLOBALS_NAME.to_owned(),
+        VariableScope::Environment | VariableScope::Collection => label.to_owned(),
+    }
+}
+
+/// The initial Postman marks a layer with, and the word for it.
+fn layer_kind(scope: VariableScope) -> (&'static str, &'static str) {
+    match scope {
+        VariableScope::Environment => ("E", "Environment"),
+        VariableScope::Collection => ("C", "Collection"),
+        VariableScope::Globals => ("G", "Globals"),
+    }
+}
+
+/// Which list under the field is open. Choosing an environment from inside Add to goes back to
+/// Add to, where the environment is now a row; from the footer it closes the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened {
+    Nothing,
+    Targets,
+    Environments { adding: bool },
 }
 
 /// The field's state in one word, on the label's line: typed and not kept, being written, or
@@ -440,45 +485,184 @@ fn SaveStatus(status: Status, dirty: bool) -> Element {
     }
 }
 
-/// The absent case needs a button and not a blur: an empty string is a legal value, and appending
-/// a key to a file other requests read is an explicit act.
+/// Postman's box for a name defined nowhere: a value, then the layer to add it to. Adding takes a
+/// press and not a blur: an empty string is a legal value, and adding a key to a file other
+/// requests read is an explicit act. `Enter` adds it to the first layer, the one that would win.
 #[component]
 fn Define(
     name: String,
-    scope: VariableScope,
-    into: String,
+    targets: Vec<Target>,
+    status: Status,
     on_commit: EventHandler<(VariableScope, String, String)>,
+    on_dismiss: EventHandler<()>,
 ) -> Element {
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
     let mut draft = use_signal(String::new);
-    let define = {
-        let into = into.clone();
-        move || on_commit.call((scope, into.clone(), draft.peek().clone()))
+    let mut opened = use_signal(|| Opened::Nothing);
+    let chosen = session_environment(session);
+    let environments: Vec<String> = workspace
+        .environments
+        .read()
+        .iter()
+        .map(|environment| environment.name.clone())
+        .collect();
+    let no_environment = !targets.iter().any(|target| target.scope == VariableScope::Environment);
+    let winner = targets.first().cloned();
+    let add = move |target: Target| on_commit.call((target.scope, target.label, draft.peek().clone()));
+    // The name dialog is a surface of its own, and a press on it would close the box anyway.
+    let create = move |_| {
+        on_dismiss.call(());
+        crate::shell::ask_create_environment(workspace, session, false);
     };
-    let on_enter = define.clone();
-    let on_click = define;
+    let show_variables = move |_| {
+        on_dismiss.call(());
+        let mut overlay = session.overlay;
+        overlay.set(Some(Overlay::Variables { environment: None }));
+    };
+    let mut toggle = move |next: Opened| opened.set(if opened() == next { Opened::Nothing } else { next });
+    let adding_open = opened() == Opened::Targets;
+    let switching = matches!(opened(), Opened::Environments { .. });
     rsx! {
-        p { class: NOTE_CLASS, "Not defined in {into}." }
+        div { class: "flex min-w-0 items-baseline justify-between gap-2",
+            span { class: LABEL_CLASS, "{NOT_DEFINED}" }
+            SaveStatus { status, dirty: false }
+        }
         input {
             id: "token-define-value",
             class: "h-control-lg w-full min-w-0 rounded-sm border border-line-strong bg-control px-2 font-mono text-xs text-ink placeholder:text-ink-faint",
             r#type: "text",
             spellcheck: "false",
             autocomplete: "off",
-            placeholder: "Value",
+            placeholder: ADD_PLACEHOLDER,
             "aria-label": "Value for {name}",
             oninput: move |event| draft.set(event.value()),
             onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Enter {
-                    on_enter();
+                if event.key() == Key::Enter
+                    && let Some(target) = winner.clone()
+                {
+                    add(target);
                 }
             },
         }
-        Button {
-            id: "token-define",
-            variant: Variant::Primary,
-            tier: Tier::Chrome,
-            onclick: move |_| on_click(),
-            "Define in {into}"
+        div { class: "flex min-w-0 items-center justify-between gap-2",
+            button {
+                id: "token-add-to",
+                r#type: "button",
+                class: "{button_class(Variant::Neutral, Some(Tier::Chrome))} inline-flex items-center gap-1",
+                "aria-expanded": "{adding_open}",
+                "aria-controls": "token-targets",
+                onclick: move |_| toggle(Opened::Targets),
+                "{ADD_TO}"
+                {glyph(icons::PICKER, icons::CARET_SIZE, "")}
+            }
+            button {
+                id: "token-variables",
+                r#type: "button",
+                class: "inline-flex items-center gap-0.5 text-2xs {LINK_CLASS}",
+                onclick: show_variables,
+                "{VARIABLES_IN_REQUEST}"
+                {glyph(icons::CARET_RIGHT, icons::CARET_SIZE, "")}
+            }
+        }
+        match opened() {
+            Opened::Nothing => rsx! {},
+            Opened::Targets => rsx! {
+                div { id: "token-targets", role: "group", "aria-label": "{ADD_TO}", class: LIST_CLASS,
+                    if no_environment {
+                        p { class: "px-1.5 py-1 {NOTE_CLASS}",
+                            "{NO_ENVIRONMENT_SELECTED} "
+                            button {
+                                id: "token-select-environment",
+                                r#type: "button",
+                                class: LINK_CLASS,
+                                onclick: move |_| opened.set(Opened::Environments { adding: true }),
+                                "{SELECT}"
+                            }
+                            " or "
+                            button {
+                                id: "token-create-environment",
+                                r#type: "button",
+                                class: LINK_CLASS,
+                                onclick: create,
+                                "{CREATE_ONE}"
+                            }
+                        }
+                    }
+                    for target in targets.iter().cloned() {
+                        TargetRow { key: "{target.label}", target, on_pick: add }
+                    }
+                }
+            },
+            Opened::Environments { adding } => rsx! {
+                div { id: "token-environments", role: "group", "aria-label": "{SWITCH_ENVIRONMENT}", class: LIST_CLASS,
+                    if environments.is_empty() {
+                        p { class: "px-1.5 py-1 {NOTE_CLASS}",
+                            "{NO_ENVIRONMENTS} "
+                            button { r#type: "button", class: LINK_CLASS, onclick: create, "{CREATE_ONE}" }
+                        }
+                    }
+                    for environment in environments {
+                        {
+                            let current = chosen.as_deref() == Some(environment.as_str());
+                            rsx! {
+                        button {
+                            key: "{environment}",
+                            r#type: "button",
+                            class: ROW_CLASS,
+                            "data-environment": "{environment}",
+                            "aria-pressed": "{current}",
+                            onclick: {
+                                let environment = environment.clone();
+                                move |_| {
+                                    session.choose_environment(Some(environment.clone()));
+                                    opened.set(if adding { Opened::Targets } else { Opened::Nothing });
+                                }
+                            },
+                            span { class: "min-w-0 truncate", "{environment}" }
+                            if current {
+                                span { class: "ml-auto text-ink-dim", {glyph(icons::CHECK, STATUS_ICON_SIZE, "")} }
+                            }
+                        }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+        p { class: NOTE_CLASS,
+            "{DEFINED_ALREADY} "
+            button {
+                id: "token-switch-environment",
+                r#type: "button",
+                class: LINK_CLASS,
+                "aria-expanded": "{switching}",
+                onclick: move |_| toggle(Opened::Environments { adding: false }),
+                "{SWITCH_ENVIRONMENT}"
+            }
+        }
+    }
+}
+
+/// One layer under Add to: its initial, its name, and what kind of layer it is.
+#[component]
+fn TargetRow(target: Target, on_pick: EventHandler<Target>) -> Element {
+    let (initial, kind) = layer_kind(target.scope);
+    let shown = layer_name(target.scope, &target.label);
+    rsx! {
+        button {
+            id: "token-add-{kind.to_lowercase()}",
+            r#type: "button",
+            class: ROW_CLASS,
+            onclick: {
+                let target = target.clone();
+                move |_| on_pick.call(target.clone())
+            },
+            span { class: MARK_CLASS, "aria-hidden": "true", "{initial}" }
+            span { class: "min-w-0 truncate", "{shown}" }
+            if shown != kind {
+                span { class: "ml-auto shrink-0 text-2xs text-ink-faint", "{kind}" }
+            }
         }
     }
 }

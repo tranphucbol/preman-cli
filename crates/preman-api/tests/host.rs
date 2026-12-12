@@ -369,6 +369,36 @@ fn given_variable_writes_when_applied_then_the_view_is_re_read() {
 }
 
 #[test]
+fn given_a_globals_write_when_applied_then_the_file_takes_it_and_is_created_when_missing() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    let file = format!("{}/postman/globals/workspace.globals.yaml", clone.root);
+    let global = |key: &str, value: &str| VariableWrite {
+        scope: VariableScope::Globals,
+        environment: None,
+        at: None,
+        key: key.into(),
+        value: value.into(),
+    };
+
+    let view = host.write_variable(&global("region", "eu")).unwrap();
+    let kept = read(&file);
+    std::fs::remove_file(&file).unwrap();
+    let created = host.write_variable(&global("region", "us")).unwrap();
+
+    let globals = view.layers.iter().find(|l| l.scope == "globals").unwrap();
+    assert!(globals.writable);
+    let region = view.bindings.iter().find(|b| b.key == "region").unwrap();
+    assert_eq!((region.value.as_str(), region.scope), ("eu", "globals"));
+    assert!(kept.contains("global_only"));
+    let region = created.bindings.iter().find(|b| b.key == "region").unwrap();
+    assert_eq!(region.value, "us");
+    assert_eq!(created.bindings.len(), 1);
+    assert!(read(&file).starts_with("name: Globals\n"));
+    host.dispose();
+}
+
+#[test]
 fn given_text_when_previewed_then_tokens_resolve_through_the_scope_chain() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);
