@@ -6,6 +6,7 @@
 //! the host; these gate the algorithm, and `tests/e2e/specs/perf.e2e.ts` the keystroke in the page.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use protocol::flow::{FlowView, NodeView, PortRole, PortView, ScriptsWrite};
@@ -16,6 +17,7 @@ use crate::model::flow::run::Run;
 use crate::model::flow::run::tests::synthetic;
 use crate::model::flow::view::Scene;
 use crate::model::response::{Stamped, merge_console};
+use crate::model::suggest::{NameEntry, VariableNames, query_at, rank};
 use crate::model::tree::Tree;
 
 /// `CONSOLE_MAX_LINES` in each of the three streams: the most the drawer can ever hold.
@@ -27,6 +29,10 @@ const BIG_WORKSPACE_REQUESTS: usize = 1000;
 const TREE_FILTER_BUDGET: Duration = Duration::from_millis(4);
 /// One character, so nearly every name matches and every node pays for its chain.
 const TREE_FILTER_TEXT: &str = "e";
+const SUGGEST_NAMES: usize = 1000;
+/// Half the keystroke-to-paint budget, as the tree filter's.
+const SUGGEST_BUDGET: Duration = Duration::from_millis(4);
+const SUGGEST_TEXT: &str = "_name";
 const NODE_ID: &str = "postman/collections/payment/Ping.request.yaml";
 const RUN_ID: &str = "run-1";
 /// A long run (plan 034, "Run logs"): folded, its rows read and replayed half way.
@@ -139,6 +145,33 @@ fn given_thousand_request_workspace_when_filtered_by_name_then_it_stays_within_b
     });
     eprintln!("filter({BIG_WORKSPACE_REQUESTS} requests): {elapsed:?}");
     assert!(elapsed <= TREE_FILTER_BUDGET, "{elapsed:?} > {TREE_FILTER_BUDGET:?}");
+}
+
+#[test]
+fn given_a_thousand_variable_names_when_a_keystroke_ranks_them_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let names = VariableNames {
+        entries: (0..SUGGEST_NAMES)
+            .map(|at| NameEntry {
+                name: format!("variable_{at}_name"),
+                scope: "environment".to_owned(),
+                layer: "PERF".to_owned(),
+            })
+            .collect(),
+        dynamic: Rc::from(Vec::new()),
+    };
+    let text = format!("{{{{{SUGGEST_TEXT}");
+    let query = query_at(&text, text.encode_utf16().count(), false).unwrap();
+    // A typed fragment most names contain but none start with: every name is compared both ways.
+    assert!(!rank(&names, &query).is_empty());
+
+    let elapsed = best(|| {
+        rank(&names, &query);
+    });
+    eprintln!("rank({SUGGEST_NAMES} names): {elapsed:?}");
+    assert!(elapsed <= SUGGEST_BUDGET, "{elapsed:?} > {SUGGEST_BUDGET:?}");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use crate::controls::{IconButton, Tone, cell_class, cell_metrics, cell_token_cla
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::request::{Pair, PairEntry, pairs_to_text, text_to_pairs};
+use crate::suggest::use_input_suggest;
 use crate::token_box::{ClickedToken, TokenBox, TokenOverlay, clicked_token, follow};
 
 const COMMIT_DEBOUNCE_MS: u32 = 150;
@@ -140,13 +141,36 @@ fn DebouncedCell(
     let mut typed = use_signal(|| 0_u32);
     let mut element = use_signal(|| None::<web_sys::HtmlInputElement>);
     let shown = draft().unwrap_or_else(|| value.clone());
-    let committed = value.clone();
     let flush = move |committed: &str| {
         let text = draft.peek().clone();
         if let Some(text) = text.filter(|text| text != committed) {
             on_commit.call(text);
         }
     };
+    // What typing does and an accept from the list does too.
+    let typed_text = use_callback({
+        let committed = value.clone();
+        move |text: String| {
+            draft.set(Some(text));
+            if let Some(input) = element.peek().as_ref() {
+                follow(input);
+            }
+            typed += 1;
+            let mine = typed();
+            let committed = committed.clone();
+            spawn(async move {
+                dom::sleep(COMMIT_DEBOUNCE_MS).await;
+                if typed() == mine {
+                    flush(&committed);
+                }
+            });
+        }
+    });
+    // The list goes wherever the pills do: both mark a value core interpolates.
+    let list = use_input_suggest(typed_text);
+    let listing = on_token.is_some();
+    let rows = if listing { list.rows() } else { Vec::new() };
+    let aria = list.aria(listing, &rows);
     let input = rsx! {
         input {
             class: if on_token.is_some() { cell_token_class(true, tone) } else { cell_class(true, tone) },
@@ -154,6 +178,11 @@ fn DebouncedCell(
             spellcheck: "false",
             autocomplete: "off",
             "aria-label": "{label}",
+            role: aria.role,
+            "aria-autocomplete": aria.autocomplete,
+            "aria-expanded": aria.expanded,
+            "aria-controls": aria.controls,
+            "aria-activedescendant": aria.active,
             value: "{shown}",
             onmounted: move |event| {
                 element.set(
@@ -173,21 +202,23 @@ fn DebouncedCell(
                 }
             },
             oninput: move |event| {
-                draft.set(Some(event.value()));
-                if let Some(input) = element.peek().as_ref() {
-                    follow(input);
+                typed_text.call(event.value());
+                if listing && let Some(input) = element.peek().as_ref() {
+                    list.on_input(input);
                 }
-                typed += 1;
-                let mine = typed();
-                let committed = committed.clone();
-                spawn(async move {
-                    dom::sleep(COMMIT_DEBOUNCE_MS).await;
-                    if typed() == mine {
-                        flush(&committed);
-                    }
-                });
+            },
+            onkeydown: move |event: KeyboardEvent| {
+                if listing && let Some(input) = element.peek().as_ref() {
+                    list.on_keydown(&event, input);
+                }
+            },
+            onkeyup: move |_| {
+                if listing && let Some(input) = element.peek().as_ref() {
+                    list.on_keyup(input);
+                }
             },
             onblur: move |_| {
+                list.close();
                 typed += 1;
                 flush(&value);
                 draft.set(None);
@@ -201,6 +232,7 @@ fn DebouncedCell(
         span { class: "relative block w-full min-w-0 focus-within:bg-control",
             TokenOverlay { value: shown.clone(), class: cell_metrics(true) }
             {input}
+            {list.render(rows, element())}
         }
     }
 }

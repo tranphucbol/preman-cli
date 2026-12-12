@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { $, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { MOD, open, pick, waitForTree } from "../support.js";
+import { MOD, open, pick, pickItem, rightClick, waitForTree } from "../support.js";
 
 // The completion lists, against a real engine (record 117): the names the workspace defines are
 // offered after `{{`, each once with the scope that wins, and accepting one writes the token.
@@ -18,6 +18,12 @@ const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 const LIST_SETTLE_MS = 200;
 const DISK_TIMEOUT_MS = 10_000;
 const OLD_TEXT = '"text": "{{greeting}} {{$guid}}"';
+/** A native input's list: rendered by the page, beside the input it serves. */
+const FIELD_LIST = "[role=listbox][id^='suggest-list-']";
+const AUTHORITY = "#request-authority";
+const METADATA_VALUE = "input[aria-label='metadata entry value']";
+const TOKEN_FIELD = "#auth-credential-token";
+const METADATA_TOKEN = /value: ["']?\{\{trans_id\}\}/;
 
 async function shoot(name: string): Promise<void> {
   if (SCREENSHOT_DIR) await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
@@ -30,6 +36,27 @@ async function offered(): Promise<{ label: string; detail: string }[]> {
       detail: option.querySelector(".cm-completionDetail")?.textContent ?? "",
     }));
   }, LIST);
+}
+
+async function fieldOffered(): Promise<{ label: string; detail: string }[]> {
+  return browser.execute((list: string) => {
+    return [...document.querySelectorAll(`${list} [role=option]`)].map((option) => ({
+      label: option.children[0]?.textContent ?? "",
+      detail: option.children[1]?.textContent ?? "",
+    }));
+  }, FIELD_LIST);
+}
+
+async function focusedId(): Promise<string> {
+  return browser.execute(() => document.activeElement?.id ?? "");
+}
+
+/** Empties a native input and types `text` a key at a time. */
+async function retypeField(selector: string, text: string): Promise<void> {
+  await $(selector).click();
+  await browser.keys([MOD, "a"]);
+  await browser.keys(Key.Backspace);
+  for (const key of text) await browser.keys(key);
 }
 
 /** Empties the message and types `text` a key at a time, as a person would. */
@@ -90,5 +117,57 @@ describe("the completion lists", () => {
       },
       { timeout: DISK_TIMEOUT_MS, timeoutMsg: "the token never reached the file" },
     );
+  });
+
+  it("givenTheAuthorityField_whenDoubleBracesAreTyped_thenTheListOffersGrpcUrl", async () => {
+    await retypeField(AUTHORITY, "{{grp");
+    await expect($(FIELD_LIST)).toBeDisplayed();
+    // LOCAL's grpc_url is the fixture's only name holding "grp", in any layer.
+    expect(await fieldOffered()).toEqual([{ label: "grpc_url", detail: "environment" }]);
+    expect(await $(AUTHORITY).getAttribute("aria-controls")).toBe(await $(FIELD_LIST).getAttribute("id"));
+    await shoot("completion-field");
+    await browser.keys("Escape");
+    await expect($(FIELD_LIST)).not.toBeExisting();
+    expect(await focusedId()).toBe("request-authority");
+  });
+
+  it("givenTheList_whenItsRowIsClicked_thenTheFieldKeepsFocusUntilTheInsert", async () => {
+    await retypeField(AUTHORITY, "{{grp");
+    await $(`${FIELD_LIST} [role=option]`).click();
+    await expect($(FIELD_LIST)).not.toBeExisting();
+    expect(await focusedId()).toBe("request-authority");
+    expect(await $(AUTHORITY).getValue()).toBe("{{grpc_url}}");
+    await browser.keys("Enter");
+  });
+
+  it("givenAHeaderValueCell_whenANameIsAccepted_thenTheCellCommitsTheToken", async () => {
+    await $("#request-tab-params").click();
+    await retypeField(METADATA_VALUE, "{{tra");
+    await expect($(FIELD_LIST)).toHaveText(expect.stringContaining("trans_id"));
+    await browser.keys("Enter");
+    await expect($(FIELD_LIST)).not.toBeExisting();
+    expect(await $(METADATA_VALUE).getValue()).toBe("{{trans_id}}");
+    // Leaving the cell commits what it holds, as it commits a typed value.
+    await $("#request-tab-params").click();
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
+    await $("#request-save").click();
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "false");
+    expect(readFileSync(ECHO_FILE, "utf8")).toMatch(METADATA_TOKEN);
+  });
+
+  it("givenAnAuthCredential_whenANameIsAcceptedFromItsList_thenTheFieldHoldsTheToken", async () => {
+    // A gRPC request has no Auth tab; its collection does, and the same credential fields.
+    await rightClick("payment");
+    await pickItem("Edit collection");
+    await expect($("#group-editor")).toBeDisplayed();
+    await $("#group-tab-auth").click();
+    await pick("#auth-type", "bearer");
+    await retypeField(TOKEN_FIELD, "{{gre");
+    await expect($(FIELD_LIST)).toHaveText(expect.stringContaining("greeting"));
+    // This Enter is the list's: the field keeps the focus and has not committed yet.
+    await browser.keys("Enter");
+    expect(await $(TOKEN_FIELD).getValue()).toBe("{{greeting}}");
+    expect(await focusedId()).toBe("auth-credential-token");
+    await expect($(FIELD_LIST)).not.toBeExisting();
   });
 });
