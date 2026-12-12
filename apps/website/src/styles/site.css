@@ -350,6 +350,8 @@ kbd {
 }
 .site-start {
   display: grid;
+  /* A long command scrolls inside its frame instead of widening the page on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   justify-items: start;
 }
