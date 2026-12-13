@@ -1,11 +1,13 @@
 //! What the mock sends back: an example's saved response, or one of preman's own answers, each
 //! saying in `x-preman-mock` which it is (decision 9).
 
+use preman_vars::interpolate::DynamicSource;
 use serde_json::{Value, json};
 
 use crate::capture::{AmbiguousCandidate, AnswerKind};
 use crate::matcher::{CallHead, Candidate, Match, match_call};
 use crate::route::{ExampleId, RouteId, RouteTable, key_values};
+use crate::template::Filler;
 use crate::{PREMAN_MOCK_HEADER, PREMAN_ROUTE_HEADER};
 
 pub const ANSWER_EXAMPLE: &str = "example";
@@ -93,9 +95,17 @@ impl Answer {
     }
 }
 
-/// The example's saved status, headers and body, plus `x-preman-mock-route` naming its file.
-pub fn example_answer(table: &RouteTable, id: ExampleId) -> Answer {
+/// The example's saved status, headers and body, their templates filled from `call`
+/// (decision 24), plus `x-preman-mock-route` naming its file. `content-length` counts the filled
+/// body.
+pub fn example_answer(
+    table: &RouteTable,
+    id: ExampleId,
+    call: &CallHead<'_>,
+    dynamic: &mut dyn DynamicSource,
+) -> Answer {
     let example = table.example(id);
+    let filler = Filler::new(table.route(example.route), call);
     let response = &example.response;
     let mut headers: Vec<(String, String)> = key_values(&response["headers"])
         .into_iter()
@@ -103,6 +113,10 @@ pub fn example_answer(table: &RouteTable, id: ExampleId) -> Answer {
             !DROPPED_EXAMPLE_HEADERS
                 .iter()
                 .any(|dropped| key.eq_ignore_ascii_case(dropped))
+        })
+        .map(|(key, value)| {
+            let value = filler.fill(&value, dynamic);
+            (key, value)
         })
         .collect();
     let body = &response["body"];
@@ -118,8 +132,8 @@ pub fn example_answer(table: &RouteTable, id: ExampleId) -> Answer {
     }
     let bytes = match &body["content"] {
         Value::Null => Vec::new(),
-        Value::String(text) => text.clone().into_bytes(),
-        other => serde_json::to_vec(other).unwrap_or_default(),
+        Value::String(text) => filler.fill(text, dynamic).into_bytes(),
+        other => filler.fill(&other.to_string(), dynamic).into_bytes(),
     };
     headers.push((PREMAN_ROUTE_HEADER.into(), percent_encode(&example.file)));
     Answer::new(example.status, headers, bytes, ANSWER_EXAMPLE)
@@ -183,12 +197,14 @@ pub enum UnmatchedAnswer {
     },
 }
 
-/// The mock's whole decision for one call's head: an example, a tie, the unmatched answer, or a
-/// CORS preflight the listener answers itself because no example routes `OPTIONS` there.
+/// The mock's whole decision for one call: an example, a tie, the unmatched answer, or a CORS
+/// preflight the listener answers itself because no example routes `OPTIONS` there. `dynamic`
+/// fills an example's dynamic variables.
 pub fn answer_call(
     table: &RouteTable,
     call: &CallHead<'_>,
     unmatched: &UnmatchedAnswer,
+    dynamic: &mut dyn DynamicSource,
 ) -> (Answer, AnswerKind) {
     let matched = match_call(table, call);
     let preflight = call.method.eq_ignore_ascii_case(PREFLIGHT_METHOD)
@@ -204,7 +220,7 @@ pub fn answer_call(
                 example_file: saved.file.clone(),
                 name: saved.name.clone(),
             };
-            (example_answer(table, example), kind)
+            (example_answer(table, example, call, dynamic), kind)
         }
         Match::Ambiguous { candidates } => {
             let kind = AnswerKind::Ambiguous {
@@ -319,6 +335,7 @@ fn percent_encode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use preman_vars::interpolate::NoGenerators;
     use serde_json::json;
 
     use super::*;
@@ -332,6 +349,7 @@ mod tests {
             path,
             query: "",
             headers: &[],
+            body: &[],
         }
     }
 
@@ -358,7 +376,7 @@ mod tests {
             ],
             "body": { "type": "json", "content": "{\"token\":\"t-1\"}" },
         }));
-        let answer = example_answer(&t, ExampleId(0));
+        let answer = example_answer(&t, ExampleId(0), &head("POST", "/login"), &mut NoGenerators);
         assert_eq!(answer.status, 200);
         assert_eq!(answer.body, br#"{"token":"t-1"}"#);
         assert_eq!(answer.header("content-encoding"), None);
@@ -374,7 +392,7 @@ mod tests {
     #[test]
     fn given_example_answer_when_answering_then_route_header_names_file() {
         let t = one_example(json!({ "headers": { "Content-Type": "text/csv" } }));
-        let answer = example_answer(&t, ExampleId(0));
+        let answer = example_answer(&t, ExampleId(0), &head("POST", "/login"), &mut NoGenerators);
         assert_eq!(
             answer.header(PREMAN_ROUTE_HEADER),
             Some(
@@ -446,12 +464,17 @@ mod tests {
             headers: headers(&[("content-type", "text/plain")]),
             body: b"ok".to_vec(),
         };
-        let (answer, kind) = answer_call(&t, &head("POST", "/hooks/payment"), &unmatched);
+        let (answer, kind) = answer_call(
+            &t,
+            &head("POST", "/hooks/payment"),
+            &unmatched,
+            &mut NoGenerators,
+        );
         assert_eq!(answer.status, 200);
         assert_eq!(answer.body, b"ok");
         assert_eq!(answer.header(PREMAN_MOCK_HEADER), Some(ANSWER_UNMATCHED));
         assert_eq!(kind, AnswerKind::Unmatched);
-        let (_, kind) = answer_call(&t, &head("POST", "/login"), &unmatched);
+        let (_, kind) = answer_call(&t, &head("POST", "/login"), &unmatched, &mut NoGenerators);
         assert!(matches!(kind, AnswerKind::Example { name, .. } if name == "Signed in"));
     }
 
@@ -468,8 +491,9 @@ mod tests {
             path: "/login",
             query: "",
             headers: &asked,
+            body: &[],
         };
-        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch, &mut NoGenerators);
         assert_eq!(kind, AnswerKind::Preflight);
         assert_eq!(answer.status, 204);
         assert_eq!(answer.header(ALLOW_ORIGIN), Some("http://localhost:5173"));
@@ -490,8 +514,9 @@ mod tests {
             path: "/login",
             query: "",
             headers: &asked,
+            body: &[],
         };
-        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch, &mut NoGenerators);
         assert!(matches!(kind, AnswerKind::Example { .. }));
         assert_eq!(answer.header(PREMAN_MOCK_HEADER), Some(ANSWER_EXAMPLE));
     }
@@ -505,8 +530,9 @@ mod tests {
             path: "/login",
             query: "",
             headers: &asked,
+            body: &[],
         };
-        let (answer, _) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        let (answer, _) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch, &mut NoGenerators);
         assert_eq!(answer.header(ALLOW_ORIGIN), Some("http://localhost:5173"));
         assert_eq!(
             answer.header("access-control-expose-headers"),
@@ -523,7 +549,12 @@ mod tests {
                 &[saved("Callback", "GET", "/profile", 200)],
             ),
         ]);
-        let (answer, kind) = answer_call(&t, &head("GET", "/profile"), &UnmatchedAnswer::NoMatch);
+        let (answer, kind) = answer_call(
+            &t,
+            &head("GET", "/profile"),
+            &UnmatchedAnswer::NoMatch,
+            &mut NoGenerators,
+        );
         assert_eq!(answer.status, 500);
         let AnswerKind::Ambiguous { candidates } = kind else {
             panic!("expected an ambiguous answer");

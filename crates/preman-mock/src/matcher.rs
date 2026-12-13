@@ -1,16 +1,37 @@
 //! Which example answers a call (decisions 7 and 8). Exact: a call that matches nothing is a
 //! no-match with the routes it nearly hit, and two requests tied on one call are ambiguous.
 
+use std::cell::OnceCell;
+
+use serde_json::Value;
+
 use crate::route::{
-    ExampleId, QueryParam, Route, RouteId, RouteTable, Segment, parse_query, percent_decode,
-    split_path,
+    ExampleId, QueryParam, Route, RouteExample, RouteId, RouteTable, Segment, json_of, key_values,
+    parse_query, percent_decode, split_path,
 };
-use crate::{RESPONSE_CODE_HEADER, RESPONSE_NAME_HEADER};
+use crate::{MATCH_BODY_HEADER, MATCH_HEADERS_HEADER, RESPONSE_CODE_HEADER, RESPONSE_NAME_HEADER};
 
 /// The most near routes a no-match lists.
 const NEAR_ROUTES: usize = 3;
+const CONTENT_TYPE: &str = "content-type";
+/// The value of [`MATCH_BODY_HEADER`] that turns body matching on.
+const MATCH_ON: &str = "true";
+const HEADER_LIST_SEPARATOR: char = ',';
+const MEDIA_TYPE_END: char = ';';
+/// A saved request `body.type`'s content type, as `preman-http` sends it, for an example whose
+/// headers name none.
+const REQUEST_BODY_TYPES: [(&str, &str); 7] = [
+    ("json", "application/json"),
+    ("graphql", "application/json"),
+    ("text", "text/plain"),
+    ("xml", "application/xml"),
+    ("html", "text/html"),
+    ("javascript", "application/javascript"),
+    ("urlencoded", "application/x-www-form-urlencoded"),
+];
 
-/// What the matcher reads of a call: no body, so matching needs no buffering.
+/// What the mock reads of a call. The body is only looked at when the call asks for body
+/// matching ([`MATCH_BODY_HEADER`]) or an answer's template reads it.
 #[derive(Clone, Copy, Debug)]
 pub struct CallHead<'a> {
     pub method: &'a str,
@@ -19,6 +40,8 @@ pub struct CallHead<'a> {
     /// Raw, without the `?`.
     pub query: &'a str,
     pub headers: &'a [(String, String)],
+    /// The whole body as received.
+    pub body: &'a [u8],
 }
 
 /// One request's example among tied ones.
@@ -68,6 +91,7 @@ pub fn match_call(table: &RouteTable, call: &CallHead<'_>) -> Match {
     let query = parse_query(call.query);
     let name = header(call.headers, RESPONSE_NAME_HEADER);
     let code = header(call.headers, RESPONSE_CODE_HEADER);
+    let asked = RequestMatch::asked_by(call);
 
     let mut hits: Vec<(&Route, Vec<ExampleId>)> = table
         .routes
@@ -86,6 +110,7 @@ pub fn match_call(table: &RouteTable, call: &CallHead<'_>) -> Match {
                     let example = table.example(*id);
                     name.is_none_or(|name| example.name == name)
                         && code.is_none_or(|code| example.status.to_string() == code)
+                        && asked.keeps(example, call)
                 })
                 .collect();
             (route, examples)
@@ -131,6 +156,91 @@ pub fn match_call(table: &RouteTable, call: &CallHead<'_>) -> Match {
         route: only.route,
         example: only.example,
     }
+}
+
+/// What a call asked to be matched on besides its route (Postman's opt-in headers): the example's
+/// saved request body, and the values of the named headers.
+struct RequestMatch<'c> {
+    body: bool,
+    headers: Vec<&'c str>,
+    /// The call's body as JSON, parsed once for every example compared.
+    sent: OnceCell<Option<Value>>,
+}
+
+impl<'c> RequestMatch<'c> {
+    fn asked_by(call: &CallHead<'c>) -> Self {
+        RequestMatch {
+            body: header(call.headers, MATCH_BODY_HEADER)
+                .is_some_and(|value| value.eq_ignore_ascii_case(MATCH_ON)),
+            headers: header(call.headers, MATCH_HEADERS_HEADER)
+                .map(|names| {
+                    names
+                        .split(HEADER_LIST_SEPARATOR)
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            sent: OnceCell::new(),
+        }
+    }
+
+    fn keeps(&self, example: &RouteExample, call: &CallHead<'_>) -> bool {
+        if self.headers.is_empty() && !self.body {
+            return true;
+        }
+        let saved_headers = key_values(&example.request["headers"]);
+        let saved = |name: &str| {
+            saved_headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.trim())
+        };
+        let headers_agree = self
+            .headers
+            .iter()
+            .all(|name| header(call.headers, name).is_some_and(|sent| saved(name) == Some(sent)));
+        headers_agree && (!self.body || self.body_agrees(example, call, saved(CONTENT_TYPE)))
+    }
+
+    /// Postman's rule: the content types agree, then the bodies do, as JSON values when both
+    /// parse, else as text.
+    fn body_agrees(
+        &self,
+        example: &RouteExample,
+        call: &CallHead<'_>,
+        saved_type: Option<&str>,
+    ) -> bool {
+        let body = &example.request["body"];
+        let saved_type = saved_type.or_else(|| {
+            REQUEST_BODY_TYPES
+                .iter()
+                .find(|(kind, _)| body["type"].as_str() == Some(kind))
+                .map(|(_, content_type)| *content_type)
+        });
+        if saved_type.map(media_type) != header(call.headers, CONTENT_TYPE).map(media_type) {
+            return false;
+        }
+        let sent = self.sent.get_or_init(|| json_of(call.body)).as_ref();
+        match &body["content"] {
+            Value::Null => call.body.is_empty(),
+            Value::String(text) => match (json_of(text.as_bytes()), sent) {
+                (Some(saved), Some(sent)) => saved == *sent,
+                _ => text.as_bytes() == call.body,
+            },
+            other => sent == Some(other),
+        }
+    }
+}
+
+/// A content type's essence: `Application/JSON; charset=utf-8` is `application/json`.
+fn media_type(content_type: &str) -> String {
+    content_type
+        .split(MEDIA_TYPE_END)
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
 }
 
 /// Literal segments beat wildcards left to right, then more required query parameters.
@@ -210,8 +320,11 @@ fn one_segment_apart(route: &[Segment], path: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use crate::testing::{Saved, answered, call, saved, table};
+    use crate::route::routes_from;
+    use crate::testing::{Saved, answered, call, call_with_body, example, request, saved, table};
 
     fn ordered<'a>(mut example: Saved<'a>, order: f64) -> Saved<'a> {
         example.order = Some(order);
@@ -458,5 +571,57 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// `POST /orders` saved twice: `Created` for `{"sku":"A1"}` from tenant `acme`, then
+    /// `Out of stock` for `{"sku":"B2"}` from tenant `other`.
+    fn orders() -> RouteTable {
+        let create = request("Create order", "POST");
+        let saved_with = |name: &str, status: u16, sku: &str, tenant: &str| {
+            let mut entry = example(&create, &saved(name, "POST", "/orders", status), json!({}));
+            entry.example["request"]["headers"] = json!({ "X-Tenant": tenant });
+            entry.example["request"]["body"] = json!({ "type": "json", "content": format!("{{\n  \"sku\": \"{sku}\" // saved\n}}") });
+            entry
+        };
+        let examples = vec![
+            saved_with("Created", 201, "A1", "acme"),
+            saved_with("Out of stock", 409, "B2", "other"),
+        ];
+        routes_from(&[(create, examples)], &|_, _| None)
+    }
+
+    #[test]
+    fn given_match_body_header_when_bodies_differ_then_matching_example() {
+        let t = orders();
+        let json = ("Content-Type", "application/json; charset=utf-8");
+        let asked = (MATCH_BODY_HEADER, "true");
+        let matched = call_with_body(&t, "POST", "/orders", &[json, asked], r#"{ "sku": "B2" }"#);
+        assert_eq!(answered(&t, &matched), Ok("Out of stock".into()));
+        let unknown = call_with_body(&t, "POST", "/orders", &[json, asked], r#"{"sku":"ZZ"}"#);
+        assert_eq!(near_paths(&t, &unknown), ["POST /orders"]);
+        let as_text = ("Content-Type", "text/plain");
+        let other_type =
+            call_with_body(&t, "POST", "/orders", &[as_text, asked], r#"{"sku":"B2"}"#);
+        assert!(matches!(other_type, Match::NoMatch { .. }));
+    }
+
+    #[test]
+    fn given_no_match_body_header_when_bodies_differ_then_default_example() {
+        let t = orders();
+        let json = ("Content-Type", "application/json");
+        let matched = call_with_body(&t, "POST", "/orders", &[json], r#"{"sku":"B2"}"#);
+        assert_eq!(answered(&t, &matched), Ok("Created".into()));
+    }
+
+    #[test]
+    fn given_match_headers_header_when_values_differ_then_example_with_same_values() {
+        let t = orders();
+        let asked = (MATCH_HEADERS_HEADER, "x-tenant, ");
+        let other = call(&t, "POST", "/orders", &[("X-Tenant", "other"), asked]);
+        assert_eq!(answered(&t, &other), Ok("Out of stock".into()));
+        let nobody = call(&t, "POST", "/orders", &[("X-Tenant", "nobody"), asked]);
+        assert!(matches!(nobody, Match::NoMatch { .. }));
+        let missing = call(&t, "POST", "/orders", &[asked]);
+        assert!(matches!(missing, Match::NoMatch { .. }));
     }
 }

@@ -12,6 +12,7 @@ use crate::bridge;
 use crate::controls::{Choice, Labelled, Select, Tier, Variant, button_class};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::method_field::{self, NO_METHOD};
+use crate::model::mock::parse_status;
 use crate::session::{Ask, CreateTarget, SessionStore};
 
 const OVERLAY: &str = "scrim-enter fixed inset-0 z-menu bg-black/50";
@@ -29,6 +30,8 @@ const ROOT_HINT: &str = "A request has to live in a collection. Make one first, 
 const METHOD_HINT: &str = "Optional. The methods of the workspace's declared protos.";
 const METHODS_LOADING: &str = "Reading the workspace's protos…";
 const GRPC_REQUEST_SUBMIT: &str = "Create";
+const EXAMPLE_SUBMIT: &str = "Save";
+const SOLE_REQUEST: usize = 1;
 
 #[component]
 pub fn AskDialog() -> Element {
@@ -58,6 +61,7 @@ pub fn AskDialog() -> Element {
                 Ask::Confirm { .. } => rsx! { ConfirmForm { ask: Rc::clone(&ask) } },
                 Ask::Create { .. } => rsx! { CreateForm { ask: Rc::clone(&ask) } },
                 Ask::GrpcRequest { .. } => rsx! { GrpcRequestForm { ask: Rc::clone(&ask) } },
+                Ask::Example { .. } => rsx! { ExampleForm { ask: Rc::clone(&ask) } },
             }
         }
     }
@@ -361,6 +365,128 @@ fn GrpcRequestForm(ask: Rc<Ask>) -> Element {
                 MethodField { id: "ask-method", method, methods }
             }
             Actions { submit: GRPC_REQUEST_SUBMIT.to_owned(), disabled: unnamed, danger: false }
+        }
+    }
+}
+
+/// `Save as example`: the request that keeps it, its name, and the status it answers with. The
+/// engine refuses a taken name; the form stays open on its reason.
+#[component]
+fn ExampleForm(ask: Rc<Ask>) -> Element {
+    let session = use_context::<SessionStore>();
+    let Ask::Example {
+        requests,
+        request: initial_request,
+        name: initial_name,
+        status: initial_status,
+        on_save,
+        ..
+    } = &*ask
+    else {
+        return rsx! {};
+    };
+    let mut request = use_signal(|| initial_request.clone());
+    let mut name = use_signal(|| initial_name.clone());
+    let mut status = use_signal(|| initial_status.map(|code| code.to_string()).unwrap_or_default());
+    let mut refusal = use_signal(String::new);
+    let mut saving = use_signal(|| false);
+    let asks_status = initial_status.is_some();
+    let status_hint = asks_status.then(|| parse_status(&status()).err()).flatten();
+    let bad_status = status_hint.is_some();
+    let unnamed = name().trim().is_empty();
+    let on_save = Rc::clone(on_save);
+    let mut asked = session.ask;
+    let choices: Vec<Choice> = requests
+        .iter()
+        .map(|(id, label)| Choice::new(id.clone(), label.clone()))
+        .collect();
+    let only = (requests.len() == SOLE_REQUEST).then(|| requests[0].1.clone());
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                let trimmed = name.peek().trim().to_owned();
+                let code = match asks_status.then(|| parse_status(&status.peek())) {
+                    Some(Ok(code)) => Some(code),
+                    Some(Err(_)) => return,
+                    None => None,
+                };
+                if trimmed.is_empty() || *saving.peek() {
+                    return;
+                }
+                saving.set(true);
+                let on_save = Rc::clone(&on_save);
+                let picked = request.peek().clone();
+                spawn(async move {
+                    let refused = on_save(picked, trimmed, code).await;
+                    saving.set(false);
+                    match refused {
+                        Some(message) => refusal.set(message),
+                        None => asked.set(None),
+                    }
+                });
+            },
+            div { class: "flex flex-col gap-3",
+                match only {
+                    Some(label) => rsx! {
+                        div {
+                            p { class: "text-2xs text-ink-dim", "Request" }
+                            p { id: "example-request", class: "mt-1 truncate font-mono text-xs text-ink", "{label}" }
+                        }
+                    },
+                    None => rsx! {
+                        Labelled { label: "Request", id: "example-request",
+                            Select {
+                                id: "example-request",
+                                label: "Request",
+                                value: request(),
+                                choices,
+                                tier: Tier::Content,
+                                full: true,
+                                on_change: move |next| {
+                                    request.set(next);
+                                    refusal.set(String::new());
+                                },
+                            }
+                        }
+                    },
+                }
+                Labelled { label: "Name", id: "example-name",
+                    input {
+                        id: "example-name",
+                        class: NAME_FIELD,
+                        r#type: "text",
+                        spellcheck: "false",
+                        autocomplete: "off",
+                        value: "{name}",
+                        oninput: move |event| {
+                            name.set(event.value());
+                            refusal.set(String::new());
+                        },
+                        onmounted: autofocus,
+                    }
+                }
+                if asks_status {
+                    Labelled {
+                        label: "Status",
+                        id: "example-status",
+                        hint: status_hint,
+                        input {
+                            id: "example-status",
+                            class: "{NAME_FIELD} w-24 font-mono",
+                            r#type: "text",
+                            inputmode: "numeric",
+                            spellcheck: "false",
+                            autocomplete: "off",
+                            "aria-invalid": if bad_status { "true" } else { "false" },
+                            value: "{status}",
+                            oninput: move |event| status.set(event.value()),
+                        }
+                    }
+                }
+            }
+            p { id: "example-refusal", class: "mt-1 text-2xs text-danger", "aria-live": "polite", "{refusal}" }
+            Actions { submit: EXAMPLE_SUBMIT.to_owned(), disabled: unnamed || bad_status || saving(), danger: false }
         }
     }
 }

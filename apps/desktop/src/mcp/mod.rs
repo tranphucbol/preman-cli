@@ -11,6 +11,7 @@ mod bridge;
 mod end_to_end;
 mod flows;
 pub mod live;
+mod mock;
 pub mod runs;
 mod tools;
 pub mod ui;
@@ -34,6 +35,7 @@ use protocol::mcp::{
     MCP_CLIENT_HEADER, MCP_LIVE_EVENT, MCP_PATH, McpActivity, McpLive, McpOutcome, McpSettings, McpState, McpUiAnswer,
     McpUiRequest,
 };
+use protocol::mock::MockSettings;
 use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -102,6 +104,10 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// A workspace's drafts changed: the tree and the open tabs follow.
     fn scratch_changed(&self, _root: &str) {}
+    /// The mock server settings the window keeps for `root`, which `start_mock` starts from.
+    fn mock_settings(&self, _root: &str) -> Option<MockSettings> {
+        None
+    }
 }
 
 fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -530,6 +536,10 @@ impl Backend for AppBackend {
 
     fn scratch_changed(&self, root: &str) {
         crate::scratch::changed(&self.0, root);
+    }
+
+    fn mock_settings(&self, root: &str) -> Option<MockSettings> {
+        self.0.try_state::<Shell>()?.store.mock_settings(root)
     }
 }
 

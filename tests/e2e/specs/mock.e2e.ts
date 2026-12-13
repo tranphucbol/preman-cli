@@ -81,6 +81,19 @@ describe("the mock server pane", () => {
     await $("#mock-view-calls").click();
   });
 
+  // The sample workspace holds gRPC requests only, so there is no request to keep an example under;
+  // the dialog itself is driven by the live spec on the HTTP fixture.
+  it("givenAWorkspaceWithoutHttpRequests_whenACallIsSavedAsExample_thenItSaysToCreateOne", async () => {
+    await $(`${CALL_SELECTOR}[data-call='4']`).click();
+    await expect($("#mock-call-target")).toHaveText("/hooks/payment");
+    await expect($("#mock-save-example")).toBeEnabled();
+    await $("#mock-save-example").click();
+    await expect($("#failure-alert")).toHaveText(expect.stringContaining("no HTTP request to keep an example"));
+    await expect($("#ask-dialog")).not.toExist();
+    await $("#failure-alert button[aria-label='Dismiss']").click();
+    await expect($("#failure-alert")).not.toExist();
+  });
+
   it("givenABusyPort_whenStarted_thenTheBannerOffersAFreePort", async () => {
     await $("#mock-stop").click();
     await expect($("#mock-state")).toHaveText("Stopped");

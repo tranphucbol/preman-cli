@@ -663,4 +663,87 @@ order: 1000
         );
         assert_eq!(mock.interrupt(), Some(0));
     }
+
+    #[test]
+    fn given_save_example_flag_when_run_then_response_kept_and_mock_answers_with_it() {
+        let case = Case::new();
+        std::fs::write(
+            case.root.join(ADMIN).join("Payment Hook.request.yaml"),
+            "$kind: http-request\nname: Payment Hook\nurl: \"{{mock_url}}/hooks/payment\"\nmethod: POST\nbody:\n  type: json\n  content: '{\"paid\":true}'\nauth:\n  type: noauth\norder: 1000\n",
+        )
+        .expect("a request");
+        case.example(
+            "Payment Hook",
+            "Paid",
+            "request:\n  method: POST\n  url: \"{{mock_url}}/hooks/payment\"\nresponse:\n  statusCode: 202\n  headers:\n    x-trace: t-7\n  body:\n    type: json\n    content: '{\"ok\":true}'\norder: 1000\n",
+        );
+        let request_file = case.root.join(ADMIN).join("Payment Hook.request.yaml");
+        let request_before = std::fs::read(&request_file).expect("the request");
+        let mock = Running::start(&case, &["-e", "QC"]);
+        std::fs::write(
+            case.root.join("postman/environments/QC.environment.yaml"),
+            format!(
+                "name: QC\nvalues:\n  - key: http_url\n    value: ''\n  - key: mock_url\n    value: http://{}\n",
+                mock.address
+            ),
+        )
+        .expect("the environment");
+        let output = case.preman(&[
+            "run",
+            "admin/Payment Hook",
+            "-e",
+            "QC",
+            "--save-example",
+            "Accepted",
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{}", super::stderr(&output));
+        assert!(
+            super::stderr(&output).contains("saved example Accepted"),
+            "{}",
+            super::stderr(&output)
+        );
+        let saved = case
+            .root
+            .join(ADMIN)
+            .join(".resources/Payment Hook.resources/examples/Accepted.example.yaml");
+        assert_eq!(
+            std::fs::read_to_string(&saved).expect("the new example"),
+            "$kind: http-example\nname: Accepted\nrequest:\n  method: POST\n  url: \"{{mock_url}}/hooks/payment\"\n  body:\n    type: json\n    content: '{\"paid\":true}'\nresponse:\n  statusCode: 202\n  statusText: Accepted\n  headers:\n    x-trace: t-7\n    content-type: application/json\n  body:\n    type: json\n    content: '{\"ok\":true}'\norder: 2000\n"
+        );
+        assert_eq!(
+            std::fs::read(&request_file).expect("the request"),
+            request_before
+        );
+
+        let again = case.preman(&[
+            "run",
+            "admin/Payment Hook",
+            "-e",
+            "QC",
+            "--save-example",
+            "Accepted",
+        ]);
+        assert_eq!(again.status.code(), Some(1));
+        assert!(
+            super::stderr(&again).contains("pick another name, such as \"Accepted 2\""),
+            "{}",
+            super::stderr(&again)
+        );
+
+        let named = "POST /hooks/payment HTTP/1.1\r\nhost: localhost\r\nx-mock-response-name: Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let (status, headers, body) = loop {
+            let (status, headers, body) = mock.send(named);
+            let routed = headers.iter().any(|(key, value)| {
+                key == "x-preman-mock-route" && value.ends_with("Accepted.example.yaml")
+            });
+            if routed || std::time::Instant::now() > deadline {
+                break (status, headers, body);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert_eq!(status, 202, "{headers:?} {body}");
+        assert_eq!(body, "{\"ok\":true}");
+        assert_eq!(mock.interrupt(), Some(0));
+    }
 }

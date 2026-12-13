@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::flow::{FlowEnvelope, FlowRunRequest};
-use crate::mock::{CapturedCall, MockSettings, MockState};
+use crate::mock::{CapturedCall, ExampleSource, MockSettings, MockState};
 use crate::run::{FailureLocation, RunArgs, RunEvent, double_option};
 use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
@@ -577,6 +577,14 @@ pub enum EngineCall {
     },
     /// Forgets the latest session's calls; history keeps its rows.
     MockClear,
+    /// Writes a new example of the HTTP request `node_id`, named `name`, from `from`: the one
+    /// workspace write the mock server makes. A taken name is this call's error. The answer is a
+    /// `SavedExample`.
+    SaveExample {
+        node_id: String,
+        name: String,
+        from: ExampleSource,
+    },
 }
 
 /// The answer to one request: `{id, ok: true, data}` or `{id, ok: false, error}`. `data`'s shape

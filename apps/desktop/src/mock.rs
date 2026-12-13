@@ -17,8 +17,10 @@ use preman_api::PremanError;
 use preman_api::mock::{MockRoutes, load_mock_routes};
 use preman_api::selection::EnvironmentChoice;
 use preman_mock::{
-    CaptureSink, MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer, routes_document,
+    CaptureSink, DynamicValues, MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer,
+    routes_document,
 };
+use preman_runner::SharedFaker;
 use protocol::mock::{
     CapturedCall, MOCK_CALLS_KEPT, MockRouteTable, MockSettings, MockState, MockStatus, mock_preview, mock_summary,
 };
@@ -153,6 +155,7 @@ impl MockHost {
         let config = MockConfig {
             host,
             port: settings.port,
+            dynamic: DynamicValues::from_source(SharedFaker),
             delay: Duration::from_millis(settings.delay_ms),
             unmatched: settings
                 .unmatched_status
@@ -269,12 +272,16 @@ impl MockHost {
     }
 
     pub fn call(&self, id: u64) -> Result<CapturedCall, EngineError> {
+        self.whole_call(id).map(mock_preview)
+    }
+
+    /// The call as kept, bodies whole up to the capture limit: what Save as example writes from.
+    pub fn whole_call(&self, id: u64) -> Result<CapturedCall, EngineError> {
         lock(&self.kept)
             .calls
             .iter()
             .find(|call| call.id == id)
             .cloned()
-            .map(mock_preview)
             .ok_or_else(|| EngineError {
                 message: format!("mock call {id} is not kept"),
                 details: vec![NOT_KEPT_DETAIL.to_owned()],

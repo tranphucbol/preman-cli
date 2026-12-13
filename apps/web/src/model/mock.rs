@@ -1,13 +1,13 @@
 //! The mock server pane's model: the calls the page keeps, what the list shows of them, and the
 //! route table's rows. Pure, so the pane only paints it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
-use protocol::HeaderPairs;
 use protocol::mock::{
     AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, MOCK_CALLS_KEPT, MOCK_JOURNAL_PATH, MockConflict,
     MockRouteTable, MockState,
 };
+use protocol::{CatalogNode, CatalogNodeKind, CatalogProtocol, HeaderPairs};
 
 use crate::model::history::{Day, curl_command};
 use crate::model::response::Tone;
@@ -27,6 +27,10 @@ const UNMATCHED: &str = "Unmatched answer";
 const SENDER_WRITES: [&str; 4] = ["host", "content-length", "connection", "transfer-encoding"];
 const MIN_PORT: u16 = 1;
 pub const PORT_HINT: &str = "A port is a whole number from 1 to 65535; leave it empty to let preman pick one.";
+const MIN_STATUS: u16 = 100;
+const MAX_STATUS: u16 = 999;
+const STATUS_HINT: &str = "A status is a whole number from 100 to 999.";
+const DEFAULT_EXAMPLE_STATUS: u16 = 200;
 
 /// The calls of one listener session, oldest first, at most [`CALL_RING`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -391,6 +395,74 @@ pub fn conflict_sentence(conflict: &MockConflict) -> String {
     )
 }
 
+/// The status field of `Save as example`.
+pub fn parse_status(text: &str) -> Result<u16, String> {
+    match text.trim().parse::<u16>() {
+        Ok(code) if (MIN_STATUS..=MAX_STATUS).contains(&code) => Ok(code),
+        _ => Err(STATUS_HINT.to_owned()),
+    }
+}
+
+/// The HTTP requests an example can be saved to, in tree order, each named by its path from the
+/// collection: `admin/Login`.
+pub fn example_requests(nodes: &[CatalogNode]) -> Vec<(String, String)> {
+    let by_id: HashMap<&str, &CatalogNode> = nodes.iter().map(|node| (node.id.as_str(), node)).collect();
+    nodes
+        .iter()
+        .filter(|node| node.kind == CatalogNodeKind::Request && node.protocol == Some(CatalogProtocol::Http))
+        .map(|node| {
+            let mut names = vec![node.name.as_str()];
+            let mut parent = node.parent_id.as_deref();
+            while let Some(id) = parent {
+                let Some(group) = by_id.get(id) else { break };
+                names.push(group.name.as_str());
+                parent = group.parent_id.as_deref();
+            }
+            names.reverse();
+            (node.id.clone(), names.join("/"))
+        })
+        .collect()
+}
+
+/// The request a call's example goes to first: the one whose example answered it, else the first
+/// with the call's method, else the first.
+pub fn example_request(call: &CapturedCall, requests: &[(String, String)], nodes: &[CatalogNode]) -> Option<String> {
+    if let AnswerKind::Example { request_file, .. } = &call.answer
+        && requests.iter().any(|(id, _)| id == request_file)
+    {
+        return Some(request_file.clone());
+    }
+    let same_method = requests.iter().find(|(id, _)| {
+        nodes.iter().any(|node| {
+            node.id == *id
+                && node
+                    .label
+                    .as_deref()
+                    .is_some_and(|method| method.eq_ignore_ascii_case(&call.method))
+        })
+    });
+    same_method.or(requests.first()).map(|(id, _)| id.clone())
+}
+
+/// A name for the example: the method and the path's segments, as `Open as request` names its
+/// draft, since a `/` cannot be in a file name.
+pub fn example_name(call: &CapturedCall) -> String {
+    let segments: Vec<&str> = call.path.split('/').filter(|segment| !segment.is_empty()).collect();
+    if segments.is_empty() {
+        return call.method.to_uppercase();
+    }
+    format!("{} {}", call.method.to_uppercase(), segments.join(" "))
+}
+
+/// The status the example answers with: the one an example gave, or a plain 200 for a call
+/// nothing answered on purpose.
+pub fn example_status(call: &CapturedCall) -> u16 {
+    match call.answer {
+        AnswerKind::Example { .. } => call.status,
+        _ => DEFAULT_EXAMPLE_STATUS,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,5 +701,53 @@ mod tests {
             received_stamp(day, "14:02:40", 1_765_634_560_552),
             "2026-12-03 14:02:40.552"
         );
+    }
+
+    #[test]
+    fn given_the_tree_when_example_requests_listed_then_http_requests_named_by_their_path() {
+        let mut grpc = crate::model::tests::request("Ping", "admin", 3.0, 1);
+        grpc.protocol = Some(CatalogProtocol::Grpc);
+        let mut login = crate::model::tests::request("Login", "admin", 1.0, 1);
+        login.label = Some("POST".to_owned());
+        let nodes = vec![
+            crate::model::tests::collection("admin", 1.0),
+            login,
+            crate::model::tests::folder("users", "admin", 2.0, 1),
+            crate::model::tests::request("Profile", "users", 1.0, 2),
+            grpc,
+        ];
+        let requests = example_requests(&nodes);
+        let named: Vec<&str> = requests.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(named, ["admin/Login", "admin/users/Profile"]);
+
+        let answered = call(1, "/login", signed_in());
+        let unknown = example_request(&answered, &requests, &nodes);
+        assert_eq!(
+            unknown.as_deref(),
+            Some("Login"),
+            "the answering request is not in this tree"
+        );
+        let mut get = call(2, "/hooks/payment", AnswerKind::NoMatch);
+        get.method = "get".to_owned();
+        assert_eq!(example_request(&get, &requests, &nodes).as_deref(), Some("Profile"));
+    }
+
+    #[test]
+    fn given_a_call_when_saved_as_example_then_name_and_status_come_from_it() {
+        let missed = call(4, "/hooks/payment", AnswerKind::NoMatch);
+        assert_eq!(example_name(&missed), "POST hooks payment");
+        assert_eq!(example_status(&missed), 200);
+        let mut refused = call(5, "/login", signed_in());
+        refused.status = 401;
+        assert_eq!(example_status(&refused), 401);
+        assert_eq!(example_name(&call(6, "/", AnswerKind::NoMatch)), "POST");
+    }
+
+    #[test]
+    fn given_status_text_when_parsed_then_only_three_digit_statuses_pass() {
+        assert_eq!(parse_status(" 201 "), Ok(201));
+        assert!(parse_status("99").is_err());
+        assert!(parse_status("1000").is_err());
+        assert!(parse_status("ok").is_err());
     }
 }

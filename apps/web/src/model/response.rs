@@ -550,10 +550,17 @@ const SECONDS_IN_MINUTE: f64 = 60.0;
 const DURATION_PRECISION: usize = 2;
 const MINUTE_PRECISION: usize = 1;
 
+/// What a duration that rounds to nothing reads as: `0ms` says it took no time at all.
+const UNDER_A_MILLISECOND: &str = "<1ms";
+
 /// `1234ms` is harder to read at a glance than `1.23s`.
 pub fn format_duration(ms: f64) -> String {
     if ms < MS_IN_SECOND {
-        return format!("{}ms", js_number(js_round(ms)));
+        let rounded = js_round(ms);
+        if rounded == 0.0 {
+            return UNDER_A_MILLISECOND.to_owned();
+        }
+        return format!("{}ms", js_number(rounded));
     }
     let seconds = ms / MS_IN_SECOND;
     if seconds < SECONDS_IN_MINUTE {
@@ -1106,6 +1113,9 @@ mod tests {
 
     #[test]
     fn given_durations_when_formatted_then_they_read_as_the_typescript_prints_them() {
+        assert_eq!(format_duration(0.0), "<1ms");
+        assert_eq!(format_duration(0.4), "<1ms");
+        assert_eq!(format_duration(0.5), "1ms");
         assert_eq!(format_duration(55.4), "55ms");
         assert_eq!(format_duration(999.5), "1000ms");
         assert_eq!(format_duration(1234.0), "1.23s");

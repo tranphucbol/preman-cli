@@ -12,7 +12,13 @@ default = ["server"]
 # The route table, the matcher and the answers: everything that reads a workspace. Without it the
 # crate is its capture types alone, which is what `preman-history` (and through it the wasm page)
 # builds.
-engine = ["dep:preman-errors", "dep:preman-vars", "dep:preman-workspace", "dep:serde_json"]
+engine = [
+    "dep:preman-errors",
+    "dep:preman-json",
+    "dep:preman-vars",
+    "dep:preman-workspace",
+    "dep:serde_json",
+]
 # The listener. A front end that only reads routes and captures (the page) builds without it, so
 # hyper and tokio's `net` never reach its wasm.
 server = ["engine", "dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:tokio"]
@@ -20,6 +26,7 @@ server = ["engine", "dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-u
 [dependencies]
 base64.workspace = true
 preman-errors = { workspace = true, optional = true }
+preman-json = { workspace = true, optional = true }
 preman-vars = { workspace = true, optional = true }
 preman-workspace = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }

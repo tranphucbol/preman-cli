@@ -91,10 +91,16 @@ fn given_the_workspace_when_its_dependencies_are_read_then_no_engine_crate_depen
     );
 }
 
-/// The mock reads examples and variables and nothing else of the engine (record 122): a mock that
-/// reached the runner or a transport would answer with what preman sends, not what was saved.
+/// The mock reads examples and variables, and parses JSON bodies as preman does, and nothing else
+/// of the engine (record 122): a mock that reached the runner or a transport would answer with
+/// what preman sends, not what was saved.
 const MOCK: &str = "preman-mock";
-const MOCK_ENGINE_DEPENDENCIES: [&str; 3] = ["preman-errors", "preman-vars", "preman-workspace"];
+const MOCK_ENGINE_DEPENDENCIES: [&str; 4] = [
+    "preman-errors",
+    "preman-json",
+    "preman-vars",
+    "preman-workspace",
+];
 
 #[test]
 fn given_the_mock_crate_when_its_dependencies_are_read_then_it_reaches_only_workspace_vars_and_errors()

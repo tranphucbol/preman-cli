@@ -5,11 +5,14 @@
 
 use std::path::Path;
 
-use preman_errors::{PremanError, SourceLocation};
+use preman_errors::{Exit, PremanError, SourceLocation};
 use preman_yaml::Value;
 use preman_yaml::check::safe_parse;
+use preman_yaml::emit::stringify;
 use preman_yaml::parse::{Mode, parse};
+use preman_yaml::value::Map;
 
+use super::atomic::write_file_atomic;
 use super::collections::{RequestEntry, compare_order_then_name, read_dir};
 use super::discover::{ROOT_PATH, or_empty};
 use super::path;
@@ -20,6 +23,13 @@ use super::text::{exists, read_utf8};
 pub const EXAMPLE_SUFFIX: &str = ".example.yaml";
 pub const EXAMPLES_DIR: &str = "examples";
 pub const EXAMPLE_KIND: &str = "http-example";
+/// The gap Postman leaves between the `order`s of a request's examples.
+const ORDER_STEP: f64 = 1000.0;
+/// Characters Windows refuses in a file name; a name with one would not check out there.
+const FORBIDDEN_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+const NAME_MAX: usize = 200;
+const NAME_RULE: &str = "an example's name is its file name: not empty, not starting with a dot, \
+                         and without / \\ : * ? \" < > |";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExampleEntry {
@@ -67,6 +77,97 @@ pub fn examples_of(root: &Path, request: &RequestEntry) -> Result<Vec<ExampleEnt
         compare_order_then_name((a.order, &a.file), (b.order, &b.file))
     });
     Ok(out)
+}
+
+/// Writes a new example for `request` named `name`, from `parts` (its `request` and `response`),
+/// and reads it back. The one write the mock server makes in a workspace: a new file through the
+/// emitter, atomically, and never the request file beside it (record 069). A name the request's
+/// examples already use is refused, not overwritten. The new example goes after the others, so
+/// the one a call gets by default stays the one it got before.
+pub fn write_example(
+    root: &Path,
+    request: &RequestEntry,
+    name: &str,
+    parts: Map,
+) -> Result<ExampleEntry, PremanError> {
+    let name = name.trim();
+    if !is_file_name(name) {
+        return Err(
+            PremanError::new(format!("\"{name}\" cannot name an example"))
+                .with_exit_code(Exit::Cli)
+                .with_details([NAME_RULE]),
+        );
+    }
+    let existing = examples_of(root, request)?;
+    let taken = |candidate: &str| {
+        let wanted = candidate.to_lowercase();
+        existing.iter().any(|example| {
+            example.name.to_lowercase() == wanted
+                || path::basename(&example.file).to_lowercase()
+                    == format!("{wanted}{EXAMPLE_SUFFIX}")
+        })
+    };
+    let dir = examples_dir(request);
+    let full = path::join(&[&dir, &format!("{name}{EXAMPLE_SUFFIX}")]);
+    if taken(name) || exists(&full) {
+        let suggestion = (2..)
+            .map(|n| format!("{name} {n}"))
+            .find(|candidate| {
+                !taken(candidate)
+                    && !exists(&path::join(&[
+                        &dir,
+                        &format!("{candidate}{EXAMPLE_SUFFIX}"),
+                    ]))
+            })
+            .unwrap_or_default();
+        return Err(PremanError::new(format!(
+            "{} already has an example named \"{name}\"",
+            request.path
+        ))
+        .with_exit_code(Exit::Cli)
+        .with_details([format!("pick another name, such as \"{suggestion}\"")]));
+    }
+    // An example without an order sorts by its file name; a number would put this one first.
+    let order = existing
+        .iter()
+        .map(|example| example.order)
+        .collect::<Option<Vec<_>>>()
+        .map(|orders| orders.into_iter().fold(0.0, f64::max) + ORDER_STEP);
+    let mut document = Map::new();
+    document.insert("$kind", Value::Str(EXAMPLE_KIND.to_string()));
+    document.insert("name", Value::Str(name.to_string()));
+    for (key, value) in parts.iter() {
+        document.insert(key.clone(), value.clone());
+    }
+    if let Some(order) = order {
+        document.insert("order", Value::Num(order));
+    }
+    let document = Value::Map(document);
+    safe_parse(&HTTP_EXAMPLE, &document).map_err(|issues| {
+        PremanError::new(format!(
+            "the example for {} is not an http-example",
+            request.path
+        ))
+        .with_exit_code(Exit::Cli)
+        .with_details(issues.iter().map(|i| i.line(ROOT_PATH)))
+    })?;
+    write_file_atomic(&full, &stringify(&document))?;
+    read_example(
+        &root.to_string_lossy(),
+        &full,
+        &path::basename(&full),
+        request,
+    )
+}
+
+/// A name that is one file name on every system the workspace may be checked out on.
+fn is_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name.chars().count() <= NAME_MAX
+        && !name
+            .chars()
+            .any(|c| c.is_control() || FORBIDDEN_IN_NAMES.contains(&c))
 }
 
 fn read_example(

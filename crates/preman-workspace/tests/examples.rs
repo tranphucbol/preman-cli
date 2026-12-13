@@ -7,8 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use preman_workspace::collections::{RequestEntry, list_requests};
 use preman_workspace::discover::require_workspace;
-use preman_workspace::examples::{examples_dir, examples_of};
+use preman_workspace::examples::{examples_dir, examples_of, write_example};
 use preman_workspace::path;
+use preman_yaml::Value;
+use preman_yaml::value::Map;
 
 const LOGIN: &str = "admin/Login";
 
@@ -148,4 +150,112 @@ fn given_examples_under_resources_when_list_requests_then_request_list_unchanged
     );
 
     assert_eq!(copy.requests(), before);
+}
+
+fn parts(status: f64) -> Map {
+    let mut request = Map::new();
+    request.insert("method", Value::Str("POST".into()));
+    request.insert("url", Value::Str("{{http_url}}/login".into()));
+    let mut body = Map::new();
+    body.insert("type", Value::Str("json".into()));
+    body.insert("content", Value::Str("{\"token\": \"t-2\"}".into()));
+    let mut response = Map::new();
+    response.insert("statusCode", Value::Num(status));
+    response.insert("body", Value::Map(body));
+    let mut parts = Map::new();
+    parts.insert("request", Value::Map(request));
+    parts.insert("response", Value::Map(response));
+    parts
+}
+
+#[test]
+fn given_a_new_name_when_example_written_then_file_emitted_after_the_others_and_request_untouched()
+{
+    let copy = Copy::new();
+    let root = copy.root();
+    let login = copy.request(LOGIN);
+    let request_before = fs::read(&login.file_path).expect("request file");
+    copy.write_example(
+        &login,
+        "Signed in.example.yaml",
+        &example("Signed in", 200, Some(1000)),
+    );
+
+    let saved = write_example(Path::new(&root), &login, " Second ", parts(201.0)).expect("saved");
+
+    assert_eq!(saved.name, "Second");
+    assert_eq!(
+        saved.file,
+        "postman/collections/admin/.resources/Login.resources/examples/Second.example.yaml"
+    );
+    assert_eq!(saved.order, Some(2000.0));
+    let text = fs::read_to_string(path::join(&[&root, &saved.file])).expect("written");
+    assert_eq!(
+        text,
+        "$kind: http-example\nname: Second\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 201\n  body:\n    type: json\n    content: '{\"token\": \"t-2\"}'\norder: 2000\n"
+    );
+    assert_eq!(
+        fs::read(&login.file_path).expect("request file"),
+        request_before
+    );
+    let names: Vec<String> = examples_of(Path::new(&root), &login)
+        .expect("read")
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["Signed in", "Second"]);
+}
+
+#[test]
+fn given_a_taken_name_when_example_written_then_refused_with_a_free_one() {
+    let copy = Copy::new();
+    let root = copy.root();
+    let login = copy.request(LOGIN);
+    copy.write_example(
+        &login,
+        "Signed in.example.yaml",
+        &example("Signed in", 200, Some(1000)),
+    );
+    let before = fs::read(path::join(&[
+        &examples_dir(&login),
+        "Signed in.example.yaml",
+    ]))
+    .expect("example");
+
+    let error =
+        write_example(Path::new(&root), &login, "signed IN", parts(200.0)).expect_err("taken");
+
+    assert_eq!(
+        error.message,
+        "admin/Login already has an example named \"signed IN\""
+    );
+    assert_eq!(
+        error.details,
+        ["pick another name, such as \"signed IN 2\""]
+    );
+    assert_eq!(error.exit_code, preman_errors::Exit::Cli);
+    assert_eq!(
+        fs::read(path::join(&[
+            &examples_dir(&login),
+            "Signed in.example.yaml"
+        ]))
+        .expect("example"),
+        before
+    );
+}
+
+#[test]
+fn given_a_name_that_is_no_file_name_when_example_written_then_refused_and_nothing_written() {
+    let copy = Copy::new();
+    let root = copy.root();
+    let login = copy.request(LOGIN);
+    for name in ["", ".hidden", "a/b", "why?"] {
+        let error = write_example(Path::new(&root), &login, name, parts(200.0))
+            .expect_err("not a file name");
+        assert_eq!(error.message, format!("\"{name}\" cannot name an example"));
+    }
+    let error =
+        write_example(Path::new(&root), &login, "No status", Map::new()).expect_err("no status");
+    assert_eq!(error.details, ["response: Required"]);
+    assert!(!Path::new(&examples_dir(&login)).exists());
 }

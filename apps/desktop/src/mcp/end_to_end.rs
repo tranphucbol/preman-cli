@@ -549,3 +549,79 @@ fn given_runs_allowed_when_tools_are_listed_then_the_flow_tools_are_there() {
         assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
     }
 }
+
+const SIGNED_IN: &str = "$kind: http-example\nname: Signed in\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 200\n  headers:\n    content-type: application/json\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 1000\n";
+
+/// Sends one raw HTTP/1.1 call and answers its status line.
+fn send(address: &str, raw: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.write_all(raw.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn given_an_agent_when_it_starts_the_mock_and_a_call_arrives_then_it_lists_reads_and_stops_it() {
+    let (dir, root) = http_fixture();
+    let examples = dir
+        .path()
+        .join("postman/collections/admin/.resources/Login.resources/examples");
+    std::fs::create_dir_all(&examples).unwrap();
+    std::fs::write(examples.join("Signed in.example.yaml"), SIGNED_IN).unwrap();
+    let serving = serving_in(false, (dir, root));
+
+    let (started, error) = serving.tool("start_mock", json!({}));
+    assert!(!error, "{started}");
+    assert_eq!(started["state"], "listening", "{started}");
+    assert_eq!(started["routes"], 1, "{started}");
+    let address = started["address"].as_str().unwrap().to_owned();
+    let status = send(
+        &address,
+        "POST /login HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer s-1\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"user\":\"a\"}",
+    );
+    assert_eq!(status, "HTTP/1.1 200 OK");
+
+    let (listed, error) = serving.tool("list_mock_calls", json!({}));
+    assert!(!error, "{listed}");
+    let calls = listed["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1, "{listed}");
+    assert_eq!(calls[0]["path"], "/login");
+    assert_eq!(calls[0]["answer"]["kind"], "example");
+    let id = calls[0]["id"].as_u64().unwrap();
+    let (read, error) = serving.tool("read_mock_call", json!({ "id": id }));
+    assert!(!error, "{read}");
+    assert_eq!(read["body"], "{\"user\":\"a\"}");
+    assert_eq!(read["response"]["body"], "{\"token\":\"t-1\"}");
+    let authorization = read["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|header| header["key"] == "authorization")
+        .unwrap();
+    assert_eq!(authorization["value"], protocol::history::MASK);
+    let (stopped, error) = serving.tool("stop_mock", json!({}));
+    assert!(!error, "{stopped}");
+    assert_eq!(stopped["state"], "stopped", "{stopped}");
+    assert_eq!(stopped["calls"], 1, "{stopped}");
+    let (missing, error) = serving.tool("read_mock_call", json!({ "id": id + 1 }));
+    assert!(error, "{missing}");
+}
+
+#[test]
+fn given_runs_turned_off_when_tools_are_listed_then_the_mock_can_be_read_but_not_started() {
+    let serving = serving(false);
+    let mut settings = serving.mcp.settings();
+    settings.allow_run = false;
+    serving.mcp.apply(settings);
+
+    let tools = serving.tools();
+
+    for tool in ["mock_status", "list_mock_calls", "read_mock_call"] {
+        assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
+    for tool in ["start_mock", "stop_mock"] {
+        assert!(!tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
+}

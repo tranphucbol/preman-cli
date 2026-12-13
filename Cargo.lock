@@ -5189,6 +5189,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "preman-errors",
+ "preman-json",
  "preman-vars",
  "preman-workspace",
  "serde",

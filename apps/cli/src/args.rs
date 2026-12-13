@@ -71,6 +71,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     text("delay-request", None),
     many("var", None),
     flag("no-save", None),
+    text("save-example", None),
     flag("descriptor", None),
     text("proto", None),
     many("import-path", None),

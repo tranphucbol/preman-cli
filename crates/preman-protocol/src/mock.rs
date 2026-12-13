@@ -45,6 +45,41 @@ impl Default for MockSettings {
     }
 }
 
+/// What Save as example keeps as the new example's answer (record 122).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ExampleSource {
+    /// A call of the latest session: its request, and what an example answered it with, else a
+    /// bare answer. `status` replaces the answer's status.
+    MockCall {
+        call_id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
+    },
+    /// A sent request's response: the request file's own request part, and this answer, its
+    /// body read whole from the host's store under `body`.
+    Response {
+        status: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status_text: Option<String>,
+        #[serde(default)]
+        headers: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
+    },
+}
+
+/// The example Save as example wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedExample {
+    /// Its file, from the workspace root.
+    pub file: String,
+    pub name: String,
+    /// The request it belongs to, as the tree names it (`admin/Login`).
+    pub request: String,
+}
+
 /// Whether the listener is answering.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -246,6 +281,33 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&EngineCall::MockRoutes { environment: None }).unwrap(),
             r#"{"kind":"mock-routes"}"#
+        );
+        let save = crate::EngineRequest {
+            id: 4,
+            call: EngineCall::SaveExample {
+                node_id: "postman/collections/admin/Login.request.yaml".into(),
+                name: "Created".into(),
+                from: ExampleSource::MockCall {
+                    call_id: 7,
+                    status: Some(201),
+                },
+            },
+        };
+        let text = serde_json::to_string(&save).unwrap();
+        assert_eq!(
+            text,
+            r#"{"id":4,"kind":"save-example","nodeId":"postman/collections/admin/Login.request.yaml","name":"Created","from":{"source":"mock-call","callId":7,"status":201}}"#
+        );
+        assert_eq!(serde_json::from_str::<crate::EngineRequest>(&text).unwrap(), save);
+        let response = ExampleSource::Response {
+            status: 200,
+            status_text: None,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: Some("body-1".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            r#"{"source":"response","status":200,"headers":[["content-type","application/json"]],"body":"body-1"}"#
         );
 
         let calls = EnginePush::MockCalls {

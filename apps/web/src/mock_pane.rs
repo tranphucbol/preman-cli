@@ -5,7 +5,9 @@
 use appearance::density::search_row_height;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::mock::{CapturedCall, MockRouteTable, MockSettings, MockState, MockStatus};
+use std::rc::Rc;
+
+use protocol::mock::{CapturedCall, ExampleSource, MockRouteTable, MockSettings, MockState, MockStatus, SavedExample};
 use protocol::{EngineCall, EngineError, EnginePush};
 
 use crate::bridge;
@@ -20,14 +22,14 @@ use crate::method::method_class;
 use crate::model::body::{format_bytes, language_for};
 use crate::model::mock::{
     BodyShown, CallFilter, CallRing, PORT_HINT, Picked, RouteRow, address_url, answered, body_shown, call_curl,
-    call_target, call_url, calls_summary, conflict_sentence, content_type, failure_text, header_pairs, journal_url,
-    moved_note, parse_port, received_stamp, route_fact, route_rows, routes_summary, shown_calls, state_tag,
-    with_millis, without_examples_line,
+    call_target, call_url, calls_summary, conflict_sentence, content_type, example_name, example_request,
+    example_requests, example_status, failure_text, header_pairs, journal_url, moved_note, parse_port, received_stamp,
+    route_fact, route_rows, routes_summary, shown_calls, state_tag, with_millis, without_examples_line,
 };
 use crate::model::response::{format_duration, status_tone};
 use crate::model::stream::row_window;
 use crate::response_pane::pairs;
-use crate::session::{SessionStore, open_node};
+use crate::session::{Ask, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::variables_pane::use_escape;
 use crate::workspace::WorkspaceStore;
@@ -35,6 +37,8 @@ use crate::workspace::WorkspaceStore;
 const OVERSCAN: usize = 12;
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 const COPY_FEEDBACK_MS: u32 = 1500;
+const SAVE_EXAMPLE_TITLE: &str = "Save as example";
+const NO_HTTP_REQUESTS: &str = "The workspace has no HTTP request to keep an example. Create one first.";
 const FILTER_PLACEHOLDER: &str = "Filter by path";
 const FILTER_FIELD: &str = "h-control-lg w-full min-w-0 max-w-72 flex-1 rounded-sm border border-line-strong bg-control px-2 text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent";
 const SETTING_FIELD: &str = "h-control-lg min-w-0 rounded-sm border border-line-strong bg-control px-2 font-mono text-2xs text-ink placeholder:text-ink-faint outline-none focus:border-accent aria-invalid:border-danger";
@@ -615,6 +619,54 @@ enum Side {
     Response,
 }
 
+/// What `Save as example` sends for the status the form holds.
+pub type ExampleFrom = Rc<dyn Fn(Option<u16>) -> ExampleSource>;
+
+/// Asks which request keeps the example and under what name, then saves it from `from`. The saved
+/// example lands in `saved`; the engine's refusal, a taken name say, stays in the dialog.
+pub fn ask_example(
+    session: SessionStore,
+    requests: Vec<(String, String)>,
+    request: String,
+    name: String,
+    status: Option<u16>,
+    from: ExampleFrom,
+    mut saved: Signal<Option<SavedExample>>,
+) {
+    let on_save: crate::session::ExampleSave = Rc::new(move |node_id, name, status| {
+        let from = from(status);
+        async move {
+            let call = EngineCall::SaveExample { node_id, name, from };
+            match bridge::engine::<SavedExample>(call).await {
+                Ok(example) => {
+                    saved.set(Some(example));
+                    None
+                }
+                Err(error) => Some(
+                    std::iter::once(error.message)
+                        .chain(error.details)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                ),
+            }
+        }
+        .boxed_local()
+    });
+    session.ask(Ask::Example {
+        title: SAVE_EXAMPLE_TITLE.to_owned(),
+        requests,
+        request,
+        name,
+        status,
+        on_save,
+    });
+}
+
+/// The line under a header after `Save as example`: which request keeps it now.
+pub fn saved_line(saved: &SavedExample) -> String {
+    format!("Saved \u{201c}{}\u{201d} to {}.", saved.name, saved.request)
+}
+
 /// One call, read whole from the host when selected; remounted per call.
 #[component]
 fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
@@ -624,6 +676,7 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
     let mut side = use_signal(|| Side::Request);
     let mut opening = use_signal(|| false);
     let mut copied = use_signal(|| 0_u32);
+    let saved = use_signal(|| None::<SavedExample>);
     let id = summary.id;
     use_hook(move || {
         spawn(async move {
@@ -684,6 +737,30 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
             }
         });
     };
+    let save_from = shown.clone();
+    let save = move |_| {
+        let nodes = workspace.base.peek().clone();
+        let requests = example_requests(&nodes);
+        let Some(request) = example_request(&save_from, &requests, &nodes) else {
+            session.fail(crate::session::Failure {
+                message: NO_HTTP_REQUESTS.to_owned(),
+                details: Vec::new(),
+                source: None,
+                request: None,
+            });
+            return;
+        };
+        let from: ExampleFrom = Rc::new(move |status| ExampleSource::MockCall { call_id: id, status });
+        ask_example(
+            session,
+            requests,
+            request,
+            example_name(&save_from),
+            Some(example_status(&save_from)),
+            from,
+            saved,
+        );
+    };
 
     rsx! {
         div { id: "mock-call", class: "flex min-h-0 flex-1 flex-col", "data-call": "{id}",
@@ -700,6 +777,13 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                     if copied() > 0 { "Copied" } else { "Copy as curl" }
                 }
                 Button {
+                    id: "mock-save-example",
+                    variant: Variant::Quiet,
+                    disabled: whole.is_none(),
+                    onclick: save,
+                    "Save as example"
+                }
+                Button {
                     id: "mock-open-request",
                     variant: Variant::Primary,
                     disabled: whole.is_none() || opening(),
@@ -714,6 +798,9 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                 span { "From " span { class: "font-mono text-ink-dim", "{shown.remote}" } }
                 span { "Answered " span { class: "text-ink-dim", "{shown.status} in {took}" } }
                 span { "Route " span { class: "text-ink-dim", "{route}" } }
+                if let Some(saved) = saved() {
+                    span { id: "mock-saved", class: "text-ink-dim", "data-file": "{saved.file}", "{saved_line(&saved)}" }
+                }
             }
             match call() {
                 Some(Err(message)) => rsx! {

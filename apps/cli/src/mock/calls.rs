@@ -26,6 +26,16 @@ const FOLLOW_TICK: Duration = Duration::from_millis(250);
 const SHOWN_CALLS: u32 = 50;
 const CALLS_KEPT: &str = "turn it on in the app's Settings → History; mock calls are kept there";
 const HOST_HEADER: &str = "host";
+/// Whole milliseconds are kept, so 0 is a call answered in less than one.
+const UNDER_A_MILLISECOND: &str = "<1 ms";
+
+fn took(ms: u64) -> String {
+    if ms == 0 {
+        UNDER_A_MILLISECOND.to_string()
+    } else {
+        format!("{ms} ms")
+    }
+}
 
 pub fn command(
     values: &Parsed,
@@ -192,7 +202,7 @@ fn render_record(record: &MockCallRecord) -> String {
             "{}  {}  {}",
             status(call.status),
             answered_by(&answered(call), call.status),
-            dim(&format!("{} ms, from {}", call.duration_ms, call.remote))
+            dim(&format!("{}, from {}", took(call.duration_ms), call.remote))
         ),
         String::new(),
         bold("headers"),

@@ -377,6 +377,62 @@ fn given_delay_option_when_call_then_answer_delayed() {
 }
 
 #[test]
+fn given_delay_header_when_call_then_answer_delayed() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let config = MockConfig {
+        delay: Duration::from_secs(30),
+        ..MockConfig::default()
+    };
+    let mock = start(&ws, config, &kept);
+    let delayed = |value: &str| {
+        let started = Instant::now();
+        let reply = send(
+            mock.address(),
+            &format!(
+                "POST /login HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{}: {value}\r\nContent-Length: 0\r\n\r\n",
+                preman_mock::DELAY_HEADER
+            ),
+        );
+        assert_eq!(reply.status, 200);
+        started.elapsed()
+    };
+    // The header replaces the configured 30 s, which would outlast the read timeout.
+    let took = delayed("200");
+    assert!(
+        took >= Duration::from_millis(200),
+        "answered after {took:?}"
+    );
+    assert!(took < WAIT, "answered after {took:?}");
+    assert!(kept.wait_for(1)[0].duration_ms >= 200);
+}
+
+#[test]
+fn given_templated_example_when_body_over_capture_limit_then_whole_body_read() {
+    let ws = Workspace::new();
+    ws.example(
+        "Echo Get Body",
+        "Echo",
+        "request:\n  method: POST\n  url: \"{{http_url}}/echo/:who\"\nresponse:\n  statusCode: 200\n  headers:\n    X-Who: \"{{who}}\"\n  body:\n    type: json\n    content: '{\"who\":\"{{who}}\",\"last\":{{$body ''tail''}}}'\n",
+    );
+    let kept = Arc::new(Kept::default());
+    let config = MockConfig {
+        body_limit: 8,
+        ..MockConfig::default()
+    };
+    let mock = start(&ws, config, &kept);
+    let body = format!(r#"{{"pad":"{}","tail":42}}"#, "x".repeat(64));
+    let reply = post(mock.address(), "/echo/ann", &body);
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, r#"{"who":"ann","last":42}"#);
+    assert_eq!(reply.header("x-who"), Some("ann"));
+    assert_eq!(reply.header("content-length"), Some("23"));
+    let call = &kept.wait_for(1)[0];
+    assert_eq!(call.body.len(), 8);
+    assert!(call.clipped);
+}
+
+#[test]
 fn given_reload_during_call_when_call_finishes_then_old_table_answered() {
     let ws = Workspace::new();
     let kept = Arc::new(Kept::default());

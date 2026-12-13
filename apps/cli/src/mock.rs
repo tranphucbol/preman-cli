@@ -7,15 +7,19 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use preman_api::flow_file::iso_from_ms;
-use preman_api::mock::load_mock_routes;
+use preman_api::mock::{ExampleAnswer, ExampleCall, load_mock_routes, save_example};
 use preman_api::selection::EnvironmentChoice;
 use preman_api::watch::{DEFAULT_DEBOUNCE, watch_workspace};
 use preman_errors::{Exit, PremanError};
+use preman_http::invoke::NO_RESPONSE_STATUS;
 use preman_mock::{
     AnswerKind, CAPTURE_BODY_LIMIT, CaptureSink, CapturedCall, Conflict, DEFAULT_HOST,
-    MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer,
+    DynamicValues, MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer,
     routes_document,
 };
+use preman_runner::RunOutcome;
+use preman_runner::SharedFaker;
+use preman_runner::events::flatten_headers;
 use preman_workspace::paths::REQUEST_SUFFIX;
 use serde_json::Value;
 
@@ -78,7 +82,17 @@ match any one segment; the origin is dropped. Two requests with examples on the 
 conflict: the mock answers such a call 500 and lists both instead of picking one. A call no
 example matches is answered 404, naming the routes it nearly hit. Every answer says whose it is in
 x-preman-mock; an example's answer names its file in x-preman-mock-route. x-mock-response-name
-and x-mock-response-code pick an example, as in Postman.
+and x-mock-response-code pick an example, as in Postman; x-mock-match-request-body: true and
+x-mock-match-request-headers: <names> pick the example whose saved request has the same body or
+those headers. x-preman-mock-delay: <ms> holds that one answer (at most 60000 ms).
+
+An example's body and header values are templates: {{name}} is the segment a {{name}} or :name
+route segment matched, {{$body 'path' 'default'}}, {{$queryParams 'name'}}, {{$headers 'name'}}
+and {{$pathSegments 'n'}} read the call, and {{$randomUUID}} and the other dynamic variables are
+new on every answer. A token preman does not know is left as written.
+
+preman run <request> --save-example <name> keeps the response it got as a new example of that
+request, beside it; the request file is not touched, and a name in use is refused.
 
 Routes reload when a request or example file changes. Ctrl-C stops accepting and lets the calls
 in flight finish; a second Ctrl-C quits at once.
@@ -98,6 +112,53 @@ Exit codes
   1 a bad selector, example file, environment or option, or a call that is not kept
   2 the port is in use, or the address is not available"
         .to_string()
+}
+
+/// `preman run <request> --save-example <name>`: the response the one HTTP request got, kept as
+/// a new example of it. Printed to stderr, so a `--json` report on stdout stays one document.
+pub fn save_response_example(
+    dir: &str,
+    name: &str,
+    group: bool,
+    outcome: Option<&RunOutcome>,
+) -> Result<(), PremanError> {
+    let one_request = || {
+        PremanError::new("--save-example keeps the response of one HTTP request")
+            .with_exit_code(Exit::Cli)
+            .with_details(["name a request, not a folder or a collection, and not a gRPC one"])
+    };
+    let Some(RunOutcome::Http(http)) = outcome.filter(|_| !group) else {
+        return Err(one_request());
+    };
+    let invoke = &http.invoke;
+    if invoke.status_code == NO_RESPONSE_STATUS {
+        return Err(PremanError::new(format!(
+            "{} got no response, so there is no example to save",
+            http.report.entry.path
+        ))
+        .with_exit_code(Exit::Cli)
+        .with_details([invoke.message.clone()]));
+    }
+    let answer = ExampleAnswer {
+        status: invoke.status_code,
+        status_text: Some(invoke.status_message.clone()),
+        headers: flatten_headers(&invoke.headers),
+        body: Some(invoke.body.clone()),
+    };
+    let saved = save_example(
+        dir,
+        &http.report.entry.file,
+        name,
+        ExampleCall::Sent,
+        &answer,
+    )?;
+    err(&format!(
+        "{} {} {}\n",
+        green("saved example"),
+        bold(&saved.example.name),
+        dim(&saved.example.file)
+    ));
+    Ok(())
 }
 
 pub fn command(
@@ -445,6 +506,7 @@ fn mock_config(values: &Parsed) -> Result<MockConfig, PremanError> {
         delay,
         unmatched: unmatched_answer(values.string("unmatched"), values.string("unmatched-body"))?,
         body_limit: CAPTURE_BODY_LIMIT,
+        dynamic: DynamicValues::from_source(SharedFaker),
     })
 }
 

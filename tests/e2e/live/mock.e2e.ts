@@ -1,10 +1,10 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { $, $$, browser, expect } from "@wdio/globals";
 
-import { closeAll, closeSettings, invoke, pick, waitForTree } from "../support.js";
+import { closeAll, closeSettings, invoke, open, pick, waitForTree } from "../support.js";
 import { workspaceCopy } from "../wdio.live.conf.js";
 
 // The mock server on the real engine (record 122): the spec copies the HTTP fixture's admin
@@ -54,6 +54,51 @@ response:
     content: '{"error":"wrong password"}'
 order: 2000
 `;
+
+// A request no example answers yet: the spec saves its first example from a captured call.
+const PAYMENT_HOOK_ID = "postman/collections/admin/Payment Hook.request.yaml";
+const PAYMENT_HOOK_EXAMPLES = join(ADMIN, ".resources", "Payment Hook.resources", "examples");
+
+function paymentHook(url: string): string {
+  return `$kind: http-request
+name: Payment Hook
+url: "${url}/hooks/payment"
+method: POST
+body:
+  type: json
+  content: '{"event":"payment.succeeded"}'
+auth:
+  type: noauth
+order: 9000
+`;
+}
+
+// Out of the default (47825) and below the OS's ephemeral range, as agents.e2e.ts picks one.
+const MCP_PORT_FLOOR = 20_000;
+const MCP_PORT_SPAN = 10_000;
+const MCP_HEADERS = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+const AGENT = "e2e-mock-agent";
+
+interface McpStatus {
+  settings: Record<string, unknown>;
+  token: string;
+}
+
+/** Each tool call the spec made and what it answered, written out as the run's log. */
+const mcpLog: { tool: string; arguments: Record<string, unknown>; answer: unknown }[] = [];
+
+function log(name: string, text: string): void {
+  if (!SCREENSHOT_DIR) return;
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  writeFileSync(join(SCREENSHOT_DIR, name), text);
+}
+
+async function callRow(text: string): Promise<WebdriverIO.Element> {
+  for (const each of await $$(CALL_SELECTOR)) {
+    if ((await each.getText()).includes(text)) return each;
+  }
+  throw new Error(`no call showing ${text}`);
+}
 
 function profile(name: string): string {
   return `$kind: http-example
@@ -120,6 +165,7 @@ describe("the mock server", () => {
     example("Login", "Wrong password", WRONG_PASSWORD);
     example("Side Login", "Side", profile("Side"));
     example("Callback Login", "Callback", profile("Callback"));
+    writeFileSync(join(ADMIN, "Payment Hook.request.yaml"), paymentHook("{{http_url}}"));
     await browser.waitUntil(async () => (await $$("[role=treeitem]").length) > FIXTURE_ROW_COUNT, {
       timeoutMsg: "the copied collection never reached the tree",
     });
@@ -234,6 +280,114 @@ describe("the mock server", () => {
     expect(calls[1].body).toBe(calls[0].body);
   });
 
+  it("givenANoRouteCall_whenSavedAsExample_thenTheExampleAnswersTheNextCall", async () => {
+    await theme("catppuccin-light");
+    await $("#sidebar-mock-row").click();
+    const url = await address();
+    await (await callRow("/hooks/payment")).click();
+    await expect($("#mock-call-target")).toHaveText("/hooks/payment");
+    await $("#mock-save-example").click();
+    await expect($("#ask-dialog")).toBeDisplayed();
+    await expect($("#example-name")).toHaveValue("POST hooks payment");
+    await expect($("#example-status")).toHaveValue("200");
+    await pick("#example-request", PAYMENT_HOOK_ID);
+    await $("#example-name").setValue("Paid");
+    await $("#example-status").setValue("201");
+    await shoot("save-example-dialog-light");
+    await $("#ask-submit").click();
+    await expect($("#ask-dialog")).not.toExist();
+    await expect($("#mock-saved")).toHaveText("Saved \u201cPaid\u201d to admin/Payment Hook.");
+    await shoot("save-example-saved-light");
+
+    const file = join(PAYMENT_HOOK_EXAMPLES, "Paid.example.yaml");
+    const saved = readFileSync(file, "utf8");
+    expect(saved).toContain("$kind: http-example\nname: Paid\n");
+    expect(saved).toContain("statusCode: 201");
+
+    await $("#mock-view-routes").click();
+    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 5, {
+      timeoutMsg: "the saved example never reached the routes",
+    });
+    await shoot("save-example-routes-light");
+    await $("#mock-view-calls").click();
+
+    const answer = await fetch(`${url}/hooks/payment`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: "payment.succeeded" }),
+    });
+    expect(answer.status).toBe(201);
+    expect(answer.headers.get("x-preman-mock")).toBe("example");
+    const route = answer.headers.get("x-preman-mock-route") ?? "";
+    expect(route).toContain("Payment%20Hook.resources/examples/Paid.example.yaml");
+    log(
+      "save-example-run.log",
+      [
+        `# ${file.slice(WORKSPACE.length + 1)}`,
+        saved,
+        `# POST ${url}/hooks/payment`,
+        `${answer.status} x-preman-mock: ${answer.headers.get("x-preman-mock")}`,
+        `x-preman-mock-route: ${route}`,
+        await answer.text(),
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("givenATakenName_whenSavedAsExample_thenTheDialogRefusesItAndOffersAnother", async () => {
+    await theme("catppuccin-dark");
+    await $("#sidebar-mock-row").click();
+    await (await callRow("No route")).click();
+    await $("#mock-save-example").click();
+    await pick("#example-request", PAYMENT_HOOK_ID);
+    await $("#example-name").setValue("Paid");
+    await $("#ask-submit").click();
+    await expect($("#example-refusal")).toHaveText(expect.stringContaining('pick another name, such as "Paid 2"'));
+    await expect($("#ask-dialog")).toBeDisplayed();
+    await shoot("save-example-refused-dark");
+    await $("#example-name").setValue("Paid 2");
+    await $("#example-status").setValue("202");
+    await $("#ask-submit").click();
+    await expect($("#mock-saved")).toHaveText("Saved \u201cPaid 2\u201d to admin/Payment Hook.");
+    await shoot("save-example-saved-dark");
+    await $("#mock-view-routes").click();
+    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 6, {
+      timeoutMsg: "the second example never reached the routes",
+    });
+    await shoot("save-example-routes-dark");
+    await $("#mock-view-calls").click();
+    const url = await address();
+    const named = await fetch(`${url}/hooks/payment`, {
+      method: "POST",
+      headers: { "x-mock-response-name": "Paid 2" },
+    });
+    expect(named.status).toBe(202);
+  });
+
+  it("givenASentRequest_whenItsResponseIsSavedAsExample_thenTheFileHoldsIt", async () => {
+    const url = await address();
+    writeFileSync(join(ADMIN, "Payment Hook.request.yaml"), paymentHook(url));
+    await $("#mock-close").click();
+    await open("Payment Hook");
+    await browser.waitUntil(async () => (await $("#request-url").getValue()).includes(url), {
+      timeoutMsg: "the request never read its new URL",
+    });
+    await $("#request-send").click();
+    await expect($("#response-pane[data-status='done']")).toBeDisplayed();
+    await $("#response-save-example").click();
+    await expect($("#example-request")).toHaveText("admin/Payment Hook");
+    await expect($("#example-status")).not.toExist();
+    await expect($("#example-name")).toHaveValue("201 Payment Hook");
+    await $("#example-name").setValue("Sent from the app");
+    await shoot("response-save-example-dark");
+    await $("#ask-submit").click();
+    await expect($("#response-save-example")).toHaveText("Saved");
+    const saved = readFileSync(join(PAYMENT_HOOK_EXAMPLES, "Sent from the app.example.yaml"), "utf8");
+    expect(saved).toContain(`url: ${url}/hooks/payment`);
+    expect(saved).toContain("statusCode: 201");
+    expect(saved).toContain('content: \'{"event":"payment.succeeded"}\'');
+  });
+
   it("givenAListeningMock_whenStopped_thenItsPortRefuses", async () => {
     await $("#sidebar-mock-row").click();
     const url = await address();
@@ -241,6 +395,61 @@ describe("the mock server", () => {
     await expect($("#mock-state")).toHaveText("Stopped");
     await expect($("#sidebar-mock-row")).toHaveAttribute("data-mock-state", "Stopped");
     expect(await refused(`${url}/login`)).toBe(true);
+  });
+
+  it("givenAnAgent_whenItStartsTheMockOverMcp_thenItListsReadsAndStopsIt", async () => {
+    const before = await invoke<McpStatus>("mcp_status");
+    const port = MCP_PORT_FLOOR + Math.floor(Math.random() * MCP_PORT_SPAN);
+    const status = await invoke<McpStatus>("save_mcp_settings", {
+      settings: { ...before?.settings, enabled: true, port, allowRun: true },
+    });
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    let next = 0;
+    const mcp = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      next += 1;
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { ...MCP_HEADERS, Authorization: `Bearer ${status?.token ?? ""}`, "x-preman-client": AGENT },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: next,
+          method: "tools/call",
+          params: { name: tool, arguments: args },
+        }),
+      });
+      const body = (await response.json()) as { result: { isError?: boolean; content: { text: string }[] } };
+      const text = body.result.content.map((part) => part.text).join("\n");
+      if (body.result.isError) throw new Error(`${tool} failed: ${text}`);
+      const answer = JSON.parse(text) as Record<string, unknown>;
+      mcpLog.push({ tool, arguments: args, answer });
+      return answer;
+    };
+    const listed = (await mcp("list_workspaces", {})) as unknown as { root: string; open: boolean }[];
+    const workspace = listed.find((each) => each.open)?.root ?? "";
+
+    expect((await mcp("mock_status", { workspace })).state).toBe("stopped");
+    const started = await mcp("start_mock", { workspace });
+    expect(started.state).toBe("listening");
+    await expect($("#mock-state")).toHaveText("Listening");
+    const called = await fetch(`${started.url as string}/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer s3cret" },
+      body: JSON.stringify({ user: "agent" }),
+    });
+    expect(called.status).toBe(200);
+    let calls: { id: number; path: string }[] = [];
+    await browser.waitUntil(async () => {
+      calls = ((await mcp("list_mock_calls", { workspace })).calls ?? []) as { id: number; path: string }[];
+      return calls.length === 1;
+    });
+    expect(calls[0].path).toBe("/login");
+    const read = await mcp("read_mock_call", { workspace, id: calls[0].id });
+    expect(read.body).toBe('{"user":"agent"}');
+    expect(JSON.stringify(read.headers)).not.toContain("s3cret");
+    expect((await mcp("stop_mock", { workspace })).state).toBe("stopped");
+    await expect($("#mock-state")).toHaveText("Stopped");
+    expect(await refused(`${started.url as string}/login`)).toBe(true);
+    log("mock-mcp.log.json", `${JSON.stringify(mcpLog, null, 2)}\n`);
   });
 
   it("givenAListeningMock_whenItsWorkspaceIsClosed_thenItStops", async () => {

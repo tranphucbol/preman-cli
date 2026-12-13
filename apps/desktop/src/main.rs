@@ -1323,6 +1323,7 @@ fn sample_mock(call: &EngineCall) -> Option<Result<serde_json::Value, EngineErro
             );
         }
         EngineCall::MockClear => Ok(serde_json::Value::Null),
+        EngineCall::SaveExample { node_id, name, .. } => serde_json::to_value(sample::saved_example(node_id, name)),
         _ => return None,
     };
     Some(value.map_err(|error| EngineError {

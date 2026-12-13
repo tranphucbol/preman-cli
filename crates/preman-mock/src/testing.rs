@@ -81,6 +81,16 @@ pub fn table(requests: &[(&str, &[Saved<'_>])]) -> RouteTable {
 }
 
 pub fn call(table: &RouteTable, method: &str, target: &str, headers: &[(&str, &str)]) -> Match {
+    call_with_body(table, method, target, headers, "")
+}
+
+pub fn call_with_body(
+    table: &RouteTable,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Match {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let headers: Vec<(String, String)> = headers
         .iter()
@@ -93,6 +103,7 @@ pub fn call(table: &RouteTable, method: &str, target: &str, headers: &[(&str, &s
             path,
             query,
             headers: &headers,
+            body: body.as_bytes(),
         },
     )
 }

@@ -601,6 +601,9 @@ fn run_command(
                 .with_details([cause])
         })?;
     }
+    if let Some(name) = values.string("save-example") {
+        crate::mock::save_response_example(dir, name, run.group.is_some(), run.outcome.as_ref())?;
+    }
     Ok(run.exit_code)
 }
 

@@ -17,7 +17,7 @@ use crate::RESERVED_PREFIX;
 const DEFAULT_METHOD: &str = "GET";
 const SCHEME_MARK: &str = "://";
 /// A `:name` segment is a wildcard, as in Postman's path variables.
-const PATH_VARIABLE_MARK: char = ':';
+pub(crate) const PATH_VARIABLE_MARK: char = ':';
 const LOWEST_STATUS: f64 = 100.0;
 const HIGHEST_STATUS: f64 = 999.0;
 const RADIX_HEX: u32 = 16;
@@ -113,6 +113,8 @@ pub struct RouteExample {
     pub name: String,
     pub order: Option<f64>,
     pub status: u16,
+    /// The file's `request` block: what opt-in body and header matching compares a call with.
+    pub request: Value,
     /// The file's `response` block.
     pub response: Value,
 }
@@ -244,6 +246,7 @@ fn add(
         name: example.name.clone(),
         order: example.order,
         status: shape.status,
+        request: example.example["request"].clone(),
         response: example.example["response"].clone(),
     });
     table.routes[route_id.0].examples.push(id);
@@ -393,6 +396,14 @@ fn scalar(value: &Value) -> String {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     }
+}
+
+/// A body as preman reads JSON: comments masked (`preman-json`), then parsed. `None` when it is
+/// not UTF-8 or not JSON.
+pub(crate) fn json_of(body: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(body).ok()?;
+    let masked = preman_json::comments::mask_comments(text.to_string()).ok()?;
+    serde_json::from_str(&masked).ok()
 }
 
 /// `%XX` decoded as UTF-8 (lossily); with `plus_is_space`, `+` is a space as in a form query.

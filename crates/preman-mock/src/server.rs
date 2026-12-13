@@ -28,6 +28,8 @@ use crate::capture::{AnswerKind, CapturedCall, CapturedHeader, CapturedResponse,
 use crate::journal::{Journal, forbidden_answer, is_reserved, journal_answer};
 use crate::matcher::CallHead;
 use crate::route::RouteTable;
+use crate::template::DynamicValues;
+use crate::{DELAY_HEADER, MOCK_DELAY_MAX_MS};
 
 pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 /// The most of one call's body a capture keeps; the rest is counted, not kept.
@@ -52,10 +54,13 @@ pub struct MockConfig {
     pub host: IpAddr,
     /// `None`: the OS picks a free port.
     pub port: Option<u16>,
-    /// Added before every answer the routes decide.
+    /// Added before every answer the routes decide, unless the call names its own
+    /// ([`DELAY_HEADER`]).
     pub delay: Duration,
     pub unmatched: UnmatchedAnswer,
     pub body_limit: usize,
+    /// Fills an answer's `{{$randomUUID}}` and the other dynamic variables.
+    pub dynamic: DynamicValues,
 }
 
 impl Default for MockConfig {
@@ -66,6 +71,7 @@ impl Default for MockConfig {
             delay: Duration::ZERO,
             unmatched: UnmatchedAnswer::NoMatch,
             body_limit: CAPTURE_BODY_LIMIT,
+            dynamic: DynamicValues::default(),
         }
     }
 }
@@ -224,9 +230,10 @@ async fn serve(
     let _ = tokio::time::timeout(drain, graceful.shutdown()).await;
 }
 
-/// The body as far as it was read: the kept bytes, the whole size, and whether it was too large.
+/// The body as far as it was read: its bytes, its size, and whether it was too large. The answer
+/// reads all of it; the capture keeps `body_limit` bytes.
 struct ReadBody {
-    kept: Vec<u8>,
+    whole: Vec<u8>,
     size: u64,
     too_large: bool,
 }
@@ -279,6 +286,7 @@ async fn answer(
             path: &path,
             query: &query,
             headers: &headers,
+            body: &[],
         };
         let answer = journal_answer(&shared.journal, &table, &head, shared.stopping.clone()).await;
         return Ok(response(answer));
@@ -290,7 +298,7 @@ async fn answer(
             body,
         )
     } else {
-        let body = read_body(call.into_body(), config.body_limit).await;
+        let body = read_body(call.into_body()).await;
         if body.too_large {
             (
                 too_large_answer(body.size, REQUEST_BODY_MAX),
@@ -303,10 +311,17 @@ async fn answer(
                 path: &path,
                 query: &query,
                 headers: &headers,
+                body: &body.whole,
             };
-            let (answer, kind) = answer_call(&table, &head, &config.unmatched);
-            if !config.delay.is_zero() && !matches!(kind, AnswerKind::Preflight) {
-                tokio::time::sleep(config.delay).await;
+            let (answer, kind) = answer_call(
+                &table,
+                &head,
+                &config.unmatched,
+                &mut config.dynamic.clone(),
+            );
+            let delay = asked_delay(&headers).unwrap_or(config.delay);
+            if !delay.is_zero() && !matches!(kind, AnswerKind::Preflight) {
+                tokio::time::sleep(delay).await;
             }
             (answer, kind, body)
         }
@@ -326,7 +341,9 @@ async fn answer(
         config.body_limit,
     );
     let response = response(answer);
-    let (kept, body_encoding) = encode_body(&body.kept);
+    let kept = &body.whole[..body.whole.len().min(config.body_limit)];
+    let clipped = body.size > kept.len() as u64 && !kept.is_empty();
+    let (kept, body_encoding) = encode_body(kept);
     let captured = CapturedCall {
         id: shared.next_id.fetch_add(1, Ordering::Relaxed),
         at,
@@ -337,7 +354,7 @@ async fn answer(
             .into_iter()
             .map(|(key, value)| CapturedHeader { key, value })
             .collect(),
-        clipped: body.size > body.kept.len() as u64 && !body.kept.is_empty(),
+        clipped,
         body: kept,
         body_encoding,
         body_size: body.size,
@@ -357,17 +374,17 @@ async fn answer(
 
 fn unread(declared: Option<u64>) -> ReadBody {
     ReadBody {
-        kept: Vec::new(),
+        whole: Vec::new(),
         size: declared.unwrap_or(0),
         too_large: false,
     }
 }
 
-/// Reads the whole body to keep the connection usable, keeping at most `limit` bytes of it; past
-/// [`REQUEST_BODY_MAX`] it stops reading.
-async fn read_body(mut body: Incoming, limit: usize) -> ReadBody {
+/// Reads the whole body, which keeps the connection usable and lets a template or body matching
+/// read it; past [`REQUEST_BODY_MAX`] it stops reading.
+async fn read_body(mut body: Incoming) -> ReadBody {
     let mut read = ReadBody {
-        kept: Vec::new(),
+        whole: Vec::new(),
         size: 0,
         too_large: false,
     };
@@ -378,14 +395,23 @@ async fn read_body(mut body: Incoming, limit: usize) -> ReadBody {
         };
         read.size += data.len() as u64;
         if read.size > REQUEST_BODY_MAX as u64 {
-            read.kept.clear();
+            read.whole.clear();
             read.too_large = true;
             break;
         }
-        let room = limit.saturating_sub(read.kept.len());
-        read.kept.extend_from_slice(&data[..room.min(data.len())]);
+        read.whole.extend_from_slice(&data);
     }
     read
+}
+
+/// The delay a call asks for with [`DELAY_HEADER`], at most [`MOCK_DELAY_MAX_MS`]; `None` when
+/// it asks for none or not in whole milliseconds.
+fn asked_delay(headers: &[(String, String)]) -> Option<Duration> {
+    let (_, value) = headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(DELAY_HEADER))?;
+    let ms = value.trim().parse::<u64>().ok()?;
+    Some(Duration::from_millis(ms.min(MOCK_DELAY_MAX_MS)))
 }
 
 fn response(answer: Answer) -> Response<Full<Bytes>> {
@@ -502,6 +528,21 @@ mod tests {
         assert_eq!(foreign_host(bound, Some("127.0.0.2:1")), None);
         let bound = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 1);
         assert_eq!(foreign_host(bound, Some("[::1]:1")), None);
+    }
+
+    #[test]
+    fn given_delay_header_when_read_then_capped_and_non_numbers_ignored() {
+        let asked = |value: &str| asked_delay(&[("X-Preman-Mock-Delay".into(), value.into())]);
+        assert_eq!(asked(" 250 "), Some(Duration::from_millis(250)));
+        assert_eq!(asked("0"), Some(Duration::ZERO));
+        assert_eq!(
+            asked("999999"),
+            Some(Duration::from_millis(MOCK_DELAY_MAX_MS))
+        );
+        assert_eq!(asked("1.5"), None);
+        assert_eq!(asked("-1"), None);
+        assert_eq!(asked("soon"), None);
+        assert_eq!(asked_delay(&[]), None);
     }
 
     #[test]

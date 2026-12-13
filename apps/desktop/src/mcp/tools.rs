@@ -399,7 +399,10 @@ impl Server {
     pub fn new(shared: Arc<Shared>) -> Self {
         let settings = shared.settings();
         Self {
-            tool_router: allowed(Self::tool_router() + Self::window_router(), &settings),
+            tool_router: allowed(
+                Self::tool_router() + Self::window_router() + Self::mock_router(),
+                &settings,
+            ),
             shared,
         }
     }
@@ -467,7 +470,10 @@ impl Server {
 
 fn allowed(mut router: ToolRouter<Server>, settings: &McpSettings) -> ToolRouter<Server> {
     if !settings.allow_run {
-        RUN_TOOLS.iter().for_each(|name| router.remove_route(name));
+        RUN_TOOLS
+            .iter()
+            .chain(&super::mock::MOCK_RUN_TOOLS)
+            .for_each(|name| router.remove_route(name));
     }
     if !settings.allow_edit {
         EDIT_TOOLS.iter().for_each(|name| router.remove_route(name));

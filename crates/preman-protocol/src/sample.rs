@@ -2,7 +2,8 @@
 
 use crate::mock::{
     AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, MOCK_PREVIEW_BYTES,
-    MockConflict, MockRoute, MockRouteExample, MockRouteTable, MockSettings, MockState, MockStatus, mock_summary,
+    MockConflict, MockRoute, MockRouteExample, MockRouteTable, MockSettings, MockState, MockStatus, SavedExample,
+    mock_summary,
 };
 use crate::{
     Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, FieldKind, FieldShape,
@@ -539,6 +540,21 @@ fn mock_listening(port: Option<u16>) -> MockState {
 /// One of the sample's calls, whole.
 pub fn mock_call(id: u64) -> Option<CapturedCall> {
     mock_calls().into_iter().find(|call| call.id == id)
+}
+
+/// What Save as example would have written for the sample, which keeps no files.
+pub fn saved_example(node_id: &str, name: &str) -> SavedExample {
+    let stem = node_id
+        .rsplit('/')
+        .next()
+        .unwrap_or(node_id)
+        .trim_end_matches(".request.yaml");
+    let dir = node_id.rsplit_once('/').map_or("", |(dir, _)| dir);
+    SavedExample {
+        file: format!("{dir}/.resources/{stem}.resources/examples/{name}.example.yaml"),
+        name: name.to_owned(),
+        request: format!("admin/{stem}"),
+    }
 }
 
 /// The sample's routes: Login's two examples, Profile's, and Side Login and Callback Login both on
