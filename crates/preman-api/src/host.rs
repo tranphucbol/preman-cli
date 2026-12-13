@@ -41,9 +41,9 @@ use crate::grep::{GrepResult, grep_workspace};
 use crate::import::{CommandFormat, ImportPlan, PlanImportArgs, apply_import_plan, plan_import};
 use crate::mutate::{self, FieldEdit, RequestKind};
 use crate::variables::{
-    TextPreview, VariableView, preview_text, read_variables, remove_collection_variable,
-    remove_environment_variable, remove_globals_value, write_collection_variable,
-    write_environment_value, write_globals_value,
+    TextPreview, VariableView, preview_text, preview_texts, read_variables,
+    remove_collection_variable, remove_environment_variable, remove_globals_value,
+    write_collection_variable, write_environment_value, write_globals_value,
 };
 use crate::watch::{DEFAULT_DEBOUNCE, WorkspaceWatch, watch_workspace};
 
@@ -902,6 +902,18 @@ impl EngineHost {
     ) -> Result<TextPreview, PremanError> {
         drop(self.lock()?);
         preview_text(&self.inner.root, environment, text, at, source)
+    }
+
+    /// `preview` for each of `texts`, in order.
+    pub fn preview_many(
+        &self,
+        texts: &[String],
+        environment: Option<&str>,
+        at: Option<&str>,
+        source: &mut dyn DynamicSource,
+    ) -> Result<Vec<TextPreview>, PremanError> {
+        drop(self.lock()?);
+        preview_texts(&self.inner.root, environment, texts, at, source)
     }
 
     /// `grep`, over the catalog in hand when it started.
