@@ -320,6 +320,30 @@ pub fn preview_text(
     source: &mut dyn DynamicSource,
 ) -> Result<TextPreview, PremanError> {
     let scope = reader_scope(dir, name, at)?;
+    preview_in(&scope, text, source)
+}
+
+/// [`preview_text`] for each of `texts`, in order, from one read of the layers: a list of
+/// values (a request's params) previews in one round trip.
+pub fn preview_texts(
+    dir: &str,
+    name: Option<&str>,
+    texts: &[String],
+    at: Option<&str>,
+    source: &mut dyn DynamicSource,
+) -> Result<Vec<TextPreview>, PremanError> {
+    let scope = reader_scope(dir, name, at)?;
+    texts
+        .iter()
+        .map(|text| preview_in(&scope, text, source))
+        .collect()
+}
+
+fn preview_in(
+    scope: &ReaderScope,
+    text: &str,
+    source: &mut dyn DynamicSource,
+) -> Result<TextPreview, PremanError> {
     let result = interpolate(text, &scope.store, &mut Vec::new(), source)?;
     Ok(TextPreview {
         text: result.text,

@@ -43,7 +43,10 @@ fn given_a_run_when_read_as_a_log_then_each_firing_is_one_sentence_with_its_outc
     let view = inspect(&flow, &compiled.workspace);
     assert_eq!(view.node(&login.node), "Login");
     assert_eq!(view.node("n0wh3re1"), "n0wh3re1");
-    assert!(offset(login.t_ms).starts_with("+0.0"));
+    // t_ms is measured, so a slow runner can start Login well past +0.0; only its sign is fixed.
+    assert!(login.t_ms >= 0.0, "{login:?}");
+    assert_eq!(offset(18.0), "+0.018");
+    assert_eq!(offset(1_250.0), "+1.250");
 }
 
 #[test]

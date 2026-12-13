@@ -467,6 +467,46 @@ fn given_text_when_previewed_then_tokens_resolve_through_the_scope_chain() {
 }
 
 #[test]
+fn given_several_texts_when_previewed_together_then_each_answer_matches_its_own_preview() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+    let texts = ["{{greeting}}", "{{greetng}} plain", "{{nested_token}}"].map(String::from);
+
+    let together = host
+        .preview_many(&texts, Some("LOCAL"), None, &mut NoGenerators)
+        .unwrap();
+    let alone: Vec<_> = texts
+        .iter()
+        .map(|text| {
+            host.preview(text, Some("LOCAL"), None, &mut NoGenerators)
+                .unwrap()
+        })
+        .collect();
+
+    assert_eq!(together, alone);
+    assert_eq!(together[1].text, "{{greetng}} plain");
+    assert_eq!(together[1].missing, ["greetng"]);
+    host.dispose();
+}
+
+#[test]
+fn given_no_texts_when_previewed_together_then_the_answer_is_empty() {
+    let clone = clone_ws();
+    let (host, _) = host(&clone.root);
+
+    let answer = host
+        .preview_many(&[], Some("LOCAL"), None, &mut NoGenerators)
+        .unwrap();
+    let unknown = host
+        .preview_many(&["x".to_owned()], Some("NOPE"), None, &mut NoGenerators)
+        .unwrap_err();
+
+    assert!(answer.is_empty());
+    assert_eq!(unknown.message, "environment \"NOPE\" not found");
+    host.dispose();
+}
+
+#[test]
 fn given_a_disposed_host_when_asked_then_it_refuses() {
     let clone = clone_ws();
     let (host, _) = host(&clone.root);

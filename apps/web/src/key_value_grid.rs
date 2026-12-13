@@ -12,11 +12,11 @@ use crate::suggest::use_input_suggest;
 use crate::token_box::{ClickedToken, TokenBox, TokenOverlay, clicked_token, follow};
 
 const COMMIT_DEBOUNCE_MS: u32 = 150;
-const GRID_TEMPLATE: &str = "grid-template-columns: 1.75rem minmax(8rem, 1fr) minmax(10rem, 2fr) 1.75rem";
+pub const GRID_TEMPLATE: &str = "grid-template-columns: 1.75rem minmax(8rem, 1fr) minmax(10rem, 2fr) 1.75rem";
 const TOKEN_CELL_CLASS: &str = "relative block w-full min-w-0 focus-within:bg-control";
 /// Holds a cell and the list beside it in the one grid column.
 const LIST_CELL_CLASS: &str = "block w-full min-w-0";
-const HEADER_CELL: &str = "px-2 text-2xs font-medium tracking-wide text-ink-faint uppercase";
+pub const HEADER_CELL: &str = "px-2 text-2xs font-medium tracking-wide text-ink-faint uppercase";
 
 #[component]
 pub fn KeyValueGrid(
@@ -29,6 +29,9 @@ pub fn KeyValueGrid(
     /// cell its usual values (record 121).
     #[props(default)]
     headers: bool,
+    /// Drawn at the start of the header bar: the Params sub-tab's Edit | Preview switch.
+    #[props(default)]
+    lead: Option<Element>,
     on_toggle: EventHandler<(usize, bool)>,
     on_key: EventHandler<(usize, String)>,
     on_value: EventHandler<(usize, String)>,
@@ -39,13 +42,11 @@ pub fn KeyValueGrid(
     let mut bulk = use_signal(|| false);
     // One box for the whole grid: only one cell can be clicked at a time.
     let mut clicked = use_signal(|| None::<ClickedToken>);
-    let count = pairs.len();
-    let plural = if count == 1 { "" } else { "s" };
     let keys: Vec<&str> = pairs.iter().map(|pair| pair.key.as_str()).collect();
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
-                span { class: "text-2xs text-ink-dim", "{count} {noun}{plural}" }
+                {lead}
                 div { class: "ml-auto",
                     IconButton {
                         label: if bulk() { "Back to the grid" } else { "Edit as text" },

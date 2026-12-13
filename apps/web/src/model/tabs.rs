@@ -84,6 +84,8 @@ pub struct Tab {
     pub script_phase: Option<String>,
     /// Not kept across a reopen: a preview is a question, not a place to leave the editor in.
     pub body_view: BodyView,
+    /// The Params sub-tab's view, apart from the body's: each pane keeps the one it was left in.
+    pub params_view: BodyView,
     /// The document as the engine last read it, or `None` while loading.
     pub saved: Option<NodeDocument>,
     /// Field edits not yet written, one per path: retyping one cell does not grow this.
@@ -208,6 +210,7 @@ impl Tabs {
                 sub_tab: DEFAULT_SUB_TAB,
                 script_phase: None,
                 body_view: BodyView::Edit,
+                params_view: BodyView::Edit,
                 saved: None,
                 edits: Vec::new(),
                 text: None,
@@ -294,6 +297,10 @@ impl Tabs {
 
     pub fn set_body_view(&mut self, node_id: &str, view: BodyView) {
         self.update(node_id, |tab| tab.body_view = view);
+    }
+
+    pub fn set_params_view(&mut self, node_id: &str, view: BodyView) {
+        self.update(node_id, |tab| tab.params_view = view);
     }
 
     pub fn loaded(&mut self, document: NodeDocument) {
@@ -673,6 +680,18 @@ mod tests {
         tabs.open(&request("a", "p", 1000.0, 1));
         assert_eq!(tabs.get("a").unwrap().body_view, BodyView::Edit);
         assert_eq!(tabs.get("b").unwrap().body_view, BodyView::Edit);
+    }
+
+    #[test]
+    fn given_two_tabs_when_one_previews_its_params_then_only_that_tab_changes() {
+        let mut tabs = three();
+        tabs.set_params_view("a", BodyView::Preview);
+        assert_eq!(tabs.get("a").unwrap().params_view, BodyView::Preview);
+        assert_eq!(tabs.get("a").unwrap().body_view, BodyView::Edit);
+        assert_eq!(tabs.get("b").unwrap().params_view, BodyView::Edit);
+        tabs.close("a");
+        tabs.open(&request("a", "p", 1000.0, 1));
+        assert_eq!(tabs.get("a").unwrap().params_view, BodyView::Edit);
     }
 
     #[test]

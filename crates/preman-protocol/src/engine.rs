@@ -376,6 +376,12 @@ pub enum EngineCall {
         environment: Option<String>,
         at: Option<String>,
     },
+    /// `Preview` for each of `texts`, answered in order: a request's params in one round trip.
+    PreviewMany {
+        texts: Vec<String>,
+        environment: Option<String>,
+        at: Option<String>,
+    },
     Grep {
         query: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

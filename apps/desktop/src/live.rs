@@ -221,6 +221,16 @@ impl Live {
                 )
                 .map_err(engine_error),
             ),
+            EngineCall::PreviewMany { texts, environment, at } => respond(
+                id,
+                host.preview_many(
+                    texts,
+                    environment.as_deref(),
+                    at.as_deref(),
+                    &mut FakerSource::from_env(),
+                )
+                .map_err(engine_error),
+            ),
             EngineCall::Grep { query, limit } => respond(
                 id,
                 host.grep(query, limit.and_then(|limit| usize::try_from(limit).ok()))
@@ -811,6 +821,20 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(preview.text, "hello {{nope}}");
         assert_eq!(preview.missing, ["nope"]);
+        let previews: Vec<protocol::TextPreview> = live
+            .answer(&request(EngineCall::PreviewMany {
+                texts: vec!["{{greeting}}".to_owned(), "{{nope}}".to_owned()],
+                environment: Some("LOCAL".to_owned()),
+                at: Some(ECHO.to_owned()),
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(
+            previews.iter().map(|preview| preview.text.as_str()).collect::<Vec<_>>(),
+            ["hello", "{{nope}}"]
+        );
+        assert_eq!(previews[1].missing, ["nope"]);
         live.dispose();
     }
 

@@ -16,11 +16,12 @@ use crate::shell::AppearanceStore;
 use crate::token_box::session_environment;
 use crate::workspace::WorkspaceStore;
 
-const UNRESOLVED_MESSAGE: &str = "Some tokens did not resolve. They are left exactly as they are written.";
-const NO_ENVIRONMENT_LABEL: &str = "no environment";
+pub const UNRESOLVED_MESSAGE: &str = "Some tokens did not resolve. They are left exactly as they are written.";
+pub const NO_ENVIRONMENT_LABEL: &str = "no environment";
 const RESOLVING_HINT: &str = "Resolving…";
-const DYNAMIC_NOTE: &str = "Dynamic values are one sample. Every send generates new ones.";
-const RUNTIME_NOTE: &str = "data, local and collection values exist only during a run, so they preview as unresolved.";
+pub const DYNAMIC_NOTE: &str = "Dynamic values are one sample. Every send generates new ones.";
+pub const RUNTIME_NOTE: &str =
+    "data, local and collection values exist only during a run, so they preview as unresolved.";
 
 /// The token as `interpolate` names it in its own error details.
 fn joined(names: &[String]) -> String {

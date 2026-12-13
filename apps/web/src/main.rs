@@ -42,6 +42,7 @@ mod migrate_pane;
 mod model;
 mod motion;
 mod open_file;
+mod pair_preview;
 mod palette;
 mod past_responses;
 mod persist;

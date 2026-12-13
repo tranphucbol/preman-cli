@@ -45,6 +45,7 @@ use crate::model::request::{
 use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::open_file::open_file;
+use crate::pair_preview::ParamsPreview;
 use crate::palette::{PaletteDialog, PaletteIds};
 use crate::proto_chip::ProtoChip;
 use crate::proto_failure::ProtoFailureView;
@@ -257,7 +258,13 @@ pub fn RequestEditor(node_id: String) -> Element {
     };
     let pane = match sub_tab {
         SubTab::Params => rsx! {
-            PairPane { node_id: node_id.clone(), data: data.clone(), field: pair_field, noun: pair_noun }
+            PairPane {
+                node_id: node_id.clone(),
+                data: data.clone(),
+                field: pair_field,
+                noun: pair_noun,
+                view: tab.params_view,
+            }
         },
         SubTab::Auth => rsx! { AuthPane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Headers => rsx! { HeadersPane { node_id: node_id.clone(), data: data.clone() } },
@@ -1023,8 +1030,17 @@ fn PairPane(
     noun: &'static str,
     #[props(default)] nested: bool,
     #[props(default)] headers: bool,
+    /// The Params sub-tab's view; absent, the pane has no Preview.
+    #[props(default)]
+    view: Option<BodyView>,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
+    let lead = view.map(|view| {
+        rsx! {
+            ViewSwitch { node_id: node_id.clone(), view, of: ViewOf::Params }
+        }
+    });
+
     let holder = if nested {
         data.get("body").cloned().unwrap_or(Value::Null)
     } else {
@@ -1032,6 +1048,11 @@ fn PairPane(
     };
     let list = read_pairs(&holder, field);
     let pairs = list.pairs.clone();
+    if view == Some(BodyView::Preview) {
+        return rsx! {
+            ParamsPreview { pairs, lead }
+        };
+    }
     let send = move |edits: Vec<FieldEdit>| {
         let edits = if nested {
             edits
@@ -1064,6 +1085,7 @@ fn PairPane(
             noun,
             toggles: true,
             headers,
+            lead,
             on_toggle: move |(at, disabled): (usize, bool)| {
                 if let Some(pair) = toggle.pairs.get(at) {
                     s1(edit_pair_enabled(field, &toggle, pair, disabled));
@@ -1350,23 +1372,49 @@ fn InheritedAuth(ancestors: Vec<CatalogNode>) -> Element {
     }
 }
 
+/// The pane an Edit | Preview switch turns: each keeps its own view on the tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewOf {
+    Body,
+    Params,
+}
+
+impl ViewOf {
+    fn group(self) -> &'static str {
+        match self {
+            Self::Body => "body-view",
+            Self::Params => "params-view",
+        }
+    }
+
+    fn aria(self) -> &'static str {
+        match self {
+            Self::Body => "Body view",
+            Self::Params => "Params view",
+        }
+    }
+}
+
 #[component]
-fn ViewSwitch(node_id: String, view: BodyView) -> Element {
+fn ViewSwitch(node_id: String, view: BodyView, #[props(default = ViewOf::Body)] of: ViewOf) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     rsx! {
-        div { role: "tablist", "aria-label": "Body view", class: "flex items-center",
+        div { role: "tablist", "aria-label": of.aria(), class: "flex items-center",
             for (candidate , label) in BODY_VIEWS {
                 TabTrigger {
                     key: "{label}",
-                    id: format!("body-view-{}", label.to_lowercase()),
-                    group: "body-view",
+                    id: format!("{}-{}", of.group(), label.to_lowercase()),
+                    group: of.group(),
                     label,
                     active: candidate == view,
                     onclick: {
                         let node_id = node_id.clone();
                         move |_| {
                             let mut tabs = workspace.tabs;
-                            tabs.write().set_body_view(&node_id, candidate);
+                            match of {
+                                ViewOf::Body => tabs.write().set_body_view(&node_id, candidate),
+                                ViewOf::Params => tabs.write().set_params_view(&node_id, candidate),
+                            }
                         }
                     },
                 }
