@@ -1050,7 +1050,7 @@ fn PairPane(
     let pairs = list.pairs.clone();
     if view == Some(BodyView::Preview) {
         return rsx! {
-            ParamsPreview { pairs, noun, lead }
+            ParamsPreview { pairs, lead }
         };
     }
     let send = move |edits: Vec<FieldEdit>| {

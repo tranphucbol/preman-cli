@@ -10,7 +10,7 @@ use protocol::{EngineCall, TextPreview};
 
 use crate::body_preview::{DYNAMIC_NOTE, NO_ENVIRONMENT_LABEL, RUNTIME_NOTE, UNRESOLVED_MESSAGE, unresolved_details};
 use crate::controls::{Banner, BannerPresence, BannerTone, CopyButton, CopyRead};
-use crate::key_value_grid::{GRID_TEMPLATE, HEADER_CELL, counted};
+use crate::key_value_grid::{GRID_TEMPLATE, HEADER_CELL};
 use crate::model::request::Pair;
 use crate::session::SessionStore;
 use crate::token_box::session_environment;
@@ -110,7 +110,6 @@ pub fn merged(answers: &[TextPreview]) -> TextPreview {
 #[component]
 pub fn ParamsPreview(
     pairs: Vec<Pair>,
-    noun: &'static str,
     /// The Edit | Preview switch, at the start of the header bar as in the grid.
     #[props(default)]
     lead: Option<Element>,
@@ -167,12 +166,10 @@ pub fn ParamsPreview(
         .as_ref()
         .map(|answers| notes(&authored, answers))
         .unwrap_or_default();
-    let count = counted(pairs.len(), noun);
     rsx! {
         div { id: "params-preview", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
                 {lead}
-                span { class: "text-2xs text-ink-dim", "{count}" }
                 span { id: "params-preview-environment", class: "ml-auto text-2xs text-ink-faint",
                     "{RESOLVED_IN_LABEL} "
                     span { class: "text-ink-dim", "{label}" }
