@@ -1,0 +1,17 @@
+[package]
+name = "preman-mock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A workspace's saved examples as mock routes: the route table, matching a call, and the answers (record 122)"
+
+[dependencies]
+preman-errors.workspace = true
+preman-vars.workspace = true
+preman-workspace.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[lints]
+workspace = true

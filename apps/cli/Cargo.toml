@@ -23,6 +23,7 @@ preman-flow.workspace = true
 preman-grpc.workspace = true
 preman-history.workspace = true
 preman-http.workspace = true
+preman-mock.workspace = true
 preman-postman.workspace = true
 preman-protobuf.workspace = true
 preman-report.workspace = true

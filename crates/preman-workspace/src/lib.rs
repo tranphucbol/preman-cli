@@ -7,6 +7,7 @@
 //! - [`environments`]: shared and personal environments and globals, and writing values back.
 //! - [`resources`], [`links`]: `.postman/resources.yaml`, declared specs and their include dirs,
 //!   and the shared proto root with its symlinks (ADR 038).
+//! - [`examples`]: a request's saved examples, the `http-example` files a mock answers with.
 //! - [`files`]: a file a request names, kept inside the workspace, and inherited auth.
 //! - [`atomic`]: the sibling-temp-file write every file preman changes goes through.
 //! - [`paths`], [`path`], [`text`], [`schemas`], [`js`]: where things live, `node:path` on posix,
@@ -19,6 +20,7 @@ pub mod collections;
 pub mod definitions;
 pub mod discover;
 pub mod environments;
+pub mod examples;
 pub mod files;
 pub mod js;
 pub mod links;

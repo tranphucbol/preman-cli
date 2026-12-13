@@ -29,6 +29,7 @@ use crate::history::Recording;
 use crate::import::{
     fence_error, import_format, is_import_format, pasted_text, resolve_destination,
 };
+use crate::mock::MOCK_COMMAND;
 use crate::progress::ProgressWriter;
 use crate::prompt::InteractiveSelection;
 use crate::render::command::render_command;
@@ -181,7 +182,7 @@ fn owned(value: Option<&str>) -> Option<String> {
     value.map(str::to_string)
 }
 
-fn environment_choice(values: &Parsed) -> EnvironmentChoice {
+pub(crate) fn environment_choice(values: &Parsed) -> EnvironmentChoice {
     values
         .string("env")
         .map_or(EnvironmentChoice::Unchosen, |name| {
@@ -209,7 +210,7 @@ fn tls_certs(values: &Parsed) -> TlsCertInput {
     }
 }
 
-fn selector(rest: &[String]) -> Option<String> {
+pub(crate) fn selector(rest: &[String]) -> Option<String> {
     (!rest.is_empty()).then(|| rest.join(" "))
 }
 
@@ -255,6 +256,15 @@ pub fn main(argv: &[String]) -> Result<Exit, PremanError> {
             .is_some_and(|c| c == FLOW_COMMAND)
     {
         out(&format!("{}\n", crate::flow::help()));
+        return Ok(Exit::Ok);
+    }
+    if values.flag("help")
+        && values
+            .positionals
+            .first()
+            .is_some_and(|c| c == MOCK_COMMAND)
+    {
+        out(&format!("{}\n", crate::mock::help()));
         return Ok(Exit::Ok);
     }
     if values.flag("help") || values.positionals.is_empty() {
@@ -317,6 +327,7 @@ pub fn main(argv: &[String]) -> Result<Exit, PremanError> {
         "migrate" => migrate_command(&values, json),
         "run" => run_command(&values, &dir, rest, json, verbose),
         FLOW_COMMAND => crate::flow::command(&values, &dir, rest, json, verbose),
+        MOCK_COMMAND => crate::mock::command(&values, &dir, rest, json),
         "open" => {
             let root = open_in_app(rest.first().map_or(dir.as_str(), String::as_str))?;
             out(&format!("opened {root} in preman\n"));
