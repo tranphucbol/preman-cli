@@ -8,6 +8,7 @@
 )]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use preman_yaml::parse::{Mode, parse};
@@ -138,6 +139,16 @@ impl ProxyServer {
 /// `startProxyServer`: the proxy's routing and refusals, as `postman-cloud.ts` encodes them.
 /// `error_name` answers every call with a `200` error envelope instead.
 pub async fn start_proxy_server(error_name: Option<&'static str>) -> ProxyServer {
+    start(error_name, Arc::new(AtomicUsize::new(0))).await
+}
+
+/// The same stand-in, but its first `calls` answers are a `429` with Postman's `RATE_LIMITED`
+/// envelope.
+pub async fn start_rate_limited_proxy_server(calls: usize) -> ProxyServer {
+    start(None, Arc::new(AtomicUsize::new(calls))).await
+}
+
+async fn start(error_name: Option<&'static str>, limited: Arc<AtomicUsize>) -> ProxyServer {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -150,7 +161,8 @@ pub async fn start_proxy_server(error_name: Option<&'static str>) -> ProxyServer
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let seen = Arc::clone(&seen);
-            tokio::spawn(async move { answer(stream, &seen, error_name).await });
+            let limited = Arc::clone(&limited);
+            tokio::spawn(async move { answer(stream, &seen, error_name, &limited).await });
         }
     });
     ProxyServer {
@@ -159,7 +171,12 @@ pub async fn start_proxy_server(error_name: Option<&'static str>) -> ProxyServer
     }
 }
 
-async fn answer(mut stream: TcpStream, seen: &Mutex<Vec<Recorded>>, error_name: Option<&str>) {
+async fn answer(
+    mut stream: TcpStream,
+    seen: &Mutex<Vec<Recorded>>,
+    error_name: Option<&str>,
+    limited: &AtomicUsize,
+) {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let (head_end, length) = loop {
@@ -203,7 +220,16 @@ async fn answer(mut stream: TcpStream, seen: &Mutex<Vec<Recorded>>, error_name: 
     if let Ok(mut all) = seen.lock() {
         all.push(request.clone());
     }
+    let rate_limited = limited
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            left.checked_sub(1)
+        })
+        .is_ok();
     let (status, reply) = match error_name {
+        _ if rate_limited => (
+            429,
+            json!({"error": {"code": "RATE_LIMITED", "message": "Rate limit exceeded"}}),
+        ),
         Some(name) => (
             200,
             json!({"error": {"name": name, "message": "refused by the fixture"}}),

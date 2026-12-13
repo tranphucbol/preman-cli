@@ -5,19 +5,20 @@
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use preman_errors::Exit;
 use preman_postman::convert::plan_workspace;
 use preman_postman::fetch::{fetch_cloud_workspace, fetch_workspace_list};
 use preman_postman::model::{CloudWorkspace, PostmanWorkspaceSource};
 use preman_postman::progress::{MigrationPhase, MigrationProgress, NoProgress, migration_progress};
-use preman_postman::proxy::PostmanProxy;
+use preman_postman::proxy::{PostmanProxy, RATE_LIMIT_ATTEMPTS};
 use preman_postman::session::{PostmanSession, harvest_token};
 use preman_postman::write::apply_plan;
 use serde_json::Value;
 use support::{
     ADAPTER_ID, ENVIRONMENT_ID, GRPC_COLLECTION_ID, ProxyServer, Recorded, TempDir, WORKSPACE_ID,
-    appdata, block_on, start_proxy_server, yaml,
+    appdata, block_on, start_proxy_server, start_rate_limited_proxy_server, yaml,
 };
 
 const FIXTURE_TOKEN: &str = "not-a-real-token";
@@ -183,6 +184,53 @@ fn given_a_proxy_error_envelope_when_fetched_then_it_raises_transport_exit_code(
             failure.message
         );
     });
+}
+
+/// Short enough that eight attempts cost well under a second.
+const TEST_RATE_LIMIT_DELAY: Duration = Duration::from_millis(2);
+
+#[test]
+fn given_rate_limited_reads_when_fetched_then_they_are_sent_again_and_the_workspace_is_read() {
+    const LIMITED: usize = 3;
+    let (_, plain) = fetched();
+    let (source, requests) = block_on(async {
+        let server = start_rate_limited_proxy_server(LIMITED).await;
+        let proxy = client(&server).with_rate_limit_delay(TEST_RATE_LIMIT_DELAY);
+        let source = fetch_cloud_workspace(&proxy, WORKSPACE_ID, &NoProgress).await;
+        (
+            source.unwrap_or_else(|e| panic!("{e:?}")),
+            server.requests(),
+        )
+    });
+    assert_eq!(requests.len(), plain.len() + LIMITED);
+    assert_eq!(source.collections.len(), 2);
+    assert_eq!(source.environments.len(), 1);
+}
+
+#[test]
+fn given_a_proxy_that_keeps_rate_limiting_when_fetched_then_it_gives_up_with_advice() {
+    let (failure, requests) = block_on(async {
+        let server = start_proxy_server(Some("RATE_LIMITED")).await;
+        let proxy = client(&server).with_rate_limit_delay(TEST_RATE_LIMIT_DELAY);
+        let result = fetch_cloud_workspace(&proxy, WORKSPACE_ID, &NoProgress).await;
+        (result.err(), server.requests())
+    });
+    let Some(failure) = failure else {
+        panic!("a read Postman never stops limiting must fail");
+    };
+    assert_eq!(failure.exit_code, Exit::Transport);
+    assert!(
+        failure.message.ends_with(": RATE_LIMITED"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        failure.details.iter().any(|d| d.contains("wait a minute")),
+        "{:?}",
+        failure.details
+    );
+    let attempts = usize::try_from(RATE_LIMIT_ATTEMPTS).unwrap_or_default();
+    assert_eq!(requests.len(), attempts);
 }
 
 #[test]
