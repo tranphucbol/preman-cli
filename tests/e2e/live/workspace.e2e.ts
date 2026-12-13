@@ -199,6 +199,57 @@ describe("a real workspace", () => {
     await $("#body-view-edit").click();
   });
 
+  // Echo Two's one entry is `x-request-id: {{$guid}}`; the test adds one that half resolves and
+  // takes it away again, so the file on disk never sees it.
+  it("givenMetadataWithTokens_whenPreviewed_thenTheEngineResolvesEachValue", async () => {
+    await $("#request-tab-params").click();
+    await $('[aria-label="New metadata entry"]').setValue("x-greeting");
+    await browser.keys("Enter");
+    const values = $$('[aria-label="metadata entry value"]');
+    await browser.waitUntil(async () => (await values.length) === 2, {
+      timeout: DISK_TIMEOUT_MS,
+      timeoutMsg: "the new entry never got its row",
+    });
+    await values[1].setValue("{{greeting}} {{nope}}");
+    await $('[aria-label="metadata entry key"]').click();
+
+    await $("#params-view-preview").click();
+    await expect($("#params-preview")).toBeDisplayed();
+    const greeting = $('#params-preview [data-key="x-greeting"]');
+    await expect(greeting).toHaveAttribute("data-resolved", "hello {{nope}}", { wait: DISK_TIMEOUT_MS });
+    await expect(greeting.$("[data-unresolved]")).toHaveText("{{nope}}");
+    await expect($('#params-preview [data-key="x-request-id"]')).toHaveAttribute(
+      "data-resolved",
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-/),
+    );
+    await expect($("#params-preview")).toHaveText(expect.stringContaining("Not defined in LOCAL: {{nope}}"));
+    await expect($("#params-preview-environment")).toHaveText("Resolved in LOCAL");
+    await screenshot("params-preview.png");
+
+    await $("#params-view-edit").click();
+    await expect($("#params-preview")).not.toBeExisting();
+    await screenshot("params-edit.png");
+
+    // A switched-off entry is not sent, so its unresolved token no longer warns.
+    await $('[aria-label="Include x-greeting"]').click();
+    await $("#params-view-preview").click();
+    await expect($('#params-preview [data-key="x-greeting"]')).toHaveAttribute("data-sent", "false");
+    await expect($('#params-preview [data-key="x-request-id"]')).toHaveAttribute(
+      "data-resolved",
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-/),
+      { wait: DISK_TIMEOUT_MS },
+    );
+    await expect($("#params-preview")).not.toHaveText(expect.stringContaining("Not defined in LOCAL"));
+    await screenshot("params-preview-not-sent.png");
+
+    await $("#params-view-edit").click();
+    await $('[aria-label="Remove x-greeting"]').click();
+    await browser.waitUntil(async () => (await $$('[aria-label="metadata entry value"]').length) === 1, {
+      timeout: DISK_TIMEOUT_MS,
+      timeoutMsg: "the added entry never went away",
+    });
+  });
+
   it("givenACollection_whenEditedFromTheSidebar_thenItsEditorOpensOnItsSections", async () => {
     await rightClick("payment");
     await pickItem("Edit collection");
