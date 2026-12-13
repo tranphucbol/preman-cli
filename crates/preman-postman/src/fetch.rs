@@ -58,7 +58,7 @@ impl Gated<'_> {
     async fn call(&self, call: ProxyCall) -> Result<Value, PremanError> {
         // INFALLIBLE: the semaphore is never closed.
         let _slot = self.slots.acquire().await.ok();
-        let payload = self.proxy.call(call).await?;
+        let payload = self.proxy.call_reporting(call, self.progress).await?;
         self.progress.read();
         Ok(payload)
     }

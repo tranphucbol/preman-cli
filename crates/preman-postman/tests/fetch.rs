@@ -208,6 +208,39 @@ fn given_rate_limited_reads_when_fetched_then_they_are_sent_again_and_the_worksp
 }
 
 #[test]
+fn given_rate_limited_reads_when_fetched_then_progress_reports_the_wait_until_reads_resume() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let progress = migration_progress(Some(Box::new(move |p| {
+        sink.lock().map(|mut s| s.push(p)).unwrap_or(())
+    })));
+    block_on(async {
+        let server = start_rate_limited_proxy_server(1).await;
+        let proxy = client(&server).with_rate_limit_delay(TEST_RATE_LIMIT_DELAY);
+        fetch_cloud_workspace(&proxy, WORKSPACE_ID, progress.as_ref())
+            .await
+            .unwrap_or_else(|e| panic!("{e:?}"));
+    });
+    let seen: Vec<MigrationProgress> = seen.lock().map(|s| s.clone()).unwrap_or_default();
+    let limited = seen.iter().position(|p| p.rate_limited.is_some());
+    let Some(limited) = limited else {
+        panic!("no report said the reads were rate limited: {seen:?}");
+    };
+    assert!(
+        seen[limited]
+            .rate_limited
+            .is_some_and(|wait| wait <= TEST_RATE_LIMIT_DELAY),
+        "{:?}",
+        seen[limited]
+    );
+    let resumed = seen[limited..]
+        .iter()
+        .position(|p| p.rate_limited.is_none());
+    assert!(resumed.is_some(), "the limit was never cleared: {seen:?}");
+    assert_eq!(seen.last().and_then(|p| p.rate_limited), None);
+}
+
+#[test]
 fn given_a_proxy_that_keeps_rate_limiting_when_fetched_then_it_gives_up_with_advice() {
     let (failure, requests) = block_on(async {
         let server = start_proxy_server(Some("RATE_LIMITED")).await;

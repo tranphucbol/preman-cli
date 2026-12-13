@@ -89,6 +89,9 @@ pub struct MigrationProgress {
     #[serde(default)]
     pub total: Option<u64>,
     pub calls: u64,
+    /// While Postman's rate limit holds the reads back: how long until they are sent again.
+    #[serde(default, rename = "rateLimitedMs", skip_serializing_if = "Option::is_none")]
+    pub rate_limited_ms: Option<u64>,
 }
 
 /// `MigrateResult`: `cancelled` is the destination dialog dismissed, which is not a failure.
@@ -140,6 +143,11 @@ mod tests {
         let progress: MigrationProgress =
             serde_json::from_str(r#"{"phase":"writing","done":1,"total":null,"calls":3}"#)?;
         assert_eq!(progress.total, None);
+        assert_eq!(progress.rate_limited_ms, None);
+        let limited: MigrationProgress = serde_json::from_str(
+            r#"{"phase":"reading-collections","done":1,"total":4,"calls":3,"rateLimitedMs":2000}"#,
+        )?;
+        assert_eq!(limited.rate_limited_ms, Some(2000));
         Ok(())
     }
 }

@@ -18,6 +18,7 @@ const NO_COLUMNS: usize = 0;
 struct State {
     drawn: bool,
     announced: Option<MigrationPhase>,
+    limited: bool,
 }
 
 #[derive(Clone)]
@@ -55,9 +56,16 @@ impl ProgressWriter {
                 render_progress(progress, columns())
             ));
             state.drawn = true;
-        } else if state.announced != Some(progress.phase) {
-            state.announced = Some(progress.phase);
-            write(&format!("{}\n", render_progress(progress, NO_COLUMNS)));
+        } else {
+            // A log line when a rate limit starts, too: a run that goes quiet for a minute in CI
+            // otherwise reads as hung.
+            let limited = progress.rate_limited.is_some();
+            let starts_limit = limited && !state.limited;
+            state.limited = limited;
+            if state.announced != Some(progress.phase) || starts_limit {
+                state.announced = Some(progress.phase);
+                write(&format!("{}\n", render_progress(progress, NO_COLUMNS)));
+            }
         }
     }
 

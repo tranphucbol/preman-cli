@@ -8,7 +8,7 @@ use protocol::{CloudWorkspace, CloudWorkspaceList, MigrateOutcome, MigrateResult
 use crate::bridge;
 use crate::controls::{Button, Progress, Variant};
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::model::migration::{count_lines, phase_message, progress_detail};
+use crate::model::migration::{count_lines, phase_message, progress_detail, rate_limit_notice};
 use crate::session::SessionStore;
 
 const OVERLAY: &str = "scrim-enter fixed inset-0 z-menu bg-black/50";
@@ -152,6 +152,12 @@ fn Waiting(message: &'static str, #[props(default)] progress: Option<MigrationPr
             if let Some(progress) = &progress {
                 p { id: "migrate-detail", class: "mt-1.5 text-2xs text-ink-faint tabular-nums", aria_hidden: "true",
                     {progress_detail(progress)}
+                }
+            }
+            if let Some(notice) = progress.as_ref().and_then(rate_limit_notice) {
+                p { id: "migrate-rate-limited", class: "mt-2 flex items-start gap-2 text-2xs leading-relaxed text-warn", role: "status",
+                    {glyph(icons::WARNING, ICON_SIZE, "mt-0.5 shrink-0")}
+                    span { "{notice}" }
                 }
             }
         }

@@ -54,6 +54,8 @@ const DATA_KEY = "data";
 const OK = 200;
 const NOT_FOUND = 404;
 const BAD_REQUEST = 400;
+const TOO_MANY_REQUESTS = 429;
+const RATE_LIMITED = "RATE_LIMITED";
 
 const WORKSPACES_SERVICE = "workspaces";
 const SYNC_SERVICE = "sync";
@@ -154,11 +156,14 @@ function fixtureFor(service: string, path: string, entityType: string | undefine
 export interface ProxyServerOptions {
   /** Return this error envelope for every call, to exercise the transport failure path. */
   readonly errorName?: string;
+  /** Refuse this many collection reads first the way the real proxy rate-limits them. */
+  readonly rateLimitedReads?: number;
 }
 
 /** Boot a local stand-in for `bifrost-https-v4.gw.postman.com/ws/proxy`. */
 export function startProxyServer(options: ProxyServerOptions = {}): Promise<ProxyTestServer> {
   const requests: ProxyRequest[] = [];
+  let rateLimited = options.rateLimitedReads ?? 0;
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -178,6 +183,11 @@ export function startProxyServer(options: ProxyServerOptions = {}): Promise<Prox
 
       if (options.errorName !== undefined) {
         send(OK, { error: { name: options.errorName, message: "refused by the fixture" } });
+        return;
+      }
+      if (rateLimited > 0 && call.service === COLLECTION_SERVICE) {
+        rateLimited -= 1;
+        send(TOO_MANY_REQUESTS, { error: { code: RATE_LIMITED, message: "Rate limit exceeded" } });
         return;
       }
       const resolved = fixtureFor(call.service, call.path, entityType);

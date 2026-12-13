@@ -12,6 +12,7 @@ use preman_yaml::value::Value;
 use tokio::time::Instant;
 
 use crate::model::proxy_error;
+use crate::progress::{NoProgress, ProgressTracker};
 use crate::session::PostmanSession;
 use crate::web::fetch;
 
@@ -86,6 +87,15 @@ impl ProxyCall {
 /// `ProxyClient`: one call through the proxy, its JSON payload or a failure.
 pub trait ProxyClient: Send + Sync {
     fn call(&self, call: ProxyCall) -> BoxFuture<'_, Result<Value, PremanError>>;
+
+    /// `call`, telling `progress` each time a rate limit holds it back.
+    fn call_reporting<'a>(
+        &'a self,
+        call: ProxyCall,
+        _progress: &'a dyn ProgressTracker,
+    ) -> BoxFuture<'a, Result<Value, PremanError>> {
+        self.call(call)
+    }
 }
 
 fn transport(message: String, details: Vec<String>) -> PremanError {
@@ -180,7 +190,11 @@ impl PostmanProxy {
         }
     }
 
-    async fn send(&self, call: ProxyCall) -> Result<Value, PremanError> {
+    async fn send(
+        &self,
+        call: ProxyCall,
+        progress: &dyn ProgressTracker,
+    ) -> Result<Value, PremanError> {
         let mut attempt = 0;
         loop {
             if let Some(at) = self.resume_at() {
@@ -196,6 +210,7 @@ impl PostmanProxy {
                     let delay = backoff(self.rate_limit_delay, attempt);
                     let now = Instant::now();
                     self.pause_until(now + delay);
+                    progress.rate_limited(delay);
                     tokio::time::sleep_until(now + delay + jitter(delay)).await;
                     attempt += 1;
                 }
@@ -293,6 +308,14 @@ impl PostmanProxy {
 
 impl ProxyClient for PostmanProxy {
     fn call(&self, call: ProxyCall) -> BoxFuture<'_, Result<Value, PremanError>> {
-        Box::pin(self.send(call))
+        Box::pin(self.send(call, &NoProgress))
+    }
+
+    fn call_reporting<'a>(
+        &'a self,
+        call: ProxyCall,
+        progress: &'a dyn ProgressTracker,
+    ) -> BoxFuture<'a, Result<Value, PremanError>> {
+        Box::pin(self.send(call, progress))
     }
 }

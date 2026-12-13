@@ -6,6 +6,8 @@ use protocol::MigrationProgress;
 const PRECISION: f64 = 100.0;
 const DETAIL_SEPARATOR: &str = " · ";
 const READS_LABEL: &str = "reads";
+const MILLIS_PER_SECOND: u64 = 1000;
+const RATE_LIMITED: &str = "Postman is limiting how fast this workspace can be read.";
 
 const PHASE_MESSAGES: [(&str, &str); 6] = [
     ("connecting", "Asking Postman Desktop for a token…"),
@@ -50,6 +52,14 @@ pub fn progress_detail(progress: &MigrationProgress) -> String {
     }
 }
 
+/// While Postman's rate limit holds the reads back, what the dialog says about it: the wait
+/// rounded up to whole seconds, so it never says a retry is sooner than it is.
+pub fn rate_limit_notice(progress: &MigrationProgress) -> Option<String> {
+    let waiting = progress.rate_limited_ms?;
+    let seconds = waiting.div_ceil(MILLIS_PER_SECOND).max(1);
+    Some(format!("{RATE_LIMITED} Trying again in {seconds} s."))
+}
+
 fn label(kind: &str, count: u64) -> String {
     match KIND_LABELS.iter().find(|(known, ..)| *known == kind) {
         Some((_, one, many)) => format!("{count} {}", if count == 1 { one } else { many }),
@@ -91,11 +101,31 @@ mod tests {
             done: 12,
             total,
             calls: 327,
+            rate_limited_ms: None,
         };
         assert_eq!(progress_detail(&progress(Some(41))), "12 of 41 · 327 reads");
         assert_eq!(progress_detail(&progress(None)), "327 reads");
         assert_eq!(phase_message("writing", "x"), "Writing files…");
         assert_eq!(phase_message("unheard-of", "x"), "x");
+    }
+
+    #[test]
+    fn given_a_rate_limited_read_when_described_then_the_wait_rounds_up_to_seconds() {
+        let progress = |rate_limited_ms| MigrationProgress {
+            phase: "reading-collections".to_owned(),
+            done: 12,
+            total: Some(41),
+            calls: 327,
+            rate_limited_ms,
+        };
+        assert_eq!(rate_limit_notice(&progress(None)), None);
+        let said = |ms| rate_limit_notice(&progress(Some(ms))).unwrap_or_default();
+        assert_eq!(
+            said(4_001),
+            "Postman is limiting how fast this workspace can be read. Trying again in 5 s."
+        );
+        assert!(said(8_000).ends_with("in 8 s."));
+        assert!(said(0).ends_with("in 1 s."));
     }
 
     #[test]
