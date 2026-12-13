@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use preman_api::catalog::{NodeKind, build_catalog};
 use preman_api::host::EngineHost;
 use preman_api::protos::{ProtoCache, request_shape};
+use preman_api::{TextKind, check_text};
 use preman_yaml::parse::{Mode, parse};
 
 /// The workspace that drove the plan: 43 requests across nine collections.
@@ -32,6 +33,10 @@ const SHAPE_BUDGET: Duration = Duration::from_millis(50);
 /// Read in place: shaping a request writes nothing.
 const FIXTURE_WORKSPACE: &str = "../../tests/fixtures/ws";
 const ECHO_REQUEST: &str = "/postman/collections/payment/Echo.request.yaml";
+/// An editor's check of what it holds, asked on every idle commit (plan 036).
+const CHECK_BUDGET: Duration = Duration::from_millis(50);
+const CHECK_BODY_BYTES: usize = 256 * 1024;
+const CHECK_SCRIPT_BYTES: usize = 64 * 1024;
 const ATTEMPTS: usize = 3;
 const SKIP_ENV_VAR: &str = "PREMAN_SKIP_PERF";
 
@@ -385,4 +390,63 @@ fn given_the_echo_request_when_its_shape_is_asked_again_then_under_fifty_ms() {
     });
     eprintln!("request_shape(Echo): {elapsed:?}");
     assert!(elapsed <= SHAPE_BUDGET, "{elapsed:?} > {SHAPE_BUDGET:?}");
+}
+
+/// A json body near the size an editor still underlines, built from fields with tokens so the
+/// template mask and the comment mask both walk every byte before the parse does.
+fn big_json_body() -> String {
+    let mut body = String::from("{\n");
+    let mut index = 0;
+    while body.len() < CHECK_BODY_BYTES {
+        body.push_str(&format!(
+            "  \"field_{index}\": {{ \"id\": {{{{id_{index}}}}}, \"name\": \"{{{{name}}}} {index}\", \"tags\": [1, 2, 3] }},\n"
+        ));
+        index += 1;
+    }
+    body.push_str("  \"last\": true\n}\n");
+    body
+}
+
+fn big_script() -> String {
+    let mut script = String::new();
+    let mut index = 0;
+    while script.len() < CHECK_SCRIPT_BYTES {
+        script.push_str(&format!(
+            "const value_{index} = pm.response.json().items[{index}];\npm.test(\"item {index}\", () => {{ pm.expect(value_{index}.id).to.eql({index}); }});\n"
+        ));
+        index += 1;
+    }
+    script
+}
+
+/// The editor asks this on every idle commit (plan 036), so it is held to a keystroke-adjacent
+/// budget even at a size a hand-written body rarely reaches.
+#[test]
+fn given_a_256_kib_json_body_when_checked_then_under_fifty_ms() {
+    if clock_skipped() {
+        return;
+    }
+    let body = big_json_body();
+    assert!(check_text(TextKind::HttpJsonBody, &body).is_empty());
+
+    let elapsed = best(|| {
+        check_text(TextKind::HttpJsonBody, &body);
+    });
+    eprintln!("check_text(json body, {} bytes): {elapsed:?}", body.len());
+    assert!(elapsed <= CHECK_BUDGET, "{elapsed:?} > {CHECK_BUDGET:?}");
+}
+
+#[test]
+fn given_a_64_kib_script_when_checked_then_under_fifty_ms() {
+    if clock_skipped() {
+        return;
+    }
+    let script = big_script();
+    assert!(check_text(TextKind::Script, &script).is_empty());
+
+    let elapsed = best(|| {
+        check_text(TextKind::Script, &script);
+    });
+    eprintln!("check_text(script, {} bytes): {elapsed:?}", script.len());
+    assert!(elapsed <= CHECK_BUDGET, "{elapsed:?} > {CHECK_BUDGET:?}");
 }

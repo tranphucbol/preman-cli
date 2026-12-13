@@ -454,23 +454,28 @@ pub fn build_body(mut options: BuildBodyOptions<'_>) -> Result<BuiltBody, Preman
 /// The GraphQL `variables` text as JSON. Comments are not data (decision 047), and a source that
 /// masks to nothing but comments sends no `variables` key.
 fn graphql_variables(source: &str, label: Option<&str>) -> Result<Option<Value>, PremanError> {
-    let masked = preman_json::mask_comments(source.to_string()).map_err(PremanError::new)?;
+    parse_graphql_variables(source).map_err(|cause| {
+        let label = label.map_or_else(|| "request".to_string(), |l| format!("request {l}"));
+        let message = cause.to_string();
+        let mut details = vec![message];
+        if let Some(line) = source.split('\n').nth(cause.line().saturating_sub(1)) {
+            details.push(format!("  line {}: {}", cause.line(), js_trim(line)));
+        }
+        PremanError::new(format!("GraphQL variables in {label} are not valid JSON"))
+            .with_details(details)
+    })
+}
+
+/// The JSON judgement of the GraphQL `variables` text, which lint shares with the runner. `None`
+/// is a source of nothing but comments.
+pub fn parse_graphql_variables(source: &str) -> Result<Option<Value>, serde_json::Error> {
+    // INFALLIBLE: mask_comments returns Err only for arguments the bridge could not read.
+    let masked = preman_json::mask_comments(source.to_string()).unwrap_or_default();
     let all_comments = !js_trim(source).is_empty() && js_trim(&masked).is_empty();
     if all_comments {
         return Ok(None);
     }
-    serde_json::from_str::<Value>(&masked)
-        .map(Some)
-        .map_err(|cause| {
-            let label = label.map_or_else(|| "request".to_string(), |l| format!("request {l}"));
-            let message = cause.to_string();
-            let mut details = vec![message];
-            if let Some(line) = source.split('\n').nth(cause.line().saturating_sub(1)) {
-                details.push(format!("  line {}: {}", cause.line(), js_trim(line)));
-            }
-            PremanError::new(format!("GraphQL variables in {label} are not valid JSON"))
-                .with_details(details)
-        })
+    serde_json::from_str::<Value>(&masked).map(Some)
 }
 
 /// `readRequestBody`: the body off a parsed request, without touching variables.

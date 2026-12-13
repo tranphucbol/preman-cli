@@ -38,8 +38,9 @@ pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, FieldKind, FieldShape, MessageFields, MessageShape, MethodChoice, MethodChoices,
-    MethodSource, NodeDocument, PathStep, ProtoOrigin, RequestDraft, SchemaDescription, SchemaFailure, SchemaHealth,
-    TextPreview, VariableBinding, VariableLayer, VariableScope, VariableView, VariableWrite,
+    MethodSource, NodeDocument, PathStep, ProblemSeverity, ProtoOrigin, RequestDraft, SchemaDescription, SchemaFailure,
+    SchemaHealth, TextKind, TextPreview, TextProblem, VariableBinding, VariableLayer, VariableScope, VariableView,
+    VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
@@ -421,6 +422,30 @@ mod tests {
         let text = serde_json::to_string(&call).unwrap();
         assert_eq!(text, r#"{"kind":"message-shape","nodeId":"payment/Echo"}"#);
         assert_eq!(serde_json::from_str::<EngineCall>(&text).unwrap(), call);
+    }
+
+    #[test]
+    fn given_check_text_when_serialized_then_it_has_the_wire_shape() {
+        let call = EngineCall::CheckText {
+            check: TextKind::HttpJsonBody,
+            text: "{}".to_owned(),
+        };
+        let text = serde_json::to_string(&call).unwrap();
+        assert_eq!(text, r#"{"kind":"check-text","check":"http-json-body","text":"{}"}"#);
+        assert_eq!(serde_json::from_str::<EngineCall>(&text).unwrap(), call);
+        let problem = TextProblem {
+            severity: ProblemSeverity::Warning,
+            message: "m".to_owned(),
+            remedy: "r".to_owned(),
+            from: 1,
+            to: 2,
+        };
+        let text = serde_json::to_string(&problem).unwrap();
+        assert_eq!(
+            text,
+            r#"{"severity":"warning","message":"m","remedy":"r","from":1,"to":2}"#
+        );
+        assert_eq!(serde_json::from_str::<TextProblem>(&text).unwrap(), problem);
     }
 
     #[test]

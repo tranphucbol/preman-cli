@@ -27,6 +27,9 @@ const GUTTER_MIN_WIDTH = "2.25rem";
 
 /** `menu.rs`'s `p-1`, `min-w-44` and `px-2`, so the list is the page's menu drawn by CodeMirror. */
 const COMPLETION_PADDING = "4px";
+/** The check row's insets match the completion rows', so text in both starts at the same x. */
+const CHECK_ROW_PADDING = "0 8px";
+const CHECK_ROW_GAP = "12px";
 const COMPLETION_MIN_WIDTH = "11rem";
 const COMPLETION_ROW_PADDING = "0 8px";
 const COMPLETION_DETAIL_GAP = "12px";
@@ -255,6 +258,48 @@ export const THEME_SPEC = {
   ".cm-diagnostic": { padding: "4px 8px" },
   ".cm-diagnostic-warning": { borderLeft: "2px solid var(--color-warn)" },
   ".cm-diagnostic-error": { borderLeft: "2px solid var(--color-danger)" },
+  // Lint draws its underline as an SVG with its own red and amber. A text decoration takes the
+  // severity tokens instead, so a finding is the colour every other error in the app is (D12).
+  ".cm-lintRange": { backgroundImage: "none", textDecorationLine: "underline", textDecorationStyle: "wavy" },
+  ".cm-lintRange-error": { textDecorationColor: "var(--color-danger)" },
+  ".cm-lintRange-warning": { textDecorationColor: "var(--color-warn)" },
+  ".cm-lintRange-info, .cm-lintRange-hint": { textDecorationColor: "var(--color-ink-faint)" },
+  ".cm-lintPoint-error:after": { borderBottomColor: "var(--color-danger)" },
+  ".cm-lintPoint-warning:after": { borderBottomColor: "var(--color-warn)" },
+  ".cm-checkRemedy": { color: "var(--color-ink-dim)" },
+  // The line number is the cue that survives the underline's column scrolling out of view (D15).
+  ".cm-gutterElement.cm-checkLine-error": { color: "var(--color-danger)" },
+  ".cm-gutterElement.cm-checkLine-warning": { color: "var(--color-warn)" },
+  ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--color-line)" },
+  // The row is reserved while the editor is checked, empty or not, so the text never shifts (D17).
+  ".cm-checkRow": {
+    alignItems: "center",
+    background: "none",
+    border: "none",
+    color: "var(--color-ink-dim)",
+    cursor: "pointer",
+    display: "flex",
+    font: "inherit",
+    gap: CHECK_ROW_GAP,
+    height: "var(--spacing-row)",
+    padding: CHECK_ROW_PADDING,
+    textAlign: "start",
+    width: "100%",
+  },
+  ".cm-checkRow:disabled": { cursor: "default" },
+  ".cm-checkRow:hover:not(:disabled)": { backgroundColor: "var(--color-hover)" },
+  ".cm-checkRow:focus-visible": { outline: "2px solid var(--color-accent)", outlineOffset: "-2px" },
+  ".cm-checkRow[data-severity=error] .cm-checkRow-where": { color: "var(--color-danger)" },
+  ".cm-checkRow[data-severity=warning] .cm-checkRow-where": { color: "var(--color-warn)" },
+  ".cm-checkRow-where": { flex: "none", fontFamily: "var(--font-mono)" },
+  ".cm-checkRow-message": {
+    flex: "1 1 auto",
+    minWidth: "0",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  ".cm-checkRow-count": { color: "var(--color-ink-faint)", flex: "none" },
 };
 
 /**

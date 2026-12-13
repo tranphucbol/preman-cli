@@ -323,6 +323,14 @@ pub fn read_body_type(data: &Value) -> BodyType {
         .unwrap_or(if raw.is_empty() { NO_BODY } else { BodyType::Raw })
 }
 
+/// The raw `body.type` the engine checks as JSON (record 123): `preman lint` reads it trimmed and
+/// in any case, so the editor does too. Every other raw type is sent as text nobody parses.
+pub fn is_json_body(data: &Value) -> bool {
+    js_trim(&read_text(data, field::BODY_TYPE)).eq_ignore_ascii_case(JSON_BODY_TYPE)
+}
+
+const JSON_BODY_TYPE: &str = "json";
+
 /// Where a url-encoded or form-data body keeps its list, under `body`. The format puts it in
 /// `content`; preman's own `urlencoded` and `formdata` keys win when a file has them, as the engine
 /// reads them first, so the grid edits what is sent.
@@ -1035,6 +1043,8 @@ mod tests {
         assert_eq!(read_method(&json!({})), "GET");
         assert_eq!(read_body_type(&data), BodyType::Raw);
         assert_eq!(read_body_type(&json!({})), BodyType::None);
+        assert!(!is_json_body(&data));
+        assert!(is_json_body(&json!({ "body": { "type": " JSON " } })));
         assert_eq!(read_text(&data, &["port"]), "8080");
         assert!(declares(&data, &["body"]));
         assert!(!has_descriptor(&data));

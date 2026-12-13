@@ -26,8 +26,12 @@ use preman_workspace::text::{exists, trim};
 use preman_yaml::Value;
 use serde::Serialize;
 
+use preman_scripts::chain::{self, resolve_script_chain};
+
+use crate::command::request_scripts;
 use crate::spec_check::Compiled;
 use crate::specs::{SpecsView, describe_specs_in, linked_location};
+use crate::text_check::{TextKind, check_field};
 
 /// `LINT_RULES`: stable identifiers, so a finding can be grepped for and a report diffed.
 pub mod rules {
@@ -52,6 +56,11 @@ pub mod rules {
     pub const SPEC_LINKED_IN_WORKSPACE: &str = "spec-linked-in-workspace";
     pub const INCLUDE_DIR_ABSENT: &str = "include-dir-absent";
     pub const GRPC_SCHEMA_LINKED_IN_WORKSPACE: &str = "grpc-schema-linked-in-workspace";
+    pub const MESSAGE_JSON_INVALID: &str = "message-json-invalid";
+    pub const BODY_GRAPHQL_VARIABLES_INVALID: &str = "body-graphql-variables-invalid";
+    pub const BODY_JSON_INVALID: &str = "body-json-invalid";
+    pub const BODY_JSON_COMMENT: &str = "body-json-comment";
+    pub const SCRIPT_SYNTAX: &str = "script-syntax";
 }
 
 /// `error` means the request cannot do what it says; `warning` means it will, but something the
@@ -75,6 +84,17 @@ pub struct LintFinding {
     pub message: String,
     /// What to do about it. Never empty: a finding nobody can act on is noise.
     pub remedy: String,
+    /// Where in the field's text, for the findings that read the text. Absent on the rest, so a
+    /// report without them prints as it always has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<LintAt>,
+}
+
+/// A 1-based line and column in a field's text; the column counts UTF-16 code units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct LintAt {
+    pub line: u32,
+    pub column: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -137,6 +157,7 @@ fn finding(
         field: field.map(str::to_string),
         message: message.into(),
         remedy: remedy.into(),
+        at: None,
     }
 }
 
@@ -416,6 +437,8 @@ fn lint_form_data_body(body: &Value) -> Vec<LintFinding> {
 }
 
 const CONTENT_FIELD: &str = "content";
+/// The one raw type whose content is meant to be JSON.
+const JSON_MODE: &str = "json";
 
 fn lint_body(request: &Value, base: &str) -> Vec<LintFinding> {
     let Some(body) = request.get("body") else {
@@ -471,17 +494,24 @@ fn lint_body(request: &Value, base: &str) -> Vec<LintFinding> {
                 ));
             }
         }
-        GRAPHQL_MODE => {
-            if body.get("graphql").is_none() {
-                findings.push(finding(
-                    rules::BODY_PARTS_MISSING,
-                    LintSeverity::Error,
-                    Some("body.graphql"),
-                    "body.type is graphql but body.graphql is absent: no body is sent",
-                    "add body.graphql.query",
-                ));
+        GRAPHQL_MODE => match body.get("graphql") {
+            None => findings.push(finding(
+                rules::BODY_PARTS_MISSING,
+                LintSeverity::Error,
+                Some("body.graphql"),
+                "body.type is graphql but body.graphql is absent: no body is sent",
+                "add body.graphql.query",
+            )),
+            Some(graphql) => {
+                if let Some(variables) = graphql.get("variables").and_then(Value::as_str) {
+                    findings.extend(lint_text(
+                        TextKind::GraphqlVariables,
+                        variables,
+                        "body.graphql.variables",
+                    ));
+                }
             }
-        }
+        },
         _ => lint_raw_body(content, &mode, &mut findings),
     }
     findings
@@ -516,6 +546,47 @@ fn lint_raw_body(content: Option<&Value>, mode: &str, findings: &mut Vec<LintFin
             "use a known type, or set the Content-Type header yourself",
         ));
     }
+    if mode == JSON_MODE
+        && let Some(text) = content.and_then(Value::as_str)
+    {
+        findings.extend(lint_text(TextKind::HttpJsonBody, text, "body.content"));
+    }
+}
+
+/// A text the runner parses, judged as it will judge it (record 123).
+fn lint_text(kind: TextKind, text: &str, field: &str) -> Vec<LintFinding> {
+    check_field(kind, text, field)
+        .into_iter()
+        .map(|found| LintFinding {
+            rule: found.rule,
+            severity: found.severity,
+            field: Some(field.to_owned()),
+            message: found.message,
+            remedy: found.remedy,
+            at: Some(LintAt {
+                line: found.line,
+                column: found.column,
+            }),
+        })
+        .collect()
+}
+
+/// The request's own scripts the runner would evaluate, each checked for syntax. The runner's
+/// filter (`resolve_script_chain`) decides which: a script of the other protocol, of an unknown
+/// event or with no code is never parsed, so it is not judged here either.
+fn lint_scripts(request: &Value, protocol: chain::Protocol) -> Vec<LintFinding> {
+    let own = request_scripts(request);
+    resolve_script_chain(&[], own.as_deref(), protocol)
+        .scripts
+        .iter()
+        .flat_map(|script| {
+            let event = script
+                .raw_type
+                .split_once(':')
+                .map_or(script.raw_type.as_str(), |(_, event)| event);
+            lint_text(TextKind::Script, &script.code, &format!("scripts.{event}"))
+        })
+        .collect()
 }
 
 /// The protos `.postman/resources.yaml` declares, where they resolve on this machine, read once
@@ -754,11 +825,17 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
         Protocol::Grpc => {
             let mut findings = lint_auth(auth, request.get("metadata"));
             findings.extend(lint_grpc_schema(request, &entry.file_path, specs));
+            let message = request.get("message").and_then(|m| m.get(CONTENT_FIELD));
+            if let Some(text) = message.and_then(Value::as_str) {
+                findings.extend(lint_text(TextKind::GrpcMessage, text, "message.content"));
+            }
+            findings.extend(lint_scripts(request, chain::Protocol::Grpc));
             findings
         }
         Protocol::Http => {
             let mut findings = lint_auth(auth, request.get("headers"));
             findings.extend(lint_body(request, root));
+            findings.extend(lint_scripts(request, chain::Protocol::Http));
             findings
         }
     }

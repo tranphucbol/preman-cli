@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::ops::Range;
+
 use crate::utf16;
 
 const QUOTE: u16 = b'"' as u16;
@@ -23,65 +25,67 @@ const BLOCK_CLOSE: [u16; 2] = [STAR, SLASH];
 const PARSER_POSITION: &str = "position ";
 const FIRST_LINE: usize = 1;
 
-/// Every unit of `text` except its line breaks, as spaces, so the mask keeps the line numbering.
-fn blank(text: &[u16], into: &mut Vec<u16>) {
-    into.extend(text.iter().map(|&unit| {
-        if unit == LINE_BREAK {
-            LINE_BREAK
-        } else {
-            SPACE
-        }
-    }));
-}
-
 /// Port of `maskComments` (`packages/core/src/json/comments.ts:45`).
 pub fn mask_comments(raw: String) -> Result<String, String> {
     let raw = utf16::units(&raw);
-    let mut masked: Vec<u16> = Vec::with_capacity(raw.len());
+    let mut masked = raw.clone();
+    for span in comment_units(&raw) {
+        for unit in &mut masked[span] {
+            if *unit != LINE_BREAK {
+                *unit = SPACE;
+            }
+        }
+    }
+    Ok(String::from_utf16_lossy(&masked))
+}
+
+/// Where the comments of `raw` are, as UTF-16 ranges in document order: the ranges
+/// [`mask_comments`] blanks.
+pub fn comment_spans(raw: &str) -> Vec<Range<usize>> {
+    comment_units(&utf16::units(raw))
+}
+
+fn comment_units(raw: &[u16]) -> Vec<Range<usize>> {
+    let mut spans = Vec::new();
     let mut index = 0;
     let mut in_string = false;
     while index < raw.len() {
         let unit = raw[index];
         if in_string {
             if unit == BACKSLASH {
-                let stop = (index + PAIR).min(raw.len());
-                masked.extend_from_slice(&raw[index..stop]);
                 index += PAIR;
                 continue;
             }
             if unit == QUOTE {
                 in_string = false;
             }
-            masked.push(unit);
             index += 1;
             continue;
         }
         if unit == QUOTE {
             in_string = true;
-            masked.push(unit);
             index += 1;
             continue;
         }
         let next = raw.get(index + 1).copied();
         if unit == SLASH && next == Some(SLASH) {
-            let stop = utf16::index_of(&raw, &[LINE_BREAK], index).unwrap_or(raw.len());
-            blank(&raw[index..stop], &mut masked);
+            let stop = utf16::index_of(raw, &[LINE_BREAK], index).unwrap_or(raw.len());
+            spans.push(index..stop);
             index = stop;
             continue;
         }
         if unit == SLASH && next == Some(STAR) {
             // An unterminated block comment runs to the end, which is what the author asked for
             // even though the parse that follows will fail on the truncation.
-            let stop = utf16::index_of(&raw, &BLOCK_CLOSE, index + PAIR)
+            let stop = utf16::index_of(raw, &BLOCK_CLOSE, index + PAIR)
                 .map_or(raw.len(), |end| end + PAIR);
-            blank(&raw[index..stop], &mut masked);
+            spans.push(index..stop);
             index = stop;
             continue;
         }
-        masked.push(unit);
         index += 1;
     }
-    Ok(String::from_utf16_lossy(&masked))
+    spans
 }
 
 /// The digits of the first `position <digits>` in `message`, like `/position (\d+)/` (ASCII

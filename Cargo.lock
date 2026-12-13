@@ -4734,6 +4734,7 @@ dependencies = [
  "preman-grpc",
  "preman-http",
  "preman-import",
+ "preman-json",
  "preman-postman",
  "preman-protobuf",
  "preman-scripts",
@@ -4952,6 +4953,8 @@ name = "preman-json"
 version = "0.1.0"
 dependencies = [
  "preman-golden",
+ "preman-vars",
+ "serde_json",
 ]
 
 [[package]]

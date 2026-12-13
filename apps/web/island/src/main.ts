@@ -33,6 +33,7 @@ import { tokenOpenAt } from "./model/variableCompletion.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
 import { completionFor, offersData, offersOnMount } from "./ui/completion.js";
+import { checkAsked, checked, checkIsStale, showAnswer } from "./ui/check.js";
 import { SELECTING_ATTRIBUTE, THEMES } from "./ui/editorTheme.js";
 import { FindBar } from "./ui/FindBar.js";
 import { editability, findKeymap, findPanel, findPanelField, openFind, type FindHost } from "./ui/findPanel.js";
@@ -42,6 +43,7 @@ import { scriptJavascript, setScriptContext } from "./ui/script.js";
 import { shellCommand } from "./ui/shell.js";
 import {
   jsonTemplate,
+  MASK_LIMIT_CHARS,
   NOTHING_ASKED,
   setUnresolved,
   setMessageShape,
@@ -105,6 +107,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   let findRoot: Root | null = null;
   let findHost: FindHost | null = null;
   let searchSerial = 0;
+  let checkSerial = 0;
   let ownFlush: (() => void) | null = null;
   function release(): void {
     // Only this editor's own registration: a newer editor's must survive this one going.
@@ -120,6 +123,23 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
     if (doc === committed) return;
     committed = doc;
     emit({ type: "commit", doc });
+  }
+
+  /**
+   * Asks the engine about the text as it stands, unless nothing was typed since the last ask. Past
+   * `MASK_LIMIT_CHARS` nothing is sent and what was shown is cleared (D13): the editor goes as
+   * quiet there as Beautify already is.
+   */
+  function requestCheck(view: EditorView): void {
+    if (init.check === null || !checkIsStale(view.state)) return;
+    checkSerial += 1;
+    const serial = checkSerial;
+    view.dispatch({ effects: checkAsked.of(serial) });
+    if (view.state.doc.length > MASK_LIMIT_CHARS) {
+      showAnswer(view, serial, []);
+      return;
+    }
+    emit({ type: "checkRequest", serial, doc: view.state.doc.toString() });
   }
 
   const remote: RemoteFind | null = init.remoteFind
@@ -184,6 +204,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         theme$.of(THEMES[init.variant]),
         language$.of(LANGUAGE_EXTENSION[init.language]()),
         ...(init.gutter ? [lineNumbers(), highlightActiveLineGutter(), foldGutter()] : []),
+        ...(init.check === null ? [] : [checked()]),
         ...(init.placeholder === "" ? [] : [placeholderExtension(init.placeholder)]),
         editable$.of(editability(init.readOnly)),
         completion$.of(completionFor(offering, init.readOnly)),
@@ -203,6 +224,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
           if (idleTimer !== undefined) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
             commit(update.view);
+            requestCheck(update.view);
           }, IDLE_COMMIT_MS);
         }),
         EditorView.domEventHandlers({
@@ -217,6 +239,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
           blur: (_event, instance) => {
             release();
             commit(instance);
+            requestCheck(instance);
             return false;
           },
           scroll: (_event, instance) => {
@@ -244,10 +267,11 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         // anything else is a different text, read from its top.
         if (command.doc.startsWith(current)) {
           view.dispatch({ changes: { from: current.length, insert: command.doc.slice(current.length) } });
-          return;
+        } else {
+          view.dispatch({ changes: { from: 0, to: current.length, insert: command.doc } });
+          view.scrollDOM.scrollTop = SCROLL_TOP;
         }
-        view.dispatch({ changes: { from: 0, to: current.length, insert: command.doc } });
-        view.scrollDOM.scrollTop = SCROLL_TOP;
+        requestCheck(view);
         return;
       }
       case "setVariables": {
@@ -324,6 +348,9 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       case "measure":
         view.requestMeasure();
         return;
+      case "checkResult":
+        showAnswer(view, command.serial, command.findings);
+        return;
       case "findResult":
         searches.get(command.serial)?.(command.result);
         searches.delete(command.serial);
@@ -332,6 +359,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   }
 
   emit({ type: "ready" });
+  requestCheck(view);
   return {
     post,
     destroy() {

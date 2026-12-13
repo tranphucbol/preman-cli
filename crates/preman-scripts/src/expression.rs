@@ -25,7 +25,7 @@ use rquickjs::{
 use serde::Deserialize;
 
 use crate::chain::ScriptOrigin;
-use crate::sandbox::eval_options;
+use crate::sandbox::{SCRIPT_CLOSE, SCRIPT_OPEN, eval_options};
 use crate::tests::{TestResult, TestStatus};
 
 const SUCRASE: &str = include_str!("js/sucrase.js");
@@ -372,8 +372,14 @@ impl Expressions {
 
     /// QuickJS parses what sucrase let through: sucrase skips what it need not understand.
     fn check_syntax(&self, code: &str) -> Result<(), SyntaxError> {
+        self.parse_wrapped(PARSE_PREFIX, code, PARSE_SUFFIX)
+    }
+
+    /// Parses `code` between `open` and `close` without calling what that defines, so nothing in
+    /// the script runs. The position is the script's own: `open` sits on its first line.
+    fn parse_wrapped(&self, open: &str, code: &str, close: &str) -> Result<(), SyntaxError> {
         self.library.with(|ctx| {
-            let wrapped = format!("{PARSE_PREFIX}{code}{PARSE_SUFFIX}");
+            let wrapped = format!("{open}{code}{close}");
             let parsed = ctx
                 .eval_with_options::<Value, _>(wrapped, eval_options(SCRIPT_FILE.to_owned()))
                 .catch(&ctx);
@@ -385,7 +391,7 @@ impl Expressions {
                         .and_then(|stack| position_in(&stack))
                         .unwrap_or((1, 1));
                     let column = if line == 1 {
-                        column.saturating_sub(PARSE_PREFIX.len() as u32).max(1)
+                        column.saturating_sub(open.len() as u32).max(1)
                     } else {
                         column
                     };
@@ -803,6 +809,22 @@ pub fn strip_types(source: &str) -> Result<String, SyntaxError> {
     )
 }
 
+/// Whether a request script parses the way the sandbox runs it: as the body of an async arrow
+/// function, so top-level `await` and `return` are legal. The function is never called, so nothing
+/// in the script runs. On an engine this thread keeps, as lint and the editor's check need.
+pub fn check_request_script(code: &str) -> Result<(), SyntaxError> {
+    with_engine(
+        |e| {
+            Err(SyntaxError {
+                line: 1,
+                column: 1,
+                message: e.message,
+            })
+        },
+        |engine| engine.parse_wrapped(SCRIPT_OPEN, code, SCRIPT_CLOSE),
+    )
+}
+
 /// [`Expressions::check_query`] on an engine this thread keeps, for compiling flows.
 pub fn check_query(query: &str) -> Result<(), QueryProblem> {
     with_engine(
@@ -964,5 +986,59 @@ mod unit {
             .map(|_| rx.recv().expect("reply").expect("value"))
             .collect();
         assert_eq!(values, vec![json!(0), json!(2), json!(4)]);
+    }
+
+    #[test]
+    fn given_a_script_with_top_level_await_when_checked_then_it_parses() {
+        let checked = check_request_script("const r = await Promise.resolve(1);\nconsole.log(r);");
+        assert_eq!(checked, Ok(()));
+    }
+
+    #[test]
+    fn given_a_script_with_top_level_return_when_checked_then_it_parses() {
+        let checked =
+            check_request_script("if (pm.response.code !== 200) return;\npm.test('x', () => {});");
+        assert_eq!(checked, Ok(()));
+    }
+
+    #[test]
+    fn given_an_unclosed_call_on_line_3_when_checked_then_the_error_is_at_line_3() {
+        let error = check_request_script("const a = 1;\nconst b = 2;\nconsole.log(a, b;\n")
+            .expect_err("does not parse");
+        assert_eq!(error.line, 3, "{error}");
+        assert!(!error.message.is_empty(), "{error}");
+    }
+
+    #[test]
+    fn given_an_error_on_line_1_when_checked_then_the_column_excludes_the_wrapper() {
+        let error = check_request_script("x +* 2").expect_err("does not parse");
+        assert_eq!((error.line, error.column), (1, 4), "{error}");
+    }
+
+    #[test]
+    fn given_a_script_that_throws_when_checked_then_nothing_runs() {
+        let engine = Expressions::new().expect("engine");
+        let checked = engine.parse_wrapped(
+            SCRIPT_OPEN,
+            "globalThis.ran = true;\npm.environment.set('token', 'x');\nthrow new Error('ran');",
+            SCRIPT_CLOSE,
+        );
+        assert_eq!(checked, Ok(()));
+        let ran = engine
+            .library
+            .with(|ctx| ctx.eval::<String, _>("typeof globalThis.ran"))
+            .expect("reads");
+        assert_eq!(ran, "undefined");
+    }
+
+    #[test]
+    fn given_await_when_parsed_by_each_wrapper_then_only_the_request_wrapper_accepts_it() {
+        let engine = Expressions::new().expect("engine");
+        let code = "await Promise.resolve(1);";
+        assert_eq!(
+            engine.parse_wrapped(SCRIPT_OPEN, code, SCRIPT_CLOSE),
+            Ok(())
+        );
+        assert!(engine.check_syntax(code).is_err());
     }
 }

@@ -155,6 +155,9 @@ impl Engine {
             EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
             EngineCall::MessageShape { .. } => EngineResponse::ok(id, &sample::message_shape()),
+            // The sample checks nothing, so a spec's screenshot of a sample body never changes
+            // with the checkers; the live suite proves them.
+            EngineCall::CheckText { .. } => EngineResponse::ok(id, &Vec::<protocol::TextProblem>::new()),
             EngineCall::FlowKinds => EngineResponse::ok(id, &sample::flow_kinds()),
             EngineCall::Variables { environment, .. } => {
                 EngineResponse::ok(id, &sample::variables(environment.as_deref()))

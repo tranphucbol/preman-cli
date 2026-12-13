@@ -47,6 +47,10 @@ const PM_MODULE: &str = "sandbox:pm";
 const LOCALTIME: &str = "/etc/localtime";
 const ZONEINFO: &str = "zoneinfo/";
 const UTC: &str = "UTC";
+/// A request script runs as the body of an async arrow function, so top-level `await` and `return`
+/// are legal. `execute` calls it; the syntax check (`expression::check_request_script`) does not.
+pub(crate) const SCRIPT_OPEN: &str = "(async () => {";
+pub(crate) const SCRIPT_CLOSE: &str = "\n})";
 
 type ByteCode = &'static [(&'static str, &'static [u8])];
 
@@ -908,7 +912,7 @@ impl Sandbox {
         }
         self.interrupted.set(false);
         self.deadline.set(Some(Instant::now() + timeout));
-        let wrapped = format!("(async () => {{{code}\n}})()");
+        let wrapped = format!("{SCRIPT_OPEN}{code}{SCRIPT_CLOSE}()");
         let filename = format!("{}:{event_name}", config.request_name);
         let completion = ctx.eval_with_options::<Value, _>(wrapped, eval_options(filename));
         let completion = match completion.catch(ctx) {

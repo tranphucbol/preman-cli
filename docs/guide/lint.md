@@ -49,6 +49,34 @@ their fix, `preman protos unlink <name>`; see
 repair when the directory is behind one, and the file to correct otherwise; see
 [Include directories](protos.md#include-directories).
 
-It says nothing about `{{tokens}}`. A variable a script sets on one request and reads on the next
+It also parses the text preman parses before a request goes out, and the text a request's own
+scripts hold:
+
+| Rule                             | Level | When                                                                                           |
+| -------------------------------- | ----- | ---------------------------------------------------------------------------------------------- |
+| `message-json-invalid`           | error | a gRPC `message.content` is not JSON once its comments are removed; Send fails before it dials |
+| `body-graphql-variables-invalid` | error | `body.graphql.variables` is not JSON once its comments are removed; Send fails the same way    |
+| `body-json-invalid`              | warn  | a `body.type: json` body is not JSON; preman sends it as written, and the server may refuse it |
+| `body-json-comment`              | warn  | a `body.type: json` body has a comment, which is sent with it                                  |
+| `script-syntax`                  | error | one of the request's own scripts does not parse; the run fails when it reaches that script     |
+
+```text
+  admin/Broken Script  postman/collections/admin/Broken Script.request.yaml
+    error scripts.afterResponse  scripts.afterResponse does not parse at line 2, column 34: expecting ';'
+           fix the script; the request fails when it reaches this script
+```
+
+Each `{{token}}` stands in for a value before the parse, so `"amount": {{amount}}` is valid JSON
+and a token is never the place an error is reported. A json body is only a warning: preman does
+not parse it, and a server may well accept what JSON does not. Collection and folder scripts are
+not read here. Under `--json` these findings carry an `at` object, `{ "line": 2, "column": 34 }`,
+counted in the field's own text.
+
+In the desktop app the same checks run as you type, in the gRPC message, a `json` body, GraphQL
+variables and every script: the text is underlined where it fails, its line number takes the
+colour, and a row under the editor names the line and column. Click the row, or press `F8`, to
+put the caret there.
+
+It does not say whether a `{{token}}` resolves. A variable a script sets on one request and reads on the next
 is unresolved at rest for good reason, and a linter that flagged it would be wrong far more often
 than right. See [ADR 057](../decisions/057-lint-restates-the-runner-rather-than-running-it.md).

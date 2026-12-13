@@ -53,6 +53,8 @@ Measured on an M4, release builds.
 | proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
 | proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
 | a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`    |
+| an editor's check, 256KiB json body        | ≤ 50ms          | 2.1ms                        | `crates/preman-api/tests/perf.rs`    |
+| an editor's check, 64KiB script            | ≤ 50ms          | 4.5ms                        | `crates/preman-api/tests/perf.rs`    |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
 | a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`         |
@@ -134,7 +136,10 @@ raises the first error in the order a sequential walk would; that took 5000 requ
 that already holds a catalog. It also declares the one proto its gRPC half reads and asks the
 Protos pane's health of it: cold compiles the proto and reads every gRPC request for its schema
 location, warm is the pane opened again with nothing changed, which re-stats the files and reads
-none. `apps/web/src/model/perf.rs` merges the three console streams at
+none. The two check rows time `check_text` on what an editor asks about at each idle commit: a
+256KiB `json` body of fields carrying `{{tokens}}`, the editor's masking limit, so the template mask,
+the comment mask and the parse each walk every byte; and a 64KiB script parsed as QuickJS parses
+it, wrapped as the sandbox wraps it. `apps/web/src/model/perf.rs` merges the three console streams at
 `CONSOLE_MAX_LINES` each and filters a 1000-request tree by one character, so nearly every name
 matches and every node pays for its chain. The page runs these as wasm, which is slower than the
 host: these gate the algorithm, and the e2e rows gate the page.
