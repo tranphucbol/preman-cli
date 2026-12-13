@@ -280,6 +280,7 @@ mod tests {
             answer: AnswerKind::NoMatch,
             status: 404,
             duration_ms: 0,
+            response: None,
         }
     }
 

@@ -234,6 +234,10 @@ pub enum Overlay {
     History {
         focus: Option<i64>,
     },
+    /// `focus` is the received call to select on opening.
+    Mock {
+        focus: Option<u64>,
+    },
 }
 
 impl SessionStore {
@@ -370,7 +374,8 @@ impl SessionStore {
             EnginePush::FlowDone { run_id, error } => {
                 self.flow_runs.write().done(&run_id, error.map(|error| error.message))
             }
-            EnginePush::Catalog { .. } => {}
+            // The shell's own: the mock store takes them before they come here.
+            EnginePush::Catalog { .. } | EnginePush::MockState { .. } | EnginePush::MockCalls { .. } => {}
         }
     }
 

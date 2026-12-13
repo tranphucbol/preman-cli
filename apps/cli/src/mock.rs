@@ -2,27 +2,20 @@
 //! listens and prints one line per call until interrupted; `preman mock routes` prints what
 //! would answer, and the conflicts, without opening a socket.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use indexmap::IndexMap;
 use preman_api::flow_file::iso_from_ms;
-use preman_api::select::FAIL_ON_AMBIGUITY;
-use preman_api::selection::{EnvironmentChoice, select_environment, select_target};
+use preman_api::mock::load_mock_routes;
+use preman_api::selection::EnvironmentChoice;
 use preman_api::watch::{DEFAULT_DEBOUNCE, watch_workspace};
 use preman_errors::{Exit, PremanError};
 use preman_mock::{
     AnswerKind, CAPTURE_BODY_LIMIT, CaptureSink, CapturedCall, Conflict, DEFAULT_HOST,
-    MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer, build_routes,
-    conflicts, routes_document,
+    MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer,
+    routes_document,
 };
-use preman_workspace::collections::{RequestEntry, RunTarget, list_requests};
-use preman_workspace::definitions::{GroupDefinition, collection_variables_of};
-use preman_workspace::discover::require_workspace;
-use preman_workspace::environments::load_globals;
 use preman_workspace::paths::REQUEST_SUFFIX;
 use serde_json::Value;
 
@@ -144,37 +137,11 @@ impl Selection {
     }
 
     fn load(&self) -> Result<Loaded, PremanError> {
-        let ws = require_workspace(&self.dir)?;
-        let all = list_requests(&ws)?;
-        let requests = match &self.selector {
-            None => all,
-            Some(given) => match select_target(&all, Some(given), &FAIL_ON_AMBIGUITY)? {
-                RunTarget::Request(entry) => vec![entry],
-                RunTarget::Group(group) => group.requests,
-            },
-        };
-        let environment = select_environment(&ws, &self.environment, &FAIL_ON_AMBIGUITY)?
-            .map(|entry| entry.values)
-            .unwrap_or_default();
-        let globals = load_globals(&ws)?;
-        let collections: HashMap<&str, IndexMap<String, String>> = requests
-            .iter()
-            .map(|entry| (entry.file.as_str(), collection_variables(entry)))
-            .collect();
-        // The runner's order: environment over collection over globals.
-        let resolve = |entry: &RequestEntry, name: &str| {
-            environment
-                .get(name)
-                .or_else(|| collections.get(entry.file.as_str())?.get(name))
-                .or_else(|| globals.get(name))
-                .cloned()
-        };
-        let table = build_routes(Path::new(&ws.root), &requests, &resolve)?;
-        let conflicts = conflicts(&table);
+        let loaded = load_mock_routes(&self.dir, self.selector.as_deref(), &self.environment)?;
         Ok(Loaded {
-            root: ws.root,
-            table,
-            conflicts,
+            root: loaded.root,
+            table: loaded.table,
+            conflicts: loaded.conflicts,
         })
     }
 }
@@ -517,15 +484,6 @@ fn unmatched_answer(
 
 fn invalid(flag: &str, raw: &str, expected: &str) -> PremanError {
     PremanError::new(format!("invalid {flag} \"{raw}\"")).with_details([expected])
-}
-
-fn collection_variables(entry: &RequestEntry) -> IndexMap<String, String> {
-    let ancestors: Vec<GroupDefinition> = entry
-        .ancestors
-        .iter()
-        .map(|ancestor| GroupDefinition::clone(ancestor))
-        .collect();
-    collection_variables_of(&ancestors)
 }
 
 fn render_routes(root: &str, table: &RouteTable, conflicts: &[Conflict], json: bool) -> String {

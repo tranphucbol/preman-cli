@@ -2,7 +2,7 @@
 //! headers and answer as JSON, and the body as it was kept. A workspace keeps the newest
 //! [`KEPT_MOCK_CALLS`] within [`MOCK_BYTES_PER_WORKSPACE`].
 
-use preman_mock::{AnswerKind, CapturedCall, CapturedHeader, encode_body};
+use preman_mock::{AnswerKind, CapturedCall, CapturedHeader, CapturedResponse, encode_body};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,8 @@ struct Detail {
     remote: String,
     /// The listener's own number for the call, the one its journal shows.
     call_id: u64,
+    /// What the listener answered; absent in a call kept before it was captured.
+    response: Option<CapturedResponse>,
 }
 
 /// The answer's kind as its JSON tags it.
@@ -81,6 +83,7 @@ pub fn insert(
         answer: Some(call.answer.clone()),
         remote: call.remote.clone(),
         call_id: call.id,
+        response: call.response.clone(),
     });
     let body = call.body_bytes();
     let transaction = connection.transaction()?;
@@ -244,6 +247,7 @@ pub fn record(connection: &Connection, id: i64) -> rusqlite::Result<Option<MockC
         answer: detail.answer.unwrap_or(AnswerKind::NoMatch),
         status: row.status,
         duration_ms: row.duration_ms,
+        response: detail.response,
     };
     Ok(Some(MockCallRecord { row, root, call }))
 }

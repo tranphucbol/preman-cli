@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use appearance::preferences::Preferences;
 use protocol::mcp::McpSettings;
+use protocol::mock::MockSettings;
 use protocol::session::{Layout, SessionSnapshot, WorkspaceHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -35,6 +36,8 @@ const LAYOUT_KEY: &str = "layout";
 /// Nor this one: the MCP server's settings and token (record 092).
 const MCP_KEY: &str = "mcp";
 const MCP_TOKEN_KEY: &str = "token";
+/// A workspace's mock server settings, beside its session (decision 15).
+const MOCK_KEY: &str = "mock";
 /// The errnos `store.ts` reports as a refusal rather than a corrupt file: `EPERM` and `EACCES`.
 const REFUSALS: [(i32, &str); 2] = [(1, "EPERM"), (13, "EACCES")];
 pub const DEFAULT_WIDTH: f64 = 1440.0;
@@ -399,6 +402,28 @@ impl Store {
         })
     }
 
+    /// The mock settings `root` last listened with, its port included (decision 12).
+    pub fn mock_settings(&self, root: &str) -> Option<MockSettings> {
+        self.lock()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.root == root)
+            .and_then(|workspace| workspace.extra.get(MOCK_KEY).cloned())
+            .and_then(|mock| serde_json::from_value(mock).ok())
+    }
+
+    pub fn save_mock_settings(&self, root: &str, settings: &MockSettings) -> io::Result<()> {
+        let Ok(value) = serde_json::to_value(settings) else {
+            return Ok(());
+        };
+        self.update(|state| {
+            Self::find_or_create(state, root)
+                .0
+                .extra
+                .insert(MOCK_KEY.to_owned(), value);
+        })
+    }
+
     pub fn save_window(&self, bounds: WindowBounds) -> io::Result<()> {
         self.update(|state| state.window = bounds)
     }
@@ -622,6 +647,23 @@ mod tests {
         store.forget("/b")?;
         assert_eq!(store.read().active_root, None);
         assert_eq!(store.handles().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn given_mock_settings_when_saved_then_read_back_and_the_session_kept() -> io::Result<()> {
+        let dir = scratch()?;
+        let store = open(dir.path());
+        store.opened("/ws")?;
+        let settings = MockSettings {
+            port: Some(4010),
+            ..MockSettings::default()
+        };
+        store.save_mock_settings("/ws", &settings)?;
+        let reopened = open(dir.path());
+        assert_eq!(reopened.mock_settings("/ws"), Some(settings));
+        assert_eq!(reopened.mock_settings("/elsewhere"), None);
+        assert_eq!(reopened.read().active_root.as_deref(), Some("/ws"));
         Ok(())
     }
 }

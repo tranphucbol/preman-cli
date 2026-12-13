@@ -178,6 +178,7 @@ pub struct SidebarSections {
     pub flows: bool,
     pub environments: bool,
     pub agents: bool,
+    pub mock: bool,
 }
 
 impl Default for SidebarSections {
@@ -187,6 +188,7 @@ impl Default for SidebarSections {
             flows: true,
             environments: true,
             agents: true,
+            mock: true,
         }
     }
 }

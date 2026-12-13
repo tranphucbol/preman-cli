@@ -20,6 +20,7 @@ pub mod log;
 pub mod mcp;
 pub mod method_field;
 pub mod migration;
+pub mod mock;
 pub mod opening;
 pub mod order;
 pub mod palette;

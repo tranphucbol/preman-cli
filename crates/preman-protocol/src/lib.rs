@@ -10,8 +10,9 @@
 //! answers and pushes the editor and the response pane use (`engine`); the specs views, command
 //! plans and report text (`specs`); an import plan and the Postman migration's answers (`import`);
 //! the updater's phases (`update`); a flow's node kinds and run events (`flow`, re-exported from
-//! `preman-flow`, which owns them for the same reason). Settings → Command line's view (`cli`) is
-//! the Rust app's own. Not mirrored: phases, which only the performance budgets read.
+//! `preman-flow`, which owns them for the same reason). Settings → Command line's view (`cli`) and
+//! the mock server's settings, state, routes and calls (`mock`) are the Rust app's own. Not
+//! mirrored: phases, which only the performance budgets read.
 
 use preman_runner::wire::{number, optional};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,7 @@ pub mod history;
 mod import;
 mod intent;
 pub mod mcp;
+pub mod mock;
 pub mod run;
 #[cfg(feature = "sample")]
 pub mod sample;

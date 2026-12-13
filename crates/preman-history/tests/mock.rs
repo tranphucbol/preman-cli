@@ -8,7 +8,9 @@ use preman_history::{
     HISTORY_FILE, History, HistoryQuery, HistorySettings, KEPT_MOCK_CALLS,
     MOCK_BYTES_PER_WORKSPACE, MockCallQuery, Origin, Ports,
 };
-use preman_mock::{AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, encode_body};
+use preman_mock::{
+    AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, encode_body,
+};
 use preman_runner::wire::BodyWindow;
 use rusqlite::Connection;
 
@@ -58,6 +60,14 @@ fn call(id: u64, path: &str, body: &[u8]) -> CapturedCall {
         },
         status: 200,
         duration_ms: 3,
+        response: Some(CapturedResponse::new(
+            vec![CapturedHeader {
+                key: "content-type".into(),
+                value: "application/json".into(),
+            }],
+            br#"{"token":"t-1"}"#,
+            1024,
+        )),
     }
 }
 

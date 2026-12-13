@@ -76,6 +76,36 @@ pub struct CapturedCall {
     pub answer: AnswerKind,
     pub status: u16,
     pub duration_ms: u64,
+    /// What the listener answered, for a front end that shows it beside the call; left out by a
+    /// capture that predates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<CapturedResponse>,
+}
+
+/// The answer a call got: its headers and as much of its body as the capture limit keeps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedResponse {
+    pub headers: Vec<CapturedHeader>,
+    pub body: String,
+    pub body_encoding: BodyEncoding,
+    pub body_size: u64,
+    pub clipped: bool,
+}
+
+impl CapturedResponse {
+    /// `bytes` kept up to `limit`, written the way a call's body is.
+    pub fn new(headers: Vec<CapturedHeader>, bytes: &[u8], limit: usize) -> Self {
+        let kept = &bytes[..bytes.len().min(limit)];
+        let (body, body_encoding) = encode_body(kept);
+        CapturedResponse {
+            headers,
+            body,
+            body_encoding,
+            body_size: bytes.len() as u64,
+            clipped: kept.len() < bytes.len(),
+        }
+    }
 }
 
 impl CapturedCall {
@@ -135,6 +165,7 @@ mod tests {
             answer: AnswerKind::NoMatch,
             status: 404,
             duration_ms: 0,
+            response: None,
         };
         assert_eq!(call.body_bytes(), bytes);
     }

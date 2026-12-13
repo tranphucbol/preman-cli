@@ -30,6 +30,7 @@ use crate::import_pane::ImportPane;
 use crate::layout::{LayoutStore, sidebar_share as sidebar_share_within, use_layout_persistence};
 use crate::menu::{ContextMenu, Entry};
 use crate::migrate_pane::{MigratePane, MigrationFeed};
+use crate::mock_pane::{MockPane, MockStore, use_mock};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::motion;
@@ -179,6 +180,8 @@ pub fn App() -> Element {
     use_diagnostics_listeners(log, resources);
     let history = use_context_provider(HistoryFeed::new);
     use_history_listener(history, workspace);
+    let mock = use_context_provider(MockStore::new);
+    use_mock(mock, workspace, session);
     let mut overlay = session.overlay;
     let layout = use_context_provider(|| LayoutStore::new(&boot.layout));
     use_hook(move || {
@@ -292,7 +295,10 @@ pub fn App() -> Element {
             return;
         }
         while let Some(push) = pushed.next().await {
-            session.receive(workspace, push);
+            match push {
+                EnginePush::MockState { .. } | EnginePush::MockCalls { .. } => mock.receive(push),
+                push => session.receive(workspace, push),
+            }
         }
     });
 
@@ -1180,6 +1186,7 @@ fn overlay_kind(overlay: &Overlay) -> &'static str {
         Overlay::Runner { .. } => "runner",
         Overlay::Settings => "settings",
         Overlay::History { .. } => "history",
+        Overlay::Mock { .. } => "mock",
     }
 }
 
@@ -1244,6 +1251,9 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     },
                     Overlay::History { focus } => rsx! {
                         HistoryPane { focus, on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::Mock { focus } => rsx! {
+                        MockPane { focus, on_dismiss: move |_| overlay.set(None) }
                     },
                     Overlay::Protos { declare, focus } => rsx! {
                         ProtosPane { declare, focus, on_dismiss: move |_| overlay.set(None) }

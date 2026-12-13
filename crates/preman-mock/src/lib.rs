@@ -35,7 +35,8 @@ pub use answer::{
     Answer, UnmatchedAnswer, ambiguous_answer, answer_call, example_answer, no_match_answer,
 };
 pub use capture::{
-    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, encode_body,
+    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse,
+    encode_body,
 };
 #[cfg(feature = "engine")]
 pub use conflict::{Conflict, conflicts, routes_document};

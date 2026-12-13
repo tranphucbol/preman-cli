@@ -24,7 +24,7 @@ use preman_errors::{Exit, PremanError};
 use tokio::sync::watch;
 
 use crate::answer::{Answer, UnmatchedAnswer, answer_call, foreign_host_answer, too_large_answer};
-use crate::capture::{AnswerKind, CapturedCall, CapturedHeader, encode_body};
+use crate::capture::{AnswerKind, CapturedCall, CapturedHeader, CapturedResponse, encode_body};
 use crate::journal::{Journal, forbidden_answer, is_reserved, journal_answer};
 use crate::matcher::CallHead;
 use crate::route::RouteTable;
@@ -313,6 +313,18 @@ async fn answer(
     };
 
     let status = answer.status;
+    let answered = CapturedResponse::new(
+        answer
+            .headers
+            .iter()
+            .map(|(key, value)| CapturedHeader {
+                key: key.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+        &answer.body,
+        config.body_limit,
+    );
     let response = response(answer);
     let (kept, body_encoding) = encode_body(&body.kept);
     let captured = CapturedCall {
@@ -333,6 +345,7 @@ async fn answer(
         answer: kind,
         status,
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        response: Some(answered),
     };
     // In the journal before the answer leaves, so a caller that has its answer finds its call.
     shared.journal.push(captured.clone());

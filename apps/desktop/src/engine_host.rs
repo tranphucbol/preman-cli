@@ -24,6 +24,7 @@ use crate::diagnostics::{Level, tag_line};
 use crate::engine::Engine;
 use crate::flows::FlowRuns;
 use crate::live::{Live, Outgoing};
+use crate::mock::MockHost;
 use crate::run_live::LiveRunner;
 use crate::runs::{Post, Runs};
 
@@ -92,6 +93,7 @@ struct Served {
     engine: Arc<Engine>,
     runs: Arc<Runs>,
     flows: Arc<FlowRuns>,
+    mock: Arc<MockHost>,
 }
 
 /// An answer line's kind and body.
@@ -110,7 +112,16 @@ fn json_line<T: Serialize>(kind: char, value: &T) -> Option<Line> {
 impl Served {
     /// `root` served in this process: the workspace's pushes to `outgoing`, the runs' to `post`.
     fn new(root: &str, outgoing: impl Fn(Outgoing) + Send + Sync + 'static, post: Post) -> Option<Self> {
-        let live = Live::for_root(root, outgoing);
+        let mock = MockHost::new(root, Arc::clone(&post));
+        let reloads = Arc::downgrade(&mock);
+        // Every catalog the watcher publishes is a change the mock's routes may need (decision 18).
+        let live = Live::for_root(root, move |message| {
+            let changed = matches!(message, Outgoing::Catalog(_));
+            outgoing(message);
+            if changed && let Some(mock) = reloads.upgrade() {
+                mock.reload();
+            }
+        });
         let bodies = Arc::new(Mutex::new(BodyStore::default()));
         let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
         let host = live.host()?;
@@ -120,6 +131,7 @@ impl Served {
             engine,
             flows: Arc::new(FlowRuns::new(root, Arc::clone(&bodies), Arc::clone(&post))),
             runs: Arc::new(Runs::new(runner, bodies, post)),
+            mock,
         })
     }
 
@@ -178,6 +190,12 @@ impl Served {
                 return EngineResponse::ok(request.id, &serde_json::Value::Null);
             }
             _ => {}
+        }
+        if let Some(answer) = self.mock.answer(&request.call) {
+            return match answer {
+                Ok(data) => EngineResponse::ok(request.id, &data),
+                Err(error) => EngineResponse::err(request.id, error),
+            };
         }
         match self.live.answer(&request) {
             Some(response) => response,
@@ -253,6 +271,7 @@ pub fn serve(args: &[String]) -> i32 {
             Err(error) => eprintln!("{}", tag_line(Level::Warn, &format!("unreadable request: {error}"))),
         }
     }
+    served.mock.stop();
     served.live.dispose();
     CLEAN_EXIT
 }

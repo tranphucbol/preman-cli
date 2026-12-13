@@ -5,6 +5,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::flow::{FlowEnvelope, FlowRunRequest};
+use crate::mock::{CapturedCall, MockSettings, MockState};
 use crate::run::{FailureLocation, RunArgs, RunEvent, double_option};
 use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
@@ -549,6 +550,33 @@ pub enum EngineCall {
     FlowCancel {
         run_id: String,
     },
+    /// Starts the workspace's mock server (record 122). `remembered` says the port came from the
+    /// shell's memory rather than the user's typing: busy, it gives way to one the OS picks once.
+    /// The answer is the `MockState` it ends in; a start that fails is a `failed` state, not an
+    /// error.
+    MockStart {
+        settings: MockSettings,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        remembered: bool,
+    },
+    /// Stops it, letting calls in flight finish; the answer is the `MockState`, `stopped`.
+    MockStop,
+    /// The state and the latest session's calls: a `MockStatus`.
+    MockStatus,
+    /// The routes a listener answers with, the running one's when it listens, else read now with
+    /// variables from `environment`: a `MockRouteTable`.
+    MockRoutes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// One call of the latest session, whole but for bodies past `MOCK_PREVIEW_BYTES`: a
+    /// `CapturedCall`.
+    MockCall {
+        // Not `id`: the request around the call already has one.
+        call_id: u64,
+    },
+    /// Forgets the latest session's calls; history keeps its rows.
+    MockClear,
 }
 
 /// The answer to one request: `{id, ok: true, data}` or `{id, ok: false, error}`. `data`'s shape
@@ -658,5 +686,15 @@ pub enum EnginePush {
     },
     Degraded {
         message: String,
+    },
+    /// The mock server's state after it changed: started, stopped, failed or reloaded.
+    MockState {
+        state: MockState,
+    },
+    /// Calls the mock server received, gathered for up to 32 ms (record 052). From the host they
+    /// carry their bodies, which the shell keeps in history; the window gets them without.
+    MockCalls {
+        session: String,
+        calls: Vec<CapturedCall>,
     },
 }

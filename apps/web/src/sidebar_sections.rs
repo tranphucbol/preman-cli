@@ -9,16 +9,20 @@ use protocol::MutateOp;
 use protocol::mcp::{McpCall, McpState};
 
 use crate::agent_window::AgentsStore;
+use crate::controls::{CopyButton, CopyRead};
 use crate::dom;
 use crate::fold::use_fold;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
 use crate::menu::{ContextMenu, Entry};
+use crate::mock_pane::{MockStore, sidebar_state};
 use crate::model::agents::{self, Agent, RECENT_MS, Topic};
+use crate::model::mock::{address_url, state_tag};
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
+use futures_util::FutureExt;
 
 pub(crate) const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
 const TOGGLE: &str = "flex min-w-0 items-center gap-1 rounded-sm text-xs font-medium text-ink-dim hover:text-ink";
@@ -73,6 +77,7 @@ pub enum Section {
     Flows,
     Environments,
     Agents,
+    Mock,
 }
 
 impl Section {
@@ -82,6 +87,7 @@ impl Section {
             Section::Flows => "flows",
             Section::Environments => "environments",
             Section::Agents => "agents",
+            Section::Mock => "mock",
         }
     }
 
@@ -92,6 +98,7 @@ impl Section {
             Section::Flows => sections.flows,
             Section::Environments => sections.environments,
             Section::Agents => sections.agents,
+            Section::Mock => sections.mock,
         }
     }
 
@@ -103,6 +110,7 @@ impl Section {
             Section::Flows => &mut sections.flows,
             Section::Environments => &mut sections.environments,
             Section::Agents => &mut sections.agents,
+            Section::Mock => &mut sections.mock,
         };
         *open = !*open;
     }
@@ -411,6 +419,70 @@ pub fn AgentsSection() -> Element {
                     } else {
                         for agent in list {
                             AgentRows { key: "{agent.name}", agent, now }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The mock server's one row: its state and, while it listens, its address to copy. The row opens
+/// the pane, where Start and Stop live.
+#[component]
+pub fn MockSection() -> Element {
+    let layout = use_context::<LayoutStore>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let mock = use_context::<MockStore>();
+    let fold = use_fold(Section::Mock.open(layout));
+    let state = mock.state.read().clone();
+    let (tone, words) = sidebar_state(&state, mock.host_failure.read().is_some());
+    let address = state.address().map(address_url);
+    let viewed = matches!(*session.overlay.read(), Some(Overlay::Mock { .. }));
+    let closed = workspace.root.read().is_none();
+    let read: CopyRead = {
+        let address = address.clone();
+        Callback::new(move |()| {
+            let address = address.clone();
+            async move { address }.boxed_local()
+        })
+    };
+    rsx! {
+        section { id: "sidebar-mock", class: LOWER_FOLDED, aria_label: "Mock server",
+            div { class: HEADER,
+                SectionToggle { section: Section::Mock, label: "Mock server" }
+            }
+            if fold.present() {
+                div {
+                    class: "overflow-hidden",
+                    onmounted: move |event| fold.mounted(&event),
+                    if closed {
+                        p { class: EMPTY, "No workspace is open." }
+                    } else {
+                        div { class: if viewed { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
+                            button {
+                                r#type: "button",
+                                id: "sidebar-mock-row",
+                                class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
+                                aria_current: viewed.then_some("true"),
+                                "data-mock-state": "{state_tag(&state).0}",
+                                onclick: move |_| {
+                                    let mut overlay = session.overlay;
+                                    overlay.set(Some(Overlay::Mock { focus: None }));
+                                },
+                                span { class: LEAD, style: LEAD_WIDTH,
+                                    {glyph(icons::BROADCAST, ICON_SIZE, tone)}
+                                }
+                                if address.is_some() {
+                                    span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink", "{words}" }
+                                } else {
+                                    span { class: "min-w-0 flex-1 truncate text-xs text-ink-dim", "{words}" }
+                                }
+                            }
+                            if address.is_some() {
+                                CopyButton { label: "Copy address", read }
+                            }
                         }
                     }
                 }

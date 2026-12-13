@@ -8,11 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use preman_api::PremanError;
+use preman_workspace::paths::{node_id_for, request_path_for};
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
+use protocol::mock::{AnswerKind, BodyEncoding, CapturedCall};
 use protocol::scratch::{SCRATCH_EVENT, ScratchItem, ScratchList};
 use protocol::{
-    CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EngineCall, EngineError, EngineRequest,
+    Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EngineCall, EngineError, EngineRequest,
     EngineResponse, MutateOp, NodeDocument, ORDER_ABSENT, RequestKind,
 };
 use serde::{Deserialize, Serialize};
@@ -297,6 +299,141 @@ pub fn row(parent: &CatalogNode, node_id: &str, file: &str, text: &str) -> Catal
     }
 }
 
+/// Headers of a received call the draft leaves out: the sender writes its own.
+const SENDER_WRITES: [&str; 4] = ["host", "content-length", "connection", "transfer-encoding"];
+/// Where a call with no `Host` header was sent.
+const MOCK_HOST: &str = "127.0.0.1";
+const RECEIVED_CLIENT: &str = "mock server";
+const RECEIVED_AUTH: &str = "noauth";
+
+/// A call the mock server received, as a new request's text (decision 23): its method, its URL
+/// as the caller sent it, its headers but the ones a sender writes itself, and its body when it
+/// is text.
+pub fn received_text(name: &str, call: &CapturedCall) -> String {
+    use preman_yaml::{Map, emit::stringify};
+    let text = |value: &str| Yaml::Str(value.into());
+    let host = call
+        .headers
+        .iter()
+        .find(|header| header.key.eq_ignore_ascii_case("host"))
+        .map_or(MOCK_HOST, |header| header.value.as_str());
+    let query = if call.query.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", call.query)
+    };
+    let mut map = Map::new();
+    map.insert("$kind", text(HTTP_KIND));
+    map.insert("name", text(name));
+    map.insert("url", text(&format!("http://{host}{}{query}", call.path)));
+    map.insert("method", text(&call.method.to_uppercase()));
+    let mut headers = Map::new();
+    let mut content_type = String::new();
+    for header in &call.headers {
+        let key = header.key.to_ascii_lowercase();
+        if SENDER_WRITES.contains(&key.as_str()) {
+            continue;
+        }
+        if key == "content-type" {
+            content_type = header.value.to_ascii_lowercase();
+        }
+        headers.insert(header.key.clone(), text(&header.value));
+    }
+    if !headers.is_empty() {
+        map.insert("headers", Yaml::Map(headers));
+    }
+    if !call.body.is_empty() && call.body_encoding == BodyEncoding::Text {
+        let kind = if content_type.contains("json") {
+            "json"
+        } else if content_type.contains("xml") {
+            "xml"
+        } else {
+            "text"
+        };
+        let mut body = Map::new();
+        body.insert("type", text(kind));
+        body.insert("content", text(&call.body));
+        map.insert("body", Yaml::Map(body));
+    }
+    // The call's own authorization header is among its headers; inheriting the folder's auth on
+    // top would send something the call never carried.
+    let mut auth = Map::new();
+    auth.insert("type", text(RECEIVED_AUTH));
+    map.insert("auth", Yaml::Map(auth));
+    stringify(&Yaml::Map(map))
+}
+
+/// Keeps call `id` of `root`'s mock server as a new request's draft, in the folder of the request
+/// that answered it or else the first collection, and answers the draft's id for the window to
+/// open. Nothing reaches the collection until the user saves it.
+pub fn open_received(hosts: &Hosts, scratch: &Scratch, root: &str, id: u64) -> Result<String, EngineError> {
+    let call: CapturedCall = serde_json::from_value(engine(hosts, root, EngineCall::MockCall { call_id: id })?)
+        .map_err(|error| engine_error(PremanError::new(format!("the call could not be read: {error}"))))?;
+    let catalog: Catalog = match hosts.call(root, HostCall::Catalog) {
+        Some(Reply::Catalog(bytes)) => serde_json::from_slice(&bytes)
+            .map_err(|error| engine_error(PremanError::new(format!("the catalog could not be read: {error}"))))?,
+        Some(Reply::CatalogError(error)) => return Err(error),
+        _ => return Err(hosts::stopped()),
+    };
+    let answered = match &call.answer {
+        AnswerKind::Example { request_file, .. } => {
+            let file = Path::new(root).join(request_file).to_string_lossy().into_owned();
+            catalog
+                .nodes
+                .iter()
+                .find(|node| node.file == file)
+                .and_then(|node| node.parent_id.as_deref())
+                .and_then(|parent| catalog.nodes.iter().find(|node| node.id == parent))
+        }
+        _ => None,
+    };
+    let parent = answered
+        .or_else(|| {
+            catalog
+                .nodes
+                .iter()
+                .find(|node| node.kind == CatalogNodeKind::Collection)
+        })
+        .ok_or_else(|| {
+            engine_error(
+                PremanError::new("the workspace has no collection to keep the request in")
+                    .with_details(["create a collection, then open the call again"]),
+            )
+        })?;
+    let base = format!(
+        "{} {}",
+        call.method.to_uppercase(),
+        call.path.trim_matches('/').replace('/', " ")
+    );
+    let base = base.trim().to_owned();
+    let mut name = base.clone();
+    let mut n = 1;
+    let (file, node_id) = loop {
+        let file = request_path_for(&parent.file, &name).map_err(engine_error)?;
+        let node_id = node_id_for(root, &file);
+        if scratch.get(root, &node_id).is_none() {
+            break (file, node_id);
+        }
+        name = format!("{base} ({n})");
+        n += 1;
+    };
+    let text = received_text(&name, &call);
+    let node = row(parent, &node_id, &file, &text);
+    scratch
+        .put(
+            root,
+            ScratchItem {
+                node_id: node_id.clone(),
+                node: Some(node),
+                client: Some(RECEIVED_CLIENT.to_owned()),
+                at: crate::store::now_ms() as u64,
+                text,
+            },
+        )
+        .map_err(|error| engine_error(PremanError::new(format!("the draft could not be kept: {error}"))))?;
+    Ok(node_id)
+}
+
 /// Tells the page what one workspace's drafts are now.
 pub fn changed(app: &AppHandle, root: &str) {
     if let Some(scratch) = app.try_state::<std::sync::Arc<Scratch>>() {
@@ -382,5 +519,53 @@ mod tests {
         );
         assert_eq!((grpc.name.as_str(), grpc.label.as_deref()), ("New", Some("Echo")));
         assert_eq!(grpc.protocol, Some(CatalogProtocol::Grpc));
+    }
+
+    #[test]
+    fn given_a_received_call_when_kept_as_a_request_then_its_url_headers_body_and_no_inherited_auth_are_the_calls() {
+        use protocol::mock::CapturedHeader;
+        let header = |key: &str, value: &str| CapturedHeader {
+            key: key.to_owned(),
+            value: value.to_owned(),
+        };
+        let call = CapturedCall {
+            id: 4,
+            at: 0,
+            method: "post".into(),
+            path: "/hooks/payment".into(),
+            query: "retry=1".into(),
+            headers: vec![
+                header("host", "127.0.0.1:4010"),
+                header("content-type", "application/json"),
+                header("content-length", "17"),
+                header("x-signature", "t=1"),
+            ],
+            body: r#"{"event":"paid"}"#.into(),
+            body_encoding: BodyEncoding::Text,
+            body_size: 17,
+            clipped: false,
+            remote: "127.0.0.1:1".into(),
+            answer: AnswerKind::NoMatch,
+            status: 404,
+            duration_ms: 0,
+            response: None,
+        };
+        let text = received_text("POST hooks payment", &call);
+        let parsed = parse(&text, Mode::Strict).expect("the draft parses");
+        assert_eq!(
+            parsed.get("url").and_then(Yaml::as_str),
+            Some("http://127.0.0.1:4010/hooks/payment?retry=1")
+        );
+        assert_eq!(parsed.get("method").and_then(Yaml::as_str), Some("POST"));
+        let headers = parsed.get("headers").and_then(Yaml::as_map).expect("headers");
+        assert_eq!(
+            headers.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
+            ["content-type", "x-signature"]
+        );
+        let body = parsed.get("body").expect("a body");
+        assert_eq!(body.get("type").and_then(Yaml::as_str), Some("json"));
+        assert_eq!(body.get("content").and_then(Yaml::as_str), Some(r#"{"event":"paid"}"#));
+        let auth = parsed.get("auth").expect("an auth block");
+        assert_eq!(auth.get("type").and_then(Yaml::as_str), Some("noauth"));
     }
 }

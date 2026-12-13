@@ -12,6 +12,7 @@
 //! - [`import`]: a pasted `curl` or `grpcurl`, planned as a request file, then written.
 //! - [`command`]: a request copied back out as a `curl` or `grpcurl` command, scripts unrun.
 //! - [`migrate`]: a Postman cloud workspace fetched through Desktop's proxy and written out.
+//! - [`mock`]: the mock server's routes from a workspace's saved examples.
 //! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
 //!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
@@ -31,6 +32,7 @@ pub mod include_dirs;
 pub mod inspect;
 pub mod lint;
 pub mod migrate;
+pub mod mock;
 pub mod mutate;
 pub mod proto_health;
 pub mod protos;

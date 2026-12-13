@@ -128,6 +128,8 @@ struct Host {
     respawns: AtomicU32,
     /// The window has this workspace open: a loan to the MCP server must not reap it.
     held: AtomicBool,
+    /// A running mock server keeps the host past [`HOST_IDLE`] (decision 16).
+    pinned: AtomicBool,
 }
 
 struct Shared {
@@ -175,6 +177,7 @@ impl Hosts {
             generation: AtomicU64::new(0),
             respawns: AtomicU32::new(0),
             held: AtomicBool::new(false),
+            pinned: AtomicBool::new(false),
         });
         hosts.insert(root.to_owned(), Arc::clone(&host));
         drop(hosts);
@@ -342,6 +345,8 @@ impl Hosts {
             self.say(host, Level::Info, &format!("{EXIT_LABEL}{}", host.root));
             return;
         }
+        // Its mock server went with it, and nothing restarts that (decision 16).
+        host.pinned.store(false, Ordering::SeqCst);
         (self.0.sink)(HostEvent::Stopped {
             root: host.root.clone(),
         });
@@ -408,6 +413,31 @@ impl Hosts {
         }
     }
 
+    /// `root`'s engine runs a mock server: it is not reaped while it does.
+    pub fn pin(&self, root: &str) {
+        if let Some(host) = lock(&self.0.hosts).get(root) {
+            host.pinned.store(true, Ordering::SeqCst);
+            host.generation.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Its mock stopped: a host the window does not hold is reaped like a released one.
+    pub fn unpin(&self, root: &str) {
+        let Some(host) = lock(&self.0.hosts).get(root).cloned() else {
+            return;
+        };
+        if host.pinned.swap(false, Ordering::SeqCst) && !host.held.load(Ordering::SeqCst) {
+            self.reap_later(&host);
+        }
+    }
+
+    /// Whether `root`'s engine runs a mock server, as far as its last state push said.
+    pub fn pinned(&self, root: &str) -> bool {
+        lock(&self.0.hosts)
+            .get(root)
+            .is_some_and(|host| host.pinned.load(Ordering::SeqCst))
+    }
+
     fn reap_later(&self, host: &Arc<Host>) {
         let generation = host.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let hosts = self.clone();
@@ -416,6 +446,7 @@ impl Hosts {
             std::thread::sleep(HOST_IDLE);
             if let Some(host) = host.upgrade()
                 && host.generation.load(Ordering::SeqCst) == generation
+                && !host.pinned.load(Ordering::SeqCst)
             {
                 hosts.close(&host);
             }

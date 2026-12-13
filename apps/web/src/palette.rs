@@ -425,6 +425,25 @@ fn run_command(
         "create-personal-environment" => ask_create_environment(workspace, session, true),
         "settings" => overlay.set(Some(Overlay::Settings)),
         "history" => overlay.set(Some(Overlay::History { focus: None })),
+        "mock" => overlay.set(Some(Overlay::Mock { focus: None })),
+        "mock-start" if workspace.root.peek().is_some() => {
+            start_mock(session);
+            overlay.set(Some(Overlay::Mock { focus: None }));
+        }
         _ => {}
     }
+}
+
+/// Starts the mock server as it ran last: the stored port and address, the window's environment.
+fn start_mock(session: SessionStore) {
+    let mock = consume_context::<crate::mock_pane::MockStore>();
+    if matches!(*mock.state.peek(), protocol::mock::MockState::Listening { .. }) {
+        return;
+    }
+    let settings = protocol::mock::MockSettings {
+        environment: session.environment.peek().clone().flatten(),
+        ..mock.settings.peek().clone()
+    };
+    let remembered = *mock.remembered.peek();
+    mock.start(settings, remembered);
 }

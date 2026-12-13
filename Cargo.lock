@@ -4917,6 +4917,7 @@ dependencies = [
  "preman-http",
  "preman-import",
  "preman-json",
+ "preman-mock",
  "preman-postman",
  "preman-protobuf",
  "preman-scripts",
@@ -4978,6 +4979,7 @@ dependencies = [
  "preman-appearance",
  "preman-flow",
  "preman-history",
+ "preman-mock",
  "preman-postman",
  "preman-protocol",
  "preman-report",
@@ -5236,6 +5238,7 @@ version = "0.1.0"
 dependencies = [
  "preman-flow",
  "preman-history",
+ "preman-mock",
  "preman-runner",
  "serde",
  "serde_json",

@@ -39,6 +39,7 @@ mod mcp_pane;
 mod menu;
 mod method;
 mod migrate_pane;
+mod mock_pane;
 mod model;
 mod motion;
 mod open_file;

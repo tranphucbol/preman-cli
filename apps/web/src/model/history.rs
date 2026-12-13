@@ -468,7 +468,7 @@ pub fn sent_command(sent: &SentRequest, target: Option<&str>) -> String {
     }
 }
 
-fn curl_command(method: &str, url: &str, headers: &HeaderPairs, body: Option<&str>) -> String {
+pub(crate) fn curl_command(method: &str, url: &str, headers: &HeaderPairs, body: Option<&str>) -> String {
     let mut words = vec!["curl".to_owned()];
     // curl sends GET unless told otherwise, and POST once it has a body.
     if method != GET || body.is_some() {
