@@ -27,6 +27,12 @@ const MENU_RETRY_MS = 500;
 const SKIPPED = "Adapter/Legacy/Legacy Socket";
 // postman.fetch.test.ts asserts the same counts from the TypeScript migration.
 const COUNT_LINES = ["2 collections", "1 folder", "1 environment", "1 gRPC request", "2 HTTP requests"];
+const RATE_LIMITED_READS = 2;
+const RATE_LIMIT_POLL_MS = 50;
+const RATE_LIMITED_NOTICE = "Postman is limiting how fast this workspace can be read";
+// The fixture workspace: two collections and the five items under them.
+const COLLECTION_READS = 7;
+const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 type Browser = WebdriverIO.Browser;
 
@@ -140,5 +146,31 @@ describe("migrating a Postman workspace from the window", () => {
     });
     await browser.$("#migrate-done").click();
     await expect(browser.$("#migrate-pane")).not.toExist();
+  });
+
+  it("givenThePostmanProxyRateLimits_whenMigrating_thenThePaneSaysSoAndTheMigrationFinishes", async () => {
+    proxy = await startProxyServer({ rateLimitedReads: RATE_LIMITED_READS });
+    const browser = await start({ [PROXY_ENV]: proxy.url });
+    await openMigrate(browser);
+    await browser.$(`[data-workspace-id="${WORKSPACE_ID}"]`).click();
+    const target = join(mkdtempSync(join(tmpdir(), "preman-migrate-")), "work");
+    await invoke(browser, "e2e_answer_dialog", { answer: [target] });
+    await browser.$("#migrate-choose").click();
+
+    // The first wait is a second, so the notice is up long enough to be seen.
+    await browser.waitUntil(async () => browser.$("#migrate-rate-limited").isExisting(), {
+      interval: RATE_LIMIT_POLL_MS,
+      timeoutMsg: "the pane never said Postman was rate limiting",
+    });
+    await expect(browser.$("#migrate-rate-limited")).toHaveText(expect.stringContaining(RATE_LIMITED_NOTICE));
+    if (SCREENSHOT_DIR !== undefined) {
+      await browser.saveScreenshot(join(SCREENSHOT_DIR, "migrate-rate-limited.png"));
+    }
+
+    await expect(browser.$("#migrate-report")).toHaveText(expect.stringContaining(target));
+    expect(await browser.$$("#migrate-counts li").map((item) => item.getText())).toEqual(COUNT_LINES);
+    // Each refused read was sent again.
+    const collectionReads = proxy.requests.filter((request) => request.service === "collection").length;
+    expect(collectionReads).toBe(COLLECTION_READS + RATE_LIMITED_READS);
   });
 });

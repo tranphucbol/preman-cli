@@ -1,5 +1,7 @@
 //! `render/migrate.ts`: a migration's progress line, its workspace list and its report.
 
+use std::time::Duration;
+
 use preman_api::migrate::{CloudWorkspaceView, MigrationOutcome};
 use preman_postman::progress::{MigrationPhase, MigrationProgress};
 
@@ -35,6 +37,8 @@ const PERCENT: usize = 100;
 const PERCENT_WIDTH: usize = 4;
 /// Below this there is no room for a bar, so the line is counts alone.
 const MIN_COLUMNS: usize = 60;
+const MILLIS_PER_SECOND: u128 = 1000;
+const RATE_LIMITED_NOTE: &str = "Postman is rate limiting, retrying in";
 
 fn phase_label(phase: MigrationPhase) -> &'static str {
     match phase {
@@ -69,8 +73,23 @@ fn filled(done: usize, total: usize, width: usize) -> usize {
     share.floor() as usize
 }
 
-/// One line of progress, for a terminal `columns` wide.
+/// One line of progress, for a terminal `columns` wide, saying so while Postman's rate limit
+/// holds the reads back.
 pub fn render_progress(progress: &MigrationProgress, columns: usize) -> String {
+    let line = progress_line(progress, columns);
+    match progress.rate_limited {
+        Some(wait) => format!("{line}  {}", yellow(&rate_limit_note(wait))),
+        None => line,
+    }
+}
+
+/// The wait rounded up to whole seconds, so it never says a retry is sooner than it is.
+fn rate_limit_note(wait: Duration) -> String {
+    let seconds = wait.as_millis().div_ceil(MILLIS_PER_SECOND).max(1);
+    format!("{RATE_LIMITED_NOTE} {seconds}s")
+}
+
+fn progress_line(progress: &MigrationProgress, columns: usize) -> String {
     let label = pad_end(phase_label(progress.phase), PHASE_WIDTH);
     let reads = dim(&plural(progress.calls, "read", "reads"));
     let Some(total) = progress.total else {
@@ -181,7 +200,21 @@ mod tests {
             done,
             total,
             calls: 1,
+            rate_limited: None,
         }
+    }
+
+    #[test]
+    fn given_a_rate_limited_read_when_rendered_then_the_line_says_when_it_retries() {
+        crate::color::set_enabled(false);
+        let limited = MigrationProgress {
+            rate_limited: Some(Duration::from_millis(1_500)),
+            ..progress(Some(4), 1)
+        };
+        assert_eq!(
+            render_progress(&limited, 40),
+            "  reading collections   1/4  1 read  Postman is rate limiting, retrying in 2s"
+        );
     }
 
     #[test]

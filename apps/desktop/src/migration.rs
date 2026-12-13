@@ -120,6 +120,9 @@ pub fn progress_push(progress: MigrationProgress) -> protocol::MigrationProgress
         done: progress.done as u64,
         total: progress.total.map(|total| total as u64),
         calls: progress.calls as u64,
+        rate_limited_ms: progress
+            .rate_limited
+            .map(|wait| u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)),
     }
 }
 
@@ -194,10 +197,23 @@ mod tests {
             done: 2,
             total: Some(5),
             calls: 9,
+            rate_limited: None,
         });
         assert_eq!(
             serde_json::to_string(&push).unwrap(),
             r#"{"phase":"reading-collections","done":2,"total":5,"calls":9}"#
         );
+    }
+
+    #[test]
+    fn given_a_rate_limited_step_when_pushed_then_the_wait_goes_in_milliseconds() {
+        let push = progress_push(MigrationProgress {
+            phase: preman_postman::progress::MigrationPhase::ReadingCollections,
+            done: 2,
+            total: Some(5),
+            calls: 9,
+            rate_limited: Some(std::time::Duration::from_millis(4_250)),
+        });
+        assert_eq!(push.rate_limited_ms, Some(4_250));
     }
 }
