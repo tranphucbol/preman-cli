@@ -10,12 +10,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use protocol::flow::{FlowView, NodeView, PortRole, PortView, ScriptsWrite};
+use protocol::mock::{AnswerKind, CapturedCall, mock_summary};
 use protocol::{ConsoleLevel, ConsoleLine, ScriptLevel, ScriptOrigin, SideRequestRecord};
 use serde_json::json;
 
 use crate::model::flow::run::Run;
 use crate::model::flow::run::tests::synthetic;
 use crate::model::flow::view::Scene;
+use crate::model::mock::tests::call;
+use crate::model::mock::{CallFilter, CallRing, shown_calls};
 use crate::model::response::{Stamped, merge_console};
 use crate::model::suggest::{NameEntry, VariableNames, query_at, rank};
 use crate::model::tree::Tree;
@@ -24,6 +27,12 @@ use crate::model::tree::Tree;
 const MERGE_ROWS: u64 = 5000;
 const MERGE_STREAMS: u64 = 3;
 const MERGE_BUDGET: Duration = Duration::from_millis(10);
+/// A burst of mock calls: five times what the ring holds, arriving as the host pushes them.
+const MOCK_CALLS: u64 = 5000;
+const MOCK_MERGE_BUDGET: Duration = Duration::from_millis(10);
+const MOCK_FILTER_TEXT: &str = "hooks";
+/// The most calls one push carries (`MOCK_FLUSH_MAX` in the desktop's mock host).
+const MOCK_PUSH_CALLS: usize = 500;
 const BIG_WORKSPACE_REQUESTS: usize = 1000;
 /// Half the keystroke-to-paint budget: the filter runs before anything is painted.
 const TREE_FILTER_BUDGET: Duration = Duration::from_millis(4);
@@ -126,6 +135,38 @@ fn given_five_thousand_rows_in_three_streams_when_merged_then_it_stays_within_bu
     });
     eprintln!("merge_console({}): {elapsed:?}", MERGE_ROWS * MERGE_STREAMS);
     assert!(elapsed <= MERGE_BUDGET, "{elapsed:?} > {MERGE_BUDGET:?}");
+}
+
+#[test]
+fn given_five_thousand_mock_calls_when_merged_into_the_ring_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let pushes: Vec<Vec<CapturedCall>> = (1..=MOCK_CALLS)
+        .map(|id| {
+            let path = if id % 2 == 0 { "/hooks/payment" } else { "/login" };
+            mock_summary(call(id, path, AnswerKind::NoMatch))
+        })
+        .collect::<Vec<_>>()
+        .chunks(MOCK_PUSH_CALLS)
+        .map(<[CapturedCall]>::to_vec)
+        .collect();
+    let merge = |pushes: Vec<Vec<CapturedCall>>| {
+        let mut ring = CallRing::default();
+        for push in pushes {
+            ring.merge(push);
+            shown_calls(&ring, MOCK_FILTER_TEXT, CallFilter::NoRoute);
+        }
+        ring
+    };
+    let ring = merge(pushes.clone());
+    assert_eq!(ring.newest_first().next().map(|call| call.id), Some(MOCK_CALLS));
+
+    let elapsed = best(|| {
+        merge(pushes.clone());
+    });
+    eprintln!("mock ring merge({MOCK_CALLS}): {elapsed:?}");
+    assert!(elapsed <= MOCK_MERGE_BUDGET, "{elapsed:?} > {MOCK_MERGE_BUDGET:?}");
 }
 
 #[test]

@@ -1,0 +1,12 @@
+$kind: http-example
+name: Main tab
+# Requires tab=main, so GET /profile?tab=main comes here and not to the two
+# examples below that both answer GET /profile.
+request:
+  method: GET
+  url: "{{http_url}}/profile?tab=main"
+response:
+  statusCode: 200
+  body:
+    type: json
+    content: '{"tab":"main"}'

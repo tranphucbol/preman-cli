@@ -550,8 +550,6 @@ fn given_runs_allowed_when_tools_are_listed_then_the_flow_tools_are_there() {
     }
 }
 
-const SIGNED_IN: &str = "$kind: http-example\nname: Signed in\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 200\n  headers:\n    content-type: application/json\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 1000\n";
-
 /// Sends one raw HTTP/1.1 call and answers its status line.
 fn send(address: &str, raw: &str) -> String {
     use std::io::{Read, Write};
@@ -564,18 +562,13 @@ fn send(address: &str, raw: &str) -> String {
 
 #[test]
 fn given_an_agent_when_it_starts_the_mock_and_a_call_arrives_then_it_lists_reads_and_stops_it() {
-    let (dir, root) = http_fixture();
-    let examples = dir
-        .path()
-        .join("postman/collections/admin/.resources/Login.resources/examples");
-    std::fs::create_dir_all(&examples).unwrap();
-    std::fs::write(examples.join("Signed in.example.yaml"), SIGNED_IN).unwrap();
-    let serving = serving_in(false, (dir, root));
+    let serving = serving_in(false, http_fixture());
 
     let (started, error) = serving.tool("start_mock", json!({}));
     assert!(!error, "{started}");
     assert_eq!(started["state"], "listening", "{started}");
-    assert_eq!(started["routes"], 1, "{started}");
+    // The fixture's examples: Login twice on one route, Profile, Side Login, Callback Login.
+    assert_eq!(started["routes"], 4, "{started}");
     let address = started["address"].as_str().unwrap().to_owned();
     let status = send(
         &address,

@@ -1,0 +1,12 @@
+$kind: http-example
+name: Side
+# Side Login and Callback Login both answer GET /profile: the routes list names
+# the conflict and such a call gets a 500 until it sends x-mock-response-name.
+request:
+  method: GET
+  url: "{{http_url}}/profile"
+response:
+  statusCode: 200
+  body:
+    type: json
+    content: '{"name":"Side"}'

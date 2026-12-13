@@ -575,19 +575,13 @@ mod tests {
         use crate::live::tests::copy;
 
         const WAIT: Duration = Duration::from_secs(20);
-        const EXAMPLE: &str = "postman/collections/admin/.resources/Login.resources/examples/Signed in.example.yaml";
+        /// The fixture's examples: Login twice on one route, Profile, Side Login, Callback Login.
+        const FIXTURE_ROUTES: usize = 4;
 
         fn workspace() -> (tempfile::TempDir, String) {
             let dir = tempfile::tempdir().unwrap();
             let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/http-ws");
             copy(&source, dir.path());
-            let example = dir.path().join(EXAMPLE);
-            std::fs::create_dir_all(example.parent().unwrap()).unwrap();
-            std::fs::write(
-                &example,
-                "$kind: http-example\nname: Signed in\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 200\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\n",
-            )
-            .unwrap();
             let root = dir.path().canonicalize().unwrap().to_string_lossy().into_owned();
             (dir, root)
         }
@@ -660,7 +654,7 @@ mod tests {
             else {
                 panic!("not listening");
             };
-            assert_eq!(routes, 1);
+            assert_eq!(routes, FIXTURE_ROUTES);
             assert!(post_login(&address).contains(r#"{"token":"t-1"}"#));
 
             let (pushed, calls) = next_calls(&receiver);
@@ -732,8 +726,9 @@ mod tests {
             .unwrap();
             loop {
                 if let EnginePush::MockState {
-                    state: MockState::Listening { routes: 2, .. },
+                    state: MockState::Listening { routes, .. },
                 } = receiver.recv_timeout(WAIT).expect("a reload")
+                    && routes == FIXTURE_ROUTES + 1
                 {
                     break;
                 }

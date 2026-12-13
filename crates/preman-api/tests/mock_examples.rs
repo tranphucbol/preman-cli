@@ -74,7 +74,7 @@ fn given_a_received_call_when_saved_as_example_then_its_request_and_a_bare_answe
     );
     assert_eq!(
         read(&format!("{}/{}", clone.root, saved.example.file)),
-        "$kind: http-example\nname: Created\nrequest:\n  method: POST\n  url: \"{{http_url}}/login?debug=1\"\n  headers:\n    content-type: application/json\n    x-trace: t-9\n  body:\n    type: json\n    content: '{\"user\":\"a b\"}'\nresponse:\n  statusCode: 201\norder: 1000\n"
+        "$kind: http-example\nname: Created\nrequest:\n  method: POST\n  url: \"{{http_url}}/login?debug=1\"\n  headers:\n    content-type: application/json\n    x-trace: t-9\n  body:\n    type: json\n    content: '{\"user\":\"a b\"}'\nresponse:\n  statusCode: 201\norder: 3000\n"
     );
     assert_eq!(read(&login), before);
 
@@ -134,7 +134,7 @@ fn given_a_call_an_example_answered_when_saved_then_the_answer_is_kept_without_t
     let text = read(&format!("{}/{}", clone.root, saved.example.file));
     assert!(
         text.ends_with(
-            "response:\n  statusCode: 200\n  headers:\n    content-type: application/json\n    x-trace: t-1\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 1000\n"
+            "response:\n  statusCode: 200\n  headers:\n    content-type: application/json\n    x-trace: t-1\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 3000\n"
         ),
         "{text}"
     );
@@ -155,7 +155,7 @@ fn given_a_sent_request_when_saved_as_example_then_its_own_request_part_is_copie
 
     assert_eq!(
         read(&format!("{}/{}", clone.root, saved.example.file)),
-        "$kind: http-example\nname: Live\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\n  body:\n    type: json\n    content: |-\n      {\n        \"user_name\": \"admin\",\n        \"password\": \"1\"\n      }\nresponse:\n  statusCode: 200\n  statusText: OK\n  headers:\n    Content-Type: application/json\n  body:\n    type: json\n    content: '{\"data\":{\"token\":\"t-1\"}}'\norder: 1000\n"
+        "$kind: http-example\nname: Live\nrequest:\n  method: POST\n  url: \"{{http_url}}/login\"\n  body:\n    type: json\n    content: |-\n      {\n        \"user_name\": \"admin\",\n        \"password\": \"1\"\n      }\nresponse:\n  statusCode: 200\n  statusText: OK\n  headers:\n    Content-Type: application/json\n  body:\n    type: json\n    content: '{\"data\":{\"token\":\"t-1\"}}'\norder: 3000\n"
     );
 }
 

@@ -8,8 +8,9 @@ import { closeAll, closeSettings, invoke, open, pick, waitForTree } from "../sup
 import { workspaceCopy } from "../wdio.live.conf.js";
 
 // The mock server on the real engine (record 122): the spec copies the HTTP fixture's admin
-// collection, saves examples beside Login, Side Login and Callback Login, starts the listener in
-// the engine host and calls it from node, as a test or a webhook sender would.
+// collection with its saved examples (Login twice, Profile, and Side Login and Callback Login tied
+// on GET /profile), starts the listener in the engine host and calls it from node, as a test or a
+// webhook sender would.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HTTP_FIXTURE = resolve(HERE, "..", "..", "fixtures", "http-ws", "postman");
 const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
@@ -20,40 +21,6 @@ const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 const SETTLE_MS = 400;
 const STOP_TIMEOUT_MS = 15_000;
 const ROOMY_WINDOW = { width: 1400, height: 860 };
-
-function example(request: string, name: string, body: string): void {
-  const folder = join(ADMIN, ".resources", `${request}.resources`, "examples");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, `${name}.example.yaml`), body);
-}
-
-const SIGNED_IN = `$kind: http-example
-name: Signed in
-request:
-  method: POST
-  url: "{{http_url}}/login"
-response:
-  statusCode: 200
-  headers:
-    content-type: application/json
-  body:
-    type: json
-    content: '{"token":"t-1"}'
-order: 1000
-`;
-
-const WRONG_PASSWORD = `$kind: http-example
-name: Wrong password
-request:
-  method: POST
-  url: "{{http_url}}/login"
-response:
-  statusCode: 401
-  body:
-    type: json
-    content: '{"error":"wrong password"}'
-order: 2000
-`;
 
 // A request no example answers yet: the spec saves its first example from a captured call.
 const PAYMENT_HOOK_ID = "postman/collections/admin/Payment Hook.request.yaml";
@@ -98,20 +65,6 @@ async function callRow(text: string): Promise<WebdriverIO.Element> {
     if ((await each.getText()).includes(text)) return each;
   }
   throw new Error(`no call showing ${text}`);
-}
-
-function profile(name: string): string {
-  return `$kind: http-example
-name: ${name}
-request:
-  method: GET
-  url: "{{http_url}}/profile"
-response:
-  statusCode: 200
-  body:
-    type: json
-    content: '{"name":"${name}"}'
-`;
 }
 
 async function address(): Promise<string> {
@@ -161,10 +114,6 @@ describe("the mock server", () => {
       join(HTTP_FIXTURE, "environments", "QC.environment.yaml"),
       join(postman, "environments", "QC.environment.yaml"),
     );
-    example("Login", "Signed in", SIGNED_IN);
-    example("Login", "Wrong password", WRONG_PASSWORD);
-    example("Side Login", "Side", profile("Side"));
-    example("Callback Login", "Callback", profile("Callback"));
     writeFileSync(join(ADMIN, "Payment Hook.request.yaml"), paymentHook("{{http_url}}"));
     await browser.waitUntil(async () => (await $$("[role=treeitem]").length) > FIXTURE_ROW_COUNT, {
       timeoutMsg: "the copied collection never reached the tree",
@@ -253,11 +202,11 @@ describe("the mock server", () => {
     const url = await address();
     await $("#mock-view-routes").click();
     await expect($("#mock-routes")).toBeDisplayed();
-    await expect($("#mock-count")).toHaveText("3 routes from 3 requests");
+    await expect($("#mock-count")).toHaveText("4 routes from 4 requests");
     await expect($("[data-conflict]")).toHaveText(
       expect.stringContaining("Side Login and Callback Login both answer GET /profile"),
     );
-    expect(await $$("#mock-routes [data-route]").length).toBe(4);
+    expect(await $$("#mock-routes [data-route]").length).toBe(5);
     expect(await $$("[data-picked='Conflict']").length).toBe(2);
     await expect($("#mock-journal")).toHaveText(`Tests read calls from ${url}/__preman/calls.`);
     await $("#mock-view-calls").click();
@@ -305,7 +254,7 @@ describe("the mock server", () => {
     expect(saved).toContain("statusCode: 201");
 
     await $("#mock-view-routes").click();
-    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 5, {
+    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 6, {
       timeoutMsg: "the saved example never reached the routes",
     });
     await shoot("save-example-routes-light");
@@ -351,7 +300,7 @@ describe("the mock server", () => {
     await expect($("#mock-saved")).toHaveText("Saved \u201cPaid 2\u201d to admin/Payment Hook.");
     await shoot("save-example-saved-dark");
     await $("#mock-view-routes").click();
-    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 6, {
+    await browser.waitUntil(async () => (await $$("#mock-routes [data-route]").length) === 7, {
       timeoutMsg: "the second example never reached the routes",
     });
     await shoot("save-example-routes-dark");

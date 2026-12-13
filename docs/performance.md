@@ -15,6 +15,7 @@ engine and page functions it leans on hardest.
 cargo test --release -p preman-api --test perf     # build_catalog and the warm switch
 cargo test --release -p preman-web perf            # the console merge and the sidebar filter
 cargo test --release -p preman-flow --test perf    # a 10000-item loop
+cargo test --release -p preman-mock --test perf    # the mock's route table and matcher
 cargo xtask e2e sample                             # the in-page rows, with the default suite
 cargo xtask perf                                   # launch, the 5000-request open, memory, weight
 ```
@@ -55,7 +56,10 @@ Measured on an M4, release builds.
 | a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`    |
 | an editor's check, 256KiB json body        | ≤ 50ms          | 2.1ms                        | `crates/preman-api/tests/perf.rs`    |
 | an editor's check, 64KiB script            | ≤ 50ms          | 4.5ms                        | `crates/preman-api/tests/perf.rs`    |
+| mock routes built, 1000 saved examples     | ≤ 100ms         | 79-88ms                      | `crates/preman-mock/tests/perf.rs`   |
+| a call matched against 1000 routes, p50    | ≤ 50µs          | 4.5µs                        | `crates/preman-mock/tests/perf.rs`   |
 | console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
+| 5000 mock calls merged into the pane       | ≤ 10ms          | 3.3ms                        | `apps/web/src/model/perf.rs`         |
 | sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
 | a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`         |
 | a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
@@ -70,8 +74,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,308,299B (1.63MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5.25MiB†      | 5,247,536B (1.94MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,534,263B (1.71MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5.25MiB†      | 5,473,688B (2.01MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -87,7 +91,9 @@ and the page's own share is held to the 800.
 \*\* Resident pages per process: the shell, the engine it spawns, and on macOS the WKWebView helpers
 launchd starts for it (WebContent 55-79, GPU 22-30, Networking 9-14MB), told from other apps' by
 being new since the spawn. Linux's WebKitGTK helpers are the shell's children. Windows is not
-measured: WebView2's processes are not visible to `ps`.
+measured: WebView2's processes are not visible to `ps`. The row is read with the mock server
+stopped: no listener and no thread exist until one starts, and a running mock adds one thread and
+keeps its workspace's engine from being reaped ([record 122](decisions/122-one-local-listener-mocks-and-captures.md)).
 
 \*\*\* Rows of the budget with no test behind them yet, said so as decision 016 requires. The
 theme and density switches write every token in one frame (`apps/web/src/style.rs`). The resource
@@ -110,7 +116,14 @@ Raised a third time with the editors' suggestions, 2026-12-12
 ([decision 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
 the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4MiB, and 5,133,807B
 in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
-because 4.25MiB would sit less than 4% over the page.
+because 4.25MiB would sit less than 4% over the page. Not raised for the mock server's pane
+([record 122](decisions/122-one-local-listener-mocks-and-captures.md)), which adds 225,964B
+of wasm (+5.2%) and 226,152B in all: it fits, with 184,329B of wasm and 31,336B of the whole page
+left.
+
+The mock's route table has no row for a workspace with no examples, which is the common case: a
+request without a `.resources` folder of examples costs one `stat`. The 1000-example row reads a
+folder and a file per request, on up to eight threads as the catalog does.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and

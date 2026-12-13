@@ -13,11 +13,11 @@ listens on `127.0.0.1`, and it stops when the app quits.
 
 **Access** says what an agent may do:
 
-| Switch         | Tools                                                                                                                                                                                                                                                    | Default |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history`, `list_flows`, `read_flow_run`, `open_request`, `reveal`, `list_tabs`, `read_tab`, `close_tab` | off     |
-| Run requests   | `run`, `wait_run`, `cancel_run`, `send_tab`, `run_flow`                                                                                                                                                                                                  | on      |
-| Edit requests  | `write_request`, `import_request`, `set_variable`, `create_request`, `edit_tab`, `select_environment`                                                                                                                                                    | off     |
+| Switch         | Tools                                                                                                                                                                                                                                                                                                        | Default |
+| :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| Serving at all | `list_workspaces`, `list_requests`, `read_request`, `search`, `get_variables`, `describe_grpc`, `as_command`, `read_body`, `list_history`, `read_history`, `list_flows`, `read_flow_run`, `mock_status`, `list_mock_calls`, `read_mock_call`, `open_request`, `reveal`, `list_tabs`, `read_tab`, `close_tab` | off     |
+| Run requests   | `run`, `wait_run`, `cancel_run`, `send_tab`, `run_flow`, `start_mock`, `stop_mock`                                                                                                                                                                                                                           | on      |
+| Edit requests  | `write_request`, `import_request`, `set_variable`, `create_request`, `edit_tab`, `select_environment`                                                                                                                                                                                                        | off     |
 
 A tool that is switched off is not offered to the agent. A change applies to the agent's next call;
 it need not reconnect.
@@ -93,6 +93,13 @@ its next call.
   and its outcome, the misses of each listening node grouped by reason, and a preview of every
   packet. A long run answers its first and last firings and packets, with `truncated` saying how
   many there were.
+- `start_mock` starts the workspace's [mock server](mock.md) the way the window's **Start** does,
+  from the settings the window keeps, with an optional `port` and `environment`; a remembered port
+  that is busy moves to a free one, a `port` the agent gives fails instead. It, `stop_mock` and
+  `mock_status` answer the state, the listener's URL, its journal's URL and how many calls it kept.
+  `list_mock_calls` lists the calls the mock received since it last started, the newest 50 unless `limit` (at most 1000)
+  says otherwise, or the first after `since`, an id; `read_mock_call` reads one by `id` with its
+  answer, credential-looking headers masked and each body cut at 32 KiB like `read_body`.
 - The tab tools act on the workspace open in the window, and are refused while the window is closed
   or shows another workspace. They find a request by `collection` (a name or id), `folder` (a path
   of names inside it, `Orders/Refunds`) and `request` (a name in that folder, an id or a whole

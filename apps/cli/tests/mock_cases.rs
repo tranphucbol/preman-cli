@@ -1,5 +1,5 @@
-//! `preman mock` end to end: the built binary against a copy of `tests/fixtures/http-ws` with
-//! examples written into it. The recorded cases under `tests/cases` are the TypeScript's and stay
+//! `preman mock` end to end: the built binary against a copy of `tests/fixtures/http-ws` and the
+//! examples saved in it. The recorded cases under `tests/cases` are the TypeScript's and stay
 //! untouched; the mock is new, so its cases are here.
 
 use std::path::{Path, PathBuf};
@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 const ADMIN: &str = "postman/collections/admin";
 
-/// A copy of the HTTP fixture workspace with the examples phase 5 adds to it.
+/// A copy of the HTTP fixture workspace: `Login` saved twice, `Profile` once, and `Side Login`
+/// and `Callback Login` tied on `GET /profile`.
 struct Case {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -24,37 +25,11 @@ impl Case {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/http-ws");
         copy(&fixture, &root);
         let profile = dir.path().join("profile");
-        let case = Self {
+        Self {
             _dir: dir,
             root,
             profile,
-        };
-        case.example(
-            "Login",
-            "Signed in",
-            "request:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 200\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 1000\n",
-        );
-        case.example(
-            "Login",
-            "Wrong password",
-            "request:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 401\norder: 2000\n",
-        );
-        case.example(
-            "Profile",
-            "Main tab",
-            "request:\n  method: GET\n  url: \"{{http_url}}/profile?tab=main\"\nresponse:\n  statusCode: 200\n",
-        );
-        case.example(
-            "Side Login",
-            "Side",
-            "request:\n  method: GET\n  url: \"{{http_url}}/profile\"\nresponse:\n  statusCode: 200\n",
-        );
-        case.example(
-            "Callback Login",
-            "Callback",
-            "request:\n  method: GET\n  url: \"{{http_url}}/profile\"\nresponse:\n  statusCode: 200\n",
-        );
-        case
+        }
     }
 
     fn example(&self, request: &str, name: &str, body: &str) {

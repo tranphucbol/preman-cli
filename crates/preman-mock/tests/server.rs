@@ -20,7 +20,8 @@ use preman_workspace::discover::require_workspace;
 const ADMIN: &str = "postman/collections/admin";
 const WAIT: Duration = Duration::from_secs(5);
 
-/// A copy of the HTTP fixture with `Login` saved twice and two requests tied on `GET /profile`.
+/// A copy of the HTTP fixture, whose examples tie two requests on `GET /profile`, with `Signed in`
+/// rewritten to carry a header of its own.
 struct Workspace {
     _dir: tempfile::TempDir,
     root: String,
@@ -42,16 +43,6 @@ impl Workspace {
             "Login",
             "Signed in",
             "request:\n  method: POST\n  url: \"{{http_url}}/login\"\nresponse:\n  statusCode: 200\n  headers:\n    X-Trace: t-1\n  body:\n    type: json\n    content: '{\"token\":\"t-1\"}'\norder: 1000\n",
-        );
-        ws.example(
-            "Side Login",
-            "Side",
-            "request:\n  method: GET\n  url: \"{{http_url}}/profile\"\nresponse:\n  statusCode: 200\n",
-        );
-        ws.example(
-            "Callback Login",
-            "Callback",
-            "request:\n  method: GET\n  url: \"{{http_url}}/profile\"\nresponse:\n  statusCode: 200\n",
         );
         ws
     }
@@ -593,7 +584,7 @@ fn given_journal_call_when_read_then_not_captured() {
     let routes = get(mock.address(), "/__preman/routes");
     assert_eq!(routes.status, 200);
     let table: serde_json::Value = serde_json::from_str(&routes.body).expect("JSON routes");
-    assert_eq!(table["routes"].as_array().map(Vec::len), Some(3));
+    assert_eq!(table["routes"].as_array().map(Vec::len), Some(4));
     assert_eq!(table["conflicts"][0]["path"], "/profile");
     let other = get(mock.address(), "/__preman/other");
     assert_eq!(other.status, 404);

@@ -464,11 +464,11 @@ pub fn example_status(call: &CapturedCall) -> u16 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use protocol::mock::{AmbiguousCandidate, MockRoute, MockRouteExample};
 
-    fn call(id: u64, path: &str, answer: AnswerKind) -> CapturedCall {
+    pub(crate) fn call(id: u64, path: &str, answer: AnswerKind) -> CapturedCall {
         CapturedCall {
             id,
             at: 1_765_634_551_204 + id,

@@ -1,6 +1,6 @@
 # 122: One local listener mocks examples and captures calls
 
-Status: Proposed
+Status: Accepted
 
 ## Decision
 
@@ -30,18 +30,23 @@ captured call that no example answers.
   (`{{$body 'path'}}`, `{{$queryParams 'k'}}`, `{{$headers 'k'}}`, `{{$pathSegments 'n'}}`, a
   wildcard's name, dynamic variables); `x-preman-mock-delay` slows one answer. A captured call opens
   as a draft request or prints as `curl`, which is how a webhook is replayed.
-- **Where it runs.** A new crate, `crates/preman-mock`: route table, matcher and capture types with
-  no features; the listener behind feature `server`, on `hyper` 1 (`server`, `http1`) on its own
-  thread and runtime. The CLI runs it in its own process (`preman mock`). The desktop runs it inside
-  the workspace's engine host (record 068), which holds the catalog, watcher and variables the
-  routes need, and pins that host while it listens.
+- **Where it runs.** A new crate, `crates/preman-mock`, in three layers. With no features it is
+  the capture types alone (`CapturedCall`, `AnswerKind`), which `preman-protocol` and
+  `preman-history` take, so the page never reaches `preman-workspace`. Feature `engine` adds the
+  route table, matcher, conflicts, answers and templates, on `preman-workspace`, `preman-vars`,
+  `preman-json` and `preman-errors` only. Feature `server` (the default) adds the listener and the
+  journal, on `hyper` 1 (`server`, `http1`) with its own thread and current-thread runtime. The
+  CLI runs it in its own process (`preman mock`). The desktop runs it inside the workspace's engine
+  host (record 068), which holds the catalog, watcher and variables the routes need, and pins that
+  host while it listens.
 - **Where it listens.** `127.0.0.1` by default, port chosen by the OS unless given. A `Host` header
   that is not a loopback name or the bound address is refused with `421`. No TLS, no auth token,
   HTTP/1.1 only.
 - **What is kept.** Captures go to `history.sqlite` (record 095) in new `mock_calls` and
   `mock_bodies` tables, schema version 3: 1000 calls and 64 MiB per workspace, a body clipped at
-  1 MiB. The process that runs the front end writes them; `preman-mock` reports through a
-  `CaptureSink` port and knows nothing of history. The page gets summaries batched on the 32 ms tick
+  1 MiB, with the answer it got. The process that runs the front end writes them; `preman-mock`
+  reports through a `CaptureSink` port, on a thread of its own so a slow sink never holds an
+  answer, and knows nothing of history. The page gets summaries batched on the 32 ms tick
   (record 052) and fetches one body on selection through the body store (record 013).
 - **gRPC.** Out. The listener speaks HTTP/1.1, Postman's files define no gRPC example, and a gRPC
   answer needs an HTTP/2 server with trailers and protobuf encoding through the request's
@@ -104,8 +109,9 @@ later plans; this record leaves room for each.
 
 ## Consequences
 
-- `crates/preman-mock` is new; `preman-protocol` and `preman-history` depend on it without
-  `server`. `preman-golden/tests/layering.rs` gains the rule that it depends on no front end.
+- `crates/preman-mock` is new; `preman-protocol` and `preman-history` depend on it with no
+  features, `preman-api` with `engine`. `preman-golden/tests/layering.rs` holds its engine
+  dependencies to `preman-errors`, `preman-json`, `preman-vars` and `preman-workspace`.
 - `history.sqlite` moves to schema version 3. Nothing in `entries` changes.
 - The CLI handles a signal for the first time: Ctrl-C stops `preman mock`, drains for 2 s, exits
   `0`; a busy port is exit `2`. `preman mock` keeps its help in `apps/cli/src/mock.rs`, so the
@@ -124,3 +130,43 @@ later plans; this record leaves room for each.
   warning.
 - A workspace that relied on Postman's loose matching gets `404`s for calls Postman answered (wrong
   case, an id it stripped, a query value it ignored) until the examples say what they mean.
+
+### What was built
+
+- `preman mock [selector] [-e env] [--port n|auto] [--host addr] [--delay ms] [--unmatched status]
+[--unmatched-body file]`, `preman mock routes`, `preman mock calls [--follow] [--limit n]`,
+  `preman mock calls <id> [--as-command]`, and `preman run <request> --save-example <name>`.
+  The routes reload when a file changes; a failed reload keeps the table it had.
+- The listener: exact matching with near routes, `x-mock-response-name`, `x-mock-response-code`,
+  `x-mock-match-request-body` and `x-mock-match-request-headers`; Postman's template forms;
+  `x-preman-mock-delay` up to 60 s; `421` for a foreign `Host`, `413` past 32 MiB, `403` for the
+  journal from another machine; CORS preflights answered unless an example routes `OPTIONS`.
+- The journal: `GET /__preman/calls` (`method`, `path` with a trailing `*`, `since`, `wait` up to
+  30 s, `limit`), `DELETE /__preman/calls`, and `GET /__preman/routes`.
+- `history.sqlite` version 3 with `mock_calls` and `mock_bodies`; a version 2 file opens and is
+  migrated in place. `PREMAN_HISTORY=off` keeps captures in memory only.
+- The desktop: a Mock server section in the sidebar, a pane with Calls and Routes, Copy as curl,
+  Open as request (a draft that sends the call again, with no auth inherited from its folder) and
+  Save as example from a captured call or from a response, the one workspace write (record 069).
+- MCP: `mock_status`, `list_mock_calls`, `read_mock_call`, `start_mock` and `stop_mock`, the last
+  two in the Run group. A secret header is masked and a body cut as `read_body` cuts it.
+
+Built otherwise than proposed: `x-preman-mock` also says `refused`, `preflight` and `journal`; the
+desktop keeps a workspace's mock settings in `state.json` with the unmatched answer as a status
+only; switching workspaces leaves a running mock running, and forgetting the workspace or quitting
+stops it; a received call's draft carries no auth, since the call's own `authorization` header is
+among its headers.
+
+### What it cost
+
+- About 12,500 lines across `crates/` and `apps/`, tests included, and no new third-party
+  crate in `Cargo.lock`.
+- The page's wasm grows by 225,964 B (+5.2%) and the whole page by 226,152 B. Both fit the budgets
+  record 121 set, but the whole page keeps 31,336 B of headroom: the next page feature of any size
+  needs a record that raises it.
+- Building the routes for 1000 saved examples takes 79-88 ms against a 100 ms budget, on up to
+  eight reader threads; one thread took 180 ms. Matching a call against 1000 routes takes 4.5 µs.
+- `history.sqlite` has a second retention budget inside the same file. The migration adds tables
+  and changes none, so an older preman still opens a version 3 file and leaves the captures alone.
+- The CLI now handles a signal and carries a `hyper` server; the recorded help and cases are
+  unchanged.

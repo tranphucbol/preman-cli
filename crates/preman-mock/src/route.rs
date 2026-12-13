@@ -152,11 +152,45 @@ pub fn build_routes(
     requests: &[RequestEntry],
     resolve: &dyn Fn(&RequestEntry, &str) -> Option<String>,
 ) -> Result<RouteTable, PremanError> {
-    let mut read = Vec::new();
-    for request in requests.iter().filter(|r| r.kind == HTTP_KIND) {
-        read.push((request.clone(), examples_of(root, request)?));
+    let http: Vec<&RequestEntry> = requests.iter().filter(|r| r.kind == HTTP_KIND).collect();
+    let mut read = Vec::with_capacity(http.len());
+    // Raised in request order, so the first error is the one a sequential read would hit.
+    for (request, examples) in http.iter().zip(read_examples(root, &http)) {
+        read.push(((*request).clone(), examples?));
     }
     Ok(routes_from(&read, resolve))
+}
+
+/// Below this many requests a thread costs more than the reads it would share.
+const PARALLEL_READ_MIN: usize = 64;
+/// As the catalog's readers: opening small files stops scaling at about eight.
+const MAX_READERS: usize = 8;
+
+/// Every request's examples, in `requests` order. Most of the time is opening a folder and a
+/// file per request, which overlaps across threads.
+fn read_examples(
+    root: &Path,
+    requests: &[&RequestEntry],
+) -> Vec<Result<Vec<ExampleEntry>, PremanError>> {
+    let read = |part: &[&RequestEntry]| -> Vec<Result<Vec<ExampleEntry>, PremanError>> {
+        part.iter().map(|r| examples_of(root, r)).collect()
+    };
+    let readers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_READERS);
+    if readers < 2 || requests.len() < PARALLEL_READ_MIN {
+        return read(requests);
+    }
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = requests
+            .chunks(requests.len().div_ceil(readers))
+            .map(|part| scope.spawn(move || read(part)))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
 }
 
 /// The table for requests whose examples are already read. Each request's examples are taken
