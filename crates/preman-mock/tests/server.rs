@@ -416,3 +416,169 @@ fn given_stop_when_call_in_flight_then_drained() {
     assert_eq!(kept.wait_for(1).len(), 1);
     assert!(TcpStream::connect(address).is_err(), "still accepting");
 }
+
+fn delete(address: SocketAddr, path: &str) -> Reply {
+    send(
+        address,
+        &format!("DELETE {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+    )
+}
+
+/// The ids of the calls a journal answer lists.
+fn journal_ids(reply: &Reply) -> Vec<u64> {
+    let body: serde_json::Value = serde_json::from_str(&reply.body).expect("a JSON journal");
+    body["calls"]
+        .as_array()
+        .expect("a list of calls")
+        .iter()
+        .map(|call| call["id"].as_u64().expect("an id"))
+        .collect()
+}
+
+#[test]
+fn given_calls_when_journal_filtered_by_path_then_only_those() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let mock = start(&ws, MockConfig::default(), &kept);
+    post(mock.address(), "/hooks/payment", r#"{"paid":true}"#);
+    post(mock.address(), "/login", "{}");
+    post(mock.address(), "/hooks/payment", r#"{"paid":false}"#);
+    post(mock.address(), "/hooks/refund", "{}");
+
+    let exact = get(mock.address(), "/__preman/calls?path=/hooks/payment");
+    assert_eq!(exact.status, 200);
+    assert_eq!(exact.header("x-preman-mock"), Some("journal"));
+    assert_eq!(journal_ids(&exact), [1, 3]);
+    let body: serde_json::Value = serde_json::from_str(&exact.body).expect("JSON");
+    assert_eq!(body["calls"][0]["body"], r#"{"paid":true}"#);
+    assert_eq!(body["calls"][0]["bodyEncoding"], "text");
+    assert_eq!(body["calls"][0]["answer"]["kind"], "noMatch");
+
+    let prefix = get(mock.address(), "/__preman/calls?path=/hooks/*&since=1");
+    assert_eq!(journal_ids(&prefix), [3, 4]);
+    let posts = get(mock.address(), "/__preman/calls?method=post&limit=1");
+    assert_eq!(journal_ids(&posts), [4]);
+}
+
+#[test]
+fn given_wait_when_call_arrives_then_journal_answers_with_it() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let mock = start(&ws, MockConfig::default(), &kept);
+    let address = mock.address();
+    post(address, "/hooks/payment", "early");
+    let waiting = std::thread::spawn(move || {
+        let started = Instant::now();
+        let reply = get(
+            address,
+            "/__preman/calls?path=/hooks/payment&since=1&wait=5000",
+        );
+        (reply, started.elapsed())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    post(address, "/hooks/payment", "late");
+    let (reply, took) = waiting.join().expect("the waiting read");
+    assert_eq!(reply.status, 200);
+    assert_eq!(journal_ids(&reply), [2]);
+    assert!(reply.body.contains("late"), "{}", reply.body);
+    assert!(
+        took >= Duration::from_millis(250),
+        "answered after {took:?}"
+    );
+    assert!(took < Duration::from_secs(4), "answered after {took:?}");
+}
+
+#[test]
+fn given_wait_when_nothing_arrives_then_empty_after_timeout() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let mock = start(&ws, MockConfig::default(), &kept);
+    let started = Instant::now();
+    let reply = get(
+        mock.address(),
+        "/__preman/calls?path=/hooks/payment&wait=400",
+    );
+    let took = started.elapsed();
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, r#"{"calls":[]}"#);
+    assert!(
+        took >= Duration::from_millis(400),
+        "answered after {took:?}"
+    );
+}
+
+#[test]
+fn given_delete_journal_when_read_then_empty() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let mock = start(&ws, MockConfig::default(), &kept);
+    post(mock.address(), "/login", "{}");
+    assert_eq!(journal_ids(&get(mock.address(), "/__preman/calls")), [1]);
+    let cleared = delete(mock.address(), "/__preman/calls");
+    assert_eq!(cleared.status, 204);
+    assert_eq!(cleared.header("x-preman-mock"), Some("journal"));
+    assert_eq!(
+        get(mock.address(), "/__preman/calls").body,
+        r#"{"calls":[]}"#
+    );
+    // The sink keeps what the journal forgot: history is not the journal.
+    assert_eq!(kept.wait_for(1).len(), 1);
+    post(mock.address(), "/login", "{}");
+    assert_eq!(journal_ids(&get(mock.address(), "/__preman/calls")), [2]);
+}
+
+#[test]
+fn given_journal_call_when_read_then_not_captured() {
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let mock = start(&ws, MockConfig::default(), &kept);
+    post(mock.address(), "/login", "{}");
+    get(mock.address(), "/__preman/calls");
+    let routes = get(mock.address(), "/__preman/routes");
+    assert_eq!(routes.status, 200);
+    let table: serde_json::Value = serde_json::from_str(&routes.body).expect("JSON routes");
+    assert_eq!(table["routes"].as_array().map(Vec::len), Some(3));
+    assert_eq!(table["conflicts"][0]["path"], "/profile");
+    let other = get(mock.address(), "/__preman/other");
+    assert_eq!(other.status, 404);
+    assert_eq!(other.header("x-preman-mock"), Some("no-match"));
+    post(mock.address(), "/login", "{}");
+
+    let calls = kept.wait_for(2);
+    std::thread::sleep(Duration::from_millis(100));
+    let calls_now = kept.calls.lock().expect("the captures").len();
+    assert_eq!(calls_now, 2, "{calls:?}");
+    assert_eq!(journal_ids(&get(mock.address(), "/__preman/calls")), [1, 2]);
+}
+
+/// An address of this machine that is not loopback, when it has one.
+fn outside_address() -> Option<std::net::IpAddr> {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    // TEST-NET-1: nothing is sent; connecting only picks the interface a packet would leave by.
+    probe.connect("192.0.2.1:9").ok()?;
+    let ip = probe.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+#[test]
+fn given_remote_peer_when_journal_then_403() {
+    let Some(outside) = outside_address() else {
+        eprintln!("skipped: this machine has no address besides loopback");
+        return;
+    };
+    let ws = Workspace::new();
+    let kept = Arc::new(Kept::default());
+    let config = MockConfig {
+        host: outside,
+        ..MockConfig::default()
+    };
+    let mock = start(&ws, config, &kept);
+    // Connecting to the outside address from this machine makes the peer that address too.
+    let reply = get(mock.address(), "/__preman/calls");
+    assert_eq!(reply.status, 403);
+    assert_eq!(reply.header("x-preman-mock"), Some("refused"));
+    let calls = kept.wait_for(1);
+    assert_eq!(calls[0].path, "/__preman/calls");
+    assert_eq!(calls[0].status, 403);
+    assert!(matches!(calls[0].answer, AnswerKind::Refused));
+}

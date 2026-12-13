@@ -17,22 +17,26 @@ use preman_errors::{Exit, PremanError};
 use preman_mock::{
     AnswerKind, CAPTURE_BODY_LIMIT, CaptureSink, CapturedCall, Conflict, DEFAULT_HOST,
     MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer, build_routes,
-    conflicts,
+    conflicts, routes_document,
 };
 use preman_workspace::collections::{RequestEntry, RunTarget, list_requests};
 use preman_workspace::definitions::{GroupDefinition, collection_variables_of};
 use preman_workspace::discover::require_workspace;
 use preman_workspace::environments::load_globals;
 use preman_workspace::paths::REQUEST_SUFFIX;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::args::Parsed;
 use crate::cli::{environment_choice, err, out, selector};
 use crate::color::{bold, cyan, dim, green, red, yellow};
+use crate::history::MockRecording;
 use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
+mod calls;
+
 const ROUTES_COMMAND: &str = "routes";
+const CALLS_COMMAND: &str = "calls";
 /// Wide enough for `DELETE` and `OPTIONS`, so paths line up across methods.
 const METHOD_COLUMN: usize = 7;
 const PORT_AUTO: &str = "auto";
@@ -45,6 +49,7 @@ const STATUSES: std::ops::RangeInclusive<u16> = 100..=999;
 const CLIENT_ERROR: u16 = 400;
 const SERVER_ERROR: u16 = 500;
 const MISDIRECTED: u16 = 421;
+const FORBIDDEN: u16 = 403;
 /// `HH:MM:SS` of an ISO time.
 const CLOCK: std::ops::Range<usize> = 11..19;
 
@@ -57,6 +62,9 @@ Usage
   preman mock [<request or folder>] [options]          listen until Ctrl-C, one line per call
   preman mock routes [<request or folder>] [options]   what would answer each call, and the
                                                        calls two requests would both answer
+  preman mock calls [options]                          the calls the mock received here, kept
+                                                       in the app's history
+  preman mock calls <id> [--as-command]                one kept call whole, or as curl
 
 Options
   -e, --env <name>         environment the example URLs resolve {{variables}} from
@@ -67,6 +75,9 @@ Options
   --delay <ms>             wait this long before every answer
   --unmatched <status>     answer calls no example matches with this status instead of 404
   --unmatched-body <file>  ... and with this file as the body
+  --follow                 with calls, keep printing calls as they are kept
+  --limit <n>              with calls, the newest n (default: 50)
+  --as-command             with calls <id>, the curl command that sends the call again
   --json                   one JSON object per call (NDJSON); with routes, the table as JSON
 
 A route is an example's method, path and query. An unresolved {{variable}} and a :name segment
@@ -79,11 +90,19 @@ and x-mock-response-code pick an example, as in Postman.
 Routes reload when a request or example file changes. Ctrl-C stops accepting and lets the calls
 in flight finish; a second Ctrl-C quits at once.
 
+Every call is kept in the app's history, the newest 1000 per workspace (PREMAN_HISTORY=off keeps
+them only while the mock runs). A test reads them from the running mock itself:
+  GET    /__preman/calls?path=/hooks/*&method=POST&since=<id>&wait=<ms>
+                           the calls received, oldest first; with wait, held until one matches
+  DELETE /__preman/calls   forget them (the history keeps its copy)
+  GET    /__preman/routes  the route table, as mock routes --json prints it
+/__preman/ answers only this machine.
+
 HTTP/1.1 only: a gRPC client cannot call the mock.
 
 Exit codes
   0 stopped with Ctrl-C, or routes printed (conflicts included)
-  1 a bad selector, example file, environment or option
+  1 a bad selector, example file, environment or option, or a call that is not kept
   2 the port is in use, or the address is not available"
         .to_string()
 }
@@ -96,6 +115,7 @@ pub fn command(
 ) -> Result<Exit, PremanError> {
     match rest.split_first() {
         Some((sub, rest)) if sub == ROUTES_COMMAND => routes(values, dir, rest, json),
+        Some((sub, rest)) if sub == CALLS_COMMAND => calls::command(values, dir, rest, json),
         _ => serve(values, dir, rest, json),
     }
 }
@@ -177,10 +197,14 @@ fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit
     }
     let summary = summary(&loaded);
     let routes = Arc::new(RwLock::new(Arc::new(loaded.table)));
+    let recording = MockRecording::open(&loaded.root, values.flag("verbose")).map(Arc::new);
     let mock = MockServer::start(
         config.clone(),
         Arc::clone(&routes),
-        Arc::new(Printer { json }),
+        Arc::new(Printer {
+            json,
+            recording: recording.clone(),
+        }),
     )?;
     // Watching before the start line, so an edit made as soon as the mock says it listens is seen.
     let _watch = watch_workspace(
@@ -199,7 +223,11 @@ fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit
         "listening on http://{} ({summary}){reachable}\n",
         mock.address()
     ));
-    until_interrupted(mock)
+    let exit = until_interrupted(mock);
+    if let Some(recording) = recording {
+        recording.finish();
+    }
+    exit
 }
 
 /// A reload that fails keeps the table the mock already serves.
@@ -261,12 +289,17 @@ fn until_interrupted(mock: MockHandle) -> Result<Exit, PremanError> {
     Ok(Exit::Ok)
 }
 
+/// Keeps each call in the history, then prints it.
 struct Printer {
     json: bool,
+    recording: Option<Arc<MockRecording>>,
 }
 
 impl CaptureSink for Printer {
     fn captured(&self, call: CapturedCall) {
+        if let Some(recording) = &self.recording {
+            recording.keep(&call);
+        }
         out(&format!("{}\n", call_line(&call, self.json)));
     }
 }
@@ -275,52 +308,88 @@ fn call_line(call: &CapturedCall, json: bool) -> String {
     if json {
         return serde_json::to_string(call).unwrap_or_default();
     }
-    let iso = iso_from_ms(call.at);
-    let target = if call.query.is_empty() {
-        call.path.clone()
-    } else {
-        format!("{}?{}", call.path, call.query)
-    };
-    let status = call.status.to_string();
-    let status = if call.status >= SERVER_ERROR {
-        red(&status)
-    } else if call.status >= CLIENT_ERROR {
-        yellow(&status)
-    } else {
-        green(&status)
-    };
+    let answered = answered(call);
     format!(
         "{}  {}{}  {}  {}",
-        dim(iso.get(CLOCK).unwrap_or(&iso)),
+        dim(&clock(call.at)),
         cyan(&pad_end(&call.method, METHOD_COLUMN)),
-        target,
-        status,
-        answered_by(call)
+        target(&call.path, &call.query),
+        status(call.status),
+        answered_by(&answered, call.status)
     )
 }
 
-fn answered_by(call: &CapturedCall) -> String {
+/// `HH:MM:SS`, UTC as `flow list` prints it.
+fn clock(at: u64) -> String {
+    let iso = iso_from_ms(at);
+    iso.get(CLOCK).unwrap_or(&iso).to_string()
+}
+
+fn target(path: &str, query: &str) -> String {
+    if query.is_empty() {
+        path.to_string()
+    } else {
+        format!("{path}?{query}")
+    }
+}
+
+fn status(code: u16) -> String {
+    let text = code.to_string();
+    if code >= SERVER_ERROR {
+        red(&text)
+    } else if code >= CLIENT_ERROR {
+        yellow(&text)
+    } else {
+        green(&text)
+    }
+}
+
+/// Who answered a call, from a live capture or a kept row alike.
+enum Answered<'a> {
+    Example {
+        request_file: &'a str,
+        name: &'a str,
+    },
+    Ambiguous(Vec<&'a str>),
+    NoMatch,
+    Unmatched,
+    Refused,
+    Preflight,
+}
+
+fn answered(call: &CapturedCall) -> Answered<'_> {
     match &call.answer {
         AnswerKind::Example {
             request_file, name, ..
-        } => {
+        } => Answered::Example { request_file, name },
+        AnswerKind::Ambiguous { candidates } => Answered::Ambiguous(
+            candidates
+                .iter()
+                .map(|candidate| candidate.request.as_str())
+                .collect(),
+        ),
+        AnswerKind::NoMatch => Answered::NoMatch,
+        AnswerKind::Unmatched => Answered::Unmatched,
+        AnswerKind::Refused => Answered::Refused,
+        AnswerKind::Preflight => Answered::Preflight,
+    }
+}
+
+fn answered_by(answered: &Answered<'_>, status: u16) -> String {
+    match answered {
+        Answered::Example { request_file, name } => {
             let file = request_file.rsplit('/').next().unwrap_or(request_file);
             let request = file.strip_suffix(REQUEST_SUFFIX).unwrap_or(file);
             format!("{request} › {name}")
         }
-        AnswerKind::Ambiguous { candidates } => red(&format!(
-            "ambiguous: {}",
-            candidates
-                .iter()
-                .map(|c| c.request.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-        AnswerKind::NoMatch => yellow("no route"),
-        AnswerKind::Unmatched => "unmatched answer".to_string(),
-        AnswerKind::Refused if call.status == MISDIRECTED => red("refused: foreign host"),
-        AnswerKind::Refused => red("refused: body too large"),
-        AnswerKind::Preflight => dim("preflight"),
+        Answered::Ambiguous(requests) if requests.is_empty() => red("ambiguous"),
+        Answered::Ambiguous(requests) => red(&format!("ambiguous: {}", requests.join(", "))),
+        Answered::NoMatch => yellow("no route"),
+        Answered::Unmatched => "unmatched answer".to_string(),
+        Answered::Refused if status == MISDIRECTED => red("refused: foreign host"),
+        Answered::Refused if status == FORBIDDEN => red("refused: not from this machine"),
+        Answered::Refused => red("refused: body too large"),
+        Answered::Preflight => dim("preflight"),
     }
 }
 
@@ -532,32 +601,8 @@ fn render_routes(root: &str, table: &RouteTable, conflicts: &[Conflict], json: b
 }
 
 fn routes_json(root: &str, table: &RouteTable, conflicts: &[Conflict]) -> Value {
-    json!({
-        "root": root,
-        "routes": table.routes.iter().map(|route| json!({
-            "method": route.method,
-            "path": route.shown(),
-            "request": route.request,
-            "requestFile": route.request_file,
-            "examples": route.examples.iter().map(|id| {
-                let example = table.example(*id);
-                json!({ "name": example.name, "status": example.status, "file": example.file })
-            }).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-        "conflicts": conflicts.iter().map(|conflict| json!({
-            "method": conflict.method,
-            "path": conflict.path,
-            "candidates": conflict.routes.iter().map(|id| {
-                let route = table.route(*id);
-                json!({
-                    "request": route.request,
-                    "example": table.example(route.examples[0]).name,
-                })
-            }).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-        "warnings": table.warnings.iter().map(|warning| json!({
-            "file": warning.file,
-            "message": warning.message,
-        })).collect::<Vec<_>>(),
-    })
+    let mut document = serde_json::Map::new();
+    document.insert("root".into(), Value::String(root.to_string()));
+    document.extend(routes_document(table, conflicts));
+    Value::Object(document)
 }

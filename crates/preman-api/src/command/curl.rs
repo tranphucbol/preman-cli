@@ -77,6 +77,51 @@ fn cert_words(certs: &CommandCerts, words: &mut Vec<String>) {
     }
 }
 
+/// Headers of a received call that curl writes itself from the URL and the body it sends.
+const RECEIVED_HEADERS_CURL_WRITES: [&str; 4] =
+    ["host", "content-length", "connection", "transfer-encoding"];
+pub const BINARY_BODY_WARNING: &str =
+    "the body is not text, so the command sends none; read it with --json";
+pub const CLIPPED_BODY_WARNING: &str =
+    "the body was clipped when it was kept, so the command sends only its start";
+
+/// A call a mock listener received (record 122), as the `curl` that sends it again. `body` is
+/// `None` when the kept body is not text.
+pub fn render_received_curl(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    clipped: bool,
+) -> CommandWords {
+    let mut warnings = Vec::new();
+    let mut words = vec![CURL_COMMAND.to_owned()];
+    if method != GET_METHOD {
+        words.extend([METHOD_FLAG.to_owned(), method.to_owned()]);
+    }
+    for (key, value) in headers {
+        if RECEIVED_HEADERS_CURL_WRITES.contains(&key.to_lowercase().as_str()) {
+            continue;
+        }
+        words.push(HEADER_FLAG.to_owned());
+        words.push(format!("{key}{HEADER_SEPARATOR}{value}"));
+    }
+    match body {
+        None => warnings.push(BINARY_BODY_WARNING.to_owned()),
+        Some("") => {}
+        Some(text) => body_words(&CurlBody::Raw(text.to_owned()), &mut words),
+    }
+    if clipped {
+        warnings.push(CLIPPED_BODY_WARNING.to_owned());
+    }
+    words.push(url.to_owned());
+    CommandWords {
+        words,
+        unexpressed: Vec::new(),
+        warnings,
+    }
+}
+
 /// `renderCurl`.
 pub fn render_curl(
     built: &BuiltHttpRequest,
@@ -112,5 +157,58 @@ pub fn render_curl(
         words,
         unexpressed: Vec::new(),
         warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(headers: &[(&str, &str)]) -> Vec<(String, String)> {
+        headers
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn given_received_call_when_rendered_then_curl_writes_its_own_transport_headers() {
+        let headers = pairs(&[
+            ("Host", "127.0.0.1:4010"),
+            ("Content-Type", "application/json"),
+            ("Content-Length", "2"),
+            ("Connection", "close"),
+        ]);
+        let command = render_received_curl(
+            "POST",
+            "http://127.0.0.1:4010/hooks/payment",
+            &headers,
+            Some("{}"),
+            false,
+        );
+        assert_eq!(
+            command.words,
+            [
+                "curl",
+                "-X",
+                "POST",
+                "-H",
+                "Content-Type: application/json",
+                "--data-raw",
+                "{}",
+                "http://127.0.0.1:4010/hooks/payment"
+            ]
+        );
+        assert!(command.warnings.is_empty());
+    }
+
+    #[test]
+    fn given_binary_clipped_body_when_rendered_then_none_sent_and_both_warned() {
+        let command = render_received_curl("PUT", "http://127.0.0.1:1/x", &[], None, true);
+        assert_eq!(command.words, ["curl", "-X", "PUT", "http://127.0.0.1:1/x"]);
+        assert_eq!(
+            command.warnings,
+            [BINARY_BODY_WARNING, CLIPPED_BODY_WARNING]
+        );
     }
 }

@@ -13,6 +13,8 @@ const ADMIN: &str = "postman/collections/admin";
 struct Case {
     _dir: tempfile::TempDir,
     root: PathBuf,
+    /// The app profile whose history the mock keeps its calls in.
+    profile: PathBuf,
 }
 
 impl Case {
@@ -21,7 +23,12 @@ impl Case {
         let root = dir.path().join("ws");
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/http-ws");
         copy(&fixture, &root);
-        let case = Self { _dir: dir, root };
+        let profile = dir.path().join("profile");
+        let case = Self {
+            _dir: dir,
+            root,
+            profile,
+        };
         case.example(
             "Login",
             "Signed in",
@@ -64,13 +71,19 @@ impl Case {
     }
 
     fn preman(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_preman"))
+        self.command(args).output().expect("run preman")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_preman"));
+        command
             .args(args)
             .current_dir(&self.root)
             .env("NO_COLOR", "1")
+            .env("PREMAN_PROFILE_DIR", &self.profile)
             .env_remove("FORCE_COLOR")
-            .output()
-            .expect("run preman")
+            .env_remove("PREMAN_HISTORY");
+        command
     }
 }
 
@@ -263,12 +276,15 @@ mod running {
 
     impl Running {
         fn start(case: &Case, args: &[&str]) -> Running {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_preman"))
+            Self::start_with(case, args, &[])
+        }
+
+        fn start_with(case: &Case, args: &[&str], vars: &[(&str, &str)]) -> Running {
+            let mut child = case
+                .command(&[])
                 .arg("mock")
                 .args(args)
-                .current_dir(&case.root)
-                .env("NO_COLOR", "1")
-                .env_remove("FORCE_COLOR")
+                .envs(vars.iter().copied())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
@@ -470,6 +486,181 @@ mod running {
         let reloaded = mock.stderr_until("routes reloaded");
         assert!(reloaded.contains("(5 routes, 1 conflict)"), "{reloaded}");
         assert_eq!(mock.call("GET", "/denied").0, 403);
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    /// The calls `preman mock calls --json` lists from the case's history.
+    fn kept(case: &Case) -> Vec<Value> {
+        let output = case.preman(&["mock", "calls", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", super::stderr(&output));
+        let listed: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        listed["calls"].as_array().expect("calls").clone()
+    }
+
+    #[test]
+    fn given_kept_calls_when_mock_calls_then_listed() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        mock.call("POST", "/login");
+        mock.call("DELETE", "/login");
+        mock.line();
+        mock.line();
+        assert_eq!(mock.interrupt(), Some(0));
+        let output = case.preman(&["mock", "calls"]);
+        assert_eq!(output.status.code(), Some(0), "{}", super::stderr(&output));
+        let printed = super::stdout(&output);
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines.len(), 2, "{printed}");
+        assert!(lines[0].starts_with("1  "), "{printed}");
+        assert!(
+            lines[0].ends_with("  POST   /login  200  Login › Signed in"),
+            "{printed}"
+        );
+        assert!(
+            lines[1].ends_with("  DELETE /login  404  no route"),
+            "{printed}"
+        );
+        let calls = kept(&case);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["answer"], "example");
+        assert_eq!(calls[0]["example"], "Signed in");
+        assert_eq!(calls[1]["answer"], "noMatch");
+        assert_eq!(calls[0]["session"], calls[1]["session"]);
+        let output = case.preman(&["mock", "calls", "--limit", "1", "--json"]);
+        let listed: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        assert_eq!(listed["calls"][0]["method"], "DELETE");
+    }
+
+    #[test]
+    fn given_kept_call_when_as_command_then_curl_printed() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        let body = r#"{"user":"a b"}"#;
+        mock.send(&format!(
+            "POST /login?debug=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nX-Trace: t-9\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        mock.line();
+        assert_eq!(mock.interrupt(), Some(0));
+        let output = case.preman(&["mock", "calls", "1", "--as-command"]);
+        assert_eq!(output.status.code(), Some(0), "{}", super::stderr(&output));
+        assert_eq!(
+            super::stdout(&output),
+            "curl -X POST -H 'content-type: application/json' -H 'x-trace: t-9' --data-raw '{\"user\":\"a b\"}' 'http://localhost/login?debug=1'\n"
+        );
+        let output = case.preman(&["mock", "calls", "1"]);
+        let printed = super::stdout(&output);
+        assert!(printed.starts_with("call 1  "), "{printed}");
+        assert!(printed.contains("\nPOST /login?debug=1\n"), "{printed}");
+        assert!(printed.contains("\n  x-trace: t-9\n"), "{printed}");
+        assert!(
+            printed.ends_with("body  14 bytes\n{\"user\":\"a b\"}\n"),
+            "{printed}"
+        );
+        let missing = case.preman(&["mock", "calls", "99"]);
+        assert_eq!(missing.status.code(), Some(1));
+        assert!(super::stderr(&missing).contains("mock call 99 is not kept"));
+    }
+
+    #[test]
+    fn given_history_off_when_mock_then_calls_not_kept() {
+        let case = Case::new();
+        let mock = Running::start_with(&case, &["-e", "QC"], &[("PREMAN_HISTORY", "off")]);
+        mock.call("POST", "/login");
+        mock.line();
+        let journal = mock.call("GET", "/__preman/calls");
+        let journal: Value = serde_json::from_str(&journal.2).expect("JSON");
+        assert_eq!(journal["calls"].as_array().map(Vec::len), Some(1));
+        assert_eq!(mock.interrupt(), Some(0));
+        assert!(kept(&case).is_empty());
+    }
+
+    #[test]
+    fn given_follow_when_call_kept_then_printed() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        mock.call("POST", "/login");
+        mock.line();
+        let mut follower = case
+            .command(&["mock", "calls", "--follow"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start the follower");
+        let followed = lines(follower.stdout.take().expect("stdout"));
+        let first = followed.recv_timeout(WAIT).expect("the kept call");
+        assert!(
+            first.ends_with("POST   /login  200  Login › Signed in"),
+            "{first}"
+        );
+        mock.call("DELETE", "/login");
+        let next = followed.recv_timeout(WAIT).expect("the new call");
+        assert!(next.starts_with("2  "), "{next}");
+        assert!(next.ends_with("DELETE /login  404  no route"), "{next}");
+        let _ = follower.kill();
+        let _ = follower.wait();
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_post_response_script_when_webhook_arrives_then_journal_test_passes() {
+        let case = Case::new();
+        std::fs::write(
+            case.root.join(ADMIN).join("Payment Hook.request.yaml"),
+            r#"$kind: http-request
+name: Payment Hook
+url: "{{mock_url}}/hooks/payment"
+method: POST
+body:
+  type: json
+  content: '{"paid":true}'
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const res = await pm.sendRequest(`${pm.environment.get("mock_url")}/__preman/calls?path=/hooks/payment&wait=5000`);
+
+      pm.test("the mock received the webhook", function () {
+        pm.expect(res.json().calls.length).to.equal(1);
+        pm.expect(res.json().calls[0].body).to.equal('{"paid":true}');
+      });
+order: 1000
+"#,
+        )
+        .expect("a request");
+        case.example(
+            "Payment Hook",
+            "Paid",
+            "request:\n  method: POST\n  url: \"{{mock_url}}/hooks/payment\"\nresponse:\n  statusCode: 200\n  body:\n    type: json\n    content: '{\"ok\":true}'\n",
+        );
+        let mock = Running::start(&case, &["-e", "QC"]);
+        std::fs::write(
+            case.root.join("postman/environments/QC.environment.yaml"),
+            format!(
+                "name: QC\nvalues:\n  - key: http_url\n    value: ''\n  - key: mock_url\n    value: http://{}\n",
+                mock.address
+            ),
+        )
+        .expect("the environment");
+        let output = case.preman(&["run", "admin/Payment Hook", "-e", "QC"]);
+        let printed = super::stdout(&output);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{printed}{}",
+            super::stderr(&output)
+        );
+        assert!(
+            printed.contains("the mock received the webhook"),
+            "{printed}"
+        );
+        let line = mock.line();
+        assert!(
+            line.ends_with("POST   /hooks/payment  200  Payment Hook › Paid"),
+            "{line}"
+        );
         assert_eq!(mock.interrupt(), Some(0));
     }
 }

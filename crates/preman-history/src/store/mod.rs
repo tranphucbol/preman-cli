@@ -7,6 +7,8 @@
 mod db;
 mod flow_db;
 mod flows;
+mod mock_db;
+mod mocks;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -201,6 +203,12 @@ enum Job {
         root: String,
         key: String,
         agent: HistoryAgent,
+    },
+    Mock {
+        root: String,
+        session: String,
+        via: HistoryVia,
+        call: Box<preman_mock::CapturedCall>,
     },
     /// Answered once every job before it is written.
     #[cfg(test)]
@@ -854,6 +862,18 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
                 let changed =
                     flow_db::move_files(&mut lock(db), &root, &moves).map(|rows| rows > 0);
                 (Some(root), changed)
+            }
+            Job::Mock {
+                root,
+                session,
+                via,
+                call,
+            } => {
+                let mut connection = lock(db);
+                let written = mock_db::insert(&mut connection, &root, &session, via, &call)
+                    .and_then(|_| mock_db::retain(&connection, &root))
+                    .map(|_| true);
+                (Some(root), written)
             }
             Job::Activity(activity) => {
                 let shown = db::on_timeline(&activity);

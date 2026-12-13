@@ -6,28 +6,44 @@
 //!   fallback, and a tie between requests is ambiguous, never a silent pick.
 //! - [`conflict`]: the ties [`matcher`] would hit, found before any call arrives.
 //! - [`answer`]: an example's response as status, headers and bytes, and preman's own answers.
-//! - [`capture`]: a received call as the front ends keep and print it.
-//! - [`server`] (feature `server`): the listener. Without it the crate opens no socket, so a
-//!   front end that only reads routes and captures builds without hyper or tokio.
+//! - [`capture`]: a received call as the front ends keep and print it. The only module built
+//!   without feature `engine`, which brings the rest above.
+//! - [`server`] (feature `server`): the listener, and [`journal`], the calls it keeps for tests
+//!   to read under [`RESERVED_PREFIX`]. Without it the crate opens no socket, so a front end
+//!   that only reads routes and captures builds without hyper or tokio.
 //!
 //! Nothing here knows a front end: printing, signals and history are the caller's.
 
+#[cfg(feature = "engine")]
 pub mod answer;
 pub mod capture;
+#[cfg(feature = "engine")]
 pub mod conflict;
+#[cfg(feature = "server")]
+pub mod journal;
+#[cfg(feature = "engine")]
 pub mod matcher;
+#[cfg(feature = "engine")]
 pub mod route;
 #[cfg(feature = "server")]
 pub mod server;
-#[cfg(test)]
+#[cfg(all(test, feature = "engine"))]
 mod testing;
 
+#[cfg(feature = "engine")]
 pub use answer::{
     Answer, UnmatchedAnswer, ambiguous_answer, answer_call, example_answer, no_match_answer,
 };
-pub use capture::{AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader};
-pub use conflict::{Conflict, conflicts};
+pub use capture::{
+    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, encode_body,
+};
+#[cfg(feature = "engine")]
+pub use conflict::{Conflict, conflicts, routes_document};
+#[cfg(feature = "server")]
+pub use journal::{JOURNAL_CALLS, JOURNAL_WAIT_MAX_MS, JournalQuery};
+#[cfg(feature = "engine")]
 pub use matcher::{CallHead, Candidate, Match, match_call};
+#[cfg(feature = "engine")]
 pub use route::{
     ExampleId, QueryParam, Route, RouteExample, RouteId, RouteTable, Segment, Transport, Warning,
     build_routes, routes_from,
@@ -43,7 +59,7 @@ pub const RESPONSE_NAME_HEADER: &str = "x-mock-response-name";
 /// Postman's header naming the status code to answer with.
 pub const RESPONSE_CODE_HEADER: &str = "x-mock-response-code";
 /// On every answer: `example`, `no-match`, `ambiguous` or `unmatched-answer` (decision 9), and
-/// the listener's own `refused` and `preflight`.
+/// the listener's own `refused`, `preflight` and, on its journal's answers, `journal`.
 pub const PREMAN_MOCK_HEADER: &str = "x-preman-mock";
 /// On an example's answer: the example's root-relative file, percent-encoded.
 pub const PREMAN_ROUTE_HEADER: &str = "x-preman-mock-route";

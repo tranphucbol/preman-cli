@@ -136,10 +136,13 @@ const MOCK_ONLY: &[OptionSpec] = &[
     text("delay", None),
     text("unmatched", None),
     text("unmatched-body", None),
+    flag("follow", None),
+    text("limit", None),
+    flag("as-command", None),
 ];
 
 /// The options of [`OPTIONS`] a mock command reads.
-const MOCK_SHARED: &[&str] = &["dir", "env", "json", "help", "version"];
+const MOCK_SHARED: &[&str] = &["dir", "env", "json", "verbose", "help", "version"];
 
 /// The commands with options of their own.
 pub const FLOW_COMMAND: &str = "flow";

@@ -60,7 +60,12 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn new(status: u16, mut headers: Vec<(String, String)>, body: Vec<u8>, kind: &str) -> Answer {
+    pub(crate) fn new(
+        status: u16,
+        mut headers: Vec<(String, String)>,
+        body: Vec<u8>,
+        kind: &str,
+    ) -> Answer {
         headers.push((CONTENT_LENGTH.into(), body.len().to_string()));
         headers.push((PREMAN_MOCK_HEADER.into(), kind.into()));
         Answer {
@@ -70,7 +75,7 @@ impl Answer {
         }
     }
 
-    fn json(status: u16, body: &Value, kind: &str) -> Answer {
+    pub(crate) fn json(status: u16, body: &Value, kind: &str) -> Answer {
         let bytes = serde_json::to_vec(body).unwrap_or_default();
         Answer::new(
             status,
@@ -255,7 +260,7 @@ pub fn too_large_answer(size: u64, limit: usize) -> Answer {
 }
 
 /// `204` allowing the origin, method and headers the browser asked for, as Postman's mock does.
-fn preflight_answer(call: &CallHead<'_>) -> Answer {
+pub(crate) fn preflight_answer(call: &CallHead<'_>) -> Answer {
     let mut headers = vec![
         (
             ALLOW_ORIGIN.into(),
@@ -278,7 +283,7 @@ fn preflight_answer(call: &CallHead<'_>) -> Answer {
 
 /// A browser call's answer is readable by its page: the preflight allowed it, so the answer must
 /// too, unless the example saved its own CORS headers.
-fn allow_origin(answer: &mut Answer, origin: Option<&str>) {
+pub(crate) fn allow_origin(answer: &mut Answer, origin: Option<&str>) {
     let Some(origin) = origin else { return };
     if answer.header(ALLOW_ORIGIN).is_some() {
         return;
@@ -291,7 +296,7 @@ fn allow_origin(answer: &mut Answer, origin: Option<&str>) {
     answer.headers.push(("vary".into(), ORIGIN.into()));
 }
 
-fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name))

@@ -1,6 +1,8 @@
 //! The ties the matcher would answer `ambiguous`, found from the table alone: routes of different
 //! requests with the same method, segment shape and query set (decision 8).
 
+use serde_json::{Value, json};
+
 use crate::route::{QueryParam, Route, RouteId, RouteTable, Segment};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,56 @@ pub fn conflicts(table: &RouteTable) -> Vec<Conflict> {
             routes: routes.iter().map(|route| route.id).collect(),
         })
         .collect()
+}
+
+/// The table, its conflicts and what it skipped as one JSON document: what `preman mock routes
+/// --json` prints beside the root, and what the listener answers `GET /__preman/routes` with.
+pub fn routes_document(
+    table: &RouteTable,
+    conflicts: &[Conflict],
+) -> serde_json::Map<String, Value> {
+    let routes = table
+        .routes
+        .iter()
+        .map(|route| {
+            json!({
+                "method": route.method,
+                "path": route.shown(),
+                "request": route.request,
+                "requestFile": route.request_file,
+                "examples": route.examples.iter().map(|id| {
+                    let example = table.example(*id);
+                    json!({ "name": example.name, "status": example.status, "file": example.file })
+                }).collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let conflicts = conflicts
+        .iter()
+        .map(|conflict| {
+            json!({
+                "method": conflict.method,
+                "path": conflict.path,
+                "candidates": conflict.routes.iter().map(|id| {
+                    let route = table.route(*id);
+                    json!({
+                        "request": route.request,
+                        "example": table.example(route.examples[0]).name,
+                    })
+                }).collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let warnings = table
+        .warnings
+        .iter()
+        .map(|warning| json!({ "file": warning.file, "message": warning.message }))
+        .collect::<Vec<_>>();
+    let mut document = serde_json::Map::new();
+    document.insert("routes".into(), Value::Array(routes));
+    document.insert("conflicts".into(), Value::Array(conflicts));
+    document.insert("warnings".into(), Value::Array(warnings));
+    document
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ use tokio::sync::watch;
 
 use crate::answer::{Answer, UnmatchedAnswer, answer_call, foreign_host_answer, too_large_answer};
 use crate::capture::{AnswerKind, CapturedCall, CapturedHeader, encode_body};
+use crate::journal::{Journal, forbidden_answer, is_reserved, journal_answer};
 use crate::matcher::CallHead;
 use crate::route::RouteTable;
 
@@ -100,6 +101,9 @@ struct Shared {
     next_id: AtomicU64,
     captures: SyncSender<CapturedCall>,
     dropped: Arc<AtomicU64>,
+    journal: Journal,
+    /// Lets a held journal read answer as soon as the listener stops.
+    stopping: watch::Receiver<Option<Duration>>,
 }
 
 impl MockServer {
@@ -132,6 +136,7 @@ impl MockServer {
             .map_err(|e| PremanError::new(format!("cannot start the mock server: {e}")))?;
 
         let dropped = Arc::new(AtomicU64::new(0));
+        let (stop, stopping) = watch::channel(None);
         let shared = Arc::new(Shared {
             routes,
             config,
@@ -139,8 +144,9 @@ impl MockServer {
             next_id: AtomicU64::new(1),
             captures,
             dropped: Arc::clone(&dropped),
+            journal: Journal::new(),
+            stopping: stopping.clone(),
         });
-        let (stop, stopping) = watch::channel(None);
         let listener = std::thread::Builder::new()
             .name(THREAD.into())
             .spawn(move || runtime.block_on(serve(listener, shared, stopping)))
@@ -260,9 +266,22 @@ async fn answer(
         .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
 
     let config = &shared.config;
+    let reserved = is_reserved(&path);
     let (answer, kind, body) = if let Some(foreign) = foreign_host(shared.bound, host.as_deref()) {
         let body = unread(declared);
         (foreign_host_answer(&foreign), AnswerKind::Refused, body)
+    } else if reserved && !remote.ip().to_canonical().is_loopback() {
+        (forbidden_answer(), AnswerKind::Refused, unread(declared))
+    } else if reserved {
+        // The journal's own calls are not captured: reading it never changes it.
+        let head = CallHead {
+            method: &method,
+            path: &path,
+            query: &query,
+            headers: &headers,
+        };
+        let answer = journal_answer(&shared.journal, &table, &head, shared.stopping.clone()).await;
+        return Ok(response(answer));
     } else if declared.is_some_and(|size| size > REQUEST_BODY_MAX as u64) {
         let body = unread(declared);
         (
@@ -315,6 +334,8 @@ async fn answer(
         status,
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     };
+    // In the journal before the answer leaves, so a caller that has its answer finds its call.
+    shared.journal.push(captured.clone());
     if let Err(TrySendError::Full(_)) = shared.captures.try_send(captured) {
         shared.dropped.fetch_add(1, Ordering::Relaxed);
     }

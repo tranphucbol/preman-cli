@@ -15,6 +15,8 @@ store = ["dep:rusqlite", "dep:dirs", "preman-runner/engine"]
 
 [dependencies]
 preman-flow = { path = "../preman-flow", default-features = false }
+# The capture types alone: no route table, no listener.
+preman-mock = { path = "../preman-mock", default-features = false }
 preman-runner = { path = "../preman-runner", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
