@@ -22,14 +22,13 @@ use preman_workspace::discover::find_workspace;
 use preman_workspace::paths::node_id_for;
 use regex::Regex;
 
-use crate::args::{FLOW_COMMAND, Parsed, parse_args};
+use crate::args::{FLOW_COMMAND, MOCK_COMMAND, Parsed, parse_args};
 use crate::color::{bold, yellow};
 use crate::desktop::open_in_app;
 use crate::history::Recording;
 use crate::import::{
     fence_error, import_format, is_import_format, pasted_text, resolve_destination,
 };
-use crate::mock::MOCK_COMMAND;
 use crate::progress::ProgressWriter;
 use crate::prompt::InteractiveSelection;
 use crate::render::command::render_command;

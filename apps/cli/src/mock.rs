@@ -1,30 +1,52 @@
-//! `preman mock`: the workspace's saved examples as mock routes (record 122). Phase 0 prints
-//! what would answer, and the conflicts, without opening a socket.
+//! `preman mock`: the workspace's saved examples as mock routes (record 122). `preman mock`
+//! listens and prints one line per call until interrupted; `preman mock routes` prints what
+//! would answer, and the conflicts, without opening a socket.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::Path;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use indexmap::IndexMap;
+use preman_api::flow_file::iso_from_ms;
 use preman_api::select::FAIL_ON_AMBIGUITY;
-use preman_api::selection::{select_environment, select_target};
+use preman_api::selection::{EnvironmentChoice, select_environment, select_target};
+use preman_api::watch::{DEFAULT_DEBOUNCE, watch_workspace};
 use preman_errors::{Exit, PremanError};
-use preman_mock::{Conflict, RouteTable, build_routes, conflicts};
+use preman_mock::{
+    AnswerKind, CAPTURE_BODY_LIMIT, CaptureSink, CapturedCall, Conflict, DEFAULT_HOST,
+    MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer, build_routes,
+    conflicts,
+};
 use preman_workspace::collections::{RequestEntry, RunTarget, list_requests};
 use preman_workspace::definitions::{GroupDefinition, collection_variables_of};
 use preman_workspace::discover::require_workspace;
 use preman_workspace::environments::load_globals;
+use preman_workspace::paths::REQUEST_SUFFIX;
 use serde_json::{Value, json};
 
 use crate::args::Parsed;
-use crate::cli::{environment_choice, out, selector};
-use crate::color::{bold, cyan, dim, red, yellow};
+use crate::cli::{environment_choice, err, out, selector};
+use crate::color::{bold, cyan, dim, green, red, yellow};
 use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
-pub const MOCK_COMMAND: &str = "mock";
-const SUBCOMMANDS: &str = "expected `routes`";
+const ROUTES_COMMAND: &str = "routes";
 /// Wide enough for `DELETE` and `OPTIONS`, so paths line up across methods.
 const METHOD_COLUMN: usize = 7;
+const PORT_AUTO: &str = "auto";
+const LOCALHOST: &str = "localhost";
+const JSON_TYPE: &str = "application/json";
+const TEXT_TYPE: &str = "text/plain; charset=utf-8";
+/// The unmatched status when only `--unmatched-body` is given.
+const UNMATCHED_STATUS: u16 = 404;
+const STATUSES: std::ops::RangeInclusive<u16> = 100..=999;
+const CLIENT_ERROR: u16 = 400;
+const SERVER_ERROR: u16 = 500;
+const MISDIRECTED: u16 = 421;
+/// `HH:MM:SS` of an ISO time.
+const CLOCK: std::ops::Range<usize> = 11..19;
 
 /// `preman mock --help`. Kept apart from the global help, whose text is recorded.
 pub fn help() -> String {
@@ -32,22 +54,37 @@ pub fn help() -> String {
 (postman/collections/**/.resources/<Request>.resources/examples/*.example.yaml)
 
 Usage
+  preman mock [<request or folder>] [options]          listen until Ctrl-C, one line per call
   preman mock routes [<request or folder>] [options]   what would answer each call, and the
                                                        calls two requests would both answer
 
 Options
-  -e, --env <name>   environment the example URLs resolve {{variables}} from
-                     (auto-selected if only one exists)
-  --json             the route table as JSON
+  -e, --env <name>         environment the example URLs resolve {{variables}} from
+                           (auto-selected if only one exists)
+  --port <n|auto>          port to listen on (default: auto, the OS picks a free one)
+  --host <address>         address to listen on (default: 127.0.0.1); any other is reachable
+                           from the network
+  --delay <ms>             wait this long before every answer
+  --unmatched <status>     answer calls no example matches with this status instead of 404
+  --unmatched-body <file>  ... and with this file as the body
+  --json                   one JSON object per call (NDJSON); with routes, the table as JSON
 
 A route is an example's method, path and query. An unresolved {{variable}} and a :name segment
 match any one segment; the origin is dropped. Two requests with examples on the same route are a
-conflict: the mock answers such a call 500 and lists both instead of picking one.
+conflict: the mock answers such a call 500 and lists both instead of picking one. A call no
+example matches is answered 404, naming the routes it nearly hit. Every answer says whose it is in
+x-preman-mock; an example's answer names its file in x-preman-mock-route. x-mock-response-name
+and x-mock-response-code pick an example, as in Postman.
 
-HTTP only: a gRPC client cannot call the mock.
+Routes reload when a request or example file changes. Ctrl-C stops accepting and lets the calls
+in flight finish; a second Ctrl-C quits at once.
+
+HTTP/1.1 only: a gRPC client cannot call the mock.
 
 Exit codes
-  0 printed (conflicts included), 1 a bad selector, example file or environment"
+  0 stopped with Ctrl-C, or routes printed (conflicts included)
+  1 a bad selector, example file, environment or option
+  2 the port is in use, or the address is not available"
         .to_string()
 }
 
@@ -57,52 +94,360 @@ pub fn command(
     rest: &[String],
     json: bool,
 ) -> Result<Exit, PremanError> {
-    let Some((sub, rest)) = rest.split_first() else {
-        out(&format!("{}\n", help()));
-        return Ok(Exit::Cli);
-    };
-    match sub.as_str() {
-        "routes" => routes(values, dir, rest, json),
-        other => Err(
-            PremanError::new(format!("unknown mock command \"{other}\""))
-                .with_details([SUBCOMMANDS]),
-        ),
+    match rest.split_first() {
+        Some((sub, rest)) if sub == ROUTES_COMMAND => routes(values, dir, rest, json),
+        _ => serve(values, dir, rest, json),
+    }
+}
+
+/// What the routes are built from, kept to build them again on a reload.
+#[derive(Clone)]
+struct Selection {
+    dir: String,
+    selector: Option<String>,
+    environment: EnvironmentChoice,
+}
+
+struct Loaded {
+    root: String,
+    table: RouteTable,
+    conflicts: Vec<Conflict>,
+}
+
+impl Selection {
+    fn new(values: &Parsed, dir: &str, rest: &[String]) -> Self {
+        Selection {
+            dir: dir.to_string(),
+            selector: selector(rest),
+            environment: environment_choice(values),
+        }
+    }
+
+    fn load(&self) -> Result<Loaded, PremanError> {
+        let ws = require_workspace(&self.dir)?;
+        let all = list_requests(&ws)?;
+        let requests = match &self.selector {
+            None => all,
+            Some(given) => match select_target(&all, Some(given), &FAIL_ON_AMBIGUITY)? {
+                RunTarget::Request(entry) => vec![entry],
+                RunTarget::Group(group) => group.requests,
+            },
+        };
+        let environment = select_environment(&ws, &self.environment, &FAIL_ON_AMBIGUITY)?
+            .map(|entry| entry.values)
+            .unwrap_or_default();
+        let globals = load_globals(&ws)?;
+        let collections: HashMap<&str, IndexMap<String, String>> = requests
+            .iter()
+            .map(|entry| (entry.file.as_str(), collection_variables(entry)))
+            .collect();
+        // The runner's order: environment over collection over globals.
+        let resolve = |entry: &RequestEntry, name: &str| {
+            environment
+                .get(name)
+                .or_else(|| collections.get(entry.file.as_str())?.get(name))
+                .or_else(|| globals.get(name))
+                .cloned()
+        };
+        let table = build_routes(Path::new(&ws.root), &requests, &resolve)?;
+        let conflicts = conflicts(&table);
+        Ok(Loaded {
+            root: ws.root,
+            table,
+            conflicts,
+        })
     }
 }
 
 fn routes(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit, PremanError> {
-    let ws = require_workspace(dir)?;
-    let all = list_requests(&ws)?;
-    let requests = match selector(rest) {
-        None => all,
-        Some(given) => match select_target(&all, Some(&given), &FAIL_ON_AMBIGUITY)? {
-            RunTarget::Request(entry) => vec![entry],
-            RunTarget::Group(group) => group.requests,
-        },
-    };
-    let environment = select_environment(&ws, &environment_choice(values), &FAIL_ON_AMBIGUITY)?
-        .map(|entry| entry.values)
-        .unwrap_or_default();
-    let globals = load_globals(&ws)?;
-    let collections: HashMap<&str, IndexMap<String, String>> = requests
-        .iter()
-        .map(|entry| (entry.file.as_str(), collection_variables(entry)))
-        .collect();
-    // The runner's order: environment over collection over globals.
-    let resolve = |entry: &RequestEntry, name: &str| {
-        environment
-            .get(name)
-            .or_else(|| collections.get(entry.file.as_str())?.get(name))
-            .or_else(|| globals.get(name))
-            .cloned()
-    };
-    let table = build_routes(Path::new(&ws.root), &requests, &resolve)?;
-    let conflicts = conflicts(&table);
+    let loaded = Selection::new(values, dir, rest).load()?;
     out(&format!(
         "{}\n",
-        render_routes(&ws.root, &table, &conflicts, json)
+        render_routes(&loaded.root, &loaded.table, &loaded.conflicts, json)
     ));
     Ok(Exit::Ok)
+}
+
+fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit, PremanError> {
+    let config = mock_config(values)?;
+    let selection = Selection::new(values, dir, rest);
+    let loaded = selection.load()?;
+    for line in table_notes(&loaded) {
+        err(&format!("{line}\n"));
+    }
+    let summary = summary(&loaded);
+    let routes = Arc::new(RwLock::new(Arc::new(loaded.table)));
+    let mock = MockServer::start(
+        config.clone(),
+        Arc::clone(&routes),
+        Arc::new(Printer { json }),
+    )?;
+    // Watching before the start line, so an edit made as soon as the mock says it listens is seen.
+    let _watch = watch_workspace(
+        &loaded.root,
+        &[],
+        DEFAULT_DEBOUNCE,
+        move |_| reload(&selection, &routes),
+        |degraded| err(&format!("{}\n", yellow(&format!("warn: {degraded}")))),
+    );
+    let reachable = if config.host.is_loopback() {
+        String::new()
+    } else {
+        ", reachable from the network".to_string()
+    };
+    err(&format!(
+        "listening on http://{} ({summary}){reachable}\n",
+        mock.address()
+    ));
+    until_interrupted(mock)
+}
+
+/// A reload that fails keeps the table the mock already serves.
+fn reload(selection: &Selection, routes: &RwLock<Arc<RouteTable>>) {
+    match selection.load() {
+        Ok(loaded) => {
+            let summary = summary(&loaded);
+            for line in table_notes(&loaded) {
+                err(&format!("{line}\n"));
+            }
+            match routes.write() {
+                Ok(mut current) => *current = Arc::new(loaded.table),
+                Err(poisoned) => *poisoned.into_inner() = Arc::new(loaded.table),
+            }
+            err(&format!(
+                "{}\n",
+                dim(&format!("routes reloaded ({summary})"))
+            ));
+        }
+        Err(error) => {
+            err(&format!(
+                "{}\n",
+                red(&format!("routes not reloaded: {}", error.message))
+            ));
+            for detail in &error.details {
+                err(&format!("  {detail}\n"));
+            }
+        }
+    }
+}
+
+/// The first Ctrl-C stops accepting and drains; a second one quits without waiting.
+fn until_interrupted(mock: MockHandle) -> Result<Exit, PremanError> {
+    let signals = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| PremanError::new(e.to_string()))?;
+    signals
+        .block_on(tokio::signal::ctrl_c())
+        .map_err(|e| PremanError::new(format!("cannot wait for Ctrl-C: {e}")))?;
+    err(&format!(
+        "{}\n",
+        dim("stopping; Ctrl-C again to quit at once")
+    ));
+    std::thread::spawn(move || {
+        let _ = signals.block_on(tokio::signal::ctrl_c());
+        std::process::exit(0);
+    });
+    let stopped = mock.stop(Duration::from_millis(MOCK_DRAIN_MS));
+    if stopped.dropped_captures > 0 {
+        err(&format!(
+            "{}\n",
+            yellow(&format!(
+                "warn: {} answered calls were not printed; the output fell behind",
+                stopped.dropped_captures
+            ))
+        ));
+    }
+    Ok(Exit::Ok)
+}
+
+struct Printer {
+    json: bool,
+}
+
+impl CaptureSink for Printer {
+    fn captured(&self, call: CapturedCall) {
+        out(&format!("{}\n", call_line(&call, self.json)));
+    }
+}
+
+fn call_line(call: &CapturedCall, json: bool) -> String {
+    if json {
+        return serde_json::to_string(call).unwrap_or_default();
+    }
+    let iso = iso_from_ms(call.at);
+    let target = if call.query.is_empty() {
+        call.path.clone()
+    } else {
+        format!("{}?{}", call.path, call.query)
+    };
+    let status = call.status.to_string();
+    let status = if call.status >= SERVER_ERROR {
+        red(&status)
+    } else if call.status >= CLIENT_ERROR {
+        yellow(&status)
+    } else {
+        green(&status)
+    };
+    format!(
+        "{}  {}{}  {}  {}",
+        dim(iso.get(CLOCK).unwrap_or(&iso)),
+        cyan(&pad_end(&call.method, METHOD_COLUMN)),
+        target,
+        status,
+        answered_by(call)
+    )
+}
+
+fn answered_by(call: &CapturedCall) -> String {
+    match &call.answer {
+        AnswerKind::Example {
+            request_file, name, ..
+        } => {
+            let file = request_file.rsplit('/').next().unwrap_or(request_file);
+            let request = file.strip_suffix(REQUEST_SUFFIX).unwrap_or(file);
+            format!("{request} › {name}")
+        }
+        AnswerKind::Ambiguous { candidates } => red(&format!(
+            "ambiguous: {}",
+            candidates
+                .iter()
+                .map(|c| c.request.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        AnswerKind::NoMatch => yellow("no route"),
+        AnswerKind::Unmatched => "unmatched answer".to_string(),
+        AnswerKind::Refused if call.status == MISDIRECTED => red("refused: foreign host"),
+        AnswerKind::Refused => red("refused: body too large"),
+        AnswerKind::Preflight => dim("preflight"),
+    }
+}
+
+fn summary(loaded: &Loaded) -> String {
+    format!(
+        "{}, {}",
+        counted(loaded.table.routes.len(), "route"),
+        counted(loaded.conflicts.len(), "conflict")
+    )
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
+/// What a listener's user should know of its table before the first call: examples it skipped and
+/// the routes that will answer `500`.
+fn table_notes(loaded: &Loaded) -> Vec<String> {
+    let table = &loaded.table;
+    let skipped = table.warnings.iter().map(|warning| {
+        format!(
+            "{}  {}  {}",
+            yellow("skipped"),
+            warning.message,
+            dim(&warning.file)
+        )
+    });
+    let tied = loaded.conflicts.iter().map(|conflict| {
+        let requests: Vec<&str> = conflict
+            .routes
+            .iter()
+            .map(|id| table.route(*id).request.as_str())
+            .collect();
+        format!(
+            "{}  {} {}  {}",
+            red("conflict"),
+            conflict.method,
+            conflict.path,
+            requests.join(", ")
+        )
+    });
+    skipped.chain(tied).collect()
+}
+
+fn mock_config(values: &Parsed) -> Result<MockConfig, PremanError> {
+    let port = match values.string("port") {
+        None | Some(PORT_AUTO) => None,
+        Some(raw) => Some(
+            raw.parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or_else(|| {
+                    invalid("--port", raw, "expected a port from 1 to 65535, or auto")
+                })?,
+        ),
+    };
+    let host = match values.string("host") {
+        None => DEFAULT_HOST,
+        Some(raw) if raw.eq_ignore_ascii_case(LOCALHOST) => DEFAULT_HOST,
+        Some(raw) => raw
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .map_err(|_| {
+                invalid(
+                    "--host",
+                    raw,
+                    "expected an IP address, such as 127.0.0.1 or 0.0.0.0",
+                )
+            })?,
+    };
+    let delay = match values.string("delay") {
+        None => Duration::ZERO,
+        Some(raw) => Duration::from_millis(
+            raw.parse::<u64>()
+                .map_err(|_| invalid("--delay", raw, "expected milliseconds, such as 500"))?,
+        ),
+    };
+    Ok(MockConfig {
+        host,
+        port,
+        delay,
+        unmatched: unmatched_answer(values.string("unmatched"), values.string("unmatched-body"))?,
+        body_limit: CAPTURE_BODY_LIMIT,
+    })
+}
+
+fn unmatched_answer(
+    status: Option<&str>,
+    body_file: Option<&str>,
+) -> Result<UnmatchedAnswer, PremanError> {
+    if status.is_none() && body_file.is_none() {
+        return Ok(UnmatchedAnswer::NoMatch);
+    }
+    let status = match status {
+        None => UNMATCHED_STATUS,
+        Some(raw) => raw
+            .parse::<u16>()
+            .ok()
+            .filter(|status| STATUSES.contains(status))
+            .ok_or_else(|| invalid("--unmatched", raw, "expected an HTTP status, such as 200"))?,
+    };
+    let body = match body_file {
+        None => Vec::new(),
+        Some(file) => std::fs::read(file)
+            .map_err(|e| PremanError::new(format!("cannot read --unmatched-body {file}: {e}")))?,
+    };
+    let headers = if body.is_empty() {
+        Vec::new()
+    } else if serde_json::from_slice::<Value>(&body).is_ok() {
+        vec![("content-type".to_string(), JSON_TYPE.to_string())]
+    } else {
+        vec![("content-type".to_string(), TEXT_TYPE.to_string())]
+    };
+    Ok(UnmatchedAnswer::Fixed {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn invalid(flag: &str, raw: &str, expected: &str) -> PremanError {
+    PremanError::new(format!("invalid {flag} \"{raw}\"")).with_details([expected])
 }
 
 fn collection_variables(entry: &RequestEntry) -> IndexMap<String, String> {

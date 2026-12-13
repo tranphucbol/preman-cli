@@ -3,18 +3,36 @@
 
 use serde_json::{Value, json};
 
-use crate::matcher::{CallHead, Candidate};
+use crate::capture::{AmbiguousCandidate, AnswerKind};
+use crate::matcher::{CallHead, Candidate, Match, match_call};
 use crate::route::{ExampleId, RouteId, RouteTable, key_values};
 use crate::{PREMAN_MOCK_HEADER, PREMAN_ROUTE_HEADER};
 
 pub const ANSWER_EXAMPLE: &str = "example";
 pub const ANSWER_NO_MATCH: &str = "no-match";
 pub const ANSWER_AMBIGUOUS: &str = "ambiguous";
-/// The user's own answer to an unmatched call; set from a later phase's listener options.
+/// The user's own answer to an unmatched call (`--unmatched`, `--unmatched-body`).
 pub const ANSWER_UNMATCHED: &str = "unmatched-answer";
+/// The listener would not answer the call: a foreign `Host` or a body over the limit.
+pub const ANSWER_REFUSED: &str = "refused";
+/// A CORS preflight the listener answered because no example routes `OPTIONS` there.
+pub const ANSWER_PREFLIGHT: &str = "preflight";
 
 const NO_MATCH_STATUS: u16 = 404;
 const AMBIGUOUS_STATUS: u16 = 500;
+/// `421 Misdirected Request`: the call named a host this listener does not serve.
+const FOREIGN_HOST_STATUS: u16 = 421;
+const TOO_LARGE_STATUS: u16 = 413;
+const PREFLIGHT_STATUS: u16 = 204;
+const PREFLIGHT_METHOD: &str = "OPTIONS";
+const ORIGIN: &str = "origin";
+const REQUEST_METHOD: &str = "access-control-request-method";
+const REQUEST_HEADERS: &str = "access-control-request-headers";
+const ALLOW_ORIGIN: &str = "access-control-allow-origin";
+/// How long a browser may reuse a preflight answer, in seconds.
+const PREFLIGHT_MAX_AGE: &str = "600";
+/// So a browser page can read whose answer it got.
+const EXPOSED_HEADERS: &str = "x-preman-mock, x-preman-mock-route";
 const CONTENT_TYPE: &str = "content-type";
 const CONTENT_LENGTH: &str = "content-length";
 const JSON_TYPE: &str = "application/json";
@@ -146,6 +164,140 @@ pub fn no_match_answer(table: &RouteTable, call: &CallHead<'_>, near: &[RouteId]
     )
 }
 
+/// What a call no example matches is answered with (decision 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UnmatchedAnswer {
+    /// preman's `404` naming the call and its near routes.
+    #[default]
+    NoMatch,
+    /// The user's own status, headers and body.
+    Fixed {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    },
+}
+
+/// The mock's whole decision for one call's head: an example, a tie, the unmatched answer, or a
+/// CORS preflight the listener answers itself because no example routes `OPTIONS` there.
+pub fn answer_call(
+    table: &RouteTable,
+    call: &CallHead<'_>,
+    unmatched: &UnmatchedAnswer,
+) -> (Answer, AnswerKind) {
+    let matched = match_call(table, call);
+    let preflight = call.method.eq_ignore_ascii_case(PREFLIGHT_METHOD)
+        && header(call.headers, REQUEST_METHOD).is_some();
+    if preflight && !matches!(matched, Match::Example { .. }) {
+        return (preflight_answer(call), AnswerKind::Preflight);
+    }
+    let (mut answer, kind) = match matched {
+        Match::Example { example, .. } => {
+            let saved = table.example(example);
+            let kind = AnswerKind::Example {
+                request_file: table.route(saved.route).request_file.clone(),
+                example_file: saved.file.clone(),
+                name: saved.name.clone(),
+            };
+            (example_answer(table, example), kind)
+        }
+        Match::Ambiguous { candidates } => {
+            let kind = AnswerKind::Ambiguous {
+                candidates: candidates
+                    .iter()
+                    .map(|c| AmbiguousCandidate {
+                        request: c.request.clone(),
+                        example: c.example_name.clone(),
+                    })
+                    .collect(),
+            };
+            (ambiguous_answer(call, &candidates), kind)
+        }
+        Match::NoMatch { near } => match unmatched {
+            UnmatchedAnswer::NoMatch => (no_match_answer(table, call, &near), AnswerKind::NoMatch),
+            UnmatchedAnswer::Fixed {
+                status,
+                headers,
+                body,
+            } => (
+                Answer::new(*status, headers.clone(), body.clone(), ANSWER_UNMATCHED),
+                AnswerKind::Unmatched,
+            ),
+        },
+    };
+    allow_origin(&mut answer, header(call.headers, ORIGIN));
+    (answer, kind)
+}
+
+/// `421`: on loopback, a `Host` that is not this machine is how DNS rebinding reaches a local
+/// port, so the call is refused before any example is looked at (decision 10).
+pub fn foreign_host_answer(host: &str) -> Answer {
+    Answer::json(
+        FOREIGN_HOST_STATUS,
+        &json!({
+            "error": format!(
+                "host \"{host}\" is not served here; call the mock as localhost or 127.0.0.1"
+            ),
+        }),
+        ANSWER_REFUSED,
+    )
+}
+
+/// `413`: the body is larger than the listener reads.
+pub fn too_large_answer(size: u64, limit: usize) -> Answer {
+    Answer::json(
+        TOO_LARGE_STATUS,
+        &json!({
+            "error": format!("the body is {size} bytes; the mock reads at most {limit}"),
+        }),
+        ANSWER_REFUSED,
+    )
+}
+
+/// `204` allowing the origin, method and headers the browser asked for, as Postman's mock does.
+fn preflight_answer(call: &CallHead<'_>) -> Answer {
+    let mut headers = vec![
+        (
+            ALLOW_ORIGIN.into(),
+            header(call.headers, ORIGIN).unwrap_or("*").into(),
+        ),
+        (
+            "access-control-allow-methods".into(),
+            header(call.headers, REQUEST_METHOD)
+                .unwrap_or_default()
+                .to_uppercase(),
+        ),
+        ("access-control-max-age".into(), PREFLIGHT_MAX_AGE.into()),
+        ("vary".into(), ORIGIN.into()),
+    ];
+    if let Some(asked) = header(call.headers, REQUEST_HEADERS) {
+        headers.push(("access-control-allow-headers".into(), asked.into()));
+    }
+    Answer::new(PREFLIGHT_STATUS, headers, Vec::new(), ANSWER_PREFLIGHT)
+}
+
+/// A browser call's answer is readable by its page: the preflight allowed it, so the answer must
+/// too, unless the example saved its own CORS headers.
+fn allow_origin(answer: &mut Answer, origin: Option<&str>) {
+    let Some(origin) = origin else { return };
+    if answer.header(ALLOW_ORIGIN).is_some() {
+        return;
+    }
+    answer.headers.push((ALLOW_ORIGIN.into(), origin.into()));
+    answer.headers.push((
+        "access-control-expose-headers".into(),
+        EXPOSED_HEADERS.into(),
+    ));
+    answer.headers.push(("vary".into(), ORIGIN.into()));
+}
+
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
 /// Every byte but the unreserved ones and `/` as `%XX`, so a file name with spaces or non-ASCII
 /// letters is a valid header value.
 fn percent_encode(text: &str) -> String {
@@ -272,5 +424,106 @@ mod tests {
                 ],
             })
         );
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn given_unmatched_answer_set_when_no_example_matches_then_it_answers() {
+        let t = table(&[("Login", &[saved("Signed in", "POST", "/login", 200)])]);
+        let unmatched = UnmatchedAnswer::Fixed {
+            status: 200,
+            headers: headers(&[("content-type", "text/plain")]),
+            body: b"ok".to_vec(),
+        };
+        let (answer, kind) = answer_call(&t, &head("POST", "/hooks/payment"), &unmatched);
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body, b"ok");
+        assert_eq!(answer.header(PREMAN_MOCK_HEADER), Some(ANSWER_UNMATCHED));
+        assert_eq!(kind, AnswerKind::Unmatched);
+        let (_, kind) = answer_call(&t, &head("POST", "/login"), &unmatched);
+        assert!(matches!(kind, AnswerKind::Example { name, .. } if name == "Signed in"));
+    }
+
+    #[test]
+    fn given_preflight_without_options_route_when_answering_then_204_allowing_origin() {
+        let t = table(&[("Login", &[saved("Signed in", "POST", "/login", 200)])]);
+        let asked = headers(&[
+            ("Origin", "http://localhost:5173"),
+            ("Access-Control-Request-Method", "post"),
+            ("Access-Control-Request-Headers", "content-type"),
+        ]);
+        let call = CallHead {
+            method: "OPTIONS",
+            path: "/login",
+            query: "",
+            headers: &asked,
+        };
+        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        assert_eq!(kind, AnswerKind::Preflight);
+        assert_eq!(answer.status, 204);
+        assert_eq!(answer.header(ALLOW_ORIGIN), Some("http://localhost:5173"));
+        assert_eq!(answer.header("access-control-allow-methods"), Some("POST"));
+        assert_eq!(
+            answer.header("access-control-allow-headers"),
+            Some("content-type")
+        );
+        assert_eq!(answer.header(PREMAN_MOCK_HEADER), Some(ANSWER_PREFLIGHT));
+    }
+
+    #[test]
+    fn given_preflight_with_options_route_when_answering_then_example_answers() {
+        let t = table(&[("Login", &[saved("Options", "OPTIONS", "/login", 200)])]);
+        let asked = headers(&[("Access-Control-Request-Method", "POST")]);
+        let call = CallHead {
+            method: "OPTIONS",
+            path: "/login",
+            query: "",
+            headers: &asked,
+        };
+        let (answer, kind) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        assert!(matches!(kind, AnswerKind::Example { .. }));
+        assert_eq!(answer.header(PREMAN_MOCK_HEADER), Some(ANSWER_EXAMPLE));
+    }
+
+    #[test]
+    fn given_call_with_origin_when_example_answers_then_origin_allowed() {
+        let t = table(&[("Login", &[saved("Signed in", "POST", "/login", 200)])]);
+        let asked = headers(&[("Origin", "http://localhost:5173")]);
+        let call = CallHead {
+            method: "POST",
+            path: "/login",
+            query: "",
+            headers: &asked,
+        };
+        let (answer, _) = answer_call(&t, &call, &UnmatchedAnswer::NoMatch);
+        assert_eq!(answer.header(ALLOW_ORIGIN), Some("http://localhost:5173"));
+        assert_eq!(
+            answer.header("access-control-expose-headers"),
+            Some(EXPOSED_HEADERS)
+        );
+    }
+
+    #[test]
+    fn given_ambiguous_call_when_answering_then_kind_lists_candidates() {
+        let t = table(&[
+            ("Side Login", &[saved("Side", "GET", "/profile", 200)]),
+            (
+                "Callback Login",
+                &[saved("Callback", "GET", "/profile", 200)],
+            ),
+        ]);
+        let (answer, kind) = answer_call(&t, &head("GET", "/profile"), &UnmatchedAnswer::NoMatch);
+        assert_eq!(answer.status, 500);
+        let AnswerKind::Ambiguous { candidates } = kind else {
+            panic!("expected an ambiguous answer");
+        };
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].example, "Side");
     }
 }

@@ -1,0 +1,163 @@
+//! A call the listener received, as the front ends keep and print it (decision 1: every call is
+//! captured, whoever answered it). Plain data with no socket in it, so a front end that never
+//! listens can still read one.
+
+use serde::{Deserialize, Serialize};
+
+/// How a captured body is written: as it came when it is UTF-8, else base64.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyEncoding {
+    #[default]
+    Text,
+    Base64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapturedHeader {
+    pub key: String,
+    pub value: String,
+}
+
+/// Which of the mock's answers a call got; `x-preman-mock` on the answer says the same.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AnswerKind {
+    Example {
+        request_file: String,
+        example_file: String,
+        name: String,
+    },
+    Ambiguous {
+        candidates: Vec<AmbiguousCandidate>,
+    },
+    /// preman's `404` naming the near routes.
+    NoMatch,
+    /// The answer the user set for calls no example matches.
+    Unmatched,
+    /// Not answered by the mock at all: a foreign `Host` (`421`) or a body over the limit (`413`).
+    Refused,
+    /// A CORS preflight no example routes, answered by the listener (decision 10).
+    Preflight,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmbiguousCandidate {
+    /// The request's label.
+    pub request: String,
+    pub example: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedCall {
+    /// Counts up from 1 for each listener start.
+    pub id: u64,
+    /// Milliseconds since the Unix epoch, when the call's head arrived.
+    pub at: u64,
+    pub method: String,
+    /// Raw, before percent-decoding.
+    pub path: String,
+    /// Raw, without the `?`; empty when the call had none.
+    pub query: String,
+    pub headers: Vec<CapturedHeader>,
+    /// At most the listener's capture limit of the body; see `clipped`.
+    pub body: String,
+    pub body_encoding: BodyEncoding,
+    /// The body's whole size in bytes, also when it was clipped or not read.
+    pub body_size: u64,
+    pub clipped: bool,
+    /// The peer's address.
+    pub remote: String,
+    pub answer: AnswerKind,
+    pub status: u16,
+    pub duration_ms: u64,
+}
+
+impl CapturedCall {
+    /// The kept body's bytes, decoded from how it is written.
+    pub fn body_bytes(&self) -> Vec<u8> {
+        match self.body_encoding {
+            BodyEncoding::Text => self.body.clone().into_bytes(),
+            BodyEncoding::Base64 => decode_base64(&self.body),
+        }
+    }
+}
+
+/// The kept body as text when it is UTF-8, else as base64.
+pub fn encode_body(bytes: &[u8]) -> (String, BodyEncoding) {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.to_string(), BodyEncoding::Text),
+        Err(_) => {
+            use base64::Engine;
+            (
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+                BodyEncoding::Base64,
+            )
+        }
+    }
+}
+
+fn decode_base64(text: &str) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn given_binary_body_when_encoded_then_base64_and_decodes_back() {
+        let bytes = [0xff, 0x00, 0x41];
+        let (body, encoding) = encode_body(&bytes);
+        assert_eq!(encoding, BodyEncoding::Base64);
+        let call = CapturedCall {
+            id: 1,
+            at: 0,
+            method: "POST".into(),
+            path: "/hooks".into(),
+            query: String::new(),
+            headers: Vec::new(),
+            body,
+            body_encoding: encoding,
+            body_size: 3,
+            clipped: false,
+            remote: "127.0.0.1:1".into(),
+            answer: AnswerKind::NoMatch,
+            status: 404,
+            duration_ms: 0,
+        };
+        assert_eq!(call.body_bytes(), bytes);
+    }
+
+    #[test]
+    fn given_example_answer_when_serialized_then_kind_tagged_camel_case() {
+        let answer = AnswerKind::Example {
+            request_file: "a.request.yaml".into(),
+            example_file: "a.example.yaml".into(),
+            name: "A".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&answer).ok(),
+            Some(json!({
+                "kind": "example",
+                "requestFile": "a.request.yaml",
+                "exampleFile": "a.example.yaml",
+                "name": "A",
+            }))
+        );
+        assert_eq!(
+            serde_json::to_value(AnswerKind::NoMatch).ok(),
+            Some(json!({ "kind": "noMatch" }))
+        );
+    }
+}

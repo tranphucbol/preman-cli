@@ -6,29 +6,44 @@
 //!   fallback, and a tie between requests is ambiguous, never a silent pick.
 //! - [`conflict`]: the ties [`matcher`] would hit, found before any call arrives.
 //! - [`answer`]: an example's response as status, headers and bytes, and preman's own answers.
+//! - [`capture`]: a received call as the front ends keep and print it.
+//! - [`server`] (feature `server`): the listener. Without it the crate opens no socket, so a
+//!   front end that only reads routes and captures builds without hyper or tokio.
 //!
-//! Nothing here opens a socket or knows a front end; the listener comes in a later phase.
+//! Nothing here knows a front end: printing, signals and history are the caller's.
 
 pub mod answer;
+pub mod capture;
 pub mod conflict;
 pub mod matcher;
 pub mod route;
+#[cfg(feature = "server")]
+pub mod server;
 #[cfg(test)]
 mod testing;
 
-pub use answer::{Answer, ambiguous_answer, example_answer, no_match_answer};
+pub use answer::{
+    Answer, UnmatchedAnswer, ambiguous_answer, answer_call, example_answer, no_match_answer,
+};
+pub use capture::{AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader};
 pub use conflict::{Conflict, conflicts};
 pub use matcher::{CallHead, Candidate, Match, match_call};
 pub use route::{
     ExampleId, QueryParam, Route, RouteExample, RouteId, RouteTable, Segment, Transport, Warning,
     build_routes, routes_from,
 };
+#[cfg(feature = "server")]
+pub use server::{
+    CAPTURE_BODY_LIMIT, CaptureSink, DEFAULT_HOST, MOCK_DRAIN_MS, MockConfig, MockHandle,
+    MockServer, REQUEST_BODY_MAX, Stopped,
+};
 
 /// Postman's header naming the example to answer with.
 pub const RESPONSE_NAME_HEADER: &str = "x-mock-response-name";
 /// Postman's header naming the status code to answer with.
 pub const RESPONSE_CODE_HEADER: &str = "x-mock-response-code";
-/// On every answer: `example`, `no-match`, `ambiguous` or `unmatched-answer` (decision 9).
+/// On every answer: `example`, `no-match`, `ambiguous` or `unmatched-answer` (decision 9), and
+/// the listener's own `refused` and `preflight`.
 pub const PREMAN_MOCK_HEADER: &str = "x-preman-mock";
 /// On an example's answer: the example's root-relative file, percent-encoded.
 pub const PREMAN_ROUTE_HEADER: &str = "x-preman-mock-route";

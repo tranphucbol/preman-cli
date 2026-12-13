@@ -186,3 +186,290 @@ fn given_example_without_status_code_when_mock_routes_then_exit_1_naming_the_fie
         "{printed}"
     );
 }
+
+#[test]
+fn given_busy_port_when_mock_then_exit_2() {
+    let case = Case::new();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = taken.local_addr().expect("its address").port().to_string();
+    let output = case.preman(&["mock", "-e", "QC", "--port", &port]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    let printed = stderr(&output);
+    assert!(
+        printed.contains(&format!("port {port} is in use")),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("pick another with --port, or --port auto"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn given_bad_flag_when_mock_then_exit_1() {
+    let case = Case::new();
+    for (flag, value) in [
+        ("--port", "70000"),
+        ("--host", "nowhere"),
+        ("--delay", "soon"),
+        ("--unmatched", "42"),
+    ] {
+        let output = case.preman(&["mock", "-e", "QC", flag, value]);
+        assert_eq!(output.status.code(), Some(1), "{flag}: {}", stderr(&output));
+        assert!(
+            stderr(&output).contains(&format!("invalid {flag} \"{value}\"")),
+            "{}",
+            stderr(&output)
+        );
+    }
+}
+
+#[cfg(unix)]
+mod running {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Duration;
+
+    use serde_json::Value;
+
+    use super::{ADMIN, Case};
+
+    const WAIT: Duration = Duration::from_secs(10);
+    const START_LINE: &str = "listening on http://";
+
+    /// `preman mock` running in the background on a copy of the fixture.
+    struct Running {
+        child: Child,
+        address: String,
+        stdout: Receiver<String>,
+        stderr: Receiver<String>,
+        start_line: String,
+    }
+
+    fn lines(stream: impl Read + Send + 'static) -> Receiver<String> {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream).lines() {
+                let Ok(line) = line else { return };
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        rx
+    }
+
+    impl Running {
+        fn start(case: &Case, args: &[&str]) -> Running {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_preman"))
+                .arg("mock")
+                .args(args)
+                .current_dir(&case.root)
+                .env("NO_COLOR", "1")
+                .env_remove("FORCE_COLOR")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("start preman mock");
+            let stdout = lines(child.stdout.take().expect("stdout"));
+            let stderr = lines(child.stderr.take().expect("stderr"));
+            let mut seen = Vec::new();
+            let start_line = loop {
+                match stderr.recv_timeout(WAIT) {
+                    Ok(line) if line.starts_with(START_LINE) => break line,
+                    Ok(line) => seen.push(line),
+                    Err(_) => {
+                        let _ = child.kill();
+                        panic!("no start line; stderr: {seen:?}");
+                    }
+                }
+            };
+            let address = start_line[START_LINE.len()..]
+                .split(' ')
+                .next()
+                .expect("an address")
+                .to_string();
+            Running {
+                child,
+                address,
+                stdout,
+                stderr,
+                start_line,
+            }
+        }
+
+        fn send(&self, raw: &str) -> (u16, Vec<(String, String)>, String) {
+            let mut stream = TcpStream::connect(&self.address).expect("connect");
+            stream.set_read_timeout(Some(WAIT)).expect("a timeout");
+            stream.write_all(raw.as_bytes()).expect("write");
+            let mut bytes = Vec::new();
+            let _ = stream.read_to_end(&mut bytes);
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+            let mut head = head.lines();
+            let status = head
+                .next()
+                .and_then(|line| line.split(' ').nth(1))
+                .and_then(|code| code.parse().ok())
+                .unwrap_or(0);
+            let headers = head
+                .filter_map(|line| line.split_once(':'))
+                .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
+                .collect();
+            (status, headers, body.to_string())
+        }
+
+        fn call(&self, method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
+            self.send(&format!(
+                "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+            ))
+        }
+
+        fn line(&self) -> String {
+            self.stdout.recv_timeout(WAIT).expect("a call line")
+        }
+
+        fn stderr_until(&self, wanted: &str) -> String {
+            loop {
+                let line = self.stderr.recv_timeout(WAIT).expect("a stderr line");
+                if line.contains(wanted) {
+                    return line;
+                }
+            }
+        }
+
+        /// Ctrl-C, then the exit code.
+        fn interrupt(mut self) -> Option<i32> {
+            let pid = self.child.id().to_string();
+            let sent = Command::new("kill")
+                .args(["-INT", &pid])
+                .status()
+                .expect("kill");
+            assert!(sent.success());
+            self.child.wait().expect("preman exits").code()
+        }
+    }
+
+    fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    #[test]
+    fn given_running_mock_when_post_login_then_example_body_and_line_printed() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        assert!(
+            mock.start_line.ends_with("(4 routes, 1 conflict)"),
+            "{}",
+            mock.start_line
+        );
+        let (status, headers, body) = mock.call("POST", "/login");
+        assert_eq!(status, 200);
+        assert_eq!(body, r#"{"token":"t-1"}"#);
+        assert_eq!(header(&headers, "x-preman-mock"), Some("example"));
+        assert_eq!(
+            header(&headers, "x-preman-mock-route"),
+            Some(
+                "postman/collections/admin/.resources/Login.resources/examples/Signed%20in.example.yaml"
+            )
+        );
+        let line = mock.line();
+        assert!(
+            line.ends_with("  POST   /login  200  Login › Signed in"),
+            "{line}"
+        );
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_running_mock_when_unknown_path_then_404_no_match() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        let (status, headers, body) = mock.call("DELETE", "/login");
+        assert_eq!(status, 404);
+        assert_eq!(header(&headers, "x-preman-mock"), Some("no-match"));
+        let body: Value = serde_json::from_str(&body).expect("JSON");
+        assert_eq!(body["near"][0]["method"], "POST");
+        assert_eq!(body["near"][0]["path"], "/login");
+        assert!(mock.line().ends_with("DELETE /login  404  no route"));
+        let (status, headers, _) = mock.call("GET", "/profile");
+        assert_eq!(status, 500);
+        assert_eq!(header(&headers, "x-preman-mock"), Some("ambiguous"));
+        assert!(
+            mock.line()
+                .contains("ambiguous: admin/Side Login (http-request)")
+        );
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_unmatched_200_when_unknown_path_then_200() {
+        let case = Case::new();
+        let body = case.root.join("ok.json");
+        std::fs::write(&body, r#"{"ok":true}"#).expect("a body file");
+        let body = body.to_string_lossy().into_owned();
+        let mock = Running::start(
+            &case,
+            &["-e", "QC", "--unmatched", "200", "--unmatched-body", &body],
+        );
+        let (status, headers, answer) = mock.call("POST", "/hooks/payment");
+        assert_eq!(status, 200);
+        assert_eq!(answer, r#"{"ok":true}"#);
+        assert_eq!(header(&headers, "x-preman-mock"), Some("unmatched-answer"));
+        assert_eq!(header(&headers, "content-type"), Some("application/json"));
+        assert!(
+            mock.line()
+                .ends_with("POST   /hooks/payment  200  unmatched answer")
+        );
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_json_flag_when_call_then_ndjson_line() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC", "--json"]);
+        mock.call("POST", "/login?debug=1");
+        let call: Value = serde_json::from_str(&mock.line()).expect("one JSON object");
+        assert_eq!(call["id"], 1);
+        assert_eq!(call["method"], "POST");
+        assert_eq!(call["path"], "/login");
+        assert_eq!(call["query"], "debug=1");
+        assert_eq!(call["status"], 200);
+        assert_eq!(call["answer"]["kind"], "example");
+        assert_eq!(call["answer"]["name"], "Signed in");
+        assert_eq!(
+            call["answer"]["requestFile"],
+            format!("{ADMIN}/Login.request.yaml")
+        );
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_ctrl_c_when_running_then_exit_0() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC", "--port", "auto"]);
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_example_added_when_running_then_routes_reloaded() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["-e", "QC"]);
+        assert_eq!(mock.call("GET", "/denied").0, 404);
+        mock.line();
+        case.example(
+            "Denied",
+            "Forbidden",
+            "request:\n  method: GET\n  url: \"{{http_url}}/denied\"\nresponse:\n  statusCode: 403\n",
+        );
+        let reloaded = mock.stderr_until("routes reloaded");
+        assert!(reloaded.contains("(5 routes, 1 conflict)"), "{reloaded}");
+        assert_eq!(mock.call("GET", "/denied").0, 403);
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+}
