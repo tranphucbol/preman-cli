@@ -10,6 +10,7 @@ use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::{
     CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, SpecHealth,
+    TextKind,
 };
 use serde_json::Value;
 
@@ -38,7 +39,7 @@ use crate::model::palette::{
 use crate::model::request::{
     BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
     edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
-    edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_text_form, lacks_method,
+    edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_json_body, is_text_form, lacks_method,
     read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase,
     steps,
 };
@@ -1483,6 +1484,9 @@ fn TemplateEditor(
     /// Each focus of the editor, for a pane that asks the engine something then.
     #[props(default)]
     on_focus: Option<EventHandler<()>>,
+    /// How the engine checks the text as it is typed (record 123); `None` checks nothing.
+    #[props(default)]
+    check: Option<TextKind>,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let store = use_context::<AppearanceStore>();
@@ -1507,6 +1511,7 @@ fn TemplateEditor(
             language: CodeLanguage::JsonTemplate,
             placeholder: hint,
             token_clicks: true,
+            check,
             unresolved,
             variables,
             shape,
@@ -1660,6 +1665,7 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                 hint: MESSAGE_HINT,
                 shape,
                 on_focus,
+                check: TextKind::GrpcMessage,
             }
         }
     }
@@ -1722,6 +1728,7 @@ fn BodyPane(node_id: String, data: Value, view: BodyView) -> Element {
                 path: field::BODY_CONTENT,
                 value: read_text(&data, field::BODY_CONTENT),
                 view,
+                check: is_json_body(&data).then_some(TextKind::HttpJsonBody),
             }
         },
     };
@@ -1788,6 +1795,7 @@ fn GraphqlBody(node_id: String, data: Value, view: BodyView) -> Element {
             path: field::GRAPHQL_VARIABLES,
             value: read_text(&data, field::GRAPHQL_VARIABLES),
             view,
+            check: TextKind::GraphqlVariables,
         }
     }
 }
@@ -1868,6 +1876,7 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
                             placeholder: SCRIPT_PLACEHOLDER,
                             script,
                             variables,
+                            check: TextKind::Script,
                             on_event: {
                                 let node_id = editor_node.clone();
                                 let data = data.clone();

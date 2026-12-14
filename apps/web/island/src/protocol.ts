@@ -6,10 +6,14 @@
  */
 
 import type { MessageShape } from "./model/messageCompletion.js";
+import type { CheckFinding } from "./ui/check.js";
 import type { ScriptContext } from "./model/pmSurface.js";
 import type { Scope } from "./types.js";
 
 export type Variant = "dark" | "light";
+
+/** `preman-protocol`'s `TextKind`: which text the engine checks, read the way the runner reads it. */
+export type TextKind = "grpc-message" | "graphql-variables" | "http-json-body" | "script";
 
 /** `CodeEditor.tsx`'s `CodeLanguage`. */
 export type Language =
@@ -32,6 +36,8 @@ export interface EditorInit {
   readonly edges: boolean;
   /** The find bar counts the engine's hits (`findSearch`/`findStep`) rather than the document's. */
   readonly remoteFind: boolean;
+  /** Ask the engine what is wrong with the text (`checkRequest`), read as this kind; null asks nothing. */
+  readonly check: TextKind | null;
 }
 
 export interface UnresolvedMessage {
@@ -67,6 +73,8 @@ export type EditorCommand =
   | { readonly type: "reveal"; readonly from: number; readonly to: number }
   | { readonly type: "openFind" }
   | { readonly type: "measure" }
+  /** The engine's answer to the `checkRequest` with the same serial. */
+  | { readonly type: "checkResult"; readonly serial: number; readonly findings: readonly CheckFinding[] }
   | {
       readonly type: "findResult";
       readonly serial: number;
@@ -91,7 +99,9 @@ export type EditorEvent =
   | { readonly type: "tokenClick"; readonly name: string; readonly at: TokenRect }
   | { readonly type: "edge"; readonly edge: ScrollEdge }
   | { readonly type: "findSearch"; readonly serial: number; readonly query: string }
-  | { readonly type: "findStep"; readonly index: number };
+  | { readonly type: "findStep"; readonly index: number }
+  /** The text to check; the answer comes back as `checkResult` with the same serial. */
+  | { readonly type: "checkRequest"; readonly serial: number; readonly doc: string };
 
 export interface EditorHandle {
   post(command: EditorCommand): void;

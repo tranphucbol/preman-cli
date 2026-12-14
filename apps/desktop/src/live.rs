@@ -69,6 +69,29 @@ fn convert<T: Serialize, U: serde::de::DeserializeOwned>(value: &T) -> Result<U,
         .map_err(|error| engine_error(PremanError::new(error.to_string())))
 }
 
+/// `text` checked the way the runner reads `check`; it needs no workspace.
+pub fn check_text(check: protocol::TextKind, text: &str) -> Vec<protocol::TextProblem> {
+    let kind = match check {
+        protocol::TextKind::GrpcMessage => preman_api::TextKind::GrpcMessage,
+        protocol::TextKind::GraphqlVariables => preman_api::TextKind::GraphqlVariables,
+        protocol::TextKind::HttpJsonBody => preman_api::TextKind::HttpJsonBody,
+        protocol::TextKind::Script => preman_api::TextKind::Script,
+    };
+    preman_api::check_text(kind, text)
+        .into_iter()
+        .map(|finding| protocol::TextProblem {
+            severity: match finding.severity {
+                preman_api::lint::LintSeverity::Error => protocol::ProblemSeverity::Error,
+                preman_api::lint::LintSeverity::Warning => protocol::ProblemSeverity::Warning,
+            },
+            message: finding.message,
+            remedy: finding.remedy,
+            from: finding.from,
+            to: finding.to,
+        })
+        .collect()
+}
+
 fn field_edits(edits: &[protocol::FieldEdit]) -> Vec<FieldEdit> {
     edits
         .iter()
@@ -200,6 +223,7 @@ impl Live {
                 id,
                 Ok::<_, EngineError>(preman_api::variables::dynamic_variable_names()),
             ),
+            EngineCall::CheckText { check, text } => respond(id, Ok::<_, EngineError>(check_text(*check, text))),
             EngineCall::WriteVariable { write } => respond(
                 id,
                 convert::<_, VariableWrite>(write).and_then(|write| host.write_variable(&write).map_err(engine_error)),
@@ -753,6 +777,24 @@ pub(crate) mod tests {
             .into_result()
             .unwrap();
         assert!(names.iter().any(|name| name == "$guid"), "{names:?}");
+        live.dispose();
+    }
+
+    #[test]
+    fn given_a_broken_message_when_the_live_engine_checks_it_then_one_error_problem() {
+        let (_dir, root) = fixture();
+        let (live, _) = live(&root);
+        let problems: Vec<protocol::TextProblem> = live
+            .answer(&request(EngineCall::CheckText {
+                check: protocol::TextKind::GrpcMessage,
+                text: "{\n  \"a\": 1\n  \"b\": 2\n}".to_owned(),
+            }))
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].severity, protocol::ProblemSeverity::Error);
+        assert_eq!(problems[0].from, "{\n  \"a\": 1\n  ".len());
         live.dispose();
     }
 

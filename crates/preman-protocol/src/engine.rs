@@ -132,6 +132,34 @@ pub struct TextPreview {
     pub unsupported: Vec<String>,
 }
 
+/// Which text an editor holds, so the engine checks it the way the runner reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TextKind {
+    GrpcMessage,
+    GraphqlVariables,
+    HttpJsonBody,
+    Script,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProblemSeverity {
+    Error,
+    Warning,
+}
+
+/// One thing wrong with a checked text: `from` and `to` are UTF-16 offsets into it, the units
+/// the editor's document counts in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextProblem {
+    pub severity: ProblemSeverity,
+    pub message: String,
+    pub remedy: String,
+    pub from: usize,
+    pub to: usize,
+}
+
 /// A request's input message: every message reachable from `root`, once each by full name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageShape {
@@ -351,6 +379,12 @@ pub enum EngineCall {
         node_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+    },
+    /// What Send or `preman lint` would find wrong in `text`, read as `check` says: the editor
+    /// underlines it while the text is still being typed. `check`, not `kind`: `kind` is the tag.
+    CheckText {
+        check: TextKind,
+        text: String,
     },
     GitStatus,
     /// `at` is the node looked from: its collection's variables are a layer.

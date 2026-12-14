@@ -38,9 +38,11 @@ pub mod select;
 pub mod selection;
 pub mod spec_check;
 pub mod specs;
+pub mod text_check;
 pub mod variables;
 pub mod watch;
 
 pub use preman_errors::PremanError;
 pub use preman_yaml::Value;
 pub use preman_yaml::edit_in::Step;
+pub use text_check::{TextFinding, TextKind, check_text};

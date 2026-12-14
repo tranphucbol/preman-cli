@@ -135,6 +135,7 @@ code, each naming the ADRs it came from.
 | [119](119-readme-gifs-are-painted-in-catppuccin.md)                        | The README GIFs are painted in Catppuccin                                                  |
 | [120](120-the-website-is-built-from-the-guide.md)                          | The website is built from the guide                                                        |
 | [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
+| [123](123-lint-checks-what-the-runner-parses-and-the-editor-asks.md)       | Lint checks what the runner parses, and the editor asks the engine                         |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -723,5 +724,11 @@ come from the engine; the header list and the `pm` tree are written in the page,
 pinned to the sandbox's real surface. No variable's value is shown. It also raises 111's page
 budgets to 4.5 MiB of wasm and 5.25 MiB in all: the suggestions put the wasm 114 KB over 4 MiB,
 spread over the page's own code with no cheap cut.
+
+123 makes `preman lint` parse a gRPC message, GraphQL variables, a `json` body and a request's
+own scripts with the parsers the run uses, `{{tokens}}` standing in for values, and has the desktop
+editors ask the engine for the same findings as you type: an underline, the line number in the
+severity's colour, and a row under the editor that moves the caret there. An invalid `json` body is
+a warning, because preman sends it as written.
 
 `TEMPLATE.md` is the shape of a new one.

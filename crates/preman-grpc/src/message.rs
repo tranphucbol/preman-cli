@@ -3,21 +3,28 @@
 
 use preman_errors::PremanError;
 use preman_http::headers::js_trim;
+use preman_protobuf::json::ParseError;
 use serde_json::{Map, Value};
 
 /// `parseMessageBody`: an empty body, or one that is nothing but comments, is `{}`.
 pub fn parse_message_body(raw: &str, label: &str) -> Result<Value, PremanError> {
-    if js_trim(raw).is_empty() {
-        return Ok(Value::Object(Map::new()));
-    }
-    // INFALLIBLE: both helpers return Err only for arguments the bridge could not read.
-    let source = preman_json::mask_comments(raw.to_owned()).unwrap_or_default();
-    if js_trim(&source).is_empty() {
-        return Ok(Value::Object(Map::new()));
-    }
-    preman_protobuf::json::parse(&source).map_err(|message| {
+    parse_message_json(raw).map_err(|error| {
+        let message = error.message;
         let details =
             preman_json::offending_line(raw.to_owned(), message.clone()).unwrap_or_default();
         PremanError::new(format!("{label}: {message}")).with_details(details)
     })
+}
+
+/// The JSON judgement of [`parse_message_body`], with the position it stopped at, for lint.
+pub fn parse_message_json(raw: &str) -> Result<Value, ParseError> {
+    if js_trim(raw).is_empty() {
+        return Ok(Value::Object(Map::new()));
+    }
+    // INFALLIBLE: the helper returns Err only for arguments the bridge could not read.
+    let source = preman_json::mask_comments(raw.to_owned()).unwrap_or_default();
+    if js_trim(&source).is_empty() {
+        return Ok(Value::Object(Map::new()));
+    }
+    preman_protobuf::json::parse_located(&source)
 }

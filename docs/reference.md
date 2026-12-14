@@ -1382,6 +1382,7 @@ is worse than the CLI.
 | `run-report`                                             | `RunReportText`             | A finished run as `json` or `junit` text                          |
 | `list-methods`                                           | `MethodChoices`             | The declared protos' methods, plus the request's own proto        |
 | `message-skeleton`                                       | `string`                    | A request's body from the schema Send uses, `{{token}}` filled in |
+| `check-text`                                             | `TextProblem[]`             | Where an editor's text fails the parse `preman lint` runs on it   |
 | `specs`, `collect-protos`                                | see `specs.rs`              | The declared protos and their links; the protos under a directory |
 | `plan-specs`, `plan-conversion`                          | see `specs.rs`              | What declaring protos would write, without writing it             |
 | `apply-specs`, `remove-spec`, `link-checkout`            | see `specs.rs`              | Write a plan, remove a declaration, point a shared link           |

@@ -30,16 +30,34 @@ const UNEXPECTED_STRING: &str = "Unexpected string";
 
 /// `JSON.parse(text)`; `Err` is the `SyntaxError` message.
 pub fn parse(text: &str) -> Result<Value, String> {
+    parse_located(text).map_err(|error| error.message)
+}
+
+/// Why `JSON.parse` refused a text, and the UTF-16 offset where it stopped. V8 names the position
+/// in only some of its messages; this has it for all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseError {
+    pub message: String,
+    pub position: usize,
+}
+
+/// [`parse`], keeping where it stopped.
+pub fn parse_located(text: &str) -> Result<Value, ParseError> {
     let mut parser = Parser {
         src: text.encode_utf16().collect(),
         pos: 0,
     };
-    let value = parser.value()?;
-    parser.skip_space();
-    if parser.pos < parser.src.len() {
-        return Err(parser.at(TRAILING));
-    }
-    Ok(value)
+    let parsed = parser.value().and_then(|value| {
+        parser.skip_space();
+        if parser.pos < parser.src.len() {
+            return Err(parser.at(TRAILING));
+        }
+        Ok(value)
+    });
+    parsed.map_err(|message| ParseError {
+        message,
+        position: parser.pos.min(parser.src.len()),
+    })
 }
 
 struct Parser {

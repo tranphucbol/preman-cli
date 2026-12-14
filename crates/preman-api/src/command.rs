@@ -224,7 +224,7 @@ fn script_of(value: &Yaml) -> Option<RequestScript> {
     })
 }
 
-fn request_scripts(request: &Yaml) -> Option<Vec<RequestScript>> {
+pub(crate) fn request_scripts(request: &Yaml) -> Option<Vec<RequestScript>> {
     match request.get("scripts") {
         Some(Yaml::Seq(scripts)) => Some(scripts.iter().filter_map(script_of).collect()),
         _ => None,

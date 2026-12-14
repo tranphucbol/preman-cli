@@ -7,8 +7,12 @@ publish.workspace = true
 license.workspace = true
 description = "Rust port of `packages/core/src/json/`"
 
+[dependencies]
+preman-vars.workspace = true
+
 [dev-dependencies]
 preman-golden.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

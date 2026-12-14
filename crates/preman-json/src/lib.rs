@@ -6,6 +6,10 @@
 //! needs.
 
 pub mod comments;
+pub mod position;
+pub mod templates;
 pub mod utf16;
 
-pub use comments::{mask_comments, offending_line};
+pub use comments::{comment_spans, mask_comments, offending_line};
+pub use position::{TextPosition, position_at};
+pub use templates::{TemplateMask, mask_templates};
