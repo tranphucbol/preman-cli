@@ -1,0 +1,205 @@
+$ preman --version
+0.1.0
+
+$ preman mock routes
+workspace /work/shop-api
+
+routes
+  POST   /login             admin/Login (http-request)           Signed in       200
+  POST   /login             admin/Login (http-request)           Wrong password  401
+  GET    /profile?tab=main  admin/Profile (http-request)         Main tab        200
+  GET    /profile           admin/Side Login (http-request)      Side            200
+  GET    /profile           admin/Callback Login (http-request)  Callback        200
+  POST   /hooks/payment     admin/Payment Hook (http-request)    Paid            202
+
+conflict  GET /profile
+  admin/Side Login (http-request)      Side
+  admin/Callback Login (http-request)  Callback
+
+$ preman mock -e QC &
+conflict  GET /profile  admin/Side Login (http-request), admin/Callback Login (http-request)
+listening on http://127.0.0.1:59851 (5 routes, 1 conflict)
+
+--- a match
+$ curl -i -X POST http://127.0.0.1:59851/login -H 'content-type: application/json' -H 'x-trace: t-9' -d '{"user":"ada"}'
+HTTP/1.1 200 OK
+content-type: application/json
+x-preman-mock-route: postman/collections/admin/.resources/Login.resources/examples/Signed%20in.example.yaml
+content-length: 15
+x-preman-mock: example
+date: Mon, 14 Dec 2026 01:12:19 GMT
+
+{"token":"t-1"}
+
+$ curl -i -X POST http://127.0.0.1:59851/login -H 'x-mock-response-code: 401'
+HTTP/1.1 401 Unauthorized
+content-type: application/json
+x-preman-mock-route: postman/collections/admin/.resources/Login.resources/examples/Wrong%20password.example.yaml
+content-length: 26
+x-preman-mock: example
+date: Mon, 14 Dec 2026 01:12:19 GMT
+
+{"error":"wrong password"}
+
+--- an ambiguous call
+$ curl -i http://127.0.0.1:59851/profile
+HTTP/1.1 500 Internal Server Error
+content-type: application/json
+content-length: 261
+x-preman-mock: ambiguous
+date: Mon, 14 Dec 2026 01:12:19 GMT
+
+{"error":"GET /profile matches examples of 2 requests; name one with x-mock-response-name or remove the others","candidates":[{"request":"admin/Side Login (http-request)","example":"Side"},{"request":"admin/Callback Login (http-request)","example":"Callback"}]}
+
+--- a miss, with near routes
+$ curl -i -X DELETE http://127.0.0.1:59851/login
+HTTP/1.1 404 Not Found
+content-type: application/json
+content-length: 160
+x-preman-mock: no-match
+date: Mon, 14 Dec 2026 01:12:19 GMT
+
+{"error":"no example matches DELETE /login","method":"DELETE","path":"/login","near":[{"method":"POST","path":"/login","request":"admin/Login (http-request)"}]}
+
+--- a foreign Host
+$ curl -i http://127.0.0.1:59851/login -H 'Host: evil.example'
+HTTP/1.1 421 Misdirected Request
+content-type: application/json
+content-length: 93
+x-preman-mock: refused
+date: Mon, 14 Dec 2026 01:12:19 GMT
+
+{"error":"host \"evil.example\" is not served here; call the mock as localhost or 127.0.0.1"}
+
+$ preman mock calls
+1  01:12:19  POST   /login  200  Login › Signed in
+2  01:12:19  POST   /login  401  Login › Wrong password
+3  01:12:19  GET    /profile  500  ambiguous
+4  01:12:19  DELETE /login  404  no route
+5  01:12:19  GET    /login  421  refused: foreign host
+
+$ preman mock calls 1
+call 1  2026-12-14T01:12:19.350Z  session mock-cli-1797210739211
+POST /login
+200  Login › Signed in  <1 ms, from 127.0.0.1:59862
+
+headers
+  host: 127.0.0.1:59851
+  user-agent: curl/8.7.1
+  accept: */*
+  content-type: application/json
+  x-trace: t-9
+  content-length: 14
+
+body  14 bytes
+{"user":"ada"}
+
+$ preman mock calls 1 --as-command
+curl -X POST -H 'user-agent: curl/8.7.1' -H 'accept: */*' -H 'content-type: application/json' -H 'x-trace: t-9' --data-raw '{"user":"ada"}' http://127.0.0.1:59851/login
+
+$ preman mock calls --follow &   (a webhook arrives a second later)
+1  01:12:19  POST   /login  200  Login › Signed in
+2  01:12:19  POST   /login  401  Login › Wrong password
+3  01:12:19  GET    /profile  500  ambiguous
+4  01:12:19  DELETE /login  404  no route
+5  01:12:19  GET    /login  421  refused: foreign host
+6  01:12:21  POST   /hooks/payment  202  Payment Hook › Paid
+
+--- the journal
+$ curl -i 'http://127.0.0.1:59851/__preman/calls?path=/hooks/*&since=6&wait=5000' &   (held; a hook arrives 1 s later)
+answered after 1.1 s
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 1057
+x-preman-mock: journal
+date: Mon, 14 Dec 2026 01:12:23 GMT
+
+{"calls":[{"id":7,"at":1797210743220,"method":"POST","path":"/hooks/payment","query":"","headers":[{"key":"host","value":"127.0.0.1:59851"},{"key":"user-agent","value":"curl/8.7.1"},{"key":"accept","value":"*/*"},{"key":"content-type","value":"application/json"},{"key":"content-length","value":"28"}],"body":"{\"event\":\"payment.refunded\"}","bodyEncoding":"text","bodySize":28,"clipped":false,"remote":"127.0.0.1:59908","answer":{"kind":"example","requestFile":"postman/collections/admin/Payment Hook.request.yaml","exampleFile":"postman/collections/admin/.resources/Payment Hook.resources/examples/Paid.example.yaml","name":"Paid"},"status":202,"durationMs":0,"response":{"headers":[{"key":"x-trace","value":"t-7"},{"key":"content-type","value":"application/json"},{"key":"x-preman-mock-route","value":"postman/collections/admin/.resources/Payment%20Hook.resources/examples/Paid.example.yaml"},{"key":"content-length","value":"11"},{"key":"x-preman-mock","value":"example"}],"body":"{\"ok\":true}","bodyEncoding":"text","bodySize":11,"clipped":false}}]}
+
+$ curl 'http://127.0.0.1:59851/__preman/calls?path=/nothing&wait=1000'
+{"calls":[]}
+answered after 1.1 s
+$ curl -i -X DELETE http://127.0.0.1:59851/__preman/calls
+HTTP/1.1 204 No Content
+x-preman-mock: journal
+date: Mon, 14 Dec 2026 01:12:24 GMT
+
+
+$ curl http://127.0.0.1:59851/__preman/calls
+{"calls":[]}
+
+--- saving an example from a run
+$ preman run 'admin/Payment Hook' -e QC --var http_url=http://127.0.0.1:59851 --save-example Accepted
+admin/Payment Hook  →  POST /hooks/payment
+target http://127.0.0.1:59851 [plaintext] (request url)
+
+✓ 202 Accepted 0ms
+{
+  "ok": true
+}
+saved example Accepted postman/collections/admin/.resources/Payment Hook.resources/examples/Accepted.example.yaml
+exit=0
+$ cat 'postman/collections/admin/.resources/Payment Hook.resources/examples/Accepted.example.yaml'
+$kind: http-example
+name: Accepted
+request:
+  method: POST
+  url: "{{http_url}}/hooks/payment"
+  body:
+    type: json
+    content: '{"paid":true}'
+response:
+  statusCode: 202
+  statusText: Accepted
+  headers:
+    x-trace: t-7
+    content-type: application/json
+  body:
+    type: json
+    content: '{"ok":true}'
+order: 2000
+$ shasum 'Payment Hook.request.yaml'   # before and after the save: untouched
+3da4062789872404665927ae22a0af9c3ecb7a8a
+3da4062789872404665927ae22a0af9c3ecb7a8a
+$ curl -i -X POST http://127.0.0.1:59851/hooks/payment -H 'x-mock-response-name: Accepted'
+HTTP/1.1 202 Accepted
+x-trace: t-7
+content-type: application/json
+x-preman-mock-route: postman/collections/admin/.resources/Payment%20Hook.resources/examples/Accepted.example.yaml
+content-length: 11
+x-preman-mock: example
+date: Mon, 14 Dec 2026 01:12:25 GMT
+
+{"ok":true}
+
+$ preman run 'admin/Payment Hook' -e QC --var http_url=http://127.0.0.1:59851 --save-example Accepted   # the name is taken
+error: admin/Payment Hook already has an example named "Accepted"
+pick another name, such as "Accepted 2"
+exit=1
+
+$ kill -INT mock
+exit=0
+--- mock stderr
+conflict  GET /profile  admin/Side Login (http-request), admin/Callback Login (http-request)
+listening on http://127.0.0.1:59851 (5 routes, 1 conflict)
+conflict  GET /profile  admin/Side Login (http-request), admin/Callback Login (http-request)
+routes reloaded (5 routes, 1 conflict)
+stopping; Ctrl-C again to quit at once
+--- mock stdout
+01:12:19  POST   /login  200  Login › Signed in
+01:12:19  POST   /login  401  Login › Wrong password
+01:12:19  GET    /profile  500  ambiguous: admin/Side Login (http-request), admin/Callback Login (http-request)
+01:12:19  DELETE /login  404  no route
+01:12:19  GET    /login  421  refused: foreign host
+01:12:21  POST   /hooks/payment  202  Payment Hook › Paid
+01:12:23  POST   /hooks/payment  202  Payment Hook › Paid
+01:12:24  POST   /hooks/payment  202  Payment Hook › Paid
+01:12:25  POST   /hooks/payment  202  Payment Hook › Accepted
+01:12:25  POST   /hooks/payment  202  Payment Hook › Paid
+
+--- a busy port
+$ preman mock --port 59981
+conflict  GET /profile  admin/Side Login (http-request), admin/Callback Login (http-request)
+error: port 59981 is in use
+pick another with --port, or --port auto
+exit=2
