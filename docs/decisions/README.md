@@ -135,6 +135,7 @@ code, each naming the ADRs it came from.
 | [119](119-readme-gifs-are-painted-in-catppuccin.md)                        | The README GIFs are painted in Catppuccin                                                  |
 | [120](120-the-website-is-built-from-the-guide.md)                          | The website is built from the guide                                                        |
 | [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
+| [122](122-one-local-listener-mocks-and-captures.md)                        | One local listener mocks examples and captures calls (Proposed)                            |
 | [123](123-lint-checks-what-the-runner-parses-and-the-editor-asks.md)       | Lint checks what the runner parses, and the editor asks the engine                         |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
@@ -724,6 +725,13 @@ come from the engine; the header list and the `pm` tree are written in the page,
 pinned to the sandbox's real surface. No variable's value is shown. It also raises 111's page
 budgets to 4.5 MiB of wasm and 5.25 MiB in all: the suggestions put the wasm 114 KB over 4 MiB,
 spread over the page's own code with no cheap cut.
+
+122, proposed, gives preman a local HTTP listener that answers from the workspace's saved Postman
+examples and captures every call it receives, so one port is both a mock and a webhook receiver.
+Matching is exact and a tie between requests is an error answer listing them; captures are kept in
+`history.sqlite`; the desktop runs the listener in the workspace's engine host. Tests read the
+calls back from `/__preman/calls` on the same port, answers take Postman's template forms, and a
+captured call opens as a draft request to replay. gRPC is left out.
 
 123 makes `preman lint` parse a gRPC message, GraphQL variables, a `json` body and a request's
 own scripts with the parsers the run uses, `{{tokens}}` standing in for values, and has the desktop
