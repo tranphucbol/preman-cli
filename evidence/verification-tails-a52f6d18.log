@@ -1,0 +1,89 @@
+# feat/mock-server at 4169d4e3, rebased on origin/main 50857641
+
+## check-empty.log (tail)
+   Doc-tests preman_workspace
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests preman_yaml
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+## cases-empty.log (tail)
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+   Doc-tests preman
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+==> bash tests/cases/replay.sh <repo>/target/release/preman
+741/741 cases passed
+Report: <repo>/rust/app-cases/replay-report.md
+
+## replay-real.log (tail)
+738/741 cases passed
+2 distinct differences in 6 cases:
+     3  924268b2  status (1→2)
+     3  a5209fc3  stderr (text)
+- example-010-migrate: status (1→2), stderr (text)
+- example-011-migrate: status (1→2), stderr (text)
+- trap-005-migrate: status (1→2), stderr (text)
+Report: <repo>/rust/app-cases/replay-report.md
+
+## lint.log (tail)
+$ eslint .
+
+## format.log (tail)
+$ prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+## e2e-sample.log (tail)
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenReducedMotion_whenAnotherSubTabIsPicked_thenTheUnderlineSnaps
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenAnAuthOverrideBanner_whenItsCauseGoesAndComesBack_thenItLeavesAndArrives
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenReducedMotion_whenABannerLeaves_thenItOnlyFades
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenTwoRequestTabsOnDifferentSections_whenSwitched_thenTheSectionUnderlineSlidesAcross
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenTwoRequestTabsOnTheSameSection_whenSwitched_thenTheUnderlineStaysStill
+[WebKitGTK 605.1.15 linux #0-6]    ✓ givenReducedMotion_whenARequestTabIsSwitched_thenTheUnderlineSnaps
+[WebKitGTK 605.1.15 linux #0-6]
+[WebKitGTK 605.1.15 linux #0-6] 12 passing (1m 10.3s)
+
+
+Spec Files:	 18 passed, 18 total (100% completed) in 00:01:40  
+
+
+## e2e-live.log (tail)
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenTheCreateMenuItem_whenANameIsGiven_thenTheWorkspaceIsMadeUnderHomeAndOpened
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenTheMenuBar_whenRead_thenItHasElectronsMenusAndItems
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenOpenWorkspaceFromTheMenu_whenAFolderIsPicked_thenItOpens
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenTheCloseTabMenu_whenNoTabIsOpen_thenTheWindowStaysOpen
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenAnEngineThatDies_whenItRestarts_thenTheWindowResumesAndTheFourthDeathIsReported
+[WebKitGTK 605.1.15 linux #0-14]    ✓ givenALaunch_whenTheLogIsRead_thenItHasTheStartAndTheEngineInTheProfilesLogFile
+[WebKitGTK 605.1.15 linux #0-14]
+[WebKitGTK 605.1.15 linux #0-14] 10 passing (1m 0.7s)
+
+
+Spec Files:	 25 passed, 25 total (100% completed) in 00:01:43  
+
+
+## website.log (tail)
+08:11:15 [starlight:pagefind] Found 16 HTML files.
+08:11:15 [starlight:pagefind] Finished building search index in 91ms.
+
+ validating links 
+
+╭─                             ─╮
+· All internal links are valid. ·
+╰─                             ─╯
+
+08:11:15 [@astrojs/sitemap] `sitemap-index.xml` created at `dist`
+08:11:15 [build] 16 page(s) built in 2.40s
+08:11:15 [build] Complete!
