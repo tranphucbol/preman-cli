@@ -161,9 +161,9 @@ among its headers.
 
 - About 12,500 lines across `crates/` and `apps/`, tests included, and no new third-party
   crate in `Cargo.lock`.
-- The page's wasm grows by 225,964 B (+5.2%) and the whole page by 226,152 B. Both fit the budgets
-  record 121 set, but the whole page keeps 31,336 B of headroom: the next page feature of any size
-  needs a record that raises it.
+- The page's wasm grows by 225,515 B (+5.2%) and the whole page by 225,702 B. On the lint work's
+  page that put the whole page 9,239 B over the line record 121 set, and
+  [124](124-the-page-budget-takes-the-mock-pane.md) raises it to 5.5 MiB; the wasm still fits.
 - Building the routes for 1000 saved examples takes 79-88 ms against a 100 ms budget, on up to
   eight reader threads; one thread took 180 ms. Matching a call against 1000 routes takes 4.5 µs.
 - `history.sqlite` has a second retention budget inside the same file. The migration adds tables

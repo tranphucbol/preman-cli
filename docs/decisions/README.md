@@ -137,6 +137,7 @@ code, each naming the ADRs it came from.
 | [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
 | [122](122-one-local-listener-mocks-and-captures.md)                        | One local listener mocks examples and captures calls                                       |
 | [123](123-lint-checks-what-the-runner-parses-and-the-editor-asks.md)       | Lint checks what the runner parses, and the editor asks the engine                         |
+| [124](124-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -749,5 +750,8 @@ headers in a sorted map, so a repeated header key keeps only its last value. Com
 against an in-process fake broker; live checks are ignored tests that read a remote cluster from
 the environment or an untracked `.env.local`, and no real cluster's names, addresses or
 credentials, nor the company's, enter the repository.
+
+124 raises 121's whole-page budget to 5.5 MiB for the mock server's pane, which on top of the
+lint work put the page 9 KB over 5.25 MiB. The wasm line holds and stays at 4.5 MiB.
 
 `TEMPLATE.md` is the shape of a new one.

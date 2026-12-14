@@ -74,8 +74,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,534,263B (1.71MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5.25MiB†      | 5,473,688B (2.01MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,568,237B (1.73MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
+| the whole embedded page                    | ≤ 5.5MiB†       | 5,514,263B (2.03MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
@@ -116,10 +116,12 @@ Raised a third time with the editors' suggestions, 2026-12-12
 ([decision 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
 the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4MiB, and 5,133,807B
 in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
-because 4.25MiB would sit less than 4% over the page. Not raised for the mock server's pane
-([record 122](decisions/122-one-local-listener-mocks-and-captures.md)), which adds 225,964B
-of wasm (+5.2%) and 226,152B in all: it fits, with 184,329B of wasm and 31,336B of the whole page
-left.
+because 4.25MiB would sit less than 4% over the page. The whole page raised a fourth time with
+the mock server's pane, 2026-12-14
+([decision 124](decisions/124-the-page-budget-takes-the-mock-pane.md)), from 5.25MiB: the page
+before it, at `5085764`, weighed 4,342,722B of wasm and 5,288,561B in all, and the pane adds
+225,515B of wasm (+5.2%) and 225,702B in all, 9,239B over 5.25MiB. The wasm line holds, with
+150,355B left, and stays.
 
 The mock's route table has no row for a workspace with no examples, which is the common case: a
 request without a `.resources` folder of examples costs one `stat`. The 1000-example row reads a
