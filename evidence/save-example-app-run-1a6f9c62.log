@@ -1,0 +1,24 @@
+# postman/collections/admin/.resources/Payment Hook.resources/examples/Paid.example.yaml
+$kind: http-example
+name: Paid
+request:
+  method: POST
+  url: "{{http_url}}/hooks/payment"
+  headers:
+    content-type: text/plain;charset=UTF-8
+    accept: "*/*"
+    accept-language: "*"
+    sec-fetch-mode: cors
+    user-agent: node
+    accept-encoding: gzip, deflate
+  body:
+    type: text
+    content: "{}"
+response:
+  statusCode: 201
+order: 1000
+
+# POST http://127.0.0.1:46325/hooks/payment
+201 x-preman-mock: example
+x-preman-mock-route: postman/collections/admin/.resources/Payment%20Hook.resources/examples/Paid.example.yaml
+
