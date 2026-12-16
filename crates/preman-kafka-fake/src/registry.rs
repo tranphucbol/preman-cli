@@ -23,7 +23,12 @@ pub struct FakeRegistry {
 impl FakeRegistry {
     /// Serves `schemas`: subject, id and the Avro schema text.
     pub fn start(schemas: Vec<(String, u32, String)>) -> std::io::Result<Self> {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        Self::start_on(0, schemas)
+    }
+
+    /// [`FakeRegistry::start`] on a given port; 0 picks a free one.
+    pub fn start_on(port: u16, schemas: Vec<(String, u32, String)>) -> std::io::Result<Self> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let schemas = Arc::new(schemas);

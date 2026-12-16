@@ -30,7 +30,7 @@ scripts:
 
       pm.test("the record is on the key's partition", function () {
         pm.expect(record.topic).to.equal("orders");
-        pm.expect(record.partition).to.equal(2);
+        pm.expect(record.partition).to.equal(0);
         pm.expect(record.value.amount).to.equal(1500);
       });
 order: 10

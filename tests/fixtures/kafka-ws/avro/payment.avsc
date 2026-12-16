@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "Payment",
+  "namespace": "shop.v1",
+  "fields": [
+    { "name": "id", "type": "string" },
+    { "name": "amount", "type": "long" },
+    { "name": "note", "type": ["null", "string"], "default": null }
+  ]
+}
