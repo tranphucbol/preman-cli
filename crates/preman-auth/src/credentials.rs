@@ -109,6 +109,54 @@ pub fn render_auth(
     Ok(RenderedAuthResult { rendered, warnings })
 }
 
+/// The auth types a Kafka request can carry: Postman's `sasl`, or none.
+pub const KAFKA_AUTH_TYPES: [&str; 2] = [NO_AUTH, SASL_AUTH];
+const SASL_AUTH: &str = "sasl";
+/// Postman's default when a `sasl` block names no mechanism.
+const DEFAULT_SASL_MECHANISM: &str = "plain";
+
+/// A Kafka `sasl` block with every credential resolved; the mechanism is as written, lower-cased.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaslCredentials {
+    pub mechanism: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// Turn a Kafka request's `auth` block, Postman's `{type: sasl, credentials: {mechanism,
+/// username, password}}`, into the login it sends. `None` for no block or `noauth`.
+pub fn render_sasl(
+    auth: Option<&Value>,
+    store: &VariableStore,
+    source: &mut dyn DynamicSource,
+) -> Result<Option<SaslCredentials>, PremanError> {
+    let Some(auth) = auth else {
+        return Ok(None);
+    };
+    let declared = auth.get("type").and_then(Value::as_str).unwrap_or_default();
+    let kind = js_trim(declared).to_lowercase();
+    if kind.is_empty() || kind == NO_AUTH {
+        return Ok(None);
+    }
+    if kind != SASL_AUTH {
+        return Err(PremanError::new(format!(
+            "auth type \"{declared}\" is not supported for a Kafka request"
+        ))
+        .with_details([format!("supported types: {}", KAFKA_AUTH_TYPES.join(", "))]));
+    }
+    let credentials = auth.get("credentials");
+    let mut credential = |name: &str| credential(credentials, declared, name, store, source);
+    let mechanism = match js_trim(&credential("mechanism")?).to_lowercase() {
+        empty if empty.is_empty() => DEFAULT_SASL_MECHANISM.to_owned(),
+        mechanism => mechanism,
+    };
+    Ok(Some(SaslCredentials {
+        mechanism,
+        username: credential("username")?,
+        password: credential("password")?,
+    }))
+}
+
 /// One credential out of either shape Postman writes (`lookup`).
 ///
 /// A list is not a worse map: it is what Postman's own model holds, so every request that came

@@ -815,6 +815,14 @@ pub enum LiveRequest {
         metadata: PropertyList,
         body: LiveBody,
     },
+    /// A Kafka request's first message: the first broker as the URL, the topic as the method,
+    /// its headers and its value (record 124).
+    Kafka {
+        url: Url,
+        topic: String,
+        headers: PropertyList,
+        body: LiveBody,
+    },
 }
 
 impl LiveRequest {
@@ -846,48 +854,58 @@ impl LiveRequest {
         }
     }
 
+    pub fn kafka(url: Url, topic: impl Into<String>, headers: Vec<Property>, body: LiveBody) -> Self {
+        Self::Kafka {
+            url,
+            topic: topic.into(),
+            headers: PropertyList::headers(headers),
+            body,
+        }
+    }
+
     pub fn protocol(&self) -> &'static str {
         match self {
             Self::Http { .. } => "http",
             Self::Grpc { .. } => "grpc",
+            Self::Kafka { .. } => "kafka",
         }
     }
 
     pub fn url(&self) -> &Url {
         match self {
-            Self::Http { url, .. } | Self::Grpc { url, .. } => url,
+            Self::Http { url, .. } | Self::Grpc { url, .. } | Self::Kafka { url, .. } => url,
         }
     }
 
     pub fn url_mut(&mut self) -> &mut Url {
         match self {
-            Self::Http { url, .. } | Self::Grpc { url, .. } => url,
+            Self::Http { url, .. } | Self::Grpc { url, .. } | Self::Kafka { url, .. } => url,
         }
     }
 
     pub fn body(&self) -> &LiveBody {
         match self {
-            Self::Http { body, .. } | Self::Grpc { body, .. } => body,
+            Self::Http { body, .. } | Self::Grpc { body, .. } | Self::Kafka { body, .. } => body,
         }
     }
 
     pub fn body_mut(&mut self) -> &mut LiveBody {
         match self {
-            Self::Http { body, .. } | Self::Grpc { body, .. } => body,
+            Self::Http { body, .. } | Self::Grpc { body, .. } | Self::Kafka { body, .. } => body,
         }
     }
 
     /// Headers for HTTP, metadata for gRPC.
     pub fn headers(&self) -> &PropertyList {
         match self {
-            Self::Http { headers, .. } => headers,
+            Self::Http { headers, .. } | Self::Kafka { headers, .. } => headers,
             Self::Grpc { metadata, .. } => metadata,
         }
     }
 
     pub fn headers_mut(&mut self) -> &mut PropertyList {
         match self {
-            Self::Http { headers, .. } => headers,
+            Self::Http { headers, .. } | Self::Kafka { headers, .. } => headers,
             Self::Grpc { metadata, .. } => metadata,
         }
     }
@@ -897,6 +915,7 @@ impl LiveRequest {
         match self {
             Self::Http { method, .. } => method,
             Self::Grpc { method_path, .. } => method_path,
+            Self::Kafka { topic, .. } => topic,
         }
     }
 
@@ -917,6 +936,7 @@ impl LiveRequest {
         match self {
             Self::Http { method, .. } => *method = value.to_string(),
             Self::Grpc { method_path, .. } => *method_path = value.to_string(),
+            Self::Kafka { topic, .. } => *topic = value.to_string(),
         }
         Ok(())
     }

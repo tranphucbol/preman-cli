@@ -95,6 +95,14 @@ pub enum ScriptResponse {
         body: String,
         headers: IndexMap<String, HeaderValue>,
     },
+    /// What a Kafka produce wrote, one entry per record (record 124).
+    Kafka {
+        code: i64,
+        code_name: String,
+        message: String,
+        duration_ms: u64,
+        records: Vec<serde_json::Value>,
+    },
 }
 
 /// Told about each line, test and side request as it happens (`ScriptObserver`).
@@ -1135,6 +1143,8 @@ struct ResponseConfig<'a> {
     metadata: Option<&'a IndexMap<String, HeaderValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     trailers: Option<&'a IndexMap<String, HeaderValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    records: Option<&'a [serde_json::Value]>,
 }
 
 impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
@@ -1159,6 +1169,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 headers: None,
                 metadata: Some(metadata),
                 trailers: Some(trailers),
+                records: None,
             },
             ScriptResponse::Http {
                 code,
@@ -1178,6 +1189,26 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 headers: Some(headers),
                 metadata: None,
                 trailers: None,
+                records: None,
+            },
+            ScriptResponse::Kafka {
+                code,
+                code_name,
+                message,
+                duration_ms,
+                records,
+            } => Self {
+                protocol: "kafka",
+                code: *code,
+                code_name,
+                message,
+                duration_ms: *duration_ms,
+                response: None,
+                body: None,
+                headers: None,
+                metadata: None,
+                trailers: None,
+                records: Some(records),
             },
         }
     }
