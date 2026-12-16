@@ -731,7 +731,8 @@ editors ask the engine for the same findings as you type: an underline, the line
 severity's colour, and a row under the editor that moves the caret there. An invalid `json` body is
 a warning, because preman sends it as written.
 
-124 adds Kafka as a third request kind, `kafka-request`, on the rskafka client: TLS through
+124 adds Kafka as a third request kind, `kafka-request`, in Postman's own file layout with one
+preman key, `preman` on a message, for protobuf and Avro values. It runs on the rskafka client: TLS through
 preman-tls, SASL `PLAIN` and `SCRAM`, a murmur2 partitioner that matches the Java client, and
 Avro in the Confluent wire format. Reads fetch from offsets preman chooses and never join a
 consumer group, and every layer from the fetch to the page has a memory limit. rskafka keeps

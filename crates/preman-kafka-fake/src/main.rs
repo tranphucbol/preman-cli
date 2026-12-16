@@ -42,9 +42,15 @@ fn main() -> std::io::Result<()> {
     let _registry = if schemas.is_empty() {
         None
     } else {
-        let subjects: Vec<String> = schemas.iter().map(|(subject, ..)| subject.clone()).collect();
+        let subjects: Vec<String> = schemas
+            .iter()
+            .map(|(subject, ..)| subject.clone())
+            .collect();
         let registry = FakeRegistry::start_on(port.saturating_add(1), schemas)?;
-        println!("fake schema registry on {} with {subjects:?}", registry.url());
+        println!(
+            "fake schema registry on {} with {subjects:?}",
+            registry.url()
+        );
         Some(registry)
     };
     loop {

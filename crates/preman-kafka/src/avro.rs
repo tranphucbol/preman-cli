@@ -14,7 +14,8 @@ const HEADER_LENGTH: usize = 5;
 /// fits an `int` or a `long`, an object a record or a map, a string an enum, `bytes` or `fixed`,
 /// and a union takes its value bare, as the first branch it fits.
 pub fn encode_datum(schema: &str, value: &Value) -> Result<Vec<u8>, String> {
-    let schema = Schema::parse_str(schema).map_err(|error| format!("the Avro schema does not parse: {error}"))?;
+    let schema = Schema::parse_str(schema)
+        .map_err(|error| format!("the Avro schema does not parse: {error}"))?;
     let avro = AvroValue::try_from(value.clone())
         .map_err(|error| format!("the value cannot be read as Avro: {error}"))?
         .resolve(&schema)
@@ -50,7 +51,8 @@ mod tests {
 
     #[test]
     fn given_a_json_value_when_encoded_then_it_reads_back_through_the_schema() {
-        let value = json!({"id": "p-1", "amount": 1500, "count": 2, "note": "first", "state": "DONE"});
+        let value =
+            json!({"id": "p-1", "amount": 1500, "count": 2, "note": "first", "state": "DONE"});
         let datum = encode_datum(PAYMENT, &value).unwrap();
         let schema = Schema::parse_str(PAYMENT).unwrap();
         let read = GenericDatumReader::builder(&schema)
@@ -86,9 +88,15 @@ mod tests {
     #[test]
     fn given_a_value_that_does_not_fit_when_encoded_then_the_error_says_so() {
         let error = encode_datum(PAYMENT, &json!({"id": 7})).unwrap_err();
-        assert!(error.starts_with("the value does not fit the Avro schema"), "{error}");
+        assert!(
+            error.starts_with("the value does not fit the Avro schema"),
+            "{error}"
+        );
         let error = encode_datum("{", &json!(1)).unwrap_err();
-        assert!(error.starts_with("the Avro schema does not parse"), "{error}");
+        assert!(
+            error.starts_with("the Avro schema does not parse"),
+            "{error}"
+        );
     }
 
     #[test]

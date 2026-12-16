@@ -49,14 +49,25 @@ their fix, `preman protos unlink <name>`; see
 repair when the directory is behind one, and the file to correct otherwise; see
 [Include directories](protos.md#include-directories).
 
+For a Kafka request, lint says what preman cannot run yet and what Postman will refuse:
+
+| Rule                        | Level | When                                                                                     |
+| --------------------------- | ----- | ---------------------------------------------------------------------------------------- |
+| `kafka-auth-unsupported`    | error | `auth.type` is not `noauth`, `inherit` or `sasl`; the run fails before it connects       |
+| `kafka-consume-unsupported` | warn  | `mode: consumer`; preman produces only for now, so running it fails                      |
+| `kafka-preman-fields`       | warn  | a message carries `preman`, the key for a protobuf or Avro value, which Postman refuses  |
+| `kafka-header-repeated`     | warn  | a message names the same header twice; the record keeps only the last value (record 124) |
+
 It also parses the text preman parses before a request goes out, and the text a request's own
 scripts hold:
 
 | Rule                             | Level | When                                                                                           |
 | -------------------------------- | ----- | ---------------------------------------------------------------------------------------------- |
 | `message-json-invalid`           | error | a gRPC `message.content` is not JSON once its comments are removed; Send fails before it dials |
+| `message-json-invalid`           | error | a Kafka key or value with a `preman` protobuf or Avro format is not JSON; the same failure     |
 | `body-graphql-variables-invalid` | error | `body.graphql.variables` is not JSON once its comments are removed; Send fails the same way    |
 | `body-json-invalid`              | warn  | a `body.type: json` body is not JSON; preman sends it as written, and the server may refuse it |
+| `body-json-invalid`              | warn  | a Kafka key or value with `contentType: json` is not JSON; it is written as authored           |
 | `body-json-comment`              | warn  | a `body.type: json` body has a comment, which is sent with it                                  |
 | `script-syntax`                  | error | one of the request's own scripts does not parse; the run fails when it reaches that script     |
 

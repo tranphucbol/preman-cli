@@ -6,9 +6,26 @@ Status: Accepted
 
 preman produces to and reads from Kafka with `rskafka` 0.6, a Kafka client written in Rust on
 tokio. A request file with `$kind: kafka-request` is the third kind preman runs, beside
-`grpc-request` and `http-request`; its fields are the next decision. Everything Kafka lives in
-one engine crate, `preman-kafka`: building the client, the partitioner, produce, the fetchers
-and the value codecs.
+`grpc-request` and `http-request`. Everything Kafka lives in one engine crate, `preman-kafka`:
+building the client, the partitioner, produce, the fetchers and the value codecs.
+
+- **The file is Postman's.** Postman 12 already defines `kafka-request`, and its schema refuses a
+  field it does not know. preman reads Postman's fields as Postman writes them: `mode`
+  (`producer` or `consumer`), `url` (the bootstrap servers), `auth` (`type: sasl` with
+  `mechanism`, `username` and `password`), `settings` (`secureConnection`, `strictSSL`,
+  `compression`), `acknowledgements`, `schema` (`source: url` is the schema registry), `scripts`
+  (`beforeProduce`, `afterProduce`) and `messages`, each a `kafka-message` with `topic`, `key` and
+  `value` (`contentType` `text`, `json`, `hex` or `base64`, and `content`), `headers`,
+  `partition` and `timestamp`. No `key` means the partitioner picks; no `value` is a tombstone.
+  The consumer's `topics`, `startPosition` and `stopAfter` are read too, so the kind is whole,
+  though running a consumer fails with a plain "not yet". preman never rewrites a file it runs,
+  so a file Postman wrote stays one Postman opens.
+- **preman's own fields are one key, `preman`, on a message.** Postman has no way to say that a
+  value is protobuf or Avro, so a message may carry
+  `preman: { key: …, value: { format: protobuf, proto: <file>, message: <type> } }` or
+  `{ format: avro, subject?: …, schemaId?: … }`; its `content` is then the JSON to encode. That is
+  the only addition. Postman refuses a message with it, so lint warns `kafka-preman-fields` on
+  each one, and a request without it stays valid for both tools.
 
 - **Transport.** rskafka's `transport-tls` takes a `rustls::ClientConfig`, and preman hands it the
   one `preman_tls::config::client_config` builds for HTTP and gRPC, so `--ssl-*`, extra CAs and a
@@ -16,13 +33,15 @@ and the value codecs.
   `SCRAM-SHA-256` and `SCRAM-SHA-512`, over plaintext or TLS.
 - **Compression.** rskafka's default codecs stay on (gzip, lz4, snappy, zstd). preman writes
   uncompressed records, but a read must decode whatever a Java producer wrote.
-- **Partitioning.** `partition: by-key` is preman's own murmur2, the Java client's
-  `Utils.murmur2` and `toPositive(hash) % partitions`. A record with no key goes to partition 0;
-  preman sends one record, so the Java client's sticky batch has nothing to stick to.
-- **Values.** `json`, `text`, `proto` (through `preman-protobuf`) and `avro`. Avro is written and
-  read in the Confluent wire format, a zero byte and a four-byte schema id before the datum, with
-  the schema fetched from the registry by subject or id; the JSON-to-Avro conversion is preman's,
-  guided by the schema.
+- **Partitioning.** A message without `partition` goes where preman's own murmur2 puts its key:
+  the Java client's `Utils.murmur2` and `toPositive(hash) % partitions`. A message with no key
+  goes to partition 0; preman sends one record at a time, so the Java client's sticky batch has
+  nothing to stick to.
+- **Values.** Postman's four content types, plus protobuf (through `preman-protobuf`) and Avro
+  under `preman`. Avro is written and read in the Confluent wire format, a zero byte and a
+  four-byte schema id before the datum, with the schema fetched from the registry by `schemaId`
+  or by subject (`<topic>-value` or `<topic>-key` unless named); the JSON-to-Avro conversion is
+  preman's, guided by the schema.
 - **Reads never join a consumer group.** A read asks each partition for records from an offset it
   chose (earliest, latest, a timestamp, or a number) with plain `Fetch` requests. It never sends
   `JoinGroup`, `SyncGroup` or `OffsetCommit`, so it never takes partitions from a service's
@@ -114,7 +133,12 @@ not take the engine down, and a window must not try to draw a million rows.
   deadline. preman sets that deadline and names the cause from the error, so a wrong password
   takes the deadline to report, not a moment.
 - No OAUTHBEARER, GSSAPI (Kerberos) or AWS IAM login in this version, no idempotent or
-  transactional produce, and no record batches of more than one record.
+  transactional produce, and no record batches of more than one record. Of Postman's auth types
+  preman runs `noauth`, `inherit` and `sasl`; lint marks the rest as errors.
+- rskafka always waits for every in-sync replica, so `acknowledgements: none` or `leader` runs as
+  `all`, with a warning that says so.
+- Running a consumer is the next phase; until it lands, a consumer request fails with exit `1` and
+  a group run counts it as errored, not skipped, because the kind alone does not say the mode.
 - lz4 and zstd are C code, compiled like ring and QuickJS already are.
 - Without a group preman cannot show a group's lag or start where a group stopped; a read starts
   from the offset the request names.

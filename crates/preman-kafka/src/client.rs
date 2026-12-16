@@ -14,7 +14,11 @@ const MAX_BACKOFF: Duration = Duration::from_secs(1);
 const BACKOFF_BASE: f64 = 2.0;
 /// rskafka names a refused login with this protocol error; preman says it in words.
 const SASL_REFUSED: &str = "SaslAuthenticationFailed";
-const TLS_MARKERS: [&str; 3] = ["received fatal alert", "invalid peer certificate", "tls handshake"];
+const TLS_MARKERS: [&str; 3] = [
+    "received fatal alert",
+    "invalid peer certificate",
+    "tls handshake",
+];
 /// Postman's SASL mechanisms.
 pub const SASL_MECHANISMS: [&str; 3] = ["plain", "scram-sha-256", "scram-sha-512"];
 
@@ -66,7 +70,9 @@ pub async fn connect(options: ConnectOptions<'_>) -> Result<Client, PremanError>
         });
     if let Some(certs) = options.tls {
         let config = preman_tls::config::client_config(certs, &[]).map_err(|error| {
-            PremanError::new(format!("the TLS settings for Kafka cannot be used: {error}"))
+            PremanError::new(format!(
+                "the TLS settings for Kafka cannot be used: {error}"
+            ))
         })?;
         builder = builder.tls_config(Arc::new(config));
     }

@@ -172,6 +172,11 @@ descriptor`. See [Protos](protos.md).
 - HTTP requests, including multipart form-data uploads, structured `urlencoded`, binary, and
   GraphQL bodies
 - Server-sent event streams, shown event by event as they arrive in the app and buffered by the CLI
+- Kafka produce from a Postman `kafka-request` in producer mode: `text`, `json`, `hex` and
+  `base64` keys and values, plus protobuf and Avro (with a schema registry) through a message's
+  `preman` key; the key's partition as the Java client picks it, headers, SASL `PLAIN` and
+  `SCRAM`, and TLS from the same certificate options. `afterProduce` scripts read the written
+  records through `pm.response.json()` and `pm.response.messages`
 - Collections and folders in Postman order
 - Repeated collection runs with JSON or CSV iteration data
 - Postman environments, globals, collection variables, and the
@@ -185,8 +190,9 @@ descriptor`. See [Protos](protos.md).
 - Environment writeback and JSON output for CI
 - JUnit reports for GitLab, Jenkins, and other CI test-report consumers
 
-Streaming gRPC and request kinds other than gRPC and HTTP are not supported. Unsupported items in a
-collection run are reported instead of being executed.
+Streaming gRPC, Kafka consumers, and request kinds other than gRPC, HTTP and Kafka are not
+supported. Unsupported items in a collection run are reported instead of being executed; the
+desktop app does not open Kafka requests yet.
 
 See [the reference](../reference.md) for selection rules, variable precedence, protocol behavior,
 scripts, assertions, exit codes, and schema resolution.

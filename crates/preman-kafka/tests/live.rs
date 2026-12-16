@@ -57,7 +57,10 @@ fn given_a_live_cluster_when_a_record_is_produced_then_the_broker_acknowledges_i
         println!("skipped: PREMAN_KAFKA_BROKERS is not set");
         return;
     };
-    let brokers: Vec<String> = brokers.split(',').map(|broker| broker.trim().to_owned()).collect();
+    let brokers: Vec<String> = brokers
+        .split(',')
+        .map(|broker| broker.trim().to_owned())
+        .collect();
     let tls_wanted = setting(&settings, "TLS").is_some_and(|value| value == "true" || value == "1");
     let ca = setting(&settings, "CA_PEM").map(|ca| {
         if ca.starts_with(PEM_START) {
@@ -72,8 +75,12 @@ fn given_a_live_cluster_when_a_record_is_produced_then_the_broker_acknowledges_i
     };
     let sasl = setting(&settings, "SASL_MECHANISM").map(|mechanism| Sasl {
         mechanism: SaslMechanism::parse(mechanism).expect("a known SASL mechanism"),
-        username: setting(&settings, "USERNAME").unwrap_or_default().to_owned(),
-        password: setting(&settings, "PASSWORD").unwrap_or_default().to_owned(),
+        username: setting(&settings, "USERNAME")
+            .unwrap_or_default()
+            .to_owned(),
+        password: setting(&settings, "PASSWORD")
+            .unwrap_or_default()
+            .to_owned(),
     });
     let given_topic = setting(&settings, "TOPIC").map(str::to_owned);
     let runtime = tokio::runtime::Builder::new_current_thread()

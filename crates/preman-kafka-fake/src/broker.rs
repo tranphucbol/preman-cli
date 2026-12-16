@@ -80,7 +80,12 @@ impl State {
     fn next_offset(&self, topic: &str, partition: i32) -> i64 {
         self.logs
             .get(topic)
-            .map(|records| records.iter().filter(|record| record.partition == partition).count())
+            .map(|records| {
+                records
+                    .iter()
+                    .filter(|record| record.partition == partition)
+                    .count()
+            })
             .unwrap_or_default() as i64
     }
 }
@@ -123,7 +128,10 @@ pub(crate) async fn serve(
 }
 
 async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, state: Arc<Mutex<State>>) {
-    let needs_login = state.lock().map(|state| state.login.is_some()).unwrap_or(false);
+    let needs_login = state
+        .lock()
+        .map(|state| state.login.is_some())
+        .unwrap_or(false);
     let mut session = Session {
         logged_in: !needs_login,
         handshaken: false,
@@ -279,8 +287,8 @@ fn produce(state: &mut State, request: ProduceRequest) -> ProduceResponse {
                     };
                     let base = state.next_offset(&name, data.index);
                     let log = state.logs.entry(name.clone()).or_default();
-                    let mut offset = base;
-                    for record in sets.into_iter().flat_map(|set| set.records) {
+                    let records = sets.into_iter().flat_map(|set| set.records);
+                    for (offset, record) in (base..).zip(records) {
                         log.push(StoredRecord {
                             partition: data.index,
                             offset,
@@ -295,7 +303,6 @@ fn produce(state: &mut State, request: ProduceRequest) -> ProduceResponse {
                                 .collect(),
                             timestamp: record.timestamp,
                         });
-                        offset += 1;
                     }
                     response.with_error_code(NONE).with_base_offset(base)
                 })

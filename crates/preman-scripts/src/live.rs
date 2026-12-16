@@ -854,7 +854,12 @@ impl LiveRequest {
         }
     }
 
-    pub fn kafka(url: Url, topic: impl Into<String>, headers: Vec<Property>, body: LiveBody) -> Self {
+    pub fn kafka(
+        url: Url,
+        topic: impl Into<String>,
+        headers: Vec<Property>,
+        body: LiveBody,
+    ) -> Self {
         Self::Kafka {
             url,
             topic: topic.into(),

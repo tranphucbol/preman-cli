@@ -53,7 +53,9 @@ fn record(key: Option<&str>, value: &str) -> OutgoingRecord {
 }
 
 fn ssl(name: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ssl").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/ssl")
+        .join(name);
     std::fs::read(path).expect("fixture certificate")
 }
 
@@ -65,7 +67,9 @@ fn given_a_keyed_record_when_produced_then_it_lands_where_the_java_client_would_
         let mut outgoing = record(Some("user-42"), "{\"id\": 1}");
         outgoing.headers = vec![("trace".to_owned(), b"t-1".to_vec())];
         outgoing.timestamp_ms = Some(1_700_000_000_000);
-        produce(&client, "", outgoing, Compression::None, TIMEOUT).await.unwrap()
+        produce(&client, "", outgoing, Compression::None, TIMEOUT)
+            .await
+            .unwrap()
     });
     assert_eq!(written.partition, partition_for_key(b"user-42", PARTITIONS));
     assert_eq!(written.offset, 0);
@@ -75,7 +79,10 @@ fn given_a_keyed_record_when_produced_then_it_lands_where_the_java_client_would_
     assert_eq!(stored[0].partition, written.partition);
     assert_eq!(stored[0].key.as_deref(), Some(&b"user-42"[..]));
     assert_eq!(stored[0].value.as_deref(), Some(&b"{\"id\": 1}"[..]));
-    assert_eq!(stored[0].headers, vec![("trace".to_owned(), Some(b"t-1".to_vec()))]);
+    assert_eq!(
+        stored[0].headers,
+        vec![("trace".to_owned(), Some(b"t-1".to_vec()))]
+    );
     assert_eq!(stored[0].timestamp, 1_700_000_000_000);
 }
 
@@ -88,7 +95,9 @@ fn given_two_records_on_one_partition_when_produced_then_the_offsets_count_up() 
         for value in ["a", "b"] {
             let mut outgoing = record(None, value);
             outgoing.partition = Some(2);
-            let written = produce(&client, "", outgoing, Compression::None, TIMEOUT).await.unwrap();
+            let written = produce(&client, "", outgoing, Compression::None, TIMEOUT)
+                .await
+                .unwrap();
             offsets.push((written.partition, written.offset));
         }
         offsets
@@ -105,7 +114,9 @@ fn given_no_key_and_no_value_when_produced_then_a_tombstone_goes_to_partition_ze
             topic: TOPIC.to_owned(),
             ..OutgoingRecord::default()
         };
-        produce(&client, "", outgoing, Compression::None, TIMEOUT).await.unwrap()
+        produce(&client, "", outgoing, Compression::None, TIMEOUT)
+            .await
+            .unwrap()
     });
     assert_eq!(written.partition, 0);
     assert_eq!(broker.records(TOPIC)[0].value, None);
@@ -118,10 +129,14 @@ fn given_an_unknown_topic_or_partition_when_produced_then_it_is_a_transport_fail
         let client = connect(plain(broker.address())).await.unwrap();
         let mut missing = record(None, "x");
         missing.topic = "payments.created".to_owned();
-        let unknown = produce(&client, "", missing, Compression::None, TIMEOUT).await.unwrap_err();
+        let unknown = produce(&client, "", missing, Compression::None, TIMEOUT)
+            .await
+            .unwrap_err();
         let mut far = record(None, "x");
         far.partition = Some(PARTITIONS);
-        let outside = produce(&client, "", far, Compression::None, TIMEOUT).await.unwrap_err();
+        let outside = produce(&client, "", far, Compression::None, TIMEOUT)
+            .await
+            .unwrap_err();
         (unknown, outside)
     });
     assert_eq!(unknown.exit_code, Exit::Transport);
@@ -161,8 +176,15 @@ fn given_a_plain_login_when_the_password_is_right_or_wrong_then_only_the_right_o
     assert!(good.is_ok(), "{good:?}");
     let bad = bad.unwrap_err();
     assert_eq!(bad.exit_code, Exit::Transport);
-    assert!(bad.message.ends_with("refused the SASL login"), "{}", bad.message);
-    assert!(!bad.details.join("\n").contains("wrong"), "the password leaked");
+    assert!(
+        bad.message.ends_with("refused the SASL login"),
+        "{}",
+        bad.message
+    );
+    assert!(
+        !bad.details.join("\n").contains("wrong"),
+        "the password leaked"
+    );
 }
 
 #[test]
@@ -218,7 +240,10 @@ fn given_nothing_listening_when_connecting_then_it_is_a_transport_failure() {
         .map(|_| ())
         .unwrap_err();
     assert_eq!(error.exit_code, Exit::Transport);
-    assert_eq!(error.message, format!("could not connect to Kafka at 127.0.0.1:{port}"));
+    assert_eq!(
+        error.message,
+        format!("could not connect to Kafka at 127.0.0.1:{port}")
+    );
 }
 
 #[test]

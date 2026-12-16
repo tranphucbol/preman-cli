@@ -12,8 +12,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-pub use broker::StoredRecord;
 use broker::State;
+pub use broker::StoredRecord;
 pub use registry::FakeRegistry;
 use tokio::sync::oneshot;
 
@@ -43,7 +43,11 @@ impl FakeBroker {
         let listener = std::net::TcpListener::bind(("127.0.0.1", options.port))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
-        let acceptor = options.tls.as_ref().map(|(cert, key)| broker::acceptor(cert, key)).transpose()?;
+        let acceptor = options
+            .tls
+            .as_ref()
+            .map(|(cert, key)| broker::acceptor(cert, key))
+            .transpose()?;
         let state = Arc::new(Mutex::new(State::new(&options, address)));
         let (stop, stopped) = oneshot::channel();
         let served = Arc::clone(&state);

@@ -158,9 +158,10 @@ fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
     out.insert("ok".into(), outcome.failure.is_none().into());
     out.insert(
         "failure".into(),
-        outcome.failure.as_ref().map_or(Value::Null, |failure| {
-            json!({ "message": failure.message, "details": failure.details })
-        }),
+        outcome.failure.as_ref().map_or(
+            Value::Null,
+            |failure| json!({ "message": failure.message, "details": failure.details }),
+        ),
     );
     out.insert("durationMs".into(), duration(outcome.duration_ms));
     let written: Vec<Value> = outcome.written.iter().map(KafkaWritten::to_json).collect();

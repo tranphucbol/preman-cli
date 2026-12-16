@@ -109,9 +109,8 @@ async fn produce_now(
             .map_or(UNKEYED_PARTITION, |key| partition_for_key(key, partitions)),
     };
     let timestamp_ms = record.timestamp_ms.unwrap_or_else(now_ms);
-    let timestamp = DateTime::<Utc>::from_timestamp_millis(timestamp_ms).ok_or_else(|| {
-        PremanError::new(format!("timestamp {timestamp_ms} is out of range"))
-    })?;
+    let timestamp = DateTime::<Utc>::from_timestamp_millis(timestamp_ms)
+        .ok_or_else(|| PremanError::new(format!("timestamp {timestamp_ms} is out of range")))?;
     let wire = Record {
         key: record.key,
         value: record.value,
@@ -151,21 +150,25 @@ async fn partition_count(client: &Client, topic: &str) -> Result<i32, PremanErro
         Some(found) if !found.partitions.is_empty() => {
             Ok(i32::try_from(found.partitions.len()).unwrap_or(i32::MAX))
         }
-        _ => Err(
-            PremanError::new(format!("topic \"{topic}\" does not exist on the Kafka cluster"))
-                .with_exit_code(Exit::Transport),
-        ),
+        _ => Err(PremanError::new(format!(
+            "topic \"{topic}\" does not exist on the Kafka cluster"
+        ))
+        .with_exit_code(Exit::Transport)),
     }
 }
 
 fn broker_error(topic: &str, cause: &str) -> PremanError {
-    PremanError::new(format!("the Kafka broker refused the record for \"{topic}\""))
-        .with_details([cause.to_owned()])
-        .with_exit_code(Exit::Transport)
+    PremanError::new(format!(
+        "the Kafka broker refused the record for \"{topic}\""
+    ))
+    .with_details([cause.to_owned()])
+    .with_exit_code(Exit::Transport)
 }
 
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
 }

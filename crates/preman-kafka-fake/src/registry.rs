@@ -77,7 +77,10 @@ async fn serve(listener: tokio::net::TcpListener, schemas: Arc<Vec<(String, u32,
         tokio::spawn(async move {
             let mut request = Vec::new();
             let mut chunk = [0_u8; READ_CHUNK];
-            while !request.windows(HEADER_END.len()).any(|window| window == HEADER_END) {
+            while !request
+                .windows(HEADER_END.len())
+                .any(|window| window == HEADER_END)
+            {
                 match socket.read(&mut chunk).await {
                     Ok(0) | Err(_) => return,
                     Ok(read) => request.extend_from_slice(&chunk[..read]),
@@ -106,9 +109,9 @@ fn route(path: &str, schemas: &[(String, u32, String)]) -> (&'static str, String
         .map(|(subject, id, schema)| (subject.as_str(), (*id, schema.as_str())))
         .collect();
     let found = match segments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["subjects", subject, "versions", "latest"] => by_subject
-            .get(subject)
-            .map(|(id, schema)| json!({"subject": subject, "version": 1, "id": id, "schema": schema})),
+        ["subjects", subject, "versions", "latest"] => by_subject.get(subject).map(
+            |(id, schema)| json!({"subject": subject, "version": 1, "id": id, "schema": schema}),
+        ),
         ["schemas", "ids", id] => schemas
             .iter()
             .find(|(_, known, _)| known.to_string() == id)

@@ -30,7 +30,10 @@ fn kafka_ws() -> Result<Clone, Failure> {
 
 fn broker(plain_login: Option<(&str, &str)>) -> Result<FakeBroker, Failure> {
     Ok(FakeBroker::start(FakeBrokerOptions {
-        topics: vec![(ORDERS.to_owned(), ORDER_PARTITIONS), (PAYMENTS.to_owned(), 1)],
+        topics: vec![
+            (ORDERS.to_owned(), ORDER_PARTITIONS),
+            (PAYMENTS.to_owned(), 1),
+        ],
         plain_login: plain_login.map(|(user, password)| (user.to_owned(), password.to_owned())),
         ..FakeBrokerOptions::default()
     })?)
@@ -66,7 +69,11 @@ fn given_a_postman_only_producer_when_run_then_the_keyed_record_lands_on_the_jav
     let broker = broker(None)?;
     let before = std::fs::read(ws.path(ORDER_CREATED))?;
 
-    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &broker.address())]);
+    let result = run(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &broker.address())],
+    );
 
     assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
     let outcome = kafka(&result);
@@ -82,7 +89,8 @@ fn given_a_postman_only_producer_when_run_then_the_keyed_record_lands_on_the_jav
         stored[0].headers,
         vec![("source".to_owned(), Some(b"preman".to_vec()))]
     );
-    let value: serde_json::Value = serde_json::from_slice(stored[0].value.as_deref().unwrap_or_default())?;
+    let value: serde_json::Value =
+        serde_json::from_slice(stored[0].value.as_deref().unwrap_or_default())?;
     assert_eq!(value["amount"], 1500);
     assert_eq!(std::fs::read(ws.path(ORDER_CREATED))?, before);
     Ok(())
@@ -94,7 +102,11 @@ fn given_a_failing_pm_test_when_run_then_the_record_is_written_and_it_exits_four
     let ws = kafka_ws()?;
     let broker = broker(None)?;
 
-    let result = run(&ws, "shop/Wrong Amount", &[("kafkaBrokers", &broker.address())]);
+    let result = run(
+        &ws,
+        "shop/Wrong Amount",
+        &[("kafkaBrokers", &broker.address())],
+    );
 
     assert_eq!(result.exit_code, Exit::Test);
     let outcome = kafka(&result);
@@ -109,7 +121,11 @@ fn given_no_broker_listening_when_run_then_it_exits_two_and_skips_after_produce(
     let ws = kafka_ws()?;
     let closed = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
 
-    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &closed.to_string())]);
+    let result = run(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &closed.to_string())],
+    );
 
     assert_eq!(result.exit_code, Exit::Transport);
     let outcome = kafka(&result);
@@ -140,7 +156,11 @@ fn given_a_topic_the_cluster_lacks_when_run_then_it_exits_two() -> Result<(), Fa
         ..FakeBrokerOptions::default()
     })?;
 
-    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &broker.address())]);
+    let result = run(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &broker.address())],
+    );
 
     assert_eq!(result.exit_code, Exit::Transport);
     let failure = kafka(&result).failure.as_ref().expect("a refused topic");
@@ -157,7 +177,11 @@ fn given_a_protobuf_value_when_run_then_the_broker_stores_the_encoded_message()
     let ws = kafka_ws()?;
     let broker = broker(None)?;
 
-    let result = run(&ws, "shop/Order Proto", &[("kafkaBrokers", &broker.address())]);
+    let result = run(
+        &ws,
+        "shop/Order Proto",
+        &[("kafkaBrokers", &broker.address())],
+    );
 
     assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
     let stored = broker.records(ORDERS);
@@ -165,7 +189,9 @@ fn given_a_protobuf_value_when_run_then_the_broker_stores_the_encoded_message()
     let value = stored[0].value.clone().unwrap_or_default();
     assert_eq!(value.first(), Some(&ORDER_ID_TAG));
     assert!(
-        value.windows(b"order-1003".len()).any(|window| window == b"order-1003"),
+        value
+            .windows(b"order-1003".len())
+            .any(|window| window == b"order-1003"),
         "{value:?}"
     );
     Ok(())
@@ -177,8 +203,11 @@ fn given_an_avro_value_and_a_registry_when_run_then_the_value_is_in_the_confluen
     let ws = kafka_ws()?;
     let broker = broker(None)?;
     let schema = std::fs::read_to_string(ws.path("avro/payment.avsc"))?;
-    let registry =
-        FakeRegistry::start(vec![(format!("{PAYMENTS}-value"), PAYMENT_SCHEMA_ID, schema)])?;
+    let registry = FakeRegistry::start(vec![(
+        format!("{PAYMENTS}-value"),
+        PAYMENT_SCHEMA_ID,
+        schema,
+    )])?;
 
     let result = run(
         &ws,
@@ -190,12 +219,18 @@ fn given_an_avro_value_and_a_registry_when_run_then_the_value_is_in_the_confluen
     );
 
     assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
-    let value = broker.records(PAYMENTS)[0].value.clone().unwrap_or_default();
+    let value = broker.records(PAYMENTS)[0]
+        .value
+        .clone()
+        .unwrap_or_default();
     let mut header = vec![0];
     header.extend_from_slice(&PAYMENT_SCHEMA_ID.to_be_bytes());
     assert_eq!(&value[..CONFLUENT_HEADER_BYTES], header.as_slice());
     // "pay-1" as an Avro string: zig-zag length 5 (0x0a), then the bytes.
-    assert_eq!(&value[CONFLUENT_HEADER_BYTES..CONFLUENT_HEADER_BYTES + 6], b"\x0apay-1");
+    assert_eq!(
+        &value[CONFLUENT_HEADER_BYTES..CONFLUENT_HEADER_BYTES + 6],
+        b"\x0apay-1"
+    );
     Ok(())
 }
 
@@ -214,18 +249,27 @@ fn given_a_sasl_plain_login_when_run_then_it_writes_and_a_wrong_password_exits_t
     let right = run(
         &ws,
         "shop/Order Created",
-        &[("kafkaBrokers", &broker.address()), ("kafkaPassword", "secret")],
+        &[
+            ("kafkaBrokers", &broker.address()),
+            ("kafkaPassword", "secret"),
+        ],
     );
     let wrong = run(
         &ws,
         "shop/Order Created",
-        &[("kafkaBrokers", &broker.address()), ("kafkaPassword", "nope")],
+        &[
+            ("kafkaBrokers", &broker.address()),
+            ("kafkaPassword", "nope"),
+        ],
     );
 
     assert_eq!(right.exit_code, Exit::Ok, "{:?}", right.outcome);
     assert_eq!(wrong.exit_code, Exit::Transport);
     let failure = kafka(&wrong).failure.as_ref().expect("a refused login");
-    assert!(failure.message.contains("refused the SASL login"), "{failure:?}");
+    assert!(
+        failure.message.contains("refused the SASL login"),
+        "{failure:?}"
+    );
     assert!(!format!("{failure:?}").contains("nope"));
     assert_eq!(broker.records(ORDERS).len(), 1);
     Ok(())

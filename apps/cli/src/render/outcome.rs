@@ -8,11 +8,11 @@ use preman_http::invoke::NO_RESPONSE_STATUS;
 use preman_protobuf::json::{parse, stringify};
 use preman_protobuf::jsval::js_trim;
 use preman_report::{origin_tag, to_fixed};
+use preman_runner::outcome::KafkaRunOutcome;
 use preman_runner::{
     BailReason, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, ItemStatus,
     RunOutcome,
 };
-use preman_runner::outcome::KafkaRunOutcome;
 use preman_scripts::send::HeaderValue;
 use preman_scripts::tests::{TestResult, TestStatus, count_tests};
 use regex::{Captures, Regex};
@@ -158,7 +158,11 @@ fn kafka_label(outcome: &KafkaRunOutcome) -> String {
 
 fn kafka_status_label(outcome: &KafkaRunOutcome, exit: Exit, ms: &str) -> String {
     if outcome.failure.is_some() {
-        return format!("{} {}", red(&format!("✗ {KAFKA_NOT_WRITTEN_LABEL}")), dim(ms));
+        return format!(
+            "{} {}",
+            red(&format!("✗ {KAFKA_NOT_WRITTEN_LABEL}")),
+            dim(ms)
+        );
     }
     let label = kafka_label(outcome);
     if exit == Exit::Ok {

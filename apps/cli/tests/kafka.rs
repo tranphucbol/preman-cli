@@ -61,9 +61,15 @@ fn given_a_reachable_broker_when_a_producer_runs_then_it_prints_where_the_record
 
     let printed = stdout(&output);
     assert_eq!(output.status.code(), Some(0), "{printed}");
-    assert!(printed.contains("shop/Order Created  →  PRODUCE orders"), "{printed}");
+    assert!(
+        printed.contains("shop/Order Created  →  PRODUCE orders"),
+        "{printed}"
+    );
     assert!(printed.contains("✓ WRITTEN 1"), "{printed}");
-    assert!(printed.contains("orders · partition 0 · offset 0"), "{printed}");
+    assert!(
+        printed.contains("orders · partition 0 · offset 0"),
+        "{printed}"
+    );
     assert!(printed.contains("1 test · 1 passed"), "{printed}");
 }
 
@@ -89,5 +95,8 @@ fn given_no_broker_when_a_producer_runs_then_it_prints_not_written_and_exits_2()
     let printed = stdout(&output);
     assert_eq!(output.status.code(), Some(2), "{printed}");
     assert!(printed.contains("✗ NOT WRITTEN"), "{printed}");
-    assert!(printed.contains("could not connect to Kafka at"), "{printed}");
+    assert!(
+        printed.contains("could not connect to Kafka at"),
+        "{printed}"
+    );
 }

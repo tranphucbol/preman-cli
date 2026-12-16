@@ -84,7 +84,9 @@ pub(crate) fn run_kafka_request(
         iteration_count,
         save,
     } = run;
-    let mode = field(request, "mode").and_then(Yaml::as_str).unwrap_or_default();
+    let mode = field(request, "mode")
+        .and_then(Yaml::as_str)
+        .unwrap_or_default();
     if mode == CONSUMER_MODE {
         return Err(PremanError::new(format!(
             "\"{}\" reads from Kafka, which preman does not run yet",
@@ -103,11 +105,10 @@ pub(crate) fn run_kafka_request(
         _ => Vec::new(),
     };
     if messages.is_empty() {
-        return Err(PremanError::new(format!(
-            "\"{}\" has no messages to produce",
-            entry.name
-        ))
-        .with_details(["add a message under messages, with a topic and a value"]));
+        return Err(
+            PremanError::new(format!("\"{}\" has no messages to produce", entry.name))
+                .with_details(["add a message under messages, with a topic and a value"]),
+        );
     }
 
     let request_script_list = request_scripts(request);
@@ -170,7 +171,11 @@ pub(crate) fn run_kafka_request(
             .is_none_or(|kind| !kind.trim().eq_ignore_ascii_case(INHERIT_AUTH))
     });
     let auth = resolve_auth(entry, own_auth);
-    let sasl = match render_sasl(auth.as_ref().map(|auth| &auth.auth), store, &mut SharedFaker)? {
+    let sasl = match render_sasl(
+        auth.as_ref().map(|auth| &auth.auth),
+        store,
+        &mut SharedFaker,
+    )? {
         None => None,
         Some(credentials) => Some(Sasl {
             mechanism: SaslMechanism::parse(&credentials.mechanism).ok_or_else(|| {
@@ -178,7 +183,10 @@ pub(crate) fn run_kafka_request(
                     "SASL mechanism \"{}\" is not supported",
                     credentials.mechanism
                 ))
-                .with_details([format!("supported mechanisms: {}", SASL_MECHANISMS.join(", "))])
+                .with_details([format!(
+                    "supported mechanisms: {}",
+                    SASL_MECHANISMS.join(", ")
+                )])
             })?,
             username: credentials.username,
             password: credentials.password,
@@ -212,7 +220,15 @@ pub(crate) fn run_kafka_request(
         .iter()
         .enumerate()
         .map(|(index, message)| {
-            encode_message(machine, options, entry, store, registry.as_ref(), index, message)
+            encode_message(
+                machine,
+                options,
+                entry,
+                store,
+                registry.as_ref(),
+                index,
+                message,
+            )
         })
         .collect::<Result<Vec<_>, _>>()?;
     for message in &encoded {
@@ -406,7 +422,10 @@ fn live_request(broker: Option<&String>, message: &Yaml) -> Result<LiveRequest, 
         &format!("{BROKER_URL_SCHEME}{}", broker.map_or("", String::as_str)),
         Vec::new(),
     )?;
-    let topic = message.get("topic").and_then(Yaml::js_string).unwrap_or_default();
+    let topic = message
+        .get("topic")
+        .and_then(Yaml::js_string)
+        .unwrap_or_default();
     let headers = header_rows(message)
         .map(|(key, value)| Property::new(key, value))
         .collect();
@@ -462,7 +481,10 @@ fn header_rows(message: &Yaml) -> impl Iterator<Item = (String, String)> + '_ {
         .filter(|row| !matches!(row.get("disabled"), Some(Yaml::Bool(true))))
         .filter_map(|row| {
             let key = row.get("key").and_then(Yaml::js_string)?;
-            let value = row.get("value").and_then(Yaml::js_string).unwrap_or_default();
+            let value = row
+                .get("value")
+                .and_then(Yaml::js_string)
+                .unwrap_or_default();
             Some((key, value))
         })
 }
@@ -517,7 +539,10 @@ fn encode_message(
 ) -> Result<Encoded, PremanError> {
     let at = |what: String| format!("messages[{index}].{what}");
     let topic = resolve(
-        &message.get("topic").and_then(Yaml::js_string).unwrap_or_default(),
+        &message
+            .get("topic")
+            .and_then(Yaml::js_string)
+            .unwrap_or_default(),
         store,
         TOPIC_LABEL,
     )?;
@@ -616,7 +641,9 @@ fn encode_part(
     codec: Option<&Yaml>,
     content: &str,
 ) -> Result<(Vec<u8>, Json), PremanError> {
-    let format = codec.and_then(|codec| codec.get("format")).and_then(Yaml::as_str);
+    let format = codec
+        .and_then(|codec| codec.get("format"))
+        .and_then(Yaml::as_str);
     let Some(format) = format else {
         let raw_type = authored
             .get("contentType")
@@ -628,28 +655,40 @@ fn encode_part(
         })?;
         let bytes = content_bytes(content_type, content).map_err(PremanError::new)?;
         let display = match content_type {
-            ContentType::Json => serde_json::from_str(content)
-                .unwrap_or_else(|_| Json::String(content.to_owned())),
+            ContentType::Json => {
+                serde_json::from_str(content).unwrap_or_else(|_| Json::String(content.to_owned()))
+            }
             _ => Json::String(content.to_owned()),
         };
         return Ok((bytes, display));
     };
     let value: Json = serde_json::from_str(content).map_err(|error| {
-        PremanError::new(format!("the content of a {format} {} is not JSON", part.name()))
-            .with_details([error.to_string()])
+        PremanError::new(format!(
+            "the content of a {format} {} is not JSON",
+            part.name()
+        ))
+        .with_details([error.to_string()])
     })?;
     let codec = codec.unwrap_or(&Yaml::Null);
     let bytes = match format {
         PROTOBUF_FORMAT => {
-            let proto = codec.get("proto").and_then(Yaml::js_string).ok_or_else(|| {
-                PremanError::new("a protobuf codec names no proto file")
-                    .with_details(["set preman.<part>.proto to the .proto that defines the message"])
-            })?;
+            let proto = codec
+                .get("proto")
+                .and_then(Yaml::js_string)
+                .ok_or_else(|| {
+                    PremanError::new("a protobuf codec names no proto file").with_details([
+                        "set preman.<part>.proto to the .proto that defines the message",
+                    ])
+                })?;
             let proto = resolve(&proto, store, PROTO_LABEL)?;
-            let message = codec.get("message").and_then(Yaml::js_string).ok_or_else(|| {
-                PremanError::new("a protobuf codec names no message type")
-                    .with_details(["set preman.<part>.message to its full name, such as shop.v1.Order"])
-            })?;
+            let message = codec
+                .get("message")
+                .and_then(Yaml::js_string)
+                .ok_or_else(|| {
+                    PremanError::new("a protobuf codec names no message type").with_details([
+                        "set preman.<part>.message to its full name, such as shop.v1.Order",
+                    ])
+                })?;
             let path = schema_path_for(&proto, &entry.file_path);
             let include_dirs = options.resources.include_dirs_for(&path);
             let schema = load_from_proto_file(&path, &include_dirs)?;
@@ -662,7 +701,9 @@ fn encode_part(
                 ])
             })?;
             let schema_id = match codec.get("schemaId") {
-                Some(Yaml::Num(n)) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
+                Some(Yaml::Num(n))
+                    if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) =>
+                {
                     Some(*n as u32)
                 }
                 _ => None,
@@ -681,10 +722,10 @@ fn encode_part(
             avro::frame(found.id, &datum)
         }
         other => {
-            return Err(PremanError::new(format!(
-                "preman format \"{other}\" is not supported"
-            ))
-            .with_details([format!("supported: {PROTOBUF_FORMAT}, {AVRO_FORMAT}")]));
+            return Err(
+                PremanError::new(format!("preman format \"{other}\" is not supported"))
+                    .with_details([format!("supported: {PROTOBUF_FORMAT}, {AVRO_FORMAT}")]),
+            );
         }
     };
     Ok((bytes, value))

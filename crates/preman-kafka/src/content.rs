@@ -54,11 +54,12 @@ fn decode_hex(content: &str) -> Result<Vec<u8>, String> {
         .bytes()
         .filter(|byte| !byte.is_ascii_whitespace())
         .collect();
-    if digits.len() % 2 != 0 {
+    let (pairs, odd) = digits.as_chunks::<2>();
+    if !odd.is_empty() {
         return Err("is not valid hex: it has an odd number of digits".to_owned());
     }
-    digits
-        .chunks_exact(2)
+    pairs
+        .iter()
         .map(|pair| {
             let text = std::str::from_utf8(pair).unwrap_or_default();
             u8::from_str_radix(text, 16)
@@ -82,16 +83,25 @@ mod tests {
             content_bytes(ContentType::Hex, "de ad\nBE EF").unwrap(),
             [0xde, 0xad, 0xbe, 0xef]
         );
-        assert_eq!(
-            content_bytes(ContentType::Base64, "aGk=").unwrap(),
-            b"hi"
-        );
+        assert_eq!(content_bytes(ContentType::Base64, "aGk=").unwrap(), b"hi");
     }
 
     #[test]
     fn given_bad_hex_or_base64_when_decoded_then_the_error_says_why() {
-        assert!(content_bytes(ContentType::Hex, "abc").unwrap_err().contains("odd"));
-        assert!(content_bytes(ContentType::Hex, "zz").unwrap_err().contains("\"zz\""));
-        assert!(content_bytes(ContentType::Base64, "!!").unwrap_err().contains("base64"));
+        assert!(
+            content_bytes(ContentType::Hex, "abc")
+                .unwrap_err()
+                .contains("odd")
+        );
+        assert!(
+            content_bytes(ContentType::Hex, "zz")
+                .unwrap_err()
+                .contains("\"zz\"")
+        );
+        assert!(
+            content_bytes(ContentType::Base64, "!!")
+                .unwrap_err()
+                .contains("base64")
+        );
     }
 }

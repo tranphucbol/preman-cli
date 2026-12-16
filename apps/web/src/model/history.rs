@@ -372,10 +372,7 @@ pub fn sent_line(sent: &SentRequest) -> (&str, &str) {
     match sent {
         SentRequest::Http { method, url, .. } => (method, url),
         SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, method_path),
-        SentRequest::Kafka { brokers, .. } => (
-            crate::method::KAFKA_LABEL,
-            brokers.first().map_or("", String::as_str),
-        ),
+        SentRequest::Kafka { brokers, .. } => (crate::method::KAFKA_LABEL, brokers.first().map_or("", String::as_str)),
     }
 }
 

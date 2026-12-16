@@ -104,7 +104,10 @@ fn transport_message(outcome: &RunOutcome) -> String {
         RunOutcome::Grpc(grpc) => (&grpc.invoke.message, grpc.invoke.code_name.as_str()),
         RunOutcome::Http(http) => (&http.invoke.message, "no response"),
         RunOutcome::Kafka(kafka) => (
-            kafka.failure.as_ref().map_or(&EMPTY, |failure| &failure.message),
+            kafka
+                .failure
+                .as_ref()
+                .map_or(&EMPTY, |failure| &failure.message),
             "not written",
         ),
     };
