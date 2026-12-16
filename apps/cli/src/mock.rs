@@ -31,6 +31,7 @@ use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
 mod calls;
+mod code;
 
 const ROUTES_COMMAND: &str = "routes";
 const CALLS_COMMAND: &str = "calls";
@@ -62,6 +63,8 @@ Usage
   preman mock calls [options]                          the calls the mock received here, kept
                                                        in the app's history
   preman mock calls <id> [--as-command]                one kept call whole, or as curl
+  preman mock list                                     Postman's code mocks (postman/mocks/)
+  preman mock endpoints <mock>                         a code mock's // @endpoint comments
 
 Options
   -e, --env <name>         environment the example URLs resolve {{variables}} from
@@ -106,6 +109,12 @@ them only while the mock runs). A test reads them from the running mock itself:
 /__preman/ answers only this machine.
 
 HTTP/1.1 only: a gRPC client cannot call the mock.
+
+A code mock is Postman 12's: postman/mocks/<name>/config.yaml and one script per scenario. A
+<mock> is its slug, its folder's name or its manifest's name. Its script may require http, url,
+querystring, events, buffer, util, path, timers, crypto and assert (also as node:<name>), and
+ajv, atob, btoa, chai, cheerio, crypto-js, csv-parse/lib/sync, lodash, moment, tv4, uuid and
+xml2js; one that requires anything else needs Node, and preman lint says where.
 
 Exit codes
   0 stopped with Ctrl-C, or routes printed (conflicts included)
@@ -170,6 +179,8 @@ pub fn command(
     match rest.split_first() {
         Some((sub, rest)) if sub == ROUTES_COMMAND => routes(values, dir, rest, json),
         Some((sub, rest)) if sub == CALLS_COMMAND => calls::command(values, dir, rest, json),
+        Some((sub, [])) if sub == code::LIST_COMMAND => code::list(dir, json),
+        Some((sub, rest)) if sub == code::ENDPOINTS_COMMAND => code::endpoints(dir, rest, json),
         _ => serve(values, dir, rest, json),
     }
 }

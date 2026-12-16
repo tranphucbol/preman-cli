@@ -57,6 +57,16 @@ pub fn clone_ws() -> Clone {
     clone_of(FIXTURE_WS)
 }
 
+pub const FIXTURE_MOCKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/mocks");
+
+/// Copies one of `tests/fixtures/mocks` into the clone's `postman/mocks`.
+pub fn add_mock(clone: &Clone, name: &str) {
+    copy_tree(
+        &Path::new(FIXTURE_MOCKS).join(name),
+        &Path::new(&clone.root).join("postman/mocks").join(name),
+    );
+}
+
 /// `<root>/postman/collections/<segments...>`.
 pub fn collection_path(root: &str, segments: &[&str]) -> String {
     let mut parts = vec![root, "postman", "collections"];

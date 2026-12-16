@@ -29,6 +29,7 @@ use serde::Serialize;
 
 use preman_scripts::chain::{self, resolve_script_chain};
 
+use crate::code_mocks::{lint_code_mocks, report_of};
 use crate::command::request_scripts;
 use crate::spec_check::Compiled;
 use crate::specs::{SpecsView, describe_specs_in, linked_location};
@@ -68,6 +69,11 @@ pub mod rules {
     pub const KAFKA_PREMAN_FIELDS: &str = "kafka-preman-fields";
     pub const KAFKA_HEADER_REPEATED: &str = "kafka-header-repeated";
     pub const KAFKA_TOPIC_PATTERN: &str = "kafka-topic-pattern";
+    pub const MOCK_LEGACY: &str = "mock-legacy";
+    pub const MOCK_MANIFEST: &str = "mock-manifest";
+    pub const MOCK_NEEDS_NODE: &str = "mock-needs-node";
+    pub const MOCK_IGNORED: &str = "mock-ignored";
+    pub const MOCK_CONDITION_UNKNOWN: &str = "mock-condition-unknown";
 }
 
 /// `error` means the request cannot do what it says; `warning` means it will, but something the
@@ -95,6 +101,18 @@ pub struct LintFinding {
     /// report without them prints as it always has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<LintAt>,
+}
+
+impl LintFinding {
+    /// A finding about the workspace rather than one request's field.
+    pub fn workspace(
+        rule: &'static str,
+        severity: LintSeverity,
+        message: impl Into<String>,
+        remedy: impl Into<String>,
+    ) -> LintFinding {
+        finding(rule, severity, None, message, remedy)
+    }
 }
 
 /// A 1-based line and column in a field's text; the column counts UTF-16 code units.
@@ -1106,7 +1124,8 @@ pub fn lint_workspace_in(dir: &str, shared_root: &str) -> Result<LintReport, Pre
         })
         .collect();
 
-    let workspace = lint_specs(&view);
+    let mut workspace = lint_specs(&view);
+    workspace.extend(lint_code_mocks(&report_of(&ws)?));
     let all = || {
         workspace
             .iter()

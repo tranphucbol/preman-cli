@@ -13,11 +13,13 @@
 //! - [`command`]: a request copied back out as a `curl` or `grpcurl` command, scripts unrun.
 //! - [`migrate`]: a Postman cloud workspace fetched through Desktop's proxy and written out.
 //! - [`mock`]: the mock server's routes from a workspace's saved examples.
+//! - [`code_mocks`]: Postman 12's code mocks, which one a name means, and what needs Node.
 //! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
 //!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
+pub mod code_mocks;
 pub mod command;
 pub mod environments;
 pub mod flow_file;

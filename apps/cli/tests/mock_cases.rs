@@ -722,3 +722,82 @@ order: 1000
         assert_eq!(mock.interrupt(), Some(0));
     }
 }
+
+#[test]
+fn given_code_mocks_when_mock_list_then_runnable_and_node_only_are_told_apart() {
+    let case = Case::new();
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mocks/node-only"),
+        &case.root.join("postman/mocks/node-only"),
+    );
+    let output = case.preman(&["mock", "list"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let canonical = case.root.canonicalize().expect("the workspace exists");
+    let root = canonical.to_string_lossy();
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "workspace {root}
+
+code mocks
+  cart-api   Cart API   3 endpoints, scenarios default, slow, flaky  postman/mocks/cart-api
+  node-only  Node only  needs Node: require(\"fs\") at postman/mocks/node-only/default.js:2  postman/mocks/node-only
+"
+        )
+    );
+}
+
+#[test]
+fn given_code_mock_when_mock_list_json_then_manifest_fields_and_scenarios_listed() {
+    let case = Case::new();
+    let output = case.preman(&["mock", "list", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let report: Value = serde_json::from_str(&stdout(&output)).expect("JSON");
+    let cart = &report["mocks"][0];
+    assert_eq!(cart["name"], "cart-api");
+    assert_eq!(cart["title"], "Cart API");
+    assert_eq!(cart["enableSession"], true);
+    assert_eq!(cart["needsNode"], json!([]));
+    assert_eq!(
+        cart["scenarios"][2],
+        json!({
+            "name": "flaky",
+            "path": "./flaky.js",
+            "file": "postman/mocks/cart-api/flaky.js",
+            "default": false,
+            "conditions": { "error": { "status_code": 503 } },
+            "missing": false
+        })
+    );
+}
+
+#[test]
+fn given_code_mock_when_mock_endpoints_then_comments_listed_with_lines() {
+    let case = Case::new();
+    let output = case.preman(&["mock", "endpoints", "Cart API"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let canonical = case.root.canonicalize().expect("the workspace exists");
+    let root = canonical.to_string_lossy();
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "workspace {root}
+
+cart-api  postman/mocks/cart-api/default.js
+  POST   /cart/items  line 15
+  GET    /cart        line 27
+  POST   /checkout    line 32
+"
+        )
+    );
+}
+
+#[test]
+fn given_unknown_mock_when_mock_endpoints_then_exit_1_naming_the_mocks() {
+    let case = Case::new();
+    let output = case.preman(&["mock", "endpoints", "nope"]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(text.contains("no code mock named \"nope\""), "{text}");
+    assert!(text.contains("code mocks: cart-api"), "{text}");
+}
