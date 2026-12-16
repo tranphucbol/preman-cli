@@ -25,6 +25,8 @@ preman-grpc = { path = "crates/preman-grpc" }
 preman-http = { path = "crates/preman-http" }
 preman-import = { path = "crates/preman-import" }
 preman-json = { path = "crates/preman-json" }
+preman-kafka = { path = "crates/preman-kafka" }
+preman-kafka-fake = { path = "crates/preman-kafka-fake" }
 preman-postman = { path = "crates/preman-postman" }
 preman-protobuf = { path = "crates/preman-protobuf" }
 preman-history = { path = "crates/preman-history" }

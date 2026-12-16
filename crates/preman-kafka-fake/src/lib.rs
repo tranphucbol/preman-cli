@@ -1,0 +1,95 @@
+//! An in-process Kafka broker for tests (record 124): one node that answers the requests a
+//! producer sends (ApiVersions, Metadata, Produce, and a SASL PLAIN login) and keeps every record
+//! it is given in memory. A second listener plays a Confluent schema registry.
+//!
+//! It is not Kafka. It has no replication, no fetch and no groups; it exists so preman's Kafka
+//! tests run without Docker and without a cluster.
+
+mod broker;
+mod registry;
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+pub use broker::StoredRecord;
+use broker::State;
+pub use registry::FakeRegistry;
+use tokio::sync::oneshot;
+
+/// What the fake broker serves.
+#[derive(Debug, Clone, Default)]
+pub struct FakeBrokerOptions {
+    /// Topic names and their partition counts.
+    pub topics: Vec<(String, i32)>,
+    /// When set, every connection must log in with SASL PLAIN as this user and password.
+    pub plain_login: Option<(String, String)>,
+    /// When set, the listener speaks TLS with this certificate chain and key (PEM).
+    pub tls: Option<(Vec<u8>, Vec<u8>)>,
+    /// The port to listen on; 0 picks a free one.
+    pub port: u16,
+}
+
+/// A running fake broker. It stops when dropped.
+pub struct FakeBroker {
+    address: SocketAddr,
+    state: Arc<Mutex<State>>,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl FakeBroker {
+    pub fn start(options: FakeBrokerOptions) -> std::io::Result<Self> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", options.port))?;
+        listener.set_nonblocking(true)?;
+        let address = listener.local_addr()?;
+        let acceptor = options.tls.as_ref().map(|(cert, key)| broker::acceptor(cert, key)).transpose()?;
+        let state = Arc::new(Mutex::new(State::new(&options, address)));
+        let (stop, stopped) = oneshot::channel();
+        let served = Arc::clone(&state);
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the fake broker's runtime starts");
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener)
+                    .expect("the fake broker's listener registers");
+                tokio::select! {
+                    () = broker::serve(listener, served, acceptor) => {}
+                    _ = stopped => {}
+                }
+            });
+        });
+        Ok(Self {
+            address,
+            state,
+            stop: Some(stop),
+            thread: Some(thread),
+        })
+    }
+
+    /// `127.0.0.1:<port>`, as a bootstrap server.
+    pub fn address(&self) -> String {
+        self.address.to_string()
+    }
+
+    /// Every record written to `topic`, in the order they arrived.
+    pub fn records(&self, topic: &str) -> Vec<StoredRecord> {
+        self.state
+            .lock()
+            .map(|state| state.records(topic))
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for FakeBroker {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
