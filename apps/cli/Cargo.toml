@@ -40,6 +40,7 @@ tokio = { workspace = true, features = ["rt", "net", "time"] }
 url.workspace = true
 
 [dev-dependencies]
+preman-kafka-fake.workspace = true
 tempfile.workspace = true
 trycmd = "1.2.1"
 

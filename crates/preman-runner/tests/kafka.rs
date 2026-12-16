@@ -1,0 +1,254 @@
+//! Producing a kafka-request end to end, against the in-process fake broker (record 124): no
+//! Docker and no cluster.
+
+mod support;
+
+use indexmap::IndexMap;
+use preman_errors::Exit;
+use preman_kafka_fake::{FakeBroker, FakeBrokerOptions, FakeRegistry};
+use preman_runner::outcome::KafkaRunOutcome;
+use preman_runner::{RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection};
+use preman_scripts::tests::TestStatus;
+use support::{Clone, Failure};
+
+const TIMEOUT_MS: u64 = 5_000;
+const ORDERS: &str = "orders";
+const ORDER_PARTITIONS: i32 = 3;
+const PAYMENTS: &str = "payments.created";
+const ORDER_CREATED: &str = "postman/collections/shop/Order Created.request.yaml";
+const PAYMENT_SCHEMA_ID: u32 = 7;
+const CONFLUENT_HEADER_BYTES: usize = 5;
+/// Java's `Utils.murmur2` puts `order-1001` on partition 0 of three, and `order-1003` on 1.
+const ORDER_1001_PARTITION: i32 = 0;
+const ORDER_1003_PARTITION: i32 = 1;
+/// The protobuf tag of `Order.id`: field 1, length-delimited.
+const ORDER_ID_TAG: u8 = 0x0a;
+
+fn kafka_ws() -> Result<Clone, Failure> {
+    Clone::of(&support::fixtures().join("kafka-ws"))
+}
+
+fn broker(plain_login: Option<(&str, &str)>) -> Result<FakeBroker, Failure> {
+    Ok(FakeBroker::start(FakeBrokerOptions {
+        topics: vec![(ORDERS.to_owned(), ORDER_PARTITIONS), (PAYMENTS.to_owned(), 1)],
+        plain_login: plain_login.map(|(user, password)| (user.to_owned(), password.to_owned())),
+        ..FakeBrokerOptions::default()
+    })?)
+}
+
+fn run(ws: &Clone, selector: &str, vars: &[(&str, &str)]) -> RunSelectionResult {
+    let args = RunSelectionArgs {
+        dir: ws.root(),
+        selector: Some(selector.to_owned()),
+        cert_base_dir: ws.root(),
+        timeout_ms: TIMEOUT_MS,
+        script_timeout_ms: TIMEOUT_MS,
+        vars: vars
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect::<IndexMap<_, _>>(),
+        ..RunSelectionArgs::default()
+    };
+    run_selection(&args, RunPorts::default()).expect("a kafka-request runs")
+}
+
+fn kafka(result: &RunSelectionResult) -> &KafkaRunOutcome {
+    match &result.outcome {
+        Some(RunOutcome::Kafka(kafka)) => kafka,
+        other => panic!("expected a Kafka outcome, got {other:?}"),
+    }
+}
+
+#[test]
+fn given_a_postman_only_producer_when_run_then_the_keyed_record_lands_on_the_java_partition_and_the_file_is_untouched()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let before = std::fs::read(ws.path(ORDER_CREATED))?;
+
+    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &broker.address())]);
+
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
+    let outcome = kafka(&result);
+    assert_eq!(outcome.written.len(), 1);
+    assert_eq!(outcome.written[0].partition, ORDER_1001_PARTITION);
+    assert_eq!(outcome.report.tests.len(), 1);
+    assert_eq!(outcome.report.tests[0].status, TestStatus::Passed);
+    let stored = broker.records(ORDERS);
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].partition, ORDER_1001_PARTITION);
+    assert_eq!(stored[0].key.as_deref(), Some(b"order-1001".as_slice()));
+    assert_eq!(
+        stored[0].headers,
+        vec![("source".to_owned(), Some(b"preman".to_vec()))]
+    );
+    let value: serde_json::Value = serde_json::from_slice(stored[0].value.as_deref().unwrap_or_default())?;
+    assert_eq!(value["amount"], 1500);
+    assert_eq!(std::fs::read(ws.path(ORDER_CREATED))?, before);
+    Ok(())
+}
+
+#[test]
+fn given_a_failing_pm_test_when_run_then_the_record_is_written_and_it_exits_four()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+
+    let result = run(&ws, "shop/Wrong Amount", &[("kafkaBrokers", &broker.address())]);
+
+    assert_eq!(result.exit_code, Exit::Test);
+    let outcome = kafka(&result);
+    assert_eq!(outcome.report.tests[0].status, TestStatus::Failed);
+    assert_eq!(broker.records(ORDERS)[0].partition, 0);
+    Ok(())
+}
+
+#[test]
+fn given_no_broker_listening_when_run_then_it_exits_two_and_skips_after_produce()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+
+    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &closed.to_string())]);
+
+    assert_eq!(result.exit_code, Exit::Transport);
+    let outcome = kafka(&result);
+    assert!(outcome.written.is_empty());
+    let failure = outcome.failure.as_ref().expect("a transport failure");
+    assert!(
+        failure.message.starts_with("could not connect to Kafka at"),
+        "{failure:?}"
+    );
+    assert!(outcome.report.tests.is_empty());
+    assert!(
+        outcome
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("afterProduce scripts skipped")),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_topic_the_cluster_lacks_when_run_then_it_exits_two() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = FakeBroker::start(FakeBrokerOptions {
+        topics: vec![(PAYMENTS.to_owned(), 1)],
+        ..FakeBrokerOptions::default()
+    })?;
+
+    let result = run(&ws, "shop/Order Created", &[("kafkaBrokers", &broker.address())]);
+
+    assert_eq!(result.exit_code, Exit::Transport);
+    let failure = kafka(&result).failure.as_ref().expect("a refused topic");
+    assert_eq!(
+        failure.message,
+        "topic \"orders\" does not exist on the Kafka cluster"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_protobuf_value_when_run_then_the_broker_stores_the_encoded_message()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+
+    let result = run(&ws, "shop/Order Proto", &[("kafkaBrokers", &broker.address())]);
+
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
+    let stored = broker.records(ORDERS);
+    assert_eq!(stored[0].partition, ORDER_1003_PARTITION);
+    let value = stored[0].value.clone().unwrap_or_default();
+    assert_eq!(value.first(), Some(&ORDER_ID_TAG));
+    assert!(
+        value.windows(b"order-1003".len()).any(|window| window == b"order-1003"),
+        "{value:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_an_avro_value_and_a_registry_when_run_then_the_value_is_in_the_confluent_wire_format()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let schema = std::fs::read_to_string(ws.path("avro/payment.avsc"))?;
+    let registry =
+        FakeRegistry::start(vec![(format!("{PAYMENTS}-value"), PAYMENT_SCHEMA_ID, schema)])?;
+
+    let result = run(
+        &ws,
+        "shop/Order Avro",
+        &[
+            ("kafkaBrokers", &broker.address()),
+            ("registryUrl", &registry.url()),
+        ],
+    );
+
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
+    let value = broker.records(PAYMENTS)[0].value.clone().unwrap_or_default();
+    let mut header = vec![0];
+    header.extend_from_slice(&PAYMENT_SCHEMA_ID.to_be_bytes());
+    assert_eq!(&value[..CONFLUENT_HEADER_BYTES], header.as_slice());
+    // "pay-1" as an Avro string: zig-zag length 5 (0x0a), then the bytes.
+    assert_eq!(&value[CONFLUENT_HEADER_BYTES..CONFLUENT_HEADER_BYTES + 6], b"\x0apay-1");
+    Ok(())
+}
+
+#[test]
+fn given_a_sasl_plain_login_when_run_then_it_writes_and_a_wrong_password_exits_two()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(Some(("shop", "secret")))?;
+    let file = std::fs::read_to_string(ws.path(ORDER_CREATED))?;
+    let with_auth = file.replace(
+        "mode: producer\n",
+        "mode: producer\nauth:\n  type: sasl\n  credentials:\n    mechanism: plain\n    username: shop\n    password: \"{{kafkaPassword}}\"\n",
+    );
+    std::fs::write(ws.path(ORDER_CREATED), with_auth)?;
+
+    let right = run(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &broker.address()), ("kafkaPassword", "secret")],
+    );
+    let wrong = run(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &broker.address()), ("kafkaPassword", "nope")],
+    );
+
+    assert_eq!(right.exit_code, Exit::Ok, "{:?}", right.outcome);
+    assert_eq!(wrong.exit_code, Exit::Transport);
+    let failure = kafka(&wrong).failure.as_ref().expect("a refused login");
+    assert!(failure.message.contains("refused the SASL login"), "{failure:?}");
+    assert!(!format!("{failure:?}").contains("nope"));
+    assert_eq!(broker.records(ORDERS).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn given_a_consumer_when_run_then_it_is_a_clear_not_yet_error() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+
+    let args = RunSelectionArgs {
+        dir: ws.root(),
+        selector: Some("shop/Order Feed".to_owned()),
+        cert_base_dir: ws.root(),
+        timeout_ms: TIMEOUT_MS,
+        script_timeout_ms: TIMEOUT_MS,
+        ..RunSelectionArgs::default()
+    };
+    let error = run_selection(&args, RunPorts::default()).expect_err("a consumer does not run yet");
+
+    assert_eq!(error.exit_code, Exit::Cli);
+    assert_eq!(
+        error.message,
+        "\"Order Feed\" reads from Kafka, which preman does not run yet"
+    );
+    Ok(())
+}

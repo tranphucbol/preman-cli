@@ -4885,6 +4885,7 @@ dependencies = [
  "preman-grpc",
  "preman-history",
  "preman-http",
+ "preman-kafka-fake",
  "preman-postman",
  "preman-protobuf",
  "preman-report",
