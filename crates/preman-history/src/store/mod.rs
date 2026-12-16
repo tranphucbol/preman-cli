@@ -18,8 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_runner::BodyStore;
 use preman_runner::wire::{
-    BodyMatch, BodyWindow, ConsoleLine, ExitCode, ResponseBody, ResponseFailure, ResponseHead,
-    RunEvent, SentRequest, SseFrame, Status, TestResult,
+    BodyMatch, BodyWindow, ConsoleLine, ExitCode, KafkaMessageRow, ResponseBody, ResponseFailure,
+    ResponseHead, RunEvent, SentRequest, SseFrame, Status, TestResult,
 };
 use rusqlite::Connection;
 
@@ -43,6 +43,9 @@ const FETCH_WINDOW_BYTES: u64 = 1024 * 1024;
 const KEPT_FRAMES: usize = 500;
 /// A request's console lines kept with its entry.
 const KEPT_CONSOLE_LINES: usize = 500;
+/// The newest records of a Kafka read an entry keeps, as their previews (record 124); its body
+/// is them, never the whole read.
+const KEPT_KAFKA_MESSAGES: usize = 500;
 /// Runs remembered after they end, so an agent's claim that arrives late still finds its run.
 const KEPT_FINISHED_RUNS: usize = 64;
 /// Claims for runs whose first event has not arrived yet.
@@ -52,6 +55,8 @@ const DURATION_KEY: &str = "durationMs";
 const GRPC_METHOD: &str = "gRPC";
 /// What a Kafka producer's history row shows where an HTTP row shows its method.
 const KAFKA_METHOD: &str = "PRODUCE";
+/// What a Kafka consumer's row shows there.
+const KAFKA_READ_METHOD: &str = "CONSUME";
 
 /// The profile the app keeps its data in, and whether it is a throwaway one named by
 /// [`PROFILE_ENV`]. The command line finds the app's history here.
@@ -111,6 +116,7 @@ struct Draft {
     head: Option<ResponseHead>,
     body: Option<ResponseBody>,
     frames: Vec<SseFrame>,
+    kafka_messages: VecDeque<KafkaMessageRow>,
     stream_duration: Option<f64>,
     failure: Option<ResponseFailure>,
     tests: Vec<TestResult>,
@@ -430,6 +436,14 @@ impl History {
                 let room = KEPT_FRAMES.saturating_sub(draft.frames.len());
                 draft.frames.extend(frames.iter().take(room).cloned());
             }
+            RunEvent::KafkaMessages { messages, .. } => {
+                draft.kafka_messages.extend(messages.iter().cloned());
+                let over = draft
+                    .kafka_messages
+                    .len()
+                    .saturating_sub(KEPT_KAFKA_MESSAGES);
+                draft.kafka_messages.drain(..over);
+            }
             RunEvent::StreamEnd { duration_ms, .. } => draft.stream_duration = Some(*duration_ms),
             RunEvent::ResponseBody { body, .. } => draft.body = Some(body.clone()),
             RunEvent::ResponseFailure { failure, .. } => draft.failure = Some(failure.clone()),
@@ -604,7 +618,8 @@ fn finish(
     let method = draft.sent.as_ref().map(|sent| match sent {
         SentRequest::Http { method, .. } => method.clone(),
         SentRequest::Grpc { .. } => GRPC_METHOD.to_owned(),
-        SentRequest::Kafka { .. } => KAFKA_METHOD.to_owned(),
+        SentRequest::Kafka { read: Some(_), .. } => KAFKA_READ_METHOD.to_owned(),
+        SentRequest::Kafka { read: None, .. } => KAFKA_METHOD.to_owned(),
     });
     let duration_ms = draft
         .head
@@ -612,15 +627,23 @@ fn finish(
         .and_then(|head| head.timings.get(DURATION_KEY))
         .or(draft.stream_duration);
     let status: Option<Status> = draft.head.as_ref().map(|head| head.status.clone());
+    let read = matches!(draft.sent, Some(SentRequest::Kafka { read: Some(_), .. }));
     let fetch = draft
         .body
         .as_ref()
-        .filter(|body| body.truncated)
+        .filter(|body| body.truncated && !read)
         .map(|body| body.handle.clone());
-    let body = draft
-        .body
-        .as_ref()
-        .map(|body| body.preview.clone().into_bytes());
+    let body = if read {
+        draft
+            .body
+            .as_ref()
+            .map(|_| serde_json::to_vec_pretty(&draft.kafka_messages).unwrap_or_default())
+    } else {
+        draft
+            .body
+            .as_ref()
+            .map(|body| body.preview.clone().into_bytes())
+    };
     Finished {
         entry: db::NewEntry {
             root: root.to_owned(),

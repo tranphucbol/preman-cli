@@ -46,9 +46,28 @@ pub const KAFKA_POST_SCRIPT_TYPES: [&str; 5] = [
     "post-response",
     "afterproduce",
 ];
-/// Postman's Kafka consumer events: recognised, run once reads exist.
+/// Postman's Kafka consumer events.
 pub const KAFKA_CONSUME_SCRIPT_TYPES: [&str; 3] =
     ["beforeconsume", "onincomingmessage", "afterconsume"];
+/// What a consumer runs before it reads: the general pre-request events and `beforeConsume`.
+pub const KAFKA_CONSUME_PRE_SCRIPT_TYPES: [&str; 5] = [
+    "beforeinvoke",
+    "beforerequest",
+    "prerequest",
+    "pre-request",
+    "beforeconsume",
+];
+/// What a consumer runs once its read stopped: the general post-response events and
+/// `afterConsume`.
+pub const KAFKA_CONSUME_POST_SCRIPT_TYPES: [&str; 5] = [
+    "afterresponse",
+    "test",
+    "postresponse",
+    "post-response",
+    "afterconsume",
+];
+/// Postman runs it on each record as it arrives; preman runs no script while a read is open.
+pub const KAFKA_MESSAGE_SCRIPT_TYPE: &str = "onincomingmessage";
 
 const SCRIPT_SCOPE_SEPARATOR: char = ':';
 /// The prefixes the unrecognised-prefix warning lists. `kafka` is accepted beside them but left

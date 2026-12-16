@@ -95,13 +95,15 @@ pub enum ScriptResponse {
         body: String,
         headers: IndexMap<String, HeaderValue>,
     },
-    /// What a Kafka produce wrote, one entry per record (record 124).
+    /// What a Kafka produce wrote, or a read kept, one entry per record (record 124).
     Kafka {
         code: i64,
         code_name: String,
         message: String,
         duration_ms: u64,
         records: Vec<serde_json::Value>,
+        /// A read: `pm.response.json()` is every record, not the first.
+        consumed: bool,
     },
 }
 
@@ -1145,6 +1147,8 @@ struct ResponseConfig<'a> {
     trailers: Option<&'a IndexMap<String, HeaderValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     records: Option<&'a [serde_json::Value]>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    consumed: bool,
 }
 
 impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
@@ -1170,6 +1174,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 metadata: Some(metadata),
                 trailers: Some(trailers),
                 records: None,
+                consumed: false,
             },
             ScriptResponse::Http {
                 code,
@@ -1190,6 +1195,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 metadata: None,
                 trailers: None,
                 records: None,
+                consumed: false,
             },
             ScriptResponse::Kafka {
                 code,
@@ -1197,6 +1203,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 message,
                 duration_ms,
                 records,
+                consumed,
             } => Self {
                 protocol: "kafka",
                 code: *code,
@@ -1209,6 +1216,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 metadata: None,
                 trailers: None,
                 records: Some(records),
+                consumed: *consumed,
             },
         }
     }

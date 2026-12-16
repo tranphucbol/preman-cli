@@ -307,6 +307,10 @@ fn describe(entry: &mut Map<String, Value>, event: &RunEvent) {
                 entry.insert("droppedFrames".into(), json!(dropped));
             }
         }
+        // The kept records come whole in the response body; a batch only moves the counts.
+        RunEvent::KafkaMessages { scanned, matched, .. } => {
+            entry.insert("read".into(), json!({ "scanned": scanned, "matched": matched }));
+        }
         RunEvent::StreamEnd { cut_short, .. } => {
             if let Some(reason) = cut_short {
                 entry.insert("cutShort".into(), json!(reason));

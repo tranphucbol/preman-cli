@@ -276,29 +276,7 @@ fn given_a_sasl_plain_login_when_run_then_it_writes_and_a_wrong_password_exits_t
 }
 
 #[test]
-fn given_a_consumer_when_run_then_it_is_a_clear_not_yet_error() -> Result<(), Failure> {
-    let ws = kafka_ws()?;
-
-    let args = RunSelectionArgs {
-        dir: ws.root(),
-        selector: Some("shop/Order Feed".to_owned()),
-        cert_base_dir: ws.root(),
-        timeout_ms: TIMEOUT_MS,
-        script_timeout_ms: TIMEOUT_MS,
-        ..RunSelectionArgs::default()
-    };
-    let error = run_selection(&args, RunPorts::default()).expect_err("a consumer does not run yet");
-
-    assert_eq!(error.exit_code, Exit::Cli);
-    assert_eq!(
-        error.message,
-        "\"Order Feed\" reads from Kafka, which preman does not run yet"
-    );
-    Ok(())
-}
-
-#[test]
-fn given_a_collection_with_a_consumer_when_run_then_the_consumer_is_skipped_and_the_rest_write()
+fn given_a_collection_that_produces_then_consumes_when_run_then_the_consumers_read_what_it_wrote()
 -> Result<(), Failure> {
     let ws = kafka_ws()?;
     let broker = broker(None)?;
@@ -331,14 +309,27 @@ fn given_a_collection_with_a_consumer_when_run_then_the_consumer_is_skipped_and_
             ("Wrong Amount", ItemStatus::Test),
             ("Order Proto", ItemStatus::Ok),
             ("Order Avro", ItemStatus::Ok),
-            ("Order Feed", ItemStatus::Skipped),
+            ("Order Feed", ItemStatus::Ok),
+            ("Order Reply", ItemStatus::Ok),
         ]
     );
-    let skipped = group.items[4].error.as_ref().expect("a skip reason");
-    assert_eq!(
-        skipped.message,
-        "kafka-request in consumer mode is not supported yet"
-    );
+    let feed = match &group.items[4].outcome {
+        Some(RunOutcome::Kafka(kafka)) => kafka.read.as_ref().expect("a read"),
+        other => panic!("expected a Kafka outcome, got {other:?}"),
+    };
+    let ids: Vec<&str> = feed
+        .messages
+        .iter()
+        .filter_map(|message| message["key"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 2, "the two keyed orders: {:?}", feed.messages);
+    assert_eq!(feed.messages.len(), 3, "the three orders the run wrote");
+    let reply = match &group.items[5].outcome {
+        Some(RunOutcome::Kafka(kafka)) => kafka,
+        other => panic!("expected a Kafka outcome, got {other:?}"),
+    };
+    assert_eq!(reply.report.tests.len(), 1);
+    assert_eq!(reply.report.tests[0].status, TestStatus::Passed);
     assert_eq!(result.exit_code, Exit::Test);
     Ok(())
 }

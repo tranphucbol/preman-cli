@@ -264,7 +264,8 @@ impl RequestDigest {
                 self.method = Some(match sent {
                     SentRequest::Http { method, .. } => method.clone(),
                     SentRequest::Grpc { .. } => "gRPC".to_owned(),
-                    SentRequest::Kafka { .. } => "PRODUCE".to_owned(),
+                    SentRequest::Kafka { read: Some(_), .. } => "CONSUME".to_owned(),
+                    SentRequest::Kafka { read: None, .. } => "PRODUCE".to_owned(),
                 });
             }
             RunEvent::ResponseHead { head, .. } => {

@@ -24,6 +24,8 @@ mod http;
 #[cfg(feature = "engine")]
 mod kafka;
 #[cfg(feature = "engine")]
+mod kafka_read;
+#[cfg(feature = "engine")]
 pub mod outcome;
 #[cfg(feature = "engine")]
 pub mod run;

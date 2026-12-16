@@ -89,19 +89,56 @@ impl KafkaWritten {
     }
 }
 
-/// A `kafka-request` run in producer mode (record 124).
+/// How far a Kafka read got on one partition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KafkaPartitionRead {
+    pub topic: String,
+    pub partition: i32,
+    /// The first offset the read asked for.
+    pub start_offset: i64,
+    /// The offset after the last record it saw.
+    pub next_offset: i64,
+    /// The partition's end when it last answered.
+    pub high_watermark: i64,
+    pub scanned: u64,
+    pub matched: u64,
+}
+
+/// What a Kafka consumer read (record 124).
+#[derive(Debug, Clone)]
+pub struct KafkaRead {
+    /// Where the read started: `earliest`, `latest`, `run-start` or a time.
+    pub start: String,
+    /// Why it stopped: `count`, `timeout`, `idle`, `end` or `cancelled`.
+    pub reason: &'static str,
+    /// Records read from the brokers, kept or not.
+    pub scanned: u64,
+    /// Records the filter kept.
+    pub matched: u64,
+    /// The newest kept records as scripts see them, oldest first: at most `SCRIPT_MESSAGES`.
+    pub messages: Vec<Value>,
+    /// Kept records older than `messages`, dropped from memory or left out of it.
+    pub gap: u64,
+    pub partitions: Vec<KafkaPartitionRead>,
+}
+
+/// A `kafka-request` run, a producer or a consumer (record 124).
 #[derive(Debug, Clone)]
 pub struct KafkaRunOutcome {
     pub report: RunReport,
     pub brokers: Vec<String>,
-    /// The topics the messages are written to, each once, in the file's order.
+    /// The topics written to or read, each once, in the file's order.
     pub topics: Vec<String>,
+    /// A consumer, whether or not its read began.
+    pub consumer: bool,
     /// `settings.secureConnection`: whether the brokers were reached over TLS.
     pub tls: bool,
     /// What the broker acknowledged, in the file's order; short of the messages on a failure.
     pub written: Vec<KafkaWritten>,
-    /// Why the rest was not written: the broker could not be reached, refused the login, or
-    /// refused a record.
+    /// A consumer's read; `None` for a producer, or a consumer that never started reading.
+    pub read: Option<KafkaRead>,
+    /// Why the rest was not written or read: the broker could not be reached, refused the
+    /// login, or refused a record; a read that kept nothing before its time ran out.
     pub failure: Option<PremanError>,
     pub duration_ms: f64,
 }

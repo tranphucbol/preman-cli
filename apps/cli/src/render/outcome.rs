@@ -34,6 +34,9 @@ const KAFKA_METHOD_LABEL: &str = "PRODUCE";
 const KAFKA_WRITTEN_LABEL: &str = "WRITTEN";
 const KAFKA_NOT_WRITTEN_LABEL: &str = "NOT WRITTEN";
 const KAFKA_TOMBSTONE_LABEL: &str = "(no value: a tombstone)";
+const KAFKA_READ_METHOD_LABEL: &str = "CONSUME";
+const KAFKA_READ_LABEL: &str = "READ";
+const KAFKA_NOT_READ_LABEL: &str = "NOT READ";
 
 /// JS's `\d` and `\b` are ASCII; `\s` is Unicode in both engines.
 static JSON_TOKEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -153,14 +156,30 @@ fn duration_of(outcome: &RunOutcome) -> f64 {
 }
 
 fn kafka_label(outcome: &KafkaRunOutcome) -> String {
+    if outcome.consumer {
+        let kept = outcome
+            .read
+            .as_ref()
+            .map_or(0, |read| read.messages.len() as u64 + read.gap);
+        return format!("{KAFKA_READ_LABEL} {kept}");
+    }
     format!("{KAFKA_WRITTEN_LABEL} {}", outcome.written.len())
+}
+
+/// What a request that failed shows in place of its count.
+fn kafka_failed_label(outcome: &KafkaRunOutcome) -> String {
+    match (outcome.consumer, &outcome.read) {
+        (false, _) => KAFKA_NOT_WRITTEN_LABEL.to_owned(),
+        (true, None) => KAFKA_NOT_READ_LABEL.to_owned(),
+        (true, Some(_)) => kafka_label(outcome),
+    }
 }
 
 fn kafka_status_label(outcome: &KafkaRunOutcome, exit: Exit, ms: &str) -> String {
     if outcome.failure.is_some() {
         return format!(
             "{} {}",
-            red(&format!("✗ {KAFKA_NOT_WRITTEN_LABEL}")),
+            red(&format!("✗ {}", kafka_failed_label(outcome))),
             dim(ms)
         );
     }
@@ -292,6 +311,18 @@ fn shown_json(value: &Value) -> String {
 }
 
 fn kafka_response_lines(outcome: &KafkaRunOutcome, out: &mut Vec<String>) {
+    if let Some(read) = &outcome.read {
+        if read.gap > 0 {
+            out.push(dim(&format!("… {} older messages dropped", read.gap)));
+        }
+        for message in &read.messages {
+            kafka_message_lines(message, out);
+        }
+        out.push(dim(&format!(
+            "stopped by {} · read {} · kept {}",
+            read.reason, read.scanned, read.matched
+        )));
+    }
     for record in &outcome.written {
         out.push(dim(&format!(
             "{} · partition {} · offset {}",
@@ -308,6 +339,50 @@ fn kafka_response_lines(outcome: &KafkaRunOutcome, out: &mut Vec<String>) {
         for detail in &failure.details {
             out.push(dim(&format!("  {detail}")));
         }
+    }
+}
+
+/// One kept record: where it is, its key and headers, then its value.
+fn kafka_message_lines(message: &Value, out: &mut Vec<String>) {
+    let number = |name: &str| message.get(name).map_or_else(String::new, Value::to_string);
+    let mut place = format!(
+        "{} · partition {} · offset {}",
+        message
+            .get("topic")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        number("partition"),
+        number("offset")
+    );
+    if let Some(key) = message.get("key").filter(|key| !key.is_null()) {
+        place.push_str(&format!(" · key {}", shown_json(key)));
+    }
+    out.push(dim(&place));
+    if let Some(Value::Array(headers)) = message.get("headers")
+        && !headers.is_empty()
+    {
+        let shown: Vec<String> = headers
+            .iter()
+            .map(|header| {
+                format!(
+                    "{}={}",
+                    header
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    header.get("value").map_or_else(String::new, shown_json)
+                )
+            })
+            .collect();
+        out.push(dim(&format!("headers {}", shown.join(", "))));
+    }
+    match message.get("value") {
+        None | Some(Value::Null) => out.push(dim(KAFKA_TOMBSTONE_LABEL)),
+        Some(Value::String(text)) => out.push(text.clone()),
+        Some(value) => out.push(colorize_json(Some(value))),
+    }
+    if message.get("truncated") == Some(&Value::Bool(true)) {
+        out.push(dim("(cut: the whole value was not kept)"));
     }
 }
 
@@ -393,10 +468,19 @@ fn header_lines(outcome: &RunOutcome) -> Vec<String> {
         }
         RunOutcome::Kafka(kafka) => {
             let tls = if kafka.tls { "tls" } else { "plaintext" };
-            let call = format!("{KAFKA_METHOD_LABEL} {}", kafka.topics.join(", "));
+            let method = if kafka.consumer {
+                KAFKA_READ_METHOD_LABEL
+            } else {
+                KAFKA_METHOD_LABEL
+            };
+            let call = format!("{method} {}", kafka.topics.join(", "));
+            let mut target = format!("brokers {} [{tls}]", kafka.brokers.join(", "));
+            if let Some(read) = &kafka.read {
+                target.push_str(&format!(" · from {}", read.start));
+            }
             vec![
                 format!("{}  {}  {}", bold(path), dim("→"), cyan(js_trim(&call))),
-                dim(&format!("brokers {} [{tls}]", kafka.brokers.join(", "))),
+                dim(&target),
             ]
         }
         RunOutcome::Http(http) => {
@@ -502,7 +586,7 @@ fn item_status_text(outcome: &RunOutcome, status: ItemStatus) -> String {
         }
         RunOutcome::Kafka(kafka) => {
             if kafka.failure.is_some() {
-                return red(KAFKA_NOT_WRITTEN_LABEL);
+                return red(&kafka_failed_label(kafka));
             }
             paint(&kafka_label(kafka))
         }

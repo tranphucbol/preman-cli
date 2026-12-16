@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::wire::RunEvent;
 use indexmap::IndexMap;
@@ -16,6 +16,7 @@ use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
 use preman_http::invoke::ConnectionPool;
 use preman_http::transport::AbortSignal;
+use preman_kafka::spill::SpillDir;
 use preman_scripts::chain::{RequestScript, ScriptGroup};
 use preman_scripts::sandbox::Sandbox;
 use preman_scripts::send::HeaderValue;
@@ -99,6 +100,19 @@ pub struct Machine {
     pub(crate) http: Rc<HttpEngine>,
     /// The certificates the pool's sockets were opened with.
     pool_certs: Arc<TlsCertOptions>,
+    /// When the run began, epoch milliseconds: where a Kafka read from `run-start` starts.
+    pub(crate) started_ms: i64,
+    /// Where this run's Kafka reads keep whole records, made by the first read and deleted
+    /// with the run (record 124).
+    pub(crate) spill: Option<SpillDir>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// What may outlive one run on a long-lived run thread (ADR-039): the runtime, the sandbox and
@@ -163,6 +177,8 @@ impl Machine {
             jar,
             http,
             pool_certs,
+            started_ms: now_ms(),
+            spill: None,
         }
     }
 
@@ -486,15 +502,8 @@ pub fn run_group(
                 break 'iterations;
             }
 
-            let unsupported = if !RUNNABLE_KINDS.contains(&entry.kind.as_str()) {
-                Some(format!("{} is not supported yet", entry.kind))
-            } else if entry.kind == KAFKA_KIND && kafka::is_consumer(entry, options.draft) {
-                // A consumer is skipped like an unsupported kind, so a folder Postman shares
-                // with consumers in it still runs clean; selected alone it fails (record 124).
-                Some(kafka::CONSUMER_SKIPPED.to_owned())
-            } else {
-                None
-            };
+            let unsupported = (!RUNNABLE_KINDS.contains(&entry.kind.as_str()))
+                .then(|| format!("{} is not supported yet", entry.kind));
             if let Some(message) = unsupported {
                 items.push(GroupRunItem {
                     entry: entry.clone(),

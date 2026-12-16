@@ -1,0 +1,394 @@
+//! Consumers through `run_selection` against the in-process fake broker: where a read starts, what
+//! it keeps, when it stops and what scripts see (record 124).
+
+mod support;
+
+use std::sync::Arc;
+
+use indexmap::IndexMap;
+use preman_errors::Exit;
+use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions};
+use preman_runner::outcome::KafkaRunOutcome;
+use preman_runner::{
+    RunEvent, RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection,
+};
+use preman_scripts::tests::TestStatus;
+use support::{Clone, Collect, Failure};
+
+const TIMEOUT_MS: u64 = 10_000;
+const ORDERS: &str = "orders";
+const ORDER_PARTITIONS: i32 = 3;
+const READ_NAME: &str = "Read";
+const READ_FILE: &str = "postman/collections/shop/Read.request.yaml";
+/// A time every seeded record carries: long before any run starts.
+const SEEDED_AT_MS: i64 = 1_700_000_000_000;
+const SCRIPT_MESSAGES: usize = 10_000;
+
+fn kafka_ws() -> Result<Clone, Failure> {
+    Clone::of(&support::fixtures().join("kafka-ws"))
+}
+
+fn broker() -> Result<FakeBroker, Failure> {
+    Ok(FakeBroker::start(FakeBrokerOptions {
+        topics: vec![(ORDERS.to_owned(), ORDER_PARTITIONS)],
+        ..FakeBrokerOptions::default()
+    })?)
+}
+
+fn order(key: &str, value: &str) -> Appended {
+    Appended {
+        key: Some(key.as_bytes().to_vec()),
+        value: Some(value.as_bytes().to_vec()),
+        headers: vec![("source".to_owned(), Some(b"seed".to_vec()))],
+        timestamp: SEEDED_AT_MS,
+    }
+}
+
+/// Five orders over three partitions: `order-1`..`order-5`, the even ones paid.
+fn seed(broker: &FakeBroker) {
+    for index in 1..=5_i32 {
+        let state = if index % 2 == 0 { "paid" } else { "open" };
+        broker.append(
+            ORDERS,
+            index % ORDER_PARTITIONS,
+            [order(
+                &format!("order-{index}"),
+                &format!(r#"{{"id": "order-{index}", "state": "{state}"}}"#),
+            )],
+        );
+    }
+}
+
+/// A consumer of `orders` with the given lines after its `url`, written beside the fixture's.
+fn write_read(ws: &Clone, rest: &str) -> Result<(), Failure> {
+    let request = format!(
+        "$kind: kafka-request\nname: {READ_NAME}\nurl:\n  - \"{{{{kafkaBrokers}}}}\"\nmode: consumer\n\
+         topics:\n  - name: {ORDERS}\n{rest}order: 70\n"
+    );
+    std::fs::write(ws.path(READ_FILE), request)?;
+    Ok(())
+}
+
+fn args(ws: &Clone, selector: &str, broker: &FakeBroker) -> RunSelectionArgs {
+    RunSelectionArgs {
+        dir: ws.root(),
+        selector: Some(selector.to_owned()),
+        cert_base_dir: ws.root(),
+        timeout_ms: TIMEOUT_MS,
+        script_timeout_ms: TIMEOUT_MS,
+        vars: [("kafkaBrokers".to_owned(), broker.address())]
+            .into_iter()
+            .collect::<IndexMap<_, _>>(),
+        ..RunSelectionArgs::default()
+    }
+}
+
+fn run(ws: &Clone, selector: &str, broker: &FakeBroker) -> RunSelectionResult {
+    run_selection(&args(ws, selector, broker), RunPorts::default()).expect("a consumer runs")
+}
+
+fn kafka(result: &RunSelectionResult) -> &KafkaRunOutcome {
+    match &result.outcome {
+        Some(RunOutcome::Kafka(kafka)) => kafka,
+        other => panic!("expected a Kafka outcome, got {other:?}"),
+    }
+}
+
+fn keys(outcome: &KafkaRunOutcome) -> Vec<String> {
+    let read = outcome.read.as_ref().expect("a read");
+    let mut keys: Vec<String> = read
+        .messages
+        .iter()
+        .filter_map(|message| message["key"].as_str().map(str::to_owned))
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn given_seeded_orders_when_a_postman_consumer_reads_from_the_beginning_then_it_keeps_all_of_them()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+
+    let result = run(&ws, "shop/Order Feed", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    assert!(outcome.consumer);
+    let read = outcome.read.as_ref().expect("a read");
+    assert_eq!(read.start, "earliest");
+    assert_eq!(read.reason, "idle");
+    assert_eq!(read.scanned, 5);
+    assert_eq!(
+        keys(outcome),
+        ["order-1", "order-2", "order-3", "order-4", "order-5"]
+    );
+    let first = &read.messages[0];
+    assert_eq!(first["topic"], ORDERS);
+    assert_eq!(first["headers"][0]["key"], "source");
+    assert_eq!(first["headers"][0]["value"], "seed");
+    assert!(
+        first["value"]["state"].is_string(),
+        "decoded as JSON: {first}"
+    );
+    assert!(
+        outcome.report.warnings.is_empty(),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_key_and_value_filter_when_the_first_match_is_wanted_then_it_keeps_that_one_record()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\n  maxDurationMs: 5000\n\
+         preman:\n  filter:\n    key: order-4\n    valueContains: paid\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    assert_eq!(keys(outcome), ["order-4"]);
+    assert_eq!(outcome.read.as_ref().map(|read| read.reason), Some("count"));
+    Ok(())
+}
+
+#[test]
+fn given_a_value_filter_and_a_count_when_read_then_it_stops_at_the_count() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 2\n  maxDurationMs: 5000\n\
+         preman:\n  filter:\n    valueContains: paid\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    assert_eq!(keys(outcome), ["order-2", "order-4"]);
+    let read = outcome.read.as_ref().expect("a read");
+    assert_eq!(read.reason, "count");
+    assert_eq!(read.matched, 2);
+    Ok(())
+}
+
+#[test]
+fn given_no_record_matches_when_the_read_times_out_then_it_exits_two_and_after_consume_still_runs()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\n  maxDurationMs: 300\n\
+         preman:\n  filter:\n    key: order-9\nscripts:\n  - type: afterConsume\n    \
+         language: text/javascript\n    code: |-\n      pm.test(\"nothing kept\", () => \
+         pm.expect(pm.response.json()).to.have.length(0));\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Transport);
+    let failure = outcome.failure.as_ref().expect("a failure");
+    assert_eq!(
+        failure.message,
+        "no message matched on orders within 300 ms"
+    );
+    assert_eq!(outcome.read.as_ref().map(|read| read.scanned), Some(5));
+    assert_eq!(outcome.report.tests.len(), 1);
+    assert_eq!(outcome.report.tests[0].status, TestStatus::Passed);
+    Ok(())
+}
+
+#[test]
+fn given_an_after_consume_test_that_fails_when_read_then_it_exits_four() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\n  maxDurationMs: 5000\n\
+         scripts:\n  - type: afterConsume\n    language: text/javascript\n    code: |-\n      \
+         pm.test(\"it is order 9\", () => pm.expect(pm.response.json()[0].key).to.equal(\"order-9\"));\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Test);
+    assert!(outcome.failure.is_none());
+    assert_eq!(outcome.report.tests[0].status, TestStatus::Failed);
+    Ok(())
+}
+
+#[test]
+fn given_a_read_that_never_stops_on_a_count_when_its_time_is_up_then_it_keeps_everything_it_saw()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxDurationMs: 400\npreman:\n  \
+         stopAfter: never\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    let read = outcome.read.as_ref().expect("a read");
+    assert_eq!(read.reason, "timeout");
+    assert_eq!(read.messages.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn given_records_from_before_the_run_when_read_from_run_start_then_only_the_runs_own_are_kept()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    // Order Created writes order-1001 in this run; Order Reply reads from the run's start.
+    let run_args = args(&ws, "shop", &broker);
+    std::fs::remove_file(ws.path("postman/collections/shop/Wrong Amount.request.yaml"))?;
+    std::fs::remove_file(ws.path("postman/collections/shop/Order Proto.request.yaml"))?;
+    std::fs::remove_file(ws.path("postman/collections/shop/Order Avro.request.yaml"))?;
+    std::fs::remove_file(ws.path("postman/collections/shop/Order Feed.request.yaml"))?;
+
+    let result = run_selection(&run_args, RunPorts::default())?;
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    let group = result.group.as_ref().expect("a collection run");
+    let reply = match &group.items[1].outcome {
+        Some(RunOutcome::Kafka(kafka)) => kafka,
+        other => panic!("expected a Kafka outcome, got {other:?}"),
+    };
+    let read = reply.read.as_ref().expect("a read");
+    assert_eq!(read.start, "run-start");
+    assert_eq!(read.scanned, 1, "the seeded orders are before the run");
+    assert_eq!(keys(reply), ["order-1001"]);
+    Ok(())
+}
+
+#[test]
+fn given_a_topic_the_cluster_lacks_when_read_then_it_exits_two() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    let request =
+        std::fs::read_to_string(ws.path("postman/collections/shop/Order Feed.request.yaml"))?
+            .replace("name: orders", "name: refunds");
+    std::fs::write(
+        ws.path("postman/collections/shop/Order Feed.request.yaml"),
+        request,
+    )?;
+
+    let result = run(&ws, "shop/Order Feed", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Transport);
+    assert!(outcome.read.is_none());
+    assert_eq!(
+        outcome
+            .failure
+            .as_ref()
+            .map(|failure| failure.message.as_str()),
+        Some("topic \"refunds\" does not exist on the Kafka cluster")
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_read_when_run_then_its_messages_stream_as_batches_before_the_end() -> Result<(), Failure>
+{
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    let collect = Collect::new("read");
+    let ports = RunPorts {
+        sink: Some(Arc::clone(&collect) as Arc<dyn preman_runner::RunEventSink>),
+        ..RunPorts::default()
+    };
+
+    let result = run_selection(&args(&ws, "shop/Order Feed", &broker), ports)?;
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    let streamed: usize = collect
+        .events()
+        .iter()
+        .map(|event| match event {
+            RunEvent::KafkaMessages { messages, .. } => messages.len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(streamed, 5);
+    let order: Vec<&'static str> = collect
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::RequestSent { .. } => Some("sent"),
+            RunEvent::KafkaMessages { .. } => Some("messages"),
+            RunEvent::ResponseHead { .. } => Some("head"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order.first(), Some(&"sent"));
+    assert_eq!(order.last(), Some(&"head"));
+    Ok(())
+}
+
+#[test]
+fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_the_newest_ten_thousand()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    let total = SCRIPT_MESSAGES + 2_000;
+    broker.append(
+        ORDERS,
+        0,
+        (0..total).map(|index| order(&format!("k-{index}"), &format!("{index}"))),
+    );
+    write_read(
+        &ws,
+        &format!(
+            "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: {total}\n  \
+             maxDurationMs: 8000\nscripts:\n  - type: afterConsume\n    language: text/javascript\n    \
+             code: |-\n      pm.test(\"capped\", () => {{\n        const kept = pm.response.json();\n        \
+             pm.expect(kept).to.have.length({SCRIPT_MESSAGES});\n        \
+             pm.expect(kept[kept.length - 1].key).to.equal(\"k-{last}\");\n      }});\n",
+            last = total - 1
+        ),
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.report.tests);
+    let read = outcome.read.as_ref().expect("a read");
+    assert_eq!(read.scanned, u64::try_from(total)?);
+    assert_eq!(read.messages.len(), SCRIPT_MESSAGES);
+    assert_eq!(read.gap, 2_000);
+    assert!(
+        outcome
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("2000 older messages dropped")),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}

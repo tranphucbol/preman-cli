@@ -25,7 +25,6 @@ use preman_vars::interpolate::interpolate_strict;
 use preman_vars::store::VariableStore;
 use preman_workspace::collections::RequestEntry;
 use preman_workspace::files::{ScriptLevel, resolve_auth};
-use preman_workspace::request_file::{parse_request_document, parse_request_file};
 use preman_yaml::Value as Yaml;
 use serde_json::{Value as Json, json};
 
@@ -40,29 +39,29 @@ use crate::wire::{FailureStage, SentRequest, Status};
 
 const MODE_FIELD: &str = "mode";
 const MESSAGES_FIELD: &str = "messages";
-const URL_FIELD: &str = "url";
+pub(crate) const URL_FIELD: &str = "url";
 const SETTINGS_FIELD: &str = "settings";
 const SECURE_FIELD: &str = "secureConnection";
 const STRICT_FIELD: &str = "strictSSL";
 const COMPRESSION_FIELD: &str = "compression";
 const ACKS_FIELD: &str = "acknowledgements";
 const AUTH_FIELD: &str = "auth";
-const TYPE_FIELD: &str = "type";
+pub(crate) const TYPE_FIELD: &str = "type";
 const SCHEMA_FIELD: &str = "schema";
 const SOURCE_FIELD: &str = "source";
 const TOPIC_FIELD: &str = "topic";
 const CONTENT_FIELD: &str = "content";
 const CONTENT_TYPE_FIELD: &str = "contentType";
 const HEADERS_FIELD: &str = "headers";
-const KEY_FIELD: &str = "key";
-const VALUE_FIELD: &str = "value";
-const DISABLED_FIELD: &str = "disabled";
-const PARTITION_FIELD: &str = "partition";
-const TIMESTAMP_FIELD: &str = "timestamp";
-const PREMAN_FIELD: &str = "preman";
-const FORMAT_FIELD: &str = "format";
-const PROTO_FIELD: &str = "proto";
-const MESSAGE_TYPE_FIELD: &str = "message";
+pub(crate) const KEY_FIELD: &str = "key";
+pub(crate) const VALUE_FIELD: &str = "value";
+pub(crate) const DISABLED_FIELD: &str = "disabled";
+pub(crate) const PARTITION_FIELD: &str = "partition";
+pub(crate) const TIMESTAMP_FIELD: &str = "timestamp";
+pub(crate) const PREMAN_FIELD: &str = "preman";
+pub(crate) const FORMAT_FIELD: &str = "format";
+pub(crate) const PROTO_FIELD: &str = "proto";
+pub(crate) const MESSAGE_TYPE_FIELD: &str = "message";
 const SCHEMA_ID_FIELD: &str = "schemaId";
 const SUBJECT_FIELD: &str = "subject";
 /// `url` may hold one variable with every bootstrap server in it, as client configs write them.
@@ -73,7 +72,7 @@ const PLAIN_MECHANISM: SaslMechanism = SaslMechanism::Plain;
 const WRITTEN_CODE: i64 = 0;
 const PRODUCER_MODE: &str = "producer";
 /// The largest integer a YAML number (a JS double) holds exactly.
-const MAX_SAFE_MS: f64 = 9_007_199_254_740_991.0;
+pub(crate) const MAX_SAFE_MS: f64 = 9_007_199_254_740_991.0;
 const SUBJECT_CACHE_PREFIX: &str = "subject:";
 const ID_CACHE_PREFIX: &str = "id:";
 const INHERIT_AUTH: &str = "inherit";
@@ -84,7 +83,7 @@ const KEY_LABEL: &str = "key.content";
 const VALUE_LABEL: &str = "value.content";
 const HEADER_LABEL: &str = "headers";
 const REGISTRY_LABEL: &str = "schema.url";
-const PROTO_LABEL: &str = "preman.proto";
+pub(crate) const PROTO_LABEL: &str = "preman.proto";
 const SUBJECT_LABEL: &str = "preman.subject";
 const URL_SOURCE: &str = "url";
 const PROTOBUF_FORMAT: &str = "protobuf";
@@ -92,16 +91,16 @@ const AVRO_FORMAT: &str = "avro";
 const KEY_SUBJECT_SUFFIX: &str = "-key";
 const VALUE_SUBJECT_SUFFIX: &str = "-value";
 /// What `pm.request.url` shows: the first broker, under a scheme the URL parser accepts.
-const BROKER_URL_SCHEME: &str = "kafka://";
-const DURATION_TIMING: &str = "durationMs";
+pub(crate) const BROKER_URL_SCHEME: &str = "kafka://";
+pub(crate) const DURATION_TIMING: &str = "durationMs";
 const WRITTEN_STATUS: &str = "WRITTEN";
-const JSON_CONTENT_TYPE: &str = "application/json";
+pub(crate) const JSON_CONTENT_TYPE: &str = "application/json";
 /// Used when the run gives no exchange timeout: rskafka would otherwise retry for ever.
-const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+pub(crate) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 /// librdkafka's acknowledgement Postman writes when it writes none.
 const ALL_ACKNOWLEDGEMENTS: &str = "all";
 const SKIPPED_NOT_WRITTEN: &str = "afterProduce scripts skipped: the messages were not written";
-const URL_EDIT_IGNORED: &str =
+pub(crate) const URL_EDIT_IGNORED: &str =
     "pm.request.url was changed by a script; a Kafka request connects to the brokers its url names";
 const PLAIN_WITHOUT_TLS: &str = "the sasl login is plain over a connection without TLS, so the password crosses the network as written";
 
@@ -113,20 +112,6 @@ struct Encoded {
     headers_shown: Vec<(String, String)>,
 }
 
-pub(crate) const CONSUMER_SKIPPED: &str = "kafka-request in consumer mode is not supported yet";
-
-/// Whether the request is a consumer, read from the draft the run sends when there is one; a
-/// document that does not read is left to the run to report.
-pub(crate) fn is_consumer(entry: &RequestEntry, draft: Option<&Yaml>) -> bool {
-    let parsed = match draft {
-        Some(document) => parse_request_document(document, entry),
-        None => parse_request_file(entry),
-    };
-    parsed.is_ok_and(|parsed| {
-        field(&parsed.request, MODE_FIELD).and_then(Yaml::as_str) == Some(CONSUMER_MODE)
-    })
-}
-
 pub(crate) fn run_kafka_request(
     machine: &mut Machine,
     options: &RunOptions<'_>,
@@ -134,6 +119,12 @@ pub(crate) fn run_kafka_request(
     request: &Yaml,
     events: &RequestEvents,
 ) -> Result<RunOutcome, PremanError> {
+    let mode = field(request, MODE_FIELD)
+        .and_then(Yaml::as_str)
+        .unwrap_or_default();
+    if mode == CONSUMER_MODE {
+        return crate::kafka_read::run_kafka_read(machine, options, run, request, events);
+    }
     let RequestRun {
         entry,
         store,
@@ -141,16 +132,6 @@ pub(crate) fn run_kafka_request(
         iteration_count,
         save,
     } = run;
-    let mode = field(request, MODE_FIELD)
-        .and_then(Yaml::as_str)
-        .unwrap_or_default();
-    if mode == CONSUMER_MODE {
-        return Err(PremanError::new(format!(
-            "\"{}\" reads from Kafka, which preman does not run yet",
-            entry.name
-        ))
-        .with_details(["preman runs a kafka-request in producer mode only, for now"]));
-    }
     if mode != PRODUCER_MODE {
         return Err(PremanError::new(format!(
             "\"{}\" has mode \"{mode}\"; a kafka-request is a producer or a consumer",
@@ -203,27 +184,9 @@ pub(crate) fn run_kafka_request(
     if live.url().to_string() != url_before {
         warnings.push(URL_EDIT_IGNORED.to_owned());
     }
-    let mut brokers = Vec::new();
-    for broker in &brokers_authored {
-        let resolved = resolve(broker, store, BROKERS_LABEL)?;
-        brokers.extend(
-            resolved
-                .split(BROKER_SEPARATOR)
-                .map(str::trim)
-                .filter(|broker| !broker.is_empty())
-                .map(str::to_owned),
-        );
-    }
-    if brokers.is_empty() {
-        return Err(
-            PremanError::new(format!("\"{}\" names no Kafka broker", entry.name))
-                .with_details(["list the bootstrap servers under url, such as localhost:9092"]),
-        );
-    }
+    let brokers = resolve_brokers(entry, &brokers_authored, store)?;
     let brokers_label = brokers.join(",");
     let settings = field(request, SETTINGS_FIELD);
-    let secure = setting_bool(settings, SECURE_FIELD).unwrap_or(false);
-    let strict = setting_bool(settings, STRICT_FIELD).unwrap_or(true);
     let compression = compression_of(settings)?;
     if let Some(acks) = field(request, ACKS_FIELD).and_then(Yaml::as_str)
         && acks != ALL_ACKNOWLEDGEMENTS
@@ -232,64 +195,12 @@ pub(crate) fn run_kafka_request(
             "acknowledgements \"{acks}\" is written as \"all\": preman waits for every in-sync replica"
         ));
     }
-    // Postman writes `type: inherit` where the folder's block applies; it is no block of its own.
-    let own_auth = field(request, AUTH_FIELD).filter(|auth| {
-        auth.get(TYPE_FIELD)
-            .and_then(Yaml::as_str)
-            .is_none_or(|kind| !kind.trim().eq_ignore_ascii_case(INHERIT_AUTH))
-    });
-    let auth = resolve_auth(entry, own_auth);
-    let sasl = match render_sasl(
-        auth.as_ref().map(|auth| &auth.auth),
-        store,
-        &mut SharedFaker,
-    )? {
-        None => None,
-        Some(credentials) => Some(Sasl {
-            mechanism: SaslMechanism::parse(&credentials.mechanism).ok_or_else(|| {
-                PremanError::new(format!(
-                    "SASL mechanism \"{}\" is not supported",
-                    credentials.mechanism
-                ))
-                .with_details([format!(
-                    "supported mechanisms: {}",
-                    SASL_MECHANISMS.join(", ")
-                )])
-            })?,
-            username: credentials.username,
-            password: credentials.password,
-        }),
-    };
-    if let Some(auth) = auth
-        .as_ref()
-        .filter(|auth| auth.origin.level != ScriptLevel::Request)
-    {
-        warnings.insert(0, format!("auth inherited from {}", auth.origin.label));
-    }
-    let tls_certs = (!strict).then(|| {
-        let mut certs = (*options.tls_certs).clone();
-        certs.insecure = true;
-        certs
-    });
-    let certs: &TlsCertOptions = tls_certs.as_ref().unwrap_or(&options.tls_certs);
-    let tls = secure.then_some(certs);
-    if !secure
-        && sasl
-            .as_ref()
-            .is_some_and(|sasl| sasl.mechanism == PLAIN_MECHANISM)
-    {
-        warnings.push(PLAIN_WITHOUT_TLS.to_owned());
-    }
-    let timeout_ms = match options.timeout_ms {
-        0 => DEFAULT_TIMEOUT_MS,
-        ms => ms,
-    };
-    let registry_url = registry_url(request, store)?;
-    let registry = registry_url.as_deref().map(|url| Registry {
-        url,
-        tls_certs: certs,
-        timeout_ms,
-    });
+    let connection = Connection::resolve(options, entry, request, store, &mut warnings)?;
+    let secure = connection.secure;
+    let sasl = connection.sasl.clone();
+    let tls = connection.tls(options);
+    let timeout_ms = connection.timeout_ms;
+    let registry = connection.registry(options);
 
     let mut schemas = SchemaCache::new();
     let mut encoded = Vec::with_capacity(messages.len());
@@ -325,6 +236,7 @@ pub(crate) fn run_kafka_request(
             SentRequest::Kafka {
                 brokers: brokers.clone(),
                 messages: encoded.iter().map(sent_message).collect(),
+                read: None,
             },
         );
     }
@@ -414,6 +326,7 @@ pub(crate) fn run_kafka_request(
             message: format!("{} written", records_json.len()),
             duration_ms: duration_ms.max(0.0).round() as u64,
             records: records_json,
+            consumed: false,
         };
         live.freeze();
         sink.run(
@@ -449,28 +362,155 @@ pub(crate) fn run_kafka_request(
         },
         brokers,
         topics,
+        consumer: false,
         tls: secure,
         written,
+        read: None,
         failure,
         duration_ms,
     })))
 }
 
+/// How a Kafka request reaches its cluster, resolved once its scripts ran.
+pub(crate) struct Connection {
+    /// `settings.secureConnection`.
+    pub(crate) secure: bool,
+    pub(crate) sasl: Option<Sasl>,
+    /// The run's certificates without verification, for `strictSSL: false`.
+    insecure_certs: Option<TlsCertOptions>,
+    pub(crate) timeout_ms: u64,
+    registry_url: Option<String>,
+}
+
+impl Connection {
+    /// Settings, auth, the exchange timeout and the schema registry; warnings go to `warnings`.
+    pub(crate) fn resolve(
+        options: &RunOptions<'_>,
+        entry: &RequestEntry,
+        request: &Yaml,
+        store: &VariableStore,
+        warnings: &mut Vec<String>,
+    ) -> Result<Self, PremanError> {
+        let settings = field(request, SETTINGS_FIELD);
+        let secure = setting_bool(settings, SECURE_FIELD).unwrap_or(false);
+        let strict = setting_bool(settings, STRICT_FIELD).unwrap_or(true);
+        // Postman writes `type: inherit` where the folder's block applies; it is no block of its own.
+        let own_auth = field(request, AUTH_FIELD).filter(|auth| {
+            auth.get(TYPE_FIELD)
+                .and_then(Yaml::as_str)
+                .is_none_or(|kind| !kind.trim().eq_ignore_ascii_case(INHERIT_AUTH))
+        });
+        let auth = resolve_auth(entry, own_auth);
+        let sasl = match render_sasl(
+            auth.as_ref().map(|auth| &auth.auth),
+            store,
+            &mut SharedFaker,
+        )? {
+            None => None,
+            Some(credentials) => Some(Sasl {
+                mechanism: SaslMechanism::parse(&credentials.mechanism).ok_or_else(|| {
+                    PremanError::new(format!(
+                        "SASL mechanism \"{}\" is not supported",
+                        credentials.mechanism
+                    ))
+                    .with_details([format!(
+                        "supported mechanisms: {}",
+                        SASL_MECHANISMS.join(", ")
+                    )])
+                })?,
+                username: credentials.username,
+                password: credentials.password,
+            }),
+        };
+        if let Some(auth) = auth
+            .as_ref()
+            .filter(|auth| auth.origin.level != ScriptLevel::Request)
+        {
+            warnings.insert(0, format!("auth inherited from {}", auth.origin.label));
+        }
+        let insecure_certs = (!strict).then(|| {
+            let mut certs = (*options.tls_certs).clone();
+            certs.insecure = true;
+            certs
+        });
+        if !secure
+            && sasl
+                .as_ref()
+                .is_some_and(|sasl| sasl.mechanism == PLAIN_MECHANISM)
+        {
+            warnings.push(PLAIN_WITHOUT_TLS.to_owned());
+        }
+        let timeout_ms = match options.timeout_ms {
+            0 => DEFAULT_TIMEOUT_MS,
+            ms => ms,
+        };
+        Ok(Self {
+            secure,
+            sasl,
+            insecure_certs,
+            timeout_ms,
+            registry_url: registry_url(request, store)?,
+        })
+    }
+
+    pub(crate) fn certs<'a>(&'a self, options: &'a RunOptions<'_>) -> &'a TlsCertOptions {
+        self.insecure_certs.as_ref().unwrap_or(&options.tls_certs)
+    }
+
+    /// The certificates to connect with, `None` without TLS.
+    pub(crate) fn tls<'a>(&'a self, options: &'a RunOptions<'_>) -> Option<&'a TlsCertOptions> {
+        self.secure.then(|| self.certs(options))
+    }
+
+    pub(crate) fn registry<'a>(&'a self, options: &'a RunOptions<'_>) -> Option<Registry<'a>> {
+        self.registry_url.as_deref().map(|url| Registry {
+            url,
+            tls_certs: self.certs(options),
+            timeout_ms: self.timeout_ms,
+        })
+    }
+}
+
+/// Every bootstrap server `url` names, a variable holding several split at commas.
+pub(crate) fn resolve_brokers(
+    entry: &RequestEntry,
+    authored: &[String],
+    store: &VariableStore,
+) -> Result<Vec<String>, PremanError> {
+    let mut brokers = Vec::new();
+    for broker in authored {
+        let resolved = resolve(broker, store, BROKERS_LABEL)?;
+        brokers.extend(
+            resolved
+                .split(BROKER_SEPARATOR)
+                .map(str::trim)
+                .filter(|broker| !broker.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    if brokers.is_empty() {
+        return Err(
+            PremanError::new(format!("\"{}\" names no Kafka broker", entry.name))
+                .with_details(["list the bootstrap servers under url, such as localhost:9092"]),
+        );
+    }
+    Ok(brokers)
+}
+
 /// rskafka retries until its deadline; a cancelled run must not wait that out.
-async fn until_cancelled(
+pub(crate) async fn until_cancelled<T>(
     signal: Option<&AbortSignal>,
-    writes: impl Future<Output = Result<(), PremanError>>,
-) -> Result<(), PremanError> {
+    work: impl Future<Output = Result<T, PremanError>>,
+) -> Result<T, PremanError> {
     let Some(signal) = signal else {
-        return writes.await;
+        return work.await;
     };
     tokio::select! {
-        result = writes => result,
+        result = work => result,
         () = signal.cancelled() => Err(PremanError::new(CANCELLED_MESSAGE).with_exit_code(Exit::Transport)),
     }
 }
 
-/// Registry schemas already fetched in this run, by subject or by id.
 type SchemaCache = HashMap<String, RegistrySchema>;
 
 /// Where Avro schemas come from, for every message of one run.
@@ -479,11 +519,15 @@ struct Codecs<'r, 'c> {
     schemas: &'c mut SchemaCache,
 }
 
-fn resolve(text: &str, store: &VariableStore, label: &str) -> Result<String, PremanError> {
+pub(crate) fn resolve(
+    text: &str,
+    store: &VariableStore,
+    label: &str,
+) -> Result<String, PremanError> {
     interpolate_strict(text, store, label, &mut Vec::new(), &mut SharedFaker)
 }
 
-fn string_list(value: Option<&Yaml>) -> Vec<String> {
+pub(crate) fn string_list(value: Option<&Yaml>) -> Vec<String> {
     match value {
         Some(Yaml::Seq(items)) => items.iter().filter_map(Yaml::js_string).collect(),
         Some(Yaml::Str(one)) => vec![one.clone()],

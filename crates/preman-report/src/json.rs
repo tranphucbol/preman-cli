@@ -164,8 +164,35 @@ fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
         ),
     );
     out.insert("durationMs".into(), duration(outcome.duration_ms));
-    let written: Vec<Value> = outcome.written.iter().map(KafkaWritten::to_json).collect();
-    out.insert("written".into(), Value::Array(written));
+    if !outcome.consumer {
+        let written: Vec<Value> = outcome.written.iter().map(KafkaWritten::to_json).collect();
+        out.insert("written".into(), Value::Array(written));
+        return;
+    }
+    let Some(read) = &outcome.read else {
+        out.insert("read".into(), Value::Null);
+        return;
+    };
+    out.insert(
+        "read".into(),
+        json!({
+            "start": read.start,
+            "stoppedBy": read.reason,
+            "scanned": read.scanned,
+            "matched": read.matched,
+            "dropped": read.gap,
+            "partitions": read.partitions.iter().map(|partition| json!({
+                "topic": partition.topic,
+                "partition": partition.partition,
+                "startOffset": partition.start_offset,
+                "nextOffset": partition.next_offset,
+                "highWatermark": partition.high_watermark,
+                "scanned": partition.scanned,
+                "matched": partition.matched,
+            })).collect::<Vec<_>>(),
+            "messages": read.messages,
+        }),
+    );
 }
 
 fn http_fields(outcome: &HttpRunOutcome, out: &mut Map<String, Value>) {

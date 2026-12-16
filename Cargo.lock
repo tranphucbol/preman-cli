@@ -5150,9 +5150,12 @@ dependencies = [
  "preman-kafka-fake",
  "preman-protobuf",
  "preman-tls",
+ "prost-reflect",
  "rskafka",
  "rustls",
  "serde_json",
+ "sysinfo",
+ "tempfile",
  "tokio",
  "url",
 ]

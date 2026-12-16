@@ -42,6 +42,12 @@ pub const RECORD_BATCH_INTERVAL: Duration = Duration::from_millis(32);
 pub const RECORD_BATCH_MESSAGES: usize = 500;
 /// The most bytes of previews in one batch to a sink.
 pub const RECORD_BATCH_BYTES: usize = MIB;
+/// The most kept records scripts and reports see (`pm.response.json()`, `pm.response.messages`):
+/// the newest, the older ones counted as a gap.
+pub const SCRIPT_MESSAGES: usize = 10_000;
+/// The most bytes of whole records read back from the spill for them; past it the newest records
+/// still come whole and the older ones as their previews.
+pub const SCRIPT_WHOLE_BYTES: usize = 64 * MIB;
 /// How long a fetch on a caught-up partition waits at the broker for a new record.
 const FETCH_WAIT_MS: i32 = 200;
 /// The fewest bytes a fetch asks the broker to wait for.
@@ -54,6 +60,26 @@ pub enum StartAt {
     Latest,
     /// The first record at or after this time, epoch milliseconds; the end when none is.
     Timestamp(i64),
+}
+
+/// Epoch milliseconds as an ISO 8601 time in UTC, for messages; the number when it is no time.
+pub fn time_label(ms: i64) -> String {
+    use rskafka::chrono::{Datelike, Timelike};
+    DateTime::<Utc>::from_timestamp_millis(ms).map_or_else(
+        || ms.to_string(),
+        |time| {
+            format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+                time.year(),
+                time.month(),
+                time.day(),
+                time.hour(),
+                time.minute(),
+                time.second(),
+                time.timestamp_subsec_millis()
+            )
+        },
+    )
 }
 
 /// One topic of a read, as Postman's `topics` entry gives it.
@@ -229,14 +255,44 @@ pub struct ReadOutcome {
 }
 
 impl ReadOutcome {
+    /// The newest `limit` kept records as scripts and reports see them, oldest first, with how
+    /// many older ones they leave out. A truncated record comes whole from the spill while
+    /// `whole_bytes` lasts, newest first, and as its preview with `truncated: true` after.
+    pub fn kept_json(&self, limit: usize, whole_bytes: usize) -> (u64, Vec<Value>) {
+        let rows = self.ring.rows(limit);
+        let mut budget = whole_bytes;
+        let mut out: Vec<Value> = rows
+            .messages
+            .iter()
+            .rev()
+            .map(|message| self.message_json_within(message, &mut budget))
+            .collect();
+        out.reverse();
+        (rows.gap, out)
+    }
+
     /// One kept record as scripts and reports see it: whole when it is still in memory or on
     /// disk, its preview with `truncated: true` when it is not.
     pub fn message_json(&self, message: &ReadMessage) -> Value {
+        let mut budget = usize::MAX;
+        self.message_json_within(message, &mut budget)
+    }
+
+    fn message_json_within(&self, message: &ReadMessage, budget: &mut usize) -> Value {
         let whole = message
             .truncated()
             .then(|| {
                 let spill = self.spill.as_ref()?;
-                spill.read(message.spilled?).ok().flatten()
+                let raw = spill.read(message.spilled?).ok().flatten()?;
+                let size = raw.key.as_ref().map_or(0, Vec::len)
+                    + raw.value.as_ref().map_or(0, Vec::len)
+                    + raw
+                        .headers
+                        .iter()
+                        .map(|(name, value)| name.len() + value.len())
+                        .sum::<usize>();
+                *budget = budget.checked_sub(size)?;
+                Some(raw)
             })
             .flatten();
         let (key, value, headers, truncated) = match whole {

@@ -3774,6 +3774,7 @@ ${frames}` : value.message;
   const makeKafkaResponse = (info) => {
     const { expect, makeMessageList } = loadChai();
     const records = info.records ?? [];
+    const answer = info.consumed === true ? records : records[0] ?? null;
     const messages = makeMessageList(records.map((record) => ({ data: record, timestamp: new Date(record.timestamp) })));
     const response = {
       code: info.code,
@@ -3782,8 +3783,8 @@ ${frames}` : value.message;
       responseTime: info.durationMs,
       responseSize: byteLength(records),
       messages,
-      text: () => JSON.stringify(records[0] ?? null),
-      json: () => records[0]
+      text: () => JSON.stringify(answer),
+      json: () => answer
     };
     Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
     return response;

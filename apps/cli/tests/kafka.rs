@@ -5,9 +5,11 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use preman_kafka_fake::{FakeBroker, FakeBrokerOptions};
+use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions};
 
 const ORDERS: (&str, i32) = ("orders", 3);
+/// A time every seeded record carries: long before any run starts.
+const SEEDED_AT_MS: i64 = 1_700_000_000_000;
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("a target dir");
@@ -99,4 +101,64 @@ fn given_no_broker_when_a_producer_runs_then_it_prints_not_written_and_exits_2()
         printed.contains("could not connect to Kafka at"),
         "{printed}"
     );
+}
+
+fn seed(broker: &FakeBroker) {
+    for (partition, key) in [(0, "order-1"), (1, "order-2"), (2, "order-3")] {
+        broker.append(
+            ORDERS.0,
+            partition,
+            [Appended {
+                key: Some(key.as_bytes().to_vec()),
+                value: Some(format!(r#"{{"id": "{key}"}}"#).into_bytes()),
+                headers: Vec::new(),
+                timestamp: SEEDED_AT_MS,
+            }],
+        );
+    }
+}
+
+#[test]
+fn given_seeded_orders_when_a_consumer_reads_from_the_beginning_then_it_prints_each_and_exits_0() {
+    let broker = broker();
+    seed(&broker);
+
+    let output = preman(&broker.address(), &["run", "shop/Order Feed"]);
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{printed}");
+    assert!(
+        printed.contains("shop/Order Feed  →  CONSUME orders"),
+        "{printed}"
+    );
+    assert!(printed.contains("✓ READ 3"), "{printed}");
+    assert!(
+        printed.contains("orders · partition 1 · offset 0 · key order-2"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("stopped by idle · read 3 · kept 3"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn given_a_collection_that_produces_then_consumes_when_run_then_the_reply_test_passes() {
+    let broker = broker();
+
+    let output = preman(&broker.address(), &["run", "shop"]);
+
+    let printed = stdout(&output);
+    let reply = printed
+        .lines()
+        .find(|line| line.contains("shop/Order Reply"))
+        .unwrap_or_default();
+    assert!(reply.starts_with('✓'), "{printed}");
+    assert!(reply.contains("READ 1"), "{printed}");
+    assert!(reply.ends_with("1/1 tests"), "{printed}");
+    let feed = printed
+        .lines()
+        .find(|line| line.contains("shop/Order Feed"))
+        .unwrap_or_default();
+    assert!(feed.contains("READ 3"), "{printed}");
 }

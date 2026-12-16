@@ -122,10 +122,13 @@ pub enum SentRequest {
         message: serde_json::Value,
     },
     /// What a Kafka producer sent: the bootstrap servers, then each message with its key and
-    /// value as the file gave them (record 124).
+    /// value as the file gave them (record 124). A consumer sends no message and names its read
+    /// instead: the topics, where it starts, its filter and when it stops.
     Kafka {
         brokers: Vec<String>,
         messages: Vec<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read: Option<serde_json::Value>,
     },
 }
 
@@ -180,6 +183,50 @@ pub struct FailureLocation {
     /// with a caret under `column`. A run's failures leave it out, so recorded outputs keep.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+}
+
+/// A record's key, value or header as a Kafka read keeps it in memory: at most
+/// `RECORD_PREVIEW_CHARS` of its text (record 124).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaPreview {
+    pub text: String,
+    /// How it was read back: `text`, `json`, `hex`, `base64`, `protobuf` or `avro`.
+    pub format: String,
+    /// `text` is the start of a longer value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+    /// The value's size on the wire.
+    pub byte_length: u64,
+    /// Why it was not read back as its format asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaHeaderRow {
+    pub key: String,
+    pub value: KafkaPreview,
+}
+
+/// One record a Kafka read kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaMessageRow {
+    /// 1-based, in the order the read kept them.
+    pub seq: u64,
+    pub topic: String,
+    pub partition: i32,
+    pub offset: i64,
+    pub timestamp_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<KafkaPreview>,
+    /// Absent for a tombstone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<KafkaPreview>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<KafkaHeaderRow>,
 }
 
 /// One dispatched `text/event-stream` event.
@@ -300,6 +347,18 @@ pub enum RunEvent {
         dropped: u64,
         byte_length: u64,
     },
+    /// Records a Kafka read kept since the last batch: one every 32 ms at most, of at most 500
+    /// records or 1 MiB of previews (record 124).
+    KafkaMessages {
+        run_id: String,
+        node_id: String,
+        messages: Vec<KafkaMessageRow>,
+        /// Kept records left out ahead of these to keep a batch bounded.
+        skipped: u64,
+        /// Records read so far, kept or not, and records kept so far.
+        scanned: u64,
+        matched: u64,
+    },
     StreamEnd {
         run_id: String,
         node_id: String,
@@ -357,6 +416,7 @@ impl RunEvent {
             | Self::RequestSent { run_id, .. }
             | Self::ResponseHead { run_id, .. }
             | Self::ResponseFrames { run_id, .. }
+            | Self::KafkaMessages { run_id, .. }
             | Self::StreamEnd { run_id, .. }
             | Self::ResponseBody { run_id, .. }
             | Self::ResponseFailure { run_id, .. }
@@ -376,6 +436,7 @@ impl RunEvent {
             | Self::RequestSent { node_id, .. }
             | Self::ResponseHead { node_id, .. }
             | Self::ResponseFrames { node_id, .. }
+            | Self::KafkaMessages { node_id, .. }
             | Self::StreamEnd { node_id, .. }
             | Self::ResponseBody { node_id, .. }
             | Self::ResponseFailure { node_id, .. }
