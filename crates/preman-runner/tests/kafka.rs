@@ -6,7 +6,7 @@ mod support;
 use indexmap::IndexMap;
 use preman_errors::Exit;
 use preman_kafka_fake::{FakeBroker, FakeBrokerOptions, FakeRegistry};
-use preman_runner::outcome::KafkaRunOutcome;
+use preman_runner::outcome::{ItemStatus, KafkaRunOutcome};
 use preman_runner::{RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection};
 use preman_scripts::tests::TestStatus;
 use support::{Clone, Failure};
@@ -294,5 +294,147 @@ fn given_a_consumer_when_run_then_it_is_a_clear_not_yet_error() -> Result<(), Fa
         error.message,
         "\"Order Feed\" reads from Kafka, which preman does not run yet"
     );
+    Ok(())
+}
+
+#[test]
+fn given_a_collection_with_a_consumer_when_run_then_the_consumer_is_skipped_and_the_rest_write()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let schema = std::fs::read_to_string(ws.path("avro/payment.avsc"))?;
+    let registry = FakeRegistry::start(vec![(
+        format!("{PAYMENTS}-value"),
+        PAYMENT_SCHEMA_ID,
+        schema,
+    )])?;
+
+    let result = run(
+        &ws,
+        "shop",
+        &[
+            ("kafkaBrokers", &broker.address()),
+            ("registryUrl", &registry.url()),
+        ],
+    );
+
+    let group = result.group.as_ref().expect("a collection run");
+    let statuses: Vec<(&str, ItemStatus)> = group
+        .items
+        .iter()
+        .map(|item| (item.entry.name.as_str(), item.status))
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("Order Created", ItemStatus::Ok),
+            ("Wrong Amount", ItemStatus::Test),
+            ("Order Proto", ItemStatus::Ok),
+            ("Order Avro", ItemStatus::Ok),
+            ("Order Feed", ItemStatus::Skipped),
+        ]
+    );
+    let skipped = group.items[4].error.as_ref().expect("a skip reason");
+    assert_eq!(
+        skipped.message,
+        "kafka-request in consumer mode is not supported yet"
+    );
+    assert_eq!(result.exit_code, Exit::Test);
+    Ok(())
+}
+
+const SCRIPTED: &str = "postman/collections/shop/Scripted.request.yaml";
+
+const SCRIPTED_REQUEST: &str = r#"$kind: kafka-request
+name: Scripted
+url:
+  - "{{kafkaBrokers}}"
+mode: producer
+messages:
+  - $kind: kafka-message
+    name: scripted
+    topic: orders
+    key:
+      contentType: hex
+      content: "6b 65 79"
+    value:
+      contentType: text
+      content: before
+    headers:
+      - key: "{{traceHeader}}"
+        value: abc
+scripts:
+  - type: beforeProduce
+    language: text/javascript
+    code: |-
+      pm.request.topic = "payments.created";
+      pm.request.body.raw = "after";
+      pm.request.url = "localhost:1";
+order: 60
+"#;
+
+#[test]
+fn given_a_before_produce_script_when_run_then_its_topic_and_value_are_written_and_a_url_edit_is_ignored()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    std::fs::write(ws.path(SCRIPTED), SCRIPTED_REQUEST)?;
+    let brokers = format!("{0}, {0}", broker.address());
+
+    let result = run(
+        &ws,
+        "shop/Scripted",
+        &[("kafkaBrokers", &brokers), ("traceHeader", "trace-id")],
+    );
+
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", result.outcome);
+    let records = broker.records(PAYMENTS);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].key.as_deref(), Some(b"key".as_slice()));
+    assert_eq!(records[0].value.as_deref(), Some(b"after".as_slice()));
+    assert_eq!(
+        records[0].headers,
+        [("trace-id".to_owned(), Some(b"abc".to_vec()))]
+    );
+    assert!(broker.records(ORDERS).is_empty());
+    assert!(
+        kafka(&result)
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("pm.request.url was changed by a script")),
+        "{:?}",
+        kafka(&result).report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_timestamp_that_is_not_a_time_when_run_then_nothing_is_written() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let request = SCRIPTED_REQUEST.replace("    headers:\n", "    timestamp: -5\n    headers:\n");
+    std::fs::write(ws.path(SCRIPTED), request)?;
+
+    let args = RunSelectionArgs {
+        dir: ws.root(),
+        selector: Some("shop/Scripted".to_owned()),
+        cert_base_dir: ws.root(),
+        timeout_ms: TIMEOUT_MS,
+        script_timeout_ms: TIMEOUT_MS,
+        vars: IndexMap::from([
+            ("kafkaBrokers".to_owned(), broker.address()),
+            ("traceHeader".to_owned(), "trace-id".to_owned()),
+        ]),
+        ..RunSelectionArgs::default()
+    };
+    let error = run_selection(&args, RunPorts::default()).expect_err("the timestamp is refused");
+
+    assert_eq!(error.exit_code, Exit::Cli);
+    assert_eq!(
+        error.message,
+        "messages[0].timestamp is -5, which is not a time in milliseconds since 1970"
+    );
+    assert!(broker.records(ORDERS).is_empty() && broker.records(PAYMENTS).is_empty());
     Ok(())
 }

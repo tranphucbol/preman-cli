@@ -46,7 +46,8 @@ building the client, the partitioner, produce, the fetchers and the value codecs
   chose (earliest, latest, a timestamp, or a number) with plain `Fetch` requests. It never sends
   `JoinGroup`, `SyncGroup` or `OffsetCommit`, so it never takes partitions from a service's
   consumers and never moves their committed offsets.
-- **Memory is bounded at every layer.** The constants live with the code that enforces them:
+- **Memory is bounded at every layer.** These limits are for reads, which come with consumers in
+  the next phase; each constant will live with the code that enforces it:
 
 | Layer           | Limit                                                                                         |
 | --------------- | --------------------------------------------------------------------------------------------- |
@@ -137,8 +138,9 @@ not take the engine down, and a window must not try to draw a million rows.
   preman runs `noauth`, `inherit` and `sasl`; lint marks the rest as errors.
 - rskafka always waits for every in-sync replica, so `acknowledgements: none` or `leader` runs as
   `all`, with a warning that says so.
-- Running a consumer is the next phase; until it lands, a consumer request fails with exit `1` and
-  a group run counts it as errored, not skipped, because the kind alone does not say the mode.
+- Running a consumer is the next phase; until it lands, a consumer request run on its own fails
+  with exit `1`, and a folder or collection run skips it. To tell a consumer apart the group run
+  reads each Kafka file once more before it runs, because the kind alone does not say the mode.
 - lz4 and zstd are C code, compiled like ring and QuickJS already are.
 - Without a group preman cannot show a group's lag or start where a group stopped; a read starts
   from the offset the request names.
