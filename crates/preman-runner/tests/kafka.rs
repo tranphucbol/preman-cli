@@ -4,7 +4,7 @@
 mod support;
 
 use indexmap::IndexMap;
-use preman_errors::Exit;
+use preman_errors::{Exit, PremanError};
 use preman_kafka_fake::{FakeBroker, FakeBrokerOptions, FakeRegistry};
 use preman_runner::outcome::{ItemStatus, KafkaRunOutcome};
 use preman_runner::{RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection};
@@ -409,11 +409,10 @@ fn given_a_before_produce_script_when_run_then_its_topic_and_value_are_written_a
     Ok(())
 }
 
-#[test]
-fn given_a_timestamp_that_is_not_a_time_when_run_then_nothing_is_written() -> Result<(), Failure> {
+/// Runs `shop/Scripted` written as `request` and returns the error the run refuses it with.
+fn refused(request: &str, trace_header: &str) -> Result<PremanError, Failure> {
     let ws = kafka_ws()?;
     let broker = broker(None)?;
-    let request = SCRIPTED_REQUEST.replace("    headers:\n", "    timestamp: -5\n    headers:\n");
     std::fs::write(ws.path(SCRIPTED), request)?;
 
     let args = RunSelectionArgs {
@@ -424,17 +423,46 @@ fn given_a_timestamp_that_is_not_a_time_when_run_then_nothing_is_written() -> Re
         script_timeout_ms: TIMEOUT_MS,
         vars: IndexMap::from([
             ("kafkaBrokers".to_owned(), broker.address()),
-            ("traceHeader".to_owned(), "trace-id".to_owned()),
+            ("traceHeader".to_owned(), trace_header.to_owned()),
         ]),
         ..RunSelectionArgs::default()
     };
-    let error = run_selection(&args, RunPorts::default()).expect_err("the timestamp is refused");
+    let error = run_selection(&args, RunPorts::default()).expect_err("the request is refused");
+    assert!(broker.records(ORDERS).is_empty() && broker.records(PAYMENTS).is_empty());
+    Ok(error)
+}
+
+#[test]
+fn given_a_timestamp_that_is_not_a_time_when_run_then_nothing_is_written() -> Result<(), Failure> {
+    // 9000000000000000 is a whole number a YAML double holds, but past the last time a record
+    // can carry, so it must be refused before the first message is written.
+    for timestamp in ["-5", "9000000000000000"] {
+        let request = SCRIPTED_REQUEST.replace(
+            "    headers:\n",
+            &format!("    timestamp: {timestamp}\n    headers:\n"),
+        );
+        let error = refused(&request, "trace-id")?;
+
+        assert_eq!(error.exit_code, Exit::Cli);
+        assert_eq!(
+            error.message,
+            format!(
+                "messages[0].timestamp is {timestamp}, which is not a time in milliseconds since 1970"
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_header_name_that_resolves_empty_when_run_then_nothing_is_written() -> Result<(), Failure>
+{
+    let error = refused(SCRIPTED_REQUEST, "")?;
 
     assert_eq!(error.exit_code, Exit::Cli);
     assert_eq!(
         error.message,
-        "messages[0].timestamp is -5, which is not a time in milliseconds since 1970"
+        "messages[0].headers has a header named \"{{traceHeader}}\", which is empty once its variables resolve"
     );
-    assert!(broker.records(ORDERS).is_empty() && broker.records(PAYMENTS).is_empty());
     Ok(())
 }

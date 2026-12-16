@@ -25,7 +25,7 @@ use preman_vars::interpolate::interpolate_strict;
 use preman_vars::store::VariableStore;
 use preman_workspace::collections::RequestEntry;
 use preman_workspace::files::{ScriptLevel, resolve_auth};
-use preman_workspace::request_file::parse_request_file;
+use preman_workspace::request_file::{parse_request_document, parse_request_file};
 use preman_yaml::Value as Yaml;
 use serde_json::{Value as Json, json};
 
@@ -115,9 +115,14 @@ struct Encoded {
 
 pub(crate) const CONSUMER_SKIPPED: &str = "kafka-request in consumer mode is not supported yet";
 
-/// Whether the file is a consumer; a file that does not read is left to the run to report.
-pub(crate) fn is_consumer(entry: &RequestEntry) -> bool {
-    parse_request_file(entry).is_ok_and(|parsed| {
+/// Whether the request is a consumer, read from the draft the run sends when there is one; a
+/// document that does not read is left to the run to report.
+pub(crate) fn is_consumer(entry: &RequestEntry, draft: Option<&Yaml>) -> bool {
+    let parsed = match draft {
+        Some(document) => parse_request_document(document, entry),
+        None => parse_request_file(entry),
+    };
+    parsed.is_ok_and(|parsed| {
         field(&parsed.request, MODE_FIELD).and_then(Yaml::as_str) == Some(CONSUMER_MODE)
     })
 }
@@ -687,10 +692,14 @@ fn encode_message(
     }
     let headers_shown = header_rows(message)
         .map(|(key, value)| {
-            Ok((
-                resolve(&key, store, HEADER_LABEL)?,
-                resolve(&value, store, HEADER_LABEL)?,
-            ))
+            let resolved = resolve(&key, store, HEADER_LABEL)?;
+            if resolved.trim().is_empty() {
+                return Err(PremanError::new(format!(
+                    "{} has a header named \"{key}\", which is empty once its variables resolve",
+                    at(HEADERS_FIELD.into())
+                )));
+            }
+            Ok((resolved, resolve(&value, store, HEADER_LABEL)?))
         })
         .collect::<Result<Vec<_>, PremanError>>()?;
     let partition = match message.get(PARTITION_FIELD) {
@@ -708,7 +717,14 @@ fn encode_message(
     };
     let timestamp_ms = match message.get(TIMESTAMP_FIELD) {
         None | Some(Yaml::Null) => None,
-        Some(Yaml::Num(n)) if n.fract() == 0.0 && *n >= 0.0 && *n <= MAX_SAFE_MS => Some(*n as i64),
+        Some(Yaml::Num(n))
+            if n.fract() == 0.0
+                && *n >= 0.0
+                && *n <= MAX_SAFE_MS
+                && preman_kafka::produce::is_timestamp(*n as i64) =>
+        {
+            Some(*n as i64)
+        }
         Some(other) => {
             return Err(PremanError::new(format!(
                 "{} is {}, which is not a time in milliseconds since 1970",

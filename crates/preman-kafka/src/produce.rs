@@ -86,6 +86,12 @@ pub async fn produce(
     }
 }
 
+/// Whether a record can carry this time in milliseconds since 1970, so a run checks every
+/// message before it writes the first.
+pub fn is_timestamp(ms: i64) -> bool {
+    DateTime::<Utc>::from_timestamp_millis(ms).is_some()
+}
+
 async fn produce_now(
     client: &Client,
     record: OutgoingRecord,
