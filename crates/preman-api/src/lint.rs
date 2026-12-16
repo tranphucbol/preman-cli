@@ -62,7 +62,8 @@ pub mod rules {
     pub const BODY_JSON_COMMENT: &str = "body-json-comment";
     pub const SCRIPT_SYNTAX: &str = "script-syntax";
     pub const KAFKA_AUTH_UNSUPPORTED: &str = "kafka-auth-unsupported";
-    pub const KAFKA_CONSUME_UNSUPPORTED: &str = "kafka-consume-unsupported";
+    pub const KAFKA_READ_UNBOUNDED: &str = "kafka-read-unbounded";
+    pub const KAFKA_READ_NO_TOPIC: &str = "kafka-read-no-topic";
     pub const KAFKA_PREMAN_FIELDS: &str = "kafka-preman-fields";
     pub const KAFKA_HEADER_REPEATED: &str = "kafka-header-repeated";
 }
@@ -125,6 +126,7 @@ pub struct LintReport {
 const NO_AUTH: &str = "noauth";
 const INHERIT_AUTH: &str = "inherit";
 const KAFKA_CONSUMER_MODE: &str = "consumer";
+const KAFKA_NEVER_STOP: &str = "never";
 const KAFKA_JSON_CONTENT: &str = "json";
 const KAFKA_PARTS: [&str; 2] = ["key", "value"];
 /// How many of a proto's methods a `grpc-method-unknown` remedy names before it stops.
@@ -854,7 +856,7 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
     }
 }
 
-/// A Kafka request: what preman cannot do with it yet, and what Postman will refuse in it.
+/// A Kafka request: what preman cannot run, and what Postman will refuse in it.
 fn lint_kafka(request: &Value) -> Vec<LintFinding> {
     let mut findings = Vec::new();
     if let Some(authored) = request
@@ -874,13 +876,7 @@ fn lint_kafka(request: &Value) -> Vec<LintFinding> {
         }
     }
     if request.get("mode").and_then(Value::as_str) == Some(KAFKA_CONSUMER_MODE) {
-        findings.push(finding(
-            rules::KAFKA_CONSUME_UNSUPPORTED,
-            LintSeverity::Warning,
-            Some("mode"),
-            "preman does not read from Kafka yet; running this consumer fails",
-            "run it in Postman for now, or switch mode to producer",
-        ));
+        findings.extend(lint_kafka_consumer(request));
     }
     let Some(Value::Seq(messages)) = request.get("messages") else {
         return findings;
@@ -937,6 +933,52 @@ fn lint_kafka(request: &Value) -> Vec<LintFinding> {
                 findings.extend(lint_text(TextKind::HttpJsonBody, text, &field));
             }
         }
+    }
+    findings
+}
+
+/// A consumer: a read that never stops, a read of no topic, and preman's own key.
+fn lint_kafka_consumer(request: &Value) -> Vec<LintFinding> {
+    let mut findings = Vec::new();
+    let enabled = match request.get("topics") {
+        Some(Value::Seq(topics)) => topics
+            .iter()
+            .filter(|topic| !matches!(topic.get("disabled"), Some(Value::Bool(true))))
+            .count(),
+        _ => 0,
+    };
+    if enabled == 0 {
+        findings.push(finding(
+            rules::KAFKA_READ_NO_TOPIC,
+            LintSeverity::Error,
+            Some("topics"),
+            "the consumer reads no topic; running it fails",
+            "add a topic under topics, such as - name: orders",
+        ));
+    }
+    let Some(preman) = request.get("preman") else {
+        return findings;
+    };
+    findings.push(finding(
+        rules::KAFKA_PREMAN_FIELDS,
+        LintSeverity::Warning,
+        Some("preman"),
+        "preman is preman's own key; Postman refuses a consumer that has it",
+        "keep it for run-start, a filter, never or a value format, or remove it to open the request in Postman",
+    ));
+    let never = preman.get("stopAfter").and_then(Value::as_str) == Some(KAFKA_NEVER_STOP);
+    let bounded = request
+        .get("stopAfter")
+        .and_then(|stop| stop.get("maxDurationMs"))
+        .is_some_and(|ms| matches!(ms, Value::Num(n) if *n > 0.0));
+    if never && !bounded {
+        findings.push(finding(
+            rules::KAFKA_READ_UNBOUNDED,
+            LintSeverity::Error,
+            Some("preman.stopAfter"),
+            "the read never stops on a count and has no maxDurationMs; from the command line it runs until --timeout-request",
+            "set stopAfter.maxDurationMs, such as 60000",
+        ));
     }
     findings
 }

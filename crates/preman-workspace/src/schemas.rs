@@ -202,10 +202,21 @@ static KAFKA_MESSAGE: Schema = Object(&[
     ),
 ]);
 
+/// How a consumer reads a key or value back when the bytes alone do not say (record 124).
+static PREMAN_READ_CODEC: &[Field] = &[
+    field(
+        "format",
+        Enum(&["text", "json", "hex", "base64", "protobuf", "avro"]),
+    ),
+    optional("proto", Str),
+    optional("message", Str),
+];
+
 static KAFKA_TOPIC: Schema = Object(&[
     field("name", Str),
     optional("disabled", Bool),
     optional("description", Str),
+    optional("schema", Record(&Unknown)),
     optional("partitions", Array(&Num)),
     optional("startOffset", Str),
     optional("endOffset", Str),
@@ -259,6 +270,22 @@ pub static KAFKA_REQUEST: Schema = Object(&[
     ),
     optional("scripts", Array(&SCRIPT)),
     optional("order", Num),
+    // preman's addition to a consumer, where Postman has no field: start at the run's start, a
+    // filter, read until the time is up, and how a key or value reads back. Postman rejects a
+    // file that has it.
+    optional(
+        "preman",
+        Object(&[
+            optional("startPosition", Enum(&["run-start"])),
+            optional(
+                "filter",
+                Object(&[optional("key", Str), optional("valueContains", Str)]),
+            ),
+            optional("stopAfter", Enum(&["never"])),
+            optional("key", Object(PREMAN_READ_CODEC)),
+            optional("value", Object(PREMAN_READ_CODEC)),
+        ]),
+    ),
 ]);
 
 pub static OTHER_REQUEST: Schema = Object(&[

@@ -243,10 +243,10 @@ fn given_a_finding_with_a_position_when_serialized_then_at_follows_the_remedy() 
 }
 
 #[test]
-fn given_a_kafka_request_when_linted_then_its_auth_mode_preman_key_headers_and_values_are_judged() {
+fn given_a_kafka_request_when_linted_then_its_auth_preman_key_headers_and_values_are_judged() {
     let ws = http_with(
         "Kafka Lint",
-        "$kind: kafka-request\nname: Kafka Lint\nurl:\n  - localhost:9092\nmode: consumer\nauth:\n  type: bearer\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\n    key:\n      contentType: text\n      content: k\n    value:\n      contentType: json\n      content: '{ not json'\n    headers:\n      - key: source\n        value: a\n      - key: source\n        value: b\n  - $kind: kafka-message\n    name: two\n    topic: orders\n    value:\n      content: |-\n        {\n          // the order\n          \"id\": \"o-1\"\n        }\n    preman:\n      value:\n        format: protobuf\n        proto: order.proto\n        message: shop.v1.Order\n  - $kind: kafka-message\n    name: three\n    topic: orders\n    value:\n      content: '{ id: 1 }'\n    preman:\n      value:\n        format: avro\norder: 2001\n",
+        "$kind: kafka-request\nname: Kafka Lint\nurl:\n  - localhost:9092\nmode: producer\nauth:\n  type: bearer\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\n    key:\n      contentType: text\n      content: k\n    value:\n      contentType: json\n      content: '{ not json'\n    headers:\n      - key: source\n        value: a\n      - key: source\n        value: b\n  - $kind: kafka-message\n    name: two\n    topic: orders\n    value:\n      content: |-\n        {\n          // the order\n          \"id\": \"o-1\"\n        }\n    preman:\n      value:\n        format: protobuf\n        proto: order.proto\n        message: shop.v1.Order\n  - $kind: kafka-message\n    name: three\n    topic: orders\n    value:\n      content: '{ id: 1 }'\n    preman:\n      value:\n        format: avro\norder: 2001\n",
     );
 
     let findings = findings_of(&ws.root, "Kafka Lint");
@@ -255,7 +255,6 @@ fn given_a_kafka_request_when_linted_then_its_auth_mode_preman_key_headers_and_v
         rules_of(&findings),
         [
             ("kafka-auth-unsupported", Some("auth.type")),
-            ("kafka-consume-unsupported", Some("mode")),
             ("kafka-header-repeated", Some("messages[0].headers")),
             ("body-json-invalid", Some("messages[0].value.content")),
             ("kafka-preman-fields", Some("messages[1].preman")),
@@ -275,4 +274,44 @@ fn given_a_kafka_request_when_linted_then_its_auth_mode_preman_key_headers_and_v
     );
     assert_eq!(severity("kafka-preman-fields"), Some(LintSeverity::Warning));
     assert_eq!(severity("message-json-invalid"), Some(LintSeverity::Error));
+}
+
+#[test]
+fn given_a_consumer_that_never_stops_and_reads_no_topic_when_linted_then_both_are_errors() {
+    let ws = http_with(
+        "Kafka Read Lint",
+        "$kind: kafka-request\nname: Kafka Read Lint\nurl:\n  - localhost:9092\nmode: consumer\ntopics:\n  - name: orders\n    disabled: true\nstartPosition:\n  type: end\npreman:\n  stopAfter: never\norder: 2002\n",
+    );
+
+    let findings = findings_of(&ws.root, "Kafka Read Lint");
+
+    assert_eq!(
+        rules_of(&findings),
+        [
+            ("kafka-read-no-topic", Some("topics")),
+            ("kafka-preman-fields", Some("preman")),
+            ("kafka-read-unbounded", Some("preman.stopAfter")),
+        ]
+    );
+    assert!(
+        findings
+            .iter()
+            .filter(|finding| finding.rule != "kafka-preman-fields")
+            .all(|finding| finding.severity == LintSeverity::Error)
+    );
+}
+
+#[test]
+fn given_a_consumer_that_never_stops_within_a_time_when_linted_then_only_the_preman_key_is_noted() {
+    let ws = http_with(
+        "Kafka Tail Lint",
+        "$kind: kafka-request\nname: Kafka Tail Lint\nurl:\n  - localhost:9092\nmode: consumer\ntopics:\n  - name: orders\nstartPosition:\n  type: end\nstopAfter:\n  maxDurationMs: 60000\npreman:\n  stopAfter: never\n  filter:\n    valueContains: paid\norder: 2003\n",
+    );
+
+    let findings = findings_of(&ws.root, "Kafka Tail Lint");
+
+    assert_eq!(
+        rules_of(&findings),
+        [("kafka-preman-fields", Some("preman"))]
+    );
 }

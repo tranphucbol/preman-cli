@@ -51,12 +51,13 @@ repair when the directory is behind one, and the file to correct otherwise; see
 
 For a Kafka request, lint says what preman cannot run yet and what Postman will refuse:
 
-| Rule                        | Level | When                                                                                     |
-| --------------------------- | ----- | ---------------------------------------------------------------------------------------- |
-| `kafka-auth-unsupported`    | error | `auth.type` is not `noauth`, `inherit` or `sasl`; the run fails before it connects       |
-| `kafka-consume-unsupported` | warn  | `mode: consumer`; preman produces only for now, so running it fails                      |
-| `kafka-preman-fields`       | warn  | a message carries `preman`, the key for a protobuf or Avro value, which Postman refuses  |
-| `kafka-header-repeated`     | warn  | a message names the same header twice; the record keeps only the last value (record 124) |
+| Rule                     | Level | When                                                                                                          |
+| ------------------------ | ----- | ------------------------------------------------------------------------------------------------------------- |
+| `kafka-auth-unsupported` | error | `auth.type` is not `noauth`, `inherit` or `sasl`; the run fails before it connects                            |
+| `kafka-preman-fields`    | warn  | a message or a consumer carries `preman`, preman's own key, which Postman refuses                             |
+| `kafka-read-no-topic`    | error | a consumer has no topic that is not `disabled`                                                                |
+| `kafka-read-unbounded`   | error | `preman.stopAfter: never` without `stopAfter.maxDurationMs`; the CLI would read until its `--timeout-request` |
+| `kafka-header-repeated`  | warn  | a message names the same header twice; the record keeps only the last value (record 124)                      |
 
 It also parses the text preman parses before a request goes out, and the text a request's own
 scripts hold:
