@@ -1,0 +1,7 @@
+# The broker and registry addresses are only known at runtime: pass them with --var.
+name: local
+values:
+  - key: kafkaBrokers
+    value: localhost:9092
+  - key: registryUrl
+    value: http://localhost:8081

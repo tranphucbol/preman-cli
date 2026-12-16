@@ -509,6 +509,7 @@ fn sent_text(sent: Option<&SentRequest>) -> String {
     };
     let payload = match sent {
         SentRequest::Grpc { message, .. } => message.clone(),
+        SentRequest::Kafka { messages, .. } => Value::Array(messages.clone()),
         SentRequest::Http {
             method,
             url,

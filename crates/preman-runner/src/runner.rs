@@ -27,7 +27,7 @@ use preman_workspace::discover::Workspace;
 use preman_workspace::environments::{EnvironmentEntry, save_environment_values};
 use preman_workspace::files::FileReader;
 use preman_workspace::request_file::{
-    GRPC_KIND, HTTP_KIND, Protocol, parse_request_document, parse_request_file,
+    GRPC_KIND, HTTP_KIND, KAFKA_KIND, Protocol, parse_request_document, parse_request_file,
 };
 use preman_workspace::resources::Resources;
 use preman_yaml::Value as Yaml;
@@ -42,10 +42,10 @@ use crate::outcome::{
     aggregate_tests,
 };
 use crate::schema_override::SchemaOverride;
-use crate::{grpc, http};
+use crate::{grpc, http, kafka};
 
 /// `RUNNABLE_KINDS`.
-const RUNNABLE_KINDS: [&str; 2] = [GRPC_KIND, HTTP_KIND];
+const RUNNABLE_KINDS: [&str; 3] = [GRPC_KIND, HTTP_KIND, KAFKA_KIND];
 /// Business-status field names, per `ReturnCode` in asset-exchange-v2-common.proto.
 const RETURN_CODE_FIELDS: [&str; 2] = ["return_code", "returnCode"];
 const RETURN_CODE_OK: &str = "OK";
@@ -361,6 +361,9 @@ pub fn run_request(
     let result = parsed.and_then(|parsed| match parsed.protocol {
         Protocol::Grpc => grpc::run_grpc_request(machine, options, run, &parsed.request, &events),
         Protocol::Http => http::run_http_request(machine, options, run, &parsed.request, &events),
+        Protocol::Kafka => {
+            kafka::run_kafka_request(machine, options, run, &parsed.request, &events)
+        }
     });
     match result {
         Ok(outcome) => {

@@ -233,6 +233,11 @@ pub fn digest_outcome(outcome: Option<&RunOutcome>) -> Value {
                 "warnings": http.invoke.warnings,
             },
         }),
+        RunOutcome::Kafka(kafka) => json!({
+            "brokers": kafka.brokers,
+            "written": kafka.written.iter().map(|w| w.to_json()).collect::<Vec<_>>(),
+            "failure": kafka.failure.as_ref().map(|failure| failure.message.clone()),
+        }),
     };
     if let (Some(base), Value::Object(extra)) = (base.as_object_mut(), extra) {
         base.extend(extra);

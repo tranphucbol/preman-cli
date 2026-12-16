@@ -57,12 +57,62 @@ pub struct HttpRunOutcome {
     pub invoke: HttpInvokeResult,
 }
 
+/// One record a Kafka producer wrote, with its key and value as the file gave them.
+#[derive(Debug, Clone)]
+pub struct KafkaWritten {
+    pub topic: String,
+    pub partition: i32,
+    pub offset: i64,
+    pub timestamp_ms: i64,
+    /// Parsed JSON for a JSON key, protobuf or Avro; the text as written otherwise.
+    pub key: Option<Value>,
+    pub value: Option<Value>,
+    pub headers: Vec<(String, String)>,
+}
+
+impl KafkaWritten {
+    /// What scripts read as one record, and the window shows.
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "topic": self.topic,
+            "partition": self.partition,
+            "offset": self.offset,
+            "timestamp": self.timestamp_ms,
+            "key": self.key,
+            "value": self.value,
+            "headers": self
+                .headers
+                .iter()
+                .map(|(key, value)| serde_json::json!({ "key": key, "value": value }))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// A `kafka-request` run in producer mode (record 124).
+#[derive(Debug, Clone)]
+pub struct KafkaRunOutcome {
+    pub report: RunReport,
+    pub brokers: Vec<String>,
+    /// The topics the messages are written to, each once, in the file's order.
+    pub topics: Vec<String>,
+    /// `settings.secureConnection`: whether the brokers were reached over TLS.
+    pub tls: bool,
+    /// What the broker acknowledged, in the file's order; short of the messages on a failure.
+    pub written: Vec<KafkaWritten>,
+    /// Why the rest was not written: the broker could not be reached, refused the login, or
+    /// refused a record.
+    pub failure: Option<PremanError>,
+    pub duration_ms: f64,
+}
+
 /// `RunOutcome`: discriminated on the protocol rather than flattened, because an HTTP run has
 /// no `methodPath`, `schemaSource` or `return_code`.
 #[derive(Debug, Clone)]
 pub enum RunOutcome {
     Grpc(Box<GrpcRunOutcome>),
     Http(Box<HttpRunOutcome>),
+    Kafka(Box<KafkaRunOutcome>),
 }
 
 impl RunOutcome {
@@ -70,6 +120,7 @@ impl RunOutcome {
         match self {
             Self::Grpc(outcome) => &outcome.report,
             Self::Http(outcome) => &outcome.report,
+            Self::Kafka(outcome) => &outcome.report,
         }
     }
 
@@ -77,11 +128,12 @@ impl RunOutcome {
         self.report().exit_code
     }
 
-    /// `"grpc"` or `"http"`.
+    /// `"grpc"`, `"http"` or `"kafka"`.
     pub fn protocol(&self) -> &'static str {
         match self {
             Self::Grpc(_) => "grpc",
             Self::Http(_) => "http",
+            Self::Kafka(_) => "kafka",
         }
     }
 
@@ -89,7 +141,7 @@ impl RunOutcome {
     pub fn return_code(&self) -> Option<&str> {
         match self {
             Self::Grpc(outcome) => outcome.return_code.as_deref(),
-            Self::Http(_) => None,
+            Self::Http(_) | Self::Kafka(_) => None,
         }
     }
 }

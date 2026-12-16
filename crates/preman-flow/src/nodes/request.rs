@@ -361,6 +361,16 @@ impl RequestNode {
                 "time": grpc.invoke.duration_ms,
                 "tests": tests,
             }),
+            RunOutcome::Kafka(kafka) => {
+                let records: Vec<Value> = kafka.written.iter().map(|w| w.to_json()).collect();
+                json!({
+                    "status": if kafka.failure.is_none() { "WRITTEN" } else { "FAILED" },
+                    "headers": {},
+                    "body": records,
+                    "time": kafka.duration_ms,
+                    "tests": tests,
+                })
+            }
         })
     }
 }
@@ -385,6 +395,10 @@ fn failure_message(outcome: &RunOutcome) -> String {
             Some(code) => format!("return code {code}"),
             None => format!("{} {}", grpc.invoke.code_name, grpc.invoke.message),
         },
+        RunOutcome::Kafka(kafka) => kafka
+            .failure
+            .as_ref()
+            .map_or_else(String::new, |failure| failure.message.clone()),
     }
 }
 

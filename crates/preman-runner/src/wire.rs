@@ -121,6 +121,12 @@ pub enum SentRequest {
         metadata: HeaderPairs,
         message: serde_json::Value,
     },
+    /// What a Kafka producer sent: the bootstrap servers, then each message with its key and
+    /// value as the file gave them (record 124).
+    Kafka {
+        brokers: Vec<String>,
+        messages: Vec<serde_json::Value>,
+    },
 }
 
 /// `response-head` without its addressing and its `streaming` flag: what the pane keeps.

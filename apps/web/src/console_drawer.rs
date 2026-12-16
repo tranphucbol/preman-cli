@@ -262,6 +262,11 @@ fn CallDetail(request: RequestRun) -> Element {
         Some(SentRequest::Grpc { metadata, message, .. }) => {
             ("Request metadata", metadata.clone(), stringify_pretty(message))
         }
+        Some(SentRequest::Kafka { messages, .. }) => (
+            "Request headers",
+            HeaderPairs::new(),
+            stringify_pretty(&serde_json::Value::Array(messages.clone())),
+        ),
         None => ("Request headers", HeaderPairs::new(), String::new()),
     };
     let response_headers = request

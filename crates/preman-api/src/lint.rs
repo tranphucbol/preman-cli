@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use preman_auth::credentials::SUPPORTED_AUTH_TYPES;
+use preman_auth::credentials::{KAFKA_AUTH_TYPES, SUPPORTED_AUTH_TYPES};
 use preman_errors::PremanError;
 use preman_grpc::schema::{find_method, split_method_path};
 use preman_http::body::{
@@ -61,6 +61,10 @@ pub mod rules {
     pub const BODY_JSON_INVALID: &str = "body-json-invalid";
     pub const BODY_JSON_COMMENT: &str = "body-json-comment";
     pub const SCRIPT_SYNTAX: &str = "script-syntax";
+    pub const KAFKA_AUTH_UNSUPPORTED: &str = "kafka-auth-unsupported";
+    pub const KAFKA_CONSUME_UNSUPPORTED: &str = "kafka-consume-unsupported";
+    pub const KAFKA_PREMAN_FIELDS: &str = "kafka-preman-fields";
+    pub const KAFKA_HEADER_REPEATED: &str = "kafka-header-repeated";
 }
 
 /// `error` means the request cannot do what it says; `warning` means it will, but something the
@@ -119,6 +123,10 @@ pub struct LintReport {
 }
 
 const NO_AUTH: &str = "noauth";
+const INHERIT_AUTH: &str = "inherit";
+const KAFKA_CONSUMER_MODE: &str = "consumer";
+const KAFKA_JSON_CONTENT: &str = "json";
+const KAFKA_PARTS: [&str; 2] = ["key", "value"];
 /// How many of a proto's methods a `grpc-method-unknown` remedy names before it stops.
 const METHODS_SHOWN: usize = 5;
 const AUTH_HEADER: &str = "authorization";
@@ -838,7 +846,99 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
             findings.extend(lint_scripts(request, chain::Protocol::Http));
             findings
         }
+        Protocol::Kafka => {
+            let mut findings = lint_kafka(request);
+            findings.extend(lint_scripts(request, chain::Protocol::Kafka));
+            findings
+        }
     }
+}
+
+/// A Kafka request: what preman cannot do with it yet, and what Postman will refuse in it.
+fn lint_kafka(request: &Value) -> Vec<LintFinding> {
+    let mut findings = Vec::new();
+    if let Some(authored) = request
+        .get("auth")
+        .and_then(|auth| auth.get("type"))
+        .and_then(Value::as_str)
+    {
+        let kind = trim(authored).to_lowercase();
+        if !kind.is_empty() && kind != INHERIT_AUTH && !KAFKA_AUTH_TYPES.contains(&kind.as_str()) {
+            findings.push(finding(
+                rules::KAFKA_AUTH_UNSUPPORTED,
+                LintSeverity::Error,
+                Some("auth.type"),
+                format!("auth type \"{authored}\" is not supported for a Kafka request; it throws before it connects"),
+                format!("use one of: {}", KAFKA_AUTH_TYPES.join(", ")),
+            ));
+        }
+    }
+    if request.get("mode").and_then(Value::as_str) == Some(KAFKA_CONSUMER_MODE) {
+        findings.push(finding(
+            rules::KAFKA_CONSUME_UNSUPPORTED,
+            LintSeverity::Warning,
+            Some("mode"),
+            "preman does not read from Kafka yet; running this consumer fails",
+            "run it in Postman for now, or switch mode to producer",
+        ));
+    }
+    let Some(Value::Seq(messages)) = request.get("messages") else {
+        return findings;
+    };
+    for (index, message) in messages.iter().enumerate() {
+        let at = format!("messages[{index}]");
+        let preman = message.get("preman");
+        if preman.is_some() {
+            findings.push(finding(
+                rules::KAFKA_PREMAN_FIELDS,
+                LintSeverity::Warning,
+                Some(&format!("{at}.preman")),
+                format!("{at}.preman is preman's own key; Postman refuses a message that has it"),
+                "keep it for a protobuf or Avro value, or remove it to open the request in Postman",
+            ));
+        }
+        let keys = header_keys(message.get("headers"));
+        if let Some(repeated) = keys
+            .iter()
+            .enumerate()
+            .find_map(|(i, key)| keys[..i].contains(key).then_some(key))
+        {
+            findings.push(finding(
+                rules::KAFKA_HEADER_REPEATED,
+                LintSeverity::Warning,
+                Some(&format!("{at}.headers")),
+                format!("header \"{repeated}\" appears more than once; the record keeps only the last value"),
+                "give each header its own key",
+            ));
+        }
+        for part in KAFKA_PARTS {
+            let Some(text) = message
+                .get(part)
+                .and_then(|value| value.get(CONTENT_FIELD))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let field = format!("{at}.{part}.{CONTENT_FIELD}");
+            let encoded = preman
+                .and_then(|preman| preman.get(part))
+                .and_then(|codec| codec.get("format"))
+                .is_some();
+            let json = message
+                .get(part)
+                .and_then(|value| value.get("contentType"))
+                .and_then(Value::as_str)
+                == Some(KAFKA_JSON_CONTENT);
+            // A protobuf or Avro value is read as JSON before it is encoded, as a gRPC message
+            // is; a plain json one is written as authored, as an HTTP json body is.
+            if encoded {
+                findings.extend(lint_text(TextKind::GrpcMessage, text, &field));
+            } else if json {
+                findings.extend(lint_text(TextKind::HttpJsonBody, text, &field));
+            }
+        }
+    }
+    findings
 }
 
 /// Only the protos this workspace declares; the machine-wide unresolved links are not read.

@@ -2,6 +2,7 @@
 
 use preman_protobuf::json::parse;
 use preman_protobuf::jsval::js_number;
+use preman_runner::outcome::{KafkaRunOutcome, KafkaWritten};
 use preman_runner::{GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, RunOutcome};
 use preman_scripts::tests::{TestSummary, count_tests};
 use preman_workspace::files::ScriptOrigin;
@@ -72,6 +73,7 @@ fn common(outcome: &RunOutcome) -> Map<String, Value> {
             "tls": http.target.tls,
             "source": http.target.source,
         }),
+        RunOutcome::Kafka(kafka) => json!({ "brokers": kafka.brokers }),
     };
     let console: Vec<Value> = report
         .console_lines
@@ -152,6 +154,19 @@ fn grpc_fields(outcome: &GrpcRunOutcome, out: &mut Map<String, Value>) {
     );
 }
 
+fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
+    out.insert("ok".into(), outcome.failure.is_none().into());
+    out.insert(
+        "failure".into(),
+        outcome.failure.as_ref().map_or(Value::Null, |failure| {
+            json!({ "message": failure.message, "details": failure.details })
+        }),
+    );
+    out.insert("durationMs".into(), duration(outcome.duration_ms));
+    let written: Vec<Value> = outcome.written.iter().map(KafkaWritten::to_json).collect();
+    out.insert("written".into(), Value::Array(written));
+}
+
 fn http_fields(outcome: &HttpRunOutcome, out: &mut Map<String, Value>) {
     let invoke = &outcome.invoke;
     out.insert("method".into(), invoke.method.clone().into());
@@ -195,6 +210,7 @@ pub fn to_json_report(outcome: &RunOutcome) -> Value {
     match outcome {
         RunOutcome::Grpc(grpc) => grpc_fields(grpc, &mut out),
         RunOutcome::Http(http) => http_fields(http, &mut out),
+        RunOutcome::Kafka(kafka) => kafka_fields(kafka, &mut out),
     }
     Value::Object(out)
 }

@@ -96,11 +96,17 @@ fn assertion_cases(outcome: &RunOutcome) -> Vec<JunitCase> {
         .collect()
 }
 
+static EMPTY: String = String::new();
+
 /// `outcome.invoke.message || codeName` (gRPC) or `|| "no response"` (HTTP).
 fn transport_message(outcome: &RunOutcome) -> String {
     let (message, fallback) = match outcome {
         RunOutcome::Grpc(grpc) => (&grpc.invoke.message, grpc.invoke.code_name.as_str()),
         RunOutcome::Http(http) => (&http.invoke.message, "no response"),
+        RunOutcome::Kafka(kafka) => (
+            kafka.failure.as_ref().map_or(&EMPTY, |failure| &failure.message),
+            "not written",
+        ),
     };
     if message.is_empty() {
         fallback.to_owned()
@@ -121,6 +127,8 @@ fn business_message(outcome: &RunOutcome) -> String {
         )
         .trim()
         .to_owned(),
+        // A Kafka write has no business answer: the broker took it or refused it.
+        RunOutcome::Kafka(_) => String::new(),
     }
 }
 
@@ -209,6 +217,7 @@ impl Duration for RunOutcome {
         match self {
             RunOutcome::Grpc(grpc) => grpc.invoke.duration_ms,
             RunOutcome::Http(http) => http.invoke.duration_ms,
+            RunOutcome::Kafka(kafka) => kafka.duration_ms,
         }
     }
 }

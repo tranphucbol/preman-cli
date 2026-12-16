@@ -372,6 +372,10 @@ pub fn sent_line(sent: &SentRequest) -> (&str, &str) {
     match sent {
         SentRequest::Http { method, url, .. } => (method, url),
         SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, method_path),
+        SentRequest::Kafka { brokers, .. } => (
+            crate::method::KAFKA_LABEL,
+            brokers.first().map_or("", String::as_str),
+        ),
     }
 }
 
@@ -395,6 +399,11 @@ pub fn sent_parts(sent: &SentRequest) -> SentParts {
         SentRequest::Grpc { metadata, message, .. } => SentParts {
             body: stringify_pretty(message),
             headers: metadata.clone(),
+            params: Vec::new(),
+        },
+        SentRequest::Kafka { messages, .. } => SentParts {
+            body: stringify_pretty(&serde_json::Value::Array(messages.clone())),
+            headers: Vec::new(),
             params: Vec::new(),
         },
     }
@@ -443,6 +452,8 @@ pub fn sent_command(sent: &SentRequest, target: Option<&str>) -> String {
             metadata,
             message,
         } => grpcurl_command(target.unwrap_or_default(), method_path, metadata, message),
+        // No command line sends a Kafka record the way preman does; the messages stand in.
+        SentRequest::Kafka { messages, .. } => stringify_pretty(&serde_json::Value::Array(messages.clone())),
     }
 }
 

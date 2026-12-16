@@ -1,0 +1,13 @@
+# A consumer: parsed, not run yet.
+$kind: kafka-request
+name: Order Feed
+url:
+  - "{{kafkaBrokers}}"
+mode: consumer
+topics:
+  - name: orders
+startPosition:
+  type: beginning
+stopAfter:
+  maxRecords: 10
+order: 50

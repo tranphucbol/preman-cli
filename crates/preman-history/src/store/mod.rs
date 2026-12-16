@@ -50,6 +50,8 @@ const KEPT_PENDING_CLAIMS: usize = 32;
 /// The duration a completed exchange's timings carry.
 const DURATION_KEY: &str = "durationMs";
 const GRPC_METHOD: &str = "gRPC";
+/// What a Kafka producer's history row shows where an HTTP row shows its method.
+const KAFKA_METHOD: &str = "PRODUCE";
 
 /// The profile the app keeps its data in, and whether it is a throwaway one named by
 /// [`PROFILE_ENV`]. The command line finds the app's history here.
@@ -602,6 +604,7 @@ fn finish(
     let method = draft.sent.as_ref().map(|sent| match sent {
         SentRequest::Http { method, .. } => method.clone(),
         SentRequest::Grpc { .. } => GRPC_METHOD.to_owned(),
+        SentRequest::Kafka { .. } => KAFKA_METHOD.to_owned(),
     });
     let duration_ms = draft
         .head
