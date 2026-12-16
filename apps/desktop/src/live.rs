@@ -604,6 +604,8 @@ pub(crate) mod tests {
 
     /// `scripts/record-host-protos.ts`: Electron's host on the same fixture.
     const HOST_PROTOS: &str = include_str!("testdata/host-protos.json");
+    const RECORDED_KINDS: &str = "supported kinds: grpc-request, http-request";
+    const RUNNABLE_KINDS_NOW: &str = "supported kinds: grpc-request, http-request, kafka-request";
 
     /// The golden file's placeholders put back, or put in: the copy's root, this checkout, the
     /// shared root, and every `{{$guid}}` value.
@@ -677,6 +679,12 @@ pub(crate) mod tests {
                 for value in [&mut actual, &mut expected] {
                     value["error"]["details"] = serde_json::json!([]);
                 }
+            }
+            // Record 124: kafka-request is the third kind preman runs, so the line names it.
+            if let Some(detail) = expected.pointer_mut("/error/details/0")
+                && detail == RECORDED_KINDS
+            {
+                *detail = serde_json::json!(RUNNABLE_KINDS_NOW);
             }
             assert_eq!(actual, expected, "{}", case["request"]);
         }
