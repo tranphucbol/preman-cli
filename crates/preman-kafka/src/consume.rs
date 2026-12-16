@@ -1,0 +1,955 @@
+//! Reading topics without a consumer group (record 124): each partition is fetched from an offset
+//! the read chose, nothing is ever committed, and memory is bounded at every layer. Fetchers wait
+//! while the records they handed over are not yet taken; the filter and the stop condition run
+//! here, before the ring; whole records go to the spill and only previews stay in memory.
+
+use std::collections::{HashSet, VecDeque};
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use preman_errors::{Exit, PremanError};
+use preman_http::transport::AbortSignal;
+use rskafka::chrono::{DateTime, Utc};
+use rskafka::client::Client;
+use rskafka::client::partition::{OffsetAt, PartitionClient, UnknownTopicHandling};
+use rskafka::record::RecordAndOffset;
+use serde_json::{Value, json};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+
+use crate::client::timed_out;
+use crate::decode::{AVRO_FORMAT, Decoder, JSON_FORMAT, PROTOBUF_FORMAT, Part};
+use crate::registry::Registry;
+use crate::ring::{Preview, ReadMessage, Ring, RingLimits};
+use crate::spill::{RawRecord, Spill};
+use crate::topics::Topics;
+
+const MIB: usize = 1024 * 1024;
+/// Fetchers wait while this many records are handed over and not yet taken.
+pub const KAFKA_BUFFERED_MESSAGES: usize = 10_000;
+/// Fetchers wait while this many bytes of records are handed over and not yet taken.
+pub const KAFKA_BUFFERED_BYTES: usize = 8 * MIB;
+/// The most one partition's fetch asks the broker for.
+pub const KAFKA_FETCH_PARTITION_BYTES: usize = MIB;
+/// The most every partition's fetches ask for at once: this over the partition limit is how
+/// many fetches are in flight.
+pub const KAFKA_FETCH_BYTES: usize = 4 * MIB;
+/// How often kept records are handed to a [`ReadSink`]: two frames of a 60 Hz display.
+pub const RECORD_BATCH_INTERVAL: Duration = Duration::from_millis(32);
+/// The most records in one batch to a sink; past it the oldest wait no longer and are skipped.
+pub const RECORD_BATCH_MESSAGES: usize = 500;
+/// The most bytes of previews in one batch to a sink.
+pub const RECORD_BATCH_BYTES: usize = MIB;
+/// How long a fetch on a caught-up partition waits at the broker for a new record.
+const FETCH_WAIT_MS: i32 = 200;
+/// The fewest bytes a fetch asks the broker to wait for.
+const FETCH_MIN_BYTES: i32 = 1;
+
+/// Where every partition of a read starts, unless its topic names an offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartAt {
+    Earliest,
+    Latest,
+    /// The first record at or after this time, epoch milliseconds; the end when none is.
+    Timestamp(i64),
+}
+
+/// One topic of a read, as Postman's `topics` entry gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReadTopic {
+    pub name: String,
+    /// The partitions to read; every partition when `None`.
+    pub partitions: Option<Vec<i32>>,
+    /// Where each of its partitions starts, over the read's [`StartAt`].
+    pub start_offset: Option<i64>,
+    /// The last offset read on each of its partitions.
+    pub end_offset: Option<i64>,
+}
+
+/// Which records a read keeps: every condition given must hold.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReadFilter {
+    /// The key, read back as text, equals this.
+    pub key: Option<String>,
+    /// The value, read back as text, contains this.
+    pub value_contains: Option<String>,
+}
+
+impl ReadFilter {
+    fn keeps(&self, key: Option<&str>, value: Option<&str>) -> bool {
+        let key_matches = self.key.as_deref().is_none_or(|wanted| key == Some(wanted));
+        let value_matches = self
+            .value_contains
+            .as_deref()
+            .is_none_or(|wanted| value.is_some_and(|value| value.contains(wanted)));
+        key_matches && value_matches
+    }
+}
+
+/// When a read stops, beside its duration.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StopAfter {
+    /// Stop once this many records were kept; never when `None`.
+    pub max_records: Option<u64>,
+    /// Stop when no record arrived for this long.
+    pub idle: Option<Duration>,
+    /// A partition is done at its first record at or after this time, epoch milliseconds.
+    pub end_timestamp: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReadRequest {
+    pub topics: Vec<ReadTopic>,
+    pub start: StartAt,
+    pub filter: ReadFilter,
+    pub stop: StopAfter,
+    /// The longest the read runs once it started reading.
+    pub duration: Duration,
+    /// The longest finding the partitions and their offsets may take.
+    pub connect_timeout: Duration,
+}
+
+/// Every bound a read keeps to; the defaults are the constants above (record 124).
+#[derive(Debug, Clone, Copy)]
+pub struct ReadLimits {
+    pub buffered_messages: usize,
+    pub buffered_bytes: usize,
+    pub fetch_partition_bytes: usize,
+    pub fetch_bytes: usize,
+    pub ring: RingLimits,
+    pub batch_messages: usize,
+    pub batch_bytes: usize,
+    pub batch_interval: Duration,
+}
+
+impl Default for ReadLimits {
+    fn default() -> Self {
+        Self {
+            buffered_messages: KAFKA_BUFFERED_MESSAGES,
+            buffered_bytes: KAFKA_BUFFERED_BYTES,
+            fetch_partition_bytes: KAFKA_FETCH_PARTITION_BYTES,
+            fetch_bytes: KAFKA_FETCH_BYTES,
+            ring: RingLimits::default(),
+            batch_messages: RECORD_BATCH_MESSAGES,
+            batch_bytes: RECORD_BATCH_BYTES,
+            batch_interval: RECORD_BATCH_INTERVAL,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    /// `max_records` were kept.
+    Count,
+    /// The read's duration ran out.
+    Timeout,
+    /// No record arrived for the idle time.
+    Idle,
+    /// Every partition reached its end offset or end time.
+    End,
+    Cancelled,
+}
+
+impl StopReason {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::Timeout => "timeout",
+            Self::Idle => "idle",
+            Self::End => "end",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// One partition, as the read left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionRead {
+    pub topic: String,
+    pub partition: i32,
+    pub start_offset: i64,
+    /// The offset after the last record looked at.
+    pub next_offset: i64,
+    /// The broker's next offset when last asked.
+    pub high_watermark: i64,
+    pub scanned: u64,
+    pub matched: u64,
+}
+
+/// Kept records handed to a sink, at most every [`RECORD_BATCH_INTERVAL`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessageBatch {
+    pub messages: Vec<ReadMessage>,
+    /// Kept records left out of this batch to keep it within its limits, oldest first.
+    pub skipped: u64,
+    /// Records kept so far.
+    pub matched: u64,
+    /// Records looked at so far.
+    pub scanned: u64,
+}
+
+/// Reads records as they are kept: what the window draws a read from. Like `HttpStreamSink` for
+/// a stream (decision 052).
+pub trait ReadSink: Send {
+    fn messages(&mut self, batch: MessageBatch);
+}
+
+/// What a read needs beside the request.
+pub struct ReadContext<'a, 's> {
+    pub client: &'a Client,
+    /// The bootstrap servers as one label, for messages.
+    pub brokers: &'a str,
+    pub topics: &'a mut Topics,
+    /// For Avro: the schemas the records' ids name.
+    pub registry: Option<&'a Registry<'a>>,
+    pub decoder: Decoder,
+    pub spill: Option<Spill>,
+    pub sink: Option<&'a mut (dyn ReadSink + 's)>,
+    pub cancel: Option<&'a AbortSignal>,
+    pub limits: ReadLimits,
+}
+
+/// A finished read.
+#[derive(Debug)]
+pub struct ReadOutcome {
+    pub ring: Ring,
+    pub spill: Option<Spill>,
+    pub decoder: Decoder,
+    pub reason: StopReason,
+    pub scanned: u64,
+    pub matched: u64,
+    pub partitions: Vec<PartitionRead>,
+    pub warnings: Vec<String>,
+    /// The most records and bytes fetched and not yet taken at any moment: the fetch gate's
+    /// proof.
+    pub peak_buffered_messages: usize,
+    pub peak_buffered_bytes: usize,
+}
+
+impl ReadOutcome {
+    /// One kept record as scripts and reports see it: whole when it is still in memory or on
+    /// disk, its preview with `truncated: true` when it is not.
+    pub fn message_json(&self, message: &ReadMessage) -> Value {
+        let whole = message
+            .truncated()
+            .then(|| {
+                let spill = self.spill.as_ref()?;
+                spill.read(message.spilled?).ok().flatten()
+            })
+            .flatten();
+        let (key, value, headers, truncated) = match whole {
+            Some(raw) => (
+                raw.key
+                    .map(|key| self.decoder.decode(Part::Key, &key).value),
+                raw.value
+                    .map(|value| self.decoder.decode(Part::Value, &value).value),
+                raw.headers
+                    .into_iter()
+                    .map(|(name, value)| (name, String::from_utf8_lossy(&value).into_owned()))
+                    .collect(),
+                false,
+            ),
+            None => (
+                message.key.as_ref().map(preview_value),
+                message.value.as_ref().map(preview_value),
+                message
+                    .headers
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.text.clone()))
+                    .collect::<Vec<_>>(),
+                message.truncated(),
+            ),
+        };
+        let mut out = json!({
+            "topic": &*message.topic,
+            "partition": message.partition,
+            "offset": message.offset,
+            "timestamp": message.timestamp_ms,
+            "key": key,
+            "value": value,
+            "headers": headers
+                .into_iter()
+                .map(|(key, value)| json!({ "key": key, "value": value }))
+                .collect::<Vec<_>>(),
+        });
+        if truncated && let Some(object) = out.as_object_mut() {
+            object.insert("truncated".to_owned(), Value::Bool(true));
+        }
+        out
+    }
+}
+
+/// A preview's value: structured formats parse back from their text, the rest stay text.
+fn preview_value(preview: &Preview) -> Value {
+    let structured = matches!(preview.format, JSON_FORMAT | PROTOBUF_FORMAT | AVRO_FORMAT);
+    if structured
+        && !preview.truncated
+        && let Ok(value) = serde_json::from_str(&preview.text)
+    {
+        return value;
+    }
+    Value::String(preview.text.clone())
+}
+
+/// Reads until a stop condition holds, the duration runs out, or `cancel` fires.
+pub async fn read(
+    context: ReadContext<'_, '_>,
+    request: ReadRequest,
+) -> Result<ReadOutcome, PremanError> {
+    let ReadContext {
+        client,
+        brokers,
+        topics,
+        registry,
+        decoder,
+        spill,
+        sink,
+        cancel,
+        limits,
+    } = context;
+    let mut warnings = Vec::new();
+    let partitions = match tokio::time::timeout(
+        request.connect_timeout,
+        open_partitions(client, topics, &request, &mut warnings),
+    )
+    .await
+    {
+        Ok(result) => result?,
+        Err(_) => return Err(timed_out(brokers, request.connect_timeout)),
+    };
+    let mut reader = Reader {
+        ring: Ring::new(limits.ring),
+        spill,
+        decoder,
+        registry,
+        sink,
+        filter: request.filter,
+        stop: request.stop,
+        limits,
+        partitions: partitions
+            .iter()
+            .map(|opened| PartitionState {
+                read: PartitionRead {
+                    topic: opened.topic.clone(),
+                    partition: opened.partition,
+                    start_offset: opened.start,
+                    next_offset: opened.start,
+                    high_watermark: opened.start,
+                    scanned: 0,
+                    matched: 0,
+                },
+                topic: Arc::from(opened.topic.as_str()),
+                done: false,
+            })
+            .collect(),
+        scanned: 0,
+        matched: 0,
+        pending: VecDeque::new(),
+        pending_bytes: 0,
+        skipped: 0,
+        warnings,
+        failed_schemas: HashSet::new(),
+        buffered_messages: 0,
+        buffered_bytes: 0,
+        peak_buffered_messages: 0,
+        peak_buffered_bytes: 0,
+    };
+    let reason = reader.run(partitions, request.duration, cancel).await?;
+    reader.flush();
+    if let Some(stopped) = reader.spill.as_ref().and_then(Spill::stopped) {
+        reader.warnings.push(stopped.message());
+    }
+    Ok(ReadOutcome {
+        ring: reader.ring,
+        spill: reader.spill,
+        decoder: reader.decoder,
+        reason,
+        scanned: reader.scanned,
+        matched: reader.matched,
+        partitions: reader
+            .partitions
+            .into_iter()
+            .map(|state| state.read)
+            .collect(),
+        warnings: reader.warnings,
+        peak_buffered_messages: reader.peak_buffered_messages,
+        peak_buffered_bytes: reader.peak_buffered_bytes,
+    })
+}
+
+struct Opened {
+    topic: String,
+    partition: i32,
+    client: Arc<PartitionClient>,
+    start: i64,
+    end: Option<i64>,
+}
+
+async fn open_partitions(
+    client: &Client,
+    topics: &mut Topics,
+    request: &ReadRequest,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Opened>, PremanError> {
+    let mut opened = Vec::new();
+    for topic in &request.topics {
+        let count = topics.partitions(client, &topic.name).await?;
+        let wanted: Vec<i32> = match &topic.partitions {
+            Some(listed) => listed.clone(),
+            None => (0..count).collect(),
+        };
+        for partition in wanted {
+            if partition < 0 || partition >= count {
+                return Err(PremanError::new(format!(
+                    "partition {partition} does not exist: topic \"{}\" has {count} partition{} (0-{})",
+                    topic.name,
+                    if count == 1 { "" } else { "s" },
+                    count - 1
+                ))
+                .with_exit_code(Exit::Transport));
+            }
+            let partition_client = client
+                .partition_client(&topic.name, partition, UnknownTopicHandling::Error)
+                .await
+                .map_err(|error| read_error(&topic.name, partition, &error.to_string()))?;
+            let start =
+                start_offset(&partition_client, topic, partition, request.start, warnings).await?;
+            opened.push(Opened {
+                topic: topic.name.clone(),
+                partition,
+                client: Arc::new(partition_client),
+                start,
+                end: topic.end_offset,
+            });
+        }
+    }
+    Ok(opened)
+}
+
+async fn start_offset(
+    client: &PartitionClient,
+    topic: &ReadTopic,
+    partition: i32,
+    start: StartAt,
+    warnings: &mut Vec<String>,
+) -> Result<i64, PremanError> {
+    let offset_at = |at: OffsetAt| async move {
+        client
+            .get_offset(at)
+            .await
+            .map_err(|error| read_error(&topic.name, partition, &error.to_string()))
+    };
+    if let Some(wanted) = topic.start_offset {
+        let earliest = offset_at(OffsetAt::Earliest).await?;
+        let latest = offset_at(OffsetAt::Latest).await?;
+        let clamped = wanted.clamp(earliest, latest.max(earliest));
+        if clamped != wanted {
+            warnings.push(format!(
+                "\"{}\" partition {partition} holds offsets {earliest} to {latest}; reading from {clamped}, not {wanted}",
+                topic.name
+            ));
+        }
+        return Ok(clamped);
+    }
+    match start {
+        StartAt::Earliest => offset_at(OffsetAt::Earliest).await,
+        StartAt::Latest => offset_at(OffsetAt::Latest).await,
+        StartAt::Timestamp(ms) => {
+            let at = DateTime::<Utc>::from_timestamp_millis(ms)
+                .ok_or_else(|| PremanError::new(format!("timestamp {ms} is out of range")))?;
+            let found = offset_at(OffsetAt::Timestamp(at)).await?;
+            if found < 0 {
+                offset_at(OffsetAt::Latest).await
+            } else {
+                Ok(found)
+            }
+        }
+    }
+}
+
+fn read_error(topic: &str, partition: i32, cause: &str) -> PremanError {
+    PremanError::new(format!(
+        "the Kafka broker refused the read of \"{topic}\" partition {partition}"
+    ))
+    .with_details([cause.to_owned()])
+    .with_exit_code(Exit::Transport)
+}
+
+/// What a fetcher hands over.
+enum Fetched {
+    Records {
+        index: usize,
+        records: Vec<RecordAndOffset>,
+        high_watermark: i64,
+        bytes: usize,
+        _held: Held,
+    },
+    /// The partition passed its end offset.
+    Done {
+        index: usize,
+    },
+    Failed {
+        index: usize,
+        cause: String,
+    },
+}
+
+/// The fetch gate's permits for one handed-over batch; dropped once it is taken.
+struct Held {
+    _messages: OwnedSemaphorePermit,
+    _bytes: OwnedSemaphorePermit,
+}
+
+struct Gate {
+    messages: Arc<Semaphore>,
+    bytes: Arc<Semaphore>,
+    message_limit: usize,
+    byte_limit: usize,
+}
+
+impl Gate {
+    fn new(limits: &ReadLimits) -> Self {
+        Self {
+            messages: Arc::new(Semaphore::new(limits.buffered_messages)),
+            bytes: Arc::new(Semaphore::new(limits.buffered_bytes)),
+            message_limit: limits.buffered_messages,
+            byte_limit: limits.buffered_bytes,
+        }
+    }
+
+    fn share(&self) -> Self {
+        Self {
+            messages: Arc::clone(&self.messages),
+            bytes: Arc::clone(&self.bytes),
+            message_limit: self.message_limit,
+            byte_limit: self.byte_limit,
+        }
+    }
+
+    /// Waits until a batch of this size fits; a batch bigger than the whole gate waits for it
+    /// to be empty.
+    async fn enter(&self, count: usize, bytes: usize) -> Option<Held> {
+        let count = u32::try_from(count.clamp(1, self.message_limit)).unwrap_or(u32::MAX);
+        let bytes = u32::try_from(bytes.clamp(1, self.byte_limit)).unwrap_or(u32::MAX);
+        let messages = Arc::clone(&self.messages)
+            .acquire_many_owned(count)
+            .await
+            .ok()?;
+        let bytes = Arc::clone(&self.bytes)
+            .acquire_many_owned(bytes)
+            .await
+            .ok()?;
+        Some(Held {
+            _messages: messages,
+            _bytes: bytes,
+        })
+    }
+}
+
+struct Fetcher {
+    index: usize,
+    client: Arc<PartitionClient>,
+    offset: i64,
+    end: Option<i64>,
+    slots: Arc<Semaphore>,
+    gate: Gate,
+    max_bytes: i32,
+    out: mpsc::UnboundedSender<Fetched>,
+}
+
+impl Fetcher {
+    async fn run(mut self) {
+        loop {
+            if self.end.is_some_and(|end| self.offset > end) {
+                let _ = self.out.send(Fetched::Done { index: self.index });
+                return;
+            }
+            let Ok(slot) = Arc::clone(&self.slots).acquire_owned().await else {
+                return;
+            };
+            let fetched = self
+                .client
+                .fetch_records(
+                    self.offset,
+                    FETCH_MIN_BYTES..self.max_bytes.saturating_add(1),
+                    FETCH_WAIT_MS,
+                )
+                .await;
+            let (mut records, high_watermark) = match fetched {
+                Ok(fetched) => fetched,
+                Err(error) => {
+                    let _ = self.out.send(Fetched::Failed {
+                        index: self.index,
+                        cause: error.to_string(),
+                    });
+                    return;
+                }
+            };
+            let from = self.offset;
+            records.retain(|record| {
+                record.offset >= from && self.end.is_none_or(|end| record.offset <= end)
+            });
+            let Some(last) = records.last().map(|record| record.offset) else {
+                continue;
+            };
+            let bytes = records.iter().map(|record| raw_size(&record.record)).sum();
+            // The slot is held until the gate lets the batch in, so a full gate stops fetching
+            // rather than piling fetched batches up in the fetchers.
+            let Some(held) = self.gate.enter(records.len(), bytes).await else {
+                return;
+            };
+            drop(slot);
+            self.offset = last + 1;
+            let handed = self.out.send(Fetched::Records {
+                index: self.index,
+                records,
+                high_watermark,
+                bytes,
+                _held: held,
+            });
+            if handed.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn raw_size(record: &rskafka::record::Record) -> usize {
+    record.key.as_ref().map_or(0, Vec::len)
+        + record.value.as_ref().map_or(0, Vec::len)
+        + record
+            .headers
+            .iter()
+            .map(|(name, value)| name.len() + value.len())
+            .sum::<usize>()
+}
+
+struct PartitionState {
+    read: PartitionRead,
+    topic: Arc<str>,
+    done: bool,
+}
+
+struct Reader<'a, 's> {
+    ring: Ring,
+    spill: Option<Spill>,
+    decoder: Decoder,
+    registry: Option<&'a Registry<'a>>,
+    sink: Option<&'a mut (dyn ReadSink + 's)>,
+    filter: ReadFilter,
+    stop: StopAfter,
+    limits: ReadLimits,
+    partitions: Vec<PartitionState>,
+    scanned: u64,
+    matched: u64,
+    pending: VecDeque<ReadMessage>,
+    pending_bytes: usize,
+    skipped: u64,
+    warnings: Vec<String>,
+    failed_schemas: HashSet<u32>,
+    buffered_messages: usize,
+    buffered_bytes: usize,
+    peak_buffered_messages: usize,
+    peak_buffered_bytes: usize,
+}
+
+/// What one handed-over batch meant for the read.
+enum Step {
+    Continue,
+    Stop(StopReason),
+}
+
+impl Reader<'_, '_> {
+    async fn run(
+        &mut self,
+        partitions: Vec<Opened>,
+        duration: Duration,
+        cancel: Option<&AbortSignal>,
+    ) -> Result<StopReason, PremanError> {
+        if self.stop.max_records == Some(0) || partitions.is_empty() {
+            return Ok(if partitions.is_empty() {
+                StopReason::End
+            } else {
+                StopReason::Count
+            });
+        }
+        let (out, mut handed) = mpsc::unbounded_channel();
+        let slots = Arc::new(Semaphore::new(
+            (self.limits.fetch_bytes / self.limits.fetch_partition_bytes.max(1)).max(1),
+        ));
+        let gate = Gate::new(&self.limits);
+        let max_bytes = i32::try_from(self.limits.fetch_partition_bytes).unwrap_or(i32::MAX);
+        let mut fetchers = JoinSet::new();
+        let mut aborts = Vec::new();
+        for (index, opened) in partitions.into_iter().enumerate() {
+            let fetcher = Fetcher {
+                index,
+                client: opened.client,
+                offset: opened.start,
+                end: opened.end,
+                slots: Arc::clone(&slots),
+                gate: gate.share(),
+                max_bytes,
+                out: out.clone(),
+            };
+            aborts.push(fetchers.spawn(fetcher.run()));
+        }
+        drop(out);
+        let started = Instant::now();
+        let mut deadline = pin!(tokio::time::sleep_until(started + duration));
+        let idle = self.stop.idle;
+        let mut quiet = pin!(tokio::time::sleep_until(started + idle.unwrap_or(duration)));
+        let mut tick = tokio::time::interval(self.limits.batch_interval);
+        let cancelled = async {
+            match cancel {
+                Some(signal) => signal.cancelled().await,
+                None => std::future::pending().await,
+            }
+        };
+        let mut cancelled = pin!(cancelled);
+        let reason = loop {
+            tokio::select! {
+                biased;
+                () = &mut cancelled => break StopReason::Cancelled,
+                () = &mut deadline => break StopReason::Timeout,
+                () = &mut quiet, if idle.is_some() => break StopReason::Idle,
+                _ = tick.tick() => self.flush(),
+                fetched = handed.recv() => {
+                    let Some(fetched) = fetched else {
+                        break StopReason::End;
+                    };
+                    if let (Some(idle), Fetched::Records { .. }) = (idle, &fetched) {
+                        quiet.as_mut().reset(Instant::now() + idle);
+                    }
+                    match self.take(fetched, &aborts).await? {
+                        Step::Continue => {}
+                        Step::Stop(reason) => break reason,
+                    }
+                }
+            }
+        };
+        fetchers.abort_all();
+        Ok(reason)
+    }
+
+    async fn take(
+        &mut self,
+        fetched: Fetched,
+        aborts: &[tokio::task::AbortHandle],
+    ) -> Result<Step, PremanError> {
+        match fetched {
+            Fetched::Records {
+                index,
+                records,
+                high_watermark,
+                bytes,
+                _held,
+            } => {
+                let count = records.len();
+                self.buffered_messages += count;
+                self.buffered_bytes += bytes;
+                self.peak_buffered_messages =
+                    self.peak_buffered_messages.max(self.buffered_messages);
+                self.peak_buffered_bytes = self.peak_buffered_bytes.max(self.buffered_bytes);
+                let step = self
+                    .take_records(index, records, high_watermark, aborts)
+                    .await;
+                self.buffered_messages -= count;
+                self.buffered_bytes -= bytes;
+                Ok(step)
+            }
+            Fetched::Done { index } => Ok(self.finish_partition(index, aborts)),
+            Fetched::Failed { index, cause } => {
+                let state = &self.partitions[index].read;
+                Err(read_error(&state.topic, state.partition, &cause))
+            }
+        }
+    }
+
+    fn finish_partition(&mut self, index: usize, aborts: &[tokio::task::AbortHandle]) -> Step {
+        self.partitions[index].done = true;
+        if let Some(abort) = aborts.get(index) {
+            abort.abort();
+        }
+        if self.partitions.iter().all(|state| state.done) {
+            Step::Stop(StopReason::End)
+        } else {
+            Step::Continue
+        }
+    }
+
+    async fn take_records(
+        &mut self,
+        index: usize,
+        records: Vec<RecordAndOffset>,
+        high_watermark: i64,
+        aborts: &[tokio::task::AbortHandle],
+    ) -> Step {
+        self.partitions[index].read.high_watermark = high_watermark;
+        if self.partitions[index].done {
+            return Step::Continue;
+        }
+        for RecordAndOffset { record, offset } in records {
+            let timestamp_ms = record.timestamp.timestamp_millis();
+            if self
+                .stop
+                .end_timestamp
+                .is_some_and(|end| timestamp_ms >= end)
+            {
+                return self.finish_partition(index, aborts);
+            }
+            self.scanned += 1;
+            {
+                let state = &mut self.partitions[index].read;
+                state.scanned += 1;
+                state.next_offset = offset + 1;
+            }
+            self.load_schemas(&record).await;
+            let key = record
+                .key
+                .as_deref()
+                .map(|key| self.decoder.decode(Part::Key, key));
+            let value = record
+                .value
+                .as_deref()
+                .map(|value| self.decoder.decode(Part::Value, value));
+            let keeps = self.filter.keeps(
+                key.as_ref().map(|key| key.text.as_str()),
+                value.as_ref().map(|value| value.text.as_str()),
+            );
+            if !keeps {
+                continue;
+            }
+            self.matched += 1;
+            self.partitions[index].read.matched += 1;
+            let mut message = ReadMessage {
+                seq: self.matched,
+                topic: Arc::clone(&self.partitions[index].topic),
+                partition: self.partitions[index].read.partition,
+                offset,
+                timestamp_ms,
+                key: key
+                    .map(|decoded| Preview::new(decoded, record.key.as_ref().map_or(0, Vec::len))),
+                value: value.map(|decoded| {
+                    Preview::new(decoded, record.value.as_ref().map_or(0, Vec::len))
+                }),
+                headers: record
+                    .headers
+                    .iter()
+                    .map(|(name, value)| {
+                        let text = String::from_utf8_lossy(value).into_owned();
+                        let decoded = crate::decode::Decoded {
+                            value: Value::String(text.clone()),
+                            text,
+                            format: crate::decode::TEXT_FORMAT,
+                            error: None,
+                        };
+                        (name.clone(), Preview::new(decoded, value.len()))
+                    })
+                    .collect(),
+                spilled: None,
+            };
+            if message.truncated()
+                && let Some(spill) = self.spill.as_mut()
+            {
+                message.spilled = spill.write(&RawRecord {
+                    key: record.key,
+                    value: record.value,
+                    headers: record.headers.into_iter().collect(),
+                });
+            }
+            self.note_errors(&message);
+            if self.sink.is_some() {
+                self.queue(message.clone());
+            }
+            self.ring.push(message);
+            if self.stop.max_records.is_some_and(|max| self.matched >= max) {
+                return Step::Stop(StopReason::Count);
+            }
+        }
+        Step::Continue
+    }
+
+    /// Fetches the Avro schemas a record names that are not loaded yet; a schema that cannot be
+    /// fetched is asked for once and its records show as bytes.
+    async fn load_schemas(&mut self, record: &rskafka::record::Record) {
+        let parts = [
+            (Part::Key, record.key.as_deref()),
+            (Part::Value, record.value.as_deref()),
+        ];
+        for (part, bytes) in parts {
+            let Some(id) = bytes.and_then(|bytes| self.decoder.missing_schema(part, bytes)) else {
+                continue;
+            };
+            if !self.failed_schemas.insert(id) {
+                continue;
+            }
+            let Some(registry) = self.registry else {
+                self.warnings.push(format!(
+                    "records name Avro schema {id}, but the request has no schema registry (schema.url)"
+                ));
+                continue;
+            };
+            let loaded = match registry.by_id(id).await {
+                Ok(found) => self.decoder.add_avro_schema(id, &found.schema),
+                Err(error) => Err(error.message),
+            };
+            match loaded {
+                Ok(()) => {
+                    self.failed_schemas.remove(&id);
+                }
+                Err(cause) => self
+                    .warnings
+                    .push(format!("Avro schema {id} could not be read: {cause}")),
+            }
+        }
+    }
+
+    /// Warns once per format that did not read its bytes.
+    fn note_errors(&mut self, message: &ReadMessage) {
+        let parts = [
+            ("key", message.key.as_ref()),
+            ("value", message.value.as_ref()),
+        ];
+        for (part, preview) in parts {
+            let Some(error) = preview.and_then(|preview| preview.error.as_ref()) else {
+                continue;
+            };
+            let warning = format!("a {part} was shown as base64: {error}");
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
+    }
+
+    fn queue(&mut self, message: ReadMessage) {
+        self.pending_bytes += message.cost();
+        self.pending.push_back(message);
+        while self.pending.len() > self.limits.batch_messages
+            || (self.pending_bytes > self.limits.batch_bytes && self.pending.len() > 1)
+        {
+            if let Some(old) = self.pending.pop_front() {
+                self.pending_bytes -= old.cost();
+                self.skipped += 1;
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        let Some(sink) = self.sink.as_mut() else {
+            return;
+        };
+        if self.pending.is_empty() && self.skipped == 0 {
+            return;
+        }
+        sink.messages(MessageBatch {
+            messages: self.pending.drain(..).collect(),
+            skipped: std::mem::take(&mut self.skipped),
+            matched: self.matched,
+            scanned: self.scanned,
+        });
+        self.pending_bytes = 0;
+    }
+}

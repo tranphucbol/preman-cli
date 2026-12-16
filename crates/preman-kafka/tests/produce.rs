@@ -356,9 +356,16 @@ fn given_many_records_when_produced_with_one_topic_list_then_the_cluster_lists_i
         let mut after_first = 0;
         for index in 0..5 {
             let outgoing = record(Some(&format!("key-{index}")), "x");
-            produce(&client, "", &mut topics, outgoing, Compression::None, TIMEOUT)
-                .await
-                .unwrap();
+            produce(
+                &client,
+                "",
+                &mut topics,
+                outgoing,
+                Compression::None,
+                TIMEOUT,
+            )
+            .await
+            .unwrap();
             if index == 0 {
                 after_first = broker.topic_listings();
             }

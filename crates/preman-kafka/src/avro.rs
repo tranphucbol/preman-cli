@@ -2,6 +2,7 @@
 //! bytes, then the Avro binary datum (record 124).
 
 use apache_avro::Schema;
+use apache_avro::reader::datum::GenericDatumReader;
 use apache_avro::types::Value as AvroValue;
 use apache_avro::writer::datum::GenericDatumWriter;
 use serde_json::Value;
@@ -27,6 +28,31 @@ pub fn encode_datum(schema: &str, value: &Value) -> Result<Vec<u8>, String> {
 }
 
 /// `payload` framed for a registry: magic byte and schema id in front.
+/// The schema id and the datum of a value in the Confluent wire format; `None` when the bytes
+/// do not start with its magic byte and a schema id.
+pub fn unframe(bytes: &[u8]) -> Option<(u32, &[u8])> {
+    if bytes.len() < HEADER_LENGTH || bytes[0] != MAGIC_BYTE {
+        return None;
+    }
+    let id = u32::from_be_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+    Some((id, &bytes[HEADER_LENGTH..]))
+}
+
+/// One datum read through `schema`, as JSON.
+pub fn decode_datum(schema: &Schema, datum: &[u8]) -> Result<Value, String> {
+    let mut slice = datum;
+    let value = GenericDatumReader::builder(schema)
+        .build()
+        .and_then(|reader| reader.read_value(&mut slice))
+        .map_err(|error| format!("the value does not read through the Avro schema: {error}"))?;
+    Value::try_from(value).map_err(|error| format!("the Avro value has no JSON form: {error}"))
+}
+
+/// A registry schema, parsed once for every record that names it.
+pub fn parse_schema(schema: &str) -> Result<Schema, String> {
+    Schema::parse_str(schema).map_err(|error| format!("the Avro schema does not parse: {error}"))
+}
+
 pub fn frame(schema_id: u32, payload: &[u8]) -> Vec<u8> {
     let mut framed = Vec::with_capacity(HEADER_LENGTH + payload.len());
     framed.push(MAGIC_BYTE);
@@ -38,7 +64,6 @@ pub fn frame(schema_id: u32, payload: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apache_avro::reader::datum::GenericDatumReader;
     use serde_json::json;
 
     const PAYMENT: &str = r#"{"type":"record","name":"Payment","fields":[
@@ -102,5 +127,16 @@ mod tests {
     #[test]
     fn given_a_payload_when_framed_then_the_magic_byte_and_id_lead() {
         assert_eq!(frame(2, &[9]), [0, 0, 0, 0, 2, 9]);
+    }
+
+    #[test]
+    fn given_a_framed_datum_when_unframed_and_decoded_then_the_json_comes_back() {
+        let value = json!({"id": "p-1", "amount": 1500, "count": 2, "note": null, "state": "NEW"});
+        let framed = frame(7, &encode_datum(PAYMENT, &value).unwrap());
+        let (id, datum) = unframe(&framed).unwrap();
+        assert_eq!(id, 7);
+        let decoded = decode_datum(&parse_schema(PAYMENT).unwrap(), datum).unwrap();
+        assert_eq!(decoded, value);
+        assert_eq!(unframe(b"{\"a\":1}"), None);
     }
 }

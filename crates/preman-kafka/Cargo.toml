@@ -15,16 +15,20 @@ preman-http.workspace = true
 preman-json.workspace = true
 preman-protobuf.workspace = true
 preman-tls.workspace = true
+prost-reflect.workspace = true
 # rskafka's default features are its compression codecs: a read must decode whatever a producer
 # wrote (record 124).
 rskafka = { version = "0.6", features = ["transport-tls"] }
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
-tokio = { workspace = true, features = ["rt", "time", "macros"] }
+# Free disk space under the spill directory, and whether the process that left one is alive.
+sysinfo = { version = "0.37", default-features = false, features = ["disk", "system"] }
+tokio = { workspace = true, features = ["rt", "time", "macros", "sync"] }
 url.workspace = true
 
 [dev-dependencies]
 preman-kafka-fake.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros"] }
 
 [lints]
