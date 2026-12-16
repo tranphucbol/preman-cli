@@ -721,6 +721,87 @@ order: 1000
         assert_eq!(body, "{\"ok\":true}");
         assert_eq!(mock.interrupt(), Some(0));
     }
+
+    #[test]
+    fn given_code_mock_when_running_then_script_answers_and_its_lines_print_under_the_call() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["cart-api", "--port", "auto"]);
+        assert!(
+            mock.start_line
+                .ends_with("(code mock cart-api, scenario default, 3 endpoints)"),
+            "{}",
+            mock.start_line
+        );
+        let body = r#"{"sku":"A1"}"#;
+        let (status, headers, answer) = mock.send(&format!(
+            "POST /cart/items HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        assert_eq!((status, answer.as_str()), (201, r#"{"items":1}"#));
+        assert_eq!(header(&headers, "x-preman-mock"), Some("script"));
+        let line = mock.line();
+        assert!(
+            line.ends_with("  POST   /cart/items  201  cart-api › default"),
+            "{line}"
+        );
+        assert_eq!(
+            mock.line(),
+            r#"          state   pm.state set "cart" (shared)"#
+        );
+        assert_eq!(mock.line(), "          log     added A1");
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_scenario_flag_when_code_mock_runs_then_calls_without_header_get_it() {
+        let case = Case::new();
+        let mock = Running::start(
+            &case,
+            &["cart-api", "--port", "auto", "--scenario", "flaky"],
+        );
+        let (status, headers, body) = mock.call("GET", "/cart");
+        assert_eq!(status, 503);
+        assert_eq!(header(&headers, "x-preman-mock-scenario"), Some("flaky"));
+        let body: Value = serde_json::from_str(&body).expect("JSON");
+        assert_eq!(body["scenario"], "flaky");
+        let line = mock.line();
+        assert!(
+            line.ends_with("  GET    /cart  503  cart-api › flaky, error 503"),
+            "{line}"
+        );
+        assert_eq!(mock.interrupt(), Some(0));
+    }
+}
+
+#[test]
+fn given_scenario_flag_without_a_code_mock_when_mock_then_exit_1() {
+    let case = Case::new();
+    let output = case.preman(&["mock", "--scenario", "slow"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output)
+            .contains("--scenario is for a code mock: preman mock <mock> --scenario <value>"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn given_code_mock_needing_node_when_mock_then_exit_1_naming_the_require() {
+    let case = Case::new();
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mocks/node-only"),
+        &case.root.join("postman/mocks/node-only"),
+    );
+    let output = case.preman(&["mock", "node-only", "--port", "auto"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains(
+            r#"mock "node-only" needs Node: require("fs") at postman/mocks/node-only/default.js:2"#
+        ),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

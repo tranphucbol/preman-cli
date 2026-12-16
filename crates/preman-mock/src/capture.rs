@@ -43,6 +43,81 @@ pub enum AnswerKind {
     Refused,
     /// A CORS preflight no example routes, answered by the listener (decision 10).
     Preflight,
+    /// A code mock's script, or a scenario condition in its place (record 125).
+    Script(Box<ScriptAnswer>),
+}
+
+/// Which code mock answered a call, under which scenario and session, and what its script wrote
+/// while the call ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptAnswer {
+    /// The mock's name.
+    pub mock: String,
+    pub scenario: String,
+    /// What `x-mock-scenario` asked for when the mock has no such scenario: the default answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown_scenario: Option<String>,
+    /// The `pm.state` session: `shared`, or the call's `x-mock-session`.
+    pub session: String,
+    /// Added by the scenario's `latency` condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<u64>,
+    /// How the call ended when the handler did not answer it itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<ScriptEnd>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<ScriptNote>,
+    /// Notes past the per-call limit, counted and not kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub notes_dropped: u32,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// What answered a code mock's call in place of its handler.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScriptEnd {
+    /// The scenario's `error` or `chaos` condition.
+    Injected { condition: String, status: u16 },
+    /// The scenario's `rate_limit` condition: past its calls per minute.
+    RateLimited { requests_per_minute: u32 },
+    /// The handler threw or its promise rejected before it answered.
+    HandlerError {
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stack: Option<String>,
+    },
+    /// Nothing left to run could answer the call.
+    NoAnswer,
+    /// The handler's timers ran past the call timeout.
+    TimedOut { ms: u64 },
+    /// The script ran past its time without yielding; the realm was made again.
+    Interrupted { ms: u64 },
+    /// The script ran out of memory; the realm was made again.
+    OutOfMemory,
+    /// The scenario's file did not load.
+    LoadFailed { message: String },
+}
+
+/// One line a code mock's script wrote while a call ran.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptNote {
+    /// `log`, `info`, `warn`, `error` or `debug` for the console; `passed`, `failed` or `skipped`
+    /// for a `pm.test`; `state` for a `pm.state` change.
+    pub kind: String,
+    pub text: String,
+    /// A failed test's error, an error's stack, or the value a state change wrote, as JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

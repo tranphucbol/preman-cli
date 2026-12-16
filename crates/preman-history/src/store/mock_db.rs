@@ -61,6 +61,7 @@ fn kind(answer: &AnswerKind) -> &'static str {
         AnswerKind::Unmatched => "unmatched",
         AnswerKind::Refused => "refused",
         AnswerKind::Preflight => "preflight",
+        AnswerKind::Script(_) => "script",
     }
 }
 

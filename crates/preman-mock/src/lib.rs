@@ -42,7 +42,7 @@ pub use answer::{
 };
 pub use capture::{
     AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse,
-    encode_body,
+    ScriptAnswer, ScriptEnd, ScriptNote, encode_body,
 };
 #[cfg(feature = "engine")]
 pub use conflict::{Conflict, conflicts, routes_document};
@@ -57,8 +57,8 @@ pub use route::{
 };
 #[cfg(feature = "server")]
 pub use server::{
-    CAPTURE_BODY_LIMIT, CaptureSink, DEFAULT_HOST, MOCK_DRAIN_MS, MockConfig, MockHandle,
-    MockServer, REQUEST_BODY_MAX, Stopped,
+    Answerer, Answering, BoundListener, CAPTURE_BODY_LIMIT, CaptureSink, DEFAULT_HOST,
+    MOCK_DRAIN_MS, MockCall, MockConfig, MockHandle, MockServer, REQUEST_BODY_MAX, Stopped,
 };
 #[cfg(feature = "engine")]
 pub use template::{DynamicValues, Filler};
@@ -75,6 +75,10 @@ pub const PREMAN_ROUTE_HEADER: &str = "x-preman-mock-route";
 /// Delays one answer by this many milliseconds, in place of the configured delay, at most
 /// [`MOCK_DELAY_MAX_MS`]; a value that is not a whole number is ignored.
 pub const DELAY_HEADER: &str = "x-preman-mock-delay";
+/// The scenario that answered a code mock's call (record 125).
+pub const SCENARIO_HEADER: &str = "x-preman-mock-scenario";
+/// What `x-mock-scenario` asked for when the code mock has no such scenario.
+pub const UNKNOWN_SCENARIO_HEADER: &str = "x-preman-mock-unknown-scenario";
 /// The longest [`DELAY_HEADER`] is obeyed.
 pub const MOCK_DELAY_MAX_MS: u64 = 60_000;
 /// Postman's header asking, with `true`, that the example's saved request body equal the call's

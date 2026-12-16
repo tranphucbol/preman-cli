@@ -19,6 +19,8 @@ pub const ANSWER_UNMATCHED: &str = "unmatched-answer";
 pub const ANSWER_REFUSED: &str = "refused";
 /// A CORS preflight the listener answered because no example routes `OPTIONS` there.
 pub const ANSWER_PREFLIGHT: &str = "preflight";
+/// A code mock's script, or a scenario condition in its place (record 125).
+pub const ANSWER_SCRIPT: &str = "script";
 
 const NO_MATCH_STATUS: u16 = 404;
 const AMBIGUOUS_STATUS: u16 = 500;
@@ -62,7 +64,7 @@ pub struct Answer {
 }
 
 impl Answer {
-    pub(crate) fn new(
+    pub fn new(
         status: u16,
         mut headers: Vec<(String, String)>,
         body: Vec<u8>,
@@ -77,7 +79,7 @@ impl Answer {
         }
     }
 
-    pub(crate) fn json(status: u16, body: &Value, kind: &str) -> Answer {
+    pub fn json(status: u16, body: &Value, kind: &str) -> Answer {
         let bytes = serde_json::to_vec(body).unwrap_or_default();
         Answer::new(
             status,

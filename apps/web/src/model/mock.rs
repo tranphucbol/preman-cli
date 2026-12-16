@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 
 use protocol::mock::{
     AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, MOCK_CALLS_KEPT, MOCK_JOURNAL_PATH, MockConflict,
-    MockRouteTable, MockState,
+    MockRouteTable, MockState, ScriptAnswer, ScriptEnd,
 };
 use protocol::{CatalogNode, CatalogNodeKind, CatalogProtocol, HeaderPairs};
 
@@ -135,7 +135,24 @@ pub fn answered(call: &CapturedCall) -> (String, bool) {
         AnswerKind::Unmatched => (UNMATCHED.to_owned(), false),
         AnswerKind::Refused => (REFUSED.to_owned(), true),
         AnswerKind::Preflight => (PREFLIGHT.to_owned(), false),
+        AnswerKind::Script(told) => (format!("{}, {}", told.mock, told.scenario), script_failed(told)),
     }
+}
+
+/// A code mock's call its handler did not answer itself: an error, no answer, a spoiled realm.
+/// An injected condition is the scenario working as written.
+pub fn script_failed(told: &ScriptAnswer) -> bool {
+    matches!(
+        told.end,
+        Some(
+            ScriptEnd::HandlerError { .. }
+                | ScriptEnd::NoAnswer
+                | ScriptEnd::TimedOut { .. }
+                | ScriptEnd::Interrupted { .. }
+                | ScriptEnd::OutOfMemory
+                | ScriptEnd::LoadFailed { .. }
+        )
+    )
 }
 
 /// The route fact of a call's detail: the example that answered, else `none`.

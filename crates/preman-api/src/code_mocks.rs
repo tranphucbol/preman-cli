@@ -80,24 +80,8 @@ pub fn summarise(mock: CodeMock) -> MockSummary {
 /// The mock `name` means: its slug (or folder name when it has none), else its folder's name,
 /// else the title in its manifest. More than one at the same step is an error that lists them.
 pub fn find_code_mock(report: &MockReport, name: &str) -> Result<MockSummary, PremanError> {
-    let steps: [&dyn Fn(&MockSummary) -> bool; 3] = [
-        &|m| m.mock.name == name,
-        &|m| folder_name(&m.mock) == name,
-        &|m| m.mock.title == name,
-    ];
-    for matches in steps {
-        let found: Vec<&MockSummary> = report.mocks.iter().filter(|m| matches(m)).collect();
-        match found.as_slice() {
-            [] => {}
-            [one] => return Ok((*one).clone()),
-            many => {
-                let details = std::iter::once("candidates:".to_string())
-                    .chain(many.iter().map(|m| format!("  {}", m.mock.folder)));
-                return Err(PremanError::new(format!("mock \"{name}\" is ambiguous"))
-                    .with_exit_code(Exit::Cli)
-                    .with_details(details));
-            }
-        }
+    if let Some(found) = match_code_mock(report, name)? {
+        return Ok(found);
     }
     let known = if report.mocks.is_empty() {
         "this workspace has no code mocks under postman/mocks".to_string()
@@ -115,6 +99,34 @@ pub fn find_code_mock(report: &MockReport, name: &str) -> Result<MockSummary, Pr
     Err(PremanError::new(format!("no code mock named \"{name}\""))
         .with_exit_code(Exit::Cli)
         .with_details([known]))
+}
+
+/// [`find_code_mock`] without the error when nothing matches: `preman mock <name>` falls back to
+/// requests by that name.
+pub fn match_code_mock(
+    report: &MockReport,
+    name: &str,
+) -> Result<Option<MockSummary>, PremanError> {
+    let steps: [&dyn Fn(&MockSummary) -> bool; 3] = [
+        &|m| m.mock.name == name,
+        &|m| folder_name(&m.mock) == name,
+        &|m| m.mock.title == name,
+    ];
+    for matches in steps {
+        let found: Vec<&MockSummary> = report.mocks.iter().filter(|m| matches(m)).collect();
+        match found.as_slice() {
+            [] => {}
+            [one] => return Ok(Some((*one).clone())),
+            many => {
+                let details = std::iter::once("candidates:".to_string())
+                    .chain(many.iter().map(|m| format!("  {}", m.mock.folder)));
+                return Err(PremanError::new(format!("mock \"{name}\" is ambiguous"))
+                    .with_exit_code(Exit::Cli)
+                    .with_details(details));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn folder_name(mock: &CodeMock) -> &str {

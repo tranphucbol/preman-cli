@@ -140,6 +140,8 @@ const MOCK_ONLY: &[OptionSpec] = &[
     flag("follow", None),
     text("limit", None),
     flag("as-command", None),
+    text("scenario", None),
+    text("seed", None),
 ];
 
 /// The options of [`OPTIONS`] a mock command reads.

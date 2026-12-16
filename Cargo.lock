@@ -4887,6 +4887,7 @@ dependencies = [
  "preman-http",
  "preman-kafka-fake",
  "preman-mock",
+ "preman-mock-js",
  "preman-postman",
  "preman-protobuf",
  "preman-report",
@@ -5193,6 +5194,19 @@ dependencies = [
  "preman-vars",
  "preman-workspace",
  "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "preman-mock-js"
+version = "0.1.0"
+dependencies = [
+ "preman-errors",
+ "preman-mock",
+ "preman-scripts",
+ "preman-workspace",
  "serde_json",
  "tempfile",
  "tokio",

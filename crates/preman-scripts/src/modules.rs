@@ -106,6 +106,18 @@ pub const BUNDLES: [Bundle; 12] = [
 /// The pm shim (`js/pm.ts`).
 pub const PM_SOURCE: &str = include_str!("js/pm.js");
 
+/// The Node facade a code mock runs on (`js/mock.ts`, record 125).
+pub const MOCK_SOURCE: &str = include_str!("js/mock.js");
+
+/// What a code mock's `require` says about a module it cannot load.
+pub fn mock_cannot_require(name: &str) -> String {
+    format!(
+        "require(\"{name}\") needs Node: preman's code mocks load {} and {}",
+        MOCK_NODE_MODULES.join(", "),
+        SANDBOX_PACKAGES.join(", ")
+    )
+}
+
 /// `vars/dynamic/index.ts` with faker inside, for [`crate::faker::FakerSource`].
 pub const DYNAMIC_SOURCE: &str = include_str!("js/dynamic.js");
 

@@ -3,8 +3,10 @@
 //! call, asks [`answer_call`] and writes the answer, then hands the capture to the sink.
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener as StdListener};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, RwLock};
@@ -82,6 +84,32 @@ pub trait CaptureSink: Send + Sync {
     fn captured(&self, call: CapturedCall);
 }
 
+/// A call the listener has read whole, as an [`Answerer`] gets it.
+#[derive(Clone, Debug)]
+pub struct MockCall {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Bytes,
+    pub remote: SocketAddr,
+}
+
+pub type Answering = Pin<Box<dyn Future<Output = (Answer, AnswerKind)> + Send>>;
+
+/// Answers the calls the listener does not refuse, in place of the saved examples: a code mock's
+/// script (record 125). The refusals, the journal and the captures stay the listener's.
+pub trait Answerer: Send + Sync {
+    fn answer(&self, call: MockCall) -> Answering;
+}
+
+/// A listener bound and not yet serving: its port is known before what answers on it is made.
+pub struct BoundListener {
+    listener: StdListener,
+    address: SocketAddr,
+    config: MockConfig,
+}
+
 pub struct MockServer;
 
 /// A running listener. Dropping it stops it without a drain.
@@ -108,6 +136,7 @@ struct Shared {
     captures: SyncSender<CapturedCall>,
     dropped: Arc<AtomicU64>,
     journal: Journal,
+    answerer: Option<Arc<dyn Answerer>>,
     /// Lets a held journal read answer as soon as the listener stops.
     stopping: watch::Receiver<Option<Duration>>,
 }
@@ -120,12 +149,44 @@ impl MockServer {
         routes: Arc<RwLock<Arc<RouteTable>>>,
         sink: Arc<dyn CaptureSink>,
     ) -> Result<MockHandle, PremanError> {
+        MockServer::bind(config)?.serve(routes, None, sink)
+    }
+
+    /// Binds now, so a busy port is this call's error; nothing is answered until
+    /// [`BoundListener::serve`].
+    pub fn bind(config: MockConfig) -> Result<BoundListener, PremanError> {
         let wanted = SocketAddr::new(config.host, config.port.unwrap_or(0));
         let listener = StdListener::bind(wanted).map_err(|e| bind_error(wanted, &e))?;
         let address = listener
             .local_addr()
             .and_then(|address| listener.set_nonblocking(true).map(|()| address))
             .map_err(|e| bind_error(wanted, &e))?;
+        Ok(BoundListener {
+            listener,
+            address,
+            config,
+        })
+    }
+}
+
+impl BoundListener {
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    /// Serves until stopped. With an `answerer` it answers every call the listener does not
+    /// refuse; without one the `routes` do. `routes` also feeds the journal's route list.
+    pub fn serve(
+        self,
+        routes: Arc<RwLock<Arc<RouteTable>>>,
+        answerer: Option<Arc<dyn Answerer>>,
+        sink: Arc<dyn CaptureSink>,
+    ) -> Result<MockHandle, PremanError> {
+        let BoundListener {
+            listener,
+            address,
+            config,
+        } = self;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -151,6 +212,7 @@ impl MockServer {
             captures,
             dropped: Arc::clone(&dropped),
             journal: Journal::new(),
+            answerer,
             stopping: stopping.clone(),
         });
         let listener = std::thread::Builder::new()
@@ -233,7 +295,7 @@ async fn serve(
 /// The body as far as it was read: its bytes, its size, and whether it was too large. The answer
 /// reads all of it; the capture keeps `body_limit` bytes.
 struct ReadBody {
-    whole: Vec<u8>,
+    whole: Bytes,
     size: u64,
     too_large: bool,
 }
@@ -305,6 +367,17 @@ async fn answer(
                 AnswerKind::Refused,
                 body,
             )
+        } else if let Some(answerer) = &shared.answerer {
+            let call = MockCall {
+                method: method.clone(),
+                path: path.clone(),
+                query: query.clone(),
+                headers: headers.clone(),
+                body: body.whole.clone(),
+                remote,
+            };
+            let (answer, kind) = answerer.answer(call).await;
+            (answer, kind, body)
         } else {
             let head = CallHead {
                 method: &method,
@@ -374,7 +447,7 @@ async fn answer(
 
 fn unread(declared: Option<u64>) -> ReadBody {
     ReadBody {
-        whole: Vec::new(),
+        whole: Bytes::new(),
         size: declared.unwrap_or(0),
         too_large: false,
     }
@@ -383,25 +456,27 @@ fn unread(declared: Option<u64>) -> ReadBody {
 /// Reads the whole body, which keeps the connection usable and lets a template or body matching
 /// read it; past [`REQUEST_BODY_MAX`] it stops reading.
 async fn read_body(mut body: Incoming) -> ReadBody {
-    let mut read = ReadBody {
-        whole: Vec::new(),
-        size: 0,
-        too_large: false,
-    };
+    let mut whole = Vec::new();
+    let mut size = 0u64;
+    let mut too_large = false;
     while let Some(frame) = body.frame().await {
         let Ok(frame) = frame else { break };
         let Ok(data) = frame.into_data() else {
             continue;
         };
-        read.size += data.len() as u64;
-        if read.size > REQUEST_BODY_MAX as u64 {
-            read.whole.clear();
-            read.too_large = true;
+        size += data.len() as u64;
+        if size > REQUEST_BODY_MAX as u64 {
+            whole.clear();
+            too_large = true;
             break;
         }
-        read.whole.extend_from_slice(&data);
+        whole.extend_from_slice(&data);
     }
-    read
+    ReadBody {
+        whole: Bytes::from(whole),
+        size,
+        too_large,
+    }
 }
 
 /// The delay a call asks for with [`DELAY_HEADER`], at most [`MOCK_DELAY_MAX_MS`]; `None` when

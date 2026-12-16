@@ -5,7 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use preman_mock::{AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse};
+pub use preman_mock::{
+    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, ScriptAnswer,
+    ScriptEnd, ScriptNote,
+};
 
 /// The address the listener binds when the user has not chosen: this machine only.
 pub const MOCK_DEFAULT_HOST: &str = "127.0.0.1";

@@ -14,8 +14,8 @@ use preman_errors::{Exit, PremanError};
 use preman_http::invoke::NO_RESPONSE_STATUS;
 use preman_mock::{
     AnswerKind, CAPTURE_BODY_LIMIT, CaptureSink, CapturedCall, Conflict, DEFAULT_HOST,
-    DynamicValues, MOCK_DRAIN_MS, MockConfig, MockHandle, MockServer, RouteTable, UnmatchedAnswer,
-    routes_document,
+    DynamicValues, MOCK_DRAIN_MS, MockConfig, MockServer, RouteTable, ScriptAnswer, ScriptEnd,
+    Stopped, UnmatchedAnswer, routes_document,
 };
 use preman_runner::RunOutcome;
 use preman_runner::SharedFaker;
@@ -64,6 +64,7 @@ Usage
                                                        in the app's history
   preman mock calls <id> [--as-command]                one kept call whole, or as curl
   preman mock list                                     Postman's code mocks (postman/mocks/)
+  preman mock <mock> [options]                         run a code mock until Ctrl-C
   preman mock endpoints <mock>                         a code mock's // @endpoint comments
 
 Options
@@ -78,6 +79,9 @@ Options
   --follow                 with calls, keep printing calls as they are kept
   --limit <n>              with calls, the newest n (default: 50)
   --as-command             with calls <id>, the curl command that sends the call again
+  --scenario <name>        with a code mock, the scenario calls without x-mock-scenario get
+                           (default: the manifest's default)
+  --seed <n>               with a code mock, the seed its chaos conditions roll with
   --json                   one JSON object per call (NDJSON); with routes, the table as JSON
 
 A route is an example's method, path and query. An unresolved {{variable}} and a :name segment
@@ -115,6 +119,14 @@ A code mock is Postman 12's: postman/mocks/<name>/config.yaml and one script per
 querystring, events, buffer, util, path, timers, crypto and assert (also as node:<name>), and
 ajv, atob, btoa, chai, cheerio, crypto-js, csv-parse/lib/sync, lodash, moment, tv4, uuid and
 xml2js; one that requires anything else needs Node, and preman lint says where.
+
+A code mock listens on its manifest's port, else the first free one from 4500; --port overrides
+it. x-mock-scenario: <name> picks a scenario for one call; a name the mock does not have gets the
+default, and the answer says so in x-preman-mock-unknown-scenario. A scenario's latency,
+rate_limit, chaos and error conditions run before its handler, as in Postman. pm.state keeps its
+values while the mock runs; with enableSession: true, x-mock-session: <name> gives a caller its own
+copy. Calls into one code mock run one at a time. Saving a file in the mock's folder reloads it;
+a file that does not load keeps the running one.
 
 Exit codes
   0 stopped with Ctrl-C, or routes printed (conflicts included)
@@ -228,8 +240,34 @@ fn routes(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exi
 }
 
 fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit, PremanError> {
-    let config = mock_config(values)?;
     let selection = Selection::new(values, dir, rest);
+    if let Some(name) = &selection.selector
+        && let Some(mock) = code::named(dir, name)?
+    {
+        if selection.load().is_ok() {
+            return Err(PremanError::new(format!(
+                "\"{name}\" names both a code mock and requests"
+            ))
+            .with_exit_code(Exit::Cli)
+            .with_details([
+                "candidates:".to_string(),
+                format!("  code mock {}", mock.mock.folder),
+                format!("  requests matching \"{name}\""),
+                "rename one of them to tell them apart".to_string(),
+            ]));
+        }
+        return code::serve(values, dir, mock, json);
+    }
+    for flag in code::CODE_ONLY {
+        if values.string(flag).is_some() {
+            return Err(PremanError::new(format!(
+                "--{flag} is for a code mock: preman mock <mock> --{flag} <value>"
+            ))
+            .with_exit_code(Exit::Cli)
+            .with_details(["preman mock list names the code mocks"]));
+        }
+    }
+    let config = mock_config(values)?;
     let loaded = selection.load()?;
     for line in table_notes(&loaded) {
         err(&format!("{line}\n"));
@@ -262,7 +300,7 @@ fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit
         "listening on http://{} ({summary}){reachable}\n",
         mock.address()
     ));
-    let exit = until_interrupted(mock);
+    let exit = until_interrupted(move |drain| mock.stop(drain));
     if let Some(recording) = recording {
         recording.finish();
     }
@@ -299,7 +337,7 @@ fn reload(selection: &Selection, routes: &RwLock<Arc<RouteTable>>) {
 }
 
 /// The first Ctrl-C stops accepting and drains; a second one quits without waiting.
-fn until_interrupted(mock: MockHandle) -> Result<Exit, PremanError> {
+fn until_interrupted(stop: impl FnOnce(Duration) -> Stopped) -> Result<Exit, PremanError> {
     let signals = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -315,7 +353,7 @@ fn until_interrupted(mock: MockHandle) -> Result<Exit, PremanError> {
         let _ = signals.block_on(tokio::signal::ctrl_c());
         std::process::exit(0);
     });
-    let stopped = mock.stop(Duration::from_millis(MOCK_DRAIN_MS));
+    let stopped = stop(Duration::from_millis(MOCK_DRAIN_MS));
     if stopped.dropped_captures > 0 {
         err(&format!(
             "{}\n",
@@ -348,14 +386,28 @@ fn call_line(call: &CapturedCall, json: bool) -> String {
         return serde_json::to_string(call).unwrap_or_default();
     }
     let answered = answered(call);
-    format!(
+    let mut line = format!(
         "{}  {}{}  {}  {}",
         dim(&clock(call.at)),
         cyan(&pad_end(&call.method, METHOD_COLUMN)),
         target(&call.path, &call.query),
         status(call.status),
         answered_by(&answered, call.status)
-    )
+    );
+    if let AnswerKind::Script(told) = &call.answer {
+        for note in &told.notes {
+            line.push('\n');
+            line.push_str(&code::note_line(note));
+        }
+        if told.notes_dropped > 0 {
+            line.push('\n');
+            line.push_str(&dim(&format!(
+                "          {} more lines not kept",
+                told.notes_dropped
+            )));
+        }
+    }
+    line
 }
 
 /// `HH:MM:SS`, UTC as `flow list` prints it.
@@ -394,6 +446,7 @@ enum Answered<'a> {
     Unmatched,
     Refused,
     Preflight,
+    Script(&'a ScriptAnswer),
 }
 
 fn answered(call: &CapturedCall) -> Answered<'_> {
@@ -411,6 +464,7 @@ fn answered(call: &CapturedCall) -> Answered<'_> {
         AnswerKind::Unmatched => Answered::Unmatched,
         AnswerKind::Refused => Answered::Refused,
         AnswerKind::Preflight => Answered::Preflight,
+        AnswerKind::Script(told) => Answered::Script(told),
     }
 }
 
@@ -429,7 +483,33 @@ fn answered_by(answered: &Answered<'_>, status: u16) -> String {
         Answered::Refused if status == FORBIDDEN => red("refused: not from this machine"),
         Answered::Refused => red("refused: body too large"),
         Answered::Preflight => dim("preflight"),
+        Answered::Script(told) => script_by(told),
     }
+}
+
+/// `cart-api › flaky, error 503`: the mock, its scenario, and what answered in the handler's place.
+fn script_by(told: &ScriptAnswer) -> String {
+    let mut by = format!("{} › {}", told.mock, told.scenario);
+    if let Some(asked) = &told.unknown_scenario {
+        by.push_str(&yellow(&format!(" (no scenario \"{asked}\")")));
+    }
+    let Some(end) = &told.end else {
+        return by;
+    };
+    let (what, failed) = match end {
+        ScriptEnd::Injected { condition, status } => (format!("{condition} {status}"), false),
+        ScriptEnd::RateLimited {
+            requests_per_minute,
+        } => (format!("rate limit {requests_per_minute}/min"), false),
+        ScriptEnd::HandlerError { message, .. } => (format!("handler error: {message}"), true),
+        ScriptEnd::NoAnswer => ("the handler did not answer".to_string(), true),
+        ScriptEnd::TimedOut { ms } => (format!("the handler did not answer in {ms}ms"), true),
+        ScriptEnd::Interrupted { ms } => (format!("the script ran past {ms}ms"), true),
+        ScriptEnd::OutOfMemory => ("the script ran out of memory".to_string(), true),
+        ScriptEnd::LoadFailed { message } => (format!("not loaded: {message}"), true),
+    };
+    let what = if failed { red(&what) } else { what };
+    format!("{by}, {what}")
 }
 
 fn summary(loaded: &Loaded) -> String {
