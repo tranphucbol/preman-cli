@@ -12,6 +12,7 @@ preman-errors.workspace = true
 preman-mock.workspace = true
 preman-scripts.workspace = true
 preman-workspace.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 tokio = { workspace = true, features = ["sync", "time"] }
 

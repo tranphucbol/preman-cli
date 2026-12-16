@@ -54,6 +54,10 @@ pub enum AnswerKind {
 pub struct ScriptAnswer {
     /// The mock's name.
     pub mock: String,
+    /// The mock's `id`, else its folder: what its state and captures are kept under, so a
+    /// renamed slug keeps them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     pub scenario: String,
     /// What `x-mock-scenario` asked for when the mock has no such scenario: the default answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]

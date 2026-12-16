@@ -10,8 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_errors::PremanError;
 use preman_flow::wire::FlowEnvelope;
-use preman_history::{History, HistoryAgent, HistoryVia, Origin, Ports};
+use preman_history::{History, HistoryAgent, HistoryVia, MockStateChange, Origin, Ports};
 use preman_mock::CapturedCall;
+use preman_mock_js::state::{KeptValue, StateChange, StateKeeper};
 use preman_runner::wire::BodyWindow;
 use preman_runner::{BodyStore, RunEvent, RunEventSink};
 
@@ -252,7 +253,7 @@ fn now_ms() -> u128 {
 /// One `preman mock` listener's recording (record 122): every call it captures, kept in the
 /// workspace's history under one session. Off, the calls live only in the listener's journal.
 pub struct MockRecording {
-    history: History,
+    history: Arc<History>,
     root: String,
     session: String,
 }
@@ -262,9 +263,19 @@ impl MockRecording {
         let bodies = Arc::new(Mutex::new(BodyStore::new()));
         let history = writer(bodies, None, verbose, MOCK_TOOL)?;
         Some(Self {
-            history,
+            history: Arc::new(history),
             root: root.to_owned(),
             session: format!("{MOCK_SESSION_PREFIX}{}", now_ms()),
+        })
+    }
+
+    /// Where the code mock keyed `mock` keeps its `pm.state` (record 125): read as it starts,
+    /// written behind each change.
+    pub fn keeper(&self, mock: &str) -> Arc<dyn StateKeeper> {
+        Arc::new(StateKeeping {
+            history: Arc::clone(&self.history),
+            root: self.root.clone(),
+            mock: mock.to_owned(),
         })
     }
 
@@ -275,6 +286,45 @@ impl MockRecording {
     /// Waits until every call is written, so the process can exit.
     pub fn finish(&self) {
         self.history.close();
+    }
+}
+
+/// A code mock's state in the history file.
+struct StateKeeping {
+    history: Arc<History>,
+    root: String,
+    mock: String,
+}
+
+impl StateKeeper for StateKeeping {
+    fn kept(&self) -> Vec<KeptValue> {
+        self.history
+            .mock_state(&self.root, &self.mock, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| {
+                let value = serde_json::from_str(&row.value).ok()?;
+                Some(KeptValue {
+                    session: row.session,
+                    key: row.key,
+                    value,
+                })
+            })
+            .collect()
+    }
+
+    fn changed(&self, change: &StateChange) {
+        self.history.observe_mock_state(
+            &self.root,
+            &MockStateChange {
+                mock: self.mock.clone(),
+                session: change.session.clone(),
+                key: change.key.clone(),
+                value: change.value.as_ref().map(ToString::to_string),
+                at: u64::try_from(now_ms()).unwrap_or(u64::MAX),
+                caused_by: change.caused_by.clone(),
+            },
+        );
     }
 }
 

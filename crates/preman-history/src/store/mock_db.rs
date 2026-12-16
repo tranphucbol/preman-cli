@@ -1,6 +1,7 @@
 //! A mock listener's captured calls in the history file (record 122): one row per call, its
 //! headers and answer as JSON, and the body as it was kept. A workspace keeps the newest
-//! [`KEPT_MOCK_CALLS`] within [`MOCK_BYTES_PER_WORKSPACE`].
+//! [`KEPT_MOCK_CALLS`] within [`MOCK_BYTES_PER_WORKSPACE`]. A code mock's `pm.state` is kept
+//! here too (record 125), apart from the calls: retention and clearing calls never touch it.
 
 use preman_mock::{AnswerKind, CapturedCall, CapturedHeader, CapturedResponse, encode_body};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::db::{json, signed, unsigned, vacuum, via, via_text};
 use crate::model::{
     HistoryVia, KEPT_MOCK_CALLS, MOCK_BYTES_PER_WORKSPACE, MockCallQuery, MockCallRecord,
-    MockCallRow,
+    MockCallRow, MockStateChange, MockStateRow,
 };
 
 /// The tables version 3 added.
@@ -36,6 +37,25 @@ CREATE INDEX IF NOT EXISTS mock_calls_root_at ON mock_calls (root, at);
 CREATE TABLE IF NOT EXISTS mock_bodies (
     call INTEGER PRIMARY KEY REFERENCES mock_calls (id) ON DELETE CASCADE,
     data BLOB NOT NULL
+);
+";
+
+/// What version 4 added: which code mock answered a call, and the mocks' state. A row's id
+/// keeps the order a key was first set in, which `pm.state.keys()` answers in.
+pub const STATE_SCHEMA: &str = "
+ALTER TABLE mock_calls ADD COLUMN mock TEXT;
+CREATE INDEX IF NOT EXISTS mock_calls_root_mock ON mock_calls (root, mock, id);
+CREATE TABLE IF NOT EXISTS mock_state (
+    id INTEGER PRIMARY KEY,
+    root TEXT NOT NULL,
+    mock TEXT NOT NULL,
+    session TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    caused_by TEXT,
+    UNIQUE (root, mock, session, key)
 );
 ";
 
@@ -79,6 +99,11 @@ pub fn insert(
         } => (Some(request_file.as_str()), Some(name.as_str())),
         _ => (None, None),
     };
+    let mock = match &call.answer {
+        AnswerKind::Script(told) if told.key.is_empty() => Some(told.mock.as_str()),
+        AnswerKind::Script(told) => Some(told.key.as_str()),
+        _ => None,
+    };
     let detail = json(&Detail {
         headers: call.headers.clone(),
         answer: Some(call.answer.clone()),
@@ -90,8 +115,8 @@ pub fn insert(
     let transaction = connection.transaction()?;
     transaction.execute(
         "INSERT INTO mock_calls (root, session, at, method, path, query, status, answer, request_file,
-            example, duration_ms, size, clipped, via, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            example, duration_ms, size, clipped, via, detail, mock)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             root,
             session,
@@ -108,6 +133,7 @@ pub fn insert(
             call.clipped,
             via_text(via),
             detail,
+            mock,
         ],
     )?;
     let id = transaction.last_insert_rowid();
@@ -159,7 +185,7 @@ pub fn retain(connection: &Connection, root: &str) -> rusqlite::Result<usize> {
     Ok(removed)
 }
 
-const ROW_COLUMNS: &str = "id, session, at, method, path, query, status, answer, request_file, example, duration_ms, size, clipped, via";
+const ROW_COLUMNS: &str = "id, session, at, method, path, query, status, answer, request_file, example, duration_ms, size, clipped, via, mock";
 
 fn call_row(row: &Row<'_>) -> rusqlite::Result<MockCallRow> {
     Ok(MockCallRow {
@@ -177,6 +203,7 @@ fn call_row(row: &Row<'_>) -> rusqlite::Result<MockCallRow> {
         size: unsigned(row.get(11)?),
         clipped: row.get(12)?,
         via: via(&row.get::<_, String>(13)?),
+        mock: row.get(14)?,
     })
 }
 
@@ -187,6 +214,7 @@ pub fn list(connection: &Connection, query: &MockCallQuery) -> rusqlite::Result<
     let mut statement = connection.prepare(&format!(
         "SELECT {ROW_COLUMNS} FROM mock_calls
          WHERE root = ?1 AND (?3 IS NULL OR session = ?3) AND (?4 IS NULL OR id > ?4)
+             AND (?5 IS NULL OR mock = ?5)
          ORDER BY id {order} LIMIT ?2"
     ))?;
     let mapped = statement.query_map(
@@ -194,7 +222,8 @@ pub fn list(connection: &Connection, query: &MockCallQuery) -> rusqlite::Result<
             query.root,
             query.limit.map_or(-1, i64::from),
             query.session,
-            query.after
+            query.after,
+            query.mock
         ],
         call_row,
     )?;
@@ -214,8 +243,8 @@ pub fn record(connection: &Connection, id: i64) -> rusqlite::Result<Option<MockC
             |row| {
                 Ok((
                     call_row(row)?,
-                    row.get::<_, String>(14)?,
                     row.get::<_, String>(15)?,
+                    row.get::<_, String>(16)?,
                 ))
             },
         )
@@ -265,4 +294,77 @@ pub fn clear(connection: &Connection, root: Option<&str>) -> rusqlite::Result<us
         vacuum(connection)?;
     }
     Ok(removed)
+}
+
+/// Writes one change a code mock made: a value set, a key gone, or a session emptied.
+pub fn change_state(
+    connection: &Connection,
+    root: &str,
+    change: &MockStateChange,
+) -> rusqlite::Result<usize> {
+    match (&change.key, &change.value) {
+        (Some(key), Some(value)) => connection.execute(
+            "INSERT INTO mock_state (root, mock, session, key, value, size, changed_at, caused_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (root, mock, session, key) DO UPDATE SET value = excluded.value,
+                 size = excluded.size, changed_at = excluded.changed_at,
+                 caused_by = excluded.caused_by",
+            params![
+                root,
+                change.mock,
+                change.session,
+                key,
+                value,
+                signed(value.len() as u64),
+                signed(change.at),
+                change.caused_by,
+            ],
+        ),
+        (key, _) => delete_state(
+            connection,
+            root,
+            &change.mock,
+            Some(&change.session),
+            key.as_deref(),
+        ),
+    }
+}
+
+/// A code mock's kept values, every session's or one's, in the order their keys were first set.
+pub fn state(
+    connection: &Connection,
+    root: &str,
+    mock: &str,
+    session: Option<&str>,
+) -> rusqlite::Result<Vec<MockStateRow>> {
+    let mut statement = connection.prepare(
+        "SELECT session, key, value, size, changed_at, caused_by FROM mock_state
+         WHERE root = ?1 AND mock = ?2 AND (?3 IS NULL OR session = ?3) ORDER BY id",
+    )?;
+    let rows = statement.query_map(params![root, mock, session], |row| {
+        Ok(MockStateRow {
+            session: row.get(0)?,
+            key: row.get(1)?,
+            value: row.get(2)?,
+            size: unsigned(row.get(3)?),
+            changed_at: unsigned(row.get(4)?),
+            caused_by: row.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Removes one key, a session's keys, or every session's; answers how many went.
+pub fn delete_state(
+    connection: &Connection,
+    root: &str,
+    mock: &str,
+    session: Option<&str>,
+    key: Option<&str>,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        "DELETE FROM mock_state WHERE root = ?1 AND mock = ?2 AND (?3 IS NULL OR session = ?3)
+             AND (?4 IS NULL OR key = ?4)",
+        params![root, mock, session, key],
+    )
 }

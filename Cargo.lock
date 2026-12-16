@@ -5207,6 +5207,7 @@ dependencies = [
  "preman-mock",
  "preman-scripts",
  "preman-workspace",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

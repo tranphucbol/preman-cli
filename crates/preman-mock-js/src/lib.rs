@@ -5,7 +5,9 @@
 //! - `state`: `pm.state`, one copy per session.
 //! - `scenario`: which scenario and session answer a call, and the scenario's conditions.
 //! - `runner`: the thread the realm lives on.
+//! - `log`: the lines a mock writes outside a call.
 
+pub mod log;
 pub mod scenario;
 pub mod state;
 
@@ -33,7 +35,7 @@ use tokio::sync::oneshot;
 
 use crate::runner::{Job, Outcome, Runner};
 use crate::scenario::{Conditions, Dice, RateWindow, SCENARIO_HEADER, header, inject, session_of};
-use crate::state::StateStore;
+use crate::state::{StateChange, StateKeeper, StateStore};
 
 pub use preman_scripts::mock::SHARED_SESSION;
 
@@ -91,8 +93,10 @@ pub struct CodeMockOptions {
     /// How long a call may wait on the handler's timers.
     pub call_timeout: Duration,
     pub log: Arc<dyn MockLog>,
-    /// The store `pm.state` starts from; a fresh one when `None`.
+    /// The store `pm.state` starts from; when `None`, what `keeper` kept, else an empty one.
     pub state: Option<Arc<Mutex<StateStore>>>,
+    /// Keeps the state past the process: read at start, told each change.
+    pub keeper: Option<Arc<dyn StateKeeper>>,
 }
 
 impl Default for CodeMockOptions {
@@ -108,6 +112,7 @@ impl Default for CodeMockOptions {
             call_timeout: MOCK_CALL_TIMEOUT,
             log: Arc::new(Quiet),
             state: None,
+            keeper: None,
         }
     }
 }
@@ -115,6 +120,7 @@ impl Default for CodeMockOptions {
 /// What the answerer needs of the mock, swapped whole on a reload.
 struct Plan {
     name: String,
+    key: String,
     scenarios: Vec<(String, Conditions)>,
     enable_session: bool,
 }
@@ -123,6 +129,7 @@ impl Plan {
     fn of(mock: &CodeMock) -> Plan {
         Plan {
             name: mock.name.clone(),
+            key: mock.key.clone(),
             scenarios: mock
                 .scenarios
                 .iter()
@@ -173,6 +180,7 @@ impl Answerer for ScriptAnswerer {
         };
         let mut told = ScriptAnswer {
             mock: plan.name.clone(),
+            key: plan.key.clone(),
             scenario: scenario.clone(),
             unknown_scenario: unknown,
             session: session.clone(),
@@ -375,6 +383,7 @@ pub struct CodeMockHandle {
     runner: Option<JoinHandle<()>>,
     answerer: Arc<ScriptAnswerer>,
     state: Arc<Mutex<StateStore>>,
+    keeper: Option<Arc<dyn StateKeeper>>,
     name: String,
 }
 
@@ -430,21 +439,26 @@ impl CodeMockServer {
         realm_options.timeout = options.timeout;
         realm_options.call_timeout = options.call_timeout;
 
-        let state = options
-            .state
-            .clone()
-            .unwrap_or_else(|| Arc::new(Mutex::new(StateStore::new())));
+        let state = options.state.clone().unwrap_or_else(|| {
+            let kept = options
+                .keeper
+                .as_ref()
+                .map(|keeper| keeper.kept())
+                .unwrap_or_default();
+            Arc::new(Mutex::new(StateStore::from_kept(kept)))
+        });
         let (jobs, queue) = channel::<Job>();
         let (ready, started) = channel::<Result<(), runner::Failed>>();
         let runner = {
             let mock = mock.clone();
             let state = Arc::clone(&state);
+            let keeper = options.keeper.clone();
             let log = Arc::clone(&options.log);
             let default = default.clone();
             std::thread::Builder::new()
                 .name(RUNNER_THREAD.into())
-                .spawn(
-                    move || match Runner::start(mock, realm_options, default, state, log) {
+                .spawn(move || {
+                    match Runner::start(mock, realm_options, default, state, keeper, log) {
                         Ok(runner) => {
                             let _ = ready.send(Ok(()));
                             runner.run(&queue);
@@ -452,8 +466,8 @@ impl CodeMockServer {
                         Err(failed) => {
                             let _ = ready.send(Err(failed));
                         }
-                    },
-                )
+                    }
+                })
                 .map_err(|e| PremanError::new(format!("cannot start the mock: {e}")))?
         };
         match started.recv() {
@@ -508,6 +522,7 @@ impl CodeMockServer {
             runner: Some(runner),
             answerer,
             state,
+            keeper: options.keeper,
             name: mock.name.clone(),
         })
     }
@@ -530,6 +545,40 @@ impl CodeMockHandle {
     /// The mock's `pm.state`; it outlives a reload and a spoiled realm.
     pub fn state(&self) -> Arc<Mutex<StateStore>> {
         Arc::clone(&self.state)
+    }
+
+    /// Removes one key of a session, as the person asked; answers whether it was there.
+    pub fn delete_state(&self, session: &str, key: &str) -> bool {
+        let gone = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .delete(session, key);
+        if gone {
+            self.keep(session, "delete", Some(key));
+        }
+        gone
+    }
+
+    /// Empties a session, as the person asked.
+    pub fn clear_state(&self, session: &str) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear(session);
+        self.keep(session, "clear", None);
+    }
+
+    fn keep(&self, session: &str, action: &str, key: Option<&str>) {
+        if let Some(keeper) = &self.keeper {
+            keeper.changed(&StateChange {
+                session: session.to_string(),
+                action: action.to_string(),
+                key: key.map(str::to_string),
+                value: None,
+                caused_by: None,
+            });
+        }
     }
 
     /// Makes a new realm from the mock as now saved and swaps it in between calls; on an error

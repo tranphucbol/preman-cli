@@ -210,6 +210,10 @@ enum Job {
         via: HistoryVia,
         call: Box<preman_mock::CapturedCall>,
     },
+    MockState {
+        root: String,
+        change: Box<crate::model::MockStateChange>,
+    },
     /// Answered once every job before it is written.
     #[cfg(test)]
     Flush(Sender<()>),
@@ -874,6 +878,12 @@ fn write(db: &Mutex<Connection>, ports: &dyn Ports, jobs: &Receiver<Job>) {
                     .and_then(|_| mock_db::retain(&connection, &root))
                     .map(|_| true);
                 (Some(root), written)
+            }
+            Job::MockState { root, change } => {
+                if let Err(error) = mock_db::change_state(&lock(db), &root, &change) {
+                    ports.note(&format!("history could not be written: {error}"));
+                }
+                continue;
             }
             Job::Activity(activity) => {
                 let shown = db::on_timeline(&activity);

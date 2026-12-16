@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::MockLog;
-use crate::state::StateStore;
+use crate::state::{StateKeeper, StateStore};
 
 pub(crate) enum Job {
     Call {
@@ -48,9 +48,13 @@ pub(crate) struct Failed {
     pub notes: Vec<MockNote>,
 }
 
-/// `pm.state` for the realm: the running mock's store, and a note for every change.
+/// `pm.state` for the realm: the running mock's store, a note for every change, and the keeper
+/// told of it.
 struct StateHost {
     store: Arc<Mutex<StateStore>>,
+    keeper: Option<Arc<dyn StateKeeper>>,
+    /// The call running now, as its changes name it.
+    cause: Arc<Mutex<Option<String>>>,
 }
 
 impl MockStateHost for StateHost {
@@ -64,13 +68,25 @@ impl MockStateHost for StateHost {
         let args: Vec<Value> = serde_json::from_str(args).map_err(|e| e.to_string())?;
         let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         let answer = store.apply(session, op, key, &args)?;
-        Ok(StateReply {
-            value: answer.value.map(|value| value.to_string()),
-            note: answer.change.map(|change| MockNote {
+        drop(store);
+        let note = answer.change.map(|mut change| {
+            change.caused_by = self
+                .cause
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(keeper) = &self.keeper {
+                keeper.changed(&change);
+            }
+            MockNote {
                 kind: "state".to_string(),
                 text: change.text(),
                 detail: change.detail(),
-            }),
+            }
+        });
+        Ok(StateReply {
+            value: answer.value.map(|value| value.to_string()),
+            note,
         })
     }
 }
@@ -81,6 +97,8 @@ pub(crate) struct Runner {
     /// The scenario calls without `x-mock-scenario` get; loaded with the realm.
     default: String,
     store: Arc<Mutex<StateStore>>,
+    keeper: Option<Arc<dyn StateKeeper>>,
+    cause: Arc<Mutex<Option<String>>>,
     log: Arc<dyn MockLog>,
     realm: Option<MockRealm>,
     loaded: HashSet<String>,
@@ -93,6 +111,7 @@ impl Runner {
         options: MockRealmOptions,
         default: String,
         store: Arc<Mutex<StateStore>>,
+        keeper: Option<Arc<dyn StateKeeper>>,
         log: Arc<dyn MockLog>,
     ) -> Result<Runner, Failed> {
         let mut runner = Runner {
@@ -100,6 +119,8 @@ impl Runner {
             options,
             default,
             store,
+            keeper,
+            cause: Arc::new(Mutex::new(None)),
             log,
             realm: None,
             loaded: HashSet::new(),
@@ -160,7 +181,11 @@ impl Runner {
                 notes,
             };
         };
+        let path = request.url.split('?').next().unwrap_or_default();
+        *self.cause.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(format!("{} {path}", request.method));
         let mut report = realm.call(request);
+        *self.cause.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if report.end.spoils_realm() {
             self.renew();
         }
@@ -250,6 +275,8 @@ impl Runner {
     fn fresh(&self, mock: &CodeMock) -> Result<(MockRealm, Vec<MockNote>), Failed> {
         let host = Rc::new(StateHost {
             store: Arc::clone(&self.store),
+            keeper: self.keeper.clone(),
+            cause: Arc::clone(&self.cause),
         });
         let mut realm = MockRealm::new(&self.options, host).map_err(|message| Failed {
             message,

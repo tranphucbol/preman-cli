@@ -24,6 +24,24 @@ pub struct StateChange {
     pub key: Option<String>,
     /// The value after the change; `None` when the key is gone.
     pub value: Option<Value>,
+    /// The call that made it, `POST /cart/items`; `None` for a timer or the person.
+    pub caused_by: Option<String>,
+}
+
+/// One value kept from an earlier run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeptValue {
+    pub session: String,
+    pub key: String,
+    pub value: Value,
+}
+
+/// Whatever keeps a mock's state past the process: the front end's history file (decision 14).
+/// The store answers the script from memory; the keeper is told each change after it is made.
+pub trait StateKeeper: Send + Sync {
+    /// What the mock left last time, in the order its keys were first set.
+    fn kept(&self) -> Vec<KeptValue>;
+    fn changed(&self, change: &StateChange);
 }
 
 impl StateChange {
@@ -114,6 +132,15 @@ impl StateStore {
         StateStore::default()
     }
 
+    /// A store holding what a keeper kept.
+    pub fn from_kept(kept: Vec<KeptValue>) -> Self {
+        let mut store = StateStore::new();
+        for value in kept {
+            store.restore(&value.session, &value.key, value.value);
+        }
+        store
+    }
+
     /// Runs one `pm.state` method. `args` are the method's arguments after the key.
     pub fn apply(
         &mut self,
@@ -139,6 +166,7 @@ impl StateStore {
                         action: action.to_string(),
                         key: key.map(str::to_string),
                         value: after,
+                        caused_by: None,
                     }),
                 })
             };

@@ -1,5 +1,6 @@
-//! `preman mock list` and `preman mock endpoints <name>`: Postman 12's code mocks under
-//! `postman/mocks/` (record 125), read without running them.
+//! Postman 12's code mocks under `postman/mocks/` (record 125): `preman mock list` and
+//! `preman mock endpoints <name>` read them, `preman mock <name>` runs one, and
+//! `preman mock state <name>` reads and clears the `pm.state` it kept.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,16 +15,23 @@ use preman_mock::{ScriptNote, Stopped};
 use preman_mock_js::{CodeMockHandle, CodeMockOptions, CodeMockServer, MockLog, MockPort};
 use preman_workspace::discover::require_workspace;
 
-use super::{METHOD_COLUMN, Printer, counted, invalid, mock_config, until_interrupted};
+use super::{METHOD_COLUMN, Printer, clock, counted, invalid, mock_config, until_interrupted};
 use crate::args::Parsed;
 use crate::cli::{err, out};
 use crate::color::{bold, cyan, dim, red, yellow};
-use crate::history::MockRecording;
+use crate::history::{MockRecording, reader_for};
 use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
 pub const LIST_COMMAND: &str = "list";
 pub const ENDPOINTS_COMMAND: &str = "endpoints";
+pub const STATE_COMMAND: &str = "state";
+const DELETE_STATE: &str = "delete";
+const CLEAR_STATE: &str = "clear";
+/// A value longer than this prints cut, with its size beside it.
+const STATE_VALUE_COLUMN: usize = 60;
+const STATE_KEPT: &str =
+    "turn it on in the app's Settings → History; code mocks keep pm.state there";
 
 pub fn list(dir: &str, json: bool) -> Result<Exit, PremanError> {
     let report = list_code_mocks(dir)?;
@@ -201,6 +209,12 @@ pub fn serve(
         ..CodeMockOptions::default()
     };
     let recording = MockRecording::open(&root, values.flag("verbose")).map(Arc::new);
+    let options = CodeMockOptions {
+        keeper: recording
+            .as_ref()
+            .map(|recording| recording.keeper(&mock.key)),
+        ..options
+    };
     let handle = CodeMockServer::start(
         &root,
         &mock,
@@ -299,4 +313,134 @@ impl MockLog for Stderr {
     fn note(&self, note: &ScriptNote) {
         err(&format!("{}\n", note_line(note).trim_start()));
     }
+}
+
+/// `preman mock state <mock> [delete <key> | clear] [--session <name>]`.
+pub fn state(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit, PremanError> {
+    let usage = || {
+        PremanError::new("preman mock state takes a mock name, then delete <key> or clear")
+            .with_exit_code(Exit::Cli)
+            .with_details([
+                "preman mock state cart-api",
+                "preman mock state cart-api delete cart --session shared",
+                "preman mock state cart-api clear",
+            ])
+    };
+    let Some((name, action)) = rest.split_first() else {
+        return Err(usage());
+    };
+    let report = list_code_mocks(dir)?;
+    let summary = find_code_mock(&report, name)?;
+    let mock = &summary.mock;
+    let session = values.string("session");
+    let history = reader_for(values.flag("verbose"), STATE_KEPT)?;
+    let root = report.root.as_str();
+    let failed =
+        |error: String| PremanError::new(format!("the history could not be read: {error}"));
+    let exit = match action {
+        [] => {
+            let rows = history
+                .mock_state(root, &mock.key, session)
+                .map_err(failed)?;
+            let text = if json {
+                to_json(&rows)
+            } else {
+                render_state(root, &mock.name, &rows)
+            };
+            out(&format!("{text}\n"));
+            Exit::Ok
+        }
+        [verb, key] if verb == DELETE_STATE => {
+            let session = session.unwrap_or(preman_mock_js::SHARED_SESSION);
+            let gone = history
+                .delete_mock_state(root, &mock.key, Some(session), Some(key))
+                .map_err(failed)?;
+            if gone == 0 {
+                history.close();
+                return Err(PremanError::new(format!(
+                    "mock \"{}\" keeps no \"{key}\" in session {session}",
+                    mock.name
+                ))
+                .with_exit_code(Exit::Cli)
+                .with_details([format!(
+                    "preman mock state {} lists what it keeps",
+                    mock.name
+                )]));
+            }
+            err(&format!(
+                "deleted \"{key}\" from {} ({session})\n",
+                mock.name
+            ));
+            Exit::Ok
+        }
+        [verb] if verb == CLEAR_STATE => {
+            let gone = history
+                .delete_mock_state(root, &mock.key, session, None)
+                .map_err(failed)?;
+            let whose =
+                session.map_or_else(|| "every session".to_string(), |s| format!("session {s}"));
+            err(&format!(
+                "cleared {} of {}: {}\n",
+                whose,
+                mock.name,
+                counted(gone, "value")
+            ));
+            Exit::Ok
+        }
+        _ => {
+            history.close();
+            return Err(usage());
+        }
+    };
+    history.close();
+    Ok(exit)
+}
+
+fn render_state(root: &str, name: &str, rows: &[preman_history::MockStateRow]) -> String {
+    let mut lines = vec![
+        dim(&format!("workspace {root}")),
+        String::new(),
+        format!("{}  {}", bold(name), dim("pm.state")),
+    ];
+    if rows.is_empty() {
+        lines.push(yellow("  nothing kept"));
+        return lines.join("\n");
+    }
+    let key_width = rows
+        .iter()
+        .map(|row| utf16_len(&row.key))
+        .max()
+        .unwrap_or(0);
+    // Each session together, the shared one first; within one, the order keys were first set.
+    let mut rows: Vec<&preman_history::MockStateRow> = rows.iter().collect();
+    rows.sort_by_key(|row| {
+        (
+            row.session != preman_mock_js::SHARED_SESSION,
+            row.session.clone(),
+        )
+    });
+    let mut session: Option<&str> = None;
+    for row in rows {
+        if session != Some(row.session.as_str()) {
+            session = Some(row.session.as_str());
+            lines.push(format!("  {}", cyan(&row.session)));
+        }
+        let value = if row.value.chars().count() > STATE_VALUE_COLUMN {
+            let cut: String = row.value.chars().take(STATE_VALUE_COLUMN).collect();
+            format!("{cut}…")
+        } else {
+            row.value.clone()
+        };
+        let mut told = format!("{} B, {}", row.size, clock(row.changed_at));
+        if let Some(cause) = &row.caused_by {
+            told.push_str(&format!(", {cause}"));
+        }
+        lines.push(format!(
+            "    {}  {}  {}",
+            pad_end(&row.key, key_width),
+            value,
+            dim(&told)
+        ));
+    }
+    lines.join("\n")
 }

@@ -383,6 +383,45 @@ pub struct MockCallQuery {
     /// one when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Only one code mock's calls, by its key; the example mock's calls have none (record 125).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mock: Option<String>,
+}
+
+/// One `pm.state` value a code mock keeps (record 125): per workspace, mock and session, never in
+/// the workspace's files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateRow {
+    pub session: String,
+    pub key: String,
+    /// JSON.
+    pub value: String,
+    /// The value's length as JSON.
+    pub size: u64,
+    /// Unix milliseconds.
+    pub changed_at: u64,
+    /// The call that wrote it last: `POST /cart/items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
+}
+
+/// One change a running code mock made to its state, written behind the call that made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateChange {
+    /// The mock's key: its `id`, else its folder.
+    pub mock: String,
+    pub session: String,
+    /// `None` empties the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The value after the change, as JSON; `None` when the key is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
 }
 
 /// One kept mock call as a list shows it.
@@ -401,8 +440,12 @@ pub struct MockCallRow {
     /// Raw, without the `?`; empty when the call had none.
     pub query: String,
     pub status: u16,
-    /// Who answered: `example`, `ambiguous`, `noMatch`, `unmatched`, `refused` or `preflight`.
+    /// Who answered: `example`, `ambiguous`, `noMatch`, `unmatched`, `refused`, `preflight` or
+    /// `script`.
     pub answer: String,
+    /// The code mock that answered, by its key; `None` for the example mock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mock: Option<String>,
     /// The request whose example answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_file: Option<String>,

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use preman_errors::Exit;
 use preman_mock::{AnswerKind, CaptureSink, CapturedCall, ScriptAnswer, ScriptEnd, ScriptNote};
-use preman_mock_js::state::StateStore;
+use preman_mock_js::state::{KeptValue, StateChange, StateKeeper, StateStore};
 use preman_mock_js::{
     CodeMockHandle, CodeMockOptions, CodeMockServer, MockLog, MockPort, SHARED_SESSION,
 };
@@ -612,4 +612,74 @@ fn given_shared_store_when_mock_restarts_then_state_is_kept() {
     let (second, _) = start_with(&ws, "cart-api", options());
     let cart = send(second.address(), "GET", "/cart", &[], "");
     assert_eq!(cart.json(), json!({"items": [{"sku": "A1", "qty": 1}]}));
+}
+
+/// A keeper in memory, as the front ends keep state in the history file.
+#[derive(Default)]
+struct Keeper {
+    values: Vec<KeptValue>,
+    changes: Mutex<Vec<StateChange>>,
+}
+
+impl StateKeeper for Keeper {
+    fn kept(&self) -> Vec<KeptValue> {
+        self.values.clone()
+    }
+
+    fn changed(&self, change: &StateChange) {
+        self.changes
+            .lock()
+            .expect("the changes")
+            .push(change.clone());
+    }
+}
+
+#[test]
+fn given_keeper_when_mock_starts_then_kept_state_is_back_and_changes_reach_it() {
+    let ws = Workspace::new();
+    let keeper = Arc::new(Keeper {
+        values: vec![KeptValue {
+            session: SHARED_SESSION.into(),
+            key: "cart".into(),
+            value: json!([{"sku": "K1", "qty": 2}]),
+        }],
+        ..Keeper::default()
+    });
+    let (mock, _) = start_with(
+        &ws,
+        "cart-api",
+        CodeMockOptions {
+            port: MockPort::Any,
+            keeper: Some(Arc::clone(&keeper) as Arc<dyn StateKeeper>),
+            ..CodeMockOptions::default()
+        },
+    );
+    let cart = send(mock.address(), "GET", "/cart", &[], "");
+    assert_eq!(cart.json(), json!({"items": [{"sku": "K1", "qty": 2}]}));
+    send(mock.address(), "POST", "/checkout", &[], "");
+    assert!(mock.delete_state(SHARED_SESSION, "orders"));
+    mock.clear_state("tester");
+
+    let changes = keeper.changes.lock().expect("the changes").clone();
+    let told: Vec<(&str, Option<&str>, Option<&str>)> = changes
+        .iter()
+        .map(|change| {
+            (
+                change.action.as_str(),
+                change.key.as_deref(),
+                change.caused_by.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("increment", Some("orders"), Some("POST /checkout")),
+            ("set", Some("cart"), Some("POST /checkout")),
+            ("delete", Some("orders"), None),
+            ("clear", None, None),
+        ]
+    );
+    assert_eq!(changes[1].value, Some(json!([])));
+    assert_eq!(changes[3].session, "tester");
 }

@@ -24,11 +24,13 @@ use crate::model::{
 };
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 /// The version that added flow runs (record 105).
 const FLOWS_VERSION: i64 = 2;
 /// The version that added a mock listener's captured calls (record 122).
 const MOCKS_VERSION: i64 = 3;
+/// The version that added code mocks' state and which mock answered a call (record 125).
+const STATE_VERSION: i64 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long an open waits before trying a held file again.
 const BUSY_RETRY: Duration = Duration::from_millis(10);
@@ -190,6 +192,9 @@ pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     }
     if version < MOCKS_VERSION {
         transaction.execute_batch(super::mock_db::SCHEMA)?;
+    }
+    if version < STATE_VERSION {
+        transaction.execute_batch(super::mock_db::STATE_SCHEMA)?;
     }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()

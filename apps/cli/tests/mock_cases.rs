@@ -222,7 +222,7 @@ mod running {
 
     use serde_json::Value;
 
-    use super::{ADMIN, Case};
+    use super::{ADMIN, Case, stderr, stdout};
 
     const WAIT: Duration = Duration::from_secs(10);
     const START_LINE: &str = "listening on http://";
@@ -771,6 +771,101 @@ order: 1000
         );
         assert_eq!(mock.interrupt(), Some(0));
     }
+
+    fn add_item(mock: &Running, sku: &str) -> u16 {
+        let body = format!(r#"{{"sku":"{sku}"}}"#);
+        mock.send(&format!(
+            "POST /cart/items HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+        .0
+    }
+
+    #[test]
+    fn given_code_mock_state_when_restarted_then_it_starts_where_it_stopped() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["cart-api", "--port", "auto"]);
+        assert_eq!(add_item(&mock, "A1"), 201);
+        assert_eq!(mock.interrupt(), Some(0));
+
+        let listed = case.preman(&["mock", "state", "cart-api"]);
+        assert_eq!(listed.status.code(), Some(0), "{}", stderr(&listed));
+        let text = stdout(&listed);
+        assert!(text.contains("cart-api  pm.state\n  shared\n"), "{text}");
+        assert!(
+            text.contains(r#"    cart  [{"sku":"A1","qty":1}]  22 B, "#),
+            "{text}"
+        );
+        assert!(text.contains(", POST /cart/items\n"), "{text}");
+
+        let again = Running::start(&case, &["cart-api", "--port", "auto"]);
+        let (status, _, body) = again.call("GET", "/cart");
+        assert_eq!(
+            (status, body.as_str()),
+            (200, r#"{"items":[{"sku":"A1","qty":1}]}"#)
+        );
+        assert_eq!(again.interrupt(), Some(0));
+    }
+
+    #[test]
+    fn given_kept_state_when_delete_and_clear_then_values_go() {
+        let case = Case::new();
+        let mock = Running::start(&case, &["cart-api", "--port", "auto"]);
+        assert_eq!(add_item(&mock, "A1"), 201);
+        assert_eq!(mock.call("POST", "/checkout").0, 200);
+        assert_eq!(mock.interrupt(), Some(0));
+
+        let deleted = case.preman(&["mock", "state", "cart-api", "delete", "orders"]);
+        assert_eq!(deleted.status.code(), Some(0), "{}", stderr(&deleted));
+        assert_eq!(
+            stderr(&deleted),
+            "deleted \"orders\" from cart-api (shared)\n"
+        );
+        let missing = case.preman(&["mock", "state", "cart-api", "delete", "orders"]);
+        assert_eq!(missing.status.code(), Some(1));
+        assert!(
+            stderr(&missing).contains("mock \"cart-api\" keeps no \"orders\" in session shared"),
+            "{}",
+            stderr(&missing)
+        );
+        let cleared = case.preman(&["mock", "state", "cart-api", "clear"]);
+        assert_eq!(
+            stderr(&cleared),
+            "cleared every session of cart-api: 1 value\n"
+        );
+        let json = case.preman(&["mock", "state", "cart-api", "--json"]);
+        assert_eq!(stdout(&json).trim(), "[]");
+    }
+
+    #[test]
+    fn given_history_off_when_code_mock_runs_then_state_is_not_kept() {
+        let case = Case::new();
+        let mock = Running::start_with(
+            &case,
+            &["cart-api", "--port", "auto"],
+            &[("PREMAN_HISTORY", "off")],
+        );
+        assert_eq!(add_item(&mock, "A1"), 201);
+        assert_eq!(mock.interrupt(), Some(0));
+        let listed = case.preman(&["mock", "state", "cart-api"]);
+        assert!(
+            stdout(&listed).contains("  nothing kept"),
+            "{}",
+            stdout(&listed)
+        );
+    }
+}
+
+#[test]
+fn given_state_without_a_mock_name_when_mock_state_then_exit_1_with_usage() {
+    let case = Case::new();
+    let output = case.preman(&["mock", "state"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("preman mock state takes a mock name"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

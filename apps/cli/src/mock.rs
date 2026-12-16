@@ -66,6 +66,10 @@ Usage
   preman mock list                                     Postman's code mocks (postman/mocks/)
   preman mock <mock> [options]                         run a code mock until Ctrl-C
   preman mock endpoints <mock>                         a code mock's // @endpoint comments
+  preman mock state <mock> [--session <name>]          the pm.state values a code mock kept
+  preman mock state <mock> delete <key> [--session <name>]
+                                                       forget one value (session: shared)
+  preman mock state <mock> clear [--session <name>]    forget a session's values, or all
 
 Options
   -e, --env <name>         environment the example URLs resolve {{variables}} from
@@ -82,6 +86,7 @@ Options
   --scenario <name>        with a code mock, the scenario calls without x-mock-scenario get
                            (default: the manifest's default)
   --seed <n>               with a code mock, the seed its chaos conditions roll with
+  --session <name>         with state, one pm.state session (shared, or an x-mock-session)
   --json                   one JSON object per call (NDJSON); with routes, the table as JSON
 
 A route is an example's method, path and query. An unresolved {{variable}} and a :name segment
@@ -123,10 +128,16 @@ xml2js; one that requires anything else needs Node, and preman lint says where.
 A code mock listens on its manifest's port, else the first free one from 4500; --port overrides
 it. x-mock-scenario: <name> picks a scenario for one call; a name the mock does not have gets the
 default, and the answer says so in x-preman-mock-unknown-scenario. A scenario's latency,
-rate_limit, chaos and error conditions run before its handler, as in Postman. pm.state keeps its
-values while the mock runs; with enableSession: true, x-mock-session: <name> gives a caller its own
-copy. Calls into one code mock run one at a time. Saving a file in the mock's folder reloads it;
-a file that does not load keeps the running one.
+rate_limit, chaos and error conditions run before its handler, as in Postman. pm.state is kept in
+the app's history beside the calls, per workspace, mock and session, so a mock starts where it
+stopped, in the app or here (PREMAN_HISTORY=off keeps it only while the mock runs); it is never
+in the workspace's files and never shared with Postman. A mock reads it as it starts: a value
+changed here while the app runs the mock is seen at its next start. With enableSession: true,
+x-mock-session: <name> gives a caller its own copy.
+
+Calls into one code mock run one at a time, unlike in Postman's Node: a handler that waits on a
+timer holds the next call until it answers. Saving a file in the mock's folder reloads it; a file
+that does not load keeps the running one.
 
 Exit codes
   0 stopped with Ctrl-C, or routes printed (conflicts included)
@@ -193,6 +204,7 @@ pub fn command(
         Some((sub, rest)) if sub == CALLS_COMMAND => calls::command(values, dir, rest, json),
         Some((sub, [])) if sub == code::LIST_COMMAND => code::list(dir, json),
         Some((sub, rest)) if sub == code::ENDPOINTS_COMMAND => code::endpoints(dir, rest, json),
+        Some((sub, rest)) if sub == code::STATE_COMMAND => code::state(values, dir, rest, json),
         _ => serve(values, dir, rest, json),
     }
 }

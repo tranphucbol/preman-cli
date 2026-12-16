@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use preman_history::{
     HISTORY_FILE, History, HistoryQuery, HistorySettings, KEPT_MOCK_CALLS,
-    MOCK_BYTES_PER_WORKSPACE, MockCallQuery, Origin, Ports,
+    MOCK_BYTES_PER_WORKSPACE, MockCallQuery, MockStateChange, Origin, Ports,
 };
 use preman_mock::{
-    AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, encode_body,
+    AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, ScriptAnswer,
+    encode_body,
 };
 use preman_runner::wire::BodyWindow;
 use rusqlite::Connection;
@@ -297,7 +298,7 @@ fn user_version(file: &Path) -> i64 {
 }
 
 #[test]
-fn given_version_2_file_when_open_then_migrated_to_3() {
+fn given_version_2_file_when_open_then_migrated_to_4() {
     let dir = tempfile::tempdir().expect("a dir");
     let file = dir.path().join(HISTORY_FILE);
     Connection::open(&file)
@@ -326,9 +327,156 @@ fn given_version_2_file_when_open_then_migrated_to_3() {
     assert_eq!(runs.len(), 1);
     history.observe_mock(ROOT, SESSION, &call(1, "/login", b"{}"));
     history.close();
-    assert_eq!(user_version(&file), 3);
+    assert_eq!(user_version(&file), 4);
 
     let reopened = open(dir.path());
     assert_eq!(listed(&reopened, all()), [1]);
+    assert_eq!(user_version(&file), 4);
+}
+
+/// The mock tables exactly as version 3 added them (record 122), on top of version 2's.
+const VERSION_3_MOCKS: &str = "
+CREATE TABLE mock_calls (
+    id INTEGER PRIMARY KEY, root TEXT NOT NULL, session TEXT NOT NULL, at INTEGER NOT NULL,
+    method TEXT NOT NULL, path TEXT NOT NULL, query TEXT, status INTEGER NOT NULL,
+    answer TEXT NOT NULL, request_file TEXT, example TEXT, duration_ms INTEGER NOT NULL,
+    size INTEGER NOT NULL, clipped INTEGER NOT NULL, via TEXT NOT NULL, detail TEXT NOT NULL
+);
+CREATE INDEX mock_calls_root_at ON mock_calls (root, at);
+CREATE TABLE mock_bodies (
+    call INTEGER PRIMARY KEY REFERENCES mock_calls (id) ON DELETE CASCADE, data BLOB NOT NULL
+);
+INSERT INTO mock_calls (root, session, at, method, path, status, answer, duration_ms, size,
+    clipped, via, detail)
+    VALUES ('/ws', 'mock-cli-1', 1, 'GET', '/old', 404, 'noMatch', 1, 0, 0, 'cli', '{\"callId\":7}');
+PRAGMA user_version = 3;
+";
+
+fn script_call(id: u64, key: &str) -> CapturedCall {
+    CapturedCall {
+        answer: AnswerKind::Script(Box::new(ScriptAnswer {
+            mock: "cart-api".into(),
+            key: key.into(),
+            scenario: "default".into(),
+            session: "shared".into(),
+            ..ScriptAnswer::default()
+        })),
+        ..call(id, "/cart", b"")
+    }
+}
+
+#[test]
+fn given_schema_3_when_opened_then_migrates_to_4_keeping_calls() {
+    let dir = tempfile::tempdir().expect("a dir");
+    let file = dir.path().join(HISTORY_FILE);
+    let connection = Connection::open(&file).expect("a new file");
+    connection
+        .execute_batch(&VERSION_2_SCHEMA.replace("PRAGMA user_version = 2;", ""))
+        .expect("version 2's tables");
+    connection
+        .execute_batch(VERSION_3_MOCKS)
+        .expect("a version 3 file");
+    drop(connection);
     assert_eq!(user_version(&file), 3);
+
+    let history = open(dir.path());
+    history.observe_mock(ROOT, SESSION, &script_call(8, "0b6f2a8e"));
+    history.close();
+    assert_eq!(user_version(&file), 4);
+    assert_eq!(listed(&history, all()), [7, 8]);
+    let rows = history.mock_calls(&all()).expect("the list");
+    assert_eq!(rows[0].mock, None);
+    assert_eq!(rows[1].mock.as_deref(), Some("0b6f2a8e"));
+    assert_eq!(rows[1].answer, "script");
+    let one = MockCallQuery {
+        mock: Some("0b6f2a8e".into()),
+        ..all()
+    };
+    assert_eq!(listed(&history, one), [8]);
+}
+
+fn change(session: &str, key: Option<&str>, value: Option<&str>, at: u64) -> MockStateChange {
+    MockStateChange {
+        mock: "cart".into(),
+        session: session.into(),
+        key: key.map(Into::into),
+        value: value.map(Into::into),
+        at,
+        caused_by: Some("POST /cart/items".into()),
+    }
+}
+
+#[test]
+fn given_state_set_when_store_reopened_then_value_is_back() {
+    let dir = tempfile::tempdir().expect("a dir");
+    let history = open(dir.path());
+    history.observe_mock_state(ROOT, &change("shared", Some("cart"), Some("[1]"), 1));
+    history.observe_mock_state(ROOT, &change("shared", Some("orders"), Some("1"), 2));
+    history.observe_mock_state(ROOT, &change("ann", Some("cart"), Some("[2]"), 3));
+    history.observe_mock_state(ROOT, &change("shared", Some("cart"), Some("[1,3]"), 4));
+    history.observe_mock_state("/other", &change("shared", Some("cart"), Some("[9]"), 5));
+    history.close();
+
+    let reopened = open(dir.path());
+    let rows = reopened.mock_state(ROOT, "cart", None).expect("the state");
+    let kept: Vec<(&str, &str, &str, u64)> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.session.as_str(),
+                row.key.as_str(),
+                row.value.as_str(),
+                row.changed_at,
+            )
+        })
+        .collect();
+    // A key keeps its place when set again, as pm.state.keys() lists it.
+    assert_eq!(
+        kept,
+        [
+            ("shared", "cart", "[1,3]", 4),
+            ("shared", "orders", "1", 2),
+            ("ann", "cart", "[2]", 3)
+        ]
+    );
+    assert_eq!(rows[0].size, 5);
+    assert_eq!(rows[0].caused_by.as_deref(), Some("POST /cart/items"));
+    assert_eq!(
+        reopened
+            .mock_state(ROOT, "cart", Some("ann"))
+            .expect("one session")
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn given_delete_and_clear_when_written_then_only_those_values_go() {
+    let dir = tempfile::tempdir().expect("a dir");
+    let history = open(dir.path());
+    history.observe_mock_state(ROOT, &change("shared", Some("cart"), Some("[1]"), 1));
+    history.observe_mock_state(ROOT, &change("shared", Some("orders"), Some("1"), 2));
+    history.observe_mock_state(ROOT, &change("ann", Some("cart"), Some("[2]"), 3));
+    history.observe_mock_state(ROOT, &change("shared", Some("orders"), None, 4));
+    history.observe_mock_state(ROOT, &change("ann", None, None, 5));
+    history.close();
+    let keys = |history: &History| -> Vec<String> {
+        history
+            .mock_state(ROOT, "cart", None)
+            .expect("the state")
+            .into_iter()
+            .map(|row| format!("{}/{}", row.session, row.key))
+            .collect()
+    };
+    assert_eq!(keys(&history), ["shared/cart"]);
+    // Clearing the calls leaves the state; deleting it by hand removes it.
+    history.clear_mock_calls(ROOT).expect("cleared");
+    assert_eq!(keys(&history), ["shared/cart"]);
+    assert_eq!(
+        history
+            .delete_mock_state(ROOT, "cart", None, None)
+            .expect("deleted"),
+        1
+    );
+    assert!(keys(&history).is_empty());
 }
