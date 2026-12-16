@@ -312,6 +312,46 @@ fn given_a_topic_the_cluster_lacks_when_read_then_it_exits_two() -> Result<(), F
 }
 
 #[test]
+fn given_a_partition_listed_twice_when_read_then_its_records_come_back_once() -> Result<(), Failure>
+{
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "    partitions: [2, 2]\nstartPosition:\n  type: beginning\nstopAfter:\n  idleMs: 300\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    assert_eq!(keys(kafka(&result)), vec!["order-2", "order-5"]);
+    Ok(())
+}
+
+#[test]
+fn given_a_negative_partition_when_read_then_it_is_a_usage_error() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    write_read(
+        &ws,
+        "    partitions: [-1]\nstartPosition:\n  type: beginning\n",
+    )?;
+
+    let failure = run_selection(&args(&ws, "shop/Read", &broker), RunPorts::default())
+        .err()
+        .map(|error| (error.exit_code, error.message));
+    assert_eq!(
+        failure,
+        Some((
+            Exit::Cli,
+            "topic \"orders\" lists -1, which is not a partition".to_owned()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
 fn given_a_read_when_run_then_its_messages_stream_as_batches_before_the_end() -> Result<(), Failure>
 {
     let ws = kafka_ws()?;

@@ -71,6 +71,7 @@ const EARLIEST_LABEL: &str = "earliest";
 const LATEST_LABEL: &str = "latest";
 const TOPIC_LABEL: &str = "topics.name";
 const OFFSET_LABEL: &str = "topics.offset";
+const PARTITIONS_REMEDY: &str = "list partitions as whole numbers from 0, such as partitions: [0, 1], or leave the list out to read every partition";
 const FILTER_KEY_LABEL: &str = "preman.filter.key";
 const FILTER_VALUE_LABEL: &str = "preman.filter.valueContains";
 /// What Postman reads when `stopAfter.maxRecords` is absent.
@@ -84,6 +85,7 @@ const READ_CODE: i64 = 0;
 const READ_STATUS: &str = "READ";
 const MESSAGE_SCRIPTS_NOT_RUN: &str = "onIncomingMessage scripts are not run: preman runs no script while a read is open; pm.response.messages holds what it kept";
 const SKIPPED_NOT_READ: &str = "afterConsume scripts skipped: the read never started";
+const SKIPPED_CANCELLED: &str = "afterConsume scripts skipped: the run was stopped";
 const SPILL_UNAVAILABLE: &str = "whole records are not kept on disk for this read";
 
 /// Settings, the way a read runs them.
@@ -108,7 +110,7 @@ pub(crate) fn run_kafka_read(
         iteration_count,
         save,
     } = run;
-    let mut topics = authored_topics(request);
+    let mut topics = authored_topics(request)?;
     if topics.is_empty() {
         return Err(
             PremanError::new(format!("\"{}\" reads no topic", entry.name))
@@ -248,12 +250,6 @@ pub(crate) fn run_kafka_read(
         Err(error) => (None, Some(error)),
         Ok(outcome) => {
             warnings.extend(outcome.warnings.iter().cloned());
-            if let Some(stopped) = outcome.spill.as_ref().and_then(Spill::stopped) {
-                warnings.push(format!(
-                    "whole records stopped being kept on disk: {}",
-                    stopped.message()
-                ));
-            }
             let (gap, messages) = outcome.kept_json(SCRIPT_MESSAGES, SCRIPT_WHOLE_BYTES);
             if gap > 0 {
                 warnings.push(format!(
@@ -261,7 +257,7 @@ pub(crate) fn run_kafka_read(
                     messages.len()
                 ));
             }
-            let kept = u64::try_from(outcome.ring.len()).unwrap_or(u64::MAX) + gap;
+            let kept = u64::try_from(messages.len()).unwrap_or(u64::MAX) + gap;
             let failure = read_failure(&plan, &topic_names, outcome.reason, kept, &outcome);
             if failure.is_none()
                 && let Some(wanted) = plan.max_records
@@ -333,6 +329,12 @@ pub(crate) fn run_kafka_read(
                 warnings.push(SKIPPED_NOT_READ.to_owned());
             }
         }
+        // A stopped run does not go on to its scripts, whose side requests nobody asked for.
+        Some(read) if read.reason == StopReason::Cancelled.name() => {
+            if has_script_of(&chain.scripts, &KAFKA_CONSUME_POST_SCRIPT_TYPES) {
+                warnings.push(SKIPPED_CANCELLED.to_owned());
+            }
+        }
         Some(read) => {
             let response = ScriptResponse::Kafka {
                 code: READ_CODE,
@@ -397,35 +399,57 @@ struct AuthoredTopic {
     end_offset: Option<String>,
 }
 
-/// The enabled `topics` entries; Postman leaves out a disabled one.
-fn authored_topics(request: &Yaml) -> Vec<AuthoredTopic> {
+/// The enabled `topics` entries; Postman leaves out a disabled one. A `partitions` list must
+/// name partitions, as Postman's schema says, so a read never quietly reads none of them.
+fn authored_topics(request: &Yaml) -> Result<Vec<AuthoredTopic>, PremanError> {
     let Some(Yaml::Seq(items)) = field(request, TOPICS_FIELD) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    items
+    let mut topics = Vec::new();
+    for item in items
         .iter()
         .filter(|item| !matches!(item.get(DISABLED_FIELD), Some(Yaml::Bool(true))))
-        .filter_map(|item| {
-            let name = item.get(NAME_FIELD).and_then(Yaml::js_string)?;
-            let partitions = match item.get(PARTITIONS_FIELD) {
-                Some(Yaml::Seq(values)) => Some(
-                    values
-                        .iter()
-                        .filter_map(whole_number)
-                        .filter_map(|n| i32::try_from(n).ok())
-                        .filter(|n| *n >= 0)
-                        .collect(),
-                ),
-                _ => None,
-            };
-            Some(AuthoredTopic {
-                name,
-                partitions,
-                start_offset: item.get(START_OFFSET_FIELD).and_then(Yaml::js_string),
-                end_offset: item.get(END_OFFSET_FIELD).and_then(Yaml::js_string),
-            })
-        })
-        .collect()
+    {
+        let Some(name) = item.get(NAME_FIELD).and_then(Yaml::js_string) else {
+            continue;
+        };
+        let partitions = match item.get(PARTITIONS_FIELD) {
+            Some(Yaml::Seq(values)) => {
+                let listed: Vec<i32> = values
+                    .iter()
+                    .map(|value| {
+                        whole_number(value)
+                            .and_then(|number| i32::try_from(number).ok())
+                            .filter(|number| *number >= 0)
+                            .ok_or_else(|| not_a_partition(&name, value))
+                    })
+                    .collect::<Result<_, _>>()?;
+                if listed.is_empty() {
+                    return Err(
+                        PremanError::new(format!("topic \"{name}\" lists no partition"))
+                            .with_details([PARTITIONS_REMEDY]),
+                    );
+                }
+                Some(listed)
+            }
+            _ => None,
+        };
+        topics.push(AuthoredTopic {
+            name,
+            partitions,
+            start_offset: item.get(START_OFFSET_FIELD).and_then(Yaml::js_string),
+            end_offset: item.get(END_OFFSET_FIELD).and_then(Yaml::js_string),
+        });
+    }
+    Ok(topics)
+}
+
+fn not_a_partition(topic: &str, value: &Yaml) -> PremanError {
+    let shown = value.js_string().unwrap_or_else(|| format!("{value:?}"));
+    PremanError::new(format!(
+        "topic \"{topic}\" lists {shown}, which is not a partition"
+    ))
+    .with_details([PARTITIONS_REMEDY])
 }
 
 fn read_plan(
@@ -529,6 +553,12 @@ fn read_plan(
         ));
     }
     if options.timeout_ms > 0 && options.timeout_ms < duration_ms {
+        if max_duration.is_some() {
+            warnings.push(format!(
+                "stopAfter.maxDurationMs is {duration_ms} ms, past the request timeout: the read stops after {} ms",
+                options.timeout_ms
+            ));
+        }
         duration_ms = options.timeout_ms;
     }
     if duration_ms > READ_CEILING_MS {

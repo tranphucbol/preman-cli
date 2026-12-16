@@ -93,6 +93,8 @@ pub(crate) struct State {
     by_partition: BTreeMap<(String, i32), Vec<usize>>,
     /// Metadata requests that asked for every topic: what a topic listing costs.
     listings: usize,
+    /// Fetch requests answered: a reader that fetched has chosen its offsets.
+    fetches: usize,
 }
 
 impl State {
@@ -104,11 +106,16 @@ impl State {
             logs: BTreeMap::new(),
             by_partition: BTreeMap::new(),
             listings: 0,
+            fetches: 0,
         }
     }
 
     pub(crate) fn listings(&self) -> usize {
         self.listings
+    }
+
+    pub(crate) fn fetches(&self) -> usize {
+        self.fetches
     }
 
     /// Appends records to one partition as if a producer had written them; returns the first
@@ -266,7 +273,10 @@ async fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -
             }
             ResponseKind::Metadata(metadata(&state, request.topics.as_deref()))
         }
-        RequestKind::Fetch(request) => ResponseKind::Fetch(fetch(state, &request).await?),
+        RequestKind::Fetch(request) => {
+            state.lock().ok()?.fetches += 1;
+            ResponseKind::Fetch(fetch(state, &request).await?)
+        }
         RequestKind::ListOffsets(request) => {
             let state = state.lock().ok()?;
             ResponseKind::ListOffsets(list_offsets(&state, &request))

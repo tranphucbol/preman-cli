@@ -101,6 +101,14 @@ impl FakeBroker {
             .unwrap_or_default()
     }
 
+    /// How many Fetch requests the broker took.
+    pub fn fetches(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.fetches())
+            .unwrap_or_default()
+    }
+
     /// Every record written to `topic`, in the order they arrived.
     pub fn records(&self, topic: &str) -> Vec<StoredRecord> {
         self.state

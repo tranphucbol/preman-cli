@@ -7,6 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 const MIB: u64 = 1024 * 1024;
 /// One segment file; the spill rotates to a new one past this.
@@ -27,6 +28,9 @@ const LENGTH_BYTES: usize = 4;
 const ABSENT: u32 = u32::MAX;
 
 static NEXT_READ: AtomicU64 = AtomicU64::new(1);
+/// The process directories in use, so two runs in one process share one and neither deletes it
+/// under the other.
+static PROCESS_DIRS: Mutex<Vec<Weak<DirGuard>>> = Mutex::new(Vec::new());
 
 /// A record as Kafka gave it: what the spill keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -66,33 +70,62 @@ impl Default for SpillLimits {
     }
 }
 
-/// This process's spill directory under `base`. Dropping it deletes the directory, so whatever a
-/// process spilled goes when it ends; [`sweep`] removes what a crashed process left.
+/// Deletes the process directory once nothing in the process holds it.
 #[derive(Debug)]
-pub struct SpillDir {
+struct DirGuard {
     path: PathBuf,
 }
 
+impl Drop for DirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// This process's spill directory under `base`. Every handle in a process shares one directory,
+/// deleted when the last handle and the last read in it go, so whatever a process spilled goes
+/// when it ends; [`sweep`] removes what a crashed process left.
+#[derive(Debug, Clone)]
+pub struct SpillDir {
+    guard: Arc<DirGuard>,
+}
+
 impl SpillDir {
-    /// `<base>/preman-kafka-spill/pid-<pid>`; created on the first read.
+    /// `<base>/preman-kafka-spill/pid-<pid>`; created on the first read. A directory of this pid
+    /// that no handle holds was left by an earlier process the system gave the same pid, and is
+    /// cleared.
     pub fn for_process(base: &Path) -> Self {
-        Self {
-            path: base
-                .join(SPILL_ROOT)
-                .join(format!("{PROCESS_PREFIX}{}", std::process::id())),
+        let path = base
+            .join(SPILL_ROOT)
+            .join(format!("{PROCESS_PREFIX}{}", std::process::id()));
+        let mut dirs = PROCESS_DIRS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        dirs.retain(|dir| dir.strong_count() > 0);
+        if let Some(guard) = dirs
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|guard| guard.path == path)
+        {
+            return Self { guard };
         }
+        let _ = fs::remove_dir_all(&path);
+        let guard = Arc::new(DirGuard { path });
+        dirs.push(Arc::downgrade(&guard));
+        Self { guard }
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.guard.path
     }
 
     /// A spill for one read, in its own directory under this one.
     pub fn open(&self, limits: SpillLimits) -> io::Result<Spill> {
         let read = NEXT_READ.fetch_add(1, Ordering::Relaxed);
-        let path = self.path.join(format!("{READ_PREFIX}{read}"));
+        let path = self.guard.path.join(format!("{READ_PREFIX}{read}"));
         fs::create_dir_all(&path)?;
         Ok(Spill {
+            _dir: Arc::clone(&self.guard),
             path,
             limits,
             segments: VecDeque::new(),
@@ -102,12 +135,6 @@ impl SpillDir {
             stopped: None,
             removed_bytes: 0,
         })
-    }
-}
-
-impl Drop for SpillDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
     }
 }
 
@@ -173,6 +200,9 @@ impl SpillStopped {
 
 /// One read's records on disk.
 pub struct Spill {
+    /// Keeps the process directory while this read is in it; dropped after the read's own
+    /// directory is.
+    _dir: Arc<DirGuard>,
     path: PathBuf,
     limits: SpillLimits,
     segments: VecDeque<Segment>,
@@ -486,6 +516,38 @@ mod tests {
         drop(spill);
         drop(dir);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn given_two_runs_in_one_process_when_one_ends_then_the_others_read_keeps_its_records() {
+        let base = tempfile::tempdir().unwrap();
+        let first = SpillDir::for_process(base.path());
+        let second = SpillDir::for_process(base.path());
+        let mut spill = second.open(SpillLimits::default()).unwrap();
+        let at = spill.write(&record(10)).unwrap();
+        drop(first);
+        drop(second);
+        assert_eq!(spill.read(at).unwrap(), Some(record(10)));
+        assert!(spill.write(&record(10)).is_some());
+        let path = base.path().join(SPILL_ROOT);
+        drop(spill);
+        assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn given_a_dir_an_earlier_process_with_this_pid_left_when_opened_then_it_is_cleared() {
+        let base = tempfile::tempdir().unwrap();
+        let stale = base
+            .path()
+            .join(SPILL_ROOT)
+            .join(format!("{PROCESS_PREFIX}{}", std::process::id()))
+            .join(format!("{READ_PREFIX}1"));
+        fs::create_dir_all(&stale).unwrap();
+        fs::write(stale.join("000000.seg"), b"old").unwrap();
+        let dir = SpillDir::for_process(base.path());
+        assert!(!stale.exists());
+        let mut spill = dir.open(SpillLimits::default()).unwrap();
+        assert!(spill.write(&record(10)).is_some());
     }
 
     #[test]

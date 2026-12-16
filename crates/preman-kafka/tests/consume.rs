@@ -172,8 +172,11 @@ fn given_earliest_when_read_then_every_record_of_every_partition_comes_back_deco
 fn given_latest_when_records_arrive_during_the_read_then_only_they_come_back() {
     let broker = Arc::new(seeded());
     let writer = Arc::clone(&broker);
+    // Appended once the reader has fetched, so its latest offsets are already chosen.
     let late = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(250));
+        while writer.fetches() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         writer.append(TOPIC, 2, [record("late", "{\"id\": 99}", BASE_TIME)]);
     });
     let mut read_request = request(StartAt::Latest);
