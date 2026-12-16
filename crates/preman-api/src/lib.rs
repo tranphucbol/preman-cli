@@ -14,11 +14,13 @@
 //! - [`migrate`]: a Postman cloud workspace fetched through Desktop's proxy and written out.
 //! - [`mock`]: the mock server's routes from a workspace's saved examples.
 //! - [`code_mocks`]: Postman 12's code mocks, which one a name means, and what needs Node.
+//! - [`code_mock_files`]: the writes a person asks of a code mock: a script, a mock, a scenario.
 //! - [`select`], [`selection`]: the [`select::SelectionPort`] and picking the request and
 //!   environment a run or a copy needs.
 //! - [`host`]: one workspace's engine, answering the window and pushing what it must follow.
 
 pub mod catalog;
+pub mod code_mock_files;
 pub mod code_mocks;
 pub mod command;
 pub mod environments;

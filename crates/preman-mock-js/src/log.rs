@@ -2,27 +2,20 @@
 //! on a reload. A call's own lines go with its capture; these go to a ring per running mock.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_mock::ScriptNote;
-use serde::Serialize;
 
 use crate::MockLog;
+
+pub use preman_mock::MockLogRecord as LogRecord;
 
 /// The records one running mock keeps; the oldest go first.
 pub const LOG_RING: usize = 1000;
 
-/// One line, numbered in the order the mock wrote it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogRecord {
-    pub seq: u64,
-    /// Unix milliseconds.
-    pub at: u64,
-    #[serde(flatten)]
-    pub note: ScriptNote,
-}
+/// Told each record as the ring keeps it: the desktop host pushes them to the window.
+pub type OnRecord = Arc<dyn Fn(&LogRecord) + Send + Sync>;
 
 #[derive(Default)]
 struct Ring {
@@ -33,11 +26,11 @@ struct Ring {
 /// Keeps the newest [`LOG_RING`] lines, and hands each on to `then` when there is one.
 pub struct LogRing {
     ring: Mutex<Ring>,
-    then: Option<std::sync::Arc<dyn MockLog>>,
+    then: Option<OnRecord>,
 }
 
 impl LogRing {
-    pub fn new(then: Option<std::sync::Arc<dyn MockLog>>) -> Self {
+    pub fn new(then: Option<OnRecord>) -> Self {
         LogRing {
             ring: Mutex::new(Ring::default()),
             then,
@@ -54,6 +47,7 @@ impl LogRing {
             .collect()
     }
 
+    /// Forgets the kept records; the numbers go on counting, so a reader's `after` stays good.
     pub fn clear(&self) {
         self.ring
             .lock()
@@ -65,7 +59,7 @@ impl LogRing {
 
 impl MockLog for LogRing {
     fn note(&self, note: &ScriptNote) {
-        {
+        let record = {
             let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
             ring.next += 1;
             let record = LogRecord {
@@ -73,13 +67,14 @@ impl MockLog for LogRing {
                 at: now(),
                 note: note.clone(),
             };
-            ring.records.push_back(record);
+            ring.records.push_back(record.clone());
             while ring.records.len() > LOG_RING {
                 ring.records.pop_front();
             }
-        }
+            record
+        };
         if let Some(then) = &self.then {
-            then.note(note);
+            then(&record);
         }
     }
 }
@@ -117,5 +112,19 @@ mod tests {
         let last = kept.last().map(|record| record.seq);
         assert_eq!(ring.after(last), []);
         assert_eq!(ring.after(Some(1004)).len(), 1);
+    }
+
+    #[test]
+    fn given_a_listener_when_a_line_is_written_then_it_gets_the_numbered_record() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let told = Arc::clone(&seen);
+        let ring = LogRing::new(Some(Arc::new(move |record: &LogRecord| {
+            told.lock().unwrap().push(record.seq);
+        })));
+        ring.note(&line("a"));
+        ring.clear();
+        ring.note(&line("b"));
+        assert_eq!(*seen.lock().unwrap(), [1, 2]);
+        assert_eq!(ring.after(None).len(), 1);
     }
 }

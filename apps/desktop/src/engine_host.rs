@@ -24,6 +24,7 @@ use protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::code_mock::CodeMockHost;
 use crate::diagnostics::{Level, tag_line};
 use crate::engine::Engine;
 use crate::flows::FlowRuns;
@@ -101,6 +102,7 @@ struct Served {
     flows: Arc<FlowRuns>,
     bodies: Arc<Mutex<BodyStore>>,
     mock: Arc<MockHost>,
+    code_mocks: Arc<CodeMockHost>,
 }
 
 /// An answer line's kind and body.
@@ -120,13 +122,19 @@ impl Served {
     /// `root` served in this process: the workspace's pushes to `outgoing`, the runs' to `post`.
     fn new(root: &str, outgoing: impl Fn(Outgoing) + Send + Sync + 'static, post: Post) -> Option<Self> {
         let mock = MockHost::new(root, Arc::clone(&post));
+        let code_mocks = CodeMockHost::new(root, Arc::clone(&post));
         let reloads = Arc::downgrade(&mock);
-        // Every catalog the watcher publishes is a change the mock's routes may need (decision 18).
+        let code_reloads = Arc::downgrade(&code_mocks);
+        // Every catalog the watcher publishes is a change the mock's routes may need (decision 18),
+        // and a code mock's manifest or scripts may be what changed (record 125, decision 19).
         let live = Live::for_root(root, move |message| {
             let changed = matches!(message, Outgoing::Catalog(_));
             outgoing(message);
             if changed && let Some(mock) = reloads.upgrade() {
                 mock.reload();
+            }
+            if changed && let Some(code_mocks) = code_reloads.upgrade() {
+                code_mocks.reload();
             }
         });
         let bodies = Arc::new(Mutex::new(BodyStore::default()));
@@ -141,6 +149,7 @@ impl Served {
             runs: Arc::new(Runs::new(runner, Arc::clone(&bodies), post)),
             bodies,
             mock,
+            code_mocks,
         })
     }
 
@@ -206,7 +215,11 @@ impl Served {
             }
             _ => {}
         }
-        if let Some(answer) = self.mock.answer(&request.call) {
+        if let Some(answer) = self
+            .mock
+            .answer(&request.call)
+            .or_else(|| self.code_mocks.answer(&request.call))
+        {
             return match answer {
                 Ok(data) => EngineResponse::ok(request.id, &data),
                 Err(error) => EngineResponse::err(request.id, error),
@@ -332,6 +345,7 @@ pub fn serve(args: &[String]) -> i32 {
         }
     }
     served.mock.stop();
+    served.code_mocks.stop_all();
     served.live.dispose();
     CLEAN_EXIT
 }

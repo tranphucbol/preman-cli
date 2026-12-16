@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 pub use preman_mock::{
-    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, ScriptAnswer,
-    ScriptEnd, ScriptNote,
+    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, MockLogRecord,
+    ScriptAnswer, ScriptEnd, ScriptNote,
 };
 
 /// The address the listener binds when the user has not chosen: this machine only.
@@ -174,6 +174,177 @@ pub struct MockConflict {
 pub struct MockWarning {
     pub file: String,
     pub message: String,
+}
+
+/// What the user chose for one code mock (record 125); the shell remembers it in `state.json`,
+/// never in the mock's `config.yaml`, which Postman owns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodeMockSettings {
+    /// `None`: the manifest's `port`, else the first free one from 4500.
+    pub port: Option<u16>,
+    pub host: String,
+    /// The environment `pm.environment` starts from; `None` is no environment.
+    pub environment: Option<String>,
+    /// The scenario calls without `x-mock-scenario` get; `None` is the manifest's default.
+    pub scenario: Option<String>,
+}
+
+impl Default for CodeMockSettings {
+    fn default() -> Self {
+        CodeMockSettings {
+            port: None,
+            host: MOCK_DEFAULT_HOST.to_owned(),
+            environment: None,
+            scenario: None,
+        }
+    }
+}
+
+/// Whether a code mock is answering.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum CodeMockState {
+    #[default]
+    Stopped,
+    Listening {
+        address: String,
+        session: String,
+        /// The scenario calls without `x-mock-scenario` get.
+        scenario: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved_from: Option<u16>,
+    },
+    Failed {
+        message: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        details: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        busy_port: Option<u16>,
+    },
+}
+
+impl CodeMockState {
+    pub fn address(&self) -> Option<&str> {
+        match self {
+            CodeMockState::Listening { address, .. } => Some(address),
+            _ => None,
+        }
+    }
+}
+
+/// A code mock as the window lists it: what its folder says and whether it runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMock {
+    /// What the calls about it name it by: the manifest's `id`, else its folder.
+    pub key: String,
+    /// The slug, else the folder's name.
+    pub name: String,
+    /// The manifest's `name`.
+    pub title: String,
+    /// From the workspace root.
+    pub folder: String,
+    /// The default scenario's script, from the workspace root.
+    pub file: String,
+    pub scenarios: Vec<CodeMockScenario>,
+    pub endpoints: Vec<CodeMockEndpoint>,
+    /// Why preman cannot run it: `require("fs") at postman/mocks/x/default.js:2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_node: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub enable_session: bool,
+    /// Under `postman/.dependencies/mocks`: read-only.
+    #[serde(default)]
+    pub dependency: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub state: CodeMockState,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMockScenario {
+    pub name: String,
+    pub file: String,
+    #[serde(default)]
+    pub default: bool,
+    /// Its script is not there.
+    #[serde(default)]
+    pub missing: bool,
+    /// Its conditions as words: `latency 300 ms`, `error 503`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeMockEndpoint {
+    pub method: String,
+    pub path: String,
+    pub line: u32,
+}
+
+/// `EngineCall::CodeMocks`'s answer and the `code-mocks` push.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMockList {
+    pub mocks: Vec<CodeMock>,
+    /// Folders under `postman/mocks` preman could not read, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<MockWarning>,
+}
+
+/// `EngineCall::CodeMockStatus`'s answer: the state, the latest session's calls without bodies,
+/// and the lines written outside a call.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMockStatus {
+    pub state: CodeMockState,
+    pub calls: Vec<CapturedCall>,
+    pub logs: Vec<MockLogRecord>,
+}
+
+/// One `pm.state` value as kept: the shell reads them from history and hands them to the host
+/// when the mock starts, and the window lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateValue {
+    pub session: String,
+    pub key: String,
+    /// The value as JSON text.
+    pub value: String,
+    pub size: u64,
+    /// Unix milliseconds.
+    pub changed_at: u64,
+    /// `POST /cart/items`: the call that wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
+}
+
+/// A change to a running mock's `pm.state`, for the shell to keep in history and the window to
+/// show: a set has `key` and `value`, a delete only `key`, a cleared session neither.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateChange {
+    pub session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
+}
+
+/// A code mock's script, read or written whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeMockSource {
+    /// From the workspace root.
+    pub file: String,
+    pub text: String,
 }
 
 /// A call as the window lists it: everything but the bodies, which it reads one call at a time.
@@ -371,6 +542,68 @@ mod tests {
         assert_eq!(preview.body.len(), MOCK_PREVIEW_BYTES - 1);
         assert!(preview.clipped);
         assert_eq!(mock_summary(call).body, "");
+    }
+
+    #[test]
+    fn given_code_mock_calls_and_pushes_when_serialized_then_they_name_the_mock_and_skip_what_is_empty() {
+        use crate::{EngineCall, EnginePush};
+
+        let start = crate::EngineRequest {
+            id: 5,
+            call: EngineCall::CodeMockStart {
+                mock: "0b6f2a8e".into(),
+                settings: CodeMockSettings {
+                    scenario: Some("slow".into()),
+                    ..CodeMockSettings::default()
+                },
+                remembered: false,
+                kept: Vec::new(),
+            },
+        };
+        let text = serde_json::to_string(&start).unwrap();
+        assert_eq!(
+            text,
+            r#"{"id":5,"kind":"code-mock-start","mock":"0b6f2a8e","settings":{"port":null,"host":"127.0.0.1","environment":null,"scenario":"slow"}}"#
+        );
+        assert_eq!(serde_json::from_str::<crate::EngineRequest>(&text).unwrap(), start);
+        assert_eq!(
+            serde_json::to_string(&EngineCall::CodeMockStateRead {
+                mock: "cart-api".into(),
+                session: None
+            })
+            .unwrap(),
+            r#"{"kind":"code-mock-state-read","mock":"cart-api"}"#
+        );
+        let listening = CodeMockState::Listening {
+            address: "127.0.0.1:4500".into(),
+            session: "code-mock-app-1".into(),
+            scenario: "default".into(),
+            moved_from: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&EnginePush::CodeMockState {
+                mock: "cart-api".into(),
+                state: listening,
+            })
+            .unwrap(),
+            r#"{"push":"code-mock-state","mock":"cart-api","state":{"state":"listening","address":"127.0.0.1:4500","session":"code-mock-app-1","scenario":"default"}}"#
+        );
+        let changed = EnginePush::CodeMockStateChanged {
+            mock: "cart-api".into(),
+            change: MockStateChange {
+                session: "shared".into(),
+                key: Some("cart".into()),
+                value: Some("[]".into()),
+                at: 9,
+                caused_by: None,
+            },
+        };
+        let text = serde_json::to_string(&changed).unwrap();
+        assert_eq!(
+            text,
+            r#"{"push":"code-mock-state-changed","mock":"cart-api","change":{"session":"shared","key":"cart","value":"[]","at":9}}"#
+        );
+        assert_eq!(serde_json::from_str::<EnginePush>(&text).unwrap(), changed);
     }
 
     #[test]

@@ -124,6 +124,18 @@ pub struct ScriptNote {
     pub detail: Option<String>,
 }
 
+/// One line a code mock wrote outside a call (as its file loaded, from a timer), numbered in the
+/// order it wrote them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockLogRecord {
+    pub seq: u64,
+    /// Unix milliseconds.
+    pub at: u64,
+    #[serde(flatten)]
+    pub note: ScriptNote,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AmbiguousCandidate {
     /// The request's label.

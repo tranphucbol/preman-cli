@@ -8,6 +8,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
+mod code_mock;
+mod code_mock_shell;
 mod diagnostics;
 mod dialogs;
 mod editor;
@@ -409,8 +411,11 @@ fn sample_node(workspace: &Workspace, node_id: &str) -> Option<protocol::Catalog
 /// `run` and `cancel` are the runner's: Electron's host answers `run` with the run id and streams
 /// the rest, so both go to the run seam, as a Send intent does.
 #[tauri::command(async)]
+// Tauri hands each managed state over as its own argument.
+#[allow(clippy::too_many_arguments)]
 fn engine(
     shell: State<'_, Shell>,
+    history: State<'_, Arc<History>>,
     workspace: State<'_, Workspace>,
     engine: State<'_, Arc<Engine>>,
     runs: State<'_, Arc<Runs>>,
@@ -435,7 +440,8 @@ fn engine(
         {
             shell.note(Level::Error, &format!("the mock settings could not be saved: {error}"));
         }
-        return engine_reply(shell.hosts.call(&root, HostCall::Engine { request }), id);
+        let history: &History = &history;
+        return engine_reply(code_mock_call(&shell, Some(history), &root, request), id);
     }
     if let Some(answer) = sample_mock(&request.call) {
         return raw(&match answer {
@@ -466,6 +472,21 @@ fn engine(
     }
     let git = workspace.git_status();
     raw(&workspace.with_catalog(|catalog| engine.answer(catalog, git, request)))
+}
+
+/// An engine call on `root`'s host, with what the shell adds to a code mock's (record 125).
+pub(crate) fn code_mock_call(
+    shell: &Shell,
+    history: Option<&History>,
+    root: &str,
+    mut request: EngineRequest,
+) -> Option<Reply> {
+    if let Err(error) = code_mock_shell::prepare(&shell.store, history, root, &mut request.call) {
+        shell.note(Level::Error, &error);
+    }
+    let call = request.call.clone();
+    let reply = shell.hosts.call(root, HostCall::Engine { request });
+    code_mock_shell::settle(history, root, &call, reply)
 }
 
 /// A native picker, or for a report the save sheet and the write (`dialogs.rs`).
@@ -522,15 +543,17 @@ fn create_workspace(app: AppHandle, name: String) -> Result<CreateWorkspaceResul
 /// `forgetWorkspace`: off the list; its engine released.
 #[tauri::command]
 fn forget_workspace(shell: State<'_, Shell>, history: State<'_, Arc<History>>, root: String) -> Result<(), String> {
-    // Closing a workspace stops its mock server (decision 16); the host then goes as any other.
-    if shell.hosts.pinned(&root) {
+    // Closing a workspace stops its mocks (decision 16); the host then goes as any other.
+    for mock in shell.hosts.pins(&root) {
+        let call = if mock == hosts::EXAMPLE_MOCK {
+            EngineCall::MockStop
+        } else {
+            EngineCall::CodeMockStop { mock }
+        };
         let _ = shell.hosts.call(
             &root,
             HostCall::Engine {
-                request: EngineRequest {
-                    id: MOCK_STOP_ID,
-                    call: EngineCall::MockStop,
-                },
+                request: EngineRequest { id: MOCK_STOP_ID, call },
             },
         );
     }
@@ -1280,7 +1303,7 @@ fn follow_mock<R: Runtime>(app: &AppHandle<R>, shell: &Shell, root: &str, push: 
         EnginePush::MockState {
             state: MockState::Listening { address, .. },
         } => {
-            shell.hosts.pin(root);
+            shell.hosts.pin(root, hosts::EXAMPLE_MOCK);
             let port = address.rsplit(':').next().and_then(|port| port.parse().ok());
             let mut settings = shell.store.mock_settings(root).unwrap_or_default();
             if port.is_some() && settings.port != port {
@@ -1290,7 +1313,7 @@ fn follow_mock<R: Runtime>(app: &AppHandle<R>, shell: &Shell, root: &str, push: 
                 }
             }
         }
-        EnginePush::MockState { .. } => shell.hosts.unpin(root),
+        EnginePush::MockState { .. } => shell.hosts.unpin(root, hosts::EXAMPLE_MOCK),
         _ => {}
     }
 }
@@ -1363,7 +1386,10 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
         history.flows_stopped(root, ENGINE_STOPPED);
     }
     if let HostEvent::Push { root, push } = &event {
-        follow_mock(app, &shell, root, push);
+        let history = app.try_state::<Arc<History>>();
+        if !code_mock_shell::follow(&shell.hosts, history.as_deref().map(|h| &**h), root, push) {
+            follow_mock(app, &shell, root, push);
+        }
     }
     let attached = shell.attached();
     let current = |root: &str| attached.as_deref() == Some(root);
@@ -1378,6 +1404,17 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, event: HostEvent) {
             EnginePush::MockCalls {
                 session,
                 calls: calls.into_iter().map(mock_summary).collect(),
+            },
+        ),
+        HostEvent::Push {
+            root,
+            push: EnginePush::CodeMockCalls { mock, session, calls },
+        } if current(&root) => app.emit(
+            engine::PUSH_EVENT,
+            EnginePush::CodeMockCalls {
+                mock,
+                session,
+                calls: code_mock_shell::summaries(&calls),
             },
         ),
         HostEvent::Push { root, push } if current(&root) => app.emit(engine::PUSH_EVENT, push),

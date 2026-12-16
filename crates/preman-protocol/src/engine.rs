@@ -5,7 +5,10 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::flow::{FlowEnvelope, FlowRunRequest};
-use crate::mock::{CapturedCall, ExampleSource, MockSettings, MockState};
+use crate::mock::{
+    CapturedCall, CodeMockList, CodeMockSettings, CodeMockState, ExampleSource, MockLogRecord, MockSettings, MockState,
+    MockStateChange, MockStateValue,
+};
 use crate::run::{FailureLocation, RunArgs, RunEvent, double_option};
 use crate::specs::{CommandFormat, LinkOverrides, ReportFormat, SpecPlan};
 use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
@@ -585,6 +588,81 @@ pub enum EngineCall {
         name: String,
         from: ExampleSource,
     },
+    /// The workspace's code mocks under `postman/mocks` (record 125), each with its state: a
+    /// `CodeMockList`.
+    CodeMocks,
+    /// Starts the code mock `mock` (its key). `kept` is the `pm.state` history kept for it, which
+    /// the shell fills in; the host tells each change back with a `code-mock-state-changed` push.
+    /// The answer is the `CodeMockState` it ends in.
+    CodeMockStart {
+        mock: String,
+        settings: CodeMockSettings,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        remembered: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kept: Vec<MockStateValue>,
+    },
+    /// Stops it; the answer is its `CodeMockState`, `stopped`.
+    CodeMockStop {
+        mock: String,
+    },
+    /// Its state, the latest session's calls and its log lines: a `CodeMockStatus`.
+    CodeMockStatus {
+        mock: String,
+    },
+    /// One call of its latest session, bodies cut at `MOCK_PREVIEW_BYTES`: a `CapturedCall`.
+    CodeMockCall {
+        mock: String,
+        call_id: u64,
+    },
+    /// Forgets its latest session's calls and log lines; history keeps its rows.
+    CodeMockClear {
+        mock: String,
+    },
+    /// Its `pm.state` values, of `session` or of every session, as `MockStateValue`s; `null`
+    /// when it does not run, and the shell answers from history.
+    CodeMockStateRead {
+        mock: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    /// Deletes one value; answers whether it was there, `null` when the mock does not run.
+    CodeMockStateDelete {
+        mock: String,
+        session: String,
+        key: String,
+    },
+    /// Empties `session`, or every session; `null` when the mock does not run.
+    CodeMockStateClear {
+        mock: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    /// A scenario's script, the default's without `scenario`: a `CodeMockSource`.
+    CodeMockSource {
+        mock: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scenario: Option<String>,
+    },
+    /// Writes a scenario's script whole; a running mock reloads it. The answer is the
+    /// `CodeMockSource` written.
+    CodeMockSave {
+        mock: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scenario: Option<String>,
+        text: String,
+    },
+    /// Makes `postman/mocks/<slug>/` with a `config.yaml` and a `default.js` Postman reads: the
+    /// answer is the new `CodeMock`.
+    CodeMockCreate {
+        name: String,
+    },
+    /// Adds a scenario to the mock's `config.yaml`, its script a copy of the default's, as
+    /// Postman does: the answer is the `CodeMock` as it now reads.
+    CodeMockAddScenario {
+        mock: String,
+        name: String,
+    },
 }
 
 /// The answer to one request: `{id, ok: true, data}` or `{id, ok: false, error}`. `data`'s shape
@@ -704,5 +782,30 @@ pub enum EnginePush {
     MockCalls {
         session: String,
         calls: Vec<CapturedCall>,
+    },
+    /// The workspace's code mocks after a change to `postman/mocks` or to one's state.
+    CodeMocks {
+        list: CodeMockList,
+    },
+    /// One code mock's state after it changed.
+    CodeMockState {
+        mock: String,
+        state: CodeMockState,
+    },
+    /// Calls one code mock received, gathered as `mock-calls` are.
+    CodeMockCalls {
+        mock: String,
+        session: String,
+        calls: Vec<CapturedCall>,
+    },
+    /// Lines one code mock wrote outside a call, gathered as its calls are.
+    CodeMockLogs {
+        mock: String,
+        records: Vec<MockLogRecord>,
+    },
+    /// A change to one code mock's `pm.state`, which the shell keeps in history.
+    CodeMockStateChanged {
+        mock: String,
+        change: MockStateChange,
     },
 }

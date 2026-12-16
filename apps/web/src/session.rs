@@ -392,7 +392,14 @@ impl SessionStore {
                 self.flow_runs.write().done(&run_id, error.map(|error| error.message))
             }
             // The shell's own: the mock store takes them before they come here.
-            EnginePush::Catalog { .. } | EnginePush::MockState { .. } | EnginePush::MockCalls { .. } => {}
+            EnginePush::Catalog { .. }
+            | EnginePush::MockState { .. }
+            | EnginePush::MockCalls { .. }
+            | EnginePush::CodeMocks { .. }
+            | EnginePush::CodeMockState { .. }
+            | EnginePush::CodeMockCalls { .. }
+            | EnginePush::CodeMockLogs { .. }
+            | EnginePush::CodeMockStateChanged { .. } => {}
         }
     }
 

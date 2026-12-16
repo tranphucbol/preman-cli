@@ -4981,6 +4981,7 @@ dependencies = [
  "preman-flow",
  "preman-history",
  "preman-mock",
+ "preman-mock-js",
  "preman-postman",
  "preman-protocol",
  "preman-report",

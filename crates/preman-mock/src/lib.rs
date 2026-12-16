@@ -42,7 +42,7 @@ pub use answer::{
 };
 pub use capture::{
     AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse,
-    ScriptAnswer, ScriptEnd, ScriptNote, encode_body,
+    MockLogRecord, ScriptAnswer, ScriptEnd, ScriptNote, encode_body,
 };
 #[cfg(feature = "engine")]
 pub use conflict::{Conflict, conflicts, routes_document};

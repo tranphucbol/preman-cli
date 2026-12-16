@@ -24,6 +24,8 @@ tauri-build = { version = "2.7", features = [] }
 preman-api.workspace = true
 # The mock server the engine host runs for its workspace (record 122).
 preman-mock.workspace = true
+# Postman's code mocks, run in the sandbox beside it (record 125).
+preman-mock-js.workspace = true
 # The e2e seam of the Postman migration builds a proxy without harvesting a token (`src/migration.rs`).
 preman-postman.workspace = true
 # A migration's own current-thread runtime, as the CLI builds it; already linked through core.

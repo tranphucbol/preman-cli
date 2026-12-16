@@ -40,7 +40,8 @@ pub const MOCK_FLUSH_MAX: usize = 500;
 pub const MOCK_KEPT_BYTES: usize = 64 * 1024 * 1024;
 const SESSION_PREFIX: &str = "mock-app-";
 const LOCALHOST: &str = "localhost";
-const NOT_KEPT_DETAIL: &str = "the window keeps the latest 1000 calls of the running mock; history keeps the rest";
+pub(crate) const NOT_KEPT_DETAIL: &str =
+    "the window keeps the latest 1000 calls of the running mock; history keeps the rest";
 
 /// One workspace's mock server, stopped until the window starts it.
 pub struct MockHost {
@@ -67,13 +68,13 @@ struct Running {
 
 /// The latest session's calls, oldest first, bounded by count and bytes.
 #[derive(Default)]
-struct Kept {
-    calls: VecDeque<CapturedCall>,
+pub(crate) struct Kept {
+    pub(crate) calls: VecDeque<CapturedCall>,
     bytes: usize,
 }
 
 impl Kept {
-    fn push(&mut self, call: CapturedCall) {
+    pub(crate) fn push(&mut self, call: CapturedCall) {
         self.bytes += weight(&call);
         self.calls.push_back(call);
         while self.calls.len() > MOCK_CALLS_KEPT || (self.bytes > MOCK_KEPT_BYTES && self.calls.len() > 1) {
@@ -83,7 +84,7 @@ impl Kept {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.calls.clear();
         self.bytes = 0;
     }
@@ -377,7 +378,7 @@ impl MockHost {
 }
 
 /// `localhost` binds the loopback address; anything else must be an address.
-fn host_address(host: &str) -> Option<IpAddr> {
+pub(crate) fn host_address(host: &str) -> Option<IpAddr> {
     let host = host.trim();
     if host.is_empty() || host.eq_ignore_ascii_case(LOCALHOST) {
         return Some(preman_mock::DEFAULT_HOST);
@@ -385,7 +386,7 @@ fn host_address(host: &str) -> Option<IpAddr> {
     host.parse().ok()
 }
 
-fn is_busy(error: &PremanError, port: Option<u16>) -> bool {
+pub(crate) fn is_busy(error: &PremanError, port: Option<u16>) -> bool {
     port.is_some_and(|port| error.message == format!("port {port} is in use"))
 }
 
@@ -408,7 +409,7 @@ fn route_table(loaded: &MockRoutes) -> Result<MockRouteTable, EngineError> {
     Ok(table)
 }
 
-fn to_value<T: serde::Serialize>(value: &T) -> Result<serde_json::Value, EngineError> {
+pub(crate) fn to_value<T: serde::Serialize>(value: &T) -> Result<serde_json::Value, EngineError> {
     serde_json::to_value(value).map_err(|error| EngineError {
         message: error.to_string(),
         details: Vec::new(),
@@ -416,7 +417,7 @@ fn to_value<T: serde::Serialize>(value: &T) -> Result<serde_json::Value, EngineE
     })
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
