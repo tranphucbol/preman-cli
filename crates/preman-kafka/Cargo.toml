@@ -12,6 +12,7 @@ apache-avro = { version = "0.23", default-features = false }
 base64.workspace = true
 preman-errors.workspace = true
 preman-http.workspace = true
+preman-json.workspace = true
 preman-protobuf.workspace = true
 preman-tls.workspace = true
 # rskafka's default features are its compression codecs: a read must decode whatever a producer

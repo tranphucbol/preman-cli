@@ -6,6 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 
 /// Postman's `contentType` values.
 pub const CONTENT_TYPES: [&str; 4] = ["text", "json", "hex", "base64"];
+const HEX_RADIX: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContentType {
@@ -50,22 +51,26 @@ pub fn content_bytes(content_type: ContentType, content: &str) -> Result<Vec<u8>
 
 /// Hex digits, with any whitespace between them ignored so a dump can be pasted as it is.
 fn decode_hex(content: &str) -> Result<Vec<u8>, String> {
-    let digits: Vec<u8> = content
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
+    let mut digits = Vec::new();
+    for c in content.chars().filter(|c| !c.is_whitespace()) {
+        // `from_str_radix` alone would take a leading `+` as a sign.
+        let Some(digit) = c.to_digit(HEX_RADIX) else {
+            return Err(format!("is not valid hex: \"{c}\" is not a hex digit"));
+        };
+        digits.push(digit as u8);
+    }
     let (pairs, odd) = digits.as_chunks::<2>();
     if !odd.is_empty() {
         return Err("is not valid hex: it has an odd number of digits".to_owned());
     }
-    pairs
-        .iter()
-        .map(|pair| {
-            let text = std::str::from_utf8(pair).unwrap_or_default();
-            u8::from_str_radix(text, 16)
-                .map_err(|_| format!("is not valid hex: \"{text}\" is not a hex byte"))
-        })
-        .collect()
+    Ok(pairs.iter().map(|[high, low]| high << 4 | low).collect())
+}
+
+/// A protobuf or Avro key or value as the JSON it is encoded from. Comments are blanked first, as
+/// a gRPC message's are, so what lint accepts is what the run reads.
+pub fn parse_json_content(content: &str) -> Result<serde_json::Value, String> {
+    let masked = preman_json::mask_comments(content.to_owned())?;
+    serde_json::from_str(&masked).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -96,8 +101,21 @@ mod tests {
         assert!(
             content_bytes(ContentType::Hex, "zz")
                 .unwrap_err()
-                .contains("\"zz\"")
+                .contains("\"z\"")
         );
+        assert!(
+            content_bytes(ContentType::Hex, "+f")
+                .unwrap_err()
+                .contains("\"+\"")
+        );
+    }
+
+    #[test]
+    fn given_json_with_comments_when_parsed_as_content_then_the_comments_are_ignored() {
+        let value = parse_json_content("{\n  // the order\n  \"id\": \"o-1\" /* kept */\n}")
+            .expect("JSON with comments");
+        assert_eq!(value, serde_json::json!({ "id": "o-1" }));
+        assert!(parse_json_content("{ id: 1 }").is_err());
         assert!(
             content_bytes(ContentType::Base64, "!!")
                 .unwrap_err()

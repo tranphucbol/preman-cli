@@ -54,3 +54,29 @@ fn given_a_before_invoke_script_when_copied_then_its_reason_still_names_the_head
         "not run; a script that sets a header is not in this command"
     );
 }
+
+#[test]
+fn given_a_kafka_request_when_copied_then_it_says_there_is_no_command_for_it() {
+    let ws = clone_ws();
+    let file =
+        std::path::Path::new(&ws.root).join("postman/collections/payment/Produce.request.yaml");
+    std::fs::write(
+        file,
+        "$kind: kafka-request\nname: Produce\nurl:\n  - localhost:9092\nmode: producer\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\norder: 9000\n",
+    )
+    .unwrap();
+    let args = CopySelectionArgs {
+        dir: ws.root.clone(),
+        selector: Some("payment/Produce".to_owned()),
+        env: EnvironmentChoice::NoEnvironment,
+        ..CopySelectionArgs::default()
+    };
+
+    let error = copy_selection(&args, None, &mut NoGenerators).unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "\"Produce\" is a kafka-request, which has no curl or grpcurl form"
+    );
+    assert_eq!(error.details, ["run it with preman run instead"]);
+}

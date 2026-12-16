@@ -116,12 +116,25 @@ const SASL_AUTH: &str = "sasl";
 const DEFAULT_SASL_MECHANISM: &str = "plain";
 
 /// A Kafka `sasl` block with every credential resolved; the mechanism is as written, lower-cased.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SaslCredentials {
     pub mechanism: String,
     pub username: String,
     pub password: String,
 }
+
+/// The password stays out of a `{:?}`, which a panic or a log line would print.
+impl std::fmt::Debug for SaslCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SaslCredentials")
+            .field("mechanism", &self.mechanism)
+            .field("username", &self.username)
+            .field("password", &REDACTED)
+            .finish()
+    }
+}
+
+const REDACTED: &str = "<redacted>";
 
 /// Turn a Kafka request's `auth` block, Postman's `{type: sasl, credentials: {mechanism,
 /// username, password}}`, into the login it sends. `None` for no block or `noauth`.
@@ -144,17 +157,31 @@ pub fn render_sasl(
         ))
         .with_details([format!("supported types: {}", KAFKA_AUTH_TYPES.join(", "))]));
     }
-    let credentials = auth.get("credentials");
-    let mut credential = |name: &str| credential(credentials, declared, name, store, source);
+    // Not the HTTP path's JS `TypeError`: a Kafka request has no recorded behaviour to keep, and
+    // a login with no user only comes back from the broker as a refusal.
+    let credentials = auth
+        .get("credentials")
+        .filter(|credentials| !matches!(credentials, Value::Null))
+        .ok_or_else(sasl_needs_username)?;
+    let mut credential = |name: &str| credential(Some(credentials), declared, name, store, source);
     let mechanism = match js_trim(&credential("mechanism")?).to_lowercase() {
         empty if empty.is_empty() => DEFAULT_SASL_MECHANISM.to_owned(),
         mechanism => mechanism,
     };
+    let username = credential("username")?;
+    if js_trim(&username).is_empty() {
+        return Err(sasl_needs_username());
+    }
     Ok(Some(SaslCredentials {
         mechanism,
-        username: credential("username")?,
+        username,
         password: credential("password")?,
     }))
+}
+
+fn sasl_needs_username() -> PremanError {
+    PremanError::new("the sasl login names no username")
+        .with_details(["set auth.credentials.username and auth.credentials.password"])
 }
 
 /// One credential out of either shape Postman writes (`lookup`).

@@ -487,6 +487,13 @@ pub fn plan_command(args: PlanCommandArgs<'_>) -> Result<CommandPlan, PremanErro
         None => parse_request_file(args.entry)?,
         Some(draft) => parse_request_document(draft, args.entry)?,
     };
+    if parsed.protocol == RequestProtocol::Kafka {
+        return Err(PremanError::new(format!(
+            "\"{}\" is a kafka-request, which has no curl or grpcurl form",
+            args.entry.name
+        ))
+        .with_details(["run it with preman run instead"]));
+    }
     let certs = command_certs(args.tls_certs);
     let request = &parsed.request;
 

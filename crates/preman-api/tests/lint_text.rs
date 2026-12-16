@@ -241,3 +241,38 @@ fn given_a_finding_with_a_position_when_serialized_then_at_follows_the_remedy() 
         "{json}"
     );
 }
+
+#[test]
+fn given_a_kafka_request_when_linted_then_its_auth_mode_preman_key_headers_and_values_are_judged() {
+    let ws = http_with(
+        "Kafka Lint",
+        "$kind: kafka-request\nname: Kafka Lint\nurl:\n  - localhost:9092\nmode: consumer\nauth:\n  type: bearer\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\n    key:\n      contentType: text\n      content: k\n    value:\n      contentType: json\n      content: '{ not json'\n    headers:\n      - key: source\n        value: a\n      - key: source\n        value: b\n  - $kind: kafka-message\n    name: two\n    topic: orders\n    value:\n      content: |-\n        {\n          // the order\n          \"id\": \"o-1\"\n        }\n    preman:\n      value:\n        format: protobuf\n        proto: order.proto\n        message: shop.v1.Order\n  - $kind: kafka-message\n    name: three\n    topic: orders\n    value:\n      content: '{ id: 1 }'\n    preman:\n      value:\n        format: avro\norder: 2001\n",
+    );
+
+    let findings = findings_of(&ws.root, "Kafka Lint");
+
+    assert_eq!(
+        rules_of(&findings),
+        [
+            ("kafka-auth-unsupported", Some("auth.type")),
+            ("kafka-consume-unsupported", Some("mode")),
+            ("kafka-header-repeated", Some("messages[0].headers")),
+            ("body-json-invalid", Some("messages[0].value.content")),
+            ("kafka-preman-fields", Some("messages[1].preman")),
+            ("kafka-preman-fields", Some("messages[2].preman")),
+            ("message-json-invalid", Some("messages[2].value.content")),
+        ]
+    );
+    let severity = |rule: &str| {
+        findings
+            .iter()
+            .find(|finding| finding.rule == rule)
+            .map(|finding| finding.severity)
+    };
+    assert_eq!(
+        severity("kafka-auth-unsupported"),
+        Some(LintSeverity::Error)
+    );
+    assert_eq!(severity("kafka-preman-fields"), Some(LintSeverity::Warning));
+    assert_eq!(severity("message-json-invalid"), Some(LintSeverity::Error));
+}

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use serde_json::json;
@@ -12,10 +12,14 @@ use tokio::sync::oneshot;
 
 const HEADER_END: &[u8] = b"\r\n\r\n";
 const READ_CHUNK: usize = 1024;
+const AUTHORIZATION: &str = "authorization";
+
+type Logins = Arc<Mutex<Vec<String>>>;
 
 /// A running fake registry. It stops when dropped.
 pub struct FakeRegistry {
     address: SocketAddr,
+    logins: Logins,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -32,6 +36,8 @@ impl FakeRegistry {
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let schemas = Arc::new(schemas);
+        let logins = Logins::default();
+        let served = Arc::clone(&logins);
         let (stop, stopped) = oneshot::channel();
         let thread = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -42,13 +48,14 @@ impl FakeRegistry {
                 let listener = tokio::net::TcpListener::from_std(listener)
                     .expect("the fake registry's listener registers");
                 tokio::select! {
-                    () = serve(listener, schemas) => {}
+                    () = serve(listener, schemas, served) => {}
                     _ = stopped => {}
                 }
             });
         });
         Ok(Self {
             address,
+            logins,
             stop: Some(stop),
             thread: Some(thread),
         })
@@ -57,6 +64,11 @@ impl FakeRegistry {
     /// `http://127.0.0.1:<port>`.
     pub fn url(&self) -> String {
         format!("http://{}", self.address)
+    }
+
+    /// Every `Authorization` header the registry was sent, in order.
+    pub fn logins(&self) -> Vec<String> {
+        self.logins.lock().expect("the logins lock").clone()
     }
 }
 
@@ -71,9 +83,14 @@ impl Drop for FakeRegistry {
     }
 }
 
-async fn serve(listener: tokio::net::TcpListener, schemas: Arc<Vec<(String, u32, String)>>) {
+async fn serve(
+    listener: tokio::net::TcpListener,
+    schemas: Arc<Vec<(String, u32, String)>>,
+    logins: Logins,
+) {
     while let Ok((mut socket, _)) = listener.accept().await {
         let schemas = Arc::clone(&schemas);
+        let logins = Arc::clone(&logins);
         tokio::spawn(async move {
             let mut request = Vec::new();
             let mut chunk = [0_u8; READ_CHUNK];
@@ -88,6 +105,13 @@ async fn serve(listener: tokio::net::TcpListener, schemas: Arc<Vec<(String, u32,
             }
             let text = String::from_utf8_lossy(&request);
             let path = text.split_whitespace().nth(1).unwrap_or_default();
+            if let Some(login) = text.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case(AUTHORIZATION)
+                    .then(|| value.trim().to_owned())
+            }) {
+                logins.lock().expect("the logins lock").push(login);
+            }
             let (status, body) = route(path, &schemas);
             let reply = format!(
                 "HTTP/1.1 {status}\r\ncontent-type: application/vnd.schemaregistry.v1+json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

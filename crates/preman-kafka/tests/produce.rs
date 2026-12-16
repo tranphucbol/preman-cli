@@ -274,3 +274,32 @@ fn given_a_registry_when_a_subject_or_id_is_read_then_the_schema_comes_back() {
     assert_eq!(missing.exit_code, Exit::Transport);
     assert!(missing.message.contains("404"), "{}", missing.message);
 }
+
+#[test]
+fn given_a_registry_url_with_a_login_when_read_then_it_is_sent_as_basic_and_never_shown() {
+    let registry = FakeRegistry::start(vec![(
+        "orders-value".to_owned(),
+        7,
+        "\"string\"".to_owned(),
+    )])
+    .unwrap();
+    let url = registry.url().replace("http://", "http://reader:s%40cret@");
+    let certs = TlsCertOptions::default();
+    let client = Registry {
+        url: &url,
+        tls_certs: &certs,
+        timeout_ms: 5_000,
+    };
+    let (found, missing) = runtime().block_on(async {
+        (
+            client.latest("orders-value").await,
+            client.latest("orders-key").await,
+        )
+    });
+    assert_eq!(found.unwrap().id, 7);
+    // base64("reader:s@cret")
+    assert_eq!(registry.logins()[0], "Basic cmVhZGVyOnNAY3JldA==");
+    let missing = format!("{:?}", missing.unwrap_err());
+    assert!(!missing.contains("cret"), "{missing}");
+    assert!(!missing.contains("reader"), "{missing}");
+}

@@ -40,12 +40,25 @@ impl SaslMechanism {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Sasl {
     pub mechanism: SaslMechanism,
     pub username: String,
     pub password: String,
 }
+
+/// The password stays out of a `{:?}`, which a panic or a log line would print.
+impl std::fmt::Debug for Sasl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sasl")
+            .field("mechanism", &self.mechanism)
+            .field("username", &self.username)
+            .field("password", &REDACTED)
+            .finish()
+    }
+}
+
+const REDACTED: &str = "<redacted>";
 
 /// What a connection needs. `tls` is `None` for a plaintext listener.
 pub struct ConnectOptions<'a> {

@@ -486,14 +486,23 @@ pub fn run_group(
                 break 'iterations;
             }
 
-            if !RUNNABLE_KINDS.contains(&entry.kind.as_str()) {
+            let unsupported = if !RUNNABLE_KINDS.contains(&entry.kind.as_str()) {
+                Some(format!("{} is not supported yet", entry.kind))
+            } else if entry.kind == KAFKA_KIND && kafka::is_consumer(entry) {
+                // A consumer is skipped like an unsupported kind, so a folder Postman shares
+                // with consumers in it still runs clean; selected alone it fails (record 124).
+                Some(kafka::CONSUMER_SKIPPED.to_owned())
+            } else {
+                None
+            };
+            if let Some(message) = unsupported {
                 items.push(GroupRunItem {
                     entry: entry.clone(),
                     iteration,
                     status: ItemStatus::Skipped,
                     outcome: None,
                     error: Some(ErrorInfo {
-                        message: format!("{} is not supported yet", entry.kind),
+                        message,
                         details: Vec::new(),
                     }),
                 });
