@@ -177,6 +177,12 @@ descriptor`. See [Protos](protos.md).
   `preman` key; the key's partition as the Java client picks it, headers, SASL `PLAIN` and
   `SCRAM`, and TLS from the same certificate options. `afterProduce` scripts read the written
   records through `pm.response.json()` and `pm.response.messages`
+- Kafka reads from a `kafka-request` in consumer mode, without a consumer group and without
+  committing an offset: Postman's `topics`, `startPosition` and `stopAfter`, plus preman's own
+  `preman` key for a read from the start of the run, a key or value filter, a read that never
+  stops on a count, and protobuf or Avro decoding. `afterConsume` scripts and tests run once the
+  read stops and see the kept records (the newest 10,000) as `pm.response.json()`. A read that
+  keeps nothing before its time is up exits `2`
 - Collections and folders in Postman order
 - Repeated collection runs with JSON or CSV iteration data
 - Postman environments, globals, collection variables, and the
@@ -190,8 +196,7 @@ descriptor`. See [Protos](protos.md).
 - Environment writeback and JSON output for CI
 - JUnit reports for GitLab, Jenkins, and other CI test-report consumers
 
-Streaming gRPC, Kafka consumers, and request kinds other than gRPC, HTTP and Kafka are not
-supported. Unsupported items in a collection run are reported instead of being executed; the
+Streaming gRPC and request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection run are reported instead of being executed; the
 desktop app does not open Kafka requests yet.
 
 See [the reference](../reference.md) for selection rules, variable precedence, protocol behavior,

@@ -48,8 +48,8 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
 ## Highlights
 
 - [Unary gRPC and HTTP](docs/guide/cli.md#what-runs): a request's `.proto` or embedded descriptor;
-  multipart, `urlencoded`, binary and GraphQL bodies; server-sent events. Kafka produce from the
-  CLI, with protobuf and Avro values.
+  multipart, `urlencoded`, binary and GraphQL bodies; server-sent events. Kafka produce and
+  group-free reads from the CLI, with protobuf and Avro values.
 - [Postman's scripts, as written](docs/reference.md#scripts): pre-request, post-response and
   `onMessage`, `pm.test`, `pm.sendRequest`, and Lodash, CryptoJS, Moment and the other common
   libraries.

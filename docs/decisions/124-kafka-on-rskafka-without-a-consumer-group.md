@@ -17,15 +17,30 @@ building the client, the partitioner, produce, the fetchers and the value codecs
   (`beforeProduce`, `afterProduce`) and `messages`, each a `kafka-message` with `topic`, `key` and
   `value` (`contentType` `text`, `json`, `hex` or `base64`, and `content`), `headers`,
   `partition` and `timestamp`. No `key` means the partitioner picks; no `value` is a tombstone.
-  The consumer's `topics`, `startPosition` and `stopAfter` are read too, so the kind is whole,
-  though running a consumer fails with a plain "not yet". preman never rewrites a file it runs,
-  so a file Postman wrote stays one Postman opens.
-- **preman's own fields are one key, `preman`, on a message.** Postman has no way to say that a
+  A consumer is read from Postman's `topics` (`name`, `disabled`, `partitions`, `startOffset`,
+  `endOffset`), `startPosition` (`beginning`, `end`, `timestamp`) and `stopAfter`
+  (`maxRecords`, `maxDurationMs`, `idleMs`, `endPosition`). As in Postman, a consumer without
+  `maxRecords` stops after 1,000 records and `beginning` reads every partition from its first
+  offset. preman never rewrites a file it runs, so a file Postman wrote stays one Postman opens.
+- **preman's own fields are one key, `preman`, on a message or a consumer.** Postman has no way to say that a
   value is protobuf or Avro, so a message may carry
   `preman: { key: …, value: { format: protobuf, proto: <file>, message: <type> } }` or
-  `{ format: avro, subject?: …, schemaId?: … }`; its `content` is then the JSON to encode. That is
-  the only addition. Postman refuses a message with it, so lint warns `kafka-preman-fields` on
-  each one, and a request without it stays valid for both tools.
+  `{ format: avro, subject?: …, schemaId?: … }`; its `content` is then the JSON to encode. Postman's
+  consumer is a strict object too, and has no field for what a test of a flow needs, so a consumer
+  may carry the same key at its top level, with only what Postman cannot say:
+  - `startPosition: run-start`: read from the time the run started, so a flow that produces and
+    then waits for the reply sees the reply and nothing older. Postman's `startPosition` stays,
+    as Postman requires it, and is what Postman reads.
+  - `filter: { key, valueContains }`: keep a record only when its key is the given text, or its
+    value holds it. Both resolve variables.
+  - `stopAfter: never`: the read stops on time only, never on a count.
+  - `key` and `value`: `{ format: text | json | hex | base64 | protobuf | avro }`, protobuf with
+    `proto` and `message`, Avro from the registry by the schema id each record carries. Without
+    them a record is JSON when it parses, text when it prints and base64 otherwise, as Postman
+    shows it.
+
+  These are the only additions. Postman refuses a message or a consumer with `preman`, so lint
+  warns `kafka-preman-fields` on each one, and a request without it stays valid for both tools.
 
 - **Transport.** rskafka's `transport-tls` takes a `rustls::ClientConfig`, and preman hands it the
   one `preman_tls::config::client_config` builds for HTTP and gRPC, so `--ssl-*`, extra CAs and a
@@ -46,8 +61,20 @@ building the client, the partitioner, produce, the fetchers and the value codecs
   chose (earliest, latest, a timestamp, or a number) with plain `Fetch` requests. It never sends
   `JoinGroup`, `SyncGroup` or `OffsetCommit`, so it never takes partitions from a service's
   consumers and never moves their committed offsets.
-- **Memory is bounded at every layer.** These limits are for reads, which come with consumers in
-  the next phase; each constant will live with the code that enforces it:
+- **A read always stops.** It stops on its count (`maxRecords`, one for the first match), when no
+  record arrives for `idleMs`, at `endPosition` or at the topic's `endOffset`, or when its time is
+  up: `maxDurationMs`, else 30 seconds, never more than the CLI's `--timeout-request`, and never
+  more than `READ_CEILING_MS`, 30 minutes. `preman.stopAfter: never` without `maxDurationMs` is a
+  lint error (`kafka-read-unbounded`); run anyway, it reads until the request timeout.
+- **What a read reports.** Scripts and tests run after the read stops: the pre-request chain and
+  `beforeConsume` before it, the post-response chain and `afterConsume` after, with
+  `pm.response.json()` the array of kept records and `pm.response.messages` the same records.
+  `onIncomingMessage` does not run per record; a warning says so. A read that keeps nothing
+  before its time is up, or before it goes idle, fails with exit `2`, like an unreachable broker,
+  an unknown topic or a refused login; the scripts after it still run, and a failed `pm.test`
+  is exit `4`. A folder or collection run reads consumers in their place.
+- **Memory is bounded at every layer.** Each constant lives with the code that enforces it, in
+  `preman-kafka` (`consume.rs`, `ring.rs`, `spill.rs`) and in `preman-history`:
 
 | Layer           | Limit                                                                                         |
 | --------------- | --------------------------------------------------------------------------------------------- |
@@ -59,10 +86,16 @@ building the client, the partitioner, produce, the fetchers and the value codecs
 | To the window   | a frame every 32 ms of at most 500 records or 1 MiB; the page draws 1,000 rows, 500 at a time |
 | Reads           | `CONSUME_READS_PER_WORKSPACE` 32 at once                                                      |
 | CLI and scripts | the same ring; `pm.response.json()` holds up to 10,000 records                                |
+| History         | the newest 500 record previews of a read, in the entry's 10 MB body                           |
 
 A filter or a stop condition runs at the reader, before the ring, so a record nobody asked for
-costs nothing past decoding. The spill directory is per engine process and swept when an engine
-starts.
+costs nothing past decoding. Only a record whose preview was cut goes to the spill file; the rest
+are whole in the ring already. The spill directory is per engine process
+(`<temp>/preman-kafka-spill/pid-<pid>`), deleted when the process ends a read or exits, and swept
+of dead processes' directories when the first read of a process opens it. The engine streams a
+read as `kafka-messages` run events through a `ReadSink`, as HTTP streams through
+`HttpStreamSink`; when a frame would pass its limits the oldest records in it are left out and
+counted as skipped. The CLI only buffers them and prints the kept records when the read stops.
 
 - **Committed tests use a fake broker.** Every committed Kafka test talks to an in-process broker
   built on the `kafka-protocol` crate, on a port the test picks on `localhost`. Nothing committed
@@ -138,9 +171,14 @@ not take the engine down, and a window must not try to draw a million rows.
   preman runs `noauth`, `inherit` and `sasl`; lint marks the rest as errors.
 - rskafka always waits for every in-sync replica, so `acknowledgements: none` or `leader` runs as
   `all`, with a warning that says so.
-- Running a consumer is the next phase; until it lands, a consumer request run on its own fails
-  with exit `1`, and a folder or collection run skips it. To tell a consumer apart the group run
-  reads each Kafka file once more before it runs, because the kind alone does not say the mode.
+- A produce lists the cluster's topics once a run, not once a record, and lists them again only
+  when a topic is missing from what it listed.
+- `run-start` is the time the run began, on preman's clock, against the timestamps records carry.
+  A producer whose clock is behind, or a topic with `LogAppendTime`, can put a reply before it,
+  and the read misses it; `beginning` with a key filter is the slower, certain choice.
+- A consumer that is still reading holds a folder or collection run until it stops.
+- The desktop app does not open a consumer yet; the engine's events for it exist, the page that
+  draws them comes later.
 - lz4 and zstd are C code, compiled like ring and QuickJS already are.
 - Without a group preman cannot show a group's lag or start where a group stopped; a read starts
   from the offset the request names.
