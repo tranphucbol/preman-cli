@@ -12,6 +12,9 @@ node_modules/
 # `build.ts`'s scratch: the bundles before they are wrapped for the sandbox.
 /crates/preman-scripts/js/.build/
 
+# A developer's own settings for live checks, such as the remote Kafka cluster of record 124.
+.env.local
+
 # Plans are working documents; only the template is tracked.
 docs/plans/*
 !docs/plans/TEMPLATE.md

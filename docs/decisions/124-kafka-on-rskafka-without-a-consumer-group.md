@@ -1,0 +1,128 @@
+# 124: Kafka on rskafka, read without a consumer group, in bounded memory
+
+Status: Accepted
+
+## Decision
+
+preman produces to and reads from Kafka with `rskafka` 0.6, a Kafka client written in Rust on
+tokio. A request file with `$kind: kafka-request` is the third kind preman runs, beside
+`grpc-request` and `http-request`; its fields are the next decision. Everything Kafka lives in
+one engine crate, `preman-kafka`: building the client, the partitioner, produce, the fetchers
+and the value codecs.
+
+- **Transport.** rskafka's `transport-tls` takes a `rustls::ClientConfig`, and preman hands it the
+  one `preman_tls::config::client_config` builds for HTTP and gRPC, so `--ssl-*`, extra CAs and a
+  client certificate behave the same on every transport. SASL is rskafka's: `PLAIN`,
+  `SCRAM-SHA-256` and `SCRAM-SHA-512`, over plaintext or TLS.
+- **Compression.** rskafka's default codecs stay on (gzip, lz4, snappy, zstd). preman writes
+  uncompressed records, but a read must decode whatever a Java producer wrote.
+- **Partitioning.** `partition: by-key` is preman's own murmur2, the Java client's
+  `Utils.murmur2` and `toPositive(hash) % partitions`. A record with no key goes to partition 0;
+  preman sends one record, so the Java client's sticky batch has nothing to stick to.
+- **Values.** `json`, `text`, `proto` (through `preman-protobuf`) and `avro`. Avro is written and
+  read in the Confluent wire format, a zero byte and a four-byte schema id before the datum, with
+  the schema fetched from the registry by subject or id; the JSON-to-Avro conversion is preman's,
+  guided by the schema.
+- **Reads never join a consumer group.** A read asks each partition for records from an offset it
+  chose (earliest, latest, a timestamp, or a number) with plain `Fetch` requests. It never sends
+  `JoinGroup`, `SyncGroup` or `OffsetCommit`, so it never takes partitions from a service's
+  consumers and never moves their committed offsets.
+- **Memory is bounded at every layer.** The constants live with the code that enforces them:
+
+| Layer           | Limit                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| Fetch           | `KAFKA_FETCH_PARTITION_BYTES` 1 MiB a partition, `KAFKA_FETCH_BYTES` 4 MiB a request          |
+| Fetch gate      | a fetcher waits while 10,000 records or 8 MiB are buffered and not yet taken                  |
+| Engine ring     | `CONSUME_RING_MESSAGES` 100,000 or 64 MiB a read; older records drop and the gap is reported  |
+| Record in RAM   | `RECORD_PREVIEW_CHARS` 1,024 of each value; the whole value goes to the spill file            |
+| Spill file      | 64 MiB segments, `CONSUME_SPILL_BYTES` 512 MiB a read, stops while the disk has under 1 GiB   |
+| To the window   | a frame every 32 ms of at most 500 records or 1 MiB; the page draws 1,000 rows, 500 at a time |
+| Reads           | `CONSUME_READS_PER_WORKSPACE` 32 at once                                                      |
+| CLI and scripts | the same ring; `pm.response.json()` holds up to 10,000 records                                |
+
+A filter or a stop condition runs at the reader, before the ring, so a record nobody asked for
+costs nothing past decoding. The spill directory is per engine process and swept when an engine
+starts.
+
+- **Committed tests use a fake broker.** Every committed Kafka test talks to an in-process broker
+  built on the `kafka-protocol` crate, on a port the test picks on `localhost`. Nothing committed
+  starts Docker, a compose file or a local Kafka, and CI never reaches a cluster.
+- **Live checks use a remote cluster configured outside the repository.** A live check is a test
+  marked `#[ignore]`, run on purpose with `cargo test -p preman-kafka --test live -- --ignored`.
+  It reads its cluster from the environment: `PREMAN_KAFKA_BROKERS` (unset: the test prints that
+  it skipped and passes), `PREMAN_KAFKA_SASL_MECHANISM`, `PREMAN_KAFKA_USERNAME`,
+  `PREMAN_KAFKA_PASSWORD`, `PREMAN_KAFKA_TLS`, `PREMAN_KAFKA_CA_PEM`, `PREMAN_KAFKA_REGISTRY_URL`
+  and `PREMAN_KAFKA_TOPIC`. They may come from the shell or from `.env.local` at the root of the
+  checkout, which `.gitignore` keeps out of git. A live check writes only to the topic it is given,
+  or to topics it creates under the `preman-live-` prefix and deletes, and never prints a
+  credential.
+- **No company data enters preman.** Code, tests, fixtures, docs, records, commit messages and
+  branch names never carry a real cluster's hostname, address, port, topic, group, subject,
+  username, password, certificate or payload, nor the name of the company or service it belongs
+  to. Examples are neutral: `localhost:9092`, `{{kafkaBrokers}}`, `orders`, `payments.created`.
+
+## Rationale
+
+The spike ran rskafka against a throwaway single-node broker with a schema registry, made for the
+spike and deleted after it, before the choice was made. Every case preman needs round-tripped:
+produce then fetch on plaintext, TLS with preman-tls's config, mutual TLS with the fixture client
+certificate, SASL `PLAIN`, `SCRAM-SHA-256` and `SCRAM-SHA-512` on plaintext and over TLS. A
+missing client certificate, a wrong password, an unreachable broker and an unknown topic each
+came back as a distinct error. The murmur2 partitioner put ten keys, among them an empty-looking
+`0` and a non-ASCII `é漢字`, on the same partitions a real Java `KafkaProducer` 3.9 did. An Avro
+record written in Confluent wire format was decoded by the broker's own registry-aware consumer.
+The spike checked for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-musl`,
+`aarch64-unknown-linux-musl` (C compiled by zig on the dev machine, musl-gcc in CI, as ring
+already is) and `x86_64-pc-windows-msvc` (through `cargo xwin`): every record-076 target.
+
+The alternatives:
+
+- **rdkafka (librdkafka).** The reference client, with every SASL mechanism, idempotence and
+  groups. It is a large C library with its own TLS stack: OpenSSL, not preman-tls, so `--ssl-*`
+  would mean two implementations, and a static musl or Windows build adds OpenSSL and a CMake
+  build to a release that today needs only a C compiler.
+- **A client of our own on `kafka-protocol`.** That crate encodes and decodes every message, and
+  preman's tests use it for an in-process fake broker. A client on it means writing metadata
+  refresh, leader routing, retries, SASL and the record batch codec ourselves: rskafka is that
+  code, already written.
+
+A consumer group was refused because preman is a tool for looking. Joining a service's group
+would rebalance its consumers and, with a commit, move what they read next, on a shared cluster.
+A group of preman's own would leave a group behind on the cluster for every read.
+
+A local broker in Docker was refused for the tests. It is what the spike used, and it proved the
+library; as a test dependency it would put a container runtime on every machine that runs
+`cargo xtask check` and in CI, for cases a fake broker answers byte for byte. The fake broker
+speaks the same protocol through `kafka-protocol`, starts in milliseconds and can return what a
+real cluster rarely does on demand: a leader change, a throttle, a rejected login. What only a
+real cluster can show, a real cluster shows, but the one the developer already has access to,
+named in their own environment. The address and credentials of a work cluster are someone's
+private information, so they stay where the developer keeps them and never in a file git sees.
+
+The memory limits exist because a topic is unbounded. A read left running on a busy topic must
+not take the engine down, and a window must not try to draw a million rows.
+
+## Consequences
+
+- rskafka keeps a record's headers in a `BTreeMap`. Kafka allows the same header key twice and
+  keeps their order; preman sends headers sorted by key, and a repeated key keeps only its last
+  value. A read shows headers in that order too. Lint warns on a repeated header key.
+- A produce returns the offset only. rskafka exposes neither the broker's log-append time nor the
+  leader that took the write, so the produce result shows the partition, the offset and the
+  timestamp preman set.
+- rskafka retries a failed connection, a TLS failure and a rejected login alike until its backoff
+  deadline. preman sets that deadline and names the cause from the error, so a wrong password
+  takes the deadline to report, not a moment.
+- No OAUTHBEARER, GSSAPI (Kerberos) or AWS IAM login in this version, no idempotent or
+  transactional produce, and no record batches of more than one record.
+- lz4 and zstd are C code, compiled like ring and QuickJS already are.
+- Without a group preman cannot show a group's lag or start where a group stopped; a read starts
+  from the offset the request names.
+- A read that outruns the ring loses the oldest records from memory, and says so with a gap; the
+  spill file keeps them until it too reaches its limit.
+- The fake broker is code to keep: each protocol message preman sends needs an answer in it, and
+  a difference between it and a real broker passes the tests until a live check finds it.
+- Live checks run only where someone set the environment, so CI never proves the client against
+  a real broker. A change to the client, the TLS or the login path is not done until a live check
+  passed on the author's machine, and its evidence is described without the cluster's name,
+  address or topics.
