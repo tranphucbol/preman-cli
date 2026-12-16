@@ -3,20 +3,28 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::{Buf, Bytes, BytesMut};
 use kafka_protocol::messages::api_versions_response::ApiVersion;
+use kafka_protocol::messages::fetch_response::{FetchableTopicResponse, PartitionData};
+use kafka_protocol::messages::list_offsets_response::{
+    ListOffsetsPartitionResponse, ListOffsetsTopicResponse,
+};
 use kafka_protocol::messages::metadata_response::{
     MetadataResponseBroker, MetadataResponsePartition, MetadataResponseTopic,
 };
 use kafka_protocol::messages::produce_response::{PartitionProduceResponse, TopicProduceResponse};
 use kafka_protocol::messages::{
-    ApiKey, ApiVersionsResponse, BrokerId, MetadataResponse, ProduceRequest, ProduceResponse,
-    RequestHeader, RequestKind, ResponseHeader, ResponseKind, SaslAuthenticateRequest,
-    SaslAuthenticateResponse, SaslHandshakeRequest, SaslHandshakeResponse, TopicName,
+    ApiKey, ApiVersionsResponse, BrokerId, FetchRequest, FetchResponse, ListOffsetsRequest,
+    ListOffsetsResponse, MetadataResponse, ProduceRequest, ProduceResponse, RequestHeader,
+    RequestKind, ResponseHeader, ResponseKind, SaslAuthenticateRequest, SaslAuthenticateResponse,
+    SaslHandshakeRequest, SaslHandshakeResponse, TopicName,
 };
 use kafka_protocol::protocol::{Decodable, Encodable, StrBytes};
-use kafka_protocol::records::RecordBatchDecoder;
+use kafka_protocol::records::{
+    Compression, Record, RecordBatchDecoder, RecordBatchEncoder, RecordEncodeOptions, TimestampType,
+};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -35,15 +43,35 @@ const SASL_AUTHENTICATION_FAILED: i16 = 58;
 const PLAIN: &str = "PLAIN";
 const LOGIN_REFUSED: &str = "Authentication failed: Invalid username or password";
 /// The versions this broker answers, per API key: what rskafka 0.6 asks for.
-const SUPPORTED: [(ApiKey, i16, i16); 5] = [
+const SUPPORTED: [(ApiKey, i16, i16); 7] = [
     (ApiKey::Produce, 3, 7),
+    (ApiKey::Fetch, 4, 4),
+    (ApiKey::ListOffsets, 1, 3),
     (ApiKey::Metadata, 1, 4),
     (ApiKey::ApiVersions, 0, 3),
     (ApiKey::SaslHandshake, 1, 1),
     (ApiKey::SaslAuthenticate, 0, 2),
 ];
+const OFFSET_OUT_OF_RANGE: i16 = 1;
+/// ListOffsets' sentinels for the log's first and next offset.
+const EARLIEST_TIMESTAMP: i64 = -2;
+const LATEST_TIMESTAMP: i64 = -1;
+/// What ListOffsets answers for a timestamp no record reaches.
+const NO_OFFSET: i64 = -1;
+const RECORD_VERSION: i8 = 2;
+/// How often a fetch with nothing to return looks again before its `max_wait_ms` is up.
+const FETCH_POLL: Duration = Duration::from_millis(5);
 const FRAME_LENGTH: usize = 4;
 const HEADER_PREFIX: usize = 4;
+
+/// A record to append without a producer: what a test seeds a partition with.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Appended {
+    pub key: Option<Vec<u8>>,
+    pub value: Option<Vec<u8>>,
+    pub headers: Vec<(String, Option<Vec<u8>>)>,
+    pub timestamp: i64,
+}
 
 /// One record as the broker stored it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +89,10 @@ pub(crate) struct State {
     partitions: BTreeMap<String, i32>,
     login: Option<(String, String)>,
     logs: BTreeMap<String, Vec<StoredRecord>>,
+    /// Each partition's records, as indexes into its topic's log, in offset order.
+    by_partition: BTreeMap<(String, i32), Vec<usize>>,
+    /// Metadata requests that asked for every topic: what a topic listing costs.
+    listings: usize,
 }
 
 impl State {
@@ -70,7 +102,60 @@ impl State {
             partitions: options.topics.iter().cloned().collect(),
             login: options.plain_login.clone(),
             logs: BTreeMap::new(),
+            by_partition: BTreeMap::new(),
+            listings: 0,
         }
+    }
+
+    pub(crate) fn listings(&self) -> usize {
+        self.listings
+    }
+
+    /// Appends records to one partition as if a producer had written them; returns the first
+    /// offset given.
+    pub(crate) fn append(
+        &mut self,
+        topic: &str,
+        partition: i32,
+        records: impl IntoIterator<Item = Appended>,
+    ) -> i64 {
+        let base = self.next_offset(topic, partition);
+        let log = self.logs.entry(topic.to_owned()).or_default();
+        let index = self
+            .by_partition
+            .entry((topic.to_owned(), partition))
+            .or_default();
+        for (offset, record) in (base..).zip(records) {
+            index.push(log.len());
+            log.push(StoredRecord {
+                partition,
+                offset,
+                key: record.key,
+                value: record.value,
+                headers: record.headers,
+                timestamp: record.timestamp,
+            });
+        }
+        base
+    }
+
+    fn partition_records(
+        &self,
+        topic: &str,
+        partition: i32,
+    ) -> impl Iterator<Item = &StoredRecord> {
+        let log = self.logs.get(topic);
+        self.by_partition
+            .get(&(topic.to_owned(), partition))
+            .into_iter()
+            .flatten()
+            .filter_map(move |index| log.and_then(|log| log.get(*index)))
+    }
+
+    fn knows(&self, topic: &str, partition: i32) -> bool {
+        self.partitions
+            .get(topic)
+            .is_some_and(|count| (0..*count).contains(&partition))
     }
 
     pub(crate) fn records(&self, topic: &str) -> Vec<StoredRecord> {
@@ -78,15 +163,9 @@ impl State {
     }
 
     fn next_offset(&self, topic: &str, partition: i32) -> i64 {
-        self.logs
-            .get(topic)
-            .map(|records| {
-                records
-                    .iter()
-                    .filter(|record| record.partition == partition)
-                    .count()
-            })
-            .unwrap_or_default() as i64
+        self.by_partition
+            .get(&(topic.to_owned(), partition))
+            .map_or(0, Vec::len) as i64
     }
 }
 
@@ -145,7 +224,7 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, state: Arc
         if stream.read_exact(&mut frame).await.is_err() {
             return;
         }
-        let Some(reply) = answer(Bytes::from(frame), &state, &mut session) else {
+        let Some(reply) = answer(Bytes::from(frame), &state, &mut session).await else {
             return;
         };
         let mut out = Vec::with_capacity(FRAME_LENGTH + reply.len());
@@ -163,7 +242,7 @@ struct Session {
 }
 
 /// The encoded response to one request frame; `None` closes the connection.
-fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -> Option<Vec<u8>> {
+async fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -> Option<Vec<u8>> {
     if frame.len() < HEADER_PREFIX {
         return None;
     }
@@ -181,8 +260,16 @@ fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -> Opti
     let response = match request {
         RequestKind::ApiVersions(_) => ResponseKind::ApiVersions(api_versions()),
         RequestKind::Metadata(request) => {
-            let state = state.lock().ok()?;
+            let mut state = state.lock().ok()?;
+            if request.topics.is_none() {
+                state.listings += 1;
+            }
             ResponseKind::Metadata(metadata(&state, request.topics.as_deref()))
+        }
+        RequestKind::Fetch(request) => ResponseKind::Fetch(fetch(state, &request).await?),
+        RequestKind::ListOffsets(request) => {
+            let state = state.lock().ok()?;
+            ResponseKind::ListOffsets(list_offsets(&state, &request))
         }
         RequestKind::Produce(request) => {
             let mut state = state.lock().ok()?;
@@ -274,36 +361,29 @@ fn produce(state: &mut State, request: ProduceRequest) -> ProduceResponse {
                 .into_iter()
                 .map(|data| {
                     let response = PartitionProduceResponse::default().with_index(data.index);
-                    let known = state
-                        .partitions
-                        .get(&name)
-                        .is_some_and(|count| (0..*count).contains(&data.index));
-                    if !known {
+                    if !state.knows(&name, data.index) {
                         return response.with_error_code(UNKNOWN_TOPIC_OR_PARTITION);
                     }
                     let mut records = data.records.unwrap_or_default();
                     let Ok(sets) = RecordBatchDecoder::decode_all(&mut records) else {
                         return response.with_error_code(CORRUPT_MESSAGE);
                     };
-                    let base = state.next_offset(&name, data.index);
-                    let log = state.logs.entry(name.clone()).or_default();
-                    let records = sets.into_iter().flat_map(|set| set.records);
-                    for (offset, record) in (base..).zip(records) {
-                        log.push(StoredRecord {
-                            partition: data.index,
-                            offset,
-                            key: record.key.map(|key| key.to_vec()),
-                            value: record.value.map(|value| value.to_vec()),
-                            headers: record
-                                .headers
-                                .into_iter()
-                                .map(|(key, value)| {
-                                    (key.as_str().to_owned(), value.map(|value| value.to_vec()))
-                                })
-                                .collect(),
-                            timestamp: record.timestamp,
-                        });
-                    }
+                    let records =
+                        sets.into_iter()
+                            .flat_map(|set| set.records)
+                            .map(|record| Appended {
+                                key: record.key.map(|key| key.to_vec()),
+                                value: record.value.map(|value| value.to_vec()),
+                                headers: record
+                                    .headers
+                                    .into_iter()
+                                    .map(|(key, value)| {
+                                        (key.as_str().to_owned(), value.map(|value| value.to_vec()))
+                                    })
+                                    .collect(),
+                                timestamp: record.timestamp,
+                            });
+                    let base = state.append(&name, data.index, records);
                     response.with_error_code(NONE).with_base_offset(base)
                 })
                 .collect();
@@ -313,6 +393,173 @@ fn produce(state: &mut State, request: ProduceRequest) -> ProduceResponse {
         })
         .collect();
     ProduceResponse::default().with_responses(responses)
+}
+
+/// Answers at once when any partition has records past its offset, otherwise looks again until
+/// `max_wait_ms` is up, as a broker holds an empty fetch open.
+async fn fetch(state: &Mutex<State>, request: &FetchRequest) -> Option<FetchResponse> {
+    let deadline =
+        Instant::now() + Duration::from_millis(u64::try_from(request.max_wait_ms).unwrap_or(0));
+    loop {
+        let (response, found) = {
+            let state = state.lock().ok()?;
+            fetch_now(&state, request)
+        };
+        if found || Instant::now() >= deadline {
+            return Some(response);
+        }
+        tokio::time::sleep(FETCH_POLL).await;
+    }
+}
+
+fn fetch_now(state: &State, request: &FetchRequest) -> (FetchResponse, bool) {
+    let mut found = false;
+    let mut budget = usize::try_from(request.max_bytes).unwrap_or(0);
+    let responses = request
+        .topics
+        .iter()
+        .map(|topic| {
+            let name = topic.topic.0.as_str();
+            let partitions = topic
+                .partitions
+                .iter()
+                .map(|wanted| {
+                    let response = PartitionData::default().with_partition_index(wanted.partition);
+                    if !state.knows(name, wanted.partition) {
+                        return response.with_error_code(UNKNOWN_TOPIC_OR_PARTITION);
+                    }
+                    let end = state.next_offset(name, wanted.partition);
+                    let response = response
+                        .with_high_watermark(end)
+                        .with_last_stable_offset(end)
+                        .with_log_start_offset(0);
+                    if wanted.fetch_offset < 0 || wanted.fetch_offset > end {
+                        return response.with_error_code(OFFSET_OUT_OF_RANGE);
+                    }
+                    let limit = usize::try_from(wanted.partition_max_bytes)
+                        .unwrap_or(0)
+                        .min(budget);
+                    let (records, size) = batch(
+                        state
+                            .partition_records(name, wanted.partition)
+                            .skip(usize::try_from(wanted.fetch_offset).unwrap_or(0)),
+                        limit,
+                    );
+                    budget = budget.saturating_sub(size);
+                    found |= !records.is_empty();
+                    let mut encoded = BytesMut::new();
+                    if !records.is_empty()
+                        && RecordBatchEncoder::encode(
+                            &mut encoded,
+                            &records,
+                            &RecordEncodeOptions {
+                                version: RECORD_VERSION,
+                                compression: Compression::None,
+                            },
+                        )
+                        .is_err()
+                    {
+                        return response.with_error_code(CORRUPT_MESSAGE);
+                    }
+                    response
+                        .with_error_code(NONE)
+                        .with_records(Some(encoded.freeze()))
+                })
+                .collect();
+            FetchableTopicResponse::default()
+                .with_topic(topic.topic.clone())
+                .with_partitions(partitions)
+        })
+        .collect();
+    (FetchResponse::default().with_responses(responses), found)
+}
+
+/// The records from the front of `stored` that fit in `limit` bytes, and at least one, as a
+/// broker returns a first record bigger than the limit rather than nothing.
+fn batch<'a>(stored: impl Iterator<Item = &'a StoredRecord>, limit: usize) -> (Vec<Record>, usize) {
+    let mut records = Vec::new();
+    let mut size = 0;
+    for record in stored {
+        let length = record.key.as_ref().map_or(0, Vec::len)
+            + record.value.as_ref().map_or(0, Vec::len)
+            + record
+                .headers
+                .iter()
+                .map(|(key, value)| key.len() + value.as_ref().map_or(0, Vec::len))
+                .sum::<usize>();
+        if !records.is_empty() && size + length > limit {
+            break;
+        }
+        size += length;
+        records.push(Record {
+            transactional: false,
+            control: false,
+            delete_horizon: false,
+            partition_leader_epoch: 0,
+            producer_id: -1,
+            producer_epoch: -1,
+            timestamp_type: TimestampType::Creation,
+            offset: record.offset,
+            sequence: -1,
+            timestamp: record.timestamp,
+            key: record.key.clone().map(Bytes::from),
+            value: record.value.clone().map(Bytes::from),
+            headers: record
+                .headers
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        StrBytes::from_string(key.clone()),
+                        value.clone().map(Bytes::from),
+                    )
+                })
+                .collect(),
+        });
+        if size >= limit {
+            break;
+        }
+    }
+    (records, size)
+}
+
+fn list_offsets(state: &State, request: &ListOffsetsRequest) -> ListOffsetsResponse {
+    let topics = request
+        .topics
+        .iter()
+        .map(|topic| {
+            let name = topic.name.0.as_str();
+            let partitions = topic
+                .partitions
+                .iter()
+                .map(|wanted| {
+                    let response = ListOffsetsPartitionResponse::default()
+                        .with_partition_index(wanted.partition_index);
+                    if !state.knows(name, wanted.partition_index) {
+                        return response.with_error_code(UNKNOWN_TOPIC_OR_PARTITION);
+                    }
+                    let end = state.next_offset(name, wanted.partition_index);
+                    let (offset, timestamp) = match wanted.timestamp {
+                        EARLIEST_TIMESTAMP => (0, NO_OFFSET),
+                        LATEST_TIMESTAMP => (end, NO_OFFSET),
+                        at => state
+                            .partition_records(name, wanted.partition_index)
+                            .find(|record| record.timestamp >= at)
+                            .map_or((NO_OFFSET, NO_OFFSET), |record| {
+                                (record.offset, record.timestamp)
+                            }),
+                    };
+                    response
+                        .with_error_code(NONE)
+                        .with_offset(offset)
+                        .with_timestamp(timestamp)
+                })
+                .collect();
+            ListOffsetsTopicResponse::default()
+                .with_name(topic.name.clone())
+                .with_partitions(partitions)
+        })
+        .collect();
+    ListOffsetsResponse::default().with_topics(topics)
 }
 
 fn handshake(request: &SaslHandshakeRequest, session: &mut Session) -> SaslHandshakeResponse {

@@ -1,9 +1,10 @@
 //! An in-process Kafka broker for tests (record 124): one node that answers the requests a
-//! producer sends (ApiVersions, Metadata, Produce, and a SASL PLAIN login) and keeps every record
-//! it is given in memory. A second listener plays a Confluent schema registry.
+//! producer and a group-less reader send (ApiVersions, Metadata, Produce, Fetch, ListOffsets,
+//! and a SASL PLAIN login) and keeps every record it is given in memory. A second listener plays
+//! a Confluent schema registry.
 //!
-//! It is not Kafka. It has no replication, no fetch and no groups; it exists so preman's Kafka
-//! tests run without Docker and without a cluster.
+//! It is not Kafka. It has no replication, no compression, no retention and no groups; it
+//! exists so preman's Kafka tests run without Docker and without a cluster.
 
 mod broker;
 mod registry;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use broker::State;
-pub use broker::StoredRecord;
+pub use broker::{Appended, StoredRecord};
 pub use registry::FakeRegistry;
 use tokio::sync::oneshot;
 
@@ -76,6 +77,28 @@ impl FakeBroker {
     /// `127.0.0.1:<port>`, as a bootstrap server.
     pub fn address(&self) -> String {
         self.address.to_string()
+    }
+
+    /// Appends records to one partition without a producer, for a test that needs a full topic
+    /// fast; returns the first offset they took.
+    pub fn append(
+        &self,
+        topic: &str,
+        partition: i32,
+        records: impl IntoIterator<Item = Appended>,
+    ) -> i64 {
+        self.state
+            .lock()
+            .map(|mut state| state.append(topic, partition, records))
+            .unwrap_or_default()
+    }
+
+    /// How many times a client asked for every topic's metadata.
+    pub fn topic_listings(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.listings())
+            .unwrap_or_default()
     }
 
     /// Every record written to `topic`, in the order they arrived.
