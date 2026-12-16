@@ -7,7 +7,7 @@ use preman_errors::Exit;
 use preman_kafka::partition::partition_for_key;
 use preman_kafka::registry::Registry;
 use preman_kafka::{
-    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, connect, produce,
+    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, Topics, connect, produce,
 };
 use preman_kafka_fake::{FakeBroker, FakeBrokerOptions, FakeRegistry};
 use preman_tls::certs::TlsCertOptions;
@@ -67,9 +67,16 @@ fn given_a_keyed_record_when_produced_then_it_lands_where_the_java_client_would_
         let mut outgoing = record(Some("user-42"), "{\"id\": 1}");
         outgoing.headers = vec![("trace".to_owned(), b"t-1".to_vec())];
         outgoing.timestamp_ms = Some(1_700_000_000_000);
-        produce(&client, "", outgoing, Compression::None, TIMEOUT)
-            .await
-            .unwrap()
+        produce(
+            &client,
+            "",
+            &mut Topics::default(),
+            outgoing,
+            Compression::None,
+            TIMEOUT,
+        )
+        .await
+        .unwrap()
     });
     assert_eq!(written.partition, partition_for_key(b"user-42", PARTITIONS));
     assert_eq!(written.offset, 0);
@@ -95,9 +102,16 @@ fn given_two_records_on_one_partition_when_produced_then_the_offsets_count_up() 
         for value in ["a", "b"] {
             let mut outgoing = record(None, value);
             outgoing.partition = Some(2);
-            let written = produce(&client, "", outgoing, Compression::None, TIMEOUT)
-                .await
-                .unwrap();
+            let written = produce(
+                &client,
+                "",
+                &mut Topics::default(),
+                outgoing,
+                Compression::None,
+                TIMEOUT,
+            )
+            .await
+            .unwrap();
             offsets.push((written.partition, written.offset));
         }
         offsets
@@ -114,9 +128,16 @@ fn given_no_key_and_no_value_when_produced_then_a_tombstone_goes_to_partition_ze
             topic: TOPIC.to_owned(),
             ..OutgoingRecord::default()
         };
-        produce(&client, "", outgoing, Compression::None, TIMEOUT)
-            .await
-            .unwrap()
+        produce(
+            &client,
+            "",
+            &mut Topics::default(),
+            outgoing,
+            Compression::None,
+            TIMEOUT,
+        )
+        .await
+        .unwrap()
     });
     assert_eq!(written.partition, 0);
     assert_eq!(broker.records(TOPIC)[0].value, None);
@@ -129,14 +150,28 @@ fn given_an_unknown_topic_or_partition_when_produced_then_it_is_a_transport_fail
         let client = connect(plain(broker.address())).await.unwrap();
         let mut missing = record(None, "x");
         missing.topic = "payments.created".to_owned();
-        let unknown = produce(&client, "", missing, Compression::None, TIMEOUT)
-            .await
-            .unwrap_err();
+        let unknown = produce(
+            &client,
+            "",
+            &mut Topics::default(),
+            missing,
+            Compression::None,
+            TIMEOUT,
+        )
+        .await
+        .unwrap_err();
         let mut far = record(None, "x");
         far.partition = Some(PARTITIONS);
-        let outside = produce(&client, "", far, Compression::None, TIMEOUT)
-            .await
-            .unwrap_err();
+        let outside = produce(
+            &client,
+            "",
+            &mut Topics::default(),
+            far,
+            Compression::None,
+            TIMEOUT,
+        )
+        .await
+        .unwrap_err();
         (unknown, outside)
     });
     assert_eq!(unknown.exit_code, Exit::Transport);
@@ -169,7 +204,15 @@ fn given_a_plain_login_when_the_password_is_right_or_wrong_then_only_the_right_o
     };
     let (good, bad) = runtime().block_on(async {
         let client = connect(login("secret")).await.unwrap();
-        let good = produce(&client, "", record(None, "x"), Compression::None, TIMEOUT).await;
+        let good = produce(
+            &client,
+            "",
+            &mut Topics::default(),
+            record(None, "x"),
+            Compression::None,
+            TIMEOUT,
+        )
+        .await;
         let bad = connect(login("wrong")).await.map(|_| ());
         (good, bad)
     });
@@ -302,4 +345,26 @@ fn given_a_registry_url_with_a_login_when_read_then_it_is_sent_as_basic_and_neve
     let missing = format!("{:?}", missing.unwrap_err());
     assert!(!missing.contains("cret"), "{missing}");
     assert!(!missing.contains("reader"), "{missing}");
+}
+
+#[test]
+fn given_many_records_when_produced_with_one_topic_list_then_the_cluster_lists_its_topics_once() {
+    let broker = broker(FakeBrokerOptions::default());
+    let after_first = runtime().block_on(async {
+        let client = connect(plain(broker.address())).await.unwrap();
+        let mut topics = Topics::default();
+        let mut after_first = 0;
+        for index in 0..5 {
+            let outgoing = record(Some(&format!("key-{index}")), "x");
+            produce(&client, "", &mut topics, outgoing, Compression::None, TIMEOUT)
+                .await
+                .unwrap();
+            if index == 0 {
+                after_first = broker.topic_listings();
+            }
+        }
+        after_first
+    });
+    assert_eq!(broker.records(TOPIC).len(), 5);
+    assert_eq!(broker.topic_listings(), after_first);
 }

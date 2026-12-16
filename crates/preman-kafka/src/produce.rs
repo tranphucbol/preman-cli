@@ -11,6 +11,7 @@ use rskafka::record::Record;
 
 use crate::client::timed_out;
 use crate::partition::{UNKEYED_PARTITION, partition_for_key};
+use crate::topics::Topics;
 
 /// Postman's `settings.compression` values.
 pub const COMPRESSIONS: [&str; 5] = ["none", "gzip", "snappy", "lz4", "zstd"];
@@ -76,11 +77,12 @@ pub struct WrittenRecord {
 pub async fn produce(
     client: &Client,
     brokers: &str,
+    topics: &mut Topics,
     record: OutgoingRecord,
     compression: Compression,
     timeout: Duration,
 ) -> Result<WrittenRecord, PremanError> {
-    match tokio::time::timeout(timeout, produce_now(client, record, compression)).await {
+    match tokio::time::timeout(timeout, produce_now(client, topics, record, compression)).await {
         Ok(result) => result,
         Err(_) => Err(timed_out(brokers, timeout)),
     }
@@ -94,10 +96,11 @@ pub fn is_timestamp(ms: i64) -> bool {
 
 async fn produce_now(
     client: &Client,
+    topics: &mut Topics,
     record: OutgoingRecord,
     compression: Compression,
 ) -> Result<WrittenRecord, PremanError> {
-    let partitions = partition_count(client, &record.topic).await?;
+    let partitions = topics.partitions(client, &record.topic).await?;
     let partition = match record.partition {
         Some(partition) if partition < 0 || partition >= partitions => {
             return Err(PremanError::new(format!(
@@ -144,23 +147,6 @@ async fn produce_now(
         offset,
         timestamp_ms,
     })
-}
-
-async fn partition_count(client: &Client, topic: &str) -> Result<i32, PremanError> {
-    let topics = client
-        .list_topics()
-        .await
-        .map_err(|error| broker_error(topic, &error.to_string()))?;
-    let found = topics.iter().find(|candidate| candidate.name == topic);
-    match found {
-        Some(found) if !found.partitions.is_empty() => {
-            Ok(i32::try_from(found.partitions.len()).unwrap_or(i32::MAX))
-        }
-        _ => Err(PremanError::new(format!(
-            "topic \"{topic}\" does not exist on the Kafka cluster"
-        ))
-        .with_exit_code(Exit::Transport)),
-    }
 }
 
 fn broker_error(topic: &str, cause: &str) -> PremanError {

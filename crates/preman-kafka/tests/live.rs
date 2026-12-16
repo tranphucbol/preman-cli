@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use preman_kafka::registry::Registry;
 use preman_kafka::{
-    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, connect, produce,
+    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, Topics, connect, produce,
 };
 use preman_tls::certs::TlsCertOptions;
 
@@ -114,6 +114,7 @@ fn given_a_live_cluster_when_a_record_is_produced_then_the_broker_acknowledges_i
         let written = produce(
             &client,
             &brokers.join(", "),
+            &mut Topics::default(),
             OutgoingRecord {
                 topic: topic.clone(),
                 key: Some(b"preman-live".to_vec()),

@@ -12,7 +12,7 @@ use preman_kafka::content::{CONTENT_TYPES, ContentType, content_bytes, parse_jso
 use preman_kafka::produce::COMPRESSIONS;
 use preman_kafka::registry::{Registry, RegistrySchema};
 use preman_kafka::{
-    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, WrittenRecord, avro,
+    Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, Topics, WrittenRecord, avro,
     client::SASL_MECHANISMS, connect, produce, protobuf,
 };
 use preman_scripts::chain::{
@@ -340,8 +340,19 @@ pub(crate) fn run_kafka_request(
             timeout,
         })
         .await?;
+        let mut topics = Topics::default();
         for record in records {
-            written.push(produce(&client, &brokers_label, record, compression, timeout).await?);
+            written.push(
+                produce(
+                    &client,
+                    &brokers_label,
+                    &mut topics,
+                    record,
+                    compression,
+                    timeout,
+                )
+                .await?,
+            );
         }
         Ok::<(), PremanError>(())
     };

@@ -9,6 +9,8 @@ pub mod partition;
 pub mod produce;
 pub mod protobuf;
 pub mod registry;
+pub mod topics;
 
 pub use client::{ConnectOptions, Sasl, SaslMechanism, connect};
 pub use produce::{Compression, OutgoingRecord, WrittenRecord, produce};
+pub use topics::Topics;
