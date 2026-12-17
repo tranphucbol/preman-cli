@@ -15,9 +15,13 @@ use preman_tls::certs::TlsCertOptions;
 const TOPIC: &str = "orders";
 const PARTITIONS: i32 = 3;
 const TIMEOUT: Duration = Duration::from_secs(5);
-/// A refused login is retried until the deadline (record 124), so the tests that expect one
-/// keep it short.
+/// An unreachable broker or a failed handshake is retried until the deadline (record 124), so
+/// the tests that expect one keep it short.
 const SHORT_TIMEOUT: Duration = Duration::from_millis(800);
+/// A connect deadline no test should come near: what must fail fast fails well before it.
+const LONG_TIMEOUT: Duration = Duration::from_secs(30);
+/// What the fake broker says when it refuses a login.
+const FAKE_REFUSAL: &str = "Authentication failed: Invalid username or password";
 
 fn broker(options: FakeBrokerOptions) -> FakeBroker {
     FakeBroker::start(FakeBrokerOptions {
@@ -226,6 +230,48 @@ fn given_a_plain_login_when_the_password_is_right_or_wrong_then_only_the_right_o
     );
     assert!(
         !bad.details.join("\n").contains("wrong"),
+        "the password leaked"
+    );
+}
+
+#[test]
+fn given_a_wrong_password_and_a_long_deadline_when_connecting_then_it_fails_at_once_with_the_brokers_reason()
+ {
+    let broker = broker(FakeBrokerOptions {
+        plain_login: Some(("alice".to_owned(), "secret".to_owned())),
+        ..FakeBrokerOptions::default()
+    });
+    let started = std::time::Instant::now();
+    let error = runtime()
+        .block_on(connect(ConnectOptions {
+            brokers: vec![broker.address()],
+            tls: None,
+            sasl: Some(Sasl {
+                mechanism: SaslMechanism::Plain,
+                username: "alice".to_owned(),
+                password: "wrong".to_owned(),
+            }),
+            timeout: LONG_TIMEOUT,
+        }))
+        .map(|_| ())
+        .unwrap_err();
+    let waited = started.elapsed();
+    assert_eq!(error.exit_code, Exit::Transport);
+    assert!(
+        error.message.ends_with("refused the SASL login"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        error.details.first().map(String::as_str),
+        Some(FAKE_REFUSAL)
+    );
+    assert!(
+        waited < SHORT_TIMEOUT,
+        "a refused login was retried for {waited:?}"
+    );
+    assert!(
+        !error.details.join("\n").contains("wrong"),
         "the password leaked"
     );
 }

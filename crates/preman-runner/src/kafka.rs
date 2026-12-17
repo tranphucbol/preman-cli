@@ -98,6 +98,10 @@ const WRITTEN_STATUS: &str = "WRITTEN";
 pub(crate) const JSON_CONTENT_TYPE: &str = "application/json";
 /// Used when the run gives no exchange timeout: rskafka would otherwise retry for ever.
 pub(crate) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+/// The longest a connection may take, whatever the exchange timeout. rskafka retries a refused
+/// connection until its deadline, so under the window's ten-minute request timeout a mistyped
+/// broker would pass for a slow one for ten minutes.
+pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
 /// librdkafka's acknowledgement Postman writes when it writes none.
 const ALL_ACKNOWLEDGEMENTS: &str = "all";
 const SKIPPED_NOT_WRITTEN: &str = "afterProduce scripts skipped: the messages were not written";
@@ -253,6 +257,7 @@ pub(crate) fn run_kafka_request(
     }
     let started = Instant::now();
     let timeout = Duration::from_millis(timeout_ms);
+    let connect_timeout = connection.connect_timeout();
     let records: Vec<OutgoingRecord> = encoded.iter().map(|m| m.record.clone()).collect();
     let mut written: Vec<WrittenRecord> = Vec::new();
     let result = match unencoded {
@@ -263,7 +268,7 @@ pub(crate) fn run_kafka_request(
                     brokers: brokers.clone(),
                     tls,
                     sasl,
-                    timeout,
+                    timeout: connect_timeout,
                 })
                 .await?;
                 let mut topics = Topics::default();
@@ -491,6 +496,11 @@ impl Connection {
 
     pub(crate) fn certs<'a>(&'a self, options: &'a RunOptions<'_>) -> &'a TlsCertOptions {
         self.insecure_certs.as_ref().unwrap_or(&options.tls_certs)
+    }
+
+    /// How long connecting may take: the exchange timeout, at most [`CONNECT_TIMEOUT_MS`].
+    pub(crate) fn connect_timeout(&self) -> Duration {
+        Duration::from_millis(self.timeout_ms.min(CONNECT_TIMEOUT_MS))
     }
 
     /// The certificates to connect with, `None` without TLS.
@@ -979,4 +989,32 @@ fn sent_message(message: &Encoded) -> Json {
             .map(|(key, value)| json!({ "key": key, "value": value }))
             .collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connection(timeout_ms: u64) -> Connection {
+        Connection {
+            secure: false,
+            sasl: None,
+            insecure_certs: None,
+            timeout_ms,
+            registry_url: None,
+        }
+    }
+
+    #[test]
+    fn given_the_windows_long_request_timeout_when_connecting_then_a_connection_waits_at_most_the_cap()
+     {
+        assert_eq!(
+            connection(600_000).connect_timeout(),
+            Duration::from_millis(CONNECT_TIMEOUT_MS)
+        );
+        assert_eq!(
+            connection(2_000).connect_timeout(),
+            Duration::from_millis(2_000)
+        );
+    }
 }

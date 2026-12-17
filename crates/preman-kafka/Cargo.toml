@@ -24,6 +24,9 @@ serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"
 # Free disk space under the spill directory, and whether the process that left one is alive.
 sysinfo = { version = "0.37", default-features = false, features = ["disk", "system"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "sync"] }
+# rskafka retries a refused login until its deadline and keeps the broker's reason only in a log
+# event; a subscriber scoped to the connect hears both and stops at once (record 124).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 url.workspace = true
 
 [dev-dependencies]

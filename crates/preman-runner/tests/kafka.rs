@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_kafka_fake::{FakeBroker, FakeBrokerOptions, FakeRegistry};
@@ -12,6 +14,14 @@ use preman_scripts::tests::TestStatus;
 use support::{Clone, Failure};
 
 const TIMEOUT_MS: u64 = 5_000;
+/// The CLI's request timeout when none is given: ten minutes, far past the connect cap.
+const CLI_TIMEOUT_MS: u64 = 600_000;
+/// The connect cap of record 124.
+const CONNECT_CAP: Duration = Duration::from_secs(10);
+/// How long past the connect cap an unreachable broker may take to be reported.
+const CAP_SLACK: Duration = Duration::from_secs(5);
+/// What the fake broker says when it refuses a login.
+const FAKE_REFUSAL: &str = "Authentication failed: Invalid username or password";
 const ORDERS: &str = "orders";
 const ORDER_PARTITIONS: i32 = 3;
 const PAYMENTS: &str = "payments.created";
@@ -40,11 +50,20 @@ fn broker(plain_login: Option<(&str, &str)>) -> Result<FakeBroker, Failure> {
 }
 
 fn run(ws: &Clone, selector: &str, vars: &[(&str, &str)]) -> RunSelectionResult {
+    run_within(ws, selector, vars, TIMEOUT_MS)
+}
+
+fn run_within(
+    ws: &Clone,
+    selector: &str,
+    vars: &[(&str, &str)],
+    timeout_ms: u64,
+) -> RunSelectionResult {
     let args = RunSelectionArgs {
         dir: ws.root(),
         selector: Some(selector.to_owned()),
         cert_base_dir: ws.root(),
-        timeout_ms: TIMEOUT_MS,
+        timeout_ms,
         script_timeout_ms: TIMEOUT_MS,
         vars: vars
             .iter()
@@ -276,6 +295,77 @@ fn given_a_sasl_plain_login_when_run_then_it_writes_and_a_wrong_password_exits_t
 }
 
 #[test]
+fn given_the_clis_ten_minute_timeout_and_a_wrong_password_when_run_then_it_exits_two_at_once_with_the_brokers_reason()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(Some(("shop", "secret")))?;
+    let file = std::fs::read_to_string(ws.path(ORDER_CREATED))?;
+    let with_auth = file.replace(
+        "mode: producer\n",
+        "mode: producer\nauth:\n  type: sasl\n  credentials:\n    mechanism: plain\n    username: shop\n    password: nope\n",
+    );
+    std::fs::write(ws.path(ORDER_CREATED), with_auth)?;
+
+    let started = Instant::now();
+    let result = run_within(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &broker.address())],
+        CLI_TIMEOUT_MS,
+    );
+    let waited = started.elapsed();
+
+    assert_eq!(result.exit_code, Exit::Transport);
+    let failure = kafka(&result).failure.as_ref().expect("a refused login");
+    assert!(
+        failure.message.contains("refused the SASL login"),
+        "{failure:?}"
+    );
+    assert!(
+        failure.details.iter().any(|detail| detail == FAKE_REFUSAL),
+        "{failure:?}"
+    );
+    assert!(
+        waited < CAP_SLACK,
+        "a refused login was retried for {waited:?}"
+    );
+    assert!(broker.records(ORDERS).is_empty());
+    Ok(())
+}
+
+#[test]
+fn given_the_clis_ten_minute_timeout_and_no_broker_when_run_then_it_gives_up_at_the_connect_cap()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+
+    let started = Instant::now();
+    let result = run_within(
+        &ws,
+        "shop/Order Created",
+        &[("kafkaBrokers", &closed.to_string())],
+        CLI_TIMEOUT_MS,
+    );
+    let waited = started.elapsed();
+
+    assert_eq!(result.exit_code, Exit::Transport);
+    let failure = kafka(&result)
+        .failure
+        .as_ref()
+        .expect("a transport failure");
+    assert!(
+        failure.message.starts_with("could not connect to Kafka at")
+            || failure.message.ends_with("did not answer within 10000 ms"),
+        "{failure:?}"
+    );
+    assert!(
+        waited < CONNECT_CAP + CAP_SLACK,
+        "an unreachable broker held the run for {waited:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn given_a_collection_that_produces_then_consumes_when_run_then_the_consumers_read_what_it_wrote()
 -> Result<(), Failure> {
     let ws = kafka_ws()?;
@@ -317,13 +407,13 @@ fn given_a_collection_that_produces_then_consumes_when_run_then_the_consumers_re
         Some(RunOutcome::Kafka(kafka)) => kafka.read.as_ref().expect("a read"),
         other => panic!("expected a Kafka outcome, got {other:?}"),
     };
-    let ids: Vec<&str> = feed
-        .messages
+    let messages = feed.messages();
+    let ids: Vec<&str> = messages
         .iter()
         .filter_map(|message| message["key"].as_str())
         .collect();
-    assert_eq!(ids.len(), 2, "the two keyed orders: {:?}", feed.messages);
-    assert_eq!(feed.messages.len(), 3, "the three orders the run wrote");
+    assert_eq!(ids.len(), 2, "the two keyed orders: {messages:?}");
+    assert_eq!(messages.len(), 3, "the three orders the run wrote");
     let reply = match &group.items[5].outcome {
         Some(RunOutcome::Kafka(kafka)) => kafka,
         other => panic!("expected a Kafka outcome, got {other:?}"),
