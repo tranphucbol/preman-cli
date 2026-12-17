@@ -3,8 +3,9 @@
 //! and a SASL PLAIN login) and keeps every record it is given in memory. A second listener plays
 //! a Confluent schema registry.
 //!
-//! It is not Kafka. It has no replication, no compression, no retention and no groups; it
-//! exists so preman's Kafka tests run without Docker and without a cluster.
+//! It is not Kafka. It has no replication, no compression and no groups, and of retention and
+//! transactions only what a test asks for by hand; it exists so preman's Kafka tests run without
+//! Docker and without a cluster.
 
 mod broker;
 mod registry;
@@ -91,6 +92,45 @@ impl FakeBroker {
             .lock()
             .map(|mut state| state.append(topic, partition, records))
             .unwrap_or_default()
+    }
+
+    /// Appends records inside a transaction left open: the high watermark counts them, but a
+    /// read-committed reader sees nothing from the first of them on, and ListOffsets' latest
+    /// answers that offset, until [`Self::commit`]. Returns the first offset they took.
+    pub fn append_in_transaction(
+        &self,
+        topic: &str,
+        partition: i32,
+        records: impl IntoIterator<Item = Appended>,
+    ) -> i64 {
+        self.state
+            .lock()
+            .map(|mut state| state.append_in_transaction(topic, partition, records))
+            .unwrap_or_default()
+    }
+
+    /// Commits the partition's open transaction: its commit marker takes the next offset, and a
+    /// reader never sees it. Returns the marker's offset.
+    pub fn commit(&self, topic: &str, partition: i32) -> i64 {
+        self.state
+            .lock()
+            .map(|mut state| state.commit(topic, partition))
+            .unwrap_or_default()
+    }
+
+    /// As retention would: the next Fetch request first deletes the partition's records before
+    /// `before`, so a reader that already chose an offset under it finds it gone.
+    pub fn expire_on_next_fetch(&self, topic: &str, partition: i32, before: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.expire_on_next_fetch(topic, partition, before);
+        }
+    }
+
+    /// Gives `topic` this many partitions, as adding partitions to a live topic does.
+    pub fn set_partitions(&self, topic: &str, count: i32) {
+        if let Ok(mut state) = self.state.lock() {
+            state.set_partitions(topic, count);
+        }
     }
 
     /// How many times a client asked for every topic's metadata.

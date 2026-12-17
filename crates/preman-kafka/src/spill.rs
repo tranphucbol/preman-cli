@@ -48,6 +48,13 @@ pub struct SpillRef {
     length: u64,
 }
 
+impl SpillRef {
+    /// What reading the record back costs: its bytes on disk, known before it is read.
+    pub fn bytes(&self) -> u64 {
+        self.length
+    }
+}
+
 /// How free space is measured; a test swaps in its own.
 pub type FreeSpace = fn(&Path) -> Option<u64>;
 
@@ -78,8 +85,24 @@ struct DirGuard {
 
 impl Drop for DirGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        // Under the lock, and only when no newer guard holds the path: between this guard's last
+        // handle going and this running, a read starting on another thread may have made a new
+        // guard for the same directory and opened its read in it.
+        let dirs = process_dirs();
+        let taken = dirs
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|guard| guard.path == self.path);
+        if !taken {
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
+}
+
+fn process_dirs() -> std::sync::MutexGuard<'static, Vec<Weak<DirGuard>>> {
+    PROCESS_DIRS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// This process's spill directory under `base`. Every handle in a process shares one directory,
@@ -95,12 +118,13 @@ impl SpillDir {
     /// that no handle holds was left by an earlier process the system gave the same pid, and is
     /// cleared.
     pub fn for_process(base: &Path) -> Self {
+        Self::for_process_in(&mut process_dirs(), base)
+    }
+
+    fn for_process_in(dirs: &mut Vec<Weak<DirGuard>>, base: &Path) -> Self {
         let path = base
             .join(SPILL_ROOT)
             .join(format!("{PROCESS_PREFIX}{}", std::process::id()));
-        let mut dirs = PROCESS_DIRS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         dirs.retain(|dir| dir.strong_count() > 0);
         if let Some(guard) = dirs
             .iter()
@@ -134,6 +158,7 @@ impl SpillDir {
             since_free_check: FREE_CHECK_BYTES,
             stopped: None,
             removed_bytes: 0,
+            oversized: 0,
         })
     }
 }
@@ -211,6 +236,8 @@ pub struct Spill {
     since_free_check: u64,
     stopped: Option<SpillStopped>,
     removed_bytes: u64,
+    /// Records not written because one alone passes the read's limit.
+    oversized: u64,
 }
 
 impl std::fmt::Debug for Spill {
@@ -225,13 +252,20 @@ impl std::fmt::Debug for Spill {
 }
 
 impl Spill {
-    /// Writes `record`; `None` once the spill has stopped.
+    /// Writes `record`; `None` once the spill has stopped, or when the record alone is bigger
+    /// than the read may keep on disk.
     pub fn write(&mut self, record: &RawRecord) -> Option<SpillRef> {
         if self.stopped.is_some() {
             return None;
         }
         let encoded = encode(record);
         let length = encoded.len() as u64;
+        // Trimming keeps the newest segment, so a record past the limit would stay on disk
+        // whole and the read would hold more than its limit.
+        if length > self.limits.read_bytes {
+            self.oversized += 1;
+            return None;
+        }
         if self.since_free_check >= FREE_CHECK_BYTES {
             self.since_free_check = 0;
             if let Some(free) = (self.limits.free_space)(&self.path)
@@ -328,6 +362,25 @@ impl Spill {
 
     pub fn stopped(&self) -> Option<&SpillStopped> {
         self.stopped.as_ref()
+    }
+
+    /// Records left out because each alone is bigger than the read may keep on disk.
+    pub fn oversized(&self) -> u64 {
+        self.oversized
+    }
+
+    /// The warning for [`Self::oversized`] records, once a read.
+    pub fn oversized_message(&self) -> Option<String> {
+        (self.oversized > 0).then(|| {
+            format!(
+                "{} record{} bigger than the {} MiB a read keeps on disk; {} keep{} the preview only",
+                self.oversized,
+                if self.oversized == 1 { " was" } else { "s were" },
+                self.limits.read_bytes / MIB,
+                if self.oversized == 1 { "it" } else { "they" },
+                if self.oversized == 1 { "s" } else { "" },
+            )
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -532,6 +585,54 @@ mod tests {
         let path = base.path().join(SPILL_ROOT);
         drop(spill);
         assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn given_a_record_bigger_than_the_read_limit_when_written_then_it_is_left_out_and_counted() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = SpillDir::for_process(base.path());
+        let mut spill = dir.open(limits(10_000, 30_000, plenty)).unwrap();
+        let small = spill.write(&record(1_000)).unwrap();
+        assert_eq!(spill.write(&record(40_000)), None);
+        assert_eq!(spill.write(&record(50_000)), None);
+        assert!(spill.bytes() <= 30_000);
+        assert_eq!(spill.oversized(), 2);
+        assert_eq!(spill.stopped(), None);
+        assert_eq!(spill.read(small).unwrap(), Some(record(1_000)));
+        assert!(spill.write(&record(1_000)).is_some());
+        let message = spill.oversized_message().unwrap();
+        assert!(message.starts_with("2 records were bigger"), "{message}");
+    }
+
+    #[test]
+    fn given_a_spilled_record_when_referenced_then_its_size_is_known_before_reading() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = SpillDir::for_process(base.path());
+        let mut spill = dir.open(SpillLimits::default()).unwrap();
+        let at = spill.write(&record(5_000)).unwrap();
+        assert_eq!(at.bytes(), encode(&record(5_000)).len() as u64);
+    }
+
+    #[test]
+    fn given_a_read_starting_while_the_last_guard_is_dropped_when_both_finish_then_the_new_read_keeps_its_directory()
+     {
+        let base = tempfile::tempdir().unwrap();
+        let old = SpillDir::for_process(base.path());
+        let watched = Arc::downgrade(&old.guard);
+        // Hold the lock as a starting read does, while another thread drops the last handle of
+        // the old guard: its delete waits, and must then leave the new guard's directory alone.
+        let mut dirs = process_dirs();
+        let dropping = std::thread::spawn(move || drop(old));
+        while watched.strong_count() > 0 {
+            std::thread::yield_now();
+        }
+        let new = SpillDir::for_process_in(&mut dirs, base.path());
+        let mut spill = new.open(SpillLimits::default()).unwrap();
+        drop(dirs);
+        dropping.join().unwrap();
+        assert!(spill.path().exists());
+        let at = spill.write(&record(10)).unwrap();
+        assert_eq!(spill.read(at).unwrap(), Some(record(10)));
     }
 
     #[test]

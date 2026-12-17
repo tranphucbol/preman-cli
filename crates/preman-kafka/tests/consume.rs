@@ -2,9 +2,10 @@
 //! stop conditions, and the bounds on memory under a flood.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use preman_errors::Exit;
+use preman_http::transport::AbortSignal;
 use preman_kafka::consume::{
     KAFKA_BUFFERED_BYTES, KAFKA_BUFFERED_MESSAGES, MessageBatch, ReadContext, ReadFilter,
     ReadLimits, ReadOutcome, ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason,
@@ -20,6 +21,7 @@ use preman_kafka::{ConnectOptions, Topics, avro, connect};
 use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions, FakeRegistry};
 use preman_tls::certs::TlsCertOptions;
 use serde_json::json;
+use tokio::sync::Semaphore;
 
 const TOPIC: &str = "orders";
 const PARTITIONS: i32 = 3;
@@ -94,6 +96,7 @@ struct Read<'a> {
     sink: Option<&'a mut (dyn ReadSink + 'a)>,
     spill: Option<preman_kafka::spill::Spill>,
     registry: Option<&'a Registry<'a>>,
+    cancel: Option<&'a AbortSignal>,
 }
 
 async fn run_read(
@@ -118,7 +121,7 @@ async fn run_read(
             decoder: with.decoder,
             spill: with.spill,
             sink: with.sink,
-            cancel: None,
+            cancel: with.cancel,
             limits: with.limits,
         },
         request,
@@ -535,4 +538,543 @@ fn given_avro_values_when_read_then_the_registry_schema_by_id_decodes_them() {
     let message = outcome.ring.messages().next().unwrap();
     assert_eq!(outcome.message_json(message)["value"], json!({"id": "o-7"}));
     assert_eq!(outcome.message_json(message)["key"], json!(null));
+}
+
+/// How far past its own time a read that must stop on time may end: scheduling, not a fetch wait.
+const STOP_SLACK: Duration = Duration::from_secs(2);
+
+#[test]
+fn given_an_open_transaction_when_a_read_waits_on_it_then_the_record_its_commit_shows_comes_back() {
+    let broker = Arc::new(broker());
+    broker.append(TOPIC, 0, [record("before", "{\"id\": 0}", BASE_TIME)]);
+    let pending = broker.append_in_transaction(TOPIC, 0, [record("txn", "{\"id\": 1}", BASE_TIME)]);
+    assert_eq!(pending, 1);
+    let writer = Arc::clone(&broker);
+    // Committed once the reader has fetched past offset 0 and found nothing stable after it.
+    let commit = std::thread::spawn(move || {
+        while writer.fetches() < 3 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        writer.commit(TOPIC, 0)
+    });
+    let mut read_request = request(StartAt::Earliest);
+    read_request.topics[0].partitions = Some(vec![0]);
+    read_request.stop.max_records = Some(2);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    assert_eq!(commit.join().unwrap(), 2);
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(0, 0), (0, 1)]);
+}
+
+#[test]
+fn given_a_commit_marker_last_when_read_then_the_read_moves_past_it_to_the_next_record() {
+    let broker = Arc::new(broker());
+    broker.append_in_transaction(TOPIC, 0, [record("txn", "{\"id\": 0}", BASE_TIME)]);
+    assert_eq!(broker.commit(TOPIC, 0), 1);
+    let writer = Arc::clone(&broker);
+    let late = std::thread::spawn(move || {
+        while writer.fetches() < 3 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        writer.append(TOPIC, 0, [record("late", "{\"id\": 2}", BASE_TIME)]);
+    });
+    let mut read_request = request(StartAt::Earliest);
+    read_request.topics[0].partitions = Some(vec![0]);
+    read_request.stop.max_records = Some(2);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    late.join().unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(0, 0), (0, 2)]);
+    assert_eq!(outcome.partitions[0].next_offset, 3);
+}
+
+#[test]
+fn given_a_registry_that_never_answers_when_read_then_the_read_still_ends_on_its_duration() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // Accepts and keeps every connection open without a byte back.
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            held.push(stream);
+        }
+    });
+    let certs = TlsCertOptions::default();
+    let client = Registry {
+        url: &url,
+        tls_certs: &certs,
+        timeout_ms: 60_000,
+    };
+    let broker = broker();
+    broker.append(
+        TOPIC,
+        0,
+        [Appended {
+            key: None,
+            value: Some(avro::frame(11, b"\x06o-7")),
+            headers: Vec::new(),
+            timestamp: BASE_TIME,
+        }],
+    );
+    let started = Instant::now();
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            request(StartAt::Earliest),
+            Read {
+                decoder: Decoder::new(Format::Auto, Format::Avro),
+                registry: Some(&client),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(outcome.reason, StopReason::Timeout);
+    assert!(
+        started.elapsed() < SHORT_READ + STOP_SLACK,
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn given_a_registry_that_never_answers_when_the_read_is_cancelled_then_it_stops_at_once() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            held.push(stream);
+        }
+    });
+    let certs = TlsCertOptions::default();
+    let client = Registry {
+        url: &url,
+        tls_certs: &certs,
+        timeout_ms: 60_000,
+    };
+    let broker = broker();
+    broker.append(
+        TOPIC,
+        0,
+        [Appended {
+            key: None,
+            value: Some(avro::frame(11, b"\x06o-7")),
+            headers: Vec::new(),
+            timestamp: BASE_TIME,
+        }],
+    );
+    let signal = AbortSignal::new();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.duration = Duration::from_secs(60);
+    let started = Instant::now();
+    let outcome = runtime().block_on(async {
+        let (outcome, ()) = tokio::join!(
+            run_read(
+                &broker,
+                read_request,
+                Read {
+                    decoder: Decoder::new(Format::Auto, Format::Avro),
+                    registry: Some(&client),
+                    cancel: Some(&signal),
+                    ..Read::default()
+                },
+            ),
+            async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                signal.abort();
+            }
+        );
+        outcome
+    });
+    assert_eq!(outcome.unwrap().reason, StopReason::Cancelled);
+    assert!(started.elapsed() < STOP_SLACK, "{:?}", started.elapsed());
+}
+
+#[test]
+fn given_a_read_running_when_it_is_cancelled_then_it_stops_cancelled_promptly() {
+    let broker = seeded();
+    let signal = AbortSignal::new();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.duration = Duration::from_secs(60);
+    let started = Instant::now();
+    let outcome = runtime().block_on(async {
+        let (outcome, ()) = tokio::join!(
+            run_read(
+                &broker,
+                read_request,
+                Read {
+                    cancel: Some(&signal),
+                    ..Read::default()
+                },
+            ),
+            async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                signal.abort();
+            }
+        );
+        outcome
+    });
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.reason, StopReason::Cancelled);
+    assert_eq!(outcome.matched, 9);
+    assert!(started.elapsed() < STOP_SLACK, "{:?}", started.elapsed());
+}
+
+static NO_READ_LEFT: Semaphore = Semaphore::const_new(1);
+static ONE_READ_FREED: Semaphore = Semaphore::const_new(1);
+static CANCELLED_WAITING: Semaphore = Semaphore::const_new(1);
+
+#[test]
+fn given_every_read_already_running_when_a_read_starts_then_it_waits_and_its_time_runs_out() {
+    let broker = seeded();
+    let _running = NO_READ_LEFT.try_acquire().unwrap();
+    let started = Instant::now();
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            request(StartAt::Earliest),
+            Read {
+                limits: ReadLimits {
+                    reads: &NO_READ_LEFT,
+                    ..ReadLimits::default()
+                },
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(outcome.reason, StopReason::Timeout);
+    assert_eq!(outcome.matched, 0);
+    assert_eq!(broker.fetches(), 0);
+    assert!(
+        outcome
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("waited")),
+        "{:?}",
+        outcome.warnings
+    );
+    assert!(
+        started.elapsed() < SHORT_READ + STOP_SLACK,
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn given_a_read_waiting_for_its_turn_when_one_ends_then_it_reads_in_the_time_left() {
+    let broker = seeded();
+    let running = ONE_READ_FREED.try_acquire().unwrap();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(9);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime().block_on(async {
+        let (outcome, ()) = tokio::join!(
+            run_read(
+                &broker,
+                read_request,
+                Read {
+                    limits: ReadLimits {
+                        reads: &ONE_READ_FREED,
+                        ..ReadLimits::default()
+                    },
+                    ..Read::default()
+                },
+            ),
+            async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                drop(running);
+            }
+        );
+        outcome
+    });
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(outcome.matched, 9);
+}
+
+#[test]
+fn given_a_read_waiting_for_its_turn_when_it_is_cancelled_then_it_stops_cancelled() {
+    let broker = seeded();
+    let _running = CANCELLED_WAITING.try_acquire().unwrap();
+    let signal = AbortSignal::new();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.duration = Duration::from_secs(60);
+    let started = Instant::now();
+    let outcome = runtime().block_on(async {
+        let (outcome, ()) = tokio::join!(
+            run_read(
+                &broker,
+                read_request,
+                Read {
+                    limits: ReadLimits {
+                        reads: &CANCELLED_WAITING,
+                        ..ReadLimits::default()
+                    },
+                    cancel: Some(&signal),
+                    ..Read::default()
+                },
+            ),
+            async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                signal.abort();
+            }
+        );
+        outcome
+    });
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.reason, StopReason::Cancelled);
+    assert_eq!(outcome.matched, 0);
+    assert!(started.elapsed() < STOP_SLACK, "{:?}", started.elapsed());
+}
+
+#[test]
+fn given_an_idle_limit_shorter_than_a_fetch_when_a_record_comes_within_the_fetch_then_the_read_gets_it()
+ {
+    let broker = Arc::new(broker());
+    let writer = Arc::clone(&broker);
+    // Inside the first long poll: the read must still be fetching when the record lands.
+    let late = std::thread::spawn(move || {
+        while writer.fetches() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        writer.append(TOPIC, 0, [record("late", "{\"id\": 0}", BASE_TIME)]);
+    });
+    let mut read_request = request(StartAt::Latest);
+    read_request.topics[0].partitions = Some(vec![0]);
+    read_request.stop.idle = Some(Duration::from_millis(1));
+    read_request.stop.max_records = Some(1);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    late.join().unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(0, 0)]);
+}
+
+#[test]
+fn given_retention_passed_the_start_when_read_then_it_reads_on_from_the_earliest_left_and_warns() {
+    let broker = broker();
+    broker.append(
+        TOPIC,
+        0,
+        (0..5).map(|index| record(&format!("k{index}"), "{}", BASE_TIME)),
+    );
+    broker.expire_on_next_fetch(TOPIC, 0, 3);
+    let mut read_request = request(StartAt::Earliest);
+    read_request.topics[0].partitions = Some(vec![0]);
+    read_request.stop.max_records = Some(2);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(0, 3), (0, 4)]);
+    assert!(
+        outcome
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("no longer holds offsets 0 to 2; read on from 3")),
+        "{:?}",
+        outcome.warnings
+    );
+}
+
+#[test]
+fn given_a_partition_named_twice_when_read_then_it_is_read_once() {
+    let broker = seeded();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.topics = vec![
+        ReadTopic {
+            name: TOPIC.to_owned(),
+            partitions: Some(vec![1, 1]),
+            ..ReadTopic::default()
+        },
+        ReadTopic {
+            name: TOPIC.to_owned(),
+            partitions: Some(vec![1]),
+            ..ReadTopic::default()
+        },
+    ];
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    assert_eq!(outcome.partitions.len(), 1);
+    assert_eq!(outcome.matched, 3);
+    assert_eq!(offsets(&outcome), vec![(1, 0), (1, 1), (1, 2)]);
+}
+
+#[test]
+fn given_a_partition_added_after_the_topic_was_listed_when_read_then_the_topic_is_listed_again() {
+    let broker = seeded();
+    let outcome = runtime().block_on(async {
+        let client = connect(ConnectOptions {
+            brokers: vec![broker.address()],
+            tls: None,
+            sasl: None,
+            timeout: TIMEOUT,
+        })
+        .await
+        .unwrap();
+        let mut topics = Topics::default();
+        assert_eq!(topics.partitions(&client, TOPIC).await.unwrap(), PARTITIONS);
+        broker.set_partitions(TOPIC, PARTITIONS + 1);
+        broker.append(TOPIC, PARTITIONS, [record("new", "{}", BASE_TIME)]);
+        let mut read_request = request(StartAt::Earliest);
+        read_request.topics[0].partitions = Some(vec![PARTITIONS]);
+        read_request.stop.max_records = Some(1);
+        read_request.duration = TIMEOUT;
+        read(
+            ReadContext {
+                client: &client,
+                brokers: "fake",
+                topics: &mut topics,
+                registry: None,
+                decoder: Decoder::default(),
+                spill: None,
+                sink: None,
+                cancel: None,
+                limits: ReadLimits::default(),
+            },
+            read_request,
+        )
+        .await
+    });
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(PARTITIONS, 0)]);
+}
+
+#[test]
+fn given_one_fetched_batch_bigger_than_the_gate_when_read_then_the_buffer_peaks_below_the_gate_plus_one_batch()
+ {
+    let broker = broker();
+    let value = "z".repeat(100);
+    for partition in 0..PARTITIONS {
+        broker.append(
+            TOPIC,
+            partition,
+            (0..1_000).map(|_| record("k", &value, BASE_TIME)),
+        );
+    }
+    let gate_bytes = 2_000;
+    let batch_bytes = 16_384;
+    let limits = ReadLimits {
+        buffered_bytes: gate_bytes,
+        fetch_partition_bytes: batch_bytes,
+        ..ReadLimits::default()
+    };
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(3_000);
+    read_request.duration = Duration::from_secs(30);
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                limits,
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(outcome.matched, 3_000);
+    // A batch past the gate did enter, so the bound below is the one under test.
+    assert!(
+        outcome.peak_buffered_bytes > gate_bytes,
+        "{}",
+        outcome.peak_buffered_bytes
+    );
+    assert!(
+        outcome.peak_buffered_bytes <= gate_bytes + batch_bytes,
+        "{}",
+        outcome.peak_buffered_bytes
+    );
+}
+
+#[test]
+fn given_a_record_bigger_than_the_read_keeps_on_disk_when_read_then_it_keeps_its_preview_and_warns_once()
+ {
+    let broker = broker();
+    let long = "y".repeat(RECORD_PREVIEW_CHARS * 5);
+    broker.append(
+        TOPIC,
+        0,
+        [
+            record("big", &long, BASE_TIME),
+            record("big", &long, BASE_TIME),
+        ],
+    );
+    let base = tempfile::tempdir().unwrap();
+    let dir = SpillDir::for_process(base.path());
+    let spill = dir
+        .open(SpillLimits {
+            read_bytes: (RECORD_PREVIEW_CHARS * 2) as u64,
+            ..SpillLimits::default()
+        })
+        .unwrap();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(2);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                decoder: Decoder::new(Format::Text, Format::Text),
+                spill: Some(spill),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert!(
+        outcome
+            .ring
+            .messages()
+            .all(|message| message.spilled.is_none())
+    );
+    let message = outcome.ring.messages().next().unwrap();
+    assert_eq!(outcome.message_json(message)["truncated"], json!(true));
+    let warned: Vec<&String> = outcome
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("bigger than"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{:?}", outcome.warnings);
+    assert!(warned[0].starts_with("2 record"), "{}", warned[0]);
+}
+
+#[test]
+fn given_a_spilled_record_bigger_than_the_script_budget_when_kept_then_it_keeps_its_preview() {
+    let broker = broker();
+    let long = "y".repeat(RECORD_PREVIEW_CHARS * 5);
+    broker.append(TOPIC, 0, [record("big", &long, BASE_TIME)]);
+    let base = tempfile::tempdir().unwrap();
+    let dir = SpillDir::for_process(base.path());
+    let spill = dir.open(SpillLimits::default()).unwrap();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(1);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                decoder: Decoder::new(Format::Text, Format::Text),
+                spill: Some(spill),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    let (_, short) = outcome.kept_json(10, long.len() / 2);
+    assert_eq!(short[0]["truncated"], json!(true));
+    let (_, whole) = outcome.kept_json(10, long.len() * 2);
+    assert_eq!(whole[0]["value"], json!(long));
 }

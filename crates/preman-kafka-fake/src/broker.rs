@@ -53,6 +53,8 @@ const SUPPORTED: [(ApiKey, i16, i16); 7] = [
     (ApiKey::SaslAuthenticate, 0, 2),
 ];
 const OFFSET_OUT_OF_RANGE: i16 = 1;
+/// The isolation level of a reader that sees only committed records.
+const READ_COMMITTED: i8 = 1;
 /// ListOffsets' sentinels for the log's first and next offset.
 const EARLIEST_TIMESTAMP: i64 = -2;
 const LATEST_TIMESTAMP: i64 = -1;
@@ -89,12 +91,53 @@ pub(crate) struct State {
     partitions: BTreeMap<String, i32>,
     login: Option<(String, String)>,
     logs: BTreeMap<String, Vec<StoredRecord>>,
-    /// Each partition's records, as indexes into its topic's log, in offset order.
-    by_partition: BTreeMap<(String, i32), Vec<usize>>,
+    by_partition: BTreeMap<(String, i32), PartitionLog>,
     /// Metadata requests that asked for every topic: what a topic listing costs.
     listings: usize,
     /// Fetch requests answered: a reader that fetched has chosen its offsets.
     fetches: usize,
+}
+
+/// One partition's offsets, from 0.
+#[derive(Debug, Default)]
+struct PartitionLog {
+    entries: Vec<Entry>,
+    /// The first offset retention kept.
+    start: i64,
+    /// The first offset of a transaction not yet committed: a read-committed reader sees nothing
+    /// from here on, while the high watermark already counts it.
+    open_from: Option<i64>,
+    /// Retention that takes effect when the next Fetch arrives, so a test can move it past an
+    /// offset a reader has already chosen.
+    start_on_fetch: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    /// A record, as an index into its topic's log.
+    Record(usize),
+    /// A transaction's commit marker: it takes an offset, and a reader never sees it.
+    Marker,
+}
+
+impl PartitionLog {
+    fn next_offset(&self) -> i64 {
+        i64::try_from(self.entries.len()).unwrap_or(i64::MAX)
+    }
+
+    /// The last stable offset: the end a read-committed reader sees.
+    fn stable_offset(&self) -> i64 {
+        self.open_from.unwrap_or_else(|| self.next_offset())
+    }
+
+    /// Where a reader at `isolation_level` stops.
+    fn visible_end(&self, isolation_level: i8) -> i64 {
+        if isolation_level == READ_COMMITTED {
+            self.stable_offset()
+        } else {
+            self.next_offset()
+        }
+    }
 }
 
 impl State {
@@ -126,14 +169,14 @@ impl State {
         partition: i32,
         records: impl IntoIterator<Item = Appended>,
     ) -> i64 {
-        let base = self.next_offset(topic, partition);
         let log = self.logs.entry(topic.to_owned()).or_default();
-        let index = self
+        let partition_log = self
             .by_partition
             .entry((topic.to_owned(), partition))
             .or_default();
+        let base = partition_log.next_offset();
         for (offset, record) in (base..).zip(records) {
-            index.push(log.len());
+            partition_log.entries.push(Entry::Record(log.len()));
             log.push(StoredRecord {
                 partition,
                 offset,
@@ -146,17 +189,80 @@ impl State {
         base
     }
 
-    fn partition_records(
+    /// Appends records inside a transaction that stays open until [`Self::commit`]; returns the
+    /// first offset given.
+    pub(crate) fn append_in_transaction(
+        &mut self,
+        topic: &str,
+        partition: i32,
+        records: impl IntoIterator<Item = Appended>,
+    ) -> i64 {
+        let base = self.append(topic, partition, records);
+        let partition_log = self.partition_log_mut(topic, partition);
+        partition_log.open_from.get_or_insert(base);
+        base
+    }
+
+    /// Commits the partition's open transaction with a marker; returns the marker's offset.
+    pub(crate) fn commit(&mut self, topic: &str, partition: i32) -> i64 {
+        let partition_log = self.partition_log_mut(topic, partition);
+        let marker = partition_log.next_offset();
+        partition_log.entries.push(Entry::Marker);
+        partition_log.open_from = None;
+        marker
+    }
+
+    pub(crate) fn expire_on_next_fetch(&mut self, topic: &str, partition: i32, before: i64) {
+        self.partition_log_mut(topic, partition).start_on_fetch = Some(before);
+    }
+
+    pub(crate) fn set_partitions(&mut self, topic: &str, count: i32) {
+        self.partitions.insert(topic.to_owned(), count);
+    }
+
+    fn partition_log_mut(&mut self, topic: &str, partition: i32) -> &mut PartitionLog {
+        self.by_partition
+            .entry((topic.to_owned(), partition))
+            .or_default()
+    }
+
+    fn partition_log(&self, topic: &str, partition: i32) -> Option<&PartitionLog> {
+        self.by_partition.get(&(topic.to_owned(), partition))
+    }
+
+    fn apply_retention(&mut self) {
+        for partition_log in self.by_partition.values_mut() {
+            if let Some(start) = partition_log.start_on_fetch.take() {
+                partition_log.start = partition_log.start.max(start);
+            }
+        }
+    }
+
+    /// The records a reader sees from `from` up to, not including, `end`, in offset order.
+    fn visible_records(
         &self,
         topic: &str,
         partition: i32,
+        from: i64,
+        end: i64,
     ) -> impl Iterator<Item = &StoredRecord> {
         let log = self.logs.get(topic);
-        self.by_partition
-            .get(&(topic.to_owned(), partition))
+        let partition_log = self.partition_log(topic, partition);
+        let start = partition_log.map_or(0, |partition_log| partition_log.start);
+        let first = usize::try_from(from.max(start)).unwrap_or(0);
+        let last = usize::try_from(end).unwrap_or(0);
+        partition_log
             .into_iter()
-            .flatten()
-            .filter_map(move |index| log.and_then(|log| log.get(*index)))
+            .flat_map(move |partition_log| {
+                partition_log
+                    .entries
+                    .get(first..last.max(first).min(partition_log.entries.len()))
+                    .unwrap_or_default()
+            })
+            .filter_map(move |entry| match entry {
+                Entry::Record(index) => log.and_then(|log| log.get(*index)),
+                Entry::Marker => None,
+            })
     }
 
     fn knows(&self, topic: &str, partition: i32) -> bool {
@@ -167,12 +273,6 @@ impl State {
 
     pub(crate) fn records(&self, topic: &str) -> Vec<StoredRecord> {
         self.logs.get(topic).cloned().unwrap_or_default()
-    }
-
-    fn next_offset(&self, topic: &str, partition: i32) -> i64 {
-        self.by_partition
-            .get(&(topic.to_owned(), partition))
-            .map_or(0, Vec::len) as i64
     }
 }
 
@@ -274,7 +374,11 @@ async fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -
             ResponseKind::Metadata(metadata(&state, request.topics.as_deref()))
         }
         RequestKind::Fetch(request) => {
-            state.lock().ok()?.fetches += 1;
+            {
+                let mut state = state.lock().ok()?;
+                state.fetches += 1;
+                state.apply_retention();
+            }
             ResponseKind::Fetch(fetch(state, &request).await?)
         }
         RequestKind::ListOffsets(request) => {
@@ -438,21 +542,30 @@ fn fetch_now(state: &State, request: &FetchRequest) -> (FetchResponse, bool) {
                     if !state.knows(name, wanted.partition) {
                         return response.with_error_code(UNKNOWN_TOPIC_OR_PARTITION);
                     }
-                    let end = state.next_offset(name, wanted.partition);
+                    let partition_log = state.partition_log(name, wanted.partition);
+                    let end = partition_log.map_or(0, PartitionLog::next_offset);
+                    let stable = partition_log.map_or(0, PartitionLog::stable_offset);
+                    let start = partition_log.map_or(0, |partition_log| partition_log.start);
+                    let visible_end = partition_log.map_or(0, |partition_log| {
+                        partition_log.visible_end(request.isolation_level)
+                    });
                     let response = response
                         .with_high_watermark(end)
-                        .with_last_stable_offset(end)
-                        .with_log_start_offset(0);
-                    if wanted.fetch_offset < 0 || wanted.fetch_offset > end {
+                        .with_last_stable_offset(stable)
+                        .with_log_start_offset(start);
+                    if wanted.fetch_offset < start || wanted.fetch_offset > end {
                         return response.with_error_code(OFFSET_OUT_OF_RANGE);
                     }
                     let limit = usize::try_from(wanted.partition_max_bytes)
                         .unwrap_or(0)
                         .min(budget);
                     let (records, size) = batch(
-                        state
-                            .partition_records(name, wanted.partition)
-                            .skip(usize::try_from(wanted.fetch_offset).unwrap_or(0)),
+                        state.visible_records(
+                            name,
+                            wanted.partition,
+                            wanted.fetch_offset,
+                            visible_end,
+                        ),
                         limit,
                     );
                     budget = budget.saturating_sub(size);
@@ -547,12 +660,18 @@ fn list_offsets(state: &State, request: &ListOffsetsRequest) -> ListOffsetsRespo
                     if !state.knows(name, wanted.partition_index) {
                         return response.with_error_code(UNKNOWN_TOPIC_OR_PARTITION);
                     }
-                    let end = state.next_offset(name, wanted.partition_index);
+                    let partition_log = state.partition_log(name, wanted.partition_index);
+                    let visible_end = partition_log.map_or(0, |partition_log| {
+                        partition_log.visible_end(request.isolation_level)
+                    });
                     let (offset, timestamp) = match wanted.timestamp {
-                        EARLIEST_TIMESTAMP => (0, NO_OFFSET),
-                        LATEST_TIMESTAMP => (end, NO_OFFSET),
+                        EARLIEST_TIMESTAMP => (
+                            partition_log.map_or(0, |partition_log| partition_log.start),
+                            NO_OFFSET,
+                        ),
+                        LATEST_TIMESTAMP => (visible_end, NO_OFFSET),
                         at => state
-                            .partition_records(name, wanted.partition_index)
+                            .visible_records(name, wanted.partition_index, 0, visible_end)
                             .find(|record| record.timestamp >= at)
                             .map_or((NO_OFFSET, NO_OFFSET), |record| {
                                 (record.offset, record.timestamp)

@@ -100,7 +100,14 @@ async fn produce_now(
     record: OutgoingRecord,
     compression: Compression,
 ) -> Result<WrittenRecord, PremanError> {
-    let partitions = topics.partitions(client, &record.topic).await?;
+    let partitions = match record.partition {
+        Some(partition) => {
+            topics
+                .partitions_covering(client, &record.topic, partition)
+                .await?
+        }
+        None => topics.partitions(client, &record.topic).await?,
+    };
     let partition = match record.partition {
         Some(partition) if partition < 0 || partition >= partitions => {
             return Err(PremanError::new(format!(

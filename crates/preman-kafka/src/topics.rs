@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use preman_errors::{Exit, PremanError};
 use rskafka::client::Client;
 
-/// Partition counts by topic name. Listed on first use and again only when a topic is missing
-/// from the list, so a run of many records asks the cluster once.
+/// Partition counts by topic name. Listed on first use and again only when a topic or a
+/// partition is missing from the list, so a run of many records asks the cluster once.
 #[derive(Debug, Default)]
 pub struct Topics {
     listed: Option<BTreeMap<String, i32>>,
@@ -16,6 +16,22 @@ impl Topics {
     /// How many partitions `topic` has; an error when the cluster does not have it.
     pub async fn partitions(&mut self, client: &Client, topic: &str) -> Result<i32, PremanError> {
         if let Some(count) = self.known(topic) {
+            return Ok(count);
+        }
+        self.listed = Some(list(client, topic).await?);
+        self.known(topic).ok_or_else(|| missing(topic))
+    }
+
+    /// How many partitions `topic` has, listed again once when `partition` is past what was
+    /// listed: partitions are added to a live topic, and a run outlives the listing.
+    pub async fn partitions_covering(
+        &mut self,
+        client: &Client,
+        topic: &str,
+        partition: i32,
+    ) -> Result<i32, PremanError> {
+        let count = self.partitions(client, topic).await?;
+        if partition < count {
             return Ok(count);
         }
         self.listed = Some(list(client, topic).await?);
