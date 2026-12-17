@@ -804,6 +804,7 @@ fn mock_open_call(
     shell: State<'_, Shell>,
     scratch: State<'_, Arc<Scratch>>,
     id: u64,
+    mock: Option<String>,
 ) -> Result<String, EngineError> {
     let Some(root) = shell.attached() else {
         return Err(EngineError {
@@ -812,7 +813,7 @@ fn mock_open_call(
             exit_code: 1,
         });
     };
-    let node_id = scratch::open_received(&shell.hosts, &scratch, &root, id)?;
+    let node_id = scratch::open_received(&shell.hosts, &scratch, &root, mock, id)?;
     scratch::changed(&app, &root);
     Ok(node_id)
 }
@@ -1346,6 +1347,8 @@ fn sample_mock(call: &EngineCall) -> Option<Result<serde_json::Value, EngineErro
             );
         }
         EngineCall::MockClear => Ok(serde_json::Value::Null),
+        // The sample workspace has no code mocks; the live suite runs them.
+        EngineCall::CodeMocks => serde_json::to_value(protocol::mock::CodeMockList::default()),
         EngineCall::SaveExample { node_id, name, .. } => serde_json::to_value(sample::saved_example(node_id, name)),
         _ => return None,
     };

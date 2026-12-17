@@ -10,10 +10,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use protocol::flow::{FlowView, NodeView, PortRole, PortView, ScriptsWrite};
-use protocol::mock::{AnswerKind, CapturedCall, mock_summary};
+use protocol::mock::{AnswerKind, CapturedCall, MockLogRecord, ScriptNote, mock_summary};
 use protocol::{ConsoleLevel, ConsoleLine, ScriptLevel, ScriptOrigin, SideRequestRecord};
 use serde_json::json;
 
+use crate::model::code_mock::LogLines;
 use crate::model::flow::run::Run;
 use crate::model::flow::run::tests::synthetic;
 use crate::model::flow::view::Scene;
@@ -31,6 +32,7 @@ const MERGE_BUDGET: Duration = Duration::from_millis(10);
 const MOCK_CALLS: u64 = 5000;
 const MOCK_MERGE_BUDGET: Duration = Duration::from_millis(10);
 const MOCK_FILTER_TEXT: &str = "hooks";
+const MOCK_LOG_FILTER_TEXT: &str = "cart-4";
 /// The most calls one push carries (`MOCK_FLUSH_MAX` in the desktop's mock host).
 const MOCK_PUSH_CALLS: usize = 500;
 const BIG_WORKSPACE_REQUESTS: usize = 1000;
@@ -166,6 +168,43 @@ fn given_five_thousand_mock_calls_when_merged_into_the_ring_then_it_stays_within
         merge(pushes.clone());
     });
     eprintln!("mock ring merge({MOCK_CALLS}): {elapsed:?}");
+    assert!(elapsed <= MOCK_MERGE_BUDGET, "{elapsed:?} > {MOCK_MERGE_BUDGET:?}");
+}
+
+#[test]
+fn given_five_thousand_code_mock_lines_when_merged_into_the_log_then_it_stays_within_budget() {
+    if clock_skipped() {
+        return;
+    }
+    let pushes: Vec<Vec<MockLogRecord>> = (1..=MOCK_CALLS)
+        .map(|seq| MockLogRecord {
+            seq,
+            at: seq,
+            note: ScriptNote {
+                kind: if seq % 2 == 0 { "log" } else { "state" }.to_owned(),
+                text: format!("pm.state set \"cart-{seq}\" (shared)"),
+                detail: Some(format!("[{{\"sku\":\"tea\",\"qty\":{seq}}}]")),
+            },
+        })
+        .collect::<Vec<_>>()
+        .chunks(MOCK_PUSH_CALLS)
+        .map(<[MockLogRecord]>::to_vec)
+        .collect();
+    let merge = |pushes: Vec<Vec<MockLogRecord>>| {
+        let mut lines = LogLines::default();
+        for push in pushes {
+            lines.merge(push);
+            lines.shown(MOCK_LOG_FILTER_TEXT);
+        }
+        lines
+    };
+    let lines = merge(pushes.clone());
+    assert_eq!(lines.shown("").last().map(|line| line.seq), Some(MOCK_CALLS));
+
+    let elapsed = best(|| {
+        merge(pushes.clone());
+    });
+    eprintln!("code mock log merge({MOCK_CALLS}): {elapsed:?}");
     assert!(elapsed <= MOCK_MERGE_BUDGET, "{elapsed:?} > {MOCK_MERGE_BUDGET:?}");
 }
 

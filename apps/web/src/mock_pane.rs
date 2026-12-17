@@ -11,6 +11,7 @@ use protocol::mock::{CapturedCall, ExampleSource, MockRouteTable, MockSettings, 
 use protocol::{EngineCall, EngineError, EnginePush};
 
 use crate::bridge;
+use crate::code_mock_pane::CallNotes;
 use crate::controls::{
     Banner, BannerTone, Button, CopyButton, CopyRead, IconButton, TabTrigger, Variant, notice, tone_tag,
 };
@@ -20,11 +21,13 @@ use crate::history_pane::clock;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::method::method_class;
 use crate::model::body::{format_bytes, language_for};
+use crate::model::code_mock::{scenario_fact, script_answer};
 use crate::model::mock::{
-    BodyShown, CallFilter, CallRing, PORT_HINT, Picked, RouteRow, address_url, answered, body_shown, call_curl,
-    call_target, call_url, calls_summary, conflict_sentence, content_type, example_name, example_request,
-    example_requests, example_status, failure_text, header_pairs, journal_url, moved_note, parse_port, received_stamp,
-    route_fact, route_rows, routes_summary, shown_calls, state_tag, with_millis, without_examples_line,
+    BodyShown, CallFilter, CallRing, DOT_FAILED, DOT_LISTENING, DOT_STOPPED, PORT_HINT, Picked, RouteRow, address_url,
+    answered, body_shown, call_curl, call_target, call_url, calls_summary, conflict_sentence, content_type,
+    example_name, example_request, example_requests, example_status, failure_text, header_pairs, journal_url,
+    moved_note, parse_port, received_stamp, route_fact, route_rows, routes_summary, shown_calls, state_tag,
+    with_millis, without_examples_line,
 };
 use crate::model::response::{format_duration, status_tone};
 use crate::model::stream::row_window;
@@ -36,6 +39,8 @@ use crate::workspace::WorkspaceStore;
 
 const OVERSCAN: usize = 12;
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
+const SCROLL_SETTLE_MS: u32 = 150;
+const CALLS_LIST: &str = "#mock-calls";
 const COPY_FEEDBACK_MS: u32 = 1500;
 const SAVE_EXAMPLE_TITLE: &str = "Save as example";
 const NO_HTTP_REQUESTS: &str = "The workspace has no HTTP request to keep an example. Create one first.";
@@ -45,13 +50,15 @@ const SETTING_FIELD: &str = "h-control-lg min-w-0 rounded-sm border border-line-
 const SETTING_LABEL: &str = "flex items-center gap-2 text-xs text-ink-dim";
 const SEGMENTS: &str = "flex h-control-lg shrink-0 items-stretch rounded-sm border border-line-strong bg-control p-px";
 const SEGMENT: &str = "flex items-center gap-1 rounded-sm px-2 text-xs text-ink-dim hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink";
-const ROW: &str = "absolute inset-x-0 flex flex-col justify-center gap-0.5 px-gutter text-left hover:bg-hover aria-selected:bg-selected";
+const ROW: &str = "absolute inset-x-0 flex snap-start flex-col justify-center gap-0.5 px-gutter text-left hover:bg-hover aria-selected:bg-selected";
 const METHOD_WIDTH: &str = "width: 7ch";
 const METHOD_COLUMN: &str = "shrink-0 text-right font-mono text-2xs uppercase";
 const FAINT_LINE: &str = "px-gutter py-1.5 text-2xs text-ink-faint";
 const CAPTION: &str = "flex shrink-0 items-center gap-1.5 px-gutter pt-2 pb-1 text-2xs text-ink-faint";
 const CELL: &str = "h-row px-2 text-left align-middle";
 const HEAD_CELL: &str = "h-row px-2 text-left align-middle text-2xs font-normal text-ink-faint";
+const START_LABEL: &str = "Start mock server";
+const STOP_LABEL: &str = "Stop mock server";
 const NO_CALLS_YET: &str = "No calls yet. Send one to";
 const NO_CALLS_STOPPED: &str = "Start the mock server to receive calls.";
 const NO_CALL_MATCHES: &str = "No call matches the filter.";
@@ -324,9 +331,21 @@ pub fn MockPane(focus: Option<u64>, on_dismiss: EventHandler<()>) -> Element {
                 }
                 div { class: "flex-1" }
                 if listening {
-                    Button { id: "mock-stop", variant: Variant::Neutral, disabled: busy, onclick: move |_| mock.stop(), "Stop" }
+                    IconButton {
+                        id: "mock-stop",
+                        label: STOP_LABEL,
+                        disabled: busy,
+                        onclick: move |_| mock.stop(),
+                        {glyph(icons::STOP, ICON_SIZE, "")}
+                    }
                 } else {
-                    Button { id: "mock-start", variant: Variant::Primary, disabled: busy, onclick: move |_| start_typed(()), "Start" }
+                    IconButton {
+                        id: "mock-start",
+                        label: START_LABEL,
+                        disabled: busy,
+                        onclick: move |_| start_typed(()),
+                        {glyph(icons::PLAY, ICON_SIZE, "")}
+                    }
                 }
                 IconButton {
                     id: "mock-clear",
@@ -462,7 +481,7 @@ pub fn MockPane(focus: Option<u64>, on_dismiss: EventHandler<()>) -> Element {
             }
             match view() {
                 View::Calls => rsx! {
-                    CallsView { text: text(), filter: filter(), selected, address: address.clone(), count, on_dismiss }
+                    CallsView { text: text(), filter: filter(), selected, address: address.clone(), count, on_dismiss, calls: mock.calls }
                 },
                 View::Routes => rsx! {
                     RoutesView { text: text(), address: address.clone(), count }
@@ -472,25 +491,25 @@ pub fn MockPane(focus: Option<u64>, on_dismiss: EventHandler<()>) -> Element {
     }
 }
 
+/// The calls a listener received, newest first, and the selected one read whole. `mock` names the
+/// code mock they came from; without it they are the example mock's.
 #[component]
-fn CallsView(
+pub fn CallsView(
     text: String,
     filter: CallFilter,
     selected: Signal<Option<u64>>,
     address: Option<String>,
     count: Signal<String>,
     on_dismiss: EventHandler<()>,
+    calls: Signal<CallRing>,
+    #[props(default)] mock: Option<String>,
 ) -> Element {
-    let mock = use_context::<MockStore>();
     let appearance = use_context::<AppearanceStore>();
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut viewport = use_signal(|| FALLBACK_VIEWPORT_PX);
+    let mut scrolls = use_signal(|| 0_u32);
     let filtered = !text.trim().is_empty() || filter != CallFilter::All;
-    let shown = use_memo(use_reactive!(|text, filter| shown_calls(
-        &mock.calls.read(),
-        &text,
-        filter
-    )));
+    let shown = use_memo(use_reactive!(|text, filter| shown_calls(&calls.read(), &text, filter)));
 
     // The selection stays on its call; when it went, the newest shown takes its place.
     use_effect(move || {
@@ -535,10 +554,21 @@ fn CallsView(
                 } else {
                     div {
                         id: "mock-calls",
-                        class: "min-h-0 flex-1 overflow-auto",
+                        // Rows snap to the top edge, so the first one shown is never cut in half.
+                        class: "min-h-0 flex-1 snap-y snap-mandatory overflow-auto",
                         role: "listbox",
                         "aria-label": "Calls",
-                        onscroll: move |event| scroll_top.set(event.data().scroll_top()),
+                        onscroll: move |event| {
+                            scroll_top.set(event.data().scroll_top());
+                            let mine = *scrolls.peek() + 1;
+                            scrolls.set(mine);
+                            spawn(async move {
+                                crate::dom::sleep(SCROLL_SETTLE_MS).await;
+                                if *scrolls.peek() == mine {
+                                    crate::dom::align_to_rows(CALLS_LIST, row_height);
+                                }
+                            });
+                        },
                         onresize: move |event| {
                             if let Ok(size) = event.data().get_content_box_size() {
                                 viewport.set(size.height);
@@ -570,7 +600,7 @@ fn CallsView(
                     None => notice(if empty { "" } else { NOT_SELECTED_HINT }),
                     Some(call) => rsx! {
                         for id in std::iter::once(call.id) {
-                            CallDetail { key: "{id}", summary: call.clone(), on_dismiss }
+                            CallDetail { key: "{id}", summary: call.clone(), on_dismiss, mock: mock.clone() }
                         }
                     },
                 }
@@ -596,7 +626,7 @@ fn CallRow(call: CapturedCall, top: f64, height: f64, selected: bool, onclick: E
             onclick: move |event| onclick.call(event),
             span { class: "flex min-w-0 items-center gap-1.5",
                 span { class: "{METHOD_COLUMN} {method_class(Some(&method))}", style: METHOD_WIDTH, "{method}" }
-                span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "{target}" }
+                span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "data-path": "", "{target}" }
                 {status(call.status)}
             }
             span { class: "flex min-w-0 items-center gap-1.5 text-2xs text-ink-faint",
@@ -617,6 +647,7 @@ fn status(code: u16) -> Element {
 enum Side {
     Request,
     Response,
+    Log,
 }
 
 /// What `Save as example` sends for the status the form holds.
@@ -669,7 +700,7 @@ pub fn saved_line(saved: &SavedExample) -> String {
 
 /// One call, read whole from the host when selected; remounted per call.
 #[component]
-fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
+fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>, #[props(default)] mock: Option<String>) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let mut call = use_signal(|| None::<Result<CapturedCall, String>>);
@@ -678,9 +709,16 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
     let mut copied = use_signal(|| 0_u32);
     let saved = use_signal(|| None::<SavedExample>);
     let id = summary.id;
+    let code = mock.is_some();
+    let read_mock = mock.clone();
     use_hook(move || {
+        let mock = read_mock.clone();
         spawn(async move {
-            let answer = bridge::engine::<CapturedCall>(EngineCall::MockCall { call_id: id })
+            let read = match mock {
+                Some(mock) => EngineCall::CodeMockCall { mock, call_id: id },
+                None => EngineCall::MockCall { call_id: id },
+            };
+            let answer = bridge::engine::<CapturedCall>(read)
                 .await
                 .map_err(|error| error.message);
             call.set(Some(answer));
@@ -701,7 +739,10 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
     let curl = whole.as_ref().map(call_curl);
     let received = received_stamp(dom::local_day(shown.at as f64), &clock(shown.at), shown.at);
     let took = format_duration(shown.duration_ms as f64);
-    let route = route_fact(&shown);
+    let (route_label, route) = match script_answer(&shown) {
+        Some(told) => ("Scenario", scenario_fact(told)),
+        None => ("Route", route_fact(&shown)),
+    };
 
     let copy_curl = move |_| {
         let Some(text) = curl.clone() else { return };
@@ -717,12 +758,13 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
         });
     };
     let open = move |_| {
+        let opened_from = mock.clone();
         if *opening.peek() {
             return;
         }
         opening.set(true);
         spawn(async move {
-            let opened = bridge::mock_open_call(id).await;
+            let opened = bridge::mock_open_call(id, opened_from.clone()).await;
             opening.set(false);
             match opened {
                 Ok(node_id) => {
@@ -776,12 +818,14 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                     onclick: copy_curl,
                     if copied() > 0 { "Copied" } else { "Copy as curl" }
                 }
-                Button {
-                    id: "mock-save-example",
-                    variant: Variant::Quiet,
-                    disabled: whole.is_none(),
-                    onclick: save,
-                    "Save as example"
+                if !code {
+                    Button {
+                        id: "mock-save-example",
+                        variant: Variant::Quiet,
+                        disabled: whole.is_none(),
+                        onclick: save,
+                        "Save as example"
+                    }
                 }
                 Button {
                     id: "mock-open-request",
@@ -797,7 +841,7 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                 span { "Received " span { class: "text-ink-dim", "{received}" } }
                 span { "From " span { class: "font-mono text-ink-dim", "{shown.remote}" } }
                 span { "Answered " span { class: "text-ink-dim", "{shown.status} in {took}" } }
-                span { "Route " span { class: "text-ink-dim", "{route}" } }
+                span { "{route_label} " span { id: "mock-call-route", class: "text-ink-dim", "{route}" } }
                 if let Some(saved) = saved() {
                     span { id: "mock-saved", class: "text-ink-dim", "data-file": "{saved.file}", "{saved_line(&saved)}" }
                 }
@@ -811,7 +855,7 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                 None => notice(LOADING_HINT),
                 Some(Ok(whole)) => rsx! {
                     div { class: "flex shrink-0 items-center border-y border-line px-gutter", role: "tablist",
-                        for (each , label) in [(Side::Request, "Request"), (Side::Response, "Response")] {
+                        for (each , label) in sides(&whole) {
                             TabTrigger {
                                 key: "{label}",
                                 label,
@@ -845,12 +889,27 @@ fn CallDetail(summary: CapturedCall, on_dismiss: EventHandler<()>) -> Element {
                                 },
                                 None => notice(NOT_ANSWERED),
                             },
+                            Side::Log => match script_answer(&whole) {
+                                Some(told) => rsx! {
+                                    CallNotes { told: told.clone() }
+                                },
+                                None => notice(NOT_ANSWERED),
+                            },
                         }
                     }
                 },
             }
         }
     }
+}
+
+/// The sides a call shows: a code mock's call also has what its handler wrote.
+fn sides(call: &CapturedCall) -> Vec<(Side, &'static str)> {
+    let mut sides = vec![(Side::Request, "Request"), (Side::Response, "Response")];
+    if script_answer(call).is_some() {
+        sides.push((Side::Log, "Log"));
+    }
+    sides
 }
 
 /// One side of a call: its headers, then its body.
@@ -1034,12 +1093,12 @@ fn RouteLine(row: RouteRow) -> Element {
     }
 }
 
-/// The sidebar row's tone and words for the mock's state.
+/// The sidebar row's status dot for the mock's state, and the words its tooltip says.
 pub fn sidebar_state(state: &MockState, host_failed: bool) -> (&'static str, String) {
     match state {
-        MockState::Listening { address, .. } => ("text-ok", address.clone()),
-        MockState::Failed { .. } => ("text-danger", "Failed to start".to_owned()),
-        MockState::Stopped if host_failed => ("text-danger", "Stopped with the engine".to_owned()),
-        MockState::Stopped => ("text-glyph", "Stopped".to_owned()),
+        MockState::Listening { address, .. } => (DOT_LISTENING, format!("Listening on {}", address_url(address))),
+        MockState::Failed { .. } => (DOT_FAILED, "Failed to start".to_owned()),
+        MockState::Stopped if host_failed => (DOT_FAILED, "Stopped with the engine".to_owned()),
+        MockState::Stopped => (DOT_STOPPED, "Stopped".to_owned()),
     }
 }

@@ -480,6 +480,12 @@ pub fn example_status(call: &CapturedCall) -> u16 {
     }
 }
 
+/// A sidebar mock row's status dot: lit while it listens, a hollow ring while it is stopped.
+pub const DOT_LISTENING: &str = "bg-ok";
+pub const DOT_STOPPED: &str = "border border-glyph";
+pub const DOT_FAILED: &str = "bg-danger";
+pub const DOT_WARN: &str = "bg-warn";
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

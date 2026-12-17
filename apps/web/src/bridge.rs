@@ -647,11 +647,12 @@ pub async fn mock_settings() -> Result<(MockSettings, bool), EngineError> {
 #[derive(Serialize)]
 struct MockCallId {
     id: u64,
+    mock: Option<String>,
 }
 
 /// Keeps a received call as a new request's draft; the draft's node id, for its tab.
-pub async fn mock_open_call(id: u64) -> Result<String, EngineError> {
-    let args = to_js(&MockCallId { id }).map_err(unreachable)?;
+pub async fn mock_open_call(id: u64, mock: Option<String>) -> Result<String, EngineError> {
+    let args = to_js(&MockCallId { id, mock }).map_err(unreachable)?;
     invoke_json("mock_open_call", args).await
 }
 

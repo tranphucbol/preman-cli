@@ -84,6 +84,27 @@ pub fn distance_from_bottom(selector: &str) -> Option<f64> {
     })
 }
 
+/// Moves a list of `row`-pixel rows that came to rest between two rows onto a row's top edge, so
+/// the first row it shows is whole. Engines that leave a programmatic scroll unsnapped (WebKitGTK
+/// after a click scrolled a row into view) end here as CSS scroll snapping would.
+pub fn align_to_rows(selector: &str, row: f64) {
+    let Some(element) = query(selector) else {
+        return;
+    };
+    if row <= 0.0 {
+        return;
+    }
+    let top = f64::from(element.scroll_top());
+    let most = f64::from(element.scroll_height() - element.client_height()).max(0.0);
+    let mut aligned = (top / row).round() * row;
+    if aligned > most {
+        aligned = (top / row).floor() * row;
+    }
+    if (aligned - top).abs() >= 1.0 {
+        element.set_scroll_top(aligned as i32);
+    }
+}
+
 /// Scrolls the element `selector` matches to its end.
 pub fn scroll_to_bottom(selector: &str) {
     if let Some(element) = query(selector) {

@@ -11,6 +11,7 @@ mod body_preview;
 mod body_viewer;
 mod bridge;
 mod cli_pane;
+mod code_mock_pane;
 mod command_pane;
 mod console_drawer;
 mod controls;

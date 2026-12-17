@@ -366,8 +366,18 @@ pub fn received_text(name: &str, call: &CapturedCall) -> String {
 /// Keeps call `id` of `root`'s mock server as a new request's draft, in the folder of the request
 /// that answered it or else the first collection, and answers the draft's id for the window to
 /// open. Nothing reaches the collection until the user saves it.
-pub fn open_received(hosts: &Hosts, scratch: &Scratch, root: &str, id: u64) -> Result<String, EngineError> {
-    let call: CapturedCall = serde_json::from_value(engine(hosts, root, EngineCall::MockCall { call_id: id })?)
+pub fn open_received(
+    hosts: &Hosts,
+    scratch: &Scratch,
+    root: &str,
+    mock: Option<String>,
+    id: u64,
+) -> Result<String, EngineError> {
+    let read = match mock {
+        Some(mock) => EngineCall::CodeMockCall { mock, call_id: id },
+        None => EngineCall::MockCall { call_id: id },
+    };
+    let call: CapturedCall = serde_json::from_value(engine(hosts, root, read)?)
         .map_err(|error| engine_error(PremanError::new(format!("the call could not be read: {error}"))))?;
     let catalog: Catalog = match hosts.call(root, HostCall::Catalog) {
         Some(Reply::Catalog(bytes)) => serde_json::from_slice(&bytes)

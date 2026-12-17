@@ -130,12 +130,12 @@ describe("the mock server", () => {
     await $("#sidebar-mock-row").click();
     await expect($("#mock-pane")).toBeDisplayed();
     await expect($("#mock-port")).toHaveValue("");
-    await $("#mock-start").click();
+    await $("#mock-pane button[aria-label='Start mock server']").click();
     await expect($("#mock-state")).toHaveText("Listening");
     const url = await address();
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     await expect($("#sidebar-mock-row")).toHaveAttribute("data-mock-state", "Listening");
-    await expect($("#sidebar-mock-row")).toHaveText(expect.stringContaining(url.slice("http://".length)));
+    await expect($("#sidebar-mock-row")).toHaveAttribute("aria-label", `Examples: Listening on ${url}`);
     await expect($("#mock-no-calls")).toHaveText(expect.stringContaining(url));
   });
 
@@ -340,7 +340,7 @@ describe("the mock server", () => {
   it("givenAListeningMock_whenStopped_thenItsPortRefuses", async () => {
     await $("#sidebar-mock-row").click();
     const url = await address();
-    await $("#mock-stop").click();
+    await $("#mock-pane button[aria-label='Stop mock server']").click();
     await expect($("#mock-state")).toHaveText("Stopped");
     await expect($("#sidebar-mock-row")).toHaveAttribute("data-mock-state", "Stopped");
     expect(await refused(`${url}/login`)).toBe(true);
@@ -402,7 +402,7 @@ describe("the mock server", () => {
   });
 
   it("givenAListeningMock_whenItsWorkspaceIsClosed_thenItStops", async () => {
-    await $("#mock-start").click();
+    await $("#mock-pane button[aria-label='Start mock server']").click();
     await expect($("#mock-state")).toHaveText("Listening");
     const url = await address();
     await $("#mock-close").click();

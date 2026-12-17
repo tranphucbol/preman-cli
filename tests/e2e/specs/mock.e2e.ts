@@ -28,7 +28,7 @@ describe("the mock server pane", () => {
   it("givenAListeningMock_whenTheSidebarRowIsClicked_thenThePaneOpensWithItsCalls", async () => {
     const row = $("#sidebar-mock-row");
     await expect(row).toHaveAttribute("data-mock-state", "Listening");
-    await expect(row).toHaveText(expect.stringContaining(SAMPLE_ADDRESS));
+    await expect(row).toHaveAttribute("aria-label", expect.stringContaining(SAMPLE_ADDRESS));
     await row.click();
     await expect($("#mock-pane")).toBeDisplayed();
     await expect($("#mock-state")).toHaveText("Listening");
@@ -95,11 +95,11 @@ describe("the mock server pane", () => {
   });
 
   it("givenABusyPort_whenStarted_thenTheBannerOffersAFreePort", async () => {
-    await $("#mock-stop").click();
+    await $("#mock-pane button[aria-label='Stop mock server']").click();
     await expect($("#mock-state")).toHaveText("Stopped");
     await expect($("#sidebar-mock-row")).toHaveAttribute("data-mock-state", "Stopped");
     await typePort(BUSY_PORT);
-    await $("#mock-start").click();
+    await $("#mock-pane button[aria-label='Start mock server']").click();
     await expect($("#mock-failure")).toHaveText(
       expect.stringContaining(`Port ${BUSY_PORT} is in use. Start on another port or let preman pick one.`),
     );
