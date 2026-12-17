@@ -69,24 +69,37 @@ building the client, the partitioner, produce, the fetchers and the value codecs
 - **What a read reports.** Scripts and tests run after the read stops: the pre-request chain and
   `beforeConsume` before it, the post-response chain and `afterConsume` after, with
   `pm.response.json()` the array of kept records and `pm.response.messages` the same records.
-  `onIncomingMessage` does not run per record; a warning says so. A read that keeps nothing
+  `onIncomingMessage` does not run per record; a warning says so.
+- **A read's response body is capped once.** The live ring stays as it is, 100,000 records or
+  64 MiB. What leaves the reader is one response body, a JSON array of the newest kept records
+  that fit both `READ_BODY_MESSAGES`, 10,000, and `READ_BODY_BYTES`, 10 MiB, the same as
+  history's body cap. Scripts (`pm.response.json()`, `pm.response.messages`), the CLI, the
+  reports and the window's body all read that one body. It is built once, newest record first,
+  from the ring's records by reference, and never by copying the ring: a cut record comes whole
+  from the spill when it fits the room left and as its preview otherwise, and the first record
+  that fits in neither form ends the body, so it never has a hole. Records left out are said
+  where the user sees them: a warning, the CLI's summary line (`… N in the response, M left
+out`), `inResponse` and `leftOut` in the JSON report, and `pm.response.read`
+  (`scanned`, `kept`, `inResponse`, `leftOut`) for scripts. The cost is that a script sees at
+  most 10 MiB of a read; `pm.response.read` tells it when there was more. History keeps its own
+  smaller set, the newest 500 previews from the live events, inside the same 10 MiB. A read that keeps nothing
   before its time is up, or before it goes idle, fails with exit `2`, like an unreachable broker,
   an unknown topic or a refused login; the scripts after it still run, and a failed `pm.test`
   is exit `4`. A folder or collection run reads consumers in their place.
 - **Memory is bounded at every layer.** Each constant lives with the code that enforces it, in
   `preman-kafka` (`consume.rs`, `ring.rs`, `spill.rs`) and in `preman-history`:
 
-| Layer           | Limit                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| Fetch           | `KAFKA_FETCH_PARTITION_BYTES` 1 MiB a partition, `KAFKA_FETCH_BYTES` 4 MiB a request          |
-| Fetch gate      | a fetcher waits while 10,000 records or 8 MiB are buffered and not yet taken                  |
-| Engine ring     | `CONSUME_RING_MESSAGES` 100,000 or 64 MiB a read; older records drop and the gap is reported  |
-| Record in RAM   | `RECORD_PREVIEW_CHARS` 1,024 of each value; the whole value goes to the spill file            |
-| Spill file      | 64 MiB segments, `CONSUME_SPILL_BYTES` 512 MiB a read, stops while the disk has under 1 GiB   |
-| To the window   | a frame every 32 ms of at most 500 records or 1 MiB; the page draws 1,000 rows, 500 at a time |
-| Reads           | `CONSUME_READS_PER_WORKSPACE` 32 at once                                                      |
-| CLI and scripts | the same ring; `pm.response.json()` holds up to 10,000 records                                |
-| History         | the newest 500 record previews of a read, in the entry's 10 MB body                           |
+| Layer         | Limit                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| Fetch         | `KAFKA_FETCH_PARTITION_BYTES` 1 MiB a partition, `KAFKA_FETCH_BYTES` 4 MiB a request          |
+| Fetch gate    | a fetcher waits while 10,000 records or 8 MiB are buffered and not yet taken                  |
+| Engine ring   | `CONSUME_RING_MESSAGES` 100,000 or 64 MiB a read; older records drop and the gap is reported  |
+| Record in RAM | `RECORD_PREVIEW_CHARS` 1,024 of each value; the whole value goes to the spill file            |
+| Spill file    | 64 MiB segments, `CONSUME_SPILL_BYTES` 512 MiB a read, stops while the disk has under 1 GiB   |
+| To the window | a frame every 32 ms of at most 500 records or 1 MiB; the page draws 1,000 rows, 500 at a time |
+| Reads         | `CONSUME_READS_PER_WORKSPACE` 32 at once                                                      |
+| Response body | `READ_BODY_MESSAGES` 10,000 newest kept records within `READ_BODY_BYTES` 10 MiB               |
+| History       | the newest 500 record previews of a read, in the entry's 10 MB body                           |
 
 A filter or a stop condition runs at the reader, before the ring, so a record nobody asked for
 costs nothing past decoding. Only a record whose preview was cut goes to the spill file; the rest
@@ -164,8 +177,15 @@ not take the engine down, and a window must not try to draw a million rows.
   leader that took the write, so the produce result shows the partition, the offset and the
   timestamp preman set.
 - rskafka retries a failed connection, a TLS failure and a rejected login alike until its backoff
-  deadline. preman sets that deadline and names the cause from the error, so a wrong password
-  takes the deadline to report, not a moment.
+  deadline. preman sets that deadline and names the cause from the error. The deadline is the
+  request timeout, at most 10 seconds (`CONNECT_TIMEOUT_MS`): the CLI's and the window's request
+  timeout is ten minutes, too long for a mistyped broker. It covers connecting, the TLS handshake
+  and the SASL login, on the bootstrap broker and on each partition leader a read opens. A
+  rejected login is never retried: rskafka keeps the broker's reason only in a log event, so the
+  connect listens to rskafka's events, stops at the first refusal and exits 2 at once with that
+  reason in the details. The cost is a tie to rskafka 0.6's log text: if an upgrade changes it, a
+  wrong password goes back to taking the 10 seconds, and the fake broker's wrong-password tests
+  fail.
 - No OAUTHBEARER, GSSAPI (Kerberos) or AWS IAM login in this version, no idempotent or
   transactional produce, and no record batches of more than one record. Of Postman's auth types
   preman runs `noauth`, `inherit` and `sasl`; lint marks the rest as errors.

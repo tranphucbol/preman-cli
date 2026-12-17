@@ -176,13 +176,16 @@ descriptor`. See [Protos](protos.md).
   `base64` keys and values, plus protobuf and Avro (with a schema registry) through a message's
   `preman` key; the key's partition as the Java client picks it, headers, SASL `PLAIN` and
   `SCRAM`, and TLS from the same certificate options. `afterProduce` scripts read the written
-  records through `pm.response.json()` and `pm.response.messages`
+  records through `pm.response.json()` and `pm.response.messages`. For a producer and a consumer
+  alike, connecting waits at most 10 seconds, or the request timeout when it is shorter, and a
+  refused login exits `2` at once with the broker's reason
 - Kafka reads from a `kafka-request` in consumer mode, without a consumer group and without
   committing an offset: Postman's `topics`, `startPosition` and `stopAfter`, plus preman's own
   `preman` key for a read from the start of the run, a key or value filter, a read that never
   stops on a count, and protobuf or Avro decoding. `afterConsume` scripts and tests run once the
-  read stops and see the kept records (the newest 10,000) as `pm.response.json()`. A read that
-  keeps nothing before its time is up exits `2`
+  read stops and see the newest kept records that fit 10,000 records and 10 MiB as
+  `pm.response.json()`; `pm.response.read` counts the ones left out, and the summary line names
+  them. A read that keeps nothing before its time is up exits `2`
 - Collections and folders in Postman order
 - Repeated collection runs with JSON or CSV iteration data
 - Postman environments, globals, collection variables, and the

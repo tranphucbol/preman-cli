@@ -9,8 +9,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
@@ -27,6 +27,7 @@ use rquickjs::{
     Runtime, Value, WriteOptions,
 };
 use serde::Serialize;
+use serde_json::value::RawValue;
 
 use crate::chain::ScriptOrigin;
 use crate::faker::FakerSource;
@@ -95,16 +96,40 @@ pub enum ScriptResponse {
         body: String,
         headers: IndexMap<String, HeaderValue>,
     },
-    /// What a Kafka produce wrote, or a read kept, one entry per record (record 124).
+    /// What a Kafka produce wrote, one entry per record (record 124).
     Kafka {
         code: i64,
         code_name: String,
         message: String,
         duration_ms: u64,
         records: Vec<serde_json::Value>,
-        /// A read: `pm.response.json()` is every record, not the first.
-        consumed: bool,
     },
+    /// What a Kafka read kept (record 124): `pm.response.json()` is every record in the body, not
+    /// the first.
+    KafkaRead {
+        code: i64,
+        code_name: String,
+        message: String,
+        duration_ms: u64,
+        /// The read's response body, a JSON array: handed to the sandbox as its text, so its
+        /// records are parsed once, in the sandbox.
+        body: Arc<str>,
+        read: ReadCounts,
+    },
+}
+
+/// How a read's records came to its body: `pm.response.read`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadCounts {
+    /// Records read off the topics.
+    pub scanned: u64,
+    /// Of them, the ones the filter kept.
+    pub kept: u64,
+    /// Of those, the newest ones in the body.
+    pub in_response: u64,
+    /// Kept records older than them, left out of the body.
+    pub left_out: u64,
 }
 
 /// Told about each line, test and side request as it happens (`ScriptObserver`).
@@ -1146,9 +1171,19 @@ struct ResponseConfig<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     trailers: Option<&'a IndexMap<String, HeaderValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    records: Option<&'a [serde_json::Value]>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    consumed: bool,
+    records: Option<Records<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read: Option<&'a ReadCounts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_size: Option<usize>,
+}
+
+/// A produce's records, or a read's body spliced into the config as the JSON it already is.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Records<'a> {
+    Values(&'a [serde_json::Value]),
+    Body(&'a RawValue),
 }
 
 impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
@@ -1174,7 +1209,8 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 metadata: Some(metadata),
                 trailers: Some(trailers),
                 records: None,
-                consumed: false,
+                read: None,
+                response_size: None,
             },
             ScriptResponse::Http {
                 code,
@@ -1195,7 +1231,8 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 metadata: None,
                 trailers: None,
                 records: None,
-                consumed: false,
+                read: None,
+                response_size: None,
             },
             ScriptResponse::Kafka {
                 code,
@@ -1203,7 +1240,6 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 message,
                 duration_ms,
                 records,
-                consumed,
             } => Self {
                 protocol: "kafka",
                 code: *code,
@@ -1215,8 +1251,35 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 headers: None,
                 metadata: None,
                 trailers: None,
-                records: Some(records),
-                consumed: *consumed,
+                records: Some(Records::Values(records)),
+                read: None,
+                response_size: None,
+            },
+            ScriptResponse::KafkaRead {
+                code,
+                code_name,
+                message,
+                duration_ms,
+                body,
+                read,
+            } => Self {
+                protocol: "kafka",
+                code: *code,
+                code_name,
+                message,
+                duration_ms: *duration_ms,
+                response: None,
+                body: None,
+                headers: None,
+                metadata: None,
+                trailers: None,
+                // Checked, not parsed into values: a body that is not JSON (never one the
+                // runner built) reads as no records rather than breaking the config.
+                records: serde_json::from_str::<&RawValue>(body)
+                    .ok()
+                    .map(Records::Body),
+                read: Some(read),
+                response_size: Some(body.len()),
             },
         }
     }

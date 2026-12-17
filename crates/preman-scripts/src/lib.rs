@@ -19,7 +19,7 @@ pub mod tests;
 
 pub use chain::{GroupKind, ScriptLevel, ScriptOrigin};
 pub use sandbox::{
-    ConsoleLine, DEFAULT_TIMEOUT_MS, Sandbox, ScriptObserver, ScriptOutcome, ScriptResponse,
-    ScriptRun, SideRequestRecord,
+    ConsoleLine, DEFAULT_TIMEOUT_MS, ReadCounts, Sandbox, ScriptObserver, ScriptOutcome,
+    ScriptResponse, ScriptRun, SideRequestRecord,
 };
 pub use tests::{TestResult, TestStatus};

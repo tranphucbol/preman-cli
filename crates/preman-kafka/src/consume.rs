@@ -46,12 +46,22 @@ pub const RECORD_BATCH_INTERVAL: Duration = Duration::from_millis(32);
 pub const RECORD_BATCH_MESSAGES: usize = 500;
 /// The most bytes of previews in one batch to a sink.
 pub const RECORD_BATCH_BYTES: usize = MIB;
-/// The most kept records scripts and reports see (`pm.response.json()`, `pm.response.messages`):
-/// the newest, the older ones counted as a gap.
-pub const SCRIPT_MESSAGES: usize = 10_000;
-/// The most bytes of whole records read back from the spill for them; past it the newest records
-/// still come whole and the older ones as their previews.
-pub const SCRIPT_WHOLE_BYTES: usize = 64 * MIB;
+/// The most kept records in a read's response body, the one scripts (`pm.response.json()`,
+/// `pm.response.messages`), reports, history and the window see: the newest, the older ones
+/// counted as left out (record 124).
+pub const READ_BODY_MESSAGES: usize = 10_000;
+/// The most bytes of that body. It matches history's body cap, so the body a script saw is the
+/// body history keeps.
+pub const READ_BODY_BYTES: usize = 10 * MIB;
+/// A body with no records, and the text around the records of one with some.
+const EMPTY_BODY: &str = "[]";
+const BODY_OPEN: &str = "[\n";
+const BODY_CLOSE: &str = "\n]";
+const BODY_FRAME_BYTES: usize = BODY_OPEN.len() + BODY_CLOSE.len();
+/// `,\n` between two records of a body.
+const BODY_SEPARATOR: &str = ",\n";
+/// A record's lines inside the body's array, as `serde_json`'s pretty printer indents them.
+const BODY_INDENT: &str = "  ";
 /// The most reads that run at once in one engine process. One process serves one workspace
 /// (record 068), so this is the per-workspace limit record 124 names; a read past it waits.
 pub const CONSUME_READS_PER_WORKSPACE: usize = 32;
@@ -276,21 +286,81 @@ pub struct ReadOutcome {
     pub peak_buffered_bytes: usize,
 }
 
+/// A read's response body (record 124).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadBody {
+    /// A pretty JSON array of the records, oldest first: the text `serde_json::to_string_pretty`
+    /// gives for them.
+    pub json: String,
+    /// How many records it holds.
+    pub messages: usize,
+    /// Kept records older than them: past either limit, or already dropped from the ring.
+    pub left_out: u64,
+}
+
 impl ReadOutcome {
-    /// The newest `limit` kept records as scripts and reports see them, oldest first, with how
-    /// many older ones they leave out. A truncated record comes whole from the spill while
-    /// `whole_bytes` lasts, newest first, and as its preview with `truncated: true` after.
-    pub fn kept_json(&self, limit: usize, whole_bytes: usize) -> (u64, Vec<Value>) {
-        let rows = self.ring.rows(limit);
-        let mut budget = whole_bytes;
-        let mut out: Vec<Value> = rows
-            .messages
-            .iter()
-            .rev()
-            .map(|message| self.message_json_within(message, &mut budget))
-            .collect();
-        out.reverse();
-        (rows.gap, out)
+    /// The response body: the newest kept records that fit both `messages` and `bytes`, oldest
+    /// first. Built newest first, one record at a time, so the ring is never copied whole. A
+    /// truncated record comes whole from the spill when it fits the room left and as its preview
+    /// with `truncated: true` when it does not, so the oldest records in a full body may be
+    /// previews. The first record that fits in neither form ends the body, so what it holds is
+    /// always the newest run of records with no hole in it.
+    pub fn body(&self, messages: usize, bytes: usize) -> ReadBody {
+        let rows = self.ring.rows(messages);
+        let mut room = bytes.saturating_sub(BODY_FRAME_BYTES);
+        let mut records: Vec<String> = Vec::new();
+        for message in rows.messages.iter().rev() {
+            let separator = if records.is_empty() {
+                0
+            } else {
+                BODY_SEPARATOR.len()
+            };
+            let Some(record) = self.body_record(message, room.saturating_sub(separator)) else {
+                break;
+            };
+            room = room.saturating_sub(separator + record.len());
+            records.push(record);
+        }
+        let left_out = rows.gap + (rows.messages.len() - records.len()) as u64;
+        let json = if records.is_empty() {
+            EMPTY_BODY.to_owned()
+        } else {
+            let size = BODY_FRAME_BYTES
+                + records.iter().map(String::len).sum::<usize>()
+                + BODY_SEPARATOR.len() * (records.len() - 1);
+            let mut json = String::with_capacity(size);
+            json.push_str(BODY_OPEN);
+            for (index, record) in records.iter().rev().enumerate() {
+                if index > 0 {
+                    json.push_str(BODY_SEPARATOR);
+                }
+                json.push_str(record);
+            }
+            json.push_str(BODY_CLOSE);
+            json
+        };
+        ReadBody {
+            json,
+            messages: records.len(),
+            left_out,
+        }
+    }
+
+    /// One record's text in the body, when it fits `room`: whole first, then as its preview.
+    fn body_record(&self, message: &ReadMessage, room: usize) -> Option<String> {
+        let mut budget = room;
+        let first = body_text(&self.message_json_within(message, &mut budget));
+        if first.len() <= room {
+            return Some(first);
+        }
+        // The record came whole from the spill and its decoded text outgrew the room; a record
+        // that came as its preview has no smaller form.
+        if budget == room {
+            return None;
+        }
+        let mut spent = 0;
+        let preview = body_text(&self.message_json_within(message, &mut spent));
+        (preview.len() <= room).then_some(preview)
     }
 
     /// One kept record as scripts and reports see it: whole when it is still in memory or on
@@ -353,6 +423,22 @@ impl ReadOutcome {
         }
         out
     }
+}
+
+/// A record as an element of the body's pretty array: its pretty text, each line indented once.
+/// JSON text holds no raw newline inside a string, so splitting on one splits only lines.
+fn body_text(record: &Value) -> String {
+    let pretty = serde_json::to_string_pretty(record).unwrap_or_default();
+    let lines = pretty.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let mut out = String::with_capacity(pretty.len() + BODY_INDENT.len() * lines);
+    for (index, line) in pretty.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        out.push_str(BODY_INDENT);
+        out.push_str(line);
+    }
+    out
 }
 
 /// A preview's value: structured formats parse back from their text, the rest stay text.

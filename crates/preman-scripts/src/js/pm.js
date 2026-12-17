@@ -3774,18 +3774,21 @@ ${frames}` : value.message;
   const makeKafkaResponse = (info) => {
     const { expect, makeMessageList } = loadChai();
     const records = info.records ?? [];
-    const answer = info.consumed === true ? records : records[0] ?? null;
+    const consumed = info.read !== undefined;
+    const answer = consumed ? records : records[0] ?? null;
     const messages = makeMessageList(records.map((record) => ({ data: record, timestamp: new Date(record.timestamp) })));
     const response = {
       code: info.code,
       status: info.codeName,
       message: info.message,
       responseTime: info.durationMs,
-      responseSize: byteLength(records),
+      responseSize: info.responseSize ?? byteLength(records),
       messages,
       text: () => JSON.stringify(answer),
       json: () => answer
     };
+    if (consumed)
+      response.read = { ...info.read };
     Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
     return response;
   };

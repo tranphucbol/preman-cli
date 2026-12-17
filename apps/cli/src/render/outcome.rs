@@ -161,7 +161,7 @@ fn kafka_label(outcome: &KafkaRunOutcome) -> String {
         let kept = outcome
             .read
             .as_ref()
-            .map_or(0, |read| read.messages.len() as u64 + read.gap);
+            .map_or(0, |read| read.in_body + read.left_out);
         return format!("{KAFKA_READ_LABEL} {kept}");
     }
     format!("{KAFKA_WRITTEN_LABEL} {}", outcome.written.len())
@@ -313,16 +313,23 @@ fn shown_json(value: &Value) -> String {
 
 fn kafka_response_lines(outcome: &KafkaRunOutcome, out: &mut Vec<String>) {
     if let Some(read) = &outcome.read {
-        if read.gap > 0 {
-            out.push(dim(&format!("… {} older messages dropped", read.gap)));
+        if read.left_out > 0 {
+            out.push(dim(&format!("… {} older messages left out", read.left_out)));
         }
-        for message in &read.messages {
+        for message in &read.messages() {
             kafka_message_lines(message, out);
         }
-        out.push(dim(&format!(
+        let mut summary = format!(
             "stopped by {} · read {} · kept {}",
             read.reason, read.scanned, read.matched
-        )));
+        );
+        if read.left_out > 0 {
+            summary.push_str(&format!(
+                " · {} in the response, {} left out",
+                read.in_body, read.left_out
+            ));
+        }
+        out.push(dim(&summary));
     }
     for record in &outcome.written {
         out.push(dim(&format!(

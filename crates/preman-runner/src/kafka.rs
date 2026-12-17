@@ -347,7 +347,6 @@ pub(crate) fn run_kafka_request(
             message: format!("{} written", records_json.len()),
             duration_ms: duration_ms.max(0.0).round() as u64,
             records: records_json,
-            consumed: false,
         };
         live.freeze();
         sink.run(

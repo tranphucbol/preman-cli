@@ -10,8 +10,8 @@ use preman_errors::{Exit, PremanError};
 use preman_grpc::schema::{load_from_proto_file, schema_path_for};
 use preman_http::transport::{AbortSignal, CANCELLED_MESSAGE};
 use preman_kafka::consume::{
-    MessageBatch, ReadContext, ReadFilter, ReadLimits, ReadRequest, ReadSink, ReadTopic,
-    SCRIPT_MESSAGES, SCRIPT_WHOLE_BYTES, StartAt, StopAfter, StopReason, read, time_label,
+    MessageBatch, READ_BODY_BYTES, READ_BODY_MESSAGES, ReadContext, ReadFilter, ReadLimits,
+    ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason, read, time_label,
 };
 use preman_kafka::decode::{
     AVRO_FORMAT, BASE64_FORMAT, Format, HEX_FORMAT, JSON_FORMAT, PROTOBUF_FORMAT, READ_FORMATS,
@@ -25,7 +25,7 @@ use preman_scripts::chain::{
     KafkaMode, has_script_of, resolve_kafka_script_chain,
 };
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
-use preman_scripts::sandbox::ScriptResponse;
+use preman_scripts::sandbox::{ReadCounts, ScriptResponse};
 use preman_vars::store::VariableStore;
 use preman_workspace::collections::RequestEntry;
 use preman_yaml::Value as Yaml;
@@ -33,10 +33,10 @@ use serde_json::{Value as Json, json};
 
 use crate::emit::{Emitter, RequestEvents, timings};
 use crate::kafka::{
-    BROKER_URL_SCHEME, Connection, DEFAULT_TIMEOUT_MS, DISABLED_FIELD, DURATION_TIMING,
-    FORMAT_FIELD, JSON_CONTENT_TYPE, KEY_FIELD, MAX_SAFE_MS, MESSAGE_TYPE_FIELD, PREMAN_FIELD,
-    PROTO_FIELD, PROTO_LABEL, TIMESTAMP_FIELD, TYPE_FIELD, URL_EDIT_IGNORED, URL_FIELD,
-    VALUE_FIELD, resolve, resolve_brokers, string_list, until_cancelled,
+    BROKER_URL_SCHEME, CONNECT_TIMEOUT_MS, Connection, DEFAULT_TIMEOUT_MS, DISABLED_FIELD,
+    DURATION_TIMING, FORMAT_FIELD, JSON_CONTENT_TYPE, KEY_FIELD, MAX_SAFE_MS, MESSAGE_TYPE_FIELD,
+    PREMAN_FIELD, PROTO_FIELD, PROTO_LABEL, TIMESTAMP_FIELD, TYPE_FIELD, URL_EDIT_IGNORED,
+    URL_FIELD, VALUE_FIELD, resolve, resolve_brokers, string_list, until_cancelled,
 };
 use crate::outcome::{KafkaPartitionRead, KafkaRead, KafkaRunOutcome, RunOutcome, RunReport};
 use crate::runner::{
@@ -236,7 +236,7 @@ pub(crate) fn run_kafka_read(
                 brokers: brokers.clone(),
                 tls: connection.tls(options),
                 sasl: connection.sasl.clone(),
-                timeout,
+                timeout: connection.connect_timeout(),
             }),
         )
         .await?;
@@ -264,14 +264,15 @@ pub(crate) fn run_kafka_read(
         Err(error) => (None, Some(error)),
         Ok(outcome) => {
             warnings.extend(outcome.warnings.iter().cloned());
-            let (gap, messages) = outcome.kept_json(SCRIPT_MESSAGES, SCRIPT_WHOLE_BYTES);
-            if gap > 0 {
+            let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
+            let in_body = u64::try_from(body.messages).unwrap_or(u64::MAX);
+            if body.left_out > 0 {
                 warnings.push(format!(
-                    "{gap} older messages dropped; scripts and the report see the newest {}",
-                    messages.len()
+                    "{} older messages left out of the response; scripts and the report see the newest {in_body}",
+                    body.left_out
                 ));
             }
-            let kept = u64::try_from(messages.len()).unwrap_or(u64::MAX) + gap;
+            let kept = in_body + body.left_out;
             let failure = read_failure(&plan, &topic_names, outcome.reason, kept, &outcome);
             if failure.is_none()
                 && let Some(wanted) = plan.max_records
@@ -288,8 +289,9 @@ pub(crate) fn run_kafka_read(
                 reason: outcome.reason.name(),
                 scanned: outcome.scanned,
                 matched: outcome.matched,
-                messages,
-                gap,
+                body: body.json.into(),
+                in_body,
+                left_out: body.left_out,
                 partitions: outcome
                     .partitions
                     .iter()
@@ -319,7 +321,7 @@ pub(crate) fn run_kafka_read(
                 );
                 events.body(|| {
                     (
-                        serde_json::to_vec_pretty(&read.messages).unwrap_or_default(),
+                        read.body.as_bytes().to_vec(),
                         Some(JSON_CONTENT_TYPE.to_owned()),
                     )
                 });
@@ -359,7 +361,7 @@ pub(crate) fn run_kafka_read(
             }
         }
         Some(read) => {
-            let response = ScriptResponse::Kafka {
+            let response = ScriptResponse::KafkaRead {
                 code: READ_CODE,
                 code_name: READ_STATUS.to_owned(),
                 message: format!(
@@ -367,8 +369,13 @@ pub(crate) fn run_kafka_read(
                     read.matched, read.scanned, read.reason
                 ),
                 duration_ms: duration_ms.max(0.0).round() as u64,
-                records: read.messages.clone(),
-                consumed: true,
+                body: Arc::clone(&read.body),
+                read: ReadCounts {
+                    scanned: read.scanned,
+                    kept: read.matched,
+                    in_response: read.in_body,
+                    left_out: read.left_out,
+                },
             };
             live.freeze();
             sink.run(
@@ -595,10 +602,12 @@ fn read_plan(
         ));
         duration_ms = READ_CEILING_MS;
     }
+    // Opening a partition connects to its leader, a login of its own, so it has connecting's cap.
     let connect_ms = match options.timeout_ms {
         0 => DEFAULT_TIMEOUT_MS,
         ms => ms,
-    };
+    }
+    .min(CONNECT_TIMEOUT_MS);
 
     Ok(ReadPlan {
         request: ReadRequest {

@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use preman_errors::Exit;
 use preman_http::transport::AbortSignal;
 use preman_kafka::consume::{
-    KAFKA_BUFFERED_BYTES, KAFKA_BUFFERED_MESSAGES, MessageBatch, ReadContext, ReadFilter,
-    ReadLimits, ReadOutcome, ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason,
-    read,
+    KAFKA_BUFFERED_BYTES, KAFKA_BUFFERED_MESSAGES, MessageBatch, READ_BODY_BYTES,
+    READ_BODY_MESSAGES, ReadContext, ReadFilter, ReadLimits, ReadOutcome, ReadRequest, ReadSink,
+    ReadTopic, StartAt, StopAfter, StopReason, read,
 };
 use preman_kafka::decode::{Decoder, Format};
 use preman_kafka::registry::Registry;
@@ -1052,7 +1052,8 @@ fn given_a_record_bigger_than_the_read_keeps_on_disk_when_read_then_it_keeps_its
 }
 
 #[test]
-fn given_a_spilled_record_bigger_than_the_script_budget_when_kept_then_it_keeps_its_preview() {
+fn given_a_spilled_record_bigger_than_the_body_cap_when_the_body_is_built_then_it_holds_its_preview()
+ {
     let broker = broker();
     let long = "y".repeat(RECORD_PREVIEW_CHARS * 5);
     broker.append(TOPIC, 0, [record("big", &long, BASE_TIME)]);
@@ -1073,8 +1074,133 @@ fn given_a_spilled_record_bigger_than_the_script_budget_when_kept_then_it_keeps_
             },
         ))
         .unwrap();
-    let (_, short) = outcome.kept_json(10, long.len() / 2);
-    assert_eq!(short[0]["truncated"], json!(true));
-    let (_, whole) = outcome.kept_json(10, long.len() * 2);
-    assert_eq!(whole[0]["value"], json!(long));
+    let short = outcome.body(10, long.len() / 2);
+    assert!(short.json.len() <= long.len() / 2, "{}", short.json.len());
+    assert_eq!((short.messages, short.left_out), (1, 0));
+    let records: serde_json::Value = serde_json::from_str(&short.json).unwrap();
+    assert_eq!(records[0]["truncated"], json!(true));
+    let whole = outcome.body(10, long.len() * 2);
+    let records: serde_json::Value = serde_json::from_str(&whole.json).unwrap();
+    assert_eq!(records[0]["value"], json!(long));
+    assert_eq!(records[0].get("truncated"), None);
+}
+
+#[test]
+fn given_kept_records_when_the_body_is_built_then_it_is_their_pretty_json_oldest_first() {
+    let broker = broker();
+    broker.append(
+        TOPIC,
+        0,
+        (0..5).map(|index| {
+            record(
+                &format!("k{index}"),
+                &format!("{{\"n\": {index}}}"),
+                BASE_TIME,
+            )
+        }),
+    );
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(5);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                decoder: Decoder::new(Format::Text, Format::Json),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    let all: Vec<serde_json::Value> = outcome
+        .ring
+        .messages()
+        .map(|message| outcome.message_json(message))
+        .collect();
+    let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
+    assert_eq!(body.json, serde_json::to_string_pretty(&all).unwrap());
+    assert_eq!((body.messages, body.left_out), (5, 0));
+    let newest = outcome.body(2, READ_BODY_BYTES);
+    assert_eq!(
+        newest.json,
+        serde_json::to_string_pretty(&all[3..]).unwrap()
+    );
+    assert_eq!((newest.messages, newest.left_out), (2, 3));
+    let empty = outcome.body(0, READ_BODY_BYTES);
+    assert_eq!(
+        (empty.json.as_str(), empty.messages, empty.left_out),
+        ("[]", 0, 5)
+    );
+}
+
+/// Each flood record is this big whole, so its preview is a fifth of it and the ring holds every
+/// one while the whole records overflow the body.
+const FLOOD_VALUE_BYTES: usize = RECORD_PREVIEW_CHARS * 5;
+/// Enough of them to come to about one and a half times the body cap whole.
+const FLOOD_RECORDS: usize = READ_BODY_BYTES * 3 / 2 / FLOOD_VALUE_BYTES;
+
+#[test]
+fn given_a_flood_bigger_than_the_body_cap_when_the_body_is_built_then_it_keeps_the_newest_that_fit()
+{
+    let broker = broker();
+    let value = "z".repeat(FLOOD_VALUE_BYTES);
+    broker.append(
+        TOPIC,
+        0,
+        (0..FLOOD_RECORDS).map(|index| record(&format!("k{index}"), &value, BASE_TIME)),
+    );
+    let base = tempfile::tempdir().unwrap();
+    let dir = SpillDir::for_process(base.path());
+    let spill = dir
+        .open(SpillLimits {
+            min_free_bytes: 0,
+            ..SpillLimits::default()
+        })
+        .unwrap();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.stop.max_records = Some(FLOOD_RECORDS as u64);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                decoder: Decoder::new(Format::Text, Format::Text),
+                spill: Some(spill),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(outcome.ring.len(), FLOOD_RECORDS);
+    let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
+    assert!(body.json.len() <= READ_BODY_BYTES, "{}", body.json.len());
+    assert!(body.left_out > 0);
+    assert_eq!(body.messages as u64 + body.left_out, FLOOD_RECORDS as u64);
+    let records: Vec<serde_json::Value> = serde_json::from_str(&body.json).unwrap();
+    assert_eq!(records.len(), body.messages);
+    let offsets: Vec<u64> = records
+        .iter()
+        .map(|record| record["offset"].as_u64().unwrap())
+        .collect();
+    let first = body.left_out;
+    assert_eq!(
+        offsets,
+        (first..FLOOD_RECORDS as u64).collect::<Vec<_>>(),
+        "the newest records, with no hole"
+    );
+    // Whole while a whole record fits the room left, then the oldest few as their previews.
+    let previews = records
+        .iter()
+        .take_while(|record| record["truncated"] == json!(true))
+        .count();
+    assert!(
+        previews < records.len() / 2,
+        "{previews} of {}",
+        records.len()
+    );
+    assert!(
+        records[previews..]
+            .iter()
+            .all(|record| record["value"] == json!(value) && record.get("truncated").is_none())
+    );
 }

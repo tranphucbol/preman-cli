@@ -180,7 +180,8 @@ fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
             "stoppedBy": read.reason,
             "scanned": read.scanned,
             "matched": read.matched,
-            "dropped": read.gap,
+            "inResponse": read.in_body,
+            "leftOut": read.left_out,
             "partitions": read.partitions.iter().map(|partition| json!({
                 "topic": partition.topic,
                 "partition": partition.partition,
@@ -190,7 +191,7 @@ fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
                 "scanned": partition.scanned,
                 "matched": partition.matched,
             })).collect::<Vec<_>>(),
-            "messages": read.messages,
+            "messages": read.messages(),
         }),
     );
 }

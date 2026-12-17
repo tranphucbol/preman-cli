@@ -1,5 +1,7 @@
 //! The outcome types of `runner.ts`: what one request, and one group, reported.
 
+use std::sync::Arc;
+
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::client::InvokeResult;
@@ -115,11 +117,21 @@ pub struct KafkaRead {
     pub scanned: u64,
     /// Records the filter kept.
     pub matched: u64,
-    /// The newest kept records as scripts see them, oldest first: at most `SCRIPT_MESSAGES`.
-    pub messages: Vec<Value>,
-    /// Kept records older than `messages`, dropped from memory or left out of it.
-    pub gap: u64,
+    /// The response body scripts, reports, history and the window all see: a pretty JSON array of
+    /// the newest kept records, oldest first, within `READ_BODY_MESSAGES` and `READ_BODY_BYTES`.
+    pub body: Arc<str>,
+    /// How many records `body` holds.
+    pub in_body: u64,
+    /// Kept records older than those in `body`: past its limits, or dropped from memory.
+    pub left_out: u64,
     pub partitions: Vec<KafkaPartitionRead>,
+}
+
+impl KafkaRead {
+    /// The records in `body`, parsed: for a front end that paints or reports them one by one.
+    pub fn messages(&self) -> Vec<Value> {
+        serde_json::from_str(&self.body).unwrap_or_default()
+    }
 }
 
 /// A `kafka-request` run, a producer or a consumer (record 124).

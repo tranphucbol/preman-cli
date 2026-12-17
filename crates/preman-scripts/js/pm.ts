@@ -519,11 +519,13 @@ export function create(host) {
   };
 
   // A Kafka produce answers with the records it wrote; `json()` is the first, as Postman's
-  // response to a single message is. A read's `json()` is every record it kept (record 124).
+  // response to a single message is. A read's `json()` is every record in its response body,
+  // and `read` counts the kept records the body left out (record 124).
   const makeKafkaResponse = (info) => {
     const { expect, makeMessageList } = loadChai();
     const records = info.records ?? [];
-    const answer = info.consumed === true ? records : (records[0] ?? null);
+    const consumed = info.read !== undefined;
+    const answer = consumed ? records : (records[0] ?? null);
     const messages = makeMessageList(
       records.map((record) => ({ data: record, timestamp: new Date(record.timestamp) })),
     );
@@ -532,11 +534,12 @@ export function create(host) {
       status: info.codeName,
       message: info.message,
       responseTime: info.durationMs,
-      responseSize: byteLength(records),
+      responseSize: info.responseSize ?? byteLength(records),
       messages,
       text: () => JSON.stringify(answer),
       json: () => answer,
     };
+    if (consumed) response.read = { ...info.read };
     Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
     return response;
   };

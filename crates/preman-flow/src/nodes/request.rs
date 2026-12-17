@@ -372,7 +372,7 @@ impl RequestNode {
                         kafka
                             .read
                             .as_ref()
-                            .map(|read| read.messages.clone())
+                            .map(|read| read.messages())
                             .unwrap_or_default(),
                         KAFKA_READ,
                     )

@@ -25,7 +25,13 @@ const READ_FILE: &str = "postman/collections/shop/Read.request.yaml";
 const READ_FILE_OF_FEED: &str = "postman/collections/shop/Order Feed.request.yaml";
 /// A time every seeded record carries: long before any run starts.
 const SEEDED_AT_MS: i64 = 1_700_000_000_000;
-const SCRIPT_MESSAGES: usize = 10_000;
+const READ_BODY_MESSAGES: usize = 10_000;
+const READ_BODY_BYTES: usize = 10 * 1024 * 1024;
+/// A flood record's value whole: five times its preview, so the ring holds every one while the
+/// whole records overflow the response body.
+const FLOOD_VALUE_BYTES: usize = 5 * 1024;
+/// Enough of them to come to about one and a half times the body cap whole.
+const FLOOD_RECORDS: usize = READ_BODY_BYTES * 3 / 2 / FLOOD_VALUE_BYTES;
 /// A read limit no machine, however slow, reads five records past: these tests prove what a read
 /// keeps when its time is up, not how fast it gets there.
 const READ_WINDOW_MS: u64 = 2_000;
@@ -105,7 +111,7 @@ fn kafka(result: &RunSelectionResult) -> &KafkaRunOutcome {
 fn keys(outcome: &KafkaRunOutcome) -> Vec<String> {
     let read = outcome.read.as_ref().expect("a read");
     let mut keys: Vec<String> = read
-        .messages
+        .messages()
         .iter()
         .filter_map(|message| message["key"].as_str().map(str::to_owned))
         .collect();
@@ -133,7 +139,7 @@ fn given_seeded_orders_when_a_postman_consumer_reads_from_the_beginning_then_it_
         keys(outcome),
         ["order-1", "order-2", "order-3", "order-4", "order-5"]
     );
-    let first = &read.messages[0];
+    let first = &read.messages()[0];
     assert_eq!(first["topic"], ORDERS);
     assert_eq!(first["headers"][0]["key"], "source");
     assert_eq!(first["headers"][0]["value"], "seed");
@@ -264,7 +270,7 @@ fn given_a_read_that_never_stops_on_a_count_when_its_time_is_up_then_it_keeps_ev
     assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
     let read = outcome.read.as_ref().expect("a read");
     assert_eq!(read.reason, "timeout");
-    assert_eq!(read.messages.len(), 5);
+    assert_eq!(read.messages().len(), 5);
     Ok(())
 }
 
@@ -407,7 +413,7 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
 -> Result<(), Failure> {
     let ws = kafka_ws()?;
     let broker = broker()?;
-    let total = SCRIPT_MESSAGES + 2_000;
+    let total = READ_BODY_MESSAGES + 2_000;
     broker.append(
         ORDERS,
         0,
@@ -419,8 +425,10 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
             "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: {total}\n  \
              maxDurationMs: {LONG_READ_MS}\nscripts:\n  - type: afterConsume\n    language: text/javascript\n    \
              code: |-\n      pm.test(\"capped\", () => {{\n        const kept = pm.response.json();\n        \
-             pm.expect(kept).to.have.length({SCRIPT_MESSAGES});\n        \
-             pm.expect(kept[kept.length - 1].key).to.equal(\"k-{last}\");\n      }});\n",
+             pm.expect(kept).to.have.length({READ_BODY_MESSAGES});\n        \
+             pm.expect(kept[kept.length - 1].key).to.equal(\"k-{last}\");\n        \
+             pm.expect(pm.response.read.inResponse).to.equal({READ_BODY_MESSAGES});\n        \
+             pm.expect(pm.response.read.leftOut).to.equal(2000);\n      }});\n",
             last = total - 1
         ),
     )?;
@@ -437,14 +445,101 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
     assert_eq!(outcome.read.as_ref().map(|read| read.reason), Some("count"));
     let read = outcome.read.as_ref().expect("a read");
     assert_eq!(read.scanned, u64::try_from(total)?);
-    assert_eq!(read.messages.len(), SCRIPT_MESSAGES);
-    assert_eq!(read.gap, 2_000);
+    assert_eq!(read.messages().len(), READ_BODY_MESSAGES);
+    assert_eq!(read.in_body, u64::try_from(READ_BODY_MESSAGES)?);
+    assert_eq!(read.left_out, 2_000);
+    assert_eq!(
+        outcome.report.tests.first().map(|test| &test.status),
+        Some(&TestStatus::Passed),
+        "{:?}",
+        outcome.report.tests
+    );
     assert!(
         outcome
             .report
             .warnings
             .iter()
-            .any(|warning| warning.starts_with("2000 older messages dropped")),
+            .any(|warning| warning.starts_with("2000 older messages left out")),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_flood_bigger_than_the_body_cap_when_read_then_the_body_stays_under_it_and_says_what_it_left_out()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    let value = "v".repeat(FLOOD_VALUE_BYTES);
+    broker.append(
+        ORDERS,
+        0,
+        (0..FLOOD_RECORDS).map(|index| order(&format!("k-{index}"), &value)),
+    );
+    write_read(
+        &ws,
+        &format!(
+            "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: {FLOOD_RECORDS}\n  \
+             maxDurationMs: {LONG_READ_MS}\nscripts:\n  - type: afterConsume\n    language: text/javascript\n    \
+             code: |-\n      pm.test(\"left out\", () => {{\n        const read = pm.response.read;\n        \
+             pm.expect(read.leftOut).to.be.above(0);\n        \
+             pm.expect(read.inResponse + read.leftOut).to.equal(read.kept);\n        \
+             pm.expect(pm.response.json()).to.have.length(read.inResponse);\n        \
+             pm.expect(pm.response.responseSize).to.be.at.most({READ_BODY_BYTES});\n        \
+             pm.expect(pm.response.json().at(-1).key).to.equal(\"k-{last}\");\n      }});\n",
+            last = FLOOD_RECORDS - 1
+        ),
+    )?;
+    let run_args = RunSelectionArgs {
+        timeout_ms: LONG_READ_MS,
+        ..args(&ws, "shop/Read", &broker)
+    };
+    let collect = Collect::new("read");
+    let ports = RunPorts {
+        sink: Some(Arc::clone(&collect) as Arc<dyn preman_runner::RunEventSink>),
+        bodies: Some(Arc::new(std::sync::Mutex::new(
+            preman_runner::BodyStore::new(),
+        ))),
+        ..RunPorts::default()
+    };
+
+    let result = run_selection(&run_args, ports)?;
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.report.tests);
+    assert_eq!(
+        outcome.report.tests.first().map(|test| &test.status),
+        Some(&TestStatus::Passed),
+        "{:?}",
+        outcome.report.tests
+    );
+    let read = outcome.read.as_ref().expect("a read");
+    assert_eq!(read.matched, u64::try_from(FLOOD_RECORDS)?);
+    assert!(read.body.len() <= READ_BODY_BYTES, "{}", read.body.len());
+    assert!(read.left_out > 0);
+    assert_eq!(read.in_body + read.left_out, read.matched);
+    assert_eq!(
+        u64::try_from(read.messages().len())?,
+        read.in_body,
+        "the body parses to the records it counts"
+    );
+    let window_body = collect.events().into_iter().find_map(|event| match event {
+        RunEvent::ResponseBody { body, .. } => Some(body.byte_length),
+        _ => None,
+    });
+    assert_eq!(
+        window_body,
+        Some(u64::try_from(read.body.len())?),
+        "the window gets the same body"
+    );
+    assert!(
+        outcome
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning
+                .starts_with(&format!("{} older messages left out", read.left_out))),
         "{:?}",
         outcome.report.warnings
     );

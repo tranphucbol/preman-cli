@@ -10,6 +10,17 @@ use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions};
 const ORDERS: (&str, i32) = ("orders", 3);
 /// A time every seeded record carries: long before any run starts.
 const SEEDED_AT_MS: i64 = 1_700_000_000_000;
+const REQUEST_TIMEOUT_MS: &str = "3000";
+/// Time for a flood on a slow machine; the read stops on its count well before.
+const FLOOD_TIMEOUT_MS: &str = "60000";
+/// A flood record's value: five times its preview, so the whole records overflow the 10 MiB
+/// response body while the read's memory holds every one.
+const FLOOD_VALUE_BYTES: usize = 5 * 1024;
+/// About one and a half times the response body cap, whole.
+const FLOOD_RECORDS: usize = 10 * 1024 * 1024 * 3 / 2 / FLOOD_VALUE_BYTES;
+const FLOOD_FILE: &str = "postman/collections/shop/Flood.request.yaml";
+/// How much of a long print a failure shows.
+const TAIL_LINES: usize = 20;
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("a target dir");
@@ -26,14 +37,27 @@ fn copy(from: &Path, to: &Path) {
 
 /// `preman <args>` in a fresh copy of the Kafka fixture, with `kafkaBrokers` set to `brokers`.
 fn preman(brokers: &str, args: &[&str]) -> Output {
+    preman_with(brokers, args, None, REQUEST_TIMEOUT_MS)
+}
+
+/// The same, with one more request written into the copy as `(path, yaml)`.
+fn preman_with(
+    brokers: &str,
+    args: &[&str],
+    request: Option<(&str, &str)>,
+    timeout_ms: &str,
+) -> Output {
     let dir = tempfile::tempdir().expect("a temp dir");
     let root = dir.path().join("ws");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/kafka-ws");
     copy(&fixture, &root);
+    if let Some((path, yaml)) = request {
+        std::fs::write(root.join(path), yaml).expect("the extra request");
+    }
     Command::new(env!("CARGO_BIN_EXE_preman"))
         .args(args)
         .args(["--var", &format!("kafkaBrokers={brokers}")])
-        .args(["--timeout-request", "3000"])
+        .args(["--timeout-request", timeout_ms])
         .current_dir(&root)
         .env("PREMAN_PROFILE_DIR", dir.path().join("profile"))
         .env("NO_COLOR", "1")
@@ -143,6 +167,63 @@ fn given_seeded_orders_when_a_consumer_reads_from_the_beginning_then_it_prints_e
 }
 
 #[test]
+fn given_a_flood_bigger_than_the_response_body_when_a_consumer_reads_then_the_summary_says_what_it_left_out()
+ {
+    let broker = broker();
+    let value = "v".repeat(FLOOD_VALUE_BYTES);
+    broker.append(
+        ORDERS.0,
+        0,
+        (0..FLOOD_RECORDS).map(|index| Appended {
+            key: Some(format!("k-{index}").into_bytes()),
+            value: Some(value.clone().into_bytes()),
+            headers: Vec::new(),
+            timestamp: SEEDED_AT_MS,
+        }),
+    );
+    let flood = format!(
+        "$kind: kafka-request\nname: Flood\nurl:\n  - \"{{{{kafkaBrokers}}}}\"\nmode: consumer\n\
+         topics:\n  - name: {}\nstartPosition:\n  type: beginning\nstopAfter:\n  \
+         maxRecords: {FLOOD_RECORDS}\n  maxDurationMs: {FLOOD_TIMEOUT_MS}\norder: 90\n",
+        ORDERS.0
+    );
+
+    let output = preman_with(
+        &broker.address(),
+        &["run", "shop/Flood"],
+        Some((FLOOD_FILE, &flood)),
+        FLOOD_TIMEOUT_MS,
+    );
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{}", tail(&printed));
+    let summary = printed
+        .lines()
+        .find(|line| line.contains("stopped by count"))
+        .unwrap_or_else(|| panic!("a summary line: {}", tail(&printed)));
+    let left_out = summary
+        .split(" · ")
+        .find_map(|part| part.split_once(" in the response, "))
+        .and_then(|(_, left)| left.strip_suffix(" left out"))
+        .and_then(|count| count.parse::<usize>().ok())
+        .unwrap_or_else(|| panic!("left out in the summary: {summary}"));
+    assert!(left_out > 0, "{summary}");
+    assert!(
+        summary.contains(&format!(
+            "{} in the response, {left_out} left out",
+            FLOOD_RECORDS - left_out
+        )),
+        "{summary}"
+    );
+}
+
+/// The end of a long print: where its summary and warnings are.
+fn tail(printed: &str) -> String {
+    let lines: Vec<&str> = printed.lines().collect();
+    lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
+}
+
+#[test]
 fn given_an_empty_topic_when_a_consumer_reads_then_it_prints_read_0_and_exits_2() {
     let broker = broker();
 
@@ -176,7 +257,8 @@ fn given_seeded_orders_when_a_consumer_reports_json_then_the_read_is_in_the_repo
     let read = &report["read"];
     assert_eq!(read["stoppedBy"], "idle", "{printed}");
     assert_eq!(read["scanned"], 3, "{printed}");
-    assert_eq!(read["dropped"], 0, "{printed}");
+    assert_eq!(read["inResponse"], 3, "{printed}");
+    assert_eq!(read["leftOut"], 0, "{printed}");
     assert_eq!(
         read["partitions"].as_array().map(Vec::len),
         Some(3),
