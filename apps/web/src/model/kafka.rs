@@ -669,12 +669,15 @@ pub fn list_rows(newest_first: &[KafkaMessageRow], lane: Option<&Lane>, older: u
         above = Some(message.seq);
         rows.push(ListRow::Message(Box::new(message.clone())));
     }
+    // The older page starts below the oldest row the window holds, whatever the lane: paging
+    // from the lane's oldest row would ask again for rows the window already has. Narrowed, the
+    // count covers every partition, so it is not shown.
     if older > 0
-        && let Some(seq) = above.or_else(|| newest_first.last().map(|message| message.seq))
+        && let Some(oldest) = newest_first.last()
     {
         rows.push(ListRow::Gap {
-            count: older,
-            before: seq,
+            count: if lane.is_some() { 0 } else { older },
+            before: oldest.seq,
         });
     }
     rows
@@ -912,6 +915,17 @@ mod tests {
         };
         let narrowed = list_rows(&newest_first, Some(&lane), 0);
         assert_eq!(narrowed.len(), 2);
+    }
+
+    #[test]
+    fn given_a_lane_whose_oldest_row_is_recent_when_listed_then_older_rows_page_from_the_window() {
+        let newest_first = vec![row(9, 1), row(5, 0), row(4, 0)];
+        let lane = Lane {
+            topic: "orders".to_owned(),
+            partition: 1,
+        };
+        let narrowed = list_rows(&newest_first, Some(&lane), 3);
+        assert_eq!(narrowed.last(), Some(&ListRow::Gap { count: 0, before: 4 }));
     }
 
     #[test]

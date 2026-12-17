@@ -39,6 +39,7 @@ const READING: &str = "Reading";
 const BACK_TO_NEWEST: &str = "Back to newest";
 const LOAD_OLDER: &str = "Show older";
 const LOADING_OLDER: &str = "Loading…";
+const UNCOUNTED_OLDER: &str = "Older records";
 const OLDER_GONE: &str = "The engine no longer holds older records.";
 const FAILED: &str = "Failed";
 const NOT_HELD: &str = "The engine no longer holds this read, so only the preview is shown.";
@@ -299,7 +300,11 @@ fn GapRow(
     note: Option<String>,
     on_load: EventHandler<()>,
 ) -> Element {
-    let label = count_label(count, "older record", "older records");
+    let label = if count == 0 {
+        UNCOUNTED_OLDER.to_string()
+    } else {
+        count_label(count, "older record", "older records")
+    };
     rsx! {
         div { class: "flex h-row items-center gap-2 border-b border-line/50 pl-7 text-2xs", "data-gap": "{count}",
             span { class: "text-ink-faint tabular-nums", "{label}" }
