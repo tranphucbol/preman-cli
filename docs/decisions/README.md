@@ -732,7 +732,8 @@ severity's colour, and a row under the editor that moves the caret there. An inv
 a warning, because preman sends it as written.
 
 124 adds Kafka as a third request kind, `kafka-request`, in Postman's own file layout with one
-preman key, `preman` on a message, for protobuf and Avro values. It runs on the rskafka client: TLS through
+preman key, `preman`: on a message for protobuf and Avro values, and on a consumer for a read from
+the start of the run, a filter, a read that never stops on a count, and decoding. It runs on the rskafka client: TLS through
 preman-tls, SASL `PLAIN` and `SCRAM`, a murmur2 partitioner that matches the Java client, and
 Avro in the Confluent wire format. Reads fetch from offsets preman chooses and never join a
 consumer group, and every layer from the fetch to the page has a memory limit. rskafka keeps

@@ -177,13 +177,21 @@ not take the engine down, and a window must not try to draw a million rows.
   A producer whose clock is behind, or a topic with `LogAppendTime`, can put a reply before it,
   and the read misses it; `beginning` with a key filter is the slower, certain choice.
 - A consumer that is still reading holds a folder or collection run until it stops.
-- The desktop app does not open a consumer yet; the engine's events for it exist, the page that
+- The desktop app does not open a Kafka request yet, producer or consumer. Its MCP server runs
+  one and its history shows what was sent; the engine's events for a read exist, the page that
   draws them comes later.
 - lz4 and zstd are C code, compiled like ring and QuickJS already are.
 - Without a group preman cannot show a group's lag or start where a group stopped; a read starts
   from the offset the request names.
 - A read that outruns the ring loses the oldest records from memory, and says so with a gap; the
   spill file keeps them until it too reaches its limit.
+- The fetch limits count bytes as the broker sends them, compressed. A compressed batch is larger
+  once decoded, a fetch may return one batch larger than its limit, and up to four fetches can
+  hold decoded batches before the gate counts them, so the fetch layer's bound is a few times its
+  limits, not the limits themselves. The ring's bound is exact.
+- rskafka reads committed (it fetches up to the last stable offset) and drops control batches,
+  but does not use the aborted-transaction list a fetch returns. A record a producer wrote in a
+  transaction it then aborted is shown like any other.
 - The fake broker is code to keep: each protocol message preman sends needs an answer in it, and
   a difference between it and a real broker passes the tests until a live check finds it.
 - Live checks run only where someone set the environment, so CI never proves the client against
