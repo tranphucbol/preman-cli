@@ -49,14 +49,28 @@ their fix, `preman protos unlink <name>`; see
 repair when the directory is behind one, and the file to correct otherwise; see
 [Include directories](protos.md#include-directories).
 
+For a Kafka request, lint says what preman cannot run yet, and warns about `preman`, the one key it
+adds that Postman refuses. It does not check the rest of Postman's own schema:
+
+| Rule                     | Level | When                                                                                                                          |
+| ------------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `kafka-auth-unsupported` | error | `auth.type`, or the auth it inherits from a folder or collection, is not `noauth` or `sasl`; the run fails before it connects |
+| `kafka-preman-fields`    | warn  | a message or a consumer carries `preman`, preman's own key, which Postman refuses                                             |
+| `kafka-read-no-topic`    | error | a consumer has no topic that is not `disabled`                                                                                |
+| `kafka-topic-pattern`    | error | a consumer topic name starts with `^`, a Postman pattern; preman reads named topics only                                      |
+| `kafka-read-unbounded`   | error | `preman.stopAfter: never` without `stopAfter.maxDurationMs`; the CLI would read until its `--timeout-request`                 |
+| `kafka-header-repeated`  | warn  | a message names the same header twice; the record keeps only the last value (record 124)                                      |
+
 It also parses the text preman parses before a request goes out, and the text a request's own
 scripts hold:
 
 | Rule                             | Level | When                                                                                           |
 | -------------------------------- | ----- | ---------------------------------------------------------------------------------------------- |
 | `message-json-invalid`           | error | a gRPC `message.content` is not JSON once its comments are removed; Send fails before it dials |
+| `message-json-invalid`           | error | a Kafka key or value with a `preman` protobuf or Avro format is not JSON; the same failure     |
 | `body-graphql-variables-invalid` | error | `body.graphql.variables` is not JSON once its comments are removed; Send fails the same way    |
 | `body-json-invalid`              | warn  | a `body.type: json` body is not JSON; preman sends it as written, and the server may refuse it |
+| `body-json-invalid`              | warn  | a Kafka key or value with `contentType: json` is not JSON; it is written as authored           |
 | `body-json-comment`              | warn  | a `body.type: json` body has a comment, which is sent with it                                  |
 | `script-syntax`                  | error | one of the request's own scripts does not parse; the run fails when it reaches that script     |
 

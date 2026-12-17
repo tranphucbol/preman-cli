@@ -1,0 +1,4 @@
+$kind: collection
+name: shop
+description: Kafka producers and consumers. The broker address is only known at runtime, so kafkaBrokers is
+  supplied with --var kafkaBrokers=<host:port>; the tests start an in-process fake broker.

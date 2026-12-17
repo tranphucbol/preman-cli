@@ -165,6 +165,129 @@ pub static HTTP_REQUEST: Schema = Object(&[
     optional("order", Num),
 ]);
 
+/// A `kafka-message` key or value, as Postman writes it.
+static KAFKA_CONTENT: &[Field] = &[
+    optional("contentType", Enum(&["text", "json", "hex", "base64"])),
+    field("content", Str),
+];
+
+/// preman's own encoding for a key or value Postman cannot express (record 124): a protobuf
+/// message type from a `.proto`, or Avro through the request's schema registry.
+static PREMAN_CODEC: &[Field] = &[
+    field("format", Enum(&["protobuf", "avro"])),
+    optional("proto", Str),
+    optional("message", Str),
+    optional("subject", Str),
+    optional("schemaId", Num),
+];
+
+static KAFKA_MESSAGE: Schema = Object(&[
+    optional("$kind", Literal("kafka-message")),
+    optional("id", Str),
+    optional("name", Str),
+    field("topic", Str),
+    optional("key", Object(KAFKA_CONTENT)),
+    optional("value", Object(KAFKA_CONTENT)),
+    optional("headers", Array(&KEY_VALUE_ROW)),
+    optional("partition", Num),
+    optional("timestamp", Num),
+    optional("schema", Record(&Unknown)),
+    // preman's only addition to Postman's kafka-message; Postman rejects a file that has it.
+    optional(
+        "preman",
+        Object(&[
+            optional("key", Object(PREMAN_CODEC)),
+            optional("value", Object(PREMAN_CODEC)),
+        ]),
+    ),
+]);
+
+/// How a consumer reads a key or value back when the bytes alone do not say (record 124).
+static PREMAN_READ_CODEC: &[Field] = &[
+    field(
+        "format",
+        Enum(&["text", "json", "hex", "base64", "protobuf", "avro"]),
+    ),
+    optional("proto", Str),
+    optional("message", Str),
+];
+
+static KAFKA_TOPIC: Schema = Object(&[
+    field("name", Str),
+    optional("disabled", Bool),
+    optional("description", Str),
+    optional("schema", Record(&Unknown)),
+    optional("partitions", Array(&Num)),
+    optional("startOffset", Str),
+    optional("endOffset", Str),
+]);
+
+/// Postman 12's `kafka-request`, field for field (record 124).
+pub static KAFKA_REQUEST: Schema = Object(&[
+    field("$kind", Literal("kafka-request")),
+    optional("id", Str),
+    field("name", Str),
+    optional("description", Str),
+    optional("url", Array(&Str)),
+    field("mode", Enum(&["producer", "consumer"])),
+    optional("acknowledgements", Enum(&["none", "leader", "all"])),
+    optional("auth", Object(AUTH_FIELDS)),
+    optional(
+        "settings",
+        Object(&[
+            optional("secureConnection", Bool),
+            optional("strictSSL", Bool),
+            optional(
+                "compression",
+                Enum(&["none", "gzip", "snappy", "lz4", "zstd"]),
+            ),
+        ]),
+    ),
+    optional(
+        "schema",
+        Object(&[optional("source", Str), optional("url", Str)]),
+    ),
+    optional("messages", Array(&KAFKA_MESSAGE)),
+    optional("topics", Array(&KAFKA_TOPIC)),
+    optional(
+        "startPosition",
+        Object(&[
+            field("type", Enum(&["beginning", "end", "timestamp"])),
+            optional("timestamp", Num),
+        ]),
+    ),
+    optional(
+        "stopAfter",
+        Object(&[
+            optional("maxRecords", Num),
+            optional("maxDurationMs", Num),
+            optional("idleMs", Num),
+            optional(
+                "endPosition",
+                Object(&[field("type", Str), optional("timestamp", Num)]),
+            ),
+        ]),
+    ),
+    optional("scripts", Array(&SCRIPT)),
+    optional("order", Num),
+    // preman's addition to a consumer, where Postman has no field: start at the run's start, a
+    // filter, read until the time is up, and how a key or value reads back. Postman rejects a
+    // file that has it.
+    optional(
+        "preman",
+        Object(&[
+            optional("startPosition", Enum(&["run-start"])),
+            optional(
+                "filter",
+                Object(&[optional("key", Str), optional("valueContains", Str)]),
+            ),
+            optional("stopAfter", Enum(&["never"])),
+            optional("key", Object(PREMAN_READ_CODEC)),
+            optional("value", Object(PREMAN_READ_CODEC)),
+        ]),
+    ),
+]);
+
 pub static OTHER_REQUEST: Schema = Object(&[
     field("$kind", Str),
     optional("name", Str),

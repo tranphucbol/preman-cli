@@ -6,6 +6,8 @@ use serde_json::Value;
 use super::LAST_ERROR;
 
 const CRATE_PLACEHOLDER: &str = "<crate>";
+const RECORDED_KINDS: &str = "supported kinds: grpc-request, http-request";
+const RUNNABLE_KINDS_NOW: &str = "supported kinds: grpc-request, http-request, kafka-request";
 
 fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
@@ -119,10 +121,20 @@ fn given_recorded_failures_when_replayed_then_messages_details_and_exit_codes_ma
             failures.push(format!("{name}: {actual:?} was not a PremanError"));
             continue;
         };
+        // Record 124: kafka-request is the third kind preman runs, so the line names it.
         let details: Vec<String> = expected["details"]
             .as_array()
-            .map(|d| d.iter().map(text).collect())
-            .unwrap_or_default();
+            .map(|d| d.iter().map(text).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|detail| {
+                if detail == RECORDED_KINDS {
+                    RUNNABLE_KINDS_NOW.to_owned()
+                } else {
+                    detail
+                }
+            })
+            .collect();
         if error.details != details {
             failures.push(format!(
                 "{name}: details\n  want {details:?}\n  got  {:?}",

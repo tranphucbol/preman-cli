@@ -1,0 +1,21 @@
+[package]
+name = "preman-kafka-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+description = "Test support only: an in-process Kafka broker and schema registry, so Kafka tests need no Docker and no cluster (record 124). A dev-dependency, never a dependency."
+
+[dependencies]
+bytes.workspace = true
+# The broker side of the wire format; no compression, since preman's tests write none.
+kafka-protocol = { version = "0.19", default-features = false, features = ["broker", "client", "messages_enums"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls-pki-types.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+tokio = { workspace = true, features = ["rt", "net", "io-util", "macros", "sync", "time"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+# An Avro value in the Confluent wire format: the registry is Postman's `schema` field, the
+# codec is preman's `preman` key.
+$kind: kafka-request
+name: Order Avro
+url:
+  - "{{kafkaBrokers}}"
+mode: producer
+schema:
+  source: url
+  url: "{{registryUrl}}"
+messages:
+  - $kind: kafka-message
+    name: order
+    topic: payments.created
+    value:
+      contentType: json
+      content: '{"id": "pay-1", "amount": 1500, "note": null}'
+    preman:
+      value:
+        format: avro
+order: 40

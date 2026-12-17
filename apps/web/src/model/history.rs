@@ -372,7 +372,22 @@ pub fn sent_line(sent: &SentRequest) -> (&str, &str) {
     match sent {
         SentRequest::Http { method, url, .. } => (method, url),
         SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, method_path),
+        SentRequest::Kafka { brokers, read, .. } => (
+            if read.is_some() {
+                crate::method::KAFKA_READ_LABEL
+            } else {
+                crate::method::KAFKA_LABEL
+            },
+            brokers.first().map_or("", String::as_str),
+        ),
     }
+}
+
+/// What a Kafka request sent: a producer's messages, or for a consumer, which sends none, the
+/// read it named.
+pub fn kafka_sent(messages: &[serde_json::Value], read: Option<&serde_json::Value>) -> serde_json::Value {
+    read.cloned()
+        .unwrap_or_else(|| serde_json::Value::Array(messages.to_vec()))
 }
 
 /// The as-sent request taken apart for its sub tabs.
@@ -395,6 +410,11 @@ pub fn sent_parts(sent: &SentRequest) -> SentParts {
         SentRequest::Grpc { metadata, message, .. } => SentParts {
             body: stringify_pretty(message),
             headers: metadata.clone(),
+            params: Vec::new(),
+        },
+        SentRequest::Kafka { messages, read, .. } => SentParts {
+            body: stringify_pretty(&kafka_sent(messages, read.as_ref())),
+            headers: Vec::new(),
             params: Vec::new(),
         },
     }
@@ -443,6 +463,8 @@ pub fn sent_command(sent: &SentRequest, target: Option<&str>) -> String {
             metadata,
             message,
         } => grpcurl_command(target.unwrap_or_default(), method_path, metadata, message),
+        // No command line sends a Kafka record the way preman does; the messages stand in.
+        SentRequest::Kafka { messages, read, .. } => stringify_pretty(&kafka_sent(messages, read.as_ref())),
     }
 }
 
@@ -806,6 +828,30 @@ mod tests {
             ]
         );
         assert_eq!(sent_line(&sent), ("GET", "https://x.test/p?a=1&b&c=%20#top"));
+    }
+
+    #[test]
+    fn given_a_kafka_read_when_shown_then_it_is_a_consume_with_the_read_it_named() {
+        let read = serde_json::json!({ "topics": [{ "name": "orders" }], "start": "beginning" });
+        let consumer = SentRequest::Kafka {
+            brokers: vec!["localhost:9092".to_owned()],
+            messages: Vec::new(),
+            read: Some(read.clone()),
+        };
+        let producer = SentRequest::Kafka {
+            brokers: vec!["localhost:9092".to_owned()],
+            messages: vec![serde_json::json!({ "topic": "orders" })],
+            read: None,
+        };
+
+        assert_eq!(sent_line(&consumer), ("CONSUME", "localhost:9092"));
+        assert_eq!(sent_line(&producer), ("PRODUCE", "localhost:9092"));
+        assert_eq!(sent_parts(&consumer).body, stringify_pretty(&read));
+        assert_eq!(sent_command(&consumer, None), stringify_pretty(&read));
+        assert_eq!(
+            sent_parts(&producer).body,
+            stringify_pretty(&serde_json::json!([{ "topic": "orders" }]))
+        );
     }
 
     #[test]

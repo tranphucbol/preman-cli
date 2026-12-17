@@ -43,6 +43,10 @@ const TRIGGER: &str = "@";
 const PARSE_AUTO: &str = "auto";
 const PARSE_JSON: &str = "json";
 const PARSE_TEXT: &str = "text";
+/// A Kafka request's `status`, as the runner names it for the window and `pm.response.status`.
+const KAFKA_WRITTEN: &str = "WRITTEN";
+const KAFKA_READ: &str = "READ";
+const KAFKA_FAILED: &str = "FAILED";
 /// The parts of a request file that are sent, so whose `{{variables}}` it uses: not its scripts,
 /// docs or settings.
 const SENT_PARTS: [&str; 8] = [
@@ -361,6 +365,31 @@ impl RequestNode {
                 "time": grpc.invoke.duration_ms,
                 "tests": tests,
             }),
+            RunOutcome::Kafka(kafka) => {
+                // A consumer's body is what its scripts saw as `pm.response.json()`.
+                let (records, done): (Vec<Value>, _) = if kafka.consumer {
+                    (
+                        kafka
+                            .read
+                            .as_ref()
+                            .map(|read| read.messages())
+                            .unwrap_or_default(),
+                        KAFKA_READ,
+                    )
+                } else {
+                    (
+                        kafka.written.iter().map(|w| w.to_json()).collect(),
+                        KAFKA_WRITTEN,
+                    )
+                };
+                json!({
+                    "status": if kafka.failure.is_none() { done } else { KAFKA_FAILED },
+                    "headers": {},
+                    "body": records,
+                    "time": kafka.duration_ms,
+                    "tests": tests,
+                })
+            }
         })
     }
 }
@@ -385,6 +414,10 @@ fn failure_message(outcome: &RunOutcome) -> String {
             Some(code) => format!("return code {code}"),
             None => format!("{} {}", grpc.invoke.code_name, grpc.invoke.message),
         },
+        RunOutcome::Kafka(kafka) => kafka
+            .failure
+            .as_ref()
+            .map_or_else(String::new, |failure| failure.message.clone()),
     }
 }
 

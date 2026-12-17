@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::wire::RunEvent;
 use indexmap::IndexMap;
@@ -16,6 +16,7 @@ use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
 use preman_http::invoke::ConnectionPool;
 use preman_http::transport::AbortSignal;
+use preman_kafka::spill::SpillDir;
 use preman_scripts::chain::{RequestScript, ScriptGroup};
 use preman_scripts::sandbox::Sandbox;
 use preman_scripts::send::HeaderValue;
@@ -27,7 +28,7 @@ use preman_workspace::discover::Workspace;
 use preman_workspace::environments::{EnvironmentEntry, save_environment_values};
 use preman_workspace::files::FileReader;
 use preman_workspace::request_file::{
-    GRPC_KIND, HTTP_KIND, Protocol, parse_request_document, parse_request_file,
+    GRPC_KIND, HTTP_KIND, KAFKA_KIND, Protocol, parse_request_document, parse_request_file,
 };
 use preman_workspace::resources::Resources;
 use preman_yaml::Value as Yaml;
@@ -42,10 +43,10 @@ use crate::outcome::{
     aggregate_tests,
 };
 use crate::schema_override::SchemaOverride;
-use crate::{grpc, http};
+use crate::{grpc, http, kafka};
 
 /// `RUNNABLE_KINDS`.
-const RUNNABLE_KINDS: [&str; 2] = [GRPC_KIND, HTTP_KIND];
+const RUNNABLE_KINDS: [&str; 3] = [GRPC_KIND, HTTP_KIND, KAFKA_KIND];
 /// Business-status field names, per `ReturnCode` in asset-exchange-v2-common.proto.
 const RETURN_CODE_FIELDS: [&str; 2] = ["return_code", "returnCode"];
 const RETURN_CODE_OK: &str = "OK";
@@ -99,6 +100,19 @@ pub struct Machine {
     pub(crate) http: Rc<HttpEngine>,
     /// The certificates the pool's sockets were opened with.
     pool_certs: Arc<TlsCertOptions>,
+    /// When the run began, epoch milliseconds: where a Kafka read from `run-start` starts.
+    pub(crate) started_ms: i64,
+    /// Where this run's Kafka reads keep whole records, made by the first read and deleted
+    /// with the run (record 124).
+    pub(crate) spill: Option<SpillDir>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// What may outlive one run on a long-lived run thread (ADR-039): the runtime, the sandbox and
@@ -163,6 +177,8 @@ impl Machine {
             jar,
             http,
             pool_certs,
+            started_ms: now_ms(),
+            spill: None,
         }
     }
 
@@ -361,6 +377,9 @@ pub fn run_request(
     let result = parsed.and_then(|parsed| match parsed.protocol {
         Protocol::Grpc => grpc::run_grpc_request(machine, options, run, &parsed.request, &events),
         Protocol::Http => http::run_http_request(machine, options, run, &parsed.request, &events),
+        Protocol::Kafka => {
+            kafka::run_kafka_request(machine, options, run, &parsed.request, &events)
+        }
     });
     match result {
         Ok(outcome) => {
@@ -483,14 +502,16 @@ pub fn run_group(
                 break 'iterations;
             }
 
-            if !RUNNABLE_KINDS.contains(&entry.kind.as_str()) {
+            let unsupported = (!RUNNABLE_KINDS.contains(&entry.kind.as_str()))
+                .then(|| format!("{} is not supported yet", entry.kind));
+            if let Some(message) = unsupported {
                 items.push(GroupRunItem {
                     entry: entry.clone(),
                     iteration,
                     status: ItemStatus::Skipped,
                     outcome: None,
                     error: Some(ErrorInfo {
-                        message: format!("{} is not supported yet", entry.kind),
+                        message,
                         details: Vec::new(),
                     }),
                 });

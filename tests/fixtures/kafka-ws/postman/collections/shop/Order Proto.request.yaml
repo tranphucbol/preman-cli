@@ -1,0 +1,23 @@
+# A protobuf value: Postman has no field for it, so preman keeps it under the message's
+# `preman` key (record 124), which Postman refuses.
+$kind: kafka-request
+name: Order Proto
+url:
+  - "{{kafkaBrokers}}"
+mode: producer
+messages:
+  - $kind: kafka-message
+    name: order
+    topic: orders
+    key:
+      contentType: text
+      content: order-1003
+    value:
+      contentType: json
+      content: '{"id": "order-1003", "amount": 990, "currency": "EUR"}'
+    preman:
+      value:
+        format: protobuf
+        proto: ../../../proto/order.proto
+        message: shop.v1.Order
+order: 30

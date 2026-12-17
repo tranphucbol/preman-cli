@@ -1,0 +1,36 @@
+# Postman's own kafka-request, field for field: no preman-only key, so Postman opens it as is.
+$kind: kafka-request
+name: Order Created
+url:
+  - "{{kafkaBrokers}}"
+mode: producer
+messages:
+  - $kind: kafka-message
+    name: order
+    topic: orders
+    key:
+      contentType: text
+      content: order-1001
+    value:
+      contentType: json
+      content: |-
+        {
+          "id": "order-1001",
+          "amount": 1500,
+          "currency": "EUR"
+        }
+    headers:
+      - key: source
+        value: preman
+scripts:
+  - type: afterProduce
+    language: text/javascript
+    code: |-
+      const record = pm.response.json();
+
+      pm.test("the record is on the key's partition", function () {
+        pm.expect(record.topic).to.equal("orders");
+        pm.expect(record.partition).to.equal(0);
+        pm.expect(record.value.amount).to.equal(1500);
+      });
+order: 10

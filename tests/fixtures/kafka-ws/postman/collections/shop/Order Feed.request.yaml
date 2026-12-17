@@ -1,0 +1,15 @@
+# A consumer in Postman's own fields: every order from the start of the topic.
+$kind: kafka-request
+name: Order Feed
+url:
+  - "{{kafkaBrokers}}"
+mode: consumer
+topics:
+  - name: orders
+startPosition:
+  type: beginning
+stopAfter:
+  maxRecords: 10
+  maxDurationMs: 5000
+  idleMs: 500
+order: 50

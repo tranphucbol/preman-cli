@@ -18,8 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_runner::BodyStore;
 use preman_runner::wire::{
-    BodyMatch, BodyWindow, ConsoleLine, ExitCode, ResponseBody, ResponseFailure, ResponseHead,
-    RunEvent, SentRequest, SseFrame, Status, TestResult,
+    BodyMatch, BodyWindow, ConsoleLine, ExitCode, KafkaMessageRow, ResponseBody, ResponseFailure,
+    ResponseHead, RunEvent, SentRequest, SseFrame, Status, TestResult,
 };
 use rusqlite::Connection;
 
@@ -43,6 +43,9 @@ const FETCH_WINDOW_BYTES: u64 = 1024 * 1024;
 const KEPT_FRAMES: usize = 500;
 /// A request's console lines kept with its entry.
 const KEPT_CONSOLE_LINES: usize = 500;
+/// The newest records of a Kafka read an entry keeps, as their previews (record 124); its body
+/// is them, never the whole read.
+const KEPT_KAFKA_MESSAGES: usize = 500;
 /// Runs remembered after they end, so an agent's claim that arrives late still finds its run.
 const KEPT_FINISHED_RUNS: usize = 64;
 /// Claims for runs whose first event has not arrived yet.
@@ -50,6 +53,10 @@ const KEPT_PENDING_CLAIMS: usize = 32;
 /// The duration a completed exchange's timings carry.
 const DURATION_KEY: &str = "durationMs";
 const GRPC_METHOD: &str = "gRPC";
+/// What a Kafka producer's history row shows where an HTTP row shows its method.
+const KAFKA_METHOD: &str = "PRODUCE";
+/// What a Kafka consumer's row shows there.
+const KAFKA_READ_METHOD: &str = "CONSUME";
 
 /// The profile the app keeps its data in, and whether it is a throwaway one named by
 /// [`PROFILE_ENV`]. The command line finds the app's history here.
@@ -109,6 +116,7 @@ struct Draft {
     head: Option<ResponseHead>,
     body: Option<ResponseBody>,
     frames: Vec<SseFrame>,
+    kafka_messages: VecDeque<KafkaMessageRow>,
     stream_duration: Option<f64>,
     failure: Option<ResponseFailure>,
     tests: Vec<TestResult>,
@@ -151,6 +159,8 @@ struct Finished {
     entry: db::NewEntry,
     /// The engine's handle for a body the event carried only the start of.
     fetch: Option<String>,
+    /// A Kafka read's kept records, stored as the body once the size limit is known.
+    rows: Option<Vec<KafkaMessageRow>>,
     settings: HistorySettings,
 }
 
@@ -428,6 +438,14 @@ impl History {
                 let room = KEPT_FRAMES.saturating_sub(draft.frames.len());
                 draft.frames.extend(frames.iter().take(room).cloned());
             }
+            RunEvent::KafkaMessages { messages, .. } => {
+                draft.kafka_messages.extend(messages.iter().cloned());
+                let over = draft
+                    .kafka_messages
+                    .len()
+                    .saturating_sub(KEPT_KAFKA_MESSAGES);
+                draft.kafka_messages.drain(..over);
+            }
             RunEvent::StreamEnd { duration_ms, .. } => draft.stream_duration = Some(*duration_ms),
             RunEvent::ResponseBody { body, .. } => draft.body = Some(body.clone()),
             RunEvent::ResponseFailure { failure, .. } => draft.failure = Some(failure.clone()),
@@ -589,6 +607,8 @@ impl History {
     }
 }
 
+/// What a Kafka read's stored records are.
+const KAFKA_BODY_TYPE: &str = "application/json";
 const NO_BODY_MESSAGE: &str = "this entry kept no response body";
 
 fn finish(
@@ -602,6 +622,8 @@ fn finish(
     let method = draft.sent.as_ref().map(|sent| match sent {
         SentRequest::Http { method, .. } => method.clone(),
         SentRequest::Grpc { .. } => GRPC_METHOD.to_owned(),
+        SentRequest::Kafka { read: Some(_), .. } => KAFKA_READ_METHOD.to_owned(),
+        SentRequest::Kafka { read: None, .. } => KAFKA_METHOD.to_owned(),
     });
     let duration_ms = draft
         .head
@@ -609,15 +631,24 @@ fn finish(
         .and_then(|head| head.timings.get(DURATION_KEY))
         .or(draft.stream_duration);
     let status: Option<Status> = draft.head.as_ref().map(|head| head.status.clone());
+    let read = matches!(draft.sent, Some(SentRequest::Kafka { read: Some(_), .. }));
     let fetch = draft
         .body
         .as_ref()
-        .filter(|body| body.truncated)
+        .filter(|body| body.truncated && !read)
         .map(|body| body.handle.clone());
-    let body = draft
-        .body
-        .as_ref()
-        .map(|body| body.preview.clone().into_bytes());
+    // A read keeps what it kept whether or not it ended well: a stopped or timed-out read
+    // publishes no body, but its records are what the entry is for.
+    let rows = (read && (draft.body.is_some() || !draft.kafka_messages.is_empty()))
+        .then(|| draft.kafka_messages.iter().cloned().collect());
+    let body = if read {
+        None
+    } else {
+        draft
+            .body
+            .as_ref()
+            .map(|body| body.preview.clone().into_bytes())
+    };
     Finished {
         entry: db::NewEntry {
             root: root.to_owned(),
@@ -636,18 +667,26 @@ fn finish(
                 .as_ref()
                 .map(|failure| failure.message.clone()),
             duration_ms,
-            size: draft.body.as_ref().map(|body| body.byte_length),
+            size: draft
+                .body
+                .as_ref()
+                .filter(|_| !read)
+                .map(|body| body.byte_length),
             environment: live.environment.clone(),
             agent: live.agent.clone(),
             via: live.via,
             detail: db::Detail {
                 sent: draft.sent,
                 head: draft.head,
-                body: draft.body.as_ref().map(|body| HistoryBody {
-                    byte_length: body.byte_length,
-                    stored: 0,
-                    content_type: body.content_type.clone(),
-                }),
+                body: draft
+                    .body
+                    .as_ref()
+                    .filter(|_| !read)
+                    .map(|body| HistoryBody {
+                        byte_length: body.byte_length,
+                        stored: 0,
+                        content_type: body.content_type.clone(),
+                    }),
                 frames: draft.frames,
                 response_failure: draft.failure,
                 tests: draft.tests,
@@ -659,8 +698,31 @@ fn finish(
             flow_node: draft.flow_node,
         },
         fetch,
+        rows,
         settings: HistorySettings::default(),
     }
+}
+
+/// The newest of `rows` whose JSON fits in `limit`, as that JSON, and the length of all of
+/// them: whole records are never cut, so what is stored always parses.
+fn kafka_body(rows: &[KafkaMessageRow], limit: u64) -> (Vec<u8>, u64) {
+    let json = |rows: &[KafkaMessageRow]| serde_json::to_vec_pretty(rows).unwrap_or_default();
+    let whole = json(rows);
+    let length = whole.len() as u64;
+    if length <= limit {
+        return (whole, length);
+    }
+    // The fewest dropped that fit: more dropped is always smaller.
+    let (mut fits, mut over) = (rows.len(), 0);
+    while fits - over > 1 {
+        let mid = over + (fits - over) / 2;
+        if json(&rows[mid..]).len() as u64 <= limit {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+    (json(&rows[fits..]), length)
 }
 
 /// The body whole, read from the engine a window at a time up to `limit`; `None` when the
@@ -700,11 +762,21 @@ fn cut(mut bytes: Vec<u8>, limit: u64) -> Vec<u8> {
 fn record(connection: &mut Connection, finished: Finished) -> rusqlite::Result<()> {
     let Finished {
         mut entry,
+        rows,
         settings,
         ..
     } = finished;
     let limit = settings.max_body_bytes;
-    if let Some(body) = entry.body.take() {
+    if let Some(rows) = rows {
+        let (body, byte_length) = kafka_body(&rows, limit);
+        entry.size = Some(byte_length);
+        entry.detail.body = Some(HistoryBody {
+            byte_length,
+            stored: body.len() as u64,
+            content_type: Some(KAFKA_BODY_TYPE.to_owned()),
+        });
+        entry.body = Some(body);
+    } else if let Some(body) = entry.body.take() {
         let body = cut(body, limit);
         if let Some(meta) = entry.detail.body.as_mut() {
             meta.stored = body.len() as u64;

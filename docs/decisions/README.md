@@ -731,4 +731,15 @@ editors ask the engine for the same findings as you type: an underline, the line
 severity's colour, and a row under the editor that moves the caret there. An invalid `json` body is
 a warning, because preman sends it as written.
 
+124 adds Kafka as a third request kind, `kafka-request`, in Postman's own file layout with one
+preman key, `preman`: on a message for protobuf and Avro values, and on a consumer for a read from
+the start of the run, a filter, a read that never stops on a count, and decoding. It runs on the rskafka client: TLS through
+preman-tls, SASL `PLAIN` and `SCRAM`, a murmur2 partitioner that matches the Java client, and
+Avro in the Confluent wire format. Reads fetch from offsets preman chooses and never join a
+consumer group, and every layer from the fetch to the page has a memory limit. rskafka keeps
+headers in a sorted map, so a repeated header key keeps only its last value. Committed tests run
+against an in-process fake broker; live checks are ignored tests that read a remote cluster from
+the environment or an untracked `.env.local`, and no real cluster's names, addresses or
+credentials, nor the company's, enter the repository.
+
 `TEMPLATE.md` is the shape of a new one.

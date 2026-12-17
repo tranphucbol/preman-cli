@@ -1,0 +1,28 @@
+# Waits for the order this run produced: preman's own key reads from the start of the run and
+# keeps the first record with the order's key.
+$kind: kafka-request
+name: Order Reply
+url:
+  - "{{kafkaBrokers}}"
+mode: consumer
+topics:
+  - name: orders
+startPosition:
+  type: end
+stopAfter:
+  maxRecords: 1
+  maxDurationMs: 5000
+preman:
+  startPosition: run-start
+  filter:
+    key: order-1001
+scripts:
+  - type: afterConsume
+    language: text/javascript
+    code: |-
+      pm.test("the order this run wrote came back", () => {
+        const [record] = pm.response.json();
+        pm.expect(record.key).to.equal("order-1001");
+        pm.expect(record.value.currency).to.equal("EUR");
+      });
+order: 60

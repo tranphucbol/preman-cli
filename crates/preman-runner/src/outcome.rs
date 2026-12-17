@@ -1,5 +1,7 @@
 //! The outcome types of `runner.ts`: what one request, and one group, reported.
 
+use std::sync::Arc;
+
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::client::InvokeResult;
@@ -57,12 +59,109 @@ pub struct HttpRunOutcome {
     pub invoke: HttpInvokeResult,
 }
 
+/// One record a Kafka producer wrote, with its key and value as the file gave them.
+#[derive(Debug, Clone)]
+pub struct KafkaWritten {
+    pub topic: String,
+    pub partition: i32,
+    pub offset: i64,
+    pub timestamp_ms: i64,
+    /// Parsed JSON for a JSON key, protobuf or Avro; the text as written otherwise.
+    pub key: Option<Value>,
+    pub value: Option<Value>,
+    pub headers: Vec<(String, String)>,
+}
+
+impl KafkaWritten {
+    /// What scripts read as one record, and the window shows.
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "topic": self.topic,
+            "partition": self.partition,
+            "offset": self.offset,
+            "timestamp": self.timestamp_ms,
+            "key": self.key,
+            "value": self.value,
+            "headers": self
+                .headers
+                .iter()
+                .map(|(key, value)| serde_json::json!({ "key": key, "value": value }))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// How far a Kafka read got on one partition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KafkaPartitionRead {
+    pub topic: String,
+    pub partition: i32,
+    /// The first offset the read asked for.
+    pub start_offset: i64,
+    /// The offset after the last record it saw.
+    pub next_offset: i64,
+    /// The partition's end when it last answered.
+    pub high_watermark: i64,
+    pub scanned: u64,
+    pub matched: u64,
+}
+
+/// What a Kafka consumer read (record 124).
+#[derive(Debug, Clone)]
+pub struct KafkaRead {
+    /// Where the read started: `earliest`, `latest`, `run-start` or a time.
+    pub start: String,
+    /// Why it stopped: `count`, `timeout`, `idle`, `end` or `cancelled`.
+    pub reason: &'static str,
+    /// Records read from the brokers, kept or not.
+    pub scanned: u64,
+    /// Records the filter kept.
+    pub matched: u64,
+    /// The response body scripts, reports, history and the window all see: a pretty JSON array of
+    /// the newest kept records, oldest first, within `READ_BODY_MESSAGES` and `READ_BODY_BYTES`.
+    pub body: Arc<str>,
+    /// How many records `body` holds.
+    pub in_body: u64,
+    /// Kept records older than those in `body`: past its limits, or dropped from memory.
+    pub left_out: u64,
+    pub partitions: Vec<KafkaPartitionRead>,
+}
+
+impl KafkaRead {
+    /// The records in `body`, parsed: for a front end that paints or reports them one by one.
+    pub fn messages(&self) -> Vec<Value> {
+        serde_json::from_str(&self.body).unwrap_or_default()
+    }
+}
+
+/// A `kafka-request` run, a producer or a consumer (record 124).
+#[derive(Debug, Clone)]
+pub struct KafkaRunOutcome {
+    pub report: RunReport,
+    pub brokers: Vec<String>,
+    /// The topics written to or read, each once, in the file's order.
+    pub topics: Vec<String>,
+    /// A consumer, whether or not its read began.
+    pub consumer: bool,
+    /// `settings.secureConnection`: whether the brokers were reached over TLS.
+    pub tls: bool,
+    /// What the broker acknowledged, in the file's order; short of the messages on a failure.
+    pub written: Vec<KafkaWritten>,
+    /// A consumer's read; `None` for a producer, or a consumer that never started reading.
+    pub read: Option<KafkaRead>,
+    /// Why the rest was not written or read: the broker could not be reached, refused the
+    /// login, or refused a record; a read that kept nothing before its time ran out.
+    pub failure: Option<PremanError>,
+    pub duration_ms: f64,
+}
+
 /// `RunOutcome`: discriminated on the protocol rather than flattened, because an HTTP run has
 /// no `methodPath`, `schemaSource` or `return_code`.
 #[derive(Debug, Clone)]
 pub enum RunOutcome {
     Grpc(Box<GrpcRunOutcome>),
     Http(Box<HttpRunOutcome>),
+    Kafka(Box<KafkaRunOutcome>),
 }
 
 impl RunOutcome {
@@ -70,6 +169,7 @@ impl RunOutcome {
         match self {
             Self::Grpc(outcome) => &outcome.report,
             Self::Http(outcome) => &outcome.report,
+            Self::Kafka(outcome) => &outcome.report,
         }
     }
 
@@ -77,11 +177,12 @@ impl RunOutcome {
         self.report().exit_code
     }
 
-    /// `"grpc"` or `"http"`.
+    /// `"grpc"`, `"http"` or `"kafka"`.
     pub fn protocol(&self) -> &'static str {
         match self {
             Self::Grpc(_) => "grpc",
             Self::Http(_) => "http",
+            Self::Kafka(_) => "kafka",
         }
     }
 
@@ -89,7 +190,7 @@ impl RunOutcome {
     pub fn return_code(&self) -> Option<&str> {
         match self {
             Self::Grpc(outcome) => outcome.return_code.as_deref(),
-            Self::Http(_) => None,
+            Self::Http(_) | Self::Kafka(_) => None,
         }
     }
 }

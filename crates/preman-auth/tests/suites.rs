@@ -279,3 +279,77 @@ fn given_recorded_failures_when_replayed_then_messages_details_and_exit_codes_ma
     }
     assert!(checked > 200, "only {checked} recorded failures");
 }
+
+#[test]
+fn given_a_sasl_block_when_rendered_for_kafka_then_the_login_resolves_with_plain_by_default() {
+    use preman_auth::credentials::render_sasl;
+    let login = |auth: &Value| render_sasl(Some(auth), &store(), &mut NoGenerators);
+
+    let plain = login(&block(
+        "sasl",
+        &[("username", "{{user}}"), ("password", "{{pass}}")],
+    ))
+    .unwrap()
+    .expect("a login");
+    assert_eq!(plain.mechanism, "plain");
+    assert_eq!(plain.username, "ada");
+    assert_eq!(plain.password, "p:w");
+    assert!(!format!("{plain:?}").contains("p:w"));
+
+    let scram = login(&block(
+        "SASL",
+        &[("mechanism", " SCRAM-SHA-512 "), ("username", "ada")],
+    ))
+    .unwrap()
+    .expect("a login");
+    assert_eq!(scram.mechanism, "scram-sha-512");
+
+    let listed = Value::Map(
+        [
+            ("type".to_owned(), Value::Str("sasl".to_owned())),
+            (
+                "credentials".to_owned(),
+                Value::Seq(vec![Value::Map(
+                    [
+                        ("key".to_owned(), Value::Str("username".to_owned())),
+                        ("value".to_owned(), Value::Str("ada".to_owned())),
+                    ]
+                    .into_iter()
+                    .collect(),
+                )]),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert_eq!(login(&listed).unwrap().expect("a login").username, "ada");
+}
+
+#[test]
+fn given_no_login_or_another_type_when_rendered_for_kafka_then_none_or_a_clear_error() {
+    use preman_auth::credentials::render_sasl;
+    let login = |auth: &Value| render_sasl(Some(auth), &store(), &mut NoGenerators);
+
+    assert_eq!(
+        render_sasl(None, &store(), &mut NoGenerators).unwrap(),
+        None
+    );
+    assert_eq!(login(&block("noauth", &[])).unwrap(), None);
+    let bearer = login(&block("bearer", &[("token", "t")])).unwrap_err();
+    assert_eq!(
+        bearer.message,
+        "auth type \"bearer\" is not supported for a Kafka request"
+    );
+    assert_eq!(bearer.details, ["supported types: noauth, sasl"]);
+    let nobody = login(&block("sasl", &[("password", "x")])).unwrap_err();
+    assert_eq!(nobody.message, "the sasl login names no username");
+    let bare = Value::Map(
+        [("type".to_owned(), Value::Str("sasl".to_owned()))]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(
+        login(&bare).unwrap_err().message,
+        "the sasl login names no username"
+    );
+}

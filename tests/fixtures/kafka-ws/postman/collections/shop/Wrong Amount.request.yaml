@@ -1,0 +1,22 @@
+# Written, then a test that fails: exit code 4.
+$kind: kafka-request
+name: Wrong Amount
+url:
+  - "{{kafkaBrokers}}"
+mode: producer
+messages:
+  - $kind: kafka-message
+    name: order
+    topic: orders
+    partition: 0
+    value:
+      contentType: json
+      content: '{"id": "order-1002", "amount": 20}'
+scripts:
+  - type: afterProduce
+    language: text/javascript
+    code: |-
+      pm.test("the amount is 2000", function () {
+        pm.expect(pm.response.json().value.amount).to.equal(2000);
+      });
+order: 20

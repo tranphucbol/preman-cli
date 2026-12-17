@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use crate::wire::{
-    FailureLocation, FailureStage, HeaderPairs, ResponseFailure, ResponseHead, RunEvent,
-    SentRequest, SseFrame, Status, Timings,
+    FailureLocation, FailureStage, HeaderPairs, KafkaMessageRow, ResponseFailure, ResponseHead,
+    RunEvent, SentRequest, SseFrame, Status, Timings,
 };
 use preman_errors::{Exit, PremanError};
 use preman_scripts::TestResult;
@@ -115,6 +115,25 @@ impl Emitter {
             frames,
             dropped: NOTHING_DROPPED,
             byte_length,
+        });
+    }
+
+    /// Records a Kafka read kept since the last batch.
+    pub(crate) fn kafka_messages(
+        &self,
+        messages: Vec<KafkaMessageRow>,
+        skipped: u64,
+        scanned: u64,
+        matched: u64,
+    ) {
+        let (run_id, node_id) = self.ids();
+        self.emit(RunEvent::KafkaMessages {
+            run_id,
+            node_id,
+            messages,
+            skipped,
+            scanned,
+            matched,
         });
     }
 

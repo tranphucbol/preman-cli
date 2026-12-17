@@ -518,8 +518,38 @@ export function create(host) {
     return response;
   };
 
+  // A Kafka produce answers with the records it wrote; `json()` is the first, as Postman's
+  // response to a single message is. A read's `json()` is every record in its response body,
+  // and `read` counts the kept records the body left out (record 124).
+  const makeKafkaResponse = (info) => {
+    const { expect, makeMessageList } = loadChai();
+    const records = info.records ?? [];
+    const consumed = info.read !== undefined;
+    const answer = consumed ? records : (records[0] ?? null);
+    const messages = makeMessageList(
+      records.map((record) => ({ data: record, timestamp: new Date(record.timestamp) })),
+    );
+    const response = {
+      code: info.code,
+      status: info.codeName,
+      message: info.message,
+      responseTime: info.durationMs,
+      responseSize: info.responseSize ?? byteLength(records),
+      messages,
+      text: () => JSON.stringify(answer),
+      json: () => answer,
+    };
+    if (consumed) response.read = { ...info.read };
+    Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
+    return response;
+  };
+
   const responseFacade = (info) => {
     if (info.protocol === "http") return { response: makeHttpResponse(info) };
+    if (info.protocol === "kafka") {
+      const response = makeKafkaResponse(info);
+      return { response, message: response.messages.idx(0) };
+    }
     const response = makeGrpcResponse(info);
     return { response, message: response.messages.idx(0) };
   };
@@ -687,9 +717,10 @@ export function create(host) {
         return host.req("body.get", "contentType");
       },
     };
-    const grpc = host.req("protocol") === "grpc";
+    const protocol = host.req("protocol");
+    const grpc = protocol === "grpc";
     const headers = makeList("headers");
-    const methodKey = grpc ? "methodPath" : "method";
+    const methodKey = grpc ? "methodPath" : protocol === "kafka" ? "topic" : "method";
     const listKey = grpc ? "metadata" : "headers";
     const request = {
       get url() {
@@ -707,7 +738,7 @@ export function create(host) {
         else host.req("refuse", "body");
       },
       get protocol() {
-        return grpc ? "grpc" : "http";
+        return protocol;
       },
       set protocol(_value) {
         host.req("refuse", "protocol");
