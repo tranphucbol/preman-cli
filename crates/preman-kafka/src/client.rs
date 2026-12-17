@@ -233,7 +233,7 @@ fn connect_error(brokers: &str, cause: &str) -> PremanError {
         .with_exit_code(Exit::Transport)
 }
 
-pub(crate) fn timed_out(brokers: &str, timeout: Duration) -> PremanError {
+pub fn timed_out(brokers: &str, timeout: Duration) -> PremanError {
     PremanError::new(format!(
         "Kafka at {brokers} did not answer within {} ms",
         timeout.as_millis()

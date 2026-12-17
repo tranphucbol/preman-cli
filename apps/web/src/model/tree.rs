@@ -47,6 +47,13 @@ impl Tree {
         self.position(id).map(|at| &self.nodes[at])
     }
 
+    /// Whether the group holds a node with this name, so a new one can be named around it.
+    pub fn has_child(&self, parent_id: &str, name: &str) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| node.parent_id.as_deref() == Some(parent_id) && node.name == name)
+    }
+
     /// `computeVisible`: one pass, skipping everything deeper than a folded group.
     pub fn visible(&self, collapsed: &HashSet<String>) -> Vec<usize> {
         let mut rows = Vec::with_capacity(self.nodes.len());

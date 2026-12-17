@@ -17,7 +17,7 @@ use preman_runner::{
 use preman_workspace::collections::RunTarget;
 use preman_workspace::environments::EnvironmentEntry;
 use preman_workspace::path;
-use protocol::{EngineError, RunArgs};
+use protocol::{EngineError, KafkaTopic, RunArgs};
 
 use crate::live::engine_error;
 use crate::protos::draft_document;
@@ -90,6 +90,12 @@ impl LiveRunner {
             working_dir: Some(root),
             ..RunSelectionArgs::default()
         })
+    }
+
+    /// The topics the brokers of the Kafka request `args` names hold, as Send would reach them.
+    pub fn kafka_topics(&self, args: &RunArgs) -> Result<Vec<KafkaTopic>, EngineError> {
+        let selection = self.selection(args).map_err(engine_error)?;
+        preman_runner::kafka_topics(&selection, None).map_err(engine_error)
     }
 }
 

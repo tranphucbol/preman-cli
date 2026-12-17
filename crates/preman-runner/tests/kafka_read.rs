@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use indexmap::IndexMap;
@@ -11,8 +11,8 @@ use preman_errors::Exit;
 use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions};
 use preman_runner::outcome::KafkaRunOutcome;
 use preman_runner::{
-    AbortSignal, RunEvent, RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult,
-    run_selection,
+    AbortSignal, BodyStore, RunEvent, RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult,
+    kafka_topics, run_selection,
 };
 use preman_scripts::tests::TestStatus;
 use support::{Clone, Collect, Failure};
@@ -405,6 +405,85 @@ fn given_a_read_when_run_then_its_messages_stream_as_batches_before_the_end() ->
         .collect();
     assert_eq!(order.first(), Some(&"sent"));
     assert_eq!(order.last(), Some(&"head"));
+    Ok(())
+}
+
+#[test]
+fn given_a_body_store_when_a_read_runs_then_the_window_can_page_its_kept_records_and_read_one_whole()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    let collect = Collect::new("read");
+    let bodies = Arc::new(Mutex::new(BodyStore::new()));
+    let ports = RunPorts {
+        sink: Some(Arc::clone(&collect) as Arc<dyn preman_runner::RunEventSink>),
+        bodies: Some(Arc::clone(&bodies)),
+        ..RunPorts::default()
+    };
+
+    let result = run_selection(&args(&ws, "shop/Order Feed", &broker), ports)?;
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    let events = collect.events();
+    let (handle, lanes) = events
+        .iter()
+        .find_map(|event| match event {
+            RunEvent::KafkaReadStart {
+                handle, partitions, ..
+            } => Some((handle.clone(), partitions.len())),
+            _ => None,
+        })
+        .ok_or("no kafka-read-start")?;
+    assert_eq!(lanes, usize::try_from(ORDER_PARTITIONS)?);
+    let handle = handle.ok_or("the read has no handle")?;
+    let ended = events.iter().find_map(|event| match event {
+        RunEvent::KafkaReadEnd {
+            reason, matched, ..
+        } => Some((reason.clone(), *matched)),
+        _ => None,
+    });
+    assert_eq!(ended.map(|(_, matched)| matched), Some(5));
+    let counted: u64 = events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::KafkaMessages { partitions, .. } => Some(partitions),
+            _ => None,
+        })
+        .flatten()
+        .fold(std::collections::BTreeMap::new(), |mut last, count| {
+            last.insert(count.partition, count.matched);
+            last
+        })
+        .values()
+        .sum();
+    assert_eq!(counted, 5);
+
+    let store = bodies.lock().map_err(|_| "poisoned")?;
+    let page = store.kafka_rows(&handle, 5, 2)?;
+    let seqs: Vec<u64> = page.messages.iter().map(|row| row.seq).collect();
+    assert_eq!(seqs, vec![4, 3]);
+    assert_eq!(page.older, 2);
+    let whole = store.kafka_record(&handle, 1)?;
+    assert_eq!(whole["topic"], ORDERS);
+    Ok(())
+}
+
+#[test]
+fn given_a_kafka_request_when_its_topics_are_listed_then_every_topic_comes_with_its_partitions()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+
+    let topics = kafka_topics(&args(&ws, "shop/Order Feed", &broker), None)?;
+
+    assert_eq!(
+        topics
+            .iter()
+            .find(|topic| topic.name == ORDERS)
+            .map(|topic| topic.partitions),
+        Some(ORDER_PARTITIONS)
+    );
     Ok(())
 }
 

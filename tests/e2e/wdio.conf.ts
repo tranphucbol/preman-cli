@@ -34,8 +34,8 @@ if (!APP_TESTS_ENABLED) {
   process.exit(0);
 }
 
-/** The variables one spec file's app starts with, made fresh for each. */
-export type AppEnvironment = () => Record<string, string> | Promise<Record<string, string>>;
+/** The variables one spec file's app starts with, made fresh for each from the files it runs. */
+export type AppEnvironment = (specs: string[]) => Record<string, string> | Promise<Record<string, string>>;
 
 // The shell without a workspace shows the catalog of the committed fixture workspace, and a spec
 // switches to another sample with the e2e-only `e2e_load_sample` command.
@@ -93,10 +93,10 @@ export function configFor(specs: string[], environment: AppEnvironment, seed?: P
     reporters: ["spec"],
     logLevel: "warn",
     waitforTimeout: 10_000,
-    onWorkerStart: async (cid, capabilities) => {
+    onWorkerStart: async (cid, capabilities, workerSpecs) => {
       const profile = throwawayProfile();
       seed?.(profile);
-      const env: Record<string, string> = { ...(await environment()), [PROFILE_ENV]: profile };
+      const env: Record<string, string> = { ...(await environment(workerSpecs)), [PROFILE_ENV]: profile };
       // In the headless box each app draws on its own display (record 098), so focus and keys
       // never cross between the apps running at once.
       const display = HEADLESS ? freeDisplays.shift() : undefined;

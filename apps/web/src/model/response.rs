@@ -51,12 +51,15 @@ const HTTP_CLIENT_ERROR_MIN: u16 = 400;
 const HTTP_SERVER_ERROR_MIN: u16 = 500;
 /// gRPC statuses arrive as their code name, and exactly one of them is success.
 const GRPC_OK: &str = "OK";
+/// A Kafka producer's and a consumer's status once their records were written or read.
+pub const KAFKA_WRITTEN: &str = "WRITTEN";
+pub const KAFKA_READ: &str = "READ";
 
 /// Which failures the caller can fix: the `google/rpc/code.proto` mapping to HTTP, so every
 /// status it maps to a 4xx reads warn and every 5xx danger. An unknown name is not excused.
 fn grpc_status_tone(name: &str) -> Tone {
     match name {
-        GRPC_OK => Tone::Ok,
+        GRPC_OK | KAFKA_WRITTEN | KAFKA_READ => Tone::Ok,
         "CANCELLED" => Tone::Warn,           // 499
         "UNKNOWN" => Tone::Danger,           // 500
         "INVALID_ARGUMENT" => Tone::Warn,    // 400
@@ -232,6 +235,61 @@ pub fn build_part_label(part: BuildPart) -> &'static str {
     }
 }
 
+const KAFKA_AUTH_FAILURE: FailureCopy = copy(
+    "The broker refused the login",
+    "Check the mechanism, username and password on the Auth tab, or on a folder above it.",
+);
+const KAFKA_TLS_FAILURE: FailureCopy = copy(
+    "The TLS handshake failed",
+    "Turn TLS off on the Settings tab if the broker does not use it, or turn certificate checks off for a self-signed one.",
+);
+const KAFKA_UNREACHABLE: FailureCopy = copy(
+    "Could not reach the broker",
+    "It is down, or the address is wrong. Check the brokers beside Send.",
+);
+const KAFKA_UNKNOWN_TOPIC: FailureCopy = copy(
+    "The topic does not exist",
+    "Check its name beside Send. The list there shows the topics the cluster has.",
+);
+const KAFKA_NOTHING_READ: FailureCopy = copy(
+    "No message arrived",
+    "The read stopped before a record came in. Start from the beginning, or wait longer on the Read tab.",
+);
+const KAFKA_NOTHING_MATCHED: FailureCopy = copy(
+    "No message matched",
+    "Records came in, and the filter on the Read tab kept none of them.",
+);
+const CANCELLED_FAILURE: FailureCopy = copy("Stopped", "The run was stopped before it finished.");
+
+/// What the Kafka client and the runner say, in the words of `preman-kafka` and `kafka_read.rs`.
+const KAFKA_AUTH_MESSAGE: &str = "refused the SASL login";
+const KAFKA_TLS_MESSAGE: &str = "TLS handshake with the Kafka broker";
+const KAFKA_UNREACHABLE_MESSAGES: [&str; 2] = ["could not connect to Kafka at ", " did not answer within "];
+const KAFKA_UNKNOWN_TOPIC_MESSAGE: &str = "does not exist on the Kafka cluster";
+const KAFKA_NOTHING_READ_MESSAGE: &str = "no message arrived on ";
+const KAFKA_NOTHING_MATCHED_MESSAGE: &str = "no message matched on ";
+const CANCELLED_MESSAGE: &str = "the request was cancelled";
+
+fn kafka_failure_copy(message: &str) -> Option<FailureCopy> {
+    if message.contains(KAFKA_AUTH_MESSAGE) {
+        Some(KAFKA_AUTH_FAILURE)
+    } else if message.contains(KAFKA_TLS_MESSAGE) {
+        Some(KAFKA_TLS_FAILURE)
+    } else if KAFKA_UNREACHABLE_MESSAGES.iter().any(|said| message.contains(said)) {
+        Some(KAFKA_UNREACHABLE)
+    } else if message.contains(KAFKA_UNKNOWN_TOPIC_MESSAGE) {
+        Some(KAFKA_UNKNOWN_TOPIC)
+    } else if message.starts_with(KAFKA_NOTHING_READ_MESSAGE) {
+        Some(KAFKA_NOTHING_READ)
+    } else if message.starts_with(KAFKA_NOTHING_MATCHED_MESSAGE) {
+        Some(KAFKA_NOTHING_MATCHED)
+    } else if message == CANCELLED_MESSAGE {
+        Some(CANCELLED_FAILURE)
+    } else {
+        None
+    }
+}
+
 /// A numeric status never reaches here (an HTTP 4xx/5xx has a body); if one does, this
 /// under-explains rather than failing.
 pub fn failure_copy(failure: &ResponseFailure, status: Option<&Status>) -> FailureCopy {
@@ -241,7 +299,7 @@ pub fn failure_copy(failure: &ResponseFailure, status: Option<&Status>) -> Failu
             Some(BuildPart::Method) => METHOD_FAILURE,
             None => BUILD_FAILURE,
         },
-        (_, None) => NO_RESPONSE_FAILURE,
+        (_, None) => kafka_failure_copy(&failure.message).unwrap_or(NO_RESPONSE_FAILURE),
         (_, Some(Status::Code(_))) => UNKNOWN_FAILURE,
         (_, Some(Status::Name(name))) => grpc_failure_copy(name).unwrap_or(UNKNOWN_FAILURE),
     }

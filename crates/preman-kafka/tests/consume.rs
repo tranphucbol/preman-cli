@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use preman_errors::Exit;
 use preman_http::transport::AbortSignal;
 use preman_kafka::consume::{
-    KAFKA_BUFFERED_BYTES, KAFKA_BUFFERED_MESSAGES, MessageBatch, READ_BODY_BYTES,
-    READ_BODY_MESSAGES, ReadContext, ReadFilter, ReadLimits, ReadOutcome, ReadRequest, ReadSink,
-    ReadTopic, StartAt, StopAfter, StopReason, read,
+    KAFKA_BUFFERED_BYTES, KAFKA_BUFFERED_MESSAGES, KeptRead, MessageBatch, PartitionCount,
+    READ_BODY_BYTES, READ_BODY_MESSAGES, ReadContext, ReadFilter, ReadLimits, ReadOutcome,
+    ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason, read,
 };
 use preman_kafka::decode::{Decoder, Format};
 use preman_kafka::registry::Registry;
@@ -131,6 +131,7 @@ async fn run_read(
 
 fn offsets(outcome: &ReadOutcome) -> Vec<(i32, i64)> {
     let mut seen: Vec<(i32, i64)> = outcome
+        .kept()
         .ring
         .messages()
         .map(|message| (message.partition, message.offset))
@@ -151,14 +152,15 @@ fn given_earliest_when_read_then_every_record_of_every_partition_comes_back_deco
         .unwrap();
     assert_eq!(outcome.reason, StopReason::Timeout);
     assert_eq!(outcome.matched, 9);
-    assert_eq!(outcome.ring.len(), 9);
-    let first = outcome
+    let kept = outcome.kept();
+    assert_eq!(kept.ring.len(), 9);
+    let first = kept
         .ring
         .messages()
         .find(|message| message.partition == 1 && message.offset == 0)
         .unwrap();
     assert_eq!(
-        outcome.message_json(first),
+        kept.message_json(first),
         json!({
             "topic": TOPIC,
             "partition": 1,
@@ -370,13 +372,14 @@ fn given_a_flood_of_records_when_read_with_the_default_limits_then_memory_stays_
         .unwrap();
     assert_eq!(outcome.reason, StopReason::Count);
     assert_eq!(outcome.matched, total);
-    assert!(outcome.ring.len() <= CONSUME_RING_MESSAGES);
-    assert!(outcome.ring.bytes() <= CONSUME_RING_BYTES);
-    assert!(outcome.ring.dropped() > 0);
-    assert_eq!(outcome.ring.dropped() + outcome.ring.len() as u64, total);
+    let kept = outcome.kept();
+    assert!(kept.ring.len() <= CONSUME_RING_MESSAGES);
+    assert!(kept.ring.bytes() <= CONSUME_RING_BYTES);
+    assert!(kept.ring.dropped() > 0);
+    assert_eq!(kept.ring.dropped() + kept.ring.len() as u64, total);
     assert!(outcome.peak_buffered_messages <= KAFKA_BUFFERED_MESSAGES);
     assert!(outcome.peak_buffered_bytes <= KAFKA_BUFFERED_BYTES);
-    let rows = outcome.ring.rows(10_000);
+    let rows = kept.ring.rows(10_000);
     assert_eq!(rows.messages.len(), 10_000);
     assert_eq!(rows.gap, total - 10_000);
 }
@@ -405,9 +408,10 @@ fn given_a_small_ring_when_more_records_are_kept_then_the_oldest_drop_out_as_a_g
             },
         ))
         .unwrap();
-    assert_eq!(outcome.ring.len(), 4);
-    assert_eq!(outcome.ring.dropped(), 2);
-    let seqs: Vec<u64> = outcome.ring.messages().map(|message| message.seq).collect();
+    let kept = outcome.kept();
+    assert_eq!(kept.ring.len(), 4);
+    assert_eq!(kept.ring.dropped(), 2);
+    let seqs: Vec<u64> = kept.ring.messages().map(|message| message.seq).collect();
     assert_eq!(seqs, vec![3, 4, 5, 6]);
 }
 
@@ -461,6 +465,69 @@ fn given_a_sink_when_many_records_are_kept_at_once_then_batches_stay_bounded_and
     assert_eq!(last.matched, 2_000);
 }
 
+#[derive(Default)]
+struct Opened {
+    kept: Option<KeptRead>,
+    opened: Vec<(String, i32)>,
+    counts: Vec<PartitionCount>,
+}
+
+impl ReadSink for Opened {
+    fn opened(&mut self, kept: &KeptRead, partitions: &[PartitionCount]) {
+        self.kept = Some(kept.clone());
+        self.opened = partitions
+            .iter()
+            .map(|count| (count.topic.to_string(), count.partition))
+            .collect();
+    }
+
+    fn messages(&mut self, batch: MessageBatch) {
+        self.counts.extend(batch.partitions);
+    }
+}
+
+#[test]
+fn given_a_sink_when_a_read_opens_then_it_shares_what_is_kept_and_counts_each_partition() {
+    let broker = seeded();
+    let mut sink = Opened::default();
+    let mut read_request = request(StartAt::Earliest);
+    read_request.filter.value_contains = Some("PAID".to_owned());
+    read_request.duration = SHORT_READ;
+    let outcome = runtime()
+        .block_on(run_read(
+            &broker,
+            read_request,
+            Read {
+                sink: Some(&mut sink),
+                ..Read::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(
+        sink.opened,
+        (0..PARTITIONS)
+            .map(|partition| (TOPIC.to_owned(), partition))
+            .collect::<Vec<_>>()
+    );
+    let shared = sink.kept.take().unwrap();
+    assert_eq!(shared.lock().ring.len(), 3);
+    for partition in 0..PARTITIONS {
+        let last = sink
+            .counts
+            .iter()
+            .rev()
+            .find(|count| count.partition == partition)
+            .unwrap();
+        assert_eq!((last.scanned, last.matched), (3, 1));
+    }
+    let kept = outcome.kept();
+    assert_eq!(kept.find(2).map(|message| message.seq), Some(2));
+    assert!(kept.find(9).is_none());
+    let (older, left) = kept.older(3, 1);
+    assert_eq!(older.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![2]);
+    assert_eq!(left, 1);
+}
+
 #[test]
 fn given_a_value_longer_than_the_preview_when_read_then_memory_keeps_the_preview_and_the_spill_the_whole()
  {
@@ -484,13 +551,14 @@ fn given_a_value_longer_than_the_preview_when_read_then_memory_keeps_the_preview
             },
         ))
         .unwrap();
-    let message = outcome.ring.messages().next().unwrap();
+    let kept = outcome.kept();
+    let message = kept.ring.messages().next().unwrap();
     let preview = message.value.as_ref().unwrap();
     assert!(preview.truncated);
     assert_eq!(preview.text.len(), RECORD_PREVIEW_CHARS);
     assert!(message.spilled.is_some());
-    assert_eq!(outcome.message_json(message)["value"], json!(long));
-    assert_eq!(outcome.message_json(message).get("truncated"), None);
+    assert_eq!(kept.message_json(message)["value"], json!(long));
+    assert_eq!(kept.message_json(message).get("truncated"), None);
 }
 
 #[test]
@@ -535,9 +603,10 @@ fn given_avro_values_when_read_then_the_registry_schema_by_id_decodes_them() {
             },
         ))
         .unwrap();
-    let message = outcome.ring.messages().next().unwrap();
-    assert_eq!(outcome.message_json(message)["value"], json!({"id": "o-7"}));
-    assert_eq!(outcome.message_json(message)["key"], json!(null));
+    let kept = outcome.kept();
+    let message = kept.ring.messages().next().unwrap();
+    assert_eq!(kept.message_json(message)["value"], json!({"id": "o-7"}));
+    assert_eq!(kept.message_json(message)["key"], json!(null));
 }
 
 /// How far past its own time a read that must stop on time may end: scheduling, not a fetch wait.
@@ -1062,14 +1131,16 @@ fn given_a_record_bigger_than_the_read_keeps_on_disk_when_read_then_it_keeps_its
             },
         ))
         .unwrap();
-    assert!(
-        outcome
-            .ring
-            .messages()
-            .all(|message| message.spilled.is_none())
-    );
-    let message = outcome.ring.messages().next().unwrap();
-    assert_eq!(outcome.message_json(message)["truncated"], json!(true));
+    {
+        let kept = outcome.kept();
+        assert!(
+            kept.ring
+                .messages()
+                .all(|message| message.spilled.is_none())
+        );
+        let message = kept.ring.messages().next().unwrap();
+        assert_eq!(kept.message_json(message)["truncated"], json!(true));
+    }
     let warned: Vec<&String> = outcome
         .warnings
         .iter()
@@ -1140,11 +1211,13 @@ fn given_kept_records_when_the_body_is_built_then_it_is_their_pretty_json_oldest
             },
         ))
         .unwrap();
-    let all: Vec<serde_json::Value> = outcome
-        .ring
-        .messages()
-        .map(|message| outcome.message_json(message))
-        .collect();
+    let all: Vec<serde_json::Value> = {
+        let kept = outcome.kept();
+        kept.ring
+            .messages()
+            .map(|message| kept.message_json(message))
+            .collect()
+    };
     let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
     assert_eq!(body.json, serde_json::to_string_pretty(&all).unwrap());
     assert_eq!((body.messages, body.left_out), (5, 0));
@@ -1199,7 +1272,7 @@ fn given_a_flood_bigger_than_the_body_cap_when_the_body_is_built_then_it_keeps_t
             },
         ))
         .unwrap();
-    assert_eq!(outcome.ring.len(), FLOOD_RECORDS);
+    assert_eq!(outcome.kept().ring.len(), FLOOD_RECORDS);
     let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
     assert!(body.json.len() <= READ_BODY_BYTES, "{}", body.json.len());
     assert!(body.left_out > 0);

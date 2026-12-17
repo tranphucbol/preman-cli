@@ -24,7 +24,7 @@ use crate::flow_packet::{PacketValue, packet_shown};
 use crate::flow_pick::{self, PathPicker, UseMenu};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_LABEL, Verb, method_class, verb};
+use crate::method::{GRPC_LABEL, KAFKA_CLASS, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, GLOBAL_PREFIX, configurations, named_nodes, node_position};
 use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
@@ -322,6 +322,7 @@ pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) ->
     if let Some(node) = path.and_then(|path| tree.get(path)) {
         return match verb(node) {
             Verb::Grpc => (icons::GRPC_REQUEST, "text-method-grpc"),
+            Verb::Kafka { .. } => (icons::MESSAGING, KAFKA_CLASS),
             Verb::Http { class, .. } => (icons::HTTP_REQUEST, class),
             Verb::Unsupported => (icons::HTTP_REQUEST, GLYPH_TINT),
         };
@@ -348,6 +349,7 @@ pub fn request_verb(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) 
     {
         return match verb(node) {
             Verb::Grpc => Some((GRPC_LABEL.to_owned(), "text-method-grpc")),
+            Verb::Kafka { label } => Some((label.to_owned(), KAFKA_CLASS)),
             Verb::Http { label, class } if !label.is_empty() => Some((label.to_uppercase(), class)),
             Verb::Http { .. } | Verb::Unsupported => None,
         };

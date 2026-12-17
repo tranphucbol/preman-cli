@@ -19,7 +19,7 @@ use protocol::{
     Status, Timings, sample,
 };
 
-use preman_runner::BodyStore;
+use preman_runner::{BodyStore, KAFKA_ROWS_PAGE};
 use protocol::flow::{
     Canceller, FlowEnvelope, FlowEvent, FlowOutcomeWire, FlowRunRequest, PacketId, PacketRef, StopReason,
 };
@@ -191,6 +191,19 @@ impl Engine {
             EngineCall::BodyRelease { handle } => {
                 bodies.release(&handle);
                 EngineResponse::ok(id, &())
+            }
+            EngineCall::KafkaRows { handle, before, limit } => answer(
+                id,
+                bodies
+                    .kafka_rows(
+                        &handle,
+                        before,
+                        limit.map_or(KAFKA_ROWS_PAGE, |limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+                    )
+                    .map_err(engine_error),
+            ),
+            EngineCall::KafkaRecord { handle, seq } => {
+                answer(id, bodies.kafka_record(&handle, seq).map_err(engine_error))
             }
             other => EngineResponse::err(id, unsupported(&kind(&other))),
         }

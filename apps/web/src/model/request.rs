@@ -14,6 +14,9 @@ use crate::model::suggest::ScriptPhase;
 
 const HTTP_KIND: &str = "http-request";
 const GRPC_KIND: &str = "grpc-request";
+const KAFKA_KIND: &str = "kafka-request";
+const KAFKA_MODE_FIELD: &str = "mode";
+const KAFKA_CONSUMER_MODE: &str = "consumer";
 const DEFAULT_METHOD: &str = "GET";
 const KIND_FIELD: &str = "$kind";
 
@@ -62,6 +65,24 @@ const BODY_CONTENT_KEY: &str = "content";
 /// hand (the renderer may not import core); without them an `afterResponse` script reads as empty.
 const PRE_SCRIPT_ALIASES: &[&str] = &["beforeinvoke", "beforerequest", "prerequest", "pre-request"];
 const POST_SCRIPT_ALIASES: &[&str] = &["afterresponse", "test", "postresponse", "post-response"];
+/// A Kafka request runs Postman's own Kafka events beside the general ones (record 124), so its
+/// slots are found by either spelling and written with the Kafka one.
+const BEFORE_PRODUCE_ALIASES: &[&str] = &[
+    "beforeproduce",
+    "beforeinvoke",
+    "beforerequest",
+    "prerequest",
+    "pre-request",
+];
+const AFTER_PRODUCE_ALIASES: &[&str] = &["afterproduce", "afterresponse", "test", "postresponse", "post-response"];
+const BEFORE_CONSUME_ALIASES: &[&str] = &[
+    "beforeconsume",
+    "beforeinvoke",
+    "beforerequest",
+    "prerequest",
+    "pre-request",
+];
+const AFTER_CONSUME_ALIASES: &[&str] = &["afterconsume", "afterresponse", "test", "postresponse", "post-response"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScriptTypeDef {
@@ -92,6 +113,39 @@ pub const GRPC_SCRIPT_TYPES: [ScriptTypeDef; 2] = [
         aliases: POST_SCRIPT_ALIASES,
     },
 ];
+pub const KAFKA_PRODUCER_SCRIPT_TYPES: [ScriptTypeDef; 2] = [
+    ScriptTypeDef {
+        canonical: "beforeProduce",
+        aliases: BEFORE_PRODUCE_ALIASES,
+    },
+    ScriptTypeDef {
+        canonical: "afterProduce",
+        aliases: AFTER_PRODUCE_ALIASES,
+    },
+];
+pub const KAFKA_CONSUMER_SCRIPT_TYPES: [ScriptTypeDef; 2] = [
+    ScriptTypeDef {
+        canonical: "beforeConsume",
+        aliases: BEFORE_CONSUME_ALIASES,
+    },
+    ScriptTypeDef {
+        canonical: "afterConsume",
+        aliases: AFTER_CONSUME_ALIASES,
+    },
+];
+
+/// The script slots a request kind offers.
+pub fn script_types(data: &Value) -> &'static [ScriptTypeDef] {
+    if is_grpc(data) {
+        &GRPC_SCRIPT_TYPES
+    } else if is_kafka_consumer(data) {
+        &KAFKA_CONSUMER_SCRIPT_TYPES
+    } else if is_kafka(data) {
+        &KAFKA_PRODUCER_SCRIPT_TYPES
+    } else {
+        &HTTP_SCRIPT_TYPES
+    }
+}
 
 /// The paths a control may write: the contract between a control and the file, in one place.
 pub mod field {
@@ -203,6 +257,18 @@ fn at<'a>(data: &'a Value, path: &[&str]) -> Option<&'a Value> {
     cursor
 }
 
+/// What sits at a path of map keys and list indexes, the way a `FieldEdit` addresses it.
+pub fn value_at<'a>(data: &'a Value, path: &[PathStep]) -> Option<&'a Value> {
+    let mut cursor = Some(data);
+    for step in path {
+        cursor = match step {
+            PathStep::Key(key) => record(cursor)?.get(key),
+            PathStep::Index(index) => cursor?.as_array()?.get(*index),
+        };
+    }
+    cursor
+}
+
 /// Read one field as a string, for a control's value.
 pub fn read_text(data: &Value, path: &[&str]) -> String {
     text(at(data, path))
@@ -224,6 +290,15 @@ pub fn is_http(data: &Value) -> bool {
 
 pub fn is_grpc(data: &Value) -> bool {
     read_kind(data) == GRPC_KIND
+}
+
+pub fn is_kafka(data: &Value) -> bool {
+    read_kind(data) == KAFKA_KIND
+}
+
+/// A Kafka request reads when its `mode` says so; anything else produces, as the runner decides.
+pub fn is_kafka_consumer(data: &Value) -> bool {
+    is_kafka(data) && read_text(data, &[KAFKA_MODE_FIELD]) == KAFKA_CONSUMER_MODE
 }
 
 pub fn read_method(data: &Value) -> String {
@@ -651,9 +726,9 @@ fn script_entries(data: &Value) -> &[Value] {
 /// for a type core would not run.
 pub fn script_phase(r#type: &str) -> Option<ScriptPhase> {
     let kind = js_trim(r#type).to_lowercase();
-    if PRE_SCRIPT_ALIASES.contains(&kind.as_str()) {
+    if BEFORE_PRODUCE_ALIASES.contains(&kind.as_str()) || BEFORE_CONSUME_ALIASES.contains(&kind.as_str()) {
         Some(ScriptPhase::Before)
-    } else if POST_SCRIPT_ALIASES.contains(&kind.as_str()) {
+    } else if AFTER_PRODUCE_ALIASES.contains(&kind.as_str()) || AFTER_CONSUME_ALIASES.contains(&kind.as_str()) {
         Some(ScriptPhase::After)
     } else {
         None

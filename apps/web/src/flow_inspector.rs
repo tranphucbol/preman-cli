@@ -402,6 +402,7 @@ fn request_choices(tree: &Tree) -> Vec<Choice> {
         .map(|node| {
             let verb = match verb(node) {
                 Verb::Grpc => GRPC_LABEL.to_owned(),
+                Verb::Kafka { label } => label.to_owned(),
                 Verb::Http { label, .. } => label.to_uppercase(),
                 Verb::Unsupported => UNSUPPORTED_LABEL.to_owned(),
             };

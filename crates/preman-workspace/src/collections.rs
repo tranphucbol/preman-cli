@@ -12,7 +12,7 @@ use super::definitions::{GroupDefinition, GroupKind, read_group_definition};
 use super::discover::Workspace;
 use super::path;
 use super::paths::{COLLECTIONS_DIR, REQUEST_SUFFIX, RESOURCES_DIR, node_id_for};
-use super::request_file::{GRPC_KIND, HTTP_KIND};
+use super::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND};
 use super::text::{io_message, locale_compare, read_utf8, trim, utf16_len};
 
 const DEFAULT_HTTP_METHOD: &str = "GET";
@@ -48,6 +48,13 @@ pub struct RequestHeader {
     pub auth: Option<String>,
 }
 
+const KAFKA_MODE_FIELD: &str = "mode";
+const KAFKA_PRODUCER: &str = "producer";
+const KAFKA_CONSUMER: &str = "consumer";
+/// What the tree, the tabs and history show for a Kafka request, where a method would stand.
+pub const KAFKA_PRODUCE_LABEL: &str = "PRODUCE";
+pub const KAFKA_CONSUME_LABEL: &str = "CONSUME";
+
 fn read_label(kind: &str, raw: &Value) -> Option<String> {
     if kind == HTTP_KIND {
         let method = raw
@@ -60,6 +67,13 @@ fn read_label(kind: &str, raw: &Value) -> Option<String> {
     if kind == GRPC_KIND {
         let method_path = raw.get("methodPath").and_then(Value::as_str)?;
         return method_path.rsplit('.').next().map(str::to_string);
+    }
+    if kind == KAFKA_KIND {
+        return match raw.get(KAFKA_MODE_FIELD).and_then(Value::as_str) {
+            Some(KAFKA_PRODUCER) => Some(KAFKA_PRODUCE_LABEL.into()),
+            Some(KAFKA_CONSUMER) => Some(KAFKA_CONSUME_LABEL.into()),
+            _ => None,
+        };
     }
     None
 }

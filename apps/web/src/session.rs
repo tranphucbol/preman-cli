@@ -12,8 +12,8 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use protocol::flow::{KindDescriptor, PacketId};
 use protocol::{
-    EngineCall, EngineError, EnginePush, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument, RequestDraft,
-    RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
+    EngineCall, EngineError, EnginePush, FieldEdit, Intent, MethodChoice, MutateOp, MutateResult, NodeDocument,
+    RequestDraft, RequestKind, RunEvent, SchemaDescription, SnapshotEnvironment,
 };
 use serde_json::Value;
 
@@ -521,6 +521,32 @@ impl SessionStore {
             };
             if let (Some(node_id), Some(method)) = (node_id.as_deref(), method)
                 && let Err(error) = write_method(node_id, method).await
+            {
+                self.fail(error);
+            }
+            open_created(workspace, node_id).await;
+        });
+    }
+
+    /// A request made, then saved with `edits` before it opens, so it is ready to send: "Read
+    /// from this offset" makes a consumer this way.
+    pub fn create_saved_and_open(self, workspace: WorkspaceStore, op: MutateOp, edits: Vec<FieldEdit>) {
+        spawn_forever(async move {
+            let node_id = match apply(vec![op]).await {
+                Ok(node_id) => node_id,
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            };
+            if let Some(node_id) = node_id.as_deref()
+                && !edits.is_empty()
+                && let Err(error) = bridge::intent_answer::<NodeDocument>(Intent::Save {
+                    node_id: node_id.to_owned(),
+                    edits,
+                    text: None,
+                })
+                .await
             {
                 self.fail(error);
             }

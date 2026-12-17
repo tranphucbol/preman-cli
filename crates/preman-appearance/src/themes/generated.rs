@@ -35,6 +35,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff6767"), // method-delete
             B("#82e2ff"), // method-grpc
         ],
+        verbs: [
+            B("#ffb900"), // method-kafka
+        ],
         syntax: [
             B("#848484"), // comment
             B("#848484"), // comment-doc
@@ -118,6 +121,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#705e88"), // method-patch
             B("#b64242"), // method-delete
             B("#387085"), // method-grpc
+        ],
+        verbs: [
+            B("#973c00"), // method-kafka
         ],
         syntax: [
             B("#5c5270"), // comment
@@ -203,6 +209,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#f58572"), // method-delete
             B("#66c6f1"), // method-grpc
         ],
+        verbs: [
+            B("#bdaa2a"), // method-kafka
+        ],
         syntax: [
             B("#a3adba"), // comment
             B("#8d96a2"), // comment-doc
@@ -286,6 +295,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#7b3cda"), // method-patch
             B("#b34e52"), // method-delete
             B("#24769c"), // method-grpc
+        ],
+        verbs: [
+            B("#765200"), // method-kafka
         ],
         syntax: [
             B("#676f7a"), // comment
@@ -371,6 +383,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff8389"), // method-delete
             B("#08bdba"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#8d8d8d"), // comment
             B("#8a8a8a"), // comment-doc
@@ -454,6 +469,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#7d62a7"), // method-patch
             B("#d91e28"), // method-delete
             B("#0043ce"), // method-grpc
+        ],
+        verbs: [
+            B("#b1540f"), // method-kafka
         ],
         syntax: [
             B("#525252"), // comment
@@ -539,6 +557,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#f38ba8"), // method-delete
             B("#89dceb"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#a6adc8"), // comment
             B("#9298b1"), // comment-doc
@@ -622,6 +643,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#825596"), // method-patch
             B("#d20f39"), // method-delete
             B("#0373a0"), // method-grpc
+        ],
+        verbs: [
+            B("#745000"), // method-kafka
         ],
         syntax: [
             B("#686b80"), // comment
@@ -707,6 +731,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff5555"), // method-delete
             B("#8be9fd"), // method-grpc
         ],
+        verbs: [
+            B("#ffcb1d"), // method-kafka
+        ],
         syntax: [
             B("#b6b9e4"), // comment
             B("#9ea0c6"), // comment-doc
@@ -790,6 +817,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#87539c"), // method-patch
             B("#b6465d"), // method-delete
             B("#1a71af"), // method-grpc
+        ],
+        verbs: [
+            B("#894300"), // method-kafka
         ],
         syntax: [
             B("#52526b"), // comment
@@ -875,6 +905,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#c37365"), // method-delete
             B("#7f8e60"), // method-grpc
         ],
+        verbs: [
+            B("#df6400"), // method-kafka
+        ],
         syntax: [
             B("#90877e"), // comment
             B("#8d8881"), // comment-doc
@@ -958,6 +991,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#423831"), // method-patch
             B("#a24d3f"), // method-delete
             B("#3d4f5a"), // method-grpc
+        ],
+        verbs: [
+            B("#764b44"), // method-kafka
         ],
         syntax: [
             B("#746a60"), // comment
@@ -1043,6 +1079,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ce5d97"), // method-delete
             B("#cecdc3"), // method-grpc
         ],
+        verbs: [
+            B("#ac7b3d"), // method-kafka
+        ],
         syntax: [
             B("#878580"), // comment
             B("#858482"), // comment-doc
@@ -1126,6 +1165,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#5e409d"), // method-patch
             B("#a02f6f"), // method-delete
             B("#100f0f"), // method-grpc
+        ],
+        verbs: [
+            B("#9b3910"), // method-kafka
         ],
         syntax: [
             B("#6f6e69"), // comment
@@ -1211,6 +1253,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#fc6a59"), // method-delete
             B("#d3869b"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#a89984"), // comment
             B("#a39788"), // comment-doc
@@ -1294,6 +1339,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#5e4c76"), // method-patch
             B("#9d0006"), // method-delete
             B("#8f3f71"), // method-grpc
+        ],
+        verbs: [
+            B("#915824"), // method-kafka
         ],
         syntax: [
             B("#6f645a"), // comment
@@ -1379,6 +1427,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#fa6675"), // method-delete
             B("#4098c7"), // method-grpc
         ],
+        verbs: [
+            B("#cf8e6d"), // method-kafka
+        ],
         syntax: [
             B("#8c9096"), // comment
             B("#799683"), // comment-doc
@@ -1462,6 +1513,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#834df0"), // method-patch
             B("#ce0606"), // method-delete
             B("#2a78a2"), // method-grpc
+        ],
+        verbs: [
+            B("#825000"), // method-kafka
         ],
         syntax: [
             B("#717171"), // comment
@@ -1547,6 +1601,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ee5a5a"), // method-delete
             B("#dcd7ba"), // method-grpc
         ],
+        verbs: [
+            B("#ff9b88"), // method-kafka
+        ],
         syntax: [
             B("#8b8b9c"), // comment
             B("#8d8c86"), // comment-doc
@@ -1630,6 +1687,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#83462f"), // method-patch
             B("#c71f1f"), // method-delete
             B("#545464"), // method-grpc
+        ],
+        verbs: [
+            B("#a11800"), // method-kafka
         ],
         syntax: [
             B("#69665a"), // comment
@@ -1715,6 +1775,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#7a7979"), // method-delete
             B("#c7c7c7"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#7a7a7a"), // comment
             B("#7a7a7a"), // comment-doc
@@ -1798,6 +1861,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#3b3b3b"), // method-patch
             B("#6f6f6f"), // method-delete
             B("#262626"), // method-grpc
+        ],
+        verbs: [
+            B("#b15511"), // method-kafka
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -1883,6 +1949,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#a06c6c"), // method-delete
             B("#6a7e9e"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#8c8c8c"), // comment
             B("#8c8c8c"), // comment-doc
@@ -1966,6 +2035,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#7e62a9"), // method-patch
             B("#8a5a5a"), // method-delete
             B("#333333"), // method-grpc
+        ],
+        verbs: [
+            B("#b15511"), // method-kafka
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -2051,6 +2123,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#fa508e"), // method-delete
             B("#66d9ef"), // method-grpc
         ],
+        verbs: [
+            B("#d1a963"), // method-kafka
+        ],
         syntax: [
             B("#c5c5c0"), // comment
             B("#adada8"), // comment-doc
@@ -2134,6 +2209,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#935381"), // method-patch
             B("#c23f3f"), // method-delete
             B("#2274a2"), // method-grpc
+        ],
+        verbs: [
+            B("#6f5400"), // method-kafka
         ],
         syntax: [
             B("#6d5c40"), // comment
@@ -2219,6 +2297,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ef5653"), // method-delete
             B("#7fdbca"), // method-grpc
         ],
+        verbs: [
+            B("#f78c6c"), // method-kafka
+        ],
         syntax: [
             B("#738ea4"), // comment
             B("#778ea0"), // comment-doc
@@ -2302,6 +2383,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#954abe"), // method-patch
             B("#aa0982"), // method-delete
             B("#4069bf"), // method-grpc
+        ],
+        verbs: [
+            B("#7f6944"), // method-kafka
         ],
         syntax: [
             B("#686d6d"), // comment
@@ -2387,6 +2471,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#d57780"), // method-delete
             B("#81a1c1"), // method-grpc
         ],
+        verbs: [
+            B("#eac196"), // method-kafka
+        ],
         syntax: [
             B("#a4adbf"), // comment
             B("#9098aa"), // comment-doc
@@ -2470,6 +2557,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#885397"), // method-patch
             B("#9d5057"), // method-delete
             B("#55697e"), // method-grpc
+        ],
+        verbs: [
+            B("#9b5600"), // method-kafka
         ],
         syntax: [
             B("#4c566a"), // comment
@@ -2555,6 +2645,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#e06c75"), // method-delete
             B("#56b6c2"), // method-grpc
         ],
+        verbs: [
+            B("#e89c62"), // method-kafka
+        ],
         syntax: [
             B("#878e9e"), // comment
             B("#888e9b"), // comment-doc
@@ -2638,6 +2731,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#8a47db"), // method-patch
             B("#a85158"), // method-delete
             B("#3e7099"), // method-grpc
+        ],
+        verbs: [
+            B("#726f00"), // method-kafka
         ],
         syntax: [
             B("#666c79"), // comment
@@ -2723,6 +2819,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#da5b4a"), // method-delete
             B("#279e93"), // method-grpc
         ],
+        verbs: [
+            B("#bba055"), // method-kafka
+        ],
         syntax: [
             B("#728772"), // comment
             B("#748574"), // comment-doc
@@ -2806,6 +2905,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#795cbc"), // method-patch
             B("#b84d50"), // method-delete
             B("#2c70c1"), // method-grpc
+        ],
+        verbs: [
+            B("#9f3e00"), // method-kafka
         ],
         syntax: [
             B("#677367"), // comment
@@ -2891,6 +2993,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#e35b58"), // method-delete
             B("#2aa198"), // method-grpc
         ],
+        verbs: [
+            B("#f2a56b"), // method-kafka
+        ],
         syntax: [
             B("#7a8b8c"), // comment
             B("#7a8b8d"), // comment-doc
@@ -2974,6 +3079,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#6e26d2"), // method-patch
             B("#cb2e2b"), // method-delete
             B("#1f7871"), // method-grpc
+        ],
+        verbs: [
+            B("#ad5109"), // method-kafka
         ],
         syntax: [
             B("#606e70"), // comment
@@ -3059,6 +3167,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#f7768e"), // method-delete
             B("#7dcfff"), // method-grpc
         ],
+        verbs: [
+            B("#ff8b58"), // method-kafka
+        ],
         syntax: [
             B("#7a88cf"), // comment
             B("#737eb9"), // comment-doc
@@ -3142,6 +3253,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#7842be"), // method-patch
             B("#a93651"), // method-delete
             B("#00688b"), // method-grpc
+        ],
+        verbs: [
+            B("#704200"), // method-kafka
         ],
         syntax: [
             B("#575d88"), // comment
@@ -3227,6 +3341,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff8080"), // method-delete
             B("#a0a0a0"), // method-grpc
         ],
+        verbs: [
+            B("#ffa694"), // method-kafka
+        ],
         syntax: [
             B("#a0a0a0"), // comment
             B("#8a8a8a"), // comment-doc
@@ -3310,6 +3427,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#9458b3"), // method-patch
             B("#b05656"), // method-delete
             B("#717070"), // method-grpc
+        ],
+        verbs: [
+            B("#896e00"), // method-kafka
         ],
         syntax: [
             B("#717171"), // comment
@@ -3395,6 +3515,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#cb7676"), // method-delete
             B("#6394bf"), // method-grpc
         ],
+        verbs: [
+            B("#ff8772"), // method-kafka
+        ],
         syntax: [
             B("#798579"), // comment
             B("#838280"), // comment-doc
@@ -3478,6 +3601,9 @@ pub static GENERATED: [Theme; 42] = [
             B("#5843be"), // method-patch
             B("#a45555"), // method-delete
             B("#2a7684"), // method-grpc
+        ],
+        verbs: [
+            B("#a25a00"), // method-kafka
         ],
         syntax: [
             B("#666f66"), // comment

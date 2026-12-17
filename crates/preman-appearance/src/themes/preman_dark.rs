@@ -33,6 +33,9 @@ pub static PREMAN_DARK: Theme = Theme {
         B("#ff8080"), // method-delete
         B("#5ccfe0"), // method-grpc
     ],
+    verbs: [
+        B("#f2a56b"), // method-kafka
+    ],
     syntax: [
         B("#8a91a3"), // comment
         B("#9aa1b2"), // comment-doc

@@ -60,6 +60,11 @@ pub const FLOW_TOKENS: [&str; 11] = [
     "wire",
 ];
 
+/// The verb colours that came after the TypeScript: Kafka's PRODUCE and CONSUME. A list of their
+/// own for the reason `FLOW_TOKENS` is, and held apart from the six in `COLOR_TOKENS` by the same
+/// audit.
+pub const VERB_TOKENS: [&str; 1] = ["method-kafka"];
+
 /// Every `--syntax-*` token a theme sets, in order; `template` is preman's own `{{variable}}`.
 pub const SYNTAX_TOKENS: [&str; 36] = [
     "comment",
@@ -112,6 +117,8 @@ pub struct Theme {
     pub source: Text,
     pub licence: Text,
     pub colors: [Text; COLOR_TOKENS.len()],
+    /// `verbs[i]` is `VERB_TOKENS[i]`.
+    pub verbs: [Text; VERB_TOKENS.len()],
     pub syntax: [Text; SYNTAX_TOKENS.len()],
     pub shadow_float: Text,
     /// `flow[i]` is `FLOW_TOKENS[i]`.
@@ -125,6 +132,9 @@ impl Theme {
     pub fn color(&self, token: &str) -> Option<&str> {
         if let Some(at) = FLOW_TOKENS.iter().position(|t| *t == token) {
             return Some(&self.flow[at]);
+        }
+        if let Some(at) = VERB_TOKENS.iter().position(|t| *t == token) {
+            return Some(&self.verbs[at]);
         }
         let at = COLOR_TOKENS.iter().position(|t| *t == token)?;
         Some(&self.colors[at])

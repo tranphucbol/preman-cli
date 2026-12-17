@@ -198,9 +198,10 @@ not take the engine down, and a window must not try to draw a million rows.
   A producer whose clock is behind, or a topic with `LogAppendTime`, can put a reply before it,
   and the read misses it; `beginning` with a key filter is the slower, certain choice.
 - A consumer that is still reading holds a folder or collection run until it stops.
-- The desktop app does not open a Kafka request yet, producer or consumer. Its MCP server runs
-  one and its history shows what was sent; the engine's events for a read exist, the page that
-  draws them comes later.
+- The window holds the newest 1,000 rows of a read and pages older ones from the engine 500 at a
+  time; an older page replaces what is drawn, so scrolling back costs a click, not memory. The
+  engine keeps the last four reads per workspace for those pages and the full records, and a read
+  past that answers that it is no longer held.
 - lz4 and zstd are C code, compiled like ring and QuickJS already are.
 - Without a group preman cannot show a group's lag or start where a group stopped; a read starts
   from the offset the request names.

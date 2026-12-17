@@ -16,6 +16,6 @@ pub mod ring;
 pub mod spill;
 pub mod topics;
 
-pub use client::{ConnectOptions, Sasl, SaslMechanism, connect};
+pub use client::{ConnectOptions, Sasl, SaslMechanism, connect, timed_out};
 pub use produce::{Compression, OutgoingRecord, WrittenRecord, produce};
-pub use topics::Topics;
+pub use topics::{Topics, list_all};

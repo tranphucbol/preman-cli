@@ -10,8 +10,9 @@ use preman_errors::{Exit, PremanError};
 use preman_grpc::schema::{load_from_proto_file, schema_path_for};
 use preman_http::transport::{AbortSignal, CANCELLED_MESSAGE};
 use preman_kafka::consume::{
-    MessageBatch, READ_BODY_BYTES, READ_BODY_MESSAGES, ReadContext, ReadFilter, ReadLimits,
-    ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason, read, time_label,
+    KeptRead, MessageBatch, PartitionCount, READ_BODY_BYTES, READ_BODY_MESSAGES, ReadContext,
+    ReadFilter, ReadLimits, ReadRequest, ReadSink, ReadTopic, StartAt, StopAfter, StopReason, read,
+    time_label,
 };
 use preman_kafka::decode::{
     AVRO_FORMAT, BASE64_FORMAT, Format, HEX_FORMAT, JSON_FORMAT, PROTOBUF_FORMAT, READ_FORMATS,
@@ -44,7 +45,8 @@ use crate::runner::{
 };
 use crate::scripts::{ScriptSink, ThrowPolicy};
 use crate::wire::{
-    FailureStage, KafkaHeaderRow, KafkaMessageRow, KafkaPreview, SentRequest, Status,
+    FailureStage, KafkaHeaderRow, KafkaMessageRow, KafkaPartitionCount, KafkaPreview, SentRequest,
+    Status,
 };
 
 const TOPICS_FIELD: &str = "topics";
@@ -263,6 +265,9 @@ pub(crate) fn run_kafka_read(
     let (kafka_read, failure) = match result {
         Err(error) => (None, Some(error)),
         Ok(outcome) => {
+            if let Some(events) = &events {
+                events.kafka_read_end(outcome.reason.name(), outcome.scanned, outcome.matched);
+            }
             warnings.extend(outcome.warnings.iter().cloned());
             let body = outcome.body(READ_BODY_MESSAGES, READ_BODY_BYTES);
             let in_body = u64::try_from(body.messages).unwrap_or(u64::MAX);
@@ -859,10 +864,29 @@ struct Stream<'e> {
 }
 
 impl ReadSink for Stream<'_> {
+    fn opened(&mut self, kept: &KeptRead, partitions: &[PartitionCount]) {
+        self.events
+            .kafka_read_start(kept, partitions.iter().map(partition_count).collect());
+    }
+
     fn messages(&mut self, batch: MessageBatch) {
         let rows = batch.messages.iter().map(message_row).collect();
-        self.events
-            .kafka_messages(rows, batch.skipped, batch.scanned, batch.matched);
+        self.events.kafka_messages(
+            rows,
+            batch.skipped,
+            batch.scanned,
+            batch.matched,
+            batch.partitions.iter().map(partition_count).collect(),
+        );
+    }
+}
+
+fn partition_count(count: &PartitionCount) -> KafkaPartitionCount {
+    KafkaPartitionCount {
+        topic: count.topic.to_string(),
+        partition: count.partition,
+        scanned: count.scanned,
+        matched: count.matched,
     }
 }
 
@@ -876,7 +900,7 @@ fn preview_row(preview: &Preview) -> KafkaPreview {
     }
 }
 
-fn message_row(message: &ReadMessage) -> KafkaMessageRow {
+pub(crate) fn message_row(message: &ReadMessage) -> KafkaMessageRow {
     KafkaMessageRow {
         seq: message.seq,
         topic: message.topic.to_string(),

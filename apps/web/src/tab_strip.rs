@@ -13,7 +13,7 @@ use protocol::DocumentKind;
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, verb};
+use crate::method::{GRPC_LABEL, KAFKA_CLASS, UNSUPPORTED_LABEL, Verb, verb};
 use crate::model::tabs::Tab;
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, SessionStore};
@@ -469,6 +469,7 @@ fn label(tab: &Tab, node: Option<&protocol::CatalogNode>) -> Element {
                 rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{UNSUPPORTED_LABEL}" } }
             }
             Verb::Grpc => rsx! { span { class: "shrink-0 font-mono text-2xs text-method-grpc", "{GRPC_LABEL}" } },
+            Verb::Kafka { label } => rsx! { span { class: "shrink-0 font-mono text-2xs {KAFKA_CLASS}", "{label}" } },
             Verb::Http { label, class } => {
                 rsx! { span { class: "shrink-0 font-mono text-2xs uppercase {class}", "{label}" } }
             }

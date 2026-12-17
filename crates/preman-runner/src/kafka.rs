@@ -13,7 +13,7 @@ use preman_kafka::produce::COMPRESSIONS;
 use preman_kafka::registry::{Registry, RegistrySchema};
 use preman_kafka::{
     Compression, ConnectOptions, OutgoingRecord, Sasl, SaslMechanism, Topics, WrittenRecord, avro,
-    client::SASL_MECHANISMS, connect, produce, protobuf,
+    client::SASL_MECHANISMS, connect, list_all, produce, protobuf, timed_out,
 };
 use preman_scripts::chain::{
     KAFKA_POST_SCRIPT_TYPES, KAFKA_PRE_SCRIPT_TYPES, KafkaMode, has_script_of,
@@ -36,7 +36,7 @@ use crate::runner::{
     Machine, RequestRun, RunOptions, ancestor_scripts, field, persist, request_scripts,
 };
 use crate::scripts::{ScriptSink, ThrowPolicy};
-use crate::wire::{FailureStage, SentRequest, Status};
+use crate::wire::{FailureStage, KafkaTopic, SentRequest, Status};
 
 const MODE_FIELD: &str = "mode";
 const MESSAGES_FIELD: &str = "messages";
@@ -514,6 +514,43 @@ impl Connection {
             timeout_ms: self.timeout_ms,
         })
     }
+}
+
+/// The topics of the cluster a Kafka request names, for a topic picker. Its scripts do not run:
+/// the brokers and the login come from the file and the variables as they are.
+pub(crate) fn list_topics(
+    options: &RunOptions<'_>,
+    entry: &RequestEntry,
+    request: &Yaml,
+    store: &VariableStore,
+) -> Result<Vec<KafkaTopic>, PremanError> {
+    let brokers = resolve_brokers(entry, &string_list(field(request, URL_FIELD)), store)?;
+    let connection = Connection::resolve(options, entry, request, store, &mut Vec::new())?;
+    let timeout = Duration::from_millis(connection.timeout_ms);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            PremanError::new("could not start the Kafka client").with_details([error.to_string()])
+        })?;
+    let label = brokers.join(",");
+    let listing = async {
+        let client = connect(ConnectOptions {
+            brokers,
+            tls: connection.tls(options),
+            sasl: connection.sasl.clone(),
+            timeout: connection.connect_timeout(),
+        })
+        .await?;
+        tokio::time::timeout(timeout, list_all(&client))
+            .await
+            .map_err(|_| timed_out(&label, timeout))?
+    };
+    let listed = runtime.block_on(until_cancelled(options.signal.as_ref(), listing))?;
+    Ok(listed
+        .into_iter()
+        .map(|(name, partitions)| KafkaTopic { name, partitions })
+        .collect())
 }
 
 /// Every bootstrap server `url` names, a variable holding several split at commas.

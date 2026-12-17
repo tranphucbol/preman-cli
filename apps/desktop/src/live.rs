@@ -368,7 +368,9 @@ impl Live {
             | EngineCall::BodyWindow { .. }
             | EngineCall::BodySearch { .. }
             | EngineCall::BodyFormat { .. }
-            | EngineCall::BodyRelease { .. } => return None,
+            | EngineCall::BodyRelease { .. }
+            | EngineCall::KafkaRows { .. }
+            | EngineCall::KafkaRecord { .. } => return None,
             other => EngineResponse::err(id, not_ported(&kind(other))),
         })
     }

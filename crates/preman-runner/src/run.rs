@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use crate::wire::RunEvent;
+use crate::wire::{KafkaTopic, RunEvent};
 use indexmap::IndexMap;
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_api::selection::{
@@ -17,6 +17,7 @@ use preman_workspace::collections::{RunTarget, entry_at, list_requests};
 use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
 use preman_workspace::environments::{EnvironmentEntry, load_globals};
 use preman_workspace::files::FileReader;
+use preman_workspace::request_file::{Protocol, parse_request_document, parse_request_file};
 use preman_workspace::resources::{Resources, load_resources_file};
 use serde_json::Value;
 
@@ -420,6 +421,39 @@ pub fn run_selection(
         let mut machine = Machine::new(Arc::clone(&prepared.tls_certs), prepared.signal.clone());
         execute(&prepared, machine.as_mut().map_err(|error| error.clone()))
     })
+}
+
+/// The topics of the cluster the selected Kafka request names, for the window's topic picker: the
+/// request as `args` selects it, draft included, against the environment it would run with.
+pub fn kafka_topics(
+    args: &RunSelectionArgs,
+    signal: Option<AbortSignal>,
+) -> Result<Vec<KafkaTopic>, PremanError> {
+    let prepared = prepare(
+        args,
+        RunPorts {
+            signal,
+            ..RunPorts::default()
+        },
+    )?;
+    let RunTarget::Request(entry) = &prepared.target else {
+        return Err(PremanError::new(
+            "select one Kafka request to list its topics",
+        ));
+    };
+    let options = prepared.options();
+    let store = new_store(&options, collection_variables(entry), &IndexMap::new());
+    let parsed = match options.draft {
+        Some(document) => parse_request_document(document, entry),
+        None => parse_request_file(entry),
+    }?;
+    if parsed.protocol != Protocol::Kafka {
+        return Err(PremanError::new(format!(
+            "\"{}\" is not a Kafka request",
+            entry.name
+        )));
+    }
+    crate::kafka::list_topics(&options, entry, &parsed.request, &store)
 }
 
 /// A job for a warm thread: it is handed what the last run left, and leaves the same for the next.

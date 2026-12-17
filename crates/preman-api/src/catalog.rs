@@ -16,7 +16,7 @@ use preman_workspace::paths::{
     COLLECTIONS_DIR, DEFINITION_FILE, ENVIRONMENTS_DIR, FLOW_SUFFIX, FLOWS_DIR, PERSONAL_ID_PREFIX,
     POSTMAN_DIR, REQUEST_SUFFIX, RESOURCES_DIR, RESOURCES_FILE, node_id_for,
 };
-use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND};
 use preman_workspace::resources::load_resources_file;
 use preman_workspace::text::exists;
 use serde::{Deserialize, Serialize, Serializer};
@@ -46,6 +46,7 @@ pub enum NodeKind {
 pub enum Protocol {
     Grpc,
     Http,
+    Kafka,
     Unsupported,
 }
 
@@ -55,6 +56,7 @@ impl Protocol {
         match kind {
             GRPC_KIND => Protocol::Grpc,
             HTTP_KIND => Protocol::Http,
+            KAFKA_KIND => Protocol::Kafka,
             _ => Protocol::Unsupported,
         }
     }

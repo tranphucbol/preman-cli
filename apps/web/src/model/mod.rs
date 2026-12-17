@@ -17,6 +17,7 @@ pub mod git;
 pub mod headers;
 pub mod history;
 pub mod import;
+pub mod kafka;
 pub mod log;
 pub mod mcp;
 pub mod method_field;

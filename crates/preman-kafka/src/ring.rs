@@ -174,6 +174,16 @@ impl Ring {
         self.messages.iter()
     }
 
+    /// The record at this place, oldest first.
+    pub fn get(&self, index: usize) -> Option<&ReadMessage> {
+        self.messages.get(index)
+    }
+
+    /// How many records come before `seq`; a record's `seq` only grows, so it is a binary search.
+    pub fn before(&self, seq: u64) -> usize {
+        self.messages.partition_point(|message| message.seq < seq)
+    }
+
     /// The newest `limit` records, oldest first, with the gap ahead of them: every record the
     /// read kept before them that they leave out.
     pub fn rows(&self, limit: usize) -> Rows<'_> {

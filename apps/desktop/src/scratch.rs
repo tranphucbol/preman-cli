@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use preman_api::PremanError;
+use preman_workspace::collections::{KAFKA_CONSUME_LABEL, KAFKA_PRODUCE_LABEL};
 use preman_workspace::paths::{node_id_for, request_path_for};
 use preman_yaml::Value as Yaml;
 use preman_yaml::parse::{Mode, parse};
@@ -32,6 +33,8 @@ const TEXT_SUFFIX: &str = ".request.yaml";
 const PARTIAL_SUFFIX: &str = ".partial";
 const HTTP_KIND: &str = "http-request";
 const GRPC_KIND: &str = "grpc-request";
+const KAFKA_KIND: &str = "kafka-request";
+const KAFKA_CONSUMER: &str = "consumer";
 const DEFAULT_HTTP_METHOD: &str = "GET";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
@@ -275,6 +278,14 @@ pub fn row(parent: &CatalogNode, node_id: &str, file: &str, text: &str) -> Catal
             .and_then(Yaml::as_str)
             .and_then(|path| path.rsplit('.').next())
             .map(str::to_owned),
+        KAFKA_KIND => Some(
+            if raw.get("mode").and_then(Yaml::as_str) == Some(KAFKA_CONSUMER) {
+                KAFKA_CONSUME_LABEL
+            } else {
+                KAFKA_PRODUCE_LABEL
+            }
+            .to_owned(),
+        ),
         _ => None,
     };
     CatalogNode {
@@ -292,6 +303,7 @@ pub fn row(parent: &CatalogNode, node_id: &str, file: &str, text: &str) -> Catal
         protocol: Some(match kind {
             HTTP_KIND => CatalogProtocol::Http,
             GRPC_KIND => CatalogProtocol::Grpc,
+            KAFKA_KIND => CatalogProtocol::Kafka,
             _ => CatalogProtocol::Unsupported,
         }),
         label,

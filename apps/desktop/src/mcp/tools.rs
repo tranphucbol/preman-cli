@@ -663,6 +663,30 @@ impl Server {
     }
 
     #[tool(
+        name = "describe_topic",
+        description = "The topics of a Kafka request's cluster, each with its partition count, listed from the brokers the request names.",
+        annotations(read_only_hint = true)
+    )]
+    async fn describe_topic(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<OneRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let called = Called::new(&self.shared, &parts, args.workspace.clone(), Some(args.request.clone()));
+        self.serve("describe_topic", called, move |shared| {
+            let root = workspace(shared, args.workspace.as_deref())?;
+            let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let draft = draft_of(shared, &root, &node.id).map(|item| RequestDraft::Text { text: item.text });
+            let mut run = RunArgs::new(node.id);
+            run.draft = draft;
+            run.environment = shared.backend.environment(&root);
+            let topics = engine(shared, &root, EngineCall::KafkaTopics { args: run })?;
+            Ok(json!({ "topics": topics }))
+        })
+        .await
+    }
+
+    #[tool(
         name = "as_command",
         description = "The request as a curl or grpcurl command line, with variables resolved.",
         annotations(read_only_hint = true)
@@ -1169,7 +1193,7 @@ impl Server {
 #[tool_handler(
     router = self.tool_router,
     name = "preman",
-    instructions = "preman runs the HTTP and gRPC requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
+    instructions = "preman runs the HTTP, gRPC and Kafka requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
 )]
 impl ServerHandler for Server {}
 
