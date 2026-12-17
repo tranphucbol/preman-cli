@@ -1,0 +1,305 @@
+[
+  {
+    "tool": "list_workspaces",
+    "arguments": {},
+    "answer": [
+      {
+        "name": "preman-live-PsgIND",
+        "root": "/tmp/preman-live-PsgIND",
+        "open": true
+      }
+    ]
+  },
+  {
+    "tool": "list_mocks",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND"
+    },
+    "answer": {
+      "example": {
+        "state": "stopped",
+        "calls": 0
+      },
+      "codeMocks": [
+        {
+          "mock": "cart-api",
+          "title": "Cart API",
+          "folder": "postman/mocks/cart-api",
+          "file": "postman/mocks/cart-api/default.js",
+          "scenarios": [
+            {
+              "name": "default",
+              "file": "postman/mocks/cart-api/default.js",
+              "default": true,
+              "missing": false
+            },
+            {
+              "name": "slow",
+              "file": "postman/mocks/cart-api/slow.js",
+              "default": false,
+              "missing": false,
+              "conditions": [
+                "latency 300 ms"
+              ]
+            },
+            {
+              "name": "flaky",
+              "file": "postman/mocks/cart-api/flaky.js",
+              "default": false,
+              "missing": false,
+              "conditions": [
+                "error 503"
+              ]
+            }
+          ],
+          "endpoints": [
+            {
+              "method": "POST",
+              "path": "/cart/items",
+              "line": 15
+            },
+            {
+              "method": "GET",
+              "path": "/cart",
+              "line": 27
+            },
+            {
+              "method": "POST",
+              "path": "/checkout",
+              "line": 32
+            }
+          ],
+          "sessions": true,
+          "state": "stopped"
+        }
+      ],
+      "problems": []
+    }
+  },
+  {
+    "tool": "start_mock",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api",
+      "port": 0,
+      "scenario": "default"
+    },
+    "answer": {
+      "state": "listening",
+      "address": "127.0.0.1:39493",
+      "session": "code-mock-app-1797483400714-2",
+      "scenario": "default",
+      "url": "http://127.0.0.1:39493",
+      "calls": 0,
+      "scenarioHeader": "x-mock-scenario",
+      "journal": "http://127.0.0.1:39493/__preman/calls"
+    }
+  },
+  {
+    "tool": "list_mock_calls",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api"
+    },
+    "answer": {
+      "calls": [
+        {
+          "id": 1,
+          "at": 1797483400733,
+          "method": "POST",
+          "path": "/cart/items",
+          "query": "",
+          "status": 201,
+          "answer": {
+            "kind": "script",
+            "mock": "cart-api",
+            "key": "0b6f2a8e-5d3c-4f7a-9a51-2e8c1d4b7f60",
+            "scenario": "default",
+            "session": "shared",
+            "notes": [
+              {
+                "kind": "state",
+                "text": "pm.state set \"cart\" (shared)",
+                "detail": "[{\"sku\":\"agent-tea\",\"qty\":1}]"
+              },
+              {
+                "kind": "log",
+                "text": "added agent-tea"
+              }
+            ]
+          },
+          "durationMs": 0,
+          "bodySize": 27
+        },
+        {
+          "id": 2,
+          "at": 1797483400735,
+          "method": "POST",
+          "path": "/cart/items",
+          "query": "",
+          "status": 503,
+          "answer": {
+            "kind": "script",
+            "mock": "cart-api",
+            "key": "0b6f2a8e-5d3c-4f7a-9a51-2e8c1d4b7f60",
+            "scenario": "flaky",
+            "session": "shared",
+            "end": {
+              "kind": "injected",
+              "condition": "error",
+              "status": 503
+            }
+          },
+          "durationMs": 0,
+          "bodySize": 27
+        }
+      ]
+    }
+  },
+  {
+    "tool": "read_mock_call",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api",
+      "id": 2
+    },
+    "answer": {
+      "id": 2,
+      "at": 1797483400735,
+      "method": "POST",
+      "path": "/cart/items",
+      "query": "",
+      "headers": [
+        {
+          "key": "host",
+          "value": "127.0.0.1:39493"
+        },
+        {
+          "key": "connection",
+          "value": "keep-alive"
+        },
+        {
+          "key": "content-type",
+          "value": "application/json"
+        },
+        {
+          "key": "x-mock-scenario",
+          "value": "flaky"
+        },
+        {
+          "key": "accept",
+          "value": "*/*"
+        },
+        {
+          "key": "accept-language",
+          "value": "*"
+        },
+        {
+          "key": "sec-fetch-mode",
+          "value": "cors"
+        },
+        {
+          "key": "user-agent",
+          "value": "node"
+        },
+        {
+          "key": "accept-encoding",
+          "value": "gzip, deflate"
+        },
+        {
+          "key": "content-length",
+          "value": "27"
+        }
+      ],
+      "body": "{\"sku\":\"agent-tea\",\"qty\":1}",
+      "bodyEncoding": "text",
+      "bodySize": 27,
+      "clipped": false,
+      "remote": "127.0.0.1:51504",
+      "answer": {
+        "kind": "script",
+        "mock": "cart-api",
+        "key": "0b6f2a8e-5d3c-4f7a-9a51-2e8c1d4b7f60",
+        "scenario": "flaky",
+        "session": "shared",
+        "end": {
+          "kind": "injected",
+          "condition": "error",
+          "status": 503
+        }
+      },
+      "status": 503,
+      "durationMs": 0,
+      "response": {
+        "headers": [
+          {
+            "key": "content-type",
+            "value": "application/json"
+          },
+          {
+            "key": "content-length",
+            "value": "79"
+          },
+          {
+            "key": "x-preman-mock",
+            "value": "script"
+          },
+          {
+            "key": "x-preman-mock-scenario",
+            "value": "flaky"
+          }
+        ],
+        "body": "{\"error\":{\"message\":\"Service Unavailable\",\"statusCode\":503},\"scenario\":\"flaky\"}",
+        "bodyEncoding": "text",
+        "bodySize": 79,
+        "clipped": false
+      }
+    }
+  },
+  {
+    "tool": "read_mock_state",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api"
+    },
+    "answer": {
+      "values": [
+        {
+          "session": "shared",
+          "key": "cart",
+          "value": [
+            {
+              "sku": "agent-tea",
+              "qty": 1
+            }
+          ],
+          "size": 29,
+          "changedAt": 1797483400734,
+          "causedBy": "POST /cart/items"
+        }
+      ]
+    }
+  },
+  {
+    "tool": "clear_mock_state",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api",
+      "key": "cart"
+    },
+    "answer": {
+      "deleted": 1
+    }
+  },
+  {
+    "tool": "stop_mock",
+    "arguments": {
+      "workspace": "/tmp/preman-live-PsgIND",
+      "mock": "cart-api"
+    },
+    "answer": {
+      "state": "stopped",
+      "calls": 3
+    }
+  }
+]
