@@ -34,9 +34,10 @@ export function wantsKafka(specs: string[]): boolean {
   return specs.some((spec) => basename(spec).startsWith(SPEC_PREFIX));
 }
 
-async function fakeBroker(): Promise<string> {
+/** A fake broker with the fixture's topics; `extra` adds arguments such as `login=user:password`. */
+export async function fakeBroker(extra: string[] = []): Promise<string> {
   const port = await freePort();
-  const broker = spawn(FAKE_BINARY, [String(port), ...TOPICS], { stdio: ["ignore", "pipe", "pipe"] });
+  const broker = spawn(FAKE_BINARY, [String(port), ...TOPICS, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
   running.push(broker);
   return new Promise((resolveAddress, reject) => {
     let output = "";

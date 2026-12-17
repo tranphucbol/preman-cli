@@ -348,7 +348,7 @@ fn MessageRow(
     let time = frame_time(message.timestamp_ms as f64, offset_minutes);
     let quiet = |faint: bool| if faint { "text-ink-faint" } else { "text-ink" };
     rsx! {
-        div { class: "border-b border-line/50", "data-seq": "{message.seq}",
+        div { class: "border-b border-line/50", "data-seq": "{message.seq}", "data-partition": "{message.partition}",
             button {
                 r#type: "button",
                 class: "flex h-row w-full items-center gap-2 px-2 text-left hover:bg-hover",
