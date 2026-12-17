@@ -16,7 +16,6 @@ use crate::dom;
 use crate::fold::use_fold;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
-use crate::mcp_chip::AGENTS_SECTION_ID;
 use crate::menu::{ContextMenu, Entry};
 use crate::method::method_class;
 use crate::mock_pane::{MockStore, sidebar_state};
@@ -35,6 +34,7 @@ pub(crate) const CARET_FOLDED: &str = "text-glyph transition-transform duration-
 /// A lower section is as tall as its rows and gives way only when Collections reaches its floor;
 /// then it scrolls. Environments keeps its rows, up to a third of the column, so a long Agents
 /// list cannot squeeze the environments down to one row.
+const AGENTS_SECTION_ID: &str = "sidebar-agents";
 const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
 pub(crate) const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
 pub(crate) const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";

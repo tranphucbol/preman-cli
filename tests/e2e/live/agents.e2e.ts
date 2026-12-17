@@ -351,6 +351,17 @@ describe("agents driving the window", () => {
     await $("#mcp-chip").click();
     await expect($("#section-agents")).toHaveAttribute("aria-expanded", "true");
     await expect($(`[data-agent='${AGENT}']`)).toBeDisplayed();
+    // The window stays where it is: the document is no taller than the window, and no ancestor of
+    // the section, the overflow-hidden ones included, was scrolled to bring it up.
+    const moved = await browser.execute(() => {
+      const page = document.documentElement;
+      const scrolled: string[] = page.scrollHeight > page.clientHeight ? [`document ${page.scrollHeight}`] : [];
+      for (let node = document.querySelector("#sidebar-agents"); node; node = node.parentElement) {
+        if (node.scrollTop !== 0) scrolled.push(`${node.id || node.tagName} ${node.scrollTop}`);
+      }
+      return scrolled;
+    });
+    expect(moved).toEqual([]);
     await shoot("9-agents-section");
   });
 

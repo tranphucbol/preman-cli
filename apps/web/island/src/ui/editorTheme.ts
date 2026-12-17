@@ -129,8 +129,11 @@ export const THEME_SPEC = {
     backgroundColor: "transparent",
     color: "var(--color-ink)",
     fontSize: FONT_SIZE,
-    height: "100%",
   },
+  // Not on `&`: CodeMirror gives the theme classes to the tooltip wrapper it mounts on
+  // `document.body` too, and at 100% each one added a window's height below the app, which a
+  // `scrollIntoView` or a WebDriver click then scrolled the whole page into.
+  "&.cm-editor": { height: "100%" },
   ".cm-scroller": {
     fontFamily: "var(--font-mono)",
     lineHeight: LINE_HEIGHT,
