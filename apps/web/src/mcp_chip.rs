@@ -10,7 +10,6 @@ use crate::model::agents::ChipTone;
 use crate::session::{Overlay, SessionStore};
 
 const CHIP: &str = "flex h-control shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-2xs hover:bg-hover";
-pub const AGENTS_SECTION_ID: &str = "sidebar-agents";
 
 fn tone_class(tone: ChipTone) -> (&'static str, &'static str) {
     match tone {
@@ -47,27 +46,16 @@ pub fn McpChip() -> Element {
                     overlay.set(Some(Overlay::Settings));
                     return;
                 }
+                // No scroll after: the section shrinks into the sidebar's column and is in view
+                // whenever the sidebar is, and `scrollIntoView` would scroll every ancestor,
+                // overflow-hidden ones included, carrying the whole window off screen.
                 let mut open = layout.sidebar_open;
                 open.set(true);
                 let mut sections = layout.sections;
                 sections.write().agents = true;
-                spawn(async move {
-                    crate::dom::next_frame_within().await;
-                    scroll_to_agents();
-                });
             },
             span { class: "inline-block size-1.5 shrink-0 rounded-full {dot}" }
             span { class: "whitespace-nowrap", "{chip.label}" }
         }
     }
-}
-
-fn scroll_to_agents() {
-    let Some(element) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id(AGENTS_SECTION_ID))
-    else {
-        return;
-    };
-    element.scroll_into_view();
 }
