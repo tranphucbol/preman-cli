@@ -96,6 +96,9 @@ pub(crate) struct State {
     listings: usize,
     /// Fetch requests answered: a reader that fetched has chosen its offsets.
     fetches: usize,
+    /// How long a Fetch request waits before the broker takes it, as a slow broker or a slow
+    /// first connection would.
+    fetch_delay: Duration,
 }
 
 /// One partition's offsets, from 0.
@@ -150,6 +153,7 @@ impl State {
             by_partition: BTreeMap::new(),
             listings: 0,
             fetches: 0,
+            fetch_delay: Duration::ZERO,
         }
     }
 
@@ -159,6 +163,10 @@ impl State {
 
     pub(crate) fn fetches(&self) -> usize {
         self.fetches
+    }
+
+    pub(crate) fn delay_fetches(&mut self, delay: Duration) {
+        self.fetch_delay = delay;
     }
 
     /// Appends records to one partition as if a producer had written them; returns the first
@@ -374,6 +382,10 @@ async fn answer(mut frame: Bytes, state: &Mutex<State>, session: &mut Session) -
             ResponseKind::Metadata(metadata(&state, request.topics.as_deref()))
         }
         RequestKind::Fetch(request) => {
+            let delay = state.lock().ok()?.fetch_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
             {
                 let mut state = state.lock().ok()?;
                 state.fetches += 1;

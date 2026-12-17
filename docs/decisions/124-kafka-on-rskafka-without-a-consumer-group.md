@@ -62,7 +62,8 @@ building the client, the partitioner, produce, the fetchers and the value codecs
   `JoinGroup`, `SyncGroup` or `OffsetCommit`, so it never takes partitions from a service's
   consumers and never moves their committed offsets.
 - **A read always stops.** It stops on its count (`maxRecords`, one for the first match), when no
-  record arrives for `idleMs`, at `endPosition` or at the topic's `endOffset`, or when its time is
+  record arrives for `idleMs` (counted from the broker's first answer, so a broker slow to take
+  the first fetch does not end a read it never asked), at `endPosition` or at the topic's `endOffset`, or when its time is
   up: `maxDurationMs`, else 30 seconds, never more than the CLI's `--timeout-request`, and never
   more than `READ_CEILING_MS`, 30 minutes. `preman.stopAfter: never` without `maxDurationMs` is a
   lint error (`kafka-read-unbounded`); run anyway, it reads until the request timeout.

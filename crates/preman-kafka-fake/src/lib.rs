@@ -133,6 +133,14 @@ impl FakeBroker {
         }
     }
 
+    /// Makes every Fetch request wait this long before the broker takes it, as a slow broker
+    /// does; `fetches` counts a request once it is taken.
+    pub fn delay_fetches(&self, delay: std::time::Duration) {
+        if let Ok(mut state) = self.state.lock() {
+            state.delay_fetches(delay);
+        }
+    }
+
     /// How many times a client asked for every topic's metadata.
     pub fn topic_listings(&self) -> usize {
         self.state

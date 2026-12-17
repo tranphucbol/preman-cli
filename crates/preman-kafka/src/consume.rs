@@ -19,7 +19,7 @@ use rskafka::client::error::{Error as ClientError, ProtocolError};
 use rskafka::client::partition::{OffsetAt, PartitionClient, UnknownTopicHandling};
 use rskafka::record::RecordAndOffset;
 use serde_json::{Value, json};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -908,10 +908,13 @@ struct Fetcher {
     max_bytes: i32,
     wait_ms: i32,
     out: mpsc::UnboundedSender<Fetched>,
+    /// Told once, when the broker first answers this partition's fetch.
+    answered: Arc<Notify>,
 }
 
 impl Fetcher {
     async fn run(mut self) {
+        let mut told = false;
         loop {
             if self.end.is_some_and(|end| self.offset > end) {
                 let _ = self.out.send(Fetched::Done { index: self.index });
@@ -929,6 +932,10 @@ impl Fetcher {
                     self.wait_ms,
                 )
                 .await;
+            if !told {
+                told = true;
+                self.answered.notify_one();
+            }
             let (mut records, high_watermark) = match fetched {
                 Ok(fetched) => fetched,
                 Err(error) => {
@@ -1099,6 +1106,7 @@ impl Reader<'_, '_> {
         let fetch_round =
             Duration::from_millis(u64::try_from(wait_ms).unwrap_or(0)).saturating_mul(in_flight);
         let gate = Gate::new(&self.limits, Arc::clone(&self.gauge));
+        let answered = Arc::new(Notify::new());
         let max_bytes = i32::try_from(self.limits.fetch_partition_bytes).unwrap_or(i32::MAX);
         let mut fetchers = JoinSet::new();
         let mut aborts = Vec::new();
@@ -1113,6 +1121,7 @@ impl Reader<'_, '_> {
                 max_bytes,
                 wait_ms,
                 out: out.clone(),
+                answered: Arc::clone(&answered),
             };
             aborts.push(fetchers.spawn(fetcher.run()));
         }
@@ -1121,7 +1130,10 @@ impl Reader<'_, '_> {
         self.deadline = started + duration;
         let mut deadline = pin!(tokio::time::sleep_until(self.deadline));
         let idle = self.stop.idle.map(|idle| idle.max(fetch_round));
-        let mut quiet = pin!(tokio::time::sleep_until(started + idle.unwrap_or(duration)));
+        // The quiet clock starts when the broker first answers, not when the read starts: a
+        // broker slow to take the first fetch would otherwise end the read before it was asked.
+        let mut quiet = pin!(tokio::time::sleep_until(self.deadline));
+        let mut unanswered = true;
         let mut tick = tokio::time::interval(self.limits.batch_interval);
         let mut cancelled = pin!(cancelled(self.cancel));
         let reason = loop {
@@ -1129,13 +1141,20 @@ impl Reader<'_, '_> {
                 biased;
                 () = &mut cancelled => break StopReason::Cancelled,
                 () = &mut deadline => break StopReason::Timeout,
-                () = &mut quiet, if idle.is_some() => break StopReason::Idle,
+                () = answered.notified(), if unanswered => {
+                    unanswered = false;
+                    if let Some(idle) = idle {
+                        quiet.as_mut().reset(Instant::now() + idle);
+                    }
+                }
+                () = &mut quiet, if idle.is_some() && !unanswered => break StopReason::Idle,
                 _ = tick.tick() => self.flush(),
                 fetched = handed.recv() => {
                     let Some(fetched) = fetched else {
                         break StopReason::End;
                     };
                     if let (Some(idle), Fetched::Records { .. }) = (idle, &fetched) {
+                        unanswered = false;
                         quiet.as_mut().reset(Instant::now() + idle);
                     }
                     match self.take(fetched, &aborts).await? {

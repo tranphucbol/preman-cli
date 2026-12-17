@@ -860,6 +860,34 @@ fn given_an_idle_limit_shorter_than_a_fetch_when_a_record_comes_within_the_fetch
 }
 
 #[test]
+fn given_a_broker_slower_than_the_idle_limit_to_take_the_first_fetch_when_a_record_comes_within_it_then_the_read_gets_it()
+ {
+    let broker = Arc::new(broker());
+    // Longer than a fetch round: a quiet clock started with the read would run out while the
+    // first fetch still waits at the broker.
+    broker.delay_fetches(Duration::from_millis(400));
+    let writer = Arc::clone(&broker);
+    let late = std::thread::spawn(move || {
+        while writer.fetches() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        writer.append(TOPIC, 0, [record("late", "{\"id\": 0}", BASE_TIME)]);
+    });
+    let mut read_request = request(StartAt::Latest);
+    read_request.topics[0].partitions = Some(vec![0]);
+    read_request.stop.idle = Some(Duration::from_millis(1));
+    read_request.stop.max_records = Some(1);
+    read_request.duration = TIMEOUT;
+    let outcome = runtime()
+        .block_on(run_read(&broker, read_request, Read::default()))
+        .unwrap();
+    late.join().unwrap();
+    assert_eq!(outcome.reason, StopReason::Count);
+    assert_eq!(offsets(&outcome), vec![(0, 0)]);
+}
+
+#[test]
 fn given_retention_passed_the_start_when_read_then_it_reads_on_from_the_earliest_left_and_warns() {
     let broker = broker();
     broker.append(
