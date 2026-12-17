@@ -457,3 +457,81 @@ fn given_a_header_name_that_resolves_empty_when_run_then_nothing_is_written() ->
     );
     Ok(())
 }
+
+#[test]
+fn given_a_registry_nobody_listens_on_when_run_then_it_exits_two_and_writes_nothing()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+
+    let result = run(
+        &ws,
+        "shop/Order Avro",
+        &[
+            ("kafkaBrokers", &broker.address()),
+            ("registryUrl", &format!("http://{closed}")),
+        ],
+    );
+
+    assert_eq!(result.exit_code, Exit::Transport);
+    let outcome = kafka(&result);
+    assert!(outcome.written.is_empty());
+    let failure = outcome.failure.as_ref().expect("a transport failure");
+    assert!(failure.message.contains("schema registry"), "{failure:?}");
+    assert!(broker.records(PAYMENTS).is_empty());
+    Ok(())
+}
+
+#[test]
+fn given_a_collection_login_kafka_cannot_use_when_run_then_the_error_names_where_it_came_from()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker(None)?;
+    let definition = ws.path("postman/collections/shop/.resources/definition.yaml");
+    let mut collection = std::fs::read_to_string(&definition)?;
+    collection.push_str("auth:\n  type: bearer\n  credentials:\n    token: abc\n");
+    std::fs::write(&definition, collection)?;
+
+    let error = refused_with(&ws, "shop/Order Created", &broker)?;
+
+    assert_eq!(error.exit_code, Exit::Cli);
+    assert_eq!(
+        error.message,
+        "auth type \"bearer\" is not supported for a Kafka request"
+    );
+    assert!(
+        error
+            .details
+            .iter()
+            .any(|detail| detail.contains("inherited from collection shop")),
+        "{:?}",
+        error.details
+    );
+    assert!(
+        error
+            .details
+            .iter()
+            .any(|detail| detail.contains("set auth: {type: noauth} on the request")),
+        "{:?}",
+        error.details
+    );
+    Ok(())
+}
+
+fn refused_with(ws: &Clone, selector: &str, broker: &FakeBroker) -> Result<PremanError, Failure> {
+    let args = RunSelectionArgs {
+        dir: ws.root(),
+        selector: Some(selector.to_owned()),
+        cert_base_dir: ws.root(),
+        timeout_ms: TIMEOUT_MS,
+        script_timeout_ms: TIMEOUT_MS,
+        vars: [("kafkaBrokers".to_owned(), broker.address())]
+            .into_iter()
+            .collect::<IndexMap<_, _>>(),
+        ..RunSelectionArgs::default()
+    };
+    run_selection(&args, RunPorts::default())
+        .err()
+        .ok_or_else(|| "the run was not refused".into())
+}

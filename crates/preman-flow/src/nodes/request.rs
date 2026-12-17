@@ -43,6 +43,10 @@ const TRIGGER: &str = "@";
 const PARSE_AUTO: &str = "auto";
 const PARSE_JSON: &str = "json";
 const PARSE_TEXT: &str = "text";
+/// A Kafka request's `status`, as the runner names it for the window and `pm.response.status`.
+const KAFKA_WRITTEN: &str = "WRITTEN";
+const KAFKA_READ: &str = "READ";
+const KAFKA_FAILED: &str = "FAILED";
 /// The parts of a request file that are sent, so whose `{{variables}}` it uses: not its scripts,
 /// docs or settings.
 const SENT_PARTS: [&str; 8] = [
@@ -362,9 +366,24 @@ impl RequestNode {
                 "tests": tests,
             }),
             RunOutcome::Kafka(kafka) => {
-                let records: Vec<Value> = kafka.written.iter().map(|w| w.to_json()).collect();
+                // A consumer's body is what its scripts saw as `pm.response.json()`.
+                let (records, done): (Vec<Value>, _) = if kafka.consumer {
+                    (
+                        kafka
+                            .read
+                            .as_ref()
+                            .map(|read| read.messages.clone())
+                            .unwrap_or_default(),
+                        KAFKA_READ,
+                    )
+                } else {
+                    (
+                        kafka.written.iter().map(|w| w.to_json()).collect(),
+                        KAFKA_WRITTEN,
+                    )
+                };
                 json!({
-                    "status": if kafka.failure.is_none() { "WRITTEN" } else { "FAILED" },
+                    "status": if kafka.failure.is_none() { done } else { KAFKA_FAILED },
                     "headers": {},
                     "body": records,
                     "time": kafka.duration_ms,

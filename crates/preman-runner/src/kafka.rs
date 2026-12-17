@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use preman_auth::credentials::render_sasl;
+use preman_auth::credentials::{KAFKA_AUTH_TYPES, render_sasl};
 use preman_errors::{Exit, PremanError};
 use preman_grpc::schema::{load_from_proto_file, schema_path_for};
 use preman_http::transport::{AbortSignal, CANCELLED_MESSAGE};
@@ -16,7 +16,8 @@ use preman_kafka::{
     client::SASL_MECHANISMS, connect, produce, protobuf,
 };
 use preman_scripts::chain::{
-    KAFKA_POST_SCRIPT_TYPES, KAFKA_PRE_SCRIPT_TYPES, Protocol, has_script_of, resolve_script_chain,
+    KAFKA_POST_SCRIPT_TYPES, KAFKA_PRE_SCRIPT_TYPES, KafkaMode, has_script_of,
+    resolve_kafka_script_chain,
 };
 use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
 use preman_scripts::sandbox::ScriptResponse;
@@ -102,6 +103,8 @@ const ALL_ACKNOWLEDGEMENTS: &str = "all";
 const SKIPPED_NOT_WRITTEN: &str = "afterProduce scripts skipped: the messages were not written";
 pub(crate) const URL_EDIT_IGNORED: &str =
     "pm.request.url was changed by a script; a Kafka request connects to the brokers its url names";
+const INHERITED_AUTH_REMEDY: &str =
+    "set auth: {type: noauth} on the request to connect without the inherited login";
 const PLAIN_WITHOUT_TLS: &str = "the sasl login is plain over a connection without TLS, so the password crosses the network as written";
 
 /// A message once every field is resolved and encoded, with what scripts and the window see.
@@ -150,10 +153,10 @@ pub(crate) fn run_kafka_request(
     }
 
     let request_script_list = request_scripts(request);
-    let chain = resolve_script_chain(
+    let chain = resolve_kafka_script_chain(
         &ancestor_scripts(entry),
         request_script_list.as_deref(),
-        Protocol::Kafka,
+        KafkaMode::Producer,
     );
     let sink = ScriptSink::new(
         &chain.scripts,
@@ -204,14 +207,22 @@ pub(crate) fn run_kafka_request(
 
     let mut schemas = SchemaCache::new();
     let mut encoded = Vec::with_capacity(messages.len());
+    let mut unencoded = None;
     for (index, message) in messages.iter().enumerate() {
         let codecs = Codecs {
             registry: registry.as_ref(),
             schemas: &mut schemas,
         };
-        encoded.push(encode_message(
-            machine, options, entry, store, codecs, index, message,
-        )?);
+        match encode_message(machine, options, entry, store, codecs, index, message) {
+            Ok(message) => encoded.push(message),
+            // The schema registry is on the network like the brokers: one that cannot be reached,
+            // or a run stopped while it is asked, fails the request as an unreachable broker does.
+            Err(error) if error.exit_code == Exit::Transport => {
+                unencoded = Some(error);
+                break;
+            }
+            Err(error) => return Err(error),
+        }
     }
     for message in &encoded {
         if let Some(repeated) = repeated_header(&message.headers_shown) {
@@ -244,33 +255,38 @@ pub(crate) fn run_kafka_request(
     let timeout = Duration::from_millis(timeout_ms);
     let records: Vec<OutgoingRecord> = encoded.iter().map(|m| m.record.clone()).collect();
     let mut written: Vec<WrittenRecord> = Vec::new();
-    let writes = async {
-        let client = connect(ConnectOptions {
-            brokers: brokers.clone(),
-            tls,
-            sasl,
-            timeout,
-        })
-        .await?;
-        let mut topics = Topics::default();
-        for record in records {
-            written.push(
-                produce(
-                    &client,
-                    &brokers_label,
-                    &mut topics,
-                    record,
-                    compression,
+    let result = match unencoded {
+        Some(error) => Err(error),
+        None => {
+            let writes = async {
+                let client = connect(ConnectOptions {
+                    brokers: brokers.clone(),
+                    tls,
+                    sasl,
                     timeout,
-                )
-                .await?,
-            );
+                })
+                .await?;
+                let mut topics = Topics::default();
+                for record in records {
+                    written.push(
+                        produce(
+                            &client,
+                            &brokers_label,
+                            &mut topics,
+                            record,
+                            compression,
+                            timeout,
+                        )
+                        .await?,
+                    );
+                }
+                Ok::<(), PremanError>(())
+            };
+            machine
+                .runtime
+                .block_on(until_cancelled(options.signal.as_ref(), writes))
         }
-        Ok::<(), PremanError>(())
     };
-    let result = machine
-        .runtime
-        .block_on(until_cancelled(options.signal.as_ref(), writes));
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
     let written: Vec<KafkaWritten> = written
         .into_iter()
@@ -401,11 +417,34 @@ impl Connection {
                 .is_none_or(|kind| !kind.trim().eq_ignore_ascii_case(INHERIT_AUTH))
         });
         let auth = resolve_auth(entry, own_auth);
-        let sasl = match render_sasl(
+        let inherited = auth
+            .as_ref()
+            .filter(|auth| auth.origin.level != ScriptLevel::Request);
+        let rendered = render_sasl(
             auth.as_ref().map(|auth| &auth.auth),
             store,
             &mut SharedFaker,
-        )? {
+        )
+        .map_err(|mut error| {
+            // The block is not in the request's file, so the error says where to look.
+            if let Some(auth) = inherited {
+                error
+                    .details
+                    .push(format!("auth inherited from {}", auth.origin.label));
+                let kind = auth
+                    .auth
+                    .get(TYPE_FIELD)
+                    .and_then(|kind| kind.as_str())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
+                if !KAFKA_AUTH_TYPES.contains(&kind.as_str()) {
+                    error.details.push(INHERITED_AUTH_REMEDY.to_owned());
+                }
+            }
+            error
+        })?;
+        let sasl = match rendered {
             None => None,
             Some(credentials) => Some(Sasl {
                 mechanism: SaslMechanism::parse(&credentials.mechanism).ok_or_else(|| {
@@ -422,10 +461,7 @@ impl Connection {
                 password: credentials.password,
             }),
         };
-        if let Some(auth) = auth
-            .as_ref()
-            .filter(|auth| auth.origin.level != ScriptLevel::Request)
-        {
+        if let Some(auth) = inherited {
             warnings.insert(0, format!("auth inherited from {}", auth.origin.label));
         }
         let insecure_certs = (!strict).then(|| {
@@ -904,11 +940,15 @@ fn encode_part(
             let found = match codecs.schemas.get(&cache_key) {
                 Some(found) => found.clone(),
                 None => {
+                    let signal = options.signal.as_ref();
                     let found = match (&subject, schema_id) {
-                        (Some(subject), _) => machine.runtime.block_on(registry.latest(subject))?,
-                        (None, id) => machine
+                        (Some(subject), _) => machine
                             .runtime
-                            .block_on(registry.by_id(id.unwrap_or_default()))?,
+                            .block_on(until_cancelled(signal, registry.latest(subject)))?,
+                        (None, id) => machine.runtime.block_on(until_cancelled(
+                            signal,
+                            registry.by_id(id.unwrap_or_default()),
+                        ))?,
                     };
                     codecs.schemas.insert(cache_key, found.clone());
                     found

@@ -4,13 +4,15 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use indexmap::IndexMap;
 use preman_errors::Exit;
 use preman_kafka_fake::{Appended, FakeBroker, FakeBrokerOptions};
 use preman_runner::outcome::KafkaRunOutcome;
 use preman_runner::{
-    RunEvent, RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection,
+    AbortSignal, RunEvent, RunOutcome, RunPorts, RunSelectionArgs, RunSelectionResult,
+    run_selection,
 };
 use preman_scripts::tests::TestStatus;
 use support::{Clone, Collect, Failure};
@@ -20,9 +22,15 @@ const ORDERS: &str = "orders";
 const ORDER_PARTITIONS: i32 = 3;
 const READ_NAME: &str = "Read";
 const READ_FILE: &str = "postman/collections/shop/Read.request.yaml";
+const READ_FILE_OF_FEED: &str = "postman/collections/shop/Order Feed.request.yaml";
 /// A time every seeded record carries: long before any run starts.
 const SEEDED_AT_MS: i64 = 1_700_000_000_000;
 const SCRIPT_MESSAGES: usize = 10_000;
+/// A read limit no machine, however slow, reads five records past: these tests prove what a read
+/// keeps when its time is up, not how fast it gets there.
+const READ_WINDOW_MS: u64 = 2_000;
+/// Time for twelve thousand records on a slow machine; the read stops on its count well before.
+const LONG_READ_MS: u64 = 60_000;
 
 fn kafka_ws() -> Result<Clone, Failure> {
     Clone::of(&support::fixtures().join("kafka-ws"))
@@ -192,10 +200,12 @@ fn given_no_record_matches_when_the_read_times_out_then_it_exits_two_and_after_c
     seed(&broker);
     write_read(
         &ws,
-        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\n  maxDurationMs: 300\n\
-         preman:\n  filter:\n    key: order-9\nscripts:\n  - type: afterConsume\n    \
-         language: text/javascript\n    code: |-\n      pm.test(\"nothing kept\", () => \
-         pm.expect(pm.response.json()).to.have.length(0));\n",
+        &format!(
+            "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\n  \
+             maxDurationMs: {READ_WINDOW_MS}\npreman:\n  filter:\n    key: order-9\nscripts:\n  \
+             - type: afterConsume\n    language: text/javascript\n    code: |-\n      \
+             pm.test(\"nothing kept\", () => pm.expect(pm.response.json()).to.have.length(0));\n"
+        ),
     )?;
 
     let result = run(&ws, "shop/Read", &broker);
@@ -205,7 +215,7 @@ fn given_no_record_matches_when_the_read_times_out_then_it_exits_two_and_after_c
     let failure = outcome.failure.as_ref().expect("a failure");
     assert_eq!(
         failure.message,
-        "no message matched on orders within 300 ms"
+        format!("no message matched on orders within {READ_WINDOW_MS} ms")
     );
     assert_eq!(outcome.read.as_ref().map(|read| read.scanned), Some(5));
     assert_eq!(outcome.report.tests.len(), 1);
@@ -242,8 +252,10 @@ fn given_a_read_that_never_stops_on_a_count_when_its_time_is_up_then_it_keeps_ev
     seed(&broker);
     write_read(
         &ws,
-        "startPosition:\n  type: beginning\nstopAfter:\n  maxDurationMs: 400\npreman:\n  \
-         stopAfter: never\n",
+        &format!(
+            "startPosition:\n  type: beginning\nstopAfter:\n  maxDurationMs: {READ_WINDOW_MS}\n\
+             preman:\n  stopAfter: never\n"
+        ),
     )?;
 
     let result = run(&ws, "shop/Read", &broker);
@@ -405,7 +417,7 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
         &ws,
         &format!(
             "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: {total}\n  \
-             maxDurationMs: 8000\nscripts:\n  - type: afterConsume\n    language: text/javascript\n    \
+             maxDurationMs: {LONG_READ_MS}\nscripts:\n  - type: afterConsume\n    language: text/javascript\n    \
              code: |-\n      pm.test(\"capped\", () => {{\n        const kept = pm.response.json();\n        \
              pm.expect(kept).to.have.length({SCRIPT_MESSAGES});\n        \
              pm.expect(kept[kept.length - 1].key).to.equal(\"k-{last}\");\n      }});\n",
@@ -413,10 +425,16 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
         ),
     )?;
 
-    let result = run(&ws, "shop/Read", &broker);
+    let run_args = RunSelectionArgs {
+        timeout_ms: LONG_READ_MS,
+        ..args(&ws, "shop/Read", &broker)
+    };
+
+    let result = run_selection(&run_args, RunPorts::default())?;
 
     let outcome = kafka(&result);
     assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.report.tests);
+    assert_eq!(outcome.read.as_ref().map(|read| read.reason), Some("count"));
     let read = outcome.read.as_ref().expect("a read");
     assert_eq!(read.scanned, u64::try_from(total)?);
     assert_eq!(read.messages.len(), SCRIPT_MESSAGES);
@@ -427,6 +445,287 @@ fn given_more_records_than_scripts_hold_when_read_then_pm_response_json_keeps_th
             .warnings
             .iter()
             .any(|warning| warning.starts_with("2000 older messages dropped")),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+/// A consumer whose `afterConsume` script would pass, so a warning is the only sign it was skipped.
+const AFTER_CONSUME: &str = "scripts:\n  - type: afterConsume\n    language: text/javascript\n    \
+                             code: |-\n      pm.test(\"ran\", () => {});\n";
+const SKIPPED_NOT_READ: &str = "afterConsume scripts skipped: the read never started";
+const SKIPPED_CANCELLED: &str = "afterConsume scripts skipped: the run was stopped";
+/// Long enough that a stop always lands while the read or its connect is still waiting.
+const STOP_AFTER: Duration = Duration::from_millis(300);
+
+/// Fires `signal` after [`STOP_AFTER`], as the window's stop button would mid-run.
+fn stop_later(signal: &AbortSignal) -> std::thread::JoinHandle<()> {
+    let signal = signal.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(STOP_AFTER);
+        signal.abort();
+    })
+}
+
+fn usage_error(ws: &Clone, broker: &FakeBroker) -> Option<(Exit, String)> {
+    run_selection(&args(ws, "shop/Read", broker), RunPorts::default())
+        .err()
+        .map(|error| (error.exit_code, error.message))
+}
+
+#[test]
+fn given_limits_no_read_can_keep_to_when_read_then_each_is_a_usage_error_naming_it()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    let cases = [
+        (
+            "stopAfter:\n  maxRecords: -1\n",
+            "stopAfter.maxRecords is -1, which is not a count of records",
+        ),
+        (
+            "stopAfter:\n  maxRecords: 0\n",
+            "stopAfter.maxRecords is 0, which is not a count of records",
+        ),
+        (
+            "stopAfter:\n  maxRecords: 2.5\n",
+            "stopAfter.maxRecords is 2.5, which is not a count of records",
+        ),
+        (
+            "stopAfter:\n  maxDurationMs: -100\n",
+            "stopAfter.maxDurationMs is -100, which is not a time in milliseconds",
+        ),
+        (
+            "stopAfter:\n  idleMs: 0.5\n",
+            "stopAfter.idleMs is 0.5, which is not a time in milliseconds",
+        ),
+        (
+            "startPosition:\n  type: timestamp\n  timestamp: -1\n",
+            "startPosition.timestamp is -1, which is not a time in milliseconds since 1970",
+        ),
+        (
+            "stopAfter:\n  endPosition:\n    type: timestamp\n    timestamp: 1.5\n",
+            "stopAfter.endPosition.timestamp is 1.5, which is not a time in milliseconds since 1970",
+        ),
+    ];
+
+    for (rest, message) in cases {
+        write_read(&ws, rest)?;
+        assert_eq!(
+            usage_error(&ws, &broker),
+            Some((Exit::Cli, message.to_owned())),
+            "{rest}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_zero_for_the_time_limits_when_read_then_they_stay_unset_as_postman_writes_them()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 5\n  maxDurationMs: 0\n  \
+         idleMs: 0\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    assert_eq!(outcome.read.as_ref().map(|read| read.reason), Some("count"));
+    Ok(())
+}
+
+#[test]
+fn given_a_topic_pattern_when_read_then_it_is_refused_before_connecting() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    let request = std::fs::read_to_string(ws.path(READ_FILE_OF_FEED))?
+        .replace("name: orders", "name: \"^orders-.*\"");
+    std::fs::write(ws.path(READ_FILE_OF_FEED), request)?;
+
+    let failure = run_selection(&args(&ws, "shop/Order Feed", &broker), RunPorts::default())
+        .err()
+        .map(|error| (error.exit_code, error.message));
+
+    assert_eq!(
+        failure,
+        Some((
+            Exit::Cli,
+            "topic \"^orders-.*\" is a pattern; preman does not support topic patterns".to_owned()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_broker_nobody_listens_on_when_read_then_it_exits_two_and_says_the_read_never_started()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    write_read(
+        &ws,
+        &format!("startPosition:\n  type: beginning\n{AFTER_CONSUME}"),
+    )?;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let mut run_args = args(&ws, "shop/Read", &broker);
+    run_args
+        .vars
+        .insert("kafkaBrokers".to_owned(), closed.to_string());
+
+    let result = run_selection(&run_args, RunPorts::default())?;
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Transport);
+    assert!(outcome.read.is_none());
+    assert!(outcome.failure.is_some());
+    assert!(outcome.report.tests.is_empty());
+    assert!(
+        outcome
+            .report
+            .warnings
+            .contains(&SKIPPED_NOT_READ.to_owned()),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_nothing_matches_when_the_read_goes_idle_then_it_exits_two() -> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  idleMs: 300\n  maxDurationMs: 5000\n\
+         preman:\n  filter:\n    key: order-9\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Transport);
+    assert_eq!(outcome.read.as_ref().map(|read| read.reason), Some("idle"));
+    assert_eq!(
+        outcome
+            .failure
+            .as_ref()
+            .map(|failure| failure.message.as_str()),
+        Some("no message matched on orders before the read went idle")
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_stop_while_reading_when_read_then_it_is_cancelled_and_its_scripts_do_not_run()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        &format!(
+            "startPosition:\n  type: beginning\nstopAfter:\n  maxDurationMs: {TIMEOUT_MS}\n\
+             preman:\n  stopAfter: never\n{AFTER_CONSUME}"
+        ),
+    )?;
+    let signal = AbortSignal::new();
+    let stopper = stop_later(&signal);
+
+    let result = run_selection(
+        &args(&ws, "shop/Read", &broker),
+        RunPorts {
+            signal: Some(signal),
+            ..RunPorts::default()
+        },
+    )?;
+    stopper.join().map_err(|_| "the stopper panicked")?;
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Transport);
+    assert_eq!(
+        outcome.read.as_ref().map(|read| read.reason),
+        Some("cancelled")
+    );
+    assert!(outcome.report.tests.is_empty());
+    assert!(
+        outcome
+            .report
+            .warnings
+            .contains(&SKIPPED_CANCELLED.to_owned()),
+        "{:?}",
+        outcome.report.warnings
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_stop_while_connecting_when_read_then_it_says_the_run_was_stopped() -> Result<(), Failure>
+{
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    write_read(
+        &ws,
+        &format!("startPosition:\n  type: beginning\n{AFTER_CONSUME}"),
+    )?;
+    // Accepts the connection and never answers, so the connect waits out its timeout.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let mut run_args = args(&ws, "shop/Read", &broker);
+    run_args
+        .vars
+        .insert("kafkaBrokers".to_owned(), silent.local_addr()?.to_string());
+    let signal = AbortSignal::new();
+    let stopper = stop_later(&signal);
+
+    let result = run_selection(
+        &run_args,
+        RunPorts {
+            signal: Some(signal),
+            ..RunPorts::default()
+        },
+    )?;
+    stopper.join().map_err(|_| "the stopper panicked")?;
+
+    let outcome = kafka(&result);
+    assert!(outcome.read.is_none());
+    let warnings = &outcome.report.warnings;
+    assert!(
+        warnings.contains(&SKIPPED_CANCELLED.to_owned()),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.contains(&SKIPPED_NOT_READ.to_owned()),
+        "{warnings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_an_after_produce_script_on_a_consumer_when_read_then_it_warns_that_it_does_not_run()
+-> Result<(), Failure> {
+    let ws = kafka_ws()?;
+    let broker = broker()?;
+    seed(&broker);
+    write_read(
+        &ws,
+        "startPosition:\n  type: beginning\nstopAfter:\n  maxRecords: 1\nscripts:\n  - type: \
+         afterProduce\n    language: text/javascript\n    code: |-\n      pm.test(\"never\", () => {});\n",
+    )?;
+
+    let result = run(&ws, "shop/Read", &broker);
+
+    let outcome = kafka(&result);
+    assert_eq!(result.exit_code, Exit::Ok, "{:?}", outcome.failure);
+    assert!(outcome.report.tests.is_empty());
+    assert!(
+        outcome.report.warnings.iter().any(|warning| warning
+            .starts_with("script type \"afterProduce\" does not run for a Kafka consumer")),
         "{:?}",
         outcome.report.warnings
     );

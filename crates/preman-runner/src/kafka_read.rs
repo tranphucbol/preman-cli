@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use preman_errors::{Exit, PremanError};
 use preman_grpc::schema::{load_from_proto_file, schema_path_for};
-use preman_http::transport::CANCELLED_MESSAGE;
+use preman_http::transport::{AbortSignal, CANCELLED_MESSAGE};
 use preman_kafka::consume::{
     MessageBatch, ReadContext, ReadFilter, ReadLimits, ReadRequest, ReadSink, ReadTopic,
     SCRIPT_MESSAGES, SCRIPT_WHOLE_BYTES, StartAt, StopAfter, StopReason, read, time_label,
@@ -22,7 +22,7 @@ use preman_kafka::spill::{Spill, SpillDir, SpillLimits, sweep};
 use preman_kafka::{ConnectOptions, Topics, connect};
 use preman_scripts::chain::{
     KAFKA_CONSUME_POST_SCRIPT_TYPES, KAFKA_CONSUME_PRE_SCRIPT_TYPES, KAFKA_MESSAGE_SCRIPT_TYPE,
-    Protocol, has_script_of, resolve_script_chain,
+    KafkaMode, has_script_of, resolve_kafka_script_chain,
 };
 use preman_scripts::live::{LiveBody, LiveRequest, Url};
 use preman_scripts::sandbox::ScriptResponse;
@@ -72,6 +72,17 @@ const LATEST_LABEL: &str = "latest";
 const TOPIC_LABEL: &str = "topics.name";
 const OFFSET_LABEL: &str = "topics.offset";
 const PARTITIONS_REMEDY: &str = "list partitions as whole numbers from 0, such as partitions: [0, 1], or leave the list out to read every partition";
+const MAX_RECORDS_LABEL: &str = "stopAfter.maxRecords";
+const MAX_DURATION_LABEL: &str = "stopAfter.maxDurationMs";
+const IDLE_LABEL: &str = "stopAfter.idleMs";
+const START_TIMESTAMP_LABEL: &str = "startPosition.timestamp";
+const END_TIMESTAMP_LABEL: &str = "stopAfter.endPosition.timestamp";
+const A_COUNT: &str = "a count of records";
+const A_SPAN: &str = "a time in milliseconds";
+const A_TIME: &str = "a time in milliseconds since 1970";
+/// What makes a Postman topic name a regular expression.
+const TOPIC_PATTERN_START: char = '^';
+const TOPIC_PATTERN_REMEDY: &str = "name each topic to read under topics, such as - name: orders";
 const FILTER_KEY_LABEL: &str = "preman.filter.key";
 const FILTER_VALUE_LABEL: &str = "preman.filter.valueContains";
 /// What Postman reads when `stopAfter.maxRecords` is absent.
@@ -119,10 +130,10 @@ pub(crate) fn run_kafka_read(
     }
 
     let request_script_list = request_scripts(request);
-    let chain = resolve_script_chain(
+    let chain = resolve_kafka_script_chain(
         &ancestor_scripts(entry),
         request_script_list.as_deref(),
-        Protocol::Kafka,
+        KafkaMode::Consumer,
     );
     let sink = ScriptSink::new(
         &chain.scripts,
@@ -215,6 +226,9 @@ pub(crate) fn run_kafka_read(
     let mut stream = events.as_ref().map(|events| Stream { events });
     let timeout = Duration::from_millis(connection.timeout_ms);
     let started = Instant::now();
+    // One deadline for connecting, opening the partitions and reading (record 124): each step
+    // gets what the ones before it left.
+    let deadline = started + timeout.max(Duration::from_millis(plan.duration_ms));
     let reading = async {
         let client = until_cancelled(
             options.signal.as_ref(),
@@ -239,7 +253,7 @@ pub(crate) fn run_kafka_read(
                 cancel: options.signal.as_ref(),
                 limits: ReadLimits::default(),
             },
-            plan.request.clone(),
+            within(&plan.request, deadline, Instant::now()),
         )
         .await
     };
@@ -326,7 +340,16 @@ pub(crate) fn run_kafka_read(
     match &kafka_read {
         None => {
             if has_script_of(&chain.scripts, &KAFKA_CONSUME_POST_SCRIPT_TYPES) {
-                warnings.push(SKIPPED_NOT_READ.to_owned());
+                // A stop while connecting also leaves no read; it is still a stop.
+                let stopped = options.signal.as_ref().is_some_and(AbortSignal::aborted);
+                warnings.push(
+                    if stopped {
+                        SKIPPED_CANCELLED
+                    } else {
+                        SKIPPED_NOT_READ
+                    }
+                    .to_owned(),
+                );
             }
         }
         // A stopped run does not go on to its scripts, whose side requests nobody asked for.
@@ -462,8 +485,16 @@ fn read_plan(
 ) -> Result<ReadPlan, PremanError> {
     let mut topics = Vec::with_capacity(authored.len());
     for topic in authored {
+        let name = resolve(&topic.name, store, TOPIC_LABEL)?;
+        // Postman reads a name that starts with `^` as a regular expression over topic names.
+        if name.starts_with(TOPIC_PATTERN_START) {
+            return Err(PremanError::new(format!(
+                "topic \"{name}\" is a pattern; preman does not support topic patterns"
+            ))
+            .with_details([TOPIC_PATTERN_REMEDY]));
+        }
         topics.push(ReadTopic {
-            name: resolve(&topic.name, store, TOPIC_LABEL)?,
+            name,
             partitions: topic.partitions,
             start_offset: offset(topic.start_offset.as_deref(), store)?,
             end_offset: offset(topic.end_offset.as_deref(), store)?,
@@ -484,13 +515,12 @@ fn read_plan(
         {
             Some(BEGINNING_START) => (StartAt::Earliest, EARLIEST_LABEL.to_owned()),
             Some(TIMESTAMP_START) => {
-                let at = position
-                    .and_then(|position| position.get(TIMESTAMP_FIELD))
-                    .and_then(whole_number)
-                    .ok_or_else(|| {
-                        PremanError::new("startPosition is a timestamp with no time")
-                            .with_details(["set startPosition.timestamp to epoch milliseconds"])
-                    })?;
+                let at =
+                    whole_at_least(position, TIMESTAMP_FIELD, START_TIMESTAMP_LABEL, 0, A_TIME)?
+                        .ok_or_else(|| {
+                            PremanError::new("startPosition is a timestamp with no time")
+                                .with_details(["set startPosition.timestamp to epoch milliseconds"])
+                        })?;
                 (StartAt::Timestamp(at), time_label(at))
             }
             Some(END_START) | None => (StartAt::Latest, LATEST_LABEL.to_owned()),
@@ -514,9 +544,7 @@ fn read_plan(
         .and_then(|preman| preman.get(STOP_AFTER_FIELD))
         .and_then(Yaml::as_str)
         == Some(NEVER_STOP);
-    let authored_max = stop
-        .and_then(|stop| stop.get(MAX_RECORDS_FIELD))
-        .and_then(whole_number)
+    let authored_max = whole_at_least(stop, MAX_RECORDS_FIELD, MAX_RECORDS_LABEL, 1, A_COUNT)?
         .map(|n| u64::try_from(n).unwrap_or(0));
     if never && authored_max.is_some() {
         warnings.push(
@@ -525,21 +553,21 @@ fn read_plan(
         );
     }
     let max_records = (!never).then(|| authored_max.unwrap_or(POSTMAN_MAX_RECORDS));
-    let max_duration = stop
-        .and_then(|stop| stop.get(MAX_DURATION_FIELD))
-        .and_then(whole_number)
+    // 0 stays "not set", as before: only a value no limit can be is refused.
+    let max_duration = whole_at_least(stop, MAX_DURATION_FIELD, MAX_DURATION_LABEL, 0, A_SPAN)?
         .and_then(|ms| u64::try_from(ms).ok())
         .filter(|ms| *ms > 0);
-    let idle = stop
-        .and_then(|stop| stop.get(IDLE_FIELD))
-        .and_then(whole_number)
+    let idle = whole_at_least(stop, IDLE_FIELD, IDLE_LABEL, 0, A_SPAN)?
         .and_then(|ms| u64::try_from(ms).ok())
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis);
-    let end_timestamp = stop
-        .and_then(|stop| stop.get(END_POSITION_FIELD))
-        .and_then(|end| end.get(TIMESTAMP_FIELD))
-        .and_then(whole_number);
+    let end_timestamp = whole_at_least(
+        stop.and_then(|stop| stop.get(END_POSITION_FIELD)),
+        TIMESTAMP_FIELD,
+        END_TIMESTAMP_LABEL,
+        0,
+        A_TIME,
+    )?;
 
     // The read's own limit, then the run's per-request deadline, then the ceiling.
     let mut duration_ms = max_duration.unwrap_or(DEFAULT_READ_MS);
@@ -589,6 +617,44 @@ fn read_plan(
         duration_ms,
         max_records,
     })
+}
+
+/// `request` with no step past `deadline`: opening and reading get what connecting left.
+fn within(request: &ReadRequest, deadline: Instant, now: Instant) -> ReadRequest {
+    let left = deadline.saturating_duration_since(now);
+    let mut request = request.clone();
+    request.connect_timeout = request.connect_timeout.min(left);
+    request.duration = request.duration.min(left);
+    request
+}
+
+/// `parent.name` as a whole number of at least `min`, `None` when it is absent or null. Any
+/// other value is refused, so a limit the file meant is never read as no limit.
+fn whole_at_least(
+    parent: Option<&Yaml>,
+    name: &str,
+    label: &str,
+    min: i64,
+    what: &str,
+) -> Result<Option<i64>, PremanError> {
+    let Some(value) = parent.and_then(|parent| parent.get(name)) else {
+        return Ok(None);
+    };
+    if matches!(value, Yaml::Null) {
+        return Ok(None);
+    }
+    whole_number(value)
+        .filter(|number| *number >= min)
+        .map(Some)
+        .ok_or_else(|| {
+            PremanError::new(format!(
+                "{label} is {}, which is not {what}",
+                value.json_stringify()
+            ))
+            .with_details([format!(
+                "set {label} to a whole number, {min} or more, or leave it out"
+            )])
+        })
 }
 
 /// A number YAML holds exactly, as an integer.
@@ -818,5 +884,60 @@ fn message_row(message: &ReadMessage) -> KafkaMessageRow {
                 value: preview_row(value),
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REQUEST_TIMEOUT: Duration = Duration::from_millis(1_000);
+
+    fn plan(duration: Duration) -> ReadRequest {
+        ReadRequest {
+            topics: Vec::new(),
+            start: StartAt::Earliest,
+            filter: ReadFilter::default(),
+            stop: StopAfter::default(),
+            duration,
+            connect_timeout: REQUEST_TIMEOUT,
+        }
+    }
+
+    #[test]
+    fn given_a_slow_connect_when_the_read_starts_then_it_gets_only_what_the_deadline_left() {
+        let started = Instant::now();
+        let deadline = started + REQUEST_TIMEOUT;
+        let connected = started + Duration::from_millis(700);
+
+        let request = within(&plan(REQUEST_TIMEOUT), deadline, connected);
+
+        assert_eq!(request.duration, Duration::from_millis(300));
+        assert_eq!(request.connect_timeout, Duration::from_millis(300));
+    }
+
+    #[test]
+    fn given_a_short_read_when_the_deadline_is_far_then_its_own_duration_holds() {
+        let started = Instant::now();
+        let short = Duration::from_millis(200);
+
+        let request = within(&plan(short), started + REQUEST_TIMEOUT, started);
+
+        assert_eq!(request.duration, short);
+        assert_eq!(request.connect_timeout, REQUEST_TIMEOUT);
+    }
+
+    #[test]
+    fn given_a_connect_past_the_deadline_when_the_read_starts_then_nothing_is_left() {
+        let started = Instant::now();
+
+        let request = within(
+            &plan(REQUEST_TIMEOUT),
+            started + REQUEST_TIMEOUT,
+            started + REQUEST_TIMEOUT * 2,
+        );
+
+        assert_eq!(request.duration, Duration::ZERO);
+        assert_eq!(request.connect_timeout, Duration::ZERO);
     }
 }

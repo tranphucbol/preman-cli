@@ -547,3 +547,142 @@ fn given_settings_saved_when_the_file_is_opened_again_then_they_are_read_from_it
     assert!(!again.settings().enabled);
     assert_eq!(again.settings().max_entries, 7);
 }
+
+fn kafka_row(seq: u64) -> KafkaMessageRow {
+    KafkaMessageRow {
+        seq,
+        topic: "orders".to_owned(),
+        partition: 0,
+        offset: i64::try_from(seq).unwrap_or_default(),
+        timestamp_ms: 1_700_000_000_000,
+        key: None,
+        value: Some(preman_runner::wire::KafkaPreview {
+            text: format!("{{\"id\":\"order-{seq}\"}}"),
+            format: "json".to_owned(),
+            truncated: false,
+            byte_length: 18,
+            error: None,
+        }),
+        headers: Vec::new(),
+    }
+}
+
+/// A consumer that kept `rows` records, then was stopped: a failure and no published body.
+fn stopped_read(history: &History, rows: u64) {
+    let run_id = "run-1".to_owned();
+    let node_id = "read".to_owned();
+    push(
+        history,
+        RunEvent::RunStart {
+            run_id: run_id.clone(),
+            total: 1,
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestStart {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            name: "Order Feed".to_owned(),
+            iteration: 0,
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestSent {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            target: "CONSUME localhost:9092".to_owned(),
+            sent: SentRequest::Kafka {
+                brokers: vec!["localhost:9092".to_owned()],
+                messages: Vec::new(),
+                read: Some(serde_json::json!({ "topics": ["orders"] })),
+            },
+        },
+    );
+    let all: Vec<KafkaMessageRow> = (1..=rows).map(kafka_row).collect();
+    for batch in all.chunks(100) {
+        push(
+            history,
+            RunEvent::KafkaMessages {
+                run_id: run_id.clone(),
+                node_id: node_id.clone(),
+                messages: batch.to_vec(),
+                skipped: 0,
+                scanned: rows,
+                matched: rows,
+            },
+        );
+    }
+    push(
+        history,
+        RunEvent::ResponseFailure {
+            run_id: run_id.clone(),
+            node_id: node_id.clone(),
+            failure: ResponseFailure {
+                stage: preman_runner::wire::FailureStage::Transport,
+                message: "the run was stopped".to_owned(),
+                details: Vec::new(),
+                trailers: Default::default(),
+                location: None,
+                suggestion: None,
+            },
+        },
+    );
+    push(
+        history,
+        RunEvent::RequestEnd {
+            run_id: run_id.clone(),
+            node_id,
+            exit_code: 2,
+            return_code: None,
+        },
+    );
+    push(
+        history,
+        RunEvent::RunEnd {
+            run_id,
+            exit_code: 2,
+        },
+    );
+}
+
+#[test]
+fn given_a_stopped_read_that_kept_records_when_recorded_then_its_newest_rows_are_stored_and_sized()
+{
+    let (_dir, _fake, history) = opened(HistorySettings::default());
+    stopped_read(&history, 600);
+    history.flush();
+
+    let row = &history.list(&query()).unwrap()[0];
+    let entry = history.entry(row.id).unwrap().unwrap();
+    let meta = entry.body.as_ref().expect("the kept rows are stored");
+    let stored = history.window(row.id, 0, meta.stored).unwrap().text;
+    let rows: Vec<KafkaMessageRow> = serde_json::from_str(&stored).expect("whole JSON");
+    assert_eq!(rows.len(), KEPT_KAFKA_MESSAGES);
+    assert_eq!(rows.last().map(|row| row.seq), Some(600));
+    assert_eq!(meta.stored, stored.len() as u64);
+    assert_eq!(meta.byte_length, meta.stored);
+    assert_eq!(row.size, Some(meta.byte_length));
+}
+
+#[test]
+fn given_a_read_past_the_body_limit_when_recorded_then_the_newest_whole_rows_that_fit_are_stored() {
+    let limit = 4_000;
+    let (_dir, _fake, history) = opened(HistorySettings {
+        max_body_bytes: limit,
+        ..HistorySettings::default()
+    });
+    stopped_read(&history, 50);
+    history.flush();
+
+    let row = &history.list(&query()).unwrap()[0];
+    let entry = history.entry(row.id).unwrap().unwrap();
+    let meta = entry.body.as_ref().expect("the kept rows are stored");
+    let stored = history.window(row.id, 0, meta.stored).unwrap().text;
+    let rows: Vec<KafkaMessageRow> = serde_json::from_str(&stored).expect("whole JSON");
+    assert!(meta.stored <= limit, "{} > {limit}", meta.stored);
+    assert!(!rows.is_empty() && rows.len() < 50, "{}", rows.len());
+    assert_eq!(rows.last().map(|row| row.seq), Some(50));
+    assert!(meta.byte_length > meta.stored);
+}

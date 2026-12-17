@@ -82,15 +82,56 @@ pub fn known_script_types() -> impl Iterator<Item = &'static str> {
         .chain(POST_SCRIPT_TYPES)
 }
 
+/// Postman's Kafka producer events.
+pub const KAFKA_PRODUCE_SCRIPT_TYPES: [&str; 2] = ["beforeproduce", "afterproduce"];
+
+/// Which side of a Kafka request runs: each runs only its own Postman events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KafkaMode {
+    Producer,
+    Consumer,
+}
+
+impl KafkaMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Producer => "producer",
+            Self::Consumer => "consumer",
+        }
+    }
+
+    /// The Kafka events this mode runs.
+    fn own_types(self) -> &'static [&'static str] {
+        match self {
+            Self::Producer => &KAFKA_PRODUCE_SCRIPT_TYPES,
+            Self::Consumer => &KAFKA_CONSUME_SCRIPT_TYPES,
+        }
+    }
+
+    /// The other mode's events: Postman's, but never run by this one.
+    fn other_types(self) -> &'static [&'static str] {
+        match self {
+            Self::Producer => &KAFKA_CONSUME_SCRIPT_TYPES,
+            Self::Consumer => &KAFKA_PRODUCE_SCRIPT_TYPES,
+        }
+    }
+}
+
 /// The script types a request of `protocol` recognises: the general ones, and for Kafka its own
 /// producer and consumer events after them.
 pub fn known_script_types_for(protocol: Protocol) -> Vec<&'static str> {
     let mut known: Vec<&'static str> = known_script_types().collect();
     if protocol == Protocol::Kafka {
-        known.push("beforeproduce");
-        known.push("afterproduce");
+        known.extend(KAFKA_PRODUCE_SCRIPT_TYPES);
         known.extend(KAFKA_CONSUME_SCRIPT_TYPES);
     }
+    known
+}
+
+/// The script types a Kafka request in `mode` runs: the general ones, then its mode's own.
+pub fn known_kafka_script_types(mode: KafkaMode) -> Vec<&'static str> {
+    let mut known: Vec<&'static str> = known_script_types().collect();
+    known.extend(mode.own_types());
     known
 }
 
@@ -155,12 +196,13 @@ fn classify(
     script: &RequestScript,
     origin: &ScriptOrigin,
     protocol: Protocol,
+    mode: Option<KafkaMode>,
 ) -> (Option<OwnedScript>, Option<String>) {
     let raw_type = &script.script_type;
     let (prefix, event) = split_type(raw_type);
 
     let Some(prefix) = prefix else {
-        return classify_event(script, origin, event, protocol);
+        return classify_event(script, origin, event, protocol, mode);
     };
     if prefix != Protocol::Kafka.as_str()
         && !SCRIPT_PROTOCOL_PREFIXES
@@ -177,7 +219,7 @@ fn classify(
         // Decision 4: silent, or every request of the other protocol in a mixed folder warns.
         return (None, None);
     }
-    classify_event(script, origin, event, protocol)
+    classify_event(script, origin, event, protocol, mode)
 }
 
 fn classify_event(
@@ -185,6 +227,7 @@ fn classify_event(
     origin: &ScriptOrigin,
     event: String,
     protocol: Protocol,
+    mode: Option<KafkaMode>,
 ) -> (Option<OwnedScript>, Option<String>) {
     let raw_type = &script.script_type;
     let unprefixed = !raw_type.contains(SCRIPT_SCOPE_SEPARATOR);
@@ -195,7 +238,24 @@ fn classify_event(
         );
         return (None, Some(attribute(origin, warning)));
     }
-    let known_types = known_script_types_for(protocol);
+    let known_types = match mode {
+        Some(mode) => known_kafka_script_types(mode),
+        None => known_script_types_for(protocol),
+    };
+    if let Some(mode) = mode
+        && mode.other_types().contains(&event.as_str())
+    {
+        if origin.inherited() {
+            // As decision 4: a folder may hold both modes, and every request of one would warn.
+            return (None, None);
+        }
+        let known = known_types.join(", ");
+        let warning = format!(
+            "script type \"{raw_type}\" does not run for a Kafka {}, so it was not run (known types: {known})",
+            mode.name()
+        );
+        return (None, Some(warning));
+    }
     if !known_types.contains(&event.as_str()) {
         let known = known_types.join(", ");
         let warning = format!(
@@ -223,10 +283,29 @@ pub fn resolve_script_chain(
     request_scripts: Option<&[RequestScript]>,
     protocol: Protocol,
 ) -> ScriptChain {
+    resolve_chain(ancestors, request_scripts, protocol, None)
+}
+
+/// [`resolve_script_chain`] for a Kafka request in `mode`: the other mode's events do not run,
+/// and the request's own say so.
+pub fn resolve_kafka_script_chain(
+    ancestors: &[ScriptGroup],
+    request_scripts: Option<&[RequestScript]>,
+    mode: KafkaMode,
+) -> ScriptChain {
+    resolve_chain(ancestors, request_scripts, Protocol::Kafka, Some(mode))
+}
+
+fn resolve_chain(
+    ancestors: &[ScriptGroup],
+    request_scripts: Option<&[RequestScript]>,
+    protocol: Protocol,
+    mode: Option<KafkaMode>,
+) -> ScriptChain {
     let mut chain = ScriptChain::default();
     let mut collect = |declared: &[RequestScript], origin: &ScriptOrigin| {
         for script in declared {
-            let (owned, warning) = classify(script, origin, protocol);
+            let (owned, warning) = classify(script, origin, protocol, mode);
             chain.scripts.extend(owned);
             chain.warnings.extend(warning);
         }
@@ -479,5 +558,60 @@ mod tests {
         let result = resolve_script_chain(&[], Some(&[typed("test")]), Protocol::Http);
         assert!(has_script_of(&result.scripts, &POST_SCRIPT_TYPES));
         assert!(!has_script_of(&result.scripts, &PRE_SCRIPT_TYPES));
+    }
+
+    #[test]
+    fn given_a_consumer_with_an_after_produce_script_when_resolved_then_it_is_dropped_with_a_warning()
+     {
+        let result = resolve_kafka_script_chain(
+            &[],
+            Some(&[typed("afterProduce"), typed("afterConsume")]),
+            KafkaMode::Consumer,
+        );
+        let events: Vec<&str> = result.scripts.iter().map(|s| s.event.as_str()).collect();
+        assert_eq!(events, ["afterconsume"]);
+        assert_eq!(result.warnings.len(), 1);
+        assert!(
+            result.warnings[0].starts_with(
+                "script type \"afterProduce\" does not run for a Kafka consumer, so it was not run"
+            ),
+            "{:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn given_a_producer_with_a_before_consume_script_when_resolved_then_it_is_dropped_with_a_warning()
+     {
+        let result = resolve_kafka_script_chain(
+            &[],
+            Some(&[typed("kafka:beforeConsume"), typed("beforeProduce")]),
+            KafkaMode::Producer,
+        );
+        let events: Vec<&str> = result.scripts.iter().map(|s| s.event.as_str()).collect();
+        assert_eq!(events, ["beforeproduce"]);
+        assert!(
+            result.warnings[0].starts_with(
+                "script type \"kafka:beforeConsume\" does not run for a Kafka producer"
+            ),
+            "{:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn given_a_folder_script_of_the_other_kafka_mode_when_resolved_then_it_is_skipped_silently() {
+        let result = resolve_kafka_script_chain(
+            &[group(
+                GroupKind::Folder,
+                "orders",
+                vec![typed("kafka:afterProduce"), typed("kafka:afterConsume")],
+            )],
+            None,
+            KafkaMode::Consumer,
+        );
+        let events: Vec<&str> = result.scripts.iter().map(|s| s.event.as_str()).collect();
+        assert_eq!(events, ["afterconsume"]);
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
     }
 }

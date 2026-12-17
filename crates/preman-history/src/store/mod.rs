@@ -159,6 +159,8 @@ struct Finished {
     entry: db::NewEntry,
     /// The engine's handle for a body the event carried only the start of.
     fetch: Option<String>,
+    /// A Kafka read's kept records, stored as the body once the size limit is known.
+    rows: Option<Vec<KafkaMessageRow>>,
     settings: HistorySettings,
 }
 
@@ -605,6 +607,8 @@ impl History {
     }
 }
 
+/// What a Kafka read's stored records are.
+const KAFKA_BODY_TYPE: &str = "application/json";
 const NO_BODY_MESSAGE: &str = "this entry kept no response body";
 
 fn finish(
@@ -633,11 +637,12 @@ fn finish(
         .as_ref()
         .filter(|body| body.truncated && !read)
         .map(|body| body.handle.clone());
+    // A read keeps what it kept whether or not it ended well: a stopped or timed-out read
+    // publishes no body, but its records are what the entry is for.
+    let rows = (read && (draft.body.is_some() || !draft.kafka_messages.is_empty()))
+        .then(|| draft.kafka_messages.iter().cloned().collect());
     let body = if read {
-        draft
-            .body
-            .as_ref()
-            .map(|_| serde_json::to_vec_pretty(&draft.kafka_messages).unwrap_or_default())
+        None
     } else {
         draft
             .body
@@ -662,18 +667,26 @@ fn finish(
                 .as_ref()
                 .map(|failure| failure.message.clone()),
             duration_ms,
-            size: draft.body.as_ref().map(|body| body.byte_length),
+            size: draft
+                .body
+                .as_ref()
+                .filter(|_| !read)
+                .map(|body| body.byte_length),
             environment: live.environment.clone(),
             agent: live.agent.clone(),
             via: live.via,
             detail: db::Detail {
                 sent: draft.sent,
                 head: draft.head,
-                body: draft.body.as_ref().map(|body| HistoryBody {
-                    byte_length: body.byte_length,
-                    stored: 0,
-                    content_type: body.content_type.clone(),
-                }),
+                body: draft
+                    .body
+                    .as_ref()
+                    .filter(|_| !read)
+                    .map(|body| HistoryBody {
+                        byte_length: body.byte_length,
+                        stored: 0,
+                        content_type: body.content_type.clone(),
+                    }),
                 frames: draft.frames,
                 response_failure: draft.failure,
                 tests: draft.tests,
@@ -685,8 +698,31 @@ fn finish(
             flow_node: draft.flow_node,
         },
         fetch,
+        rows,
         settings: HistorySettings::default(),
     }
+}
+
+/// The newest of `rows` whose JSON fits in `limit`, as that JSON, and the length of all of
+/// them: whole records are never cut, so what is stored always parses.
+fn kafka_body(rows: &[KafkaMessageRow], limit: u64) -> (Vec<u8>, u64) {
+    let json = |rows: &[KafkaMessageRow]| serde_json::to_vec_pretty(rows).unwrap_or_default();
+    let whole = json(rows);
+    let length = whole.len() as u64;
+    if length <= limit {
+        return (whole, length);
+    }
+    // The fewest dropped that fit: more dropped is always smaller.
+    let (mut fits, mut over) = (rows.len(), 0);
+    while fits - over > 1 {
+        let mid = over + (fits - over) / 2;
+        if json(&rows[mid..]).len() as u64 <= limit {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+    (json(&rows[fits..]), length)
 }
 
 /// The body whole, read from the engine a window at a time up to `limit`; `None` when the
@@ -726,11 +762,21 @@ fn cut(mut bytes: Vec<u8>, limit: u64) -> Vec<u8> {
 fn record(connection: &mut Connection, finished: Finished) -> rusqlite::Result<()> {
     let Finished {
         mut entry,
+        rows,
         settings,
         ..
     } = finished;
     let limit = settings.max_body_bytes;
-    if let Some(body) = entry.body.take() {
+    if let Some(rows) = rows {
+        let (body, byte_length) = kafka_body(&rows, limit);
+        entry.size = Some(byte_length);
+        entry.detail.body = Some(HistoryBody {
+            byte_length,
+            stored: body.len() as u64,
+            content_type: Some(KAFKA_BODY_TYPE.to_owned()),
+        });
+        entry.body = Some(body);
+    } else if let Some(body) = entry.body.take() {
         let body = cut(body, limit);
         if let Some(meta) = entry.detail.body.as_mut() {
             meta.stored = body.len() as u64;
