@@ -116,8 +116,10 @@ offset and opens it.
 A consumer's **Read** tab names the topics and partitions, where the read starts (the beginning,
 the end, a time, or the time the run began), which records it keeps (a key, or text the value
 contains), when it stops (a record count, a duration, an idle time; with no record limit, only on
-time) and how keys and values are decoded. Send shows records as they arrive, newest first, with the records read and
-kept, and a bar per partition; a click on a partition shows only its records. Stop ends a read
+time) and how keys and values are decoded.
+
+Send shows records as they arrive, newest first, with the records read and kept, and a bar per
+partition; a click on a partition shows only its records. Stop ends a read
 that is still going. A row opens in place and shows the whole record, read back from the engine
 even when the row only holds a preview. The window keeps the newest 1,000 rows; **Show older**
 pages back 500 at a time
