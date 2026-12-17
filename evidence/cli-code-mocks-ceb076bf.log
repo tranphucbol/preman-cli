@@ -1,0 +1,116 @@
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock list
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliws
+
+code mocks
+  cart-api   Cart API   3 endpoints, scenarios default, slow, flaky  postman/mocks/cart-api
+  node-only  Node only  needs Node: require("fs") at postman/mocks/node-only/default.js:2  postman/mocks/node-only
+(exit 0)
+
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock endpoints cart-api
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliws
+
+cart-api  postman/mocks/cart-api/default.js
+  POST   /cart/items  line 15
+  GET    /cart        line 27
+  POST   /checkout    line 32
+(exit 0)
+
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock node-only
+error: mock "node-only" needs Node: require("fs") at postman/mocks/node-only/default.js:2
+preman runs code mocks in its own sandbox, which has no Node built-ins past http, url, events, crypto and the like
+run this mock in Postman, or answer the call without the module
+(exit 1)
+
+$ preman mock cart-api --port 4610 &
+$ curl -X POST localhost:4610/cart/items -H content-type: application/json -d {"sku":"tea","qty":1}
+HTTP/1.1 201 Created
+content-type: application/json
+content-length: 11
+x-preman-mock: script
+x-preman-mock-scenario: default
+
+{"items":1}
+
+
+$ curl localhost:4610/cart
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 33
+x-preman-mock: script
+x-preman-mock-scenario: default
+
+{"items":[{"sku":"tea","qty":1}]}
+
+
+$ curl -X POST localhost:4610/cart/items -H x-mock-scenario: flaky -H content-type: application/json -d {"sku":"rice"}
+HTTP/1.1 503 Service Unavailable
+content-type: application/json
+content-length: 79
+x-preman-mock: script
+x-preman-mock-scenario: flaky
+
+{"error":{"message":"Service Unavailable","statusCode":503},"scenario":"flaky"}
+
+
+$ curl localhost:4610/cart -H x-mock-scenario: slow -o /dev/null -w slow: %{http_code} in %{time_total}s\n
+slow: 200 in 0.304129s
+
+
+$ curl -X POST localhost:4610/checkout
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 21
+x-preman-mock: script
+x-preman-mock-scenario: default
+
+{"order":1,"items":1}
+
+
+$ curl localhost:4610/cart -H x-mock-scenario: nope
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 12
+x-preman-mock: script
+x-preman-mock-scenario: default
+x-preman-mock-unknown-scenario: nope
+
+{"items":[]}
+
+
+(serve exit 0)
+--- preman mock cart-api, its output ---
+log     cart-api on 4610
+listening on http://127.0.0.1:4610 (code mock cart-api, scenario default, 3 endpoints)
+04:58:54  POST   /cart/items  201  cart-api › default
+          state   pm.state set "cart" (shared)
+          log     added tea
+04:58:54  GET    /cart  200  cart-api › default
+04:58:54  POST   /cart/items  503  cart-api › flaky, error 503
+04:58:54  GET    /cart  200  cart-api › slow
+04:58:54  POST   /checkout  200  cart-api › default
+          state   pm.state increment "orders" (shared)
+          state   pm.state set "cart" (shared)
+04:58:55  GET    /cart  200  cart-api › default (no scenario "nope")
+stopping; Ctrl-C again to quit at once
+
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock state cart-api
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliws
+
+cart-api  pm.state
+  shared
+    cart    []  2 B, 04:58:54, POST /checkout
+    orders  1  1 B, 04:58:54, POST /checkout
+(exit 0)
+
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock state cart-api delete orders
+deleted "orders" from cart-api (shared)
+(exit 0)
+
+$ /Users/lap16078/Documents/repos/preman-mock-scripts/target/release/preman mock state cart-api
+workspace /private/var/folders/s7/cnxdyt5j1hq7fl_krgj8qfzw0000gn/T/opencode/cliws
+
+cart-api  pm.state
+  shared
+    cart  []  2 B, 04:58:54, POST /checkout
+(exit 0)
+
