@@ -129,12 +129,18 @@ Two things hold that arrangement together, and both are load-bearing:
   horizontal scroll sync on a long value. The input also keeps its own border and rounding, so the
   `:focus-visible` ring still hugs the whole field, lead included.
 
-The lock is also the one place a status colour lands on an icon instead of a tag. Pinned is
+The lock is one of two places a status colour lands on an icon instead of a tag. Pinned is
 `text-ok`, not `text-accent`: the accent is a fill exactly once per pane and that is Send. Unpinned
 is `text-ink-dim`, because letting the target decide is a choice and not a fault — `text-warn` there
 would nag on every localhost request. `FIELD_LEAD_BUTTON` carries no ink at all, for the reason
 `FIELD_METRICS` carries no fill: a lead's colour is what it is saying, so the caller declares it and
 there is exactly one declaration.
+
+The other is a mock pane's Start and Stop. `IconButton` takes a `tone`: `IconTone::Ok` for the
+play glyph, `IconTone::Danger` for the stop glyph, and the hover is a wash of the same hue
+(`hover:bg-ok/15`, `hover:bg-danger/15`), as a banner's ground is, rather than `bg-hover`, so the
+button keeps its colour under the pointer. Both hues are the palette's status tones, audited
+readable on the panel in every theme. Every other icon button stays `Neutral`.
 
 Both states are a real `<button>`, and a lead should stay that way. A disabled `<button>` emits no
 pointer events in WebKit or in Chromium (WebView2), so a lead whose whole content is an _explanation_ of why it cannot be

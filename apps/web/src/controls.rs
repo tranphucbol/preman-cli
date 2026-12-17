@@ -89,15 +89,36 @@ pub fn Button(
     }
 }
 
-const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out hover:bg-hover active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
-const ICON_BUTTON_ACTIVE: &str = "bg-selected text-accent";
-const ICON_BUTTON_IDLE: &str = "text-ink-dim hover:text-ink";
+const ICON_BUTTON: &str = "inline-flex size-control shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-(--duration-press) ease-out active:scale-[0.97] disabled:text-ink-faint disabled:hover:bg-transparent disabled:active:scale-100 aria-disabled:text-ink-faint aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
+const ICON_BUTTON_ACTIVE: &str = "bg-selected text-accent hover:bg-hover";
+const ICON_BUTTON_IDLE: &str = "text-ink-dim hover:bg-hover hover:text-ink";
+// A tone's hover is a wash of the tone itself, as a banner's ground is, so the button keeps its
+// colour under the pointer instead of greying back to `hover`.
+const ICON_BUTTON_OK: &str = "text-ok hover:bg-ok/15";
+const ICON_BUTTON_DANGER: &str = "text-danger hover:bg-danger/15";
+
+/// The colour an [`IconButton`] wears at rest: ink for most, a status hue for a button that starts
+/// or stops something, so the action reads before its label does.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum IconTone {
+    #[default]
+    Neutral,
+    Ok,
+    Danger,
+}
 
 pub fn icon_button_class(active: bool) -> String {
-    format!(
-        "{ICON_BUTTON} {}",
-        if active { ICON_BUTTON_ACTIVE } else { ICON_BUTTON_IDLE }
-    )
+    toned_icon_button_class(active, IconTone::Neutral)
+}
+
+fn toned_icon_button_class(active: bool, tone: IconTone) -> String {
+    let look = match (active, tone) {
+        (true, _) => ICON_BUTTON_ACTIVE,
+        (false, IconTone::Neutral) => ICON_BUTTON_IDLE,
+        (false, IconTone::Ok) => ICON_BUTTON_OK,
+        (false, IconTone::Danger) => ICON_BUTTON_DANGER,
+    };
+    format!("{ICON_BUTTON} {look}")
 }
 
 #[component]
@@ -106,6 +127,7 @@ pub fn IconButton(
     #[props(default)] active: Option<bool>,
     #[props(default)] disabled: bool,
     #[props(default)] id: Option<String>,
+    #[props(default)] tone: IconTone,
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
@@ -113,7 +135,7 @@ pub fn IconButton(
         button {
             r#type: "button",
             id,
-            class: icon_button_class(active == Some(true)),
+            class: toned_icon_button_class(active == Some(true), tone),
             "aria-label": "{label}",
             "aria-pressed": active.map(|active| active.to_string()),
             title: "{label}",

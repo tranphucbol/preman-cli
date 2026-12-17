@@ -268,6 +268,15 @@ describe("a code mock", () => {
     await expect($("#code-mock-state")).toHaveText("Stopped");
     await expect($("[data-code-mock='cart-api']")).toHaveAttribute("aria-label", "cart-api: Stopped");
     expect(await refused(`${url}/cart`)).toBe(true);
+    for (const [id, name] of [
+      ["catppuccin-light", "light"],
+      ["catppuccin-dark", "dark"],
+    ]) {
+      await theme(id);
+      await $("[data-code-mock='cart-api']").click();
+      await expect($("#code-mock-state")).toHaveText("Stopped");
+      await shoot(`code-mock-stopped-${name}`);
+    }
   });
 
   it("givenAnAgent_whenItRunsTheCodeMockOverMcp_thenItReadsItsCallsAndStateAndClearsThem", async () => {

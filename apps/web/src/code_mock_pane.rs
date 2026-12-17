@@ -14,7 +14,9 @@ use protocol::mock::{
 use protocol::{EngineCall, EngineError, EnginePush};
 
 use crate::bridge;
-use crate::controls::{Banner, BannerTone, Button, CopyButton, CopyRead, IconButton, Variant, notice, tone_tag};
+use crate::controls::{
+    Banner, BannerTone, Button, CopyButton, CopyRead, IconButton, IconTone, Variant, notice, tone_tag,
+};
 use crate::editor::{CodeEditor, EditorEvent};
 use crate::history_pane::clock;
 use crate::icons::{self, ICON_SIZE, glyph};
@@ -525,6 +527,7 @@ pub fn CodeMockPane(mock: String, on_dismiss: EventHandler<()>) -> Element {
                 if listening {
                     IconButton {
                         id: "code-mock-stop",
+                        tone: IconTone::Danger,
                         label: STOP_LABEL,
                         disabled: busy,
                         onclick: move |_| store.stop(stop_key.clone(), session),
@@ -533,6 +536,7 @@ pub fn CodeMockPane(mock: String, on_dismiss: EventHandler<()>) -> Element {
                 } else {
                     IconButton {
                         id: "code-mock-start",
+                        tone: IconTone::Ok,
                         label: START_LABEL,
                         disabled: busy || mock.needs_node.is_some(),
                         onclick: {

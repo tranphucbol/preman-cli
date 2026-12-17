@@ -344,6 +344,15 @@ describe("the mock server", () => {
     await expect($("#mock-state")).toHaveText("Stopped");
     await expect($("#sidebar-mock-row")).toHaveAttribute("data-mock-state", "Stopped");
     expect(await refused(`${url}/login`)).toBe(true);
+    for (const [id, name] of [
+      ["catppuccin-light", "light"],
+      ["catppuccin-dark", "dark"],
+    ]) {
+      await theme(id);
+      await $("#sidebar-mock-row").click();
+      await expect($("#mock-state")).toHaveText("Stopped");
+      await shoot(`mock-stopped-${name}`);
+    }
   });
 
   it("givenAnAgent_whenItStartsTheMockOverMcp_thenItListsReadsAndStopsIt", async () => {

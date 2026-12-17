@@ -13,7 +13,7 @@ use protocol::{EngineCall, EngineError, EnginePush};
 use crate::bridge;
 use crate::code_mock_pane::CallNotes;
 use crate::controls::{
-    Banner, BannerTone, Button, CopyButton, CopyRead, IconButton, TabTrigger, Variant, notice, tone_tag,
+    Banner, BannerTone, Button, CopyButton, CopyRead, IconButton, IconTone, TabTrigger, Variant, notice, tone_tag,
 };
 use crate::dom;
 use crate::editor::CodeEditor;
@@ -333,6 +333,7 @@ pub fn MockPane(focus: Option<u64>, on_dismiss: EventHandler<()>) -> Element {
                 if listening {
                     IconButton {
                         id: "mock-stop",
+                        tone: IconTone::Danger,
                         label: STOP_LABEL,
                         disabled: busy,
                         onclick: move |_| mock.stop(),
@@ -341,6 +342,7 @@ pub fn MockPane(focus: Option<u64>, on_dismiss: EventHandler<()>) -> Element {
                 } else {
                     IconButton {
                         id: "mock-start",
+                        tone: IconTone::Ok,
                         label: START_LABEL,
                         disabled: busy,
                         onclick: move |_| start_typed(()),
