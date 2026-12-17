@@ -1,0 +1,53 @@
+preman PR #70 verification tails: example mocks (records 122, 125) and code mocks (records 126, 127)
+Branch feature/mock-server, rebased on main 41f530df. Gates ran on 57f9c845; later commits change only
+one e2e type (code-mock.e2e.ts row lookup, CI static typecheck), record 127 and the page budget constant.
+
+== cargo xtask check (empty HOME)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+check exit 0
+
+== cargo xtask cases (empty HOME; Postman Desktop runs on this Mac)
+741/741 cases passed
+
+== cargo xtask codegen --check
+42 palettes converted, 0 with violations, 1.04 minimum ladder step, 6 method colours each
+site-tokens --check, build.ts --check: exit 0
+
+== bun run website:build
+[build] 16 page(s) built in 5.93s
+[build] Complete!
+
+== bun run lint / format:check / tests/e2e typecheck
+$ eslint .            (clean)
+All matched files use Prettier code style!
+> tsc -p .            (clean, after the CI static fix)
+
+== cargo xtask e2e headless (full sample + live)
+sample  Spec Files: 18 passed, 18 total (100% completed)   147 tests
+live    Spec Files: 27 passed, 27 total (100% completed)   205 tests
+An earlier run had live/flow.e2e.ts fail once on a canvas pointer click (not mock code); alone, twice:
+  run 1  4 passing  Spec Files: 1 passed, 1 total
+  run 2  4 passing  Spec Files: 1 passed, 1 total
+
+== Postman parity (cargo test --release -p preman-mock-js --test parity)
+17 cases recorded from Postman 12.41.1's own mock worker (crates/preman-mock-js/tests/parity/postman-12.41.1.jsonl)
+test given_postmans_recorded_answers_when_preman_runs_the_same_mock_then_each_answer_is_the_same ... ok
+
+== perf (release)
+64 KiB code mock started in 3.976167ms (budget 50ms)
+trivial call p50 111.542µs (budget 1ms)
+pm.state operation p50 1.157µs (budget 50µs)
+code mock log merge(5000): 833.875µs (budget 10ms)
+preman-web perf: test result: ok. 8 passed
+
+== page weight (cargo xtask web, release, target/dx/preman-web/release/web/public)
+index.html                 592 B
+shell.css               60,447 B
+editor.js              832,871 B
+preman-web.js           52,513 B
+preman-web_bg.wasm   4,822,183 B  (1.80 MB gzip)   budget 5 MiB    5,242,880 B (record 127)
+whole page           5,768,606 B  (2.11 MB gzip)   budget 5.75 MiB 6,029,312 B (record 127)
+
+== live/code-mock.e2e.ts alone, on ad6d348d (after the CI typecheck fix)
+10 passing
+Spec Files: 1 passed, 1 total (100% completed)
