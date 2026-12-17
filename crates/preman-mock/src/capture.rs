@@ -43,7 +43,7 @@ pub enum AnswerKind {
     Refused,
     /// A CORS preflight no example routes, answered by the listener (decision 10).
     Preflight,
-    /// A code mock's script, or a scenario condition in its place (record 125).
+    /// A code mock's script, or a scenario condition in its place (record 126).
     Script(Box<ScriptAnswer>),
 }
 

@@ -1,7 +1,7 @@
 //! A mock listener's captured calls in the history file (record 122): one row per call, its
 //! headers and answer as JSON, and the body as it was kept. A workspace keeps the newest
 //! [`KEPT_MOCK_CALLS`] within [`MOCK_BYTES_PER_WORKSPACE`]. A code mock's `pm.state` is kept
-//! here too (record 125), apart from the calls: retention and clearing calls never touch it.
+//! here too (record 126), apart from the calls: retention and clearing calls never touch it.
 
 use preman_mock::{AnswerKind, CapturedCall, CapturedHeader, CapturedResponse, encode_body};
 use rusqlite::{Connection, OptionalExtension, Row, params};

@@ -38,7 +38,7 @@ const MCP_KEY: &str = "mcp";
 const MCP_TOKEN_KEY: &str = "token";
 /// A workspace's mock server settings, beside its session (decision 15).
 const MOCK_KEY: &str = "mock";
-/// Each code mock's settings, by its key (record 125); beside the example mock's, never in its
+/// Each code mock's settings, by its key (record 126); beside the example mock's, never in its
 /// `config.yaml`.
 const CODE_MOCKS_KEY: &str = "codeMocks";
 /// The errnos `store.ts` reports as a refusal rather than a corrupt file: `EPERM` and `EACCES`.

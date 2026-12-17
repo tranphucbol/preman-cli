@@ -21,7 +21,7 @@ pub const SANDBOX_PACKAGES: [&str; 12] = [
     "xml2js",
 ];
 
-/// Node's modules a code mock may `require` (record 125), as preman's own facades of them; the
+/// Node's modules a code mock may `require` (record 126), as preman's own facades of them; the
 /// `node:` prefix is accepted too. Anything else a mock asks for needs Node.
 pub const MOCK_NODE_MODULES: [&str; 10] = [
     "assert",
@@ -106,7 +106,7 @@ pub const BUNDLES: [Bundle; 12] = [
 /// The pm shim (`js/pm.ts`).
 pub const PM_SOURCE: &str = include_str!("js/pm.js");
 
-/// The Node facade a code mock runs on (`js/mock.ts`, record 125).
+/// The Node facade a code mock runs on (`js/mock.ts`, record 126).
 pub const MOCK_SOURCE: &str = include_str!("js/mock.js");
 
 /// What a code mock's `require` says about a module it cannot load.

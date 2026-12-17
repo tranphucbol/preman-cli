@@ -176,7 +176,7 @@ pub struct MockWarning {
     pub message: String,
 }
 
-/// What the user chose for one code mock (record 125); the shell remembers it in `state.json`,
+/// What the user chose for one code mock (record 126); the shell remembers it in `state.json`,
 /// never in the mock's `config.yaml`, which Postman owns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

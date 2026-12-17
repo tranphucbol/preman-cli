@@ -123,7 +123,7 @@ fn given_the_mock_crate_when_its_dependencies_are_read_then_it_reaches_only_work
     assert_eq!(engine, MOCK_ENGINE_DEPENDENCIES);
 }
 
-/// A code mock's runtime (record 125) answers from the mock's script on preman's own listener
+/// A code mock's runtime (record 126) answers from the mock's script on preman's own listener
 /// and sandbox; reaching the runner or a transport would let a mock send requests of its own.
 const MOCK_JS: &str = "preman-mock-js";
 const MOCK_JS_DEPENDENCIES: [&str; 4] = [

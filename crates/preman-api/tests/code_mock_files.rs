@@ -1,4 +1,4 @@
-//! What the app writes into a code mock's folder (record 125): a new mock as Postman makes one, a
+//! What the app writes into a code mock's folder (record 126): a new mock as Postman makes one, a
 //! scenario added to its manifest, a script saved; and what it refuses to write.
 
 mod support;

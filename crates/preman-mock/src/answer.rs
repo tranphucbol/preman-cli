@@ -19,7 +19,7 @@ pub const ANSWER_UNMATCHED: &str = "unmatched-answer";
 pub const ANSWER_REFUSED: &str = "refused";
 /// A CORS preflight the listener answered because no example routes `OPTIONS` there.
 pub const ANSWER_PREFLIGHT: &str = "preflight";
-/// A code mock's script, or a scenario condition in its place (record 125).
+/// A code mock's script, or a scenario condition in its place (record 126).
 pub const ANSWER_SCRIPT: &str = "script";
 
 const NO_MATCH_STATUS: u16 = 404;

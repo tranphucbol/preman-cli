@@ -383,12 +383,12 @@ pub struct MockCallQuery {
     /// one when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// Only one code mock's calls, by its key; the example mock's calls have none (record 125).
+    /// Only one code mock's calls, by its key; the example mock's calls have none (record 126).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mock: Option<String>,
 }
 
-/// One `pm.state` value a code mock keeps (record 125): per workspace, mock and session, never in
+/// One `pm.state` value a code mock keeps (record 126): per workspace, mock and session, never in
 /// the workspace's files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

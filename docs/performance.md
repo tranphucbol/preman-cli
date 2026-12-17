@@ -123,11 +123,11 @@ the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4Mi
 in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
 because 4.25MiB would sit less than 4% over the page. The whole page raised a fourth time with
 the mock server's pane, 2026-12-14
-([decision 124](decisions/124-the-page-budget-takes-the-mock-pane.md)), from 5.25MiB: the page
+([decision 125](decisions/125-the-page-budget-takes-the-mock-pane.md)), from 5.25MiB: the page
 before it, at `5085764`, weighed 4,342,722B of wasm and 5,288,561B in all, and the pane adds
 225,515B of wasm (+5.2%) and 225,702B in all, 9,239B over 5.25MiB. The wasm line holds, with
 150,355B left, and stays. The wasm line raised a fifth time with the code mock pane, 2026-12-17
-([decision 126](decisions/126-the-wasm-budget-takes-the-code-mock-pane.md)), from 4.5MiB: the
+([decision 127](decisions/127-the-wasm-budget-takes-the-code-mock-pane.md)), from 4.5MiB: the
 page before it, at `7ff6c612`, weighed 4,568,237B of wasm, and the pane adds 231,155B of wasm
 (+5.1%), 80,800B over 4.5MiB. The wasm line moves half a MiB, because 4.75MiB would sit less than
 4% over the page. The whole page holds, with 21,353B left, and stays.

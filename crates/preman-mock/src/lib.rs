@@ -75,7 +75,7 @@ pub const PREMAN_ROUTE_HEADER: &str = "x-preman-mock-route";
 /// Delays one answer by this many milliseconds, in place of the configured delay, at most
 /// [`MOCK_DELAY_MAX_MS`]; a value that is not a whole number is ignored.
 pub const DELAY_HEADER: &str = "x-preman-mock-delay";
-/// The scenario that answered a code mock's call (record 125).
+/// The scenario that answered a code mock's call (record 126).
 pub const SCENARIO_HEADER: &str = "x-preman-mock-scenario";
 /// What `x-mock-scenario` asked for when the code mock has no such scenario.
 pub const UNKNOWN_SCENARIO_HEADER: &str = "x-preman-mock-unknown-scenario";

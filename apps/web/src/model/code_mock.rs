@@ -1,4 +1,4 @@
-//! A code mock's pane, as data (record 125): its state in words, the lines it wrote outside a
+//! A code mock's pane, as data (record 126): its state in words, the lines it wrote outside a
 //! call, how often each `// @endpoint` was called, and its `pm.state` grouped by session. Pure,
 //! so the pane only paints it.
 

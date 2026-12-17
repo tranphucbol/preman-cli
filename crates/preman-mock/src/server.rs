@@ -98,7 +98,7 @@ pub struct MockCall {
 pub type Answering = Pin<Box<dyn Future<Output = (Answer, AnswerKind)> + Send>>;
 
 /// Answers the calls the listener does not refuse, in place of the saved examples: a code mock's
-/// script (record 125). The refusals, the journal and the captures stay the listener's.
+/// script (record 126). The refusals, the journal and the captures stay the listener's.
 pub trait Answerer: Send + Sync {
     fn answer(&self, call: MockCall) -> Answering;
 }

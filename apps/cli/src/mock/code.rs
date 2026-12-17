@@ -1,4 +1,4 @@
-//! Postman 12's code mocks under `postman/mocks/` (record 125): `preman mock list` and
+//! Postman 12's code mocks under `postman/mocks/` (record 126): `preman mock list` and
 //! `preman mock endpoints <name>` read them, `preman mock <name>` runs one, and
 //! `preman mock state <name>` reads and clears the `pm.state` it kept.
 

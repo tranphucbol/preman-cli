@@ -2,7 +2,7 @@
 //! and starts or stops it, the same engine calls the Mock server pane makes. Reading is in the Read
 //! group; starting and stopping are in the Run group, so they are off when running is.
 //!
-//! The same tools reach a code mock under `postman/mocks` when `mock` names one (record 125), and
+//! The same tools reach a code mock under `postman/mocks` when `mock` names one (record 126), and
 //! `read_mock_state` and `clear_mock_state` its `pm.state`. No tool writes a mock's script: an
 //! agent edits those files as it edits any other.
 //!

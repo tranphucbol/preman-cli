@@ -1,4 +1,4 @@
-//! Postman 12's code mocks (record 125): a folder `postman/mocks/<slug>/` holding a `config.yaml`
+//! Postman 12's code mocks (record 126): a folder `postman/mocks/<slug>/` holding a `config.yaml`
 //! manifest and one JavaScript file per scenario, and the same shape pulled in as a dependency
 //! under `postman/.dependencies/mocks/`. Read the way Postman normalises them, and never written
 //! back: Postman fills in a missing `id`, migrates legacy files and recreates handlers on load;

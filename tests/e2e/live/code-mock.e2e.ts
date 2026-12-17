@@ -6,7 +6,7 @@ import { $, $$, browser, expect } from "@wdio/globals";
 
 import { closeAll, closeSettings, invoke, pick, waitForTree } from "../support.js";
 
-// A Postman code mock on the real engine (record 125): the spec copies the HTTP fixture's cart-api
+// A Postman code mock on the real engine (record 126): the spec copies the HTTP fixture's cart-api
 // mock (config.yaml with the scenarios default, slow and flaky, and default.js keeping the cart in
 // pm.state) into the workspace, starts it from its pane and calls it from node.
 const HERE = dirname(fileURLToPath(import.meta.url));

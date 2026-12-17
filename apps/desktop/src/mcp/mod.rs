@@ -108,7 +108,7 @@ pub trait Backend: Send + Sync + 'static {
     fn mock_settings(&self, _root: &str) -> Option<MockSettings> {
         None
     }
-    /// The settings the window keeps for one code mock (record 125), which `start_mock` starts from.
+    /// The settings the window keeps for one code mock (record 126), which `start_mock` starts from.
     fn code_mock_settings(&self, _root: &str, _mock: &str) -> Option<CodeMockSettings> {
         None
     }

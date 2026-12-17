@@ -474,7 +474,7 @@ fn engine(
     raw(&workspace.with_catalog(|catalog| engine.answer(catalog, git, request)))
 }
 
-/// An engine call on `root`'s host, with what the shell adds to a code mock's (record 125).
+/// An engine call on `root`'s host, with what the shell adds to a code mock's (record 126).
 pub(crate) fn code_mock_call(
     shell: &Shell,
     history: Option<&History>,

@@ -1,4 +1,4 @@
-//! A code mock's realm (record 125): the Node facade of `js/mock.ts` driven call by call.
+//! A code mock's realm (record 126): the Node facade of `js/mock.ts` driven call by call.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

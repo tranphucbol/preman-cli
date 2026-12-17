@@ -1,4 +1,4 @@
-//! A code mock's realm (record 125): one QuickJS runtime and one realm that live as long as the
+//! A code mock's realm (record 126): one QuickJS runtime and one realm that live as long as the
 //! mock runs, so what a mock keeps in module scope lasts from one call to the next as it does in
 //! Node. `js/pm.ts` gives the realm its console, Buffer, URL and timers; `js/mock.ts` adds the
 //! `http` server, the Node modules a mock usually requires and `pm`.

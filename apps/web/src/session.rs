@@ -255,7 +255,7 @@ pub enum Overlay {
     Mock {
         focus: Option<u64>,
     },
-    /// A code mock under `postman/mocks/`, by its key (record 125).
+    /// A code mock under `postman/mocks/`, by its key (record 126).
     CodeMock {
         key: String,
     },

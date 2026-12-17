@@ -269,7 +269,7 @@ impl MockRecording {
         })
     }
 
-    /// Where the code mock keyed `mock` keeps its `pm.state` (record 125): read as it starts,
+    /// Where the code mock keyed `mock` keeps its `pm.state` (record 126): read as it starts,
     /// written behind each change.
     pub fn keeper(&self, mock: &str) -> Arc<dyn StateKeeper> {
         Arc::new(StateKeeping {

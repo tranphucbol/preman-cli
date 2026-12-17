@@ -1,4 +1,4 @@
-//! The writes a person asks of a code mock's folder (record 125): its scripts saved whole, a new
+//! The writes a person asks of a code mock's folder (record 126): its scripts saved whole, a new
 //! mock, a new scenario. Each is a file Postman reads the same way; reading a mock writes nothing.
 
 use preman_errors::{Exit, PremanError};

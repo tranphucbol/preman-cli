@@ -1,4 +1,4 @@
-# 125: Code mocks run Postman's scripts in preman's sandbox
+# 126: Code mocks run Postman's scripts in preman's sandbox
 
 Status: Accepted; amends 122 (code mocks only)
 
@@ -86,7 +86,7 @@ and keeping clear history and clear state apart.
   each code mock under it with its endpoints. A code mock opens as a pane over the workspace, like
   the example mock's, rather than as a tab: the script, its scenarios and the Calls, Log, State and
   Endpoints views fit there without changing the tab model. The pane adds 231,155 B of wasm, past
-  the 150,355 B headroom 124 left, so [126](126-the-wasm-budget-takes-the-code-mock-pane.md) moves
+  the 150,355 B headroom 125 left, so [127](127-the-wasm-budget-takes-the-code-mock-pane.md) moves
   the wasm line to 5 MiB; the whole page holds at 5.5 MiB with 21,353 B to spare.
 - A 64 KiB script starts in about 6 ms, a trivial call takes 0.12 ms at the median and a `pm.state`
   operation about 1 µs; the budgets are in `docs/performance.md`.

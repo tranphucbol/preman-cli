@@ -126,7 +126,7 @@ impl Served {
         let reloads = Arc::downgrade(&mock);
         let code_reloads = Arc::downgrade(&code_mocks);
         // Every catalog the watcher publishes is a change the mock's routes may need (decision 18),
-        // and a code mock's manifest or scripts may be what changed (record 125, decision 19).
+        // and a code mock's manifest or scripts may be what changed (record 126, decision 19).
         let live = Live::for_root(root, move |message| {
             let changed = matches!(message, Outgoing::Catalog(_));
             outgoing(message);

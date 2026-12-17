@@ -137,7 +137,10 @@ code, each naming the ADRs it came from.
 | [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
 | [122](122-one-local-listener-mocks-and-captures.md)                        | One local listener mocks examples and captures calls                                       |
 | [123](123-lint-checks-what-the-runner-parses-and-the-editor-asks.md)       | Lint checks what the runner parses, and the editor asks the engine                         |
-| [124](124-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
+| [124](124-kafka-on-rskafka-without-a-consumer-group.md)                    | Kafka on rskafka, read without a consumer group, in bounded memory                         |
+| [125](125-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
+| [126](126-code-mocks-run-postmans-scripts-in-the-sandbox.md)               | Code mocks run Postman's scripts in preman's sandbox                                       |
+| [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The wasm budget takes the code mock pane                                                   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -751,17 +754,17 @@ against an in-process fake broker; live checks are ignored tests that read a rem
 the environment or an untracked `.env.local`, and no real cluster's names, addresses or
 credentials, nor the company's, enter the repository.
 
-124 raises 121's whole-page budget to 5.5 MiB for the mock server's pane, which on top of the
+125 raises 121's whole-page budget to 5.5 MiB for the mock server's pane, which on top of the
 lint work put the page 9 KB over 5.25 MiB. The wasm line holds and stays at 4.5 MiB.
 
-125 reads Postman 12's code mocks (`postman/mocks/<slug>/config.yaml` and a script per
+126 reads Postman 12's code mocks (`postman/mocks/<slug>/config.yaml` and a script per
 scenario) unchanged and runs them in preman's QuickJS sandbox behind a Node `http` facade rather
 than in a Node process. preman's listener owns each mock's port, so its calls are captured like
 example calls; scenarios, conditions, sessions and `pm.state` follow Postman, with the state in
 `history.sqlite`. Scripts that need `fs`, outgoing requests or npm packages are named before they
 start and do not run. Calls into one code mock run one at a time, which Postman's Node does not.
 
-126 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
+127 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
 4.5 MiB. The whole page holds at 5.5 MiB, with 21 KB left.
 
 `TEMPLATE.md` is the shape of a new one.

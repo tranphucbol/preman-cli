@@ -131,7 +131,7 @@ struct Host {
     /// The window has this workspace open: a loan to the MCP server must not reap it.
     held: AtomicBool,
     /// The mocks running in it, keeping it past [`HOST_IDLE`] (decision 16): the example mock's
-    /// [`EXAMPLE_MOCK`] and each code mock's key (record 125).
+    /// [`EXAMPLE_MOCK`] and each code mock's key (record 126).
     pins: Mutex<BTreeSet<String>>,
 }
 

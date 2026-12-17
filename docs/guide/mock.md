@@ -172,7 +172,7 @@ example up at once.
 
 Postman 12 calls a mock written as a script a code mock: a small Node server in a folder under
 `postman/mocks/`. preman runs the same folder, so a workspace's code mocks work in both apps
-([decision 125](../decisions/125-code-mocks-run-postmans-scripts-in-the-sandbox.md)).
+([decision 126](../decisions/126-code-mocks-run-postmans-scripts-in-the-sandbox.md)).
 
 ```text
 postman/mocks/cart-api/config.yaml

@@ -29,7 +29,7 @@ const SCHEMA_VERSION: i64 = 4;
 const FLOWS_VERSION: i64 = 2;
 /// The version that added a mock listener's captured calls (record 122).
 const MOCKS_VERSION: i64 = 3;
-/// The version that added code mocks' state and which mock answered a call (record 125).
+/// The version that added code mocks' state and which mock answered a call (record 126).
 const STATE_VERSION: i64 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long an open waits before trying a held file again.

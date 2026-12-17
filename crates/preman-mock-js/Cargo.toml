@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Postman's code mocks on preman's listener: the script in the sandbox, its scenarios, conditions and pm.state (record 125)"
+description = "Postman's code mocks on preman's listener: the script in the sandbox, its scenarios, conditions and pm.state (record 126)"
 
 [dependencies]
 preman-errors.workspace = true

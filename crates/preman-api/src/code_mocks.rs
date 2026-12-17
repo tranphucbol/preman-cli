@@ -1,4 +1,4 @@
-//! Postman 12's code mocks (record 125) as the command line, the desktop and lint read them: the
+//! Postman 12's code mocks (record 126) as the command line, the desktop and lint read them: the
 //! workspace's mocks, which one a name means, and what in each preman cannot run.
 
 use preman_errors::{Exit, PremanError};

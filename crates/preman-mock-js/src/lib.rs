@@ -1,4 +1,4 @@
-//! Postman's code mocks on preman's listener (record 125): the mock's script runs in preman's
+//! Postman's code mocks on preman's listener (record 126): the mock's script runs in preman's
 //! QuickJS sandbox on its own thread, and the listener, its refusals, the journal and the captures
 //! are `preman-mock`'s, as for the example mock.
 //!

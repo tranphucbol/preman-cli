@@ -3,7 +3,7 @@
 //! is written whole as it arrives; there is nothing to assemble.
 //!
 //! A code mock's `pm.state` changes come the same way and are written behind the call that made
-//! them (record 125). They follow history's switch: with history off, a mock's state lives only
+//! them (record 126). They follow history's switch: with history off, a mock's state lives only
 //! while it runs.
 
 use preman_mock::CapturedCall;

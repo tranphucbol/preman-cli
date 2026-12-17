@@ -1,6 +1,6 @@
 /**
  * Records what Postman's own code mock runtime answers, so `crates/preman-mock-js/tests/parity.rs`
- * can hold preman's answers to the same calls (record 125). It runs the worker Postman Desktop
+ * can hold preman's answers to the same calls (record 126). It runs the worker Postman Desktop
  * forks for a local code mock, under Postman's Electron as Node, on `tests/fixtures/mocks/parity`,
  * sends each case below and writes one line per answer.
  *

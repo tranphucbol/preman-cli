@@ -432,7 +432,7 @@ pub fn AgentsSection() -> Element {
 }
 
 /// The mocks: the example mock's one row (its state and, while it listens, its address to copy),
-/// then each code mock under `postman/mocks/` with the endpoints its script names (record 125).
+/// then each code mock under `postman/mocks/` with the endpoints its script names (record 126).
 /// A row opens its pane, where Start and Stop live.
 #[component]
 pub fn MockSection() -> Element {

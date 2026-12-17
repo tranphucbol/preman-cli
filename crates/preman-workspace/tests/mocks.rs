@@ -1,4 +1,4 @@
-//! Postman's code mocks (record 125, phase 0): what is read from a mock folder, Postman's
+//! Postman's code mocks (record 126, phase 0): what is read from a mock folder, Postman's
 //! scenario normalisation, and that reading never writes.
 
 use std::fs;

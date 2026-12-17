@@ -888,7 +888,7 @@ collection or a gRPC request is exit `1`, as is a request that got no response.
 
 ### Code mocks
 
-A code mock is Postman 12's mock written as a script, read from Postman's own files (record 125):
+A code mock is Postman 12's mock written as a script, read from Postman's own files (record 126):
 
 ```text
 postman/mocks/<folder>/config.yaml        or config.yml: the manifest
