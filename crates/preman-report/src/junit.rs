@@ -108,7 +108,11 @@ fn transport_message(outcome: &RunOutcome) -> String {
                 .failure
                 .as_ref()
                 .map_or(&EMPTY, |failure| &failure.message),
-            "not written",
+            if kafka.consumer {
+                "not read"
+            } else {
+                "not written"
+            },
         ),
     };
     if message.is_empty() {

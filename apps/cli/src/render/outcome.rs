@@ -34,6 +34,7 @@ const KAFKA_METHOD_LABEL: &str = "PRODUCE";
 const KAFKA_WRITTEN_LABEL: &str = "WRITTEN";
 const KAFKA_NOT_WRITTEN_LABEL: &str = "NOT WRITTEN";
 const KAFKA_TOMBSTONE_LABEL: &str = "(no value: a tombstone)";
+const KAFKA_CUT_VALUE_LABEL: &str = "(cut: the whole value was not kept)";
 const KAFKA_READ_METHOD_LABEL: &str = "CONSUME";
 const KAFKA_READ_LABEL: &str = "READ";
 const KAFKA_NOT_READ_LABEL: &str = "NOT READ";
@@ -382,7 +383,7 @@ fn kafka_message_lines(message: &Value, out: &mut Vec<String>) {
         Some(value) => out.push(colorize_json(Some(value))),
     }
     if message.get("truncated") == Some(&Value::Bool(true)) {
-        out.push(dim("(cut: the whole value was not kept)"));
+        out.push(dim(KAFKA_CUT_VALUE_LABEL));
     }
 }
 

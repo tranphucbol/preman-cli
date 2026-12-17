@@ -143,12 +143,108 @@ fn given_seeded_orders_when_a_consumer_reads_from_the_beginning_then_it_prints_e
 }
 
 #[test]
+fn given_an_empty_topic_when_a_consumer_reads_then_it_prints_read_0_and_exits_2() {
+    let broker = broker();
+
+    let output = preman(&broker.address(), &["run", "shop/Order Feed"]);
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(2), "{printed}");
+    assert!(printed.contains("✗ READ 0"), "{printed}");
+    assert!(
+        printed.contains("no message arrived on orders before the read went idle"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn given_seeded_orders_when_a_consumer_reports_json_then_the_read_is_in_the_report() {
+    let broker = broker();
+    seed(&broker);
+
+    let output = preman(
+        &broker.address(),
+        &["run", "shop/Order Feed", "--reporter", "json"],
+    );
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{printed}");
+    let report: serde_json::Value = serde_json::from_str(&printed).expect("a JSON report");
+    assert_eq!(report["protocol"], "kafka", "{printed}");
+    assert_eq!(report["exitCode"], 0, "{printed}");
+    assert_eq!(report["failure"], serde_json::Value::Null, "{printed}");
+    let read = &report["read"];
+    assert_eq!(read["stoppedBy"], "idle", "{printed}");
+    assert_eq!(read["scanned"], 3, "{printed}");
+    assert_eq!(read["dropped"], 0, "{printed}");
+    assert_eq!(
+        read["partitions"].as_array().map(Vec::len),
+        Some(3),
+        "{printed}"
+    );
+    assert_eq!(
+        read["messages"].as_array().map(Vec::len),
+        Some(3),
+        "{printed}"
+    );
+}
+
+#[test]
+fn given_a_producer_when_it_reports_json_then_where_the_record_went_is_in_the_report() {
+    let broker = broker();
+
+    let output = preman(
+        &broker.address(),
+        &["run", "shop/Order Created", "--reporter", "json"],
+    );
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{printed}");
+    let report: serde_json::Value = serde_json::from_str(&printed).expect("a JSON report");
+    assert_eq!(report["ok"], true, "{printed}");
+    let written = report["written"].as_array().expect("written records");
+    assert_eq!(written.len(), 1, "{printed}");
+    assert_eq!(written[0]["topic"], "orders", "{printed}");
+    assert_eq!(written[0]["offset"], 0, "{printed}");
+}
+
+#[test]
+fn given_an_empty_topic_when_a_consumer_reports_junit_then_the_read_is_an_error_case() {
+    let broker = broker();
+
+    let output = preman(
+        &broker.address(),
+        &["run", "shop/Order Feed", "--reporter", "junit"],
+    );
+
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(2), "{printed}");
+    assert!(printed.contains("<error"), "{printed}");
+    assert!(
+        printed.contains("no message arrived on orders before the read went idle"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn given_a_collection_that_produces_then_consumes_when_run_then_the_reply_test_passes() {
     let broker = broker();
 
     let output = preman(&broker.address(), &["run", "shop"]);
 
     let printed = stdout(&output);
+    // `Order Avro` names no registry here (exit 2) and `Wrong Amount` fails its pm.test (exit 4):
+    // the run reports the worse, and every request after them still ran.
+    assert_eq!(output.status.code(), Some(2), "{printed}");
+    assert!(printed.contains("✗ shop/Wrong Amount"), "{printed}");
+    let avro = printed
+        .lines()
+        .find(|line| line.contains("shop/Order Avro"))
+        .unwrap_or_default();
+    assert!(
+        avro.starts_with('✗') && avro.contains("NOT WRITTEN"),
+        "{printed}"
+    );
     let reply = printed
         .lines()
         .find(|line| line.contains("shop/Order Reply"))
