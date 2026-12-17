@@ -87,7 +87,8 @@ and keeping clear history and clear state apart.
   the example mock's, rather than as a tab: the script, its scenarios and the Calls, Log, State and
   Endpoints views fit there without changing the tab model. The pane adds 231,155 B of wasm, past
   the 150,355 B headroom 125 left, so [127](127-the-wasm-budget-takes-the-code-mock-pane.md) moves
-  the wasm line to 5 MiB; the whole page holds at 5.5 MiB with 21,353 B to spare.
+  the wasm line to 5 MiB, and the whole page line to 5.75 MiB once the Kafka merge put the page
+  1,438 B over 5.5 MiB.
 - A 64 KiB script starts in about 6 ms, a trivial call takes 0.12 ms at the median and a `pm.state`
   operation about 1 µs; the budgets are in `docs/performance.md`.
 - Size: about 1,100 lines of TypeScript facade, 5,300 lines of Rust across `preman-mock-js`,

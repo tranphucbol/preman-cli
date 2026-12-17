@@ -140,7 +140,7 @@ code, each naming the ADRs it came from.
 | [124](124-kafka-on-rskafka-without-a-consumer-group.md)                    | Kafka on rskafka, read without a consumer group, in bounded memory                         |
 | [125](125-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
 | [126](126-code-mocks-run-postmans-scripts-in-the-sandbox.md)               | Code mocks run Postman's scripts in preman's sandbox                                       |
-| [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The wasm budget takes the code mock pane                                                   |
+| [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The page budgets take the code mock pane                                                   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -765,6 +765,6 @@ example calls; scenarios, conditions, sessions and `pm.state` follow Postman, wi
 start and do not run. Calls into one code mock run one at a time, which Postman's Node does not.
 
 127 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
-4.5 MiB. The whole page holds at 5.5 MiB, with 21 KB left.
+4.5 MiB, and the whole page to 5.75 MiB, which the Kafka merge put 1.4 KB over 5.5 MiB.
 
 `TEMPLATE.md` is the shape of a new one.

@@ -79,8 +79,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`        |
-| the embedded page's wasm                   | ≤ 5MiB†         | 4,799,392B (1.80MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
-| the whole embedded page                    | ≤ 5.5MiB†       | 5,745,815B (2.10MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| the embedded page's wasm                   | ≤ 5MiB†         | 4,822,183B (1.80MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| the whole embedded page                    | ≤ 5.75MiB†      | 5,768,606B (2.11MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                       |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                       |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                       |
@@ -130,7 +130,9 @@ before it, at `5085764`, weighed 4,342,722B of wasm and 5,288,561B in all, and t
 ([decision 127](decisions/127-the-wasm-budget-takes-the-code-mock-pane.md)), from 4.5MiB: the
 page before it, at `7ff6c612`, weighed 4,568,237B of wasm, and the pane adds 231,155B of wasm
 (+5.1%), 80,800B over 4.5MiB. The wasm line moves half a MiB, because 4.75MiB would sit less than
-4% over the page. The whole page holds, with 21,353B left, and stays.
+4% over the page. The whole page held, with 21,353B left, until the Kafka merge (`41f530df`) added
+22,791B of wasm and put it 1,438B over 5.5MiB; it raised a fifth time in the same decision, to
+5.75MiB, the first quarter MiB at least 4% over 5,768,606B.
 
 The mock's route table has no row for a workspace with no examples, which is the common case: a
 request without a `.resources` folder of examples costs one `stat`. The 1000-example row reads a
