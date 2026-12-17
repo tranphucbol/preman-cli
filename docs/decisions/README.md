@@ -761,4 +761,7 @@ example calls; scenarios, conditions, sessions and `pm.state` follow Postman, wi
 `history.sqlite`. Scripts that need `fs`, outgoing requests or npm packages are named before they
 start and do not run. Calls into one code mock run one at a time, which Postman's Node does not.
 
+126 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
+4.5 MiB. The whole page holds at 5.5 MiB, with 21 KB left.
+
 `TEMPLATE.md` is the shape of a new one.
