@@ -83,7 +83,7 @@ pub struct Decoded {
 }
 
 /// The formats of one read, and the Avro schemas its records named, parsed once each.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Decoder {
     key: Format,
     value: Format,

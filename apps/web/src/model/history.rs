@@ -358,6 +358,8 @@ pub fn entry_run(entry: &HistoryEntry) -> RequestRun {
             truncated: true,
         }),
         stream,
+        // A past read's records are its stored body, shown as the JSON the scripts read.
+        kafka: None,
         failure: entry.response_failure.clone(),
         tests: entry.tests.clone(),
         exit_code: entry.row.exit_code,
@@ -374,9 +376,9 @@ pub fn sent_line(sent: &SentRequest) -> (&str, &str) {
         SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, method_path),
         SentRequest::Kafka { brokers, read, .. } => (
             if read.is_some() {
-                crate::method::KAFKA_READ_LABEL
+                crate::method::CONSUME_LABEL
             } else {
-                crate::method::KAFKA_LABEL
+                crate::method::PRODUCE_LABEL
             },
             brokers.first().map_or("", String::as_str),
         ),

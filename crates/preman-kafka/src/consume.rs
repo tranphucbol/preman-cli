@@ -6,8 +6,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::pin::{Pin, pin};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -236,6 +236,15 @@ pub struct PartitionRead {
     pub matched: u64,
 }
 
+/// One partition's counts so far, as a sink sees them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionCount {
+    pub topic: Arc<str>,
+    pub partition: i32,
+    pub scanned: u64,
+    pub matched: u64,
+}
+
 /// Kept records handed to a sink, at most every [`RECORD_BATCH_INTERVAL`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MessageBatch {
@@ -246,44 +255,29 @@ pub struct MessageBatch {
     pub matched: u64,
     /// Records looked at so far.
     pub scanned: u64,
+    /// The partitions whose counts moved since the last batch.
+    pub partitions: Vec<PartitionCount>,
 }
 
 /// Reads records as they are kept: what the window draws a read from. Like `HttpStreamSink` for
 /// a stream (decision 052).
 pub trait ReadSink: Send {
+    /// The partitions are open and reading starts; `kept` is what the read keeps, shared, so a
+    /// window can page through it and read whole records back while the read runs.
+    fn opened(&mut self, kept: &KeptRead, partitions: &[PartitionCount]) {
+        let _ = (kept, partitions);
+    }
+
     fn messages(&mut self, batch: MessageBatch);
 }
 
-/// What a read needs beside the request.
-pub struct ReadContext<'a, 's> {
-    pub client: &'a Client,
-    /// The bootstrap servers as one label, for messages.
-    pub brokers: &'a str,
-    pub topics: &'a mut Topics,
-    /// For Avro: the schemas the records' ids name.
-    pub registry: Option<&'a Registry<'a>>,
-    pub decoder: Decoder,
-    pub spill: Option<Spill>,
-    pub sink: Option<&'a mut (dyn ReadSink + 's)>,
-    pub cancel: Option<&'a AbortSignal>,
-    pub limits: ReadLimits,
-}
-
-/// A finished read.
+/// What a read keeps: the ring of previews, the spill of whole records behind it, and the decoder
+/// that reads the spill back.
 #[derive(Debug)]
-pub struct ReadOutcome {
+pub struct Kept {
     pub ring: Ring,
     pub spill: Option<Spill>,
     pub decoder: Decoder,
-    pub reason: StopReason,
-    pub scanned: u64,
-    pub matched: u64,
-    pub partitions: Vec<PartitionRead>,
-    pub warnings: Vec<String>,
-    /// The most records and bytes fetched and not yet taken at any moment: the fetch gate's
-    /// proof.
-    pub peak_buffered_messages: usize,
-    pub peak_buffered_bytes: usize,
 }
 
 /// A read's response body (record 124).
@@ -298,7 +292,7 @@ pub struct ReadBody {
     pub left_out: u64,
 }
 
-impl ReadOutcome {
+impl Kept {
     /// The response body: the newest kept records that fit both `messages` and `bytes`, oldest
     /// first. Built newest first, one record at a time, so the ring is never copied whole. A
     /// truncated record comes whole from the spill when it fits the room left and as its preview
@@ -368,6 +362,26 @@ impl ReadOutcome {
     pub fn message_json(&self, message: &ReadMessage) -> Value {
         let mut budget = usize::MAX;
         self.message_json_within(message, &mut budget)
+    }
+
+    /// The kept record with this `seq`, while the ring still holds it.
+    pub fn find(&self, seq: u64) -> Option<&ReadMessage> {
+        self.ring
+            .get(self.ring.before(seq))
+            .filter(|message| message.seq == seq)
+    }
+
+    /// Up to `limit` kept records older than `before`, newest first, and how many older ones the
+    /// ring still holds after them.
+    pub fn older(&self, before: u64, limit: usize) -> (Vec<&ReadMessage>, usize) {
+        let older = self.ring.before(before);
+        let skip = older.saturating_sub(limit);
+        let page: Vec<&ReadMessage> = (skip..older)
+            .rev()
+            .filter_map(|index| self.ring.get(index))
+            .collect();
+        let left = older - page.len();
+        (page, left)
     }
 
     fn message_json_within(&self, message: &ReadMessage, budget: &mut usize) -> Value {
@@ -441,6 +455,68 @@ fn body_text(record: &Value) -> String {
     out
 }
 
+/// [`Kept`], shared between the read that fills it and whoever pages through it meanwhile.
+#[derive(Debug, Clone)]
+pub struct KeptRead(Arc<Mutex<Kept>>);
+
+impl KeptRead {
+    pub fn new(kept: Kept) -> Self {
+        Self(Arc::new(Mutex::new(kept)))
+    }
+
+    /// A poisoned lock still holds whole records: a panic elsewhere does not lose the read.
+    pub fn lock(&self) -> MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether anything besides this handle holds the read, such as the reader still filling it.
+    pub fn shared(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+}
+
+/// What a read needs beside the request.
+pub struct ReadContext<'a, 's> {
+    pub client: &'a Client,
+    /// The bootstrap servers as one label, for messages.
+    pub brokers: &'a str,
+    pub topics: &'a mut Topics,
+    /// For Avro: the schemas the records' ids name.
+    pub registry: Option<&'a Registry<'a>>,
+    pub decoder: Decoder,
+    pub spill: Option<Spill>,
+    pub sink: Option<&'a mut (dyn ReadSink + 's)>,
+    pub cancel: Option<&'a AbortSignal>,
+    pub limits: ReadLimits,
+}
+
+/// A finished read.
+#[derive(Debug)]
+pub struct ReadOutcome {
+    pub kept: KeptRead,
+    pub reason: StopReason,
+    pub scanned: u64,
+    pub matched: u64,
+    pub partitions: Vec<PartitionRead>,
+    pub warnings: Vec<String>,
+    /// The most records and bytes fetched and not yet taken at any moment: the fetch gate's
+    /// proof.
+    pub peak_buffered_messages: usize,
+    pub peak_buffered_bytes: usize,
+}
+
+impl ReadOutcome {
+    /// What the read kept; see [`Kept`].
+    pub fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock()
+    }
+
+    /// [`Kept::body`].
+    pub fn body(&self, messages: usize, bytes: usize) -> ReadBody {
+        self.kept.lock().body(messages, bytes)
+    }
+}
+
 /// A preview's value: structured formats parse back from their text, the rest stay text.
 fn preview_value(preview: &Preview) -> Value {
     let structured = matches!(preview.format, JSON_FORMAT | PROTOBUF_FORMAT | AVRO_FORMAT);
@@ -510,9 +586,13 @@ pub async fn read(
         }
     };
     let gauge = Arc::new(Gauge::default());
-    let mut reader = Reader {
+    let kept = KeptRead::new(Kept {
         ring: Ring::new(limits.ring),
         spill,
+        decoder: decoder.clone(),
+    });
+    let mut reader = Reader {
+        kept: kept.clone(),
         decoder,
         registry,
         sink,
@@ -535,7 +615,9 @@ pub async fn read(
                 done: false,
             })
             .collect(),
+        moved: vec![false; partitions.len()],
         scanned: 0,
+        flushed_scanned: 0,
         matched: 0,
         pending: VecDeque::new(),
         pending_bytes: 0,
@@ -546,6 +628,14 @@ pub async fn read(
         cancel,
         deadline: ends,
     };
+    if let Some(sink) = reader.sink.as_mut() {
+        let counts: Vec<PartitionCount> = reader
+            .partitions
+            .iter()
+            .map(PartitionState::count)
+            .collect();
+        sink.opened(&kept, &counts);
+    }
     let reason = match stopped {
         Some(reason) => reason,
         None => {
@@ -555,18 +645,22 @@ pub async fn read(
         }
     };
     reader.flush();
-    if let Some(spill) = reader.spill.as_ref() {
-        if let Some(stopped) = spill.stopped() {
-            reader.warnings.push(stopped.message());
-        }
-        if let Some(oversized) = spill.oversized_message() {
-            reader.warnings.push(oversized);
-        }
-    }
+    let spill_warnings: Vec<String> = kept
+        .lock()
+        .spill
+        .as_ref()
+        .map(|spill| {
+            spill
+                .stopped()
+                .map(|stopped| stopped.message())
+                .into_iter()
+                .chain(spill.oversized_message())
+                .collect()
+        })
+        .unwrap_or_default();
+    reader.warnings.extend(spill_warnings);
     Ok(ReadOutcome {
-        ring: reader.ring,
-        spill: reader.spill,
-        decoder: reader.decoder,
+        kept,
         reason,
         scanned: reader.scanned,
         matched: reader.matched,
@@ -1048,9 +1142,21 @@ struct PartitionState {
     done: bool,
 }
 
+impl PartitionState {
+    fn count(&self) -> PartitionCount {
+        PartitionCount {
+            topic: Arc::clone(&self.topic),
+            partition: self.read.partition,
+            scanned: self.read.scanned,
+            matched: self.read.matched,
+        }
+    }
+}
+
 struct Reader<'a, 's> {
-    ring: Ring,
-    spill: Option<Spill>,
+    kept: KeptRead,
+    /// The read's own copy, so decoding a record does not wait on a window paging through
+    /// [`Kept`]; schemas it loads go to both.
     decoder: Decoder,
     registry: Option<&'a Registry<'a>>,
     sink: Option<&'a mut (dyn ReadSink + 's)>,
@@ -1058,7 +1164,11 @@ struct Reader<'a, 's> {
     stop: StopAfter,
     limits: ReadLimits,
     partitions: Vec<PartitionState>,
+    /// Which partitions' counts moved since the last batch.
+    moved: Vec<bool>,
     scanned: u64,
+    /// `scanned` when the last batch went out, so counts still move when nothing is kept.
+    flushed_scanned: u64,
     matched: u64,
     pending: VecDeque<ReadMessage>,
     pending_bytes: usize,
@@ -1244,6 +1354,7 @@ impl Reader<'_, '_> {
                 return Step::Stop(reason);
             }
             self.scanned += 1;
+            self.moved[index] = true;
             {
                 let state = &mut self.partitions[index].read;
                 state.scanned += 1;
@@ -1293,8 +1404,10 @@ impl Reader<'_, '_> {
                     .collect(),
                 spilled: None,
             };
+            self.note_errors(&message);
+            let mut kept = self.kept.lock();
             if message.truncated()
-                && let Some(spill) = self.spill.as_mut()
+                && let Some(spill) = kept.spill.as_mut()
             {
                 message.spilled = spill.write(&RawRecord {
                     key: record.key,
@@ -1302,11 +1415,12 @@ impl Reader<'_, '_> {
                     headers: record.headers.into_iter().collect(),
                 });
             }
-            self.note_errors(&message);
-            if self.sink.is_some() {
-                self.queue(message.clone());
+            let queued = self.sink.is_some().then(|| message.clone());
+            kept.ring.push(message);
+            drop(kept);
+            if let Some(message) = queued {
+                self.queue(message);
             }
-            self.ring.push(message);
             if self.stop.max_records.is_some_and(|max| self.matched >= max) {
                 return Step::Stop(StopReason::Count);
             }
@@ -1342,7 +1456,10 @@ impl Reader<'_, '_> {
                 found = registry.by_id(id) => found,
             };
             let loaded = match found {
-                Ok(found) => self.decoder.add_avro_schema(id, &found.schema),
+                Ok(found) => self
+                    .decoder
+                    .add_avro_schema(id, &found.schema)
+                    .and_then(|()| self.kept.lock().decoder.add_avro_schema(id, &found.schema)),
                 Err(error) => Err(error.message),
             };
             match loaded {
@@ -1391,15 +1508,23 @@ impl Reader<'_, '_> {
         let Some(sink) = self.sink.as_mut() else {
             return;
         };
-        if self.pending.is_empty() && self.skipped == 0 {
+        if self.pending.is_empty() && self.skipped == 0 && self.scanned == self.flushed_scanned {
             return;
         }
+        let partitions = self
+            .partitions
+            .iter()
+            .zip(self.moved.iter_mut())
+            .filter_map(|(state, moved)| std::mem::take(moved).then(|| state.count()))
+            .collect();
         sink.messages(MessageBatch {
             messages: self.pending.drain(..).collect(),
             skipped: std::mem::take(&mut self.skipped),
             matched: self.matched,
             scanned: self.scanned,
+            partitions,
         });
+        self.flushed_scanned = self.scanned;
         self.pending_bytes = 0;
     }
 }

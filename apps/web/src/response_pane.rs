@@ -14,6 +14,7 @@ use crate::controls::{Banner, BannerTone, TabTrigger, Variant, button_class, hin
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
+use crate::kafka_view::{ConsumerView, ProducerResult};
 use crate::mock_pane::{ExampleFrom, ask_example, saved_line};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::format::stringify_pretty;
@@ -21,9 +22,9 @@ use crate::model::history::{cut_note, entry_run};
 use crate::model::mock::example_requests;
 use crate::model::protos::OpenAt;
 use crate::model::response::{
-    ELAPSED_TICK_MS, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy,
-    failure_text, format_duration, headers_ms_of, is_clean_exit, parse_set_cookie, settled_ms, test_tone, test_totals,
-    tone_class, tone_tag_class, waited_ms, warning_headline,
+    ELAPSED_TICK_MS, KAFKA_WRITTEN, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone,
+    failure_copy, failure_text, format_duration, headers_ms_of, is_clean_exit, parse_set_cookie, settled_ms, test_tone,
+    test_totals, tone_class, tone_tag_class, waited_ms, warning_headline,
 };
 use crate::model::runs::{RequestRun, RequestStatus};
 use crate::model::stream::{frame_tally, stream_content_type};
@@ -62,6 +63,7 @@ const NO_BODY_HINT: &str = "This request returned no body.";
 const NOTHING_SENT: &str = "Nothing was sent.";
 const NOT_SENT: &str = "Not sent";
 const NO_CONSOLE_HINT: &str = "The scripts logged nothing.";
+const KAFKA_BODY_LABEL: &str = "Records";
 const SOLE_REQUEST: usize = 1;
 const PART_TAG: &str = "shrink-0 rounded-sm px-1.5 py-px font-mono text-2xs";
 const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
@@ -230,8 +232,10 @@ pub fn ResponseView(
         return rsx! { NotSent { run_id: run.run_id.clone(), failure } };
     }
     let has_console = !console.is_empty();
+    let kafka = run.kafka.is_some() || matches!(run.sent, Some(SentRequest::Kafka { .. }));
     let current = match tab() {
         ResponseTab::Console if !has_console => ResponseTab::Body,
+        ResponseTab::Headers | ResponseTab::Cookies if kafka => ResponseTab::Body,
         picked => picked,
     };
     rsx! {
@@ -248,7 +252,12 @@ pub fn ResponseView(
                     role: "tablist",
                     "aria-label": "Response sections",
                     class: "flex min-w-0 flex-1 items-center overflow-x-auto px-1",
-                    for (each , label) in TABS.into_iter().filter(|(each, _)| has_console || *each != ResponseTab::Console) {
+                    for (each , label) in TABS
+                        .into_iter()
+                        .filter(|(each, _)| has_console || *each != ResponseTab::Console)
+                        .filter(|(each, _)| !kafka || !matches!(each, ResponseTab::Headers | ResponseTab::Cookies))
+                        .map(|(each, label)| (each, if kafka && each == ResponseTab::Body { KAFKA_BODY_LABEL } else { label }))
+                    {
                         TabTrigger {
                             key: "{label}",
                             id: format!("response-tab-{}", label.to_lowercase()),
@@ -315,6 +324,16 @@ fn NotSent(run_id: String, failure: Failure) -> Element {
 }
 
 fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
+    // A read that opened is drawn even when it ends in a failure: the counts and the partitions
+    // say what it saw, and a read that kept nothing fails with why.
+    if let Some(read) = &run.kafka {
+        let failure = run.failure.clone();
+        return rsx! {
+            for key in std::iter::once(run.run_id.clone()) {
+                ConsumerView { key: "{key}", read: read.clone(), failure: failure.clone() }
+            }
+        };
+    }
     if let Some(failure) = &run.failure {
         let status = run.head.as_ref().map(|head| head.status.clone());
         return rsx! { ResponseFailure { status, failure: failure.clone() } };
@@ -326,6 +345,13 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
             .and_then(|head| stream_content_type(&head.headers))
             .map(str::to_owned);
         return rsx! { StreamViewer { stream: stream.clone(), content_type } };
+    }
+    if let (Some(body), Some(head)) = (&run.body, &run.head)
+        && head.status == Status::Name(KAFKA_WRITTEN.to_owned())
+        && history.is_none()
+        && !body.truncated
+    {
+        return rsx! { ProducerResult { node_id: run.node_id.clone(), body: body.preview.clone() } };
     }
     match &run.body {
         None => hint(if running { RUNNING_HINT } else { NO_BODY_HINT }),

@@ -11,7 +11,7 @@ use preman_workspace::paths::{
     definition_path_for, environment_path_for, environments_dir_for, group_path_for, next_order,
     personal_environments_dir_for, request_path_for, sanitise_segment,
 };
-use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND};
+use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND};
 use preman_workspace::schemas::{
     ENVIRONMENT, GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST, OTHER_REQUEST,
 };
@@ -26,6 +26,10 @@ use preman_yaml::{Map, Value};
 use crate::fs::{io_error, is_dir, read_dir, usage};
 
 const COLLECTION_KIND: &str = "collection";
+const KAFKA_MODE_KEY: &str = "mode";
+const KAFKA_PRODUCER_MODE: &str = "producer";
+const KAFKA_CONSUMER_MODE: &str = "consumer";
+const KAFKA_MESSAGE_KIND: &str = "kafka-message";
 const DEFAULT_HTTP_METHOD: &str = "GET";
 const NAME_KEY: &str = "name";
 const ORDER_KEY: &str = "order";
@@ -44,6 +48,8 @@ const TEMPLATE_OPEN: &str = "{{";
 pub enum RequestKind {
     Http,
     Grpc,
+    KafkaProducer,
+    KafkaConsumer,
 }
 
 impl RequestKind {
@@ -52,6 +58,7 @@ impl RequestKind {
         match self {
             RequestKind::Http => HTTP_KIND,
             RequestKind::Grpc => GRPC_KIND,
+            RequestKind::KafkaProducer | RequestKind::KafkaConsumer => KAFKA_KIND,
         }
     }
 }
@@ -244,6 +251,19 @@ fn skeleton_for(kind: RequestKind, name: &str, order: f64) -> String {
             map.insert("url", Value::Str(String::new()));
             map.insert("method", Value::Str(DEFAULT_HTTP_METHOD.into()));
         }
+        RequestKind::KafkaProducer => {
+            map.insert("url", Value::Seq(Vec::new()));
+            map.insert(KAFKA_MODE_KEY, Value::Str(KAFKA_PRODUCER_MODE.into()));
+            let mut message = Map::new();
+            message.insert("$kind", Value::Str(KAFKA_MESSAGE_KIND.into()));
+            message.insert("topic", Value::Str(String::new()));
+            map.insert("messages", Value::Seq(vec![Value::Map(message)]));
+        }
+        RequestKind::KafkaConsumer => {
+            map.insert("url", Value::Seq(Vec::new()));
+            map.insert(KAFKA_MODE_KEY, Value::Str(KAFKA_CONSUMER_MODE.into()));
+            map.insert("topics", Value::Seq(Vec::new()));
+        }
     }
     map.insert(ORDER_KEY, Value::Num(order));
     stringify(&Value::Map(map))
@@ -332,6 +352,7 @@ pub fn write_request_file(
     let schema = match kind {
         RequestKind::Grpc => &GRPC_REQUEST,
         RequestKind::Http => &HTTP_REQUEST,
+        RequestKind::KafkaProducer | RequestKind::KafkaConsumer => &OTHER_REQUEST,
     };
     validate_against(&file, &text, schema)?;
     write_file_atomic(&file, &text)?;

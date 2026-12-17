@@ -3,13 +3,14 @@
 //! nobody is listening.
 
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::wire::{
-    FailureLocation, FailureStage, HeaderPairs, KafkaMessageRow, ResponseFailure, ResponseHead,
-    RunEvent, SentRequest, SseFrame, Status, Timings,
+    FailureLocation, FailureStage, HeaderPairs, KafkaMessageRow, KafkaPartitionCount,
+    ResponseFailure, ResponseHead, RunEvent, SentRequest, SseFrame, Status, Timings,
 };
 use preman_errors::{Exit, PremanError};
+use preman_kafka::consume::KeptRead;
 use preman_scripts::TestResult;
 use preman_scripts::sandbox::{ConsoleLine, ScriptObserver, SideRequestRecord};
 use preman_workspace::collections::RequestEntry;
@@ -125,6 +126,7 @@ impl Emitter {
         skipped: u64,
         scanned: u64,
         matched: u64,
+        partitions: Vec<KafkaPartitionCount>,
     ) {
         let (run_id, node_id) = self.ids();
         self.emit(RunEvent::KafkaMessages {
@@ -132,6 +134,36 @@ impl Emitter {
             node_id,
             messages,
             skipped,
+            scanned,
+            matched,
+            partitions,
+        });
+    }
+
+    /// The read opened; what it keeps goes into the body store, so the window can page through
+    /// it and read whole records back while the read runs and after.
+    pub(crate) fn kafka_read_start(&self, kept: &KeptRead, partitions: Vec<KafkaPartitionCount>) {
+        let handle = self.bodies.as_ref().map(|bodies| {
+            bodies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .publish_read(kept.clone())
+        });
+        let (run_id, node_id) = self.ids();
+        self.emit(RunEvent::KafkaReadStart {
+            run_id,
+            node_id,
+            handle,
+            partitions,
+        });
+    }
+
+    pub(crate) fn kafka_read_end(&self, reason: &str, scanned: u64, matched: u64) {
+        let (run_id, node_id) = self.ids();
+        self.emit(RunEvent::KafkaReadEnd {
+            run_id,
+            node_id,
+            reason: reason.to_owned(),
             scanned,
             matched,
         });

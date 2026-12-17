@@ -229,6 +229,35 @@ pub struct KafkaMessageRow {
     pub headers: Vec<KafkaHeaderRow>,
 }
 
+/// One partition of a Kafka read: records read on it so far, and records kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaPartitionCount {
+    pub topic: String,
+    pub partition: i32,
+    pub scanned: u64,
+    pub matched: u64,
+}
+
+/// A topic the cluster lists, for a topic picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaTopic {
+    pub name: String,
+    pub partitions: i32,
+}
+
+/// Kept records of a Kafka read older than the ones the window holds, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaRows {
+    pub messages: Vec<KafkaMessageRow>,
+    /// Kept records still in memory that are older than these.
+    pub older: u64,
+    /// Kept records that dropped out of memory ahead of every one still held.
+    pub dropped: u64,
+}
+
 /// One dispatched `text/event-stream` event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SseFrame {
@@ -358,6 +387,27 @@ pub enum RunEvent {
         /// Records read so far, kept or not, and records kept so far.
         scanned: u64,
         matched: u64,
+        /// The partitions whose counts moved since the last batch.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        partitions: Vec<KafkaPartitionCount>,
+    },
+    /// A Kafka read opened its partitions and starts reading.
+    KafkaReadStart {
+        run_id: String,
+        node_id: String,
+        /// Where the window pages through older kept records and reads whole ones back, while
+        /// the engine holds the read.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handle: Option<String>,
+        partitions: Vec<KafkaPartitionCount>,
+    },
+    /// A Kafka read stopped: `count`, `timeout`, `idle`, `end` or `cancelled`.
+    KafkaReadEnd {
+        run_id: String,
+        node_id: String,
+        reason: String,
+        scanned: u64,
+        matched: u64,
     },
     StreamEnd {
         run_id: String,
@@ -417,6 +467,8 @@ impl RunEvent {
             | Self::ResponseHead { run_id, .. }
             | Self::ResponseFrames { run_id, .. }
             | Self::KafkaMessages { run_id, .. }
+            | Self::KafkaReadStart { run_id, .. }
+            | Self::KafkaReadEnd { run_id, .. }
             | Self::StreamEnd { run_id, .. }
             | Self::ResponseBody { run_id, .. }
             | Self::ResponseFailure { run_id, .. }
@@ -437,6 +489,8 @@ impl RunEvent {
             | Self::ResponseHead { node_id, .. }
             | Self::ResponseFrames { node_id, .. }
             | Self::KafkaMessages { node_id, .. }
+            | Self::KafkaReadStart { node_id, .. }
+            | Self::KafkaReadEnd { node_id, .. }
             | Self::StreamEnd { node_id, .. }
             | Self::ResponseBody { node_id, .. }
             | Self::ResponseFailure { node_id, .. }

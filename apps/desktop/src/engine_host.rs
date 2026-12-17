@@ -98,6 +98,7 @@ struct Served {
     root: String,
     live: Live,
     engine: Arc<Engine>,
+    runner: Arc<LiveRunner>,
     runs: Arc<Runs>,
     flows: Arc<FlowRuns>,
     bodies: Arc<Mutex<BodyStore>>,
@@ -145,6 +146,7 @@ impl Served {
             root: root.to_owned(),
             live,
             engine,
+            runner: Arc::clone(&runner),
             flows: Arc::new(FlowRuns::new(root, Arc::clone(&bodies), Arc::clone(&post))),
             runs: Arc::new(Runs::new(runner, Arc::clone(&bodies), post)),
             bodies,
@@ -210,6 +212,13 @@ impl Served {
             EngineCall::SaveExample { node_id, name, from } => {
                 return match self.save_example(node_id, name, from) {
                     Ok(saved) => EngineResponse::ok(request.id, &saved),
+                    Err(error) => EngineResponse::err(request.id, error),
+                };
+            }
+            // On this request's own thread: a broker that does not answer holds only this call.
+            EngineCall::KafkaTopics { args } => {
+                return match self.runner.kafka_topics(args) {
+                    Ok(topics) => EngineResponse::ok(request.id, &topics),
                     Err(error) => EngineResponse::err(request.id, error),
                 };
             }

@@ -26,7 +26,8 @@ folder offers **New HTTP request**, **New gRPC request** and **New folder**, whi
 the `+` in the tab row, beside the environment picker, asks the same three as one form — the
 protocol, a name, and which collection or folder it goes in, with **New folder** beside its
 **Create**. That form's destination list starts at the workspace root, which is where a collection
-lives, so the first one can be made from there too.
+lives, so the first one can be made from there too. Its protocol list also has **Kafka producer**
+and **Kafka consumer**.
 
 Both ends ask a new gRPC request for its **Method** as well: the methods of the protos the workspace
 declares, or _None yet_. The request is written naming the method and its proto, so it sends as
@@ -96,6 +97,33 @@ Right-click a tab, or focus it and press the menu key, for its menu:
 and shows each one's health: its method count or where it fails, the requests that use it, and the
 directories its imports resolve from. See [Protos](protos.md) for the chip's states, the picker's
 notices and the pane, and [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
+
+## A Kafka request
+
+A Kafka request shows **PRODUCE** or **CONSUME** where an HTTP request shows its method, in the
+sidebar, the tabs, History and a flow. Its bar holds the brokers (`{{kafkaBrokers}}`, or
+`localhost:9092, localhost:9093`) and the topic; the arrow beside the topic lists the cluster's
+topics with their partition counts, asked of the brokers the bar names, with the tab's unsaved
+edits and the chosen environment.
+
+A producer's **Message** tab sets the key, the partition (by key, or a number) and the value, each
+written as JSON, text, hex or base64, or encoded with a protobuf message or an Avro schema from the
+registry on **Settings**. **Headers**, **Auth** (SASL PLAIN or SCRAM), **Scripts** and **YAML** are
+the request's other parts. Send shows the partition and offset the record was written at, its key
+and time, and **Read from this offset**, which makes a consumer that reads that partition from that
+offset and opens it.
+
+A consumer's **Read** tab names the topics and partitions, where the read starts (the beginning,
+the end, a time, or the time the run began), which records it keeps (a key, or text the value
+contains), when it stops (a record count, a duration, an idle time; with no record limit, only on
+time) and how keys and values are decoded.
+
+Send shows records as they arrive, newest first, with the records read and kept, and a bar per
+partition; a click on a partition shows only its records. Stop ends a read
+that is still going. A row opens in place and shows the whole record, read back from the engine
+even when the row only holds a preview. The window keeps the newest 1,000 rows; **Show older**
+pages back 500 at a time
+([record 124](../decisions/124-kafka-on-rskafka-without-a-consumer-group.md)).
 
 ## Environments
 

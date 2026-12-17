@@ -5,7 +5,7 @@
 use crate::density::{Density, DensityTokens};
 use crate::fonts::{EDITOR_FONT_SIZE_VARIABLE, MONO_VARIABLE, SANS_VARIABLE, user_font_value};
 use crate::islands::{WindowStyle, frame_colors};
-use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, Variant};
+use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, VERB_TOKENS, Variant};
 
 /// One custom property: `Some` sets it, `None` removes it so the stylesheet's default applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +58,10 @@ pub fn theme_declarations(theme: &Theme) -> Vec<Declaration> {
         .iter()
         .zip(&theme.colors)
         .map(|(t, v)| set(format!("--color-{t}"), v.as_ref()));
+    let verbs = VERB_TOKENS
+        .iter()
+        .zip(&theme.verbs)
+        .map(|(t, v)| set(format!("--color-{t}"), v.as_ref()));
     let flow = FLOW_TOKENS
         .iter()
         .zip(&theme.flow)
@@ -67,6 +71,7 @@ pub fn theme_declarations(theme: &Theme) -> Vec<Declaration> {
         .zip(&theme.syntax)
         .map(|(t, v)| set(format!("--syntax-{t}"), v.as_ref()));
     colors
+        .chain(verbs)
         .chain(flow)
         .chain(syntax)
         .chain([
@@ -190,8 +195,9 @@ mod tests {
     #[test]
     fn given_default_preferences_when_declared_then_every_token_is_set() {
         let all = preference_declarations(preman_dark(), &Appearance::default());
-        assert_eq!(all.len(), 21 + 11 + 36 + 4 + 8 + 10 + 3);
+        assert_eq!(all.len(), 21 + 1 + 11 + 36 + 4 + 8 + 10 + 3);
         assert_eq!(value(&all, "--color-canvas"), Some("#0e1016"));
+        assert_eq!(value(&all, "--color-method-kafka"), Some("#f2a56b"));
         assert_eq!(value(&all, "--syntax-template"), Some("#ff92d0"));
         assert_eq!(value(&all, "color-scheme"), Some("dark"));
         assert_eq!(value(&all, "--text-sm"), Some("13.5px"));

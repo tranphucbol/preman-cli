@@ -37,6 +37,8 @@ impl ImportPlan {
                 .get("method")
                 .and_then(serde_json::Value::as_str)
                 .map_or_else(|| "GET".to_owned(), str::to_uppercase),
+            RequestKind::KafkaProducer => "PRODUCE".to_owned(),
+            RequestKind::KafkaConsumer => "CONSUME".to_owned(),
         }
     }
 
@@ -44,7 +46,7 @@ impl ImportPlan {
     pub fn target(&self) -> String {
         let key = match self.kind {
             RequestKind::GrpcRequest => "methodPath",
-            RequestKind::HttpRequest => "url",
+            RequestKind::HttpRequest | RequestKind::KafkaProducer | RequestKind::KafkaConsumer => "url",
         };
         self.request
             .get(key)

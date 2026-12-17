@@ -22,6 +22,10 @@ use crate::controls::{
 };
 use crate::editor::{CodeEditor, EditorEvent, Unresolved};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, glyph};
+use crate::kafka_editor::{
+    KAFKA_CONSUMER_SUB_TABS, KAFKA_PRODUCER_SUB_TABS, KafkaAuthPane, KafkaMessagePane, KafkaReadPane, KafkaRequestBar,
+    KafkaSettings,
+};
 use crate::key_value_grid::KeyValueGrid;
 use crate::method::method_class;
 use crate::model::auth::{
@@ -33,15 +37,16 @@ use crate::model::body::CodeLanguage;
 use crate::model::breadcrumb::{ancestors, breadcrumb_path};
 use crate::model::command::{HIDE_LABEL, command_title, draft_of, format_for};
 use crate::model::format::format_json_template;
+use crate::model::kafka::{HEADERS as KAFKA_HEADERS_FIELD, message_base};
 use crate::model::palette::{
     PaletteItem, PaletteKind, PickerNotice, RowAction, method_choice_id, method_items, picker_notice, proto_failure,
 };
 use crate::model::request::{
-    BodyType, GRPC_SCRIPT_TYPES, HTTP_METHODS, HTTP_SCRIPT_TYPES, Pair, PairList, ScriptSlot, edit,
-    edit_grpc_authority, edit_grpc_tls, edit_pair_added, edit_pair_enabled, edit_pair_key, edit_pair_removed,
-    edit_pair_value, edit_script, field, form_field, has_descriptor, is_grpc, is_json_body, is_text_form, lacks_method,
-    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase,
-    steps,
+    BodyType, HTTP_METHODS, Pair, PairList, ScriptSlot, edit, edit_grpc_authority, edit_grpc_tls, edit_pair_added,
+    edit_pair_enabled, edit_pair_key, edit_pair_removed, edit_pair_value, edit_script, field, form_field,
+    has_descriptor, is_grpc, is_json_body, is_kafka, is_kafka_consumer, is_text_form, lacks_method, read_body_type,
+    read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase, script_types, steps,
+    value_at,
 };
 use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
@@ -74,8 +79,8 @@ const PICK_METHOD_LABEL: &str = "Pick a method";
 // One sentence in the message: a banner's detail line is set in mono for error text.
 const PICK_METHOD_FIRST: &str = "Pick a method first. This request names no gRPC method, so there is nothing to send.";
 const MANAGE_PROTOS_LABEL: &str = "Manage protos";
-const SAVE_LABEL: &str = "Save (Cmd+S)";
-const SAVED_LABEL: &str = "Saved";
+pub(crate) const SAVE_LABEL: &str = "Save (Cmd+S)";
+pub(crate) const SAVED_LABEL: &str = "Saved";
 const SECTION_HEADING: &str = "text-2xs font-medium tracking-wide text-ink-dim uppercase";
 const ACTION_GROUP: &str = "ml-auto flex shrink-0 items-center gap-1";
 const COPIED_LABEL: &str = "Copied";
@@ -183,6 +188,10 @@ fn script_label(r#type: &str) -> &str {
         "prerequest" => "Pre-request",
         "beforeInvoke" => "Before invoke",
         "test" => "After response",
+        "beforeProduce" => "Before produce",
+        "afterProduce" => "After produce",
+        "beforeConsume" => "Before consume",
+        "afterConsume" => "After consume",
         other => other,
     }
 }
@@ -239,7 +248,14 @@ pub fn RequestEditor(node_id: String) -> Element {
     };
     let data = tab.data().unwrap_or_default();
     let grpc = is_grpc(&data);
-    let entries: &[SubTabEntry] = if grpc { &GRPC_SUB_TABS } else { &HTTP_SUB_TABS };
+    let kafka = is_kafka(&data);
+    let consumer = kafka && is_kafka_consumer(&data);
+    let entries: &[SubTabEntry] = match (grpc, kafka, consumer) {
+        (true, ..) => &GRPC_SUB_TABS,
+        (_, true, true) => &KAFKA_CONSUMER_SUB_TABS,
+        (_, true, false) => &KAFKA_PRODUCER_SUB_TABS,
+        _ => &HTTP_SUB_TABS,
+    };
     let sub_tab = resolve_sub_tab(entries, tab.sub_tab);
     let dirty = tab.dirty();
     let unsaved_scripts: Vec<usize> = tab
@@ -267,8 +283,21 @@ pub fn RequestEditor(node_id: String) -> Element {
                 view: tab.params_view,
             }
         },
+        SubTab::Auth if kafka => rsx! { KafkaAuthPane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Auth => rsx! { AuthPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Headers if kafka => rsx! {
+            PairPane {
+                node_id: node_id.clone(),
+                data: data.clone(),
+                field: KAFKA_HEADERS_FIELD,
+                noun: "header",
+                view: tab.params_view,
+                under: message_base(),
+            }
+        },
         SubTab::Headers => rsx! { HeadersPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Body if consumer => rsx! { KafkaReadPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Body if kafka => rsx! { KafkaMessagePane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Body if grpc => rsx! {
             MessagePane { node_id: node_id.clone(), data: data.clone(), view: tab.body_view }
         },
@@ -293,7 +322,11 @@ pub fn RequestEditor(node_id: String) -> Element {
             "data-dirty": "{dirty}",
             DocumentChrome { node_id: node_id.clone() }
             DocumentBanners { node_id: node_id.clone(), conflicted: tab.conflicted, orphaned: tab.orphaned.then(|| tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default()) }
-            RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
+            if kafka {
+                KafkaRequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
+            } else {
+                RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
+            }
             div {
                 role: "tablist",
                 "aria-label": "Request sections",
@@ -1021,15 +1054,15 @@ fn PickerNoticeView(notice: PickerNotice, open: Signal<bool>) -> Element {
     }
 }
 
-/// `PairPane`: a list field as a key-value grid. `nested` puts it under `body`, for the
-/// url-encoded and form-data bodies whose lists live there.
+/// `PairPane`: a list field as a key-value grid. `under` is where the list's holder sits: `body`
+/// for the url-encoded and form-data bodies, a Kafka producer's first message for its headers.
 #[component]
-fn PairPane(
+pub(crate) fn PairPane(
     node_id: String,
     data: Value,
     field: &'static str,
     noun: &'static str,
-    #[props(default)] nested: bool,
+    #[props(default)] under: Vec<PathStep>,
     #[props(default)] headers: bool,
     /// The Params sub-tab's view; absent, the pane has no Preview.
     #[props(default)]
@@ -1042,11 +1075,7 @@ fn PairPane(
         }
     });
 
-    let holder = if nested {
-        data.get("body").cloned().unwrap_or(Value::Null)
-    } else {
-        data.clone()
-    };
+    let holder = value_at(&data, &under).cloned().unwrap_or(Value::Null);
     let list = read_pairs(&holder, field);
     let pairs = list.pairs.clone();
     if view == Some(BodyView::Preview) {
@@ -1055,18 +1084,14 @@ fn PairPane(
         };
     }
     let send = move |edits: Vec<FieldEdit>| {
-        let edits = if nested {
-            edits
-                .into_iter()
-                .map(|change| {
-                    let mut path = vec![PathStep::from("body")];
-                    path.extend(change.path);
-                    FieldEdit { path, ..change }
-                })
-                .collect()
-        } else {
-            edits
-        };
+        let edits = edits
+            .into_iter()
+            .map(|change| {
+                let mut path = under.clone();
+                path.extend(change.path);
+                FieldEdit { path, ..change }
+            })
+            .collect();
         apply(workspace, &node_id, edits);
     };
     // One copy of the list and of the sender per callback: each handler owns what it reads.
@@ -1698,7 +1723,7 @@ fn BodyPane(node_id: String, data: Value, view: BodyView) -> Element {
                 data: data.clone(),
                 field: form_field(&data, kind),
                 noun: "field",
-                nested: true,
+                under: steps(&["body"]),
             }
         },
         BodyType::File => {
@@ -1810,11 +1835,7 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let suggest = crate::suggest::use_suggest();
     let mut focused = use_signal(|| false);
     let variables = use_memo(move || if focused() { suggest.names() } else { None });
-    let types = if is_grpc(&data) {
-        &GRPC_SCRIPT_TYPES[..]
-    } else {
-        &HTTP_SCRIPT_TYPES[..]
-    };
+    let types = script_types(&data);
     let slots: Vec<ScriptSlot> = read_scripts(&data, types);
     let Some(active) = slots
         .iter()
@@ -1827,7 +1848,13 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let code = active.code.clone();
     let editing = active.clone();
     let editor_node = node_id.clone();
-    let script = Some(ScriptContext::new(is_grpc(&data), script_phase(&active.r#type)));
+    let phase = script_phase(&active.r#type);
+    // The island knows the members of an HTTP and a gRPC script; a Kafka one is offered them all.
+    let script = Some(if is_kafka(&data) {
+        ScriptContext { protocol: None, phase }
+    } else {
+        ScriptContext::new(is_grpc(&data), phase)
+    });
     rsx! {
         div { class: "flex min-h-0 flex-1",
             div {
@@ -1909,6 +1936,7 @@ fn SettingsPane(node_id: String, data: Value) -> Element {
     let description = read_text(&data, field::DESCRIPTION);
     let location = read_text(&data, field::SCHEMA_LOCATION);
     let grpc = is_grpc(&data);
+    let kafka = is_kafka(&data);
     let descriptor = has_descriptor(&data);
     let settings: Vec<Pair> = read_settings(&data);
     let name_node = node_id.clone();
@@ -1966,6 +1994,9 @@ fn SettingsPane(node_id: String, data: Value) -> Element {
                     if descriptor { "{EMBEDDED_DESCRIPTOR}" } else { "{NO_DESCRIPTOR}" }
                 }
             }
+            if kafka {
+                KafkaSettings { node_id: node_id.clone(), data: data.clone() }
+            } else {
             div {
                 p { class: "mb-1 text-2xs font-medium tracking-wide text-ink-faint uppercase", "Settings" }
                 if settings.is_empty() {
@@ -1999,6 +2030,7 @@ fn SettingsPane(node_id: String, data: Value) -> Element {
                         }
                     }
                 }
+            }
             }
         }
     }

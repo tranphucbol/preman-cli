@@ -7,6 +7,7 @@
 
 #![allow(dead_code, reason = "the panes that read it land in the same round")]
 
+use crate::model::kafka::{CANCELLED_REASON, KafkaRead};
 use crate::model::response::{ConsoleRow, DURATION_KEY, NO_TESTS, Stamped, TestTotals, add_test, merge_console};
 use protocol::run::ExitCode;
 use protocol::{
@@ -73,6 +74,8 @@ pub struct RequestRun {
     pub body: Option<ResponseBody>,
     /// Set with `head` when the response arrived as a stream; the Body tab then lists events.
     pub stream: Option<StreamState>,
+    /// Set by `kafka-read-start`: a consumer's records as they arrive.
+    pub kafka: Option<KafkaRead>,
     /// Set instead of `body` when the transport produced nothing to inspect.
     pub failure: Option<ResponseFailure>,
     pub tests: Vec<TestResult>,
@@ -197,6 +200,7 @@ impl Runs {
                     head: None,
                     body: None,
                     stream: None,
+                    kafka: None,
                     failure: None,
                     tests: Vec::new(),
                     exit_code: None,
@@ -307,6 +311,29 @@ impl Runs {
                     }
                 }
             }
+            RunEvent::KafkaReadStart { handle, partitions, .. } => {
+                item.kafka = Some(KafkaRead::started(handle.clone(), partitions));
+            }
+            RunEvent::KafkaMessages {
+                messages,
+                scanned,
+                matched,
+                partitions,
+                ..
+            } => {
+                let read = item.kafka.get_or_insert_with(|| KafkaRead::started(None, &[]));
+                read.batch(messages, *scanned, *matched, partitions);
+            }
+            RunEvent::KafkaReadEnd {
+                reason,
+                scanned,
+                matched,
+                ..
+            } => {
+                if let Some(read) = item.kafka.as_mut() {
+                    read.end(reason, *scanned, *matched);
+                }
+            }
             RunEvent::ResponseBody { body, .. } => item.body = Some(body.clone()),
             RunEvent::ResponseFailure { failure, .. } => item.failure = Some(failure.clone()),
             RunEvent::Test { result, .. } => {
@@ -364,6 +391,13 @@ impl Runs {
             item.finished_at = Some(now);
             if let Some(stream) = item.stream.as_mut() {
                 stream.open = false;
+            }
+            if let Some(read) = item.kafka.as_mut() {
+                read.open = false;
+                // Like a stream's end, a stopped read's `kafka-read-end` never arrives.
+                if cancelled && read.reason.is_none() {
+                    read.reason = Some(CANCELLED_REASON.to_owned());
+                }
             }
         }
     }
@@ -1346,6 +1380,26 @@ mod tests {
         let item = current_stream(&runs);
         assert_eq!(item.stream.as_ref().map(|s| s.open), Some(false));
         assert_eq!(item.status, RequestStatus::Done);
+    }
+
+    #[test]
+    fn given_a_running_read_when_its_run_is_cancelled_then_it_reads_as_stopped() {
+        let mut runs = Runs::default();
+        single(&mut runs);
+        runs.apply(
+            &RunEvent::KafkaReadStart {
+                run_id: RUN_ID.to_owned(),
+                node_id: PING_ID.to_owned(),
+                handle: Some("kafka-read-1".to_owned()),
+                partitions: Vec::new(),
+            },
+            NOW,
+        );
+        runs.finish(RUN_ID, &[], true, None, NOW);
+
+        let read = runs.latest_for(PING_ID).and_then(|run| run.kafka.as_ref());
+        assert_eq!(read.map(|read| read.open), Some(false));
+        assert_eq!(read.and_then(|read| read.reason.as_deref()), Some(CANCELLED_REASON));
     }
 
     #[test]

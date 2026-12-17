@@ -502,7 +502,7 @@ const CHOICE_ON: &str = "border-accent bg-selected";
 const CHOICE_OFF: &str = "border-line-strong bg-control hover:bg-hover";
 /// The tokens a theme's row previews: the two surfaces, the accent, and every method colour, so
 /// two palettes that share a background still look different in the list.
-const SWATCHES: [&str; 9] = [
+const SWATCHES: [&str; 10] = [
     "canvas",
     "panel",
     "accent",
@@ -512,6 +512,7 @@ const SWATCHES: [&str; 9] = [
     "method-patch",
     "method-delete",
     "method-grpc",
+    "method-kafka",
 ];
 const FONT_FIELD: &str =
     "h-control-lg w-full min-w-0 rounded-sm border bg-control px-2 text-xs text-ink placeholder:text-ink-faint";

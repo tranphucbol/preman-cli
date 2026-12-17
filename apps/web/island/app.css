@@ -234,6 +234,7 @@
   --color-method-patch: #c3a0ff;
   --color-method-delete: #ff8080;
   --color-method-grpc: #5ccfe0;
+  --color-method-kafka: #f2a56b;
 
   /* The flow canvas, its own small ladder because a card has to float over the ground the way
    * nothing else in a pane does. The ground is a step below the canvas and the card a small step

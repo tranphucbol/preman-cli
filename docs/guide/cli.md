@@ -202,8 +202,7 @@ descriptor`. See [Protos](protos.md).
 - Environment writeback and JSON output for CI
 - JUnit reports for GitLab, Jenkins, and other CI test-report consumers
 
-Streaming gRPC and request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection run are reported instead of being executed; the
-desktop app does not open Kafka requests yet.
+Streaming gRPC and request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection run are reported instead of being executed.
 
 See [the reference](../reference.md) for selection rules, variable precedence, protocol behavior,
 scripts, assertions, exit codes, and schema resolution.

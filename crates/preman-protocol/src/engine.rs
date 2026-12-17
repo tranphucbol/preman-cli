@@ -519,6 +519,25 @@ pub enum EngineCall {
     BodyRelease {
         handle: String,
     },
+    /// The topics of the brokers a Kafka request names, with their partition counts: a
+    /// `Vec<KafkaTopic>`. Read through `args` as Send would resolve them, draft included; no
+    /// script runs.
+    KafkaTopics {
+        args: RunArgs,
+    },
+    /// Up to `limit` records of the read `handle` that came before `before`, newest first: a
+    /// `KafkaRows`. `BodyRelease` lets the read go.
+    KafkaRows {
+        handle: String,
+        before: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+    },
+    /// One record of the read `handle` whole, read back from its spill when the preview was cut.
+    KafkaRecord {
+        handle: String,
+        seq: u64,
+    },
     /// Every node kind preman runs, as the palette and the inspector draw them: a
     /// `Vec<KindDescriptor>`.
     FlowKinds,

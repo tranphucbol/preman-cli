@@ -311,6 +311,18 @@ fn describe(entry: &mut Map<String, Value>, event: &RunEvent) {
         RunEvent::KafkaMessages { scanned, matched, .. } => {
             entry.insert("read".into(), json!({ "scanned": scanned, "matched": matched }));
         }
+        RunEvent::KafkaReadEnd {
+            reason,
+            scanned,
+            matched,
+            ..
+        } => {
+            entry.insert(
+                "read".into(),
+                json!({ "scanned": scanned, "matched": matched, "stopped": reason }),
+            );
+        }
+        RunEvent::KafkaReadStart { .. } => {}
         RunEvent::StreamEnd { cut_short, .. } => {
             if let Some(reason) = cut_short {
                 entry.insert("cutShort".into(), json!(reason));

@@ -54,6 +54,7 @@ const E2E_PLUGIN_CONFIG: &str = "tests/e2e/vite.plugin.config.ts";
 const NPM_INSTALLED: &str = "node_modules/.package-lock.json";
 const DESKTOP_DIR: &str = "apps/desktop";
 const DESKTOP_BIN: &str = "preman-desktop";
+const KAFKA_FAKE_BIN: &str = "preman-kafka-fake";
 const CLI_BIN: &str = "preman";
 /// Read by `apps/desktop/build.rs`: the CLI binary a packaged app embeds.
 const BUNDLED_CLI_ENV: &str = "PREMAN_BUNDLED_CLI";
@@ -467,7 +468,9 @@ fn e2e_build(cargo_args: &[&str]) -> Result {
     e2e_page()?;
     run(cargo()
         .args(["build", "-p", DESKTOP_BIN, "--features", "e2e"])
-        .args(cargo_args))
+        .args(cargo_args))?;
+    // The Kafka specs' broker (record 124); always a debug build, where tests/e2e/kafka.ts looks.
+    run(cargo().args(["build", "-p", KAFKA_FAKE_BIN]))
 }
 
 fn e2e_page() -> Result {

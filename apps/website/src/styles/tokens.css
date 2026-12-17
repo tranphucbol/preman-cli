@@ -22,6 +22,7 @@
   --color-method-patch: #b4befe;
   --color-method-delete: #f38ba8;
   --color-method-grpc: #89dceb;
+  --color-method-kafka: #f2a56b;
   --color-flow-ground: #1c1c2a;
   --color-flow-dot: #312e45;
   --color-flow-data: #f0a35c;
@@ -97,6 +98,7 @@
   --color-method-patch: #825596;
   --color-method-delete: #d20f39;
   --color-method-grpc: #0373a0;
+  --color-method-kafka: #745000;
   --color-flow-ground: #f2eae8;
   --color-flow-dot: #d8cdd0;
   --color-flow-data: #d7691d;

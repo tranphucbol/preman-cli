@@ -7,11 +7,14 @@
 
 use std::collections::VecDeque;
 
-use crate::wire::ResponseBody;
+use crate::kafka_read::message_row;
 pub use crate::wire::{
     BODY_FORMAT_LIMIT_BYTES as FORMAT_LIMIT_BYTES, BodyHead, BodyMatch, BodyWindow,
 };
+use crate::wire::{KafkaRows, ResponseBody};
 use preman_errors::{Exit, PremanError};
+use preman_kafka::consume::KeptRead;
+use serde_json::Value;
 
 /// How much of a body travels with the `response-body` event, unasked.
 const PREVIEW_BYTES: u64 = 256 * 1024;
@@ -30,6 +33,12 @@ const SEARCH_PREVIEW_BYTES: usize = SEARCH_PREVIEW_UNITS * 4;
 /// Context kept ahead of a hit whose line starts further back than a preview reaches.
 const SEARCH_PREVIEW_LEAD_BYTES: usize = 80;
 const HANDLE_PREFIX: &str = "body-";
+const READ_HANDLE_PREFIX: &str = "kafka-read-";
+/// How many Kafka reads' kept records one store holds; the oldest read goes first, and its spill
+/// file with it.
+const KAFKA_READS: usize = 4;
+/// The most older kept records one page of [`BodyStore::kafka_rows`] carries (record 124).
+pub const KAFKA_ROWS_PAGE: usize = 500;
 const FIRST_LINE: u64 = 1;
 const LINE_FEED: u8 = b'\n';
 const JSON_INDENT: usize = 2;
@@ -50,6 +59,9 @@ pub struct BodyStore {
     entries: VecDeque<Entry>,
     /// Flow runs' packets, oldest run first; read in place, never reordered.
     kept: VecDeque<Kept>,
+    /// Kafka reads, oldest first: each the ring and spill of one read, shared with the read
+    /// while it runs.
+    reads: VecDeque<(String, KeptRead)>,
     handles_issued: u64,
 }
 
@@ -285,6 +297,69 @@ impl BodyStore {
     /// take it from the run's history, which may still be reading it.
     pub fn release(&mut self, handle: &str) {
         self.entries.retain(|entry| entry.handle != handle);
+        self.reads.retain(|(held, _)| held != handle);
+    }
+
+    /// Hold what a Kafka read keeps, for the window to page through: see [`Self::kafka_rows`]
+    /// and [`Self::kafka_record`].
+    pub fn publish_read(&mut self, kept: KeptRead) -> String {
+        self.handles_issued += 1;
+        let handle = format!("{READ_HANDLE_PREFIX}{}", self.handles_issued);
+        self.reads.push_back((handle.clone(), kept));
+        // A read still running is never dropped from under its window; the oldest finished one
+        // goes, and with only running reads over the limit, all of them stay until one ends.
+        while self.reads.len() > KAFKA_READS {
+            let Some(at) = self.reads.iter().position(|(_, read)| !read.shared()) else {
+                break;
+            };
+            self.reads.remove(at);
+        }
+        handle
+    }
+
+    /// Up to `limit` (at most [`KAFKA_ROWS_PAGE`]) kept records older than `before`, newest
+    /// first.
+    pub fn kafka_rows(
+        &self,
+        handle: &str,
+        before: u64,
+        limit: usize,
+    ) -> Result<KafkaRows, PremanError> {
+        let kept = self.read(handle)?.lock();
+        let (messages, older) = kept.older(before, limit.min(KAFKA_ROWS_PAGE));
+        Ok(KafkaRows {
+            messages: messages.into_iter().map(message_row).collect(),
+            older: offset(older),
+            dropped: kept.ring.dropped(),
+        })
+    }
+
+    /// One kept record whole, read back from the spill when memory holds only its preview.
+    pub fn kafka_record(&self, handle: &str, seq: u64) -> Result<Value, PremanError> {
+        let kept = self.read(handle)?.lock();
+        let message = kept.find(seq).ok_or_else(|| {
+            PremanError::new(format!("message {seq} is no longer held"))
+                .with_exit_code(Exit::Cli)
+                .with_details([
+                    "a read keeps its newest messages; older ones drop out of memory".to_owned(),
+                ])
+        })?;
+        Ok(kept.message_json(message))
+    }
+
+    fn read(&self, handle: &str) -> Result<&KeptRead, PremanError> {
+        self.reads
+            .iter()
+            .find(|(held, _)| held == handle)
+            .map(|(_, kept)| kept)
+            .ok_or_else(|| {
+                PremanError::new(format!("Kafka read {handle} is no longer available"))
+                    .with_exit_code(Exit::Cli)
+                    .with_details([
+                        format!("the last {KAFKA_READS} reads are kept"),
+                        "send the request again to read the topic again".to_owned(),
+                    ])
+            })
     }
 
     /// A handle the store no longer holds is a normal outcome: retention is bounded, so a
@@ -333,4 +408,36 @@ fn line_at(bytes: &[u8], at: usize) -> String {
         None => align_end(bytes, ceiling),
     };
     utf16_prefix(&text(&bytes[start..end]), SEARCH_PREVIEW_UNITS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use preman_kafka::consume::Kept;
+    use preman_kafka::decode::Decoder;
+    use preman_kafka::ring::{Ring, RingLimits};
+
+    fn read() -> KeptRead {
+        KeptRead::new(Kept {
+            ring: Ring::new(RingLimits::default()),
+            spill: None,
+            decoder: Decoder::default(),
+        })
+    }
+
+    #[test]
+    fn given_more_reads_than_kept_when_the_oldest_still_runs_then_the_oldest_finished_one_goes() {
+        let mut store = BodyStore::default();
+        let running = read();
+        let first = store.publish_read(running.clone());
+        let second = store.publish_read(read());
+        for _ in 0..KAFKA_READS - 1 {
+            store.publish_read(read());
+        }
+        assert!(store.kafka_rows(&first, u64::MAX, 1).is_ok());
+        assert!(store.kafka_rows(&second, u64::MAX, 1).is_err());
+        drop(running);
+        store.publish_read(read());
+        assert!(store.kafka_rows(&first, u64::MAX, 1).is_err());
+    }
 }

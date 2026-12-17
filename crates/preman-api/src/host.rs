@@ -107,6 +107,10 @@ pub enum RequestKindTag {
     Http,
     #[serde(rename = "grpc-request")]
     Grpc,
+    #[serde(rename = "kafka-producer")]
+    KafkaProducer,
+    #[serde(rename = "kafka-consumer")]
+    KafkaConsumer,
 }
 
 /// `MutateOp`: one change to the tree, addressed by node id.
@@ -684,6 +688,8 @@ impl EngineHost {
                 let kind = match kind {
                     RequestKindTag::Http => RequestKind::Http,
                     RequestKindTag::Grpc => RequestKind::Grpc,
+                    RequestKindTag::KafkaProducer => RequestKind::KafkaProducer,
+                    RequestKindTag::KafkaConsumer => RequestKind::KafkaConsumer,
                 };
                 Some(mutate::create_request_file(
                     &self.require_directory(parent_id)?,

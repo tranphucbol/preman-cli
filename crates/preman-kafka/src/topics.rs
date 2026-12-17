@@ -63,6 +63,23 @@ async fn list(client: &Client, topic: &str) -> Result<BTreeMap<String, i32>, Pre
         .collect())
 }
 
+/// Every topic the cluster lists, by name, with its partition count: what a topic picker offers.
+pub async fn list_all(client: &Client) -> Result<Vec<(String, i32)>, PremanError> {
+    let topics = client.list_topics().await.map_err(|error| {
+        PremanError::new("the Kafka broker did not list its topics")
+            .with_details([error.to_string()])
+            .with_exit_code(Exit::Transport)
+    })?;
+    let listed: BTreeMap<String, i32> = topics
+        .into_iter()
+        .map(|found| {
+            let count = i32::try_from(found.partitions.len()).unwrap_or(i32::MAX);
+            (found.name, count)
+        })
+        .collect();
+    Ok(listed.into_iter().collect())
+}
+
 pub(crate) fn missing(topic: &str) -> PremanError {
     PremanError::new(format!(
         "topic \"{topic}\" does not exist on the Kafka cluster"

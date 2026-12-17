@@ -314,7 +314,7 @@ counts, paths.
 Those five surfaces and three tiers are now the same five and three in forty-three themes, which
 means the sentence above stopped being a description of one palette and became a constraint on all
 of them. `audit.rs` in `preman-appearance` states it as arithmetic — the ink tiers against the
-worst of the five surfaces, the surfaces monotonically stepping away from the ink, the six verbs
+worst of the five surfaces, the surfaces monotonically stepping away from the ink, the seven verbs
 pairwise distinct in OKLab, every syntax colour readable on canvas and panel, `--syntax-template`
 far enough from `string`, `number` and `property` that a `{{token}}` never reads as one of them — and
 `tests/parity.rs` fails on any palette whose theme it does not pass; `generate-themes` reports the
@@ -322,7 +322,7 @@ same violations when it writes the themes. A theme is not a set of
 preferences; it is a set of numbers that pass. Decision 20 is why.
 
 What that buys the rules below: they still hold. `text-glyph` clears 3:1 in every theme because the
-generator solves for it rather than reading it, and the method colours stay six recognisably
+generator solves for it rather than reading it, and the method colours stay seven recognisably
 different things because the generator repairs them until they are.
 
 **`text-glyph` is never text.** It clears 3:1, which is WCAG 1.4.11 for a non-text control and is
@@ -344,6 +344,11 @@ The `--color-method-*` tokens are keyed by verb, and so is the one function that
 `method_class()` in `method.rs`. Never write `text-method-get` at a call site. The sidebar, the
 tab strip and the method picker all show the same verb within a few hundred pixels of each other,
 and three copies of the map is how one of them ends up a shade off.
+
+`--color-method-kafka` is the seventh verb, Kafka's `PRODUCE` and `CONSUME`. It lives in
+`VERB_TOKENS`, not `COLOR_TOKENS`, because the six there are frozen against the TypeScript
+generator; `generate.rs` picks it after the six without moving them — the palette's orange when it
+stands apart, else the nearest colour that does — and the audit holds all seven pairwise distinct.
 
 The 36 `--syntax-*` tokens belong to the editor, and 35 of them are a Lezer tag: the island's
 `ui/highlight.ts` is the whole map, and it must stay exhaustive. The thirty-sixth,
@@ -1119,7 +1124,7 @@ underline, the banner, and reduced motion for each — and nothing scans the cla
   each call site names its own tier. Two further rules are worth being
   explicit about, because a chart is where both get broken first. It is not the accent, which is a fill exactly once per pane and belongs to the thing
   you came there to press; a table of readings has nothing to press. And it is not the
-  `--color-method-*` family, however tempting six audited, mutually distinct hues are as per-process
+  `--color-method-*` family, however tempting seven audited, mutually distinct hues are as per-process
   identity colours: those tokens are keyed by verb, `method_class()` is the one function allowed to
   read them, and a green row that means "this process" in a tool where green means `GET` is a worse
   failure than a monochrome table. The bands say _how big_, not _how bad_, and the legend under the

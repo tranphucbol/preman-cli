@@ -10,7 +10,7 @@ use crate::color::{
     BLACK, FLARE, Rgb, WHITE, contrast, flatten, js_round, luminance, mix, parse_color, rgb, target, to_hex,
 };
 use crate::oklab::{Lch, from_oklch, oklch, perceptual_distance};
-use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, Variant};
+use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, VERB_TOKENS, Variant};
 
 const MARGIN: f64 = 1.02;
 const LADDER_STEP: f64 = 1.06;
@@ -180,6 +180,36 @@ const METHOD_SOURCES: [(&str, [&str; 4]); 6] = [
         ],
     ),
 ];
+
+/// Where `--color-method-kafka` is looked for: the palette's oranges and ambers, when it has them.
+const KAFKA_SOURCES: [&str; 6] = [
+    "status.warning",
+    "pr.blocked",
+    "syntax.base.number",
+    "syntax.tokens.boolean",
+    "syntax.tokens.constant",
+    "syntax.tokens.decorator",
+];
+/// The OKLCh hue band, in radians, a palette colour has to sit in to be taken as Kafka's orange,
+/// and the chroma below which it is a grey whatever its hue says.
+const KAFKA_HUE: (f64, f64) = (0.6, 1.3);
+const KAFKA_MIN_CHROMA: f64 = 0.06;
+/// The orange to start from when the palette has none: preman Dark's own on a dark theme, a
+/// deeper one a light theme can darken toward black without it turning brown.
+const KAFKA_SEED_DARK: Rgb = Rgb {
+    r: 242.0,
+    g: 165.0,
+    b: 107.0,
+};
+const KAFKA_SEED_LIGHT: Rgb = Rgb {
+    r: 214.0,
+    g: 98.0,
+    b: 28.0,
+};
+/// The last search for a Kafka colour: every hue, at these chromas and this many lightnesses
+/// inside the readable band.
+const KAFKA_CHROMAS: [f64; 4] = [0.06, 0.1, 0.14, 0.18];
+const KAFKA_LIGHTNESS_SAMPLES: u32 = 8;
 
 const TEMPLATE_SOURCES: [&str; 6] = [
     "syntax.tokens.macro",
@@ -456,6 +486,59 @@ fn method_column(colors: &Value, sep: &Separator) -> Result<Vec<Rgb>, String> {
     Ok(chosen)
 }
 
+fn is_orange(colour: Rgb) -> bool {
+    let polar = oklch(colour);
+    polar.c >= KAFKA_MIN_CHROMA && (KAFKA_HUE.0..=KAFKA_HUE.1).contains(&polar.h)
+}
+
+/// `--color-method-kafka`, chosen after the six and never moving them: the palette's orange if it
+/// stands apart from all six, else the colour nearest that orange (or preman Dark's, when the
+/// palette has none) among its legible moves and every hue of the readable band that does.
+fn kafka_colour(colors: &Value, methods: &[Rgb], sep: &Separator, lighter: bool) -> Result<Rgb, String> {
+    // Measured as the hex it will be written as, so the audit reads the distance the search did.
+    let settle = |c: Rgb| rgb(&to_hex(c));
+    let spread = |c: Rgb| Separator::spread(c, methods);
+    let clear = |c: &Rgb| spread(*c) >= METHOD_MIN_DISTANCE && sep.readable(*c);
+    let oranges: Vec<Rgb> = sep
+        .candidates(colors, &KAFKA_SOURCES)?
+        .into_iter()
+        .map(settle)
+        .filter(|c| is_orange(*c))
+        .collect();
+    if let Some(usable) = oranges.iter().copied().find(clear) {
+        return Ok(usable);
+    }
+    let seed = if lighter { KAFKA_SEED_DARK } else { KAFKA_SEED_LIGHT };
+    let preferred = oranges.first().copied().unwrap_or_else(|| settle(sep.legible(seed)));
+    if clear(&preferred) {
+        return Ok(preferred);
+    }
+    // Not the first legible move, as the repair takes for the six: the post verb is often this
+    // very orange, and turning away from it a hue step at a time ends in a green. The nearest
+    // colour that stands apart, in any direction, stays an orange where one fits.
+    let mut places: Vec<Rgb> = sep.moves(preferred).into_iter().map(settle).collect();
+    for c in KAFKA_CHROMAS {
+        for step in 0..HUE_STEPS {
+            let h = TURN * f64::from(step) / f64::from(HUE_STEPS);
+            let at = |l: f64| from_oklch(Lch { l, c, h });
+            let (low, high) = sep.readable_band(&at);
+            let last = f64::from(KAFKA_LIGHTNESS_SAMPLES - 1);
+            places.extend(
+                (0..KAFKA_LIGHTNESS_SAMPLES)
+                    .map(|sample| at(low + (high - low) * f64::from(sample) / last))
+                    .map(settle)
+                    .filter(|c| sep.readable(*c)),
+            );
+        }
+    }
+    let nearest = places
+        .iter()
+        .copied()
+        .filter(clear)
+        .min_by(|a, b| perceptual_distance(*a, preferred).total_cmp(&perceptual_distance(*b, preferred)));
+    Ok(nearest.unwrap_or_else(|| best_by(preferred, &places, spread)))
+}
+
 /// `--syntax-template`: the one colour that must stand apart from string, number and property.
 fn template_colour(colors: &Value, neighbours: &[Rgb], sep: &Separator) -> Result<Rgb, String> {
     let spread = |c: Rgb| Separator::spread(c, neighbours);
@@ -525,8 +608,8 @@ mod flow_step {
     pub const DATA: f64 = 3.1;
 }
 
-/// The mark of a port that carried a packet is Postman's orange in every theme, a hue of its own
-/// that no status or verb uses; only its lightness moves until it reads on the card.
+/// The mark of a port that carried a packet is Postman's orange in every theme, a hue no status
+/// uses and only Kafka's verb shares; only its lightness moves until it reads on the card.
 const FLOW_DATA_DARK: Rgb = Rgb {
     r: 240.0,
     g: 163.0,
@@ -756,6 +839,14 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         let at = COLOR_TOKENS.iter().position(|t| *t == name).unwrap_or_default();
         rgb(&color_hex[at])
     };
+    let methods: Vec<Rgb> = METHOD_SOURCES.iter().map(|(name, _)| token(name)).collect();
+    let mut verb_hex: [Cow<'static, str>; VERB_TOKENS.len()] =
+        [text(to_hex(kafka_colour(colors, &methods, &sep, lighter)?))];
+    apply_overrides(
+        &VERB_TOKENS,
+        &mut verb_hex,
+        overrides.get(id).and_then(|o| o.get("colors")),
+    );
     let flow = flow_surfaces(
         token("canvas"),
         token("panel"),
@@ -821,6 +912,7 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         source: Cow::Borrowed(source),
         licence: Cow::Borrowed(licence),
         colors: color_hex,
+        verbs: verb_hex,
         syntax: syntax_hex,
         shadow_float: text(shadow_for(canvas, lighter)),
         flow: flow.colors.map(text),
@@ -850,6 +942,53 @@ mod tests {
         assert_eq!(derived, written, "{} | {}", flow.shadow_node, flow.shadow_node_lift);
         assert_eq!(flow.shadow_node, theme.shadow_node);
         assert_eq!(flow.shadow_node_lift, theme.shadow_node_lift);
+    }
+
+    #[test]
+    fn given_every_bundled_theme_when_its_kafka_verb_is_measured_then_it_reads_and_stands_apart_from_the_six() {
+        for theme in crate::themes::themes() {
+            let token = |name: &str| rgb(theme.color(name).unwrap_or_default());
+            let kafka = token("method-kafka");
+            for surface in ["canvas", "panel"] {
+                let measured = contrast(kafka, token(surface));
+                assert!(measured >= target::METHOD, "{}: {measured:.2} on {surface}", theme.id);
+            }
+            for (name, _) in METHOD_SOURCES {
+                let distance = perceptual_distance(kafka, token(name));
+                assert!(
+                    distance >= METHOD_MIN_DISTANCE,
+                    "{}: method-kafka is {distance:.4} from {name}",
+                    theme.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn given_preman_dark_when_its_kafka_verb_is_read_then_it_is_its_orange() {
+        assert_eq!(crate::themes::preman_dark().color("method-kafka"), Some("#f2a56b"));
+    }
+
+    #[test]
+    fn given_a_palette_with_an_orange_of_its_own_when_converted_then_kafka_takes_it() {
+        let palette = std::fs::read_to_string(crate::palettes::palette_dir().join("jetbrains-dark.json")).unwrap();
+        let theme = convert(&serde_json::from_str(&palette).unwrap(), &Overrides::new()).unwrap();
+        assert_eq!(theme.color("method-kafka"), Some("#cf8e6d"));
+    }
+
+    #[test]
+    fn given_an_override_for_method_kafka_when_converted_then_it_wins() {
+        let palette = std::fs::read_to_string(crate::palettes::palette_dir().join("catppuccin-dark.json")).unwrap();
+        let overrides = serde_json::json!({"catppuccin-dark": {"colors": {"method-kafka": "#123456"}}});
+        let Value::Object(overrides) = overrides else {
+            unreachable!()
+        };
+        let theme = convert(&serde_json::from_str(&palette).unwrap(), &overrides).unwrap();
+        assert_eq!(theme.color("method-kafka"), Some("#123456"));
+        assert_eq!(
+            theme.color("method-grpc"),
+            crate::themes::theme("catppuccin-dark").color("method-grpc")
+        );
     }
 
     #[test]

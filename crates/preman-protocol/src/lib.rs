@@ -51,9 +51,10 @@ pub use import::{
 };
 pub use intent::Intent;
 pub use run::{
-    ConsoleLevel, ConsoleLine, ExitCode, FailureLocation, FailureStage, HeaderPairs, ResponseBody, ResponseFailure,
-    ResponseHead, RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord,
-    SseFrame, Status, TestResult, TestStatus, Timings,
+    ConsoleLevel, ConsoleLine, ExitCode, FailureLocation, FailureStage, HeaderPairs, KafkaHeaderRow, KafkaMessageRow,
+    KafkaPartitionCount, KafkaPreview, KafkaRows, KafkaTopic, ResponseBody, ResponseFailure, ResponseHead,
+    RunAcknowledgement, RunArgs, RunEvent, ScriptLevel, ScriptOrigin, SentRequest, SideRequestRecord, SseFrame, Status,
+    TestResult, TestStatus, Timings,
 };
 pub use specs::{
     CommandFormat, CommandPlan, DeclaredSpec, ImportRoot, IncludeDir, LinkAction, LinkOverride, LinkOverrides,
@@ -105,6 +106,7 @@ impl CatalogNodeKind {
 pub enum CatalogProtocol {
     Http,
     Grpc,
+    Kafka,
     /// A request kind preman does not run, such as a websocket; listed so the tree is complete.
     Unsupported,
 }
@@ -126,7 +128,8 @@ pub struct CatalogNode {
     pub order: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<CatalogProtocol>,
-    /// The HTTP method, or the gRPC method's last segment.
+    /// The HTTP method, the gRPC method's last segment, or a Kafka request's `PRODUCE` or
+    /// `CONSUME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The declared `auth.type`, trimmed and lowercased; absent when the file declares none.
@@ -181,6 +184,8 @@ pub struct GitStatus {
 pub enum RequestKind {
     HttpRequest,
     GrpcRequest,
+    KafkaProducer,
+    KafkaConsumer,
 }
 
 /// What a tab holds: a catalog node or an environment.

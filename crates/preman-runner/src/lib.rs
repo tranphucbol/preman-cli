@@ -38,7 +38,7 @@ mod scripts;
 pub mod wire;
 
 #[cfg(feature = "engine")]
-pub use bodies::BodyStore;
+pub use bodies::{BodyStore, KAFKA_ROWS_PAGE};
 #[cfg(feature = "engine")]
 pub use events::{RunEvent, RunEventSink};
 #[cfg(feature = "engine")]
@@ -55,6 +55,9 @@ pub use preman_api::selection::EnvironmentChoice;
 #[cfg(feature = "engine")]
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
-pub use run::{RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, run_selection};
+pub use run::{
+    RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, kafka_topics,
+    run_selection,
+};
 #[cfg(feature = "engine")]
 pub use schema_override::SchemaOverride;

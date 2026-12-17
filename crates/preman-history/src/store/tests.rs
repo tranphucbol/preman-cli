@@ -611,6 +611,7 @@ fn stopped_read(history: &History, rows: u64) {
                 skipped: 0,
                 scanned: rows,
                 matched: rows,
+                partitions: Vec::new(),
             },
         );
     }

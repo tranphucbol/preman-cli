@@ -12,13 +12,14 @@ pub const TEMPLATE_MIN_DISTANCE: f64 = 0.1;
 const TEMPLATE_NEIGHBOURS: [&str; 3] = ["string", "number", "property"];
 const SURFACE_TOKENS: [&str; 5] = ["canvas", "panel", "control", "hover", "selected"];
 const LADDER_TOKENS: [&str; 4] = ["canvas", "panel", "control", "hover"];
-const METHOD_TOKENS: [&str; 6] = [
+const METHOD_TOKENS: [&str; 7] = [
     "method-get",
     "method-post",
     "method-put",
     "method-patch",
     "method-delete",
     "method-grpc",
+    "method-kafka",
 ];
 const ON_SURFACES: [&str; 2] = ["canvas", "panel"];
 /// The order the generator inserts syntax tokens in, which is the order the TypeScript audits them.
@@ -286,6 +287,17 @@ mod tests {
     #[test]
     fn given_preman_dark_when_audited_then_it_ships() {
         assert_eq!(audit_theme(preman_dark()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn given_a_kafka_verb_equal_to_post_when_audited_then_it_says_so() {
+        let mut theme = preman_dark().clone();
+        theme.verbs[0] = Cow::Borrowed("#f0c674");
+        let violations = audit_theme(&theme);
+        assert!(
+            violations.contains(&"method-post and method-kafka are 0.0000 apart in OKLab".to_owned()),
+            "{violations:?}"
+        );
     }
 
     #[test]

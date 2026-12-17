@@ -33,6 +33,8 @@ mod history_pane;
 mod history_settings;
 mod icons;
 mod import_pane;
+mod kafka_editor;
+mod kafka_view;
 mod key_value_grid;
 mod layout;
 mod mcp_chip;
@@ -71,6 +73,7 @@ mod tab_strip;
 mod token_box;
 mod update;
 mod variables_pane;
+mod virtual_rows;
 mod workspace;
 
 fn main() {

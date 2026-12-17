@@ -4,10 +4,10 @@
 use protocol::{CatalogNode, CatalogProtocol};
 
 pub const GRPC_LABEL: &str = "gRPC";
-/// What a Kafka producer shows where a request shows its verb.
-pub const KAFKA_LABEL: &str = "PRODUCE";
-/// What a Kafka consumer shows there.
-pub const KAFKA_READ_LABEL: &str = "CONSUME";
+/// What a Kafka producer and a consumer show where a request shows its verb.
+pub const PRODUCE_LABEL: &str = "PRODUCE";
+pub const CONSUME_LABEL: &str = "CONSUME";
+pub const KAFKA_CLASS: &str = "text-method-kafka";
 pub const UNSUPPORTED_LABEL: &str = "n/a";
 const UNKEYED_CLASS: &str = "text-ink-dim";
 
@@ -19,6 +19,7 @@ pub fn method_class(verb: Option<&str>) -> &'static str {
         Some("PUT") => "text-method-put",
         Some("PATCH") => "text-method-patch",
         Some("DELETE") => "text-method-delete",
+        Some(PRODUCE_LABEL | CONSUME_LABEL) => KAFKA_CLASS,
         _ => UNKEYED_CLASS,
     }
 }
@@ -27,7 +28,14 @@ pub fn method_class(verb: Option<&str>) -> &'static str {
 pub enum Verb<'a> {
     Unsupported,
     Grpc,
-    Http { label: &'a str, class: &'static str },
+    Http {
+        label: &'a str,
+        class: &'static str,
+    },
+    /// `PRODUCE` or `CONSUME`; a file with neither mode reads as the producer Postman writes.
+    Kafka {
+        label: &'static str,
+    },
 }
 
 pub fn verb(node: &CatalogNode) -> Verb<'_> {
@@ -40,6 +48,13 @@ pub fn verb(node: &CatalogNode) -> Verb<'_> {
                 class: method_class(label),
             }
         }
+        Some(CatalogProtocol::Kafka) => Verb::Kafka {
+            label: if node.label.as_deref() == Some(CONSUME_LABEL) {
+                CONSUME_LABEL
+            } else {
+                PRODUCE_LABEL
+            },
+        },
         Some(CatalogProtocol::Unsupported) | None => Verb::Unsupported,
     }
 }
@@ -54,5 +69,6 @@ mod tests {
         assert_eq!(method_class(Some("get")), UNKEYED_CLASS);
         assert_eq!(method_class(Some("OPTIONS")), UNKEYED_CLASS);
         assert_eq!(method_class(None), UNKEYED_CLASS);
+        assert_eq!(method_class(Some(CONSUME_LABEL)), KAFKA_CLASS);
     }
 }
