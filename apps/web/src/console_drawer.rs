@@ -262,10 +262,10 @@ fn CallDetail(request: RequestRun) -> Element {
         Some(SentRequest::Grpc { metadata, message, .. }) => {
             ("Request metadata", metadata.clone(), stringify_pretty(message))
         }
-        Some(SentRequest::Kafka { messages, .. }) => (
+        Some(SentRequest::Kafka { messages, read, .. }) => (
             "Request headers",
             HeaderPairs::new(),
-            stringify_pretty(&serde_json::Value::Array(messages.clone())),
+            stringify_pretty(&crate::model::history::kafka_sent(messages, read.as_ref())),
         ),
         None => ("Request headers", HeaderPairs::new(), String::new()),
     };

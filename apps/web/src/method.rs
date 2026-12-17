@@ -6,6 +6,8 @@ use protocol::{CatalogNode, CatalogProtocol};
 pub const GRPC_LABEL: &str = "gRPC";
 /// What a Kafka producer shows where a request shows its verb.
 pub const KAFKA_LABEL: &str = "PRODUCE";
+/// What a Kafka consumer shows there.
+pub const KAFKA_READ_LABEL: &str = "CONSUME";
 pub const UNSUPPORTED_LABEL: &str = "n/a";
 const UNKEYED_CLASS: &str = "text-ink-dim";
 
