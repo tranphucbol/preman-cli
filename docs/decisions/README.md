@@ -754,11 +754,11 @@ credentials, nor the company's, enter the repository.
 124 raises 121's whole-page budget to 5.5 MiB for the mock server's pane, which on top of the
 lint work put the page 9 KB over 5.25 MiB. The wasm line holds and stays at 4.5 MiB.
 
-125, proposed, reads Postman 12's code mocks (`postman/mocks/<slug>/config.yaml` and a script per
+125 reads Postman 12's code mocks (`postman/mocks/<slug>/config.yaml` and a script per
 scenario) unchanged and runs them in preman's QuickJS sandbox behind a Node `http` facade rather
 than in a Node process. preman's listener owns each mock's port, so its calls are captured like
 example calls; scenarios, conditions, sessions and `pm.state` follow Postman, with the state in
 `history.sqlite`. Scripts that need `fs`, outgoing requests or npm packages are named before they
-start and do not run.
+start and do not run. Calls into one code mock run one at a time, which Postman's Node does not.
 
 `TEMPLATE.md` is the shape of a new one.

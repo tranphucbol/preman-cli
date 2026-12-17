@@ -1,6 +1,6 @@
 # 125: Code mocks run Postman's scripts in preman's sandbox
 
-Status: Proposed; amends 122 (code mocks only)
+Status: Accepted; amends 122 (code mocks only)
 
 ## Decision
 
@@ -34,7 +34,9 @@ table in `history.sqlite`; it is never in the workspace and never shared with Po
 Postman 12.40.4 runs a code mock in a forked Node process (its Electron run as Node), compiles the
 script with full `require`, patches `http.createServer` so that it owns the port, and keeps
 `pm.state` in its dataset engine daemon in the app profile. The format on disk is what a team
-commits, so reading it as Postman writes it is what makes a workspace work in both apps.
+commits, so reading it as Postman writes it is what makes a workspace work in both apps. Answers
+recorded from Postman 12.41.1's own worker on a fixture mock
+(`crates/preman-mock-js/tests/parity/`) are replayed against preman's runtime in a test.
 
 QuickJS over a Node child process. A Node child runs every script, but preman would then need Node
 18 or later on every machine where a mock starts (Postman ships its own), a worker script, an IPC
@@ -68,15 +70,26 @@ and keeping clear history and clear state apart.
   (`Runtime::set_memory_limit`; 070 describes a memory cap that the code never set).
 - Scripts that need `fs`, `child_process`, outgoing `http` or `https`, or npm packages from
   `node_modules` do not run in preman. `pm.mock`, `pm.datasets`, `overrides.bypass`, `origin`,
-  HTTPS, WebSocket and, until a later phase, streaming responses are not supported.
+  HTTPS and WebSocket are not supported.
+- Calls into one code mock run one at a time, where Postman's Node takes them side by side: a
+  handler that waits on a timer or a slow promise holds the next call until it answers. One realm
+  per mock is what keeps module variables and the facade simple; concurrent calls would need a
+  realm per call or an event loop that interleaves them.
+- For the same reason a response leaves whole at `res.end()`: chunks written before it are kept and
+  sent with it, so a server-sent event stream arrives at the end, not event by event. Streaming
+  waits for concurrent calls.
 - State set in Postman is not seen in preman and the other way round.
 - An unknown `x-mock-scenario` answers with the default scenario, as Postman does; the call is
   marked and the response carries `x-preman-mock-scenario`.
 - `history.sqlite` moves to schema 4 (`mock_state`, and a `mock` column on `mock_calls`).
 - The desktop's "Mock server" section becomes "Mocks", with the example mock as its first row and
-  each code mock as a tab with Logs, State and Endpoints. The page has 150,355 B of wasm headroom
-  (124); if the tab crosses that line, a record redraws it by
-  [106](106-the-page-weighs-what-it-carries.md), not this one.
-- Estimated size: about 1,500 lines of TypeScript facade, 3,500 lines of Rust across
-  `preman-mock-js`, `preman-workspace`, `preman-history` and the CLI, 3,500 across the desktop and
-  the page, and 2,500 of tests. No new third-party crate.
+  each code mock under it with its endpoints. A code mock opens as a pane over the workspace, like
+  the example mock's, rather than as a tab: the script, its scenarios and the Calls, Log, State and
+  Endpoints views fit there without changing the tab model. The pane adds 231,155 B of wasm, past
+  the 150,355 B headroom 124 left, so [126](126-the-wasm-budget-takes-the-code-mock-pane.md) moves
+  the wasm line to 5 MiB; the whole page holds at 5.5 MiB with 21,353 B to spare.
+- A 64 KiB script starts in about 6 ms, a trivial call takes 0.12 ms at the median and a `pm.state`
+  operation about 1 µs; the budgets are in `docs/performance.md`.
+- Size: about 1,100 lines of TypeScript facade, 5,300 lines of Rust across `preman-mock-js`,
+  `preman-scripts`, `preman-workspace`, `preman-api`, `preman-history` and the CLI, 3,600 across
+  the desktop and the page, 3,200 of tests and fixtures and 450 of docs. No new third-party crate.
