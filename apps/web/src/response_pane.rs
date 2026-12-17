@@ -1,19 +1,24 @@
 //! `panes/ResponsePane.tsx` and `panes/ResponseFailure.tsx`: the latest run of the open request,
 //! as body, headers, cookies, tests and timeline.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use protocol::mock::{ExampleSource, SavedExample};
 use protocol::{ConsoleLine, FailureStage, HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
 use serde_json::{Map, Value};
 
 use crate::body_viewer::BodyViewer;
 use crate::console_drawer::LineRow;
-use crate::controls::{Banner, BannerTone, TabTrigger, hint, status_tag};
+use crate::controls::{Banner, BannerTone, TabTrigger, Variant, button_class, hint, status_tag};
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, CARET_SIZE, glyph};
+use crate::mock_pane::{ExampleFrom, ask_example, saved_line};
 use crate::model::body::{CodeLanguage, format_bytes};
 use crate::model::format::stringify_pretty;
 use crate::model::history::{cut_note, entry_run};
+use crate::model::mock::example_requests;
 use crate::model::protos::OpenAt;
 use crate::model::response::{
     ELAPSED_TICK_MS, Tone, build_part, build_part_label, duration_of, elapsed_ms, exit_label, exit_tone, failure_copy,
@@ -27,6 +32,7 @@ use crate::past_responses::{PastPicker, use_past_responses};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
 use crate::stream_viewer::StreamViewer;
+use crate::workspace::WorkspaceStore;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResponseTab {
@@ -118,9 +124,70 @@ pub fn ResponsePane(node_id: String) -> Element {
             }
         };
     }
+    let saving = run
+        .clone()
+        .filter(|run| run.status != RequestStatus::Running && run.stream.is_none());
     rsx! {
         ResponseView { run, warnings, remembered, group: "response-sections",
+            if let Some(run) = saving {
+                SaveExample { node_id: node_id.clone(), run }
+            }
             PastPicker { node_id, live, past }
+        }
+    }
+}
+
+/// `Save as example` on an HTTP response: the request's own request part, this response's status,
+/// headers and body, under a name the reader gives.
+#[component]
+fn SaveExample(node_id: String, run: RequestRun) -> Element {
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let saved = use_signal(|| None::<SavedExample>);
+    let Some(head) = run.head.clone() else {
+        return rsx! {};
+    };
+    let Status::Code(status) = head.status else {
+        return rsx! {};
+    };
+    let nodes = workspace.base.read().clone();
+    let requests: Vec<(String, String)> = example_requests(&nodes)
+        .into_iter()
+        .filter(|(id, _)| *id == node_id)
+        .collect();
+    if requests.is_empty() {
+        return rsx! {};
+    }
+    let body = run.body.as_ref().map(|body| body.handle.clone());
+    let name = format!("{status} {}", run.name);
+    let save = move |_| {
+        let headers = head.headers.clone();
+        let body = body.clone();
+        let from: ExampleFrom = Rc::new(move |_| ExampleSource::Response {
+            status,
+            status_text: None,
+            headers: headers.clone(),
+            body: body.clone(),
+        });
+        ask_example(
+            session,
+            requests.clone(),
+            node_id.clone(),
+            name.clone(),
+            None,
+            from,
+            saved,
+        );
+    };
+    rsx! {
+        button {
+            id: "response-save-example",
+            r#type: "button",
+            class: button_class(Variant::Quiet, None),
+            title: saved().map(|saved| saved_line(&saved)).unwrap_or_default(),
+            "data-saved": saved().map(|saved| saved.file).unwrap_or_default(),
+            onclick: save,
+            if saved().is_some() { "Saved" } else { "Save as example" }
         }
     }
 }

@@ -37,6 +37,10 @@ preman flow lint [<file or name>]
 preman flow kinds
 preman flow runs [<file or name>]
 preman flow log <run-id | id | last> [--node <name>] [--follow]
+preman mock [<request or folder>] [options]
+preman mock routes [<request or folder>] [options]
+preman mock calls [--follow] [--limit <n>]
+preman mock calls <id> [--as-command]
 ```
 
 | Option                           | Behavior                                                                                                                                                             |
@@ -62,6 +66,7 @@ preman flow log <run-id | id | last> [--node <name>] [--follow]
 | `--var <key=value>`              | Set a local variable at the highest precedence. Repeatable.                                                                                                          |
 | `--safe-eval`                    | Expose `eval` to scripts, for the `eval(pm.environment.get("lib_code"))` library idiom. Also settable as `safeEval: true` in `.postman/preman.yaml`.                 |
 | `--no-save`                      | Do not write script-modified variables back to the environment file.                                                                                                 |
+| `--save-example <name>`          | Keep the response of one HTTP request as a new saved example beside it ([Mock server](#saving-an-example)).                                                          |
 | `--descriptor`                   | For gRPC, use the embedded descriptor instead of the `.proto` file.                                                                                                  |
 | `--proto <file>`                 | For gRPC, send with this `.proto` for one run instead of the request's schema. Nothing is written. Cannot be combined with `--descriptor`.                           |
 | `--import-path <dir>`            | Where a relative `--proto` and its imports are looked up, after the current directory. Repeatable.                                                                   |
@@ -689,6 +694,271 @@ and names it. A Number or Bool configuration is read as one. The same configurat
 inline, as a request variable or an Evaluate variable whose value is `@global/<id>`. preman does not
 hide a secret configuration's value.
 
+## Mock server
+
+`preman mock` answers HTTP calls with the workspace's saved examples and keeps every call it
+receives, answered or not (record 122). One port is both a mock of an API and a receiver for its
+webhooks. The desktop app runs the same listener from its Mock server pane, and an agent can run it
+over MCP.
+
+| Command                               | Behavior                                                                                                   |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `mock [<request or folder>]`          | Listen until Ctrl-C and print one line per call. A selector limits the routes to those requests' examples. |
+| `mock routes [<request or folder>]`   | Print what would answer each call, then the conflicts. Nothing listens.                                    |
+| `mock calls`                          | The calls kept for this workspace, oldest first, the newest 50 unless `--limit` says otherwise.            |
+| `mock calls <id>`                     | One kept call whole: its head, headers and body, the answer it got and how long it took.                   |
+| `run <request> --save-example <name>` | Send the request, then keep the response it got as a new example of that request.                          |
+| `mock <mock>`                         | Run a [code mock](#code-mocks) until Ctrl-C.                                                               |
+| `mock list`                           | The code mocks under `postman/mocks/`, with what keeps any from running.                                   |
+| `mock endpoints <mock>`               | The `// @endpoint` comments of a code mock's default script, with their lines.                             |
+| `mock state <mock>`                   | What a code mock keeps in `pm.state`, by session.                                                          |
+| `mock state <mock> delete <key>`      | Forget one value of a session, `shared` unless `--session` says otherwise.                                 |
+| `mock state <mock> clear`             | Forget every value of every session, or of `--session`'s.                                                  |
+
+| Option                    | Behavior                                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `-e, --env <name>`        | The environment the examples' URLs resolve `{{variables}}` from.                               |
+| `--port <n\|auto>`        | The port to listen on. The default, `auto`, takes a free one from the system.                  |
+| `--host <address>`        | The address to listen on. The default is `127.0.0.1`; any other is reachable from the network. |
+| `--delay <ms>`            | Wait this long before every answer.                                                            |
+| `--unmatched <status>`    | Answer a call no example matches with this status instead of `404`.                            |
+| `--unmatched-body <file>` | ... and with this file as its body, as JSON when it parses as JSON.                            |
+| `--follow`                | With `mock calls`, keep printing calls as they are kept.                                       |
+| `--limit <n>`             | With `mock calls`, the newest `n`.                                                             |
+| `--as-command`            | With `mock calls <id>`, print the `curl` that sends the call again.                            |
+| `--scenario <name>`       | With a code mock, the scenario a call without `x-mock-scenario` gets.                          |
+| `--seed <n>`              | With a code mock, fix the dice of its `chaos` conditions.                                      |
+| `--session <name>`        | With `mock state … delete` and `clear`, the session.                                           |
+| `--json`                  | With `mock`, one JSON object per call (NDJSON); with `routes` and `calls`, the result as JSON. |
+
+`mock` prints `listening on http://127.0.0.1:53412 (5 routes, 1 conflict)` to standard error, then
+one line per call to standard output: the time, the method, the path, the status, and what answered
+(`Login › Signed in`, `no route`, `ambiguous: …`, `refused: foreign host`). Routes reload when a
+request, example or environment file changes; a reload that fails keeps the old table and prints
+why. The first Ctrl-C stops accepting calls and gives those in flight 2 s to finish; a second quits
+at once.
+
+### Examples
+
+An example is a Postman v3 `http-example` file beside its request, read as Postman's Local View
+writes it:
+
+```text
+postman/collections/admin/Login.request.yaml
+postman/collections/admin/.resources/Login.resources/examples/Signed in.example.yaml
+```
+
+```yaml
+$kind: http-example
+name: Signed in
+request:
+  method: POST
+  url: "{{base_url}}/login"
+response:
+  statusCode: 200
+  headers:
+    content-type: application/json
+  body:
+    type: json
+    content: '{"token":"t-1"}'
+order: 1000
+```
+
+`response.statusCode` is required. `request.method` falls back to the request's own method, and an
+example whose request has no URL is skipped with a warning, as is one under `/__preman/`. A file
+that does not have this shape stops `mock` and `mock routes` with exit `1`, naming the file and the
+field. The request lists and the sidebar never show examples: they live under `.resources`.
+
+### Routes
+
+A route is an example's method, path and query. The URL's `{{variables}}` resolve from the
+environment, the collection's variables and the globals, in that order, and the origin is dropped:
+`{{base_url}}/login` is `/login` whether or not `base_url` has a value. A segment that is still a
+`{{variable}}`, or that is written `:name`, matches any one segment. The query parameters in the
+URL and the request's enabled `queryParams` are the ones a call must carry.
+
+A call matches a route when:
+
+- the method is the same, in any case;
+- the path has the same segments after percent-decoding, with one trailing slash dropped, and in
+  the same case;
+- every query parameter of the route is in the call with the same value; the call may carry more.
+
+The most specific route wins: literal segments over wildcards, from the left, then more required
+query parameters. Among one request's examples on a route, the first by `order`, then file name, is
+the default. Two requests whose examples are equally specific for a call are a conflict: the call
+is answered `500` with the candidates listed, never with one picked. `mock routes` lists each
+conflict before any call arrives.
+
+### Headers a call can send
+
+| Header                                  | Effect                                                                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `x-mock-response-name: <name>`          | Only the examples of that name answer. Picks one request out of a conflict.                                       |
+| `x-mock-response-code: <status>`        | Only the examples with that status answer; the first by `order` wins.                                             |
+| `x-mock-match-request-body: true`       | Only the examples whose saved request body equals the call's. JSON is compared as JSON; content types must agree. |
+| `x-mock-match-request-headers: <names>` | Only the examples whose saved request has the same values for these comma-separated headers.                      |
+| `x-preman-mock-delay: <ms>`             | Hold this one answer, at most 60000 ms. It replaces `--delay`; a value that is not a number is ignored.           |
+
+The first four are Postman's. `x-mock-response-id` is Postman's too, and ignored: an example file
+has no cloud id.
+
+### Answers
+
+Every answer carries `x-preman-mock`, which says what made it:
+
+| `x-preman-mock`    | Status              | When                                                                                         |
+| ------------------ | ------------------- | -------------------------------------------------------------------------------------------- |
+| `example`          | the example's       | An example matched. `x-preman-mock-route` holds its file, root-relative and percent-encoded. |
+| `no-match`         | `404`               | No example matched. The body names the call and up to three routes it nearly hit.            |
+| `ambiguous`        | `500`               | Examples of more than one request matched. The body lists each request and example.          |
+| `unmatched-answer` | `--unmatched`       | No example matched and `--unmatched` was given.                                              |
+| `refused`          | `421`, `413`, `403` | A foreign `Host`, a body over 32 MiB, or the journal called from another machine.            |
+| `preflight`        | `204`               | A CORS preflight no example routes `OPTIONS` for.                                            |
+| `journal`          | varies              | A call under `/__preman/`.                                                                   |
+
+A route it nearly hit is one with the same path and another method, the same path in another case,
+a path one segment longer or shorter, or the same path where a query parameter or a header ruled
+the example out:
+
+```json
+{
+  "error": "no example matches DELETE /login",
+  "method": "DELETE",
+  "path": "/login",
+  "near": [{ "method": "POST", "path": "/login", "request": "admin/Login (http-request)" }]
+}
+```
+
+An example's answer drops the saved `content-length`, `transfer-encoding`, `content-encoding` and
+`connection` headers and writes its own length. Without a saved `content-type`, the body type sets
+one. A call with an `Origin` header gets `access-control-allow-origin` back, so a page can read the
+answer.
+
+### Templates
+
+An example's body and header values are filled from the call on every answer, with Postman's forms:
+
+| Token                                | Value                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `{{name}}`                           | The segment a `{{name}}` or `:name` route segment matched.                                                                      |
+| `{{$body}}`, `{{$body 'path'}}`      | The call's JSON body, or the value at a dot path in it (`'user.id'`, `'items.0'`): a string as its text, anything else as JSON. |
+| `{{$queryParams 'name'}}`            | A query parameter of the call.                                                                                                  |
+| `{{$headers 'name'}}`                | A header of the call, in any case.                                                                                              |
+| `{{$pathSegments 'n'}}`              | The call's `n`th path segment, from `0`.                                                                                        |
+| `{{$randomUUID}}`, `{{$timestamp}}`… | Postman's dynamic variables, new on every answer.                                                                               |
+
+Each lookup takes a default as a second argument, used when the call has no such value:
+`{{$body 'user.name' 'guest'}}`. A token preman does not know, or one left unclosed, is answered as
+written.
+
+### The journal
+
+The listener serves its own recent calls under `/__preman/`, so a test can assert that a call
+arrived without a sleep. Only calls from this machine are answered; another machine gets `403`.
+
+| Call                     | Answer                                                                  |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `GET /__preman/calls`    | `{"calls": [...]}`, oldest first, the last 1000 calls of this listener. |
+| `DELETE /__preman/calls` | `204`. The journal is empty; the history keeps its copy.                |
+| `GET /__preman/routes`   | The route table, as `mock routes --json` prints it.                     |
+
+`GET /__preman/calls` takes `method`, `path` (exact, or a prefix ending in `*`), `since` (only calls
+after this id), `limit`, and `wait` (milliseconds, at most 30000). With `wait`, the answer is held
+until a call that passes the other filters arrives, or the time is up and the answer is
+`{"calls": []}`. A journal call is not itself kept. Each call is the same object `mock --json`
+prints: `id`, `at`, `method`, `path`, `query`, `headers`, `body` with `bodyEncoding` (`text` or
+`base64`), `bodySize`, `clipped`, `remote`, `answer`, `status`, `durationMs` and `response`.
+
+### What is kept
+
+Every call the mock answers, the journal's aside, is kept in `history.sqlite` with the answer it
+got: the newest 1000 calls and 64 MiB per workspace, a body clipped at 1 MiB. `PREMAN_HISTORY=off`,
+or history turned off in the app, keeps them only in the running mock's journal.
+
+### Saving an example
+
+`preman run <request> --save-example <name>` sends one HTTP request and writes what came back as
+`<name>.example.yaml` beside it: the request's own method, URL, headers, query and body, and the
+response's status, headers and body. The desktop's Save as example writes the same file from a
+response or from a captured call. The file is new and written atomically; the request file is not
+touched; a name the request's examples already use is refused with a free one suggested; and the
+new example goes after the others by `order`, so the default answer stays what it was. A folder, a
+collection or a gRPC request is exit `1`, as is a request that got no response.
+
+### Code mocks
+
+A code mock is Postman 12's mock written as a script, read from Postman's own files (record 126):
+
+```text
+postman/mocks/<folder>/config.yaml        or config.yml: the manifest
+postman/mocks/<folder>/default.js         the default scenario's script
+postman/mocks/<folder>/<scenario>.js      one per other scenario
+postman/.dependencies/mocks/…             mocks pulled in as dependencies, run but never edited
+```
+
+The manifest needs `name`. preman reads `slug`, `id`, `port`, `enableSession` and `scenarios`, each
+scenario with `name`, `path` (or `handler`), `default` and `conditions`. A scenario without a path
+runs `./<name>.js`, the default `./default.js`; a repeated name is dropped with a warning; the first
+scenario marked `default: true`, else the first, is the default. preman never writes on reading: a
+manifest without an `id` stays without one, and the key preman files the mock's state under is its
+folder instead. The old flat `<name>.mock.json` files are a `mock-legacy` lint warning, not run.
+
+`mock <mock>` takes a mock's `slug`, folder name or `name`, in that order; a name two mocks share,
+or one that names both a code mock and requests, is exit `1` listing them. The mock listens on the
+manifest's `port`, else the first free port from 4500, unless `--port` says otherwise, and sets
+`process.env.PORT` to it. It prints
+`listening on http://127.0.0.1:4500 (code mock cart-api, scenario default, 3 endpoints)` to standard
+error, then a line per call ending with the mock and scenario that answered (`cart-api › flaky,
+error 503`), and under it what the script wrote during the call. A saved script or manifest reloads
+the mock between calls; `pm.state` stays, the script's module variables do not, and a script that
+no longer loads keeps the old one answering.
+
+| Call header               | Effect                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-mock-scenario: <name>` | The scenario that answers. Missing or unknown, the default answers; the answer then carries `x-preman-mock-unknown-scenario: <name>`. |
+| `x-mock-session: <name>`  | With `enableSession: true`, the call's own `pm.state`: 1 to 128 letters, digits, `_` or `-`, not `shared`, `seed` or `sim-…`.         |
+
+A script's answer carries `x-preman-mock: script` and `x-preman-mock-scenario`. Before the script
+runs, the scenario's conditions apply, as Postman applies them:
+
+| Condition                                  | Answer                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `rate_limit: {requests_per_minute: n}`     | `429` with `Retry-After` past `n` calls in 60 s, counted per scenario.                                       |
+| `error: {status_code: s}`                  | `s`, with `{"error": {"message": "Service Unavailable", "statusCode": 503}, "scenario": "flaky"}`.           |
+| `chaos: {failure_rate: p, status_code: s}` | `s` (`500` by default) for `p` percent of calls, with `"chaos": true` in the error. `--seed` fixes the dice. |
+| `latency: {delay_ms: n}`                   | The script's answer, `n` ms later.                                                                           |
+
+Another condition is a `mock-condition-unknown` lint warning and does nothing. `overrides.bypass`
+and `origin` are Postman's forwarding to a real API: a `mock-ignored` lint warning, and the script
+answers.
+
+| What the script does                     | Answer                                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| throws, or its promise rejects           | `500` `{"error": "Handler error", "message": "<its message>"}`                                                          |
+| never ends the response                  | `504` `{"error": "Handler did not respond"}`, at once when nothing is left to wait on, else after 30 s with `timeoutMs` |
+| runs 5 s without a pause, or past 64 MiB | `500`; the next call gets the script loaded afresh                                                                      |
+| names a scenario whose file is missing   | `500` `{"error": "scenario_handler_missing", "scenario": "<name>"}`                                                     |
+
+Calls into one code mock run one at a time: a handler that waits on a timer holds the next call
+until it answers. In Postman's Node the next call would run meanwhile. A response is sent whole at
+`res.end()`; chunks written before it are not streamed.
+
+A script runs in the script sandbox with `require` for `assert`, `buffer`, `crypto` (hashes, HMACs,
+random bytes and UUIDs), `events`, `http` (`createServer` only), `path`, `querystring`, `timers`,
+`url` and `util`, with or without `node:`, and the libraries a request script can require. Any other
+`require` keeps the mock from starting, named with its line by `mock list` and as a
+`mock-needs-node` lint warning. `pm` holds `state`, `environment`, `globals` (both start from
+`-e`), `test` and `expect`; `pm.mock` and `pm.datasets` throw. `req.body` is the call's body, read
+whole: parsed JSON for a JSON content type, else text; `data` and `end` events deliver it too.
+
+`pm.state`'s methods all return promises: `get`, `set`, `delete`, `has`, `keys`, `size`, `toObject`,
+`clear`, `reset`, `increment(key, by = 1)` (the new value), `push(key, ...values)` (the new length)
+and `addToSet(key, value)` (whether it was added). A value is JSON, at most 1 MiB, and a session
+holds at most 16 MiB. The values are kept in `history.sqlite` per workspace, mock and session, and
+read when the mock starts; `PREMAN_HISTORY=off` keeps them only while it runs. Clearing the calls
+never clears the state.
+
 ## Exit codes
 
 | Code | Meaning                                                                     |
@@ -716,6 +986,13 @@ includes a run that timed out or was cancelled; `3` a business `return_code`; `4
 `pm.test`. A run that ends idle, with only listening nodes left, is `0`. `flow list`, `kinds`, `runs`
 and `log` use only `0` and `1`; `flow lint` is `1` when any flow it reads has a problem, and a
 warning alone keeps `0`.
+
+`mock` uses `0`, `1` and `2`: `0` when Ctrl-C stopped it, `1` for a bad selector, example file,
+environment or option, and `2` when the port is in use or the address is not available on this
+machine. `mock routes` and `mock calls` use only `0` and `1`; a conflict is printed, not an error,
+and a call that is no longer kept is `1`. A code mock that needs Node, is given a `--scenario` it does
+not have, or whose default script does not load is `1`. `mock list`, `mock endpoints` and `mock state`
+use only `0` and `1`; deleting a key the session does not keep is `1`.
 
 `migrate` uses only `0`, `1`, and `2`. Postman Desktop not running, a missing or ambiguous
 `--workspace`, a missing `--out`, a destination that is not empty, and a name no filesystem accepts
@@ -1367,29 +1644,39 @@ by an `EngineResponse` with the same `id`, either `{ id, ok: true, data }` or
 The details are carried, never dropped: a window that shows only the first line of an engine error
 is worse than the CLI.
 
-| Kind                                                     | Resolves to                 | Purpose                                                           |
-| -------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------- |
-| `catalog`                                                | `Catalog`                   | The whole tree; pushed again on change                            |
-| `read-node`                                              | `NodeDocument`              | One request, group, or environment file, raw text and parsed      |
-| `write-node`                                             | `NodeDocument`              | Apply `FieldEdit[]`; comments and key order survive               |
-| `write-text`                                             | `NodeDocument`              | Replace the file from the raw YAML tab                            |
-| `mutate`                                                 | `MutateResult`              | Create, duplicate, rename, move, delete, reorder                  |
-| `run`                                                    | `{ runId }`                 | Acknowledged before it starts; results arrive as pushes           |
-| `cancel`                                                 | `null`                      | Cancel a run by `runId`                                           |
-| `variables`, `write-variable`                            | `VariableView`              | The resolved layers, and a write that returns the re-read view    |
-| `preview`                                                | `TextPreview`               | What a text becomes on the next run, and the tokens it misses     |
-| `plan-command`                                           | `CommandPlan`               | A request as a cURL or grpcurl command                            |
-| `run-report`                                             | `RunReportText`             | A finished run as `json` or `junit` text                          |
-| `list-methods`                                           | `MethodChoices`             | The declared protos' methods, plus the request's own proto        |
-| `message-skeleton`                                       | `string`                    | A request's body from the schema Send uses, `{{token}}` filled in |
-| `check-text`                                             | `TextProblem[]`             | Where an editor's text fails the parse `preman lint` runs on it   |
-| `specs`, `collect-protos`                                | see `specs.rs`              | The declared protos and their links; the protos under a directory |
-| `plan-specs`, `plan-conversion`                          | see `specs.rs`              | What declaring protos would write, without writing it             |
-| `apply-specs`, `remove-spec`, `link-checkout`            | see `specs.rs`              | Write a plan, remove a declaration, point a shared link           |
-| `plan-import`                                            | `ImportPlan`                | What a pasted cURL or grpcurl command would write                 |
-| `grep`                                                   | `GrepResult`                | Search the workspace                                              |
-| `git-status`                                             | `GitStatus`                 | The tree's decorations                                            |
-| `body-head`, `-window`, `-search`, `-format`, `-release` | `BodyHead`, `BodyWindow`, … | Read a response body that never traveled whole                    |
+| Kind                                                     | Resolves to                              | Purpose                                                                              |
+| -------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `catalog`                                                | `Catalog`                                | The whole tree; pushed again on change                                               |
+| `read-node`                                              | `NodeDocument`                           | One request, group, or environment file, raw text and parsed                         |
+| `write-node`                                             | `NodeDocument`                           | Apply `FieldEdit[]`; comments and key order survive                                  |
+| `write-text`                                             | `NodeDocument`                           | Replace the file from the raw YAML tab                                               |
+| `mutate`                                                 | `MutateResult`                           | Create, duplicate, rename, move, delete, reorder                                     |
+| `run`                                                    | `{ runId }`                              | Acknowledged before it starts; results arrive as pushes                              |
+| `cancel`                                                 | `null`                                   | Cancel a run by `runId`                                                              |
+| `variables`, `write-variable`                            | `VariableView`                           | The resolved layers, and a write that returns the re-read view                       |
+| `preview`                                                | `TextPreview`                            | What a text becomes on the next run, and the tokens it misses                        |
+| `plan-command`                                           | `CommandPlan`                            | A request as a cURL or grpcurl command                                               |
+| `run-report`                                             | `RunReportText`                          | A finished run as `json` or `junit` text                                             |
+| `list-methods`                                           | `MethodChoices`                          | The declared protos' methods, plus the request's own proto                           |
+| `message-skeleton`                                       | `string`                                 | A request's body from the schema Send uses, `{{token}}` filled in                    |
+| `check-text`                                             | `TextProblem[]`                          | Where an editor's text fails the parse `preman lint` runs on it                      |
+| `specs`, `collect-protos`                                | see `specs.rs`                           | The declared protos and their links; the protos under a directory                    |
+| `plan-specs`, `plan-conversion`                          | see `specs.rs`                           | What declaring protos would write, without writing it                                |
+| `apply-specs`, `remove-spec`, `link-checkout`            | see `specs.rs`                           | Write a plan, remove a declaration, point a shared link                              |
+| `plan-import`                                            | `ImportPlan`                             | What a pasted cURL or grpcurl command would write                                    |
+| `grep`                                                   | `GrepResult`                             | Search the workspace                                                                 |
+| `git-status`                                             | `GitStatus`                              | The tree's decorations                                                               |
+| `body-head`, `-window`, `-search`, `-format`, `-release` | `BodyHead`, `BodyWindow`, …              | Read a response body that never traveled whole                                       |
+| `mock-start`, `mock-stop`                                | `MockState`                              | Start or stop the workspace's mock server; a failed start is a `failed` state        |
+| `mock-status`, `mock-routes`                             | `MockStatus`, `MockRouteTable`           | The state with the calls kept since it started; the route table                      |
+| `mock-call`, `mock-clear`                                | `CapturedCall`, `null`                   | One kept call by `callId`, its bodies cut at 256 KB; forget the kept calls           |
+| `save-example`                                           | `SavedExample`                           | Write a response or a captured call as a new example of a request                    |
+| `code-mocks`                                             | `CodeMockList`                           | The code mocks and the files that are not one                                        |
+| `code-mock-start`, `code-mock-stop`                      | `CodeMockState`                          | Start or stop one code mock, by `mock` key; the shell fills `kept` from the history  |
+| `code-mock-status`, `code-mock-call`, `code-mock-clear`  | `CodeMockStatus`, `CapturedCall`, `null` | Its state, calls and log lines; one call; forget the calls                           |
+| `code-mock-state-read`, `-delete`, `-clear`              | `MockStateValue[]`, `bool`, count        | Its `pm.state`; `null` from a stopped mock, which the shell answers from the history |
+| `code-mock-source`, `code-mock-save`                     | `CodeMockSource`, file                   | Read or write a scenario's script; saving reloads a running mock                     |
+| `code-mock-create`, `code-mock-add-scenario`             | `CodeMock`                               | Make a mock folder, or a scenario with a copy of the default script                  |
 
 A response body stays in the engine's body store and is addressed by handle. The page asks for
 64KB windows of it, so a 200MB response never crosses into the window whole.
@@ -1399,14 +1686,20 @@ A response body stays in the engine's body store and is addressed by handle. The
 An `EnginePush` is unsolicited and has no `id`; the shell emits it to the page as the
 `engine-push` event.
 
-| Push              | Meaning                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| `run-event`       | One `RunEvent`; see below                                                            |
-| `run-done`        | The terminal signal for a run, with `warnings`, `cancelled`, and an optional `error` |
-| `catalog`         | The tree, re-read after the workspace changed on disk                                |
-| `external-change` | Node ids whose files changed outside the app                                         |
-| `git-status`      | The decorations, re-read; a branch switch changes every row at once                  |
-| `degraded`        | The workspace did not open, or the watcher cannot do its job                         |
+| Push                                | Meaning                                                                                                  |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `run-event`                         | One `RunEvent`; see below                                                                                |
+| `run-done`                          | The terminal signal for a run, with `warnings`, `cancelled`, and an optional `error`                     |
+| `catalog`                           | The tree, re-read after the workspace changed on disk                                                    |
+| `external-change`                   | Node ids whose files changed outside the app                                                             |
+| `git-status`                        | The decorations, re-read; a branch switch changes every row at once                                      |
+| `degraded`                          | The workspace did not open, or the watcher cannot do its job                                             |
+| `mock-state`                        | The mock server started, stopped, failed, or reloaded its routes                                         |
+| `mock-calls`                        | Calls the mock server answered, in batches of at most 500 every 32 ms; the page gets them without bodies |
+| `code-mocks`                        | The code mocks, re-read after a file under `postman/mocks/` changed                                      |
+| `code-mock-state`                   | A code mock started, stopped or failed                                                                   |
+| `code-mock-calls`, `code-mock-logs` | A code mock's calls and the lines its script wrote outside a call, batched as `mock-calls` is            |
+| `code-mock-state-changed`           | One `pm.state` change, which the shell writes to the history                                             |
 
 `run-done` always arrives, and `run-end` does not: a selector that resolves to nothing fails before
 the runner emits any event at all. Anything waiting on a run waits for `run-done`.

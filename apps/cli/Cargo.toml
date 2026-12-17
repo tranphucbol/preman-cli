@@ -23,6 +23,8 @@ preman-flow.workspace = true
 preman-grpc.workspace = true
 preman-history.workspace = true
 preman-http.workspace = true
+preman-mock.workspace = true
+preman-mock-js.workspace = true
 preman-postman.workspace = true
 preman-protobuf.workspace = true
 preman-report.workspace = true
@@ -36,7 +38,7 @@ inquire = { version = "0.9", default-features = false, features = ["crossterm"] 
 regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
-tokio = { workspace = true, features = ["rt", "net", "time"] }
+tokio = { workspace = true, features = ["rt", "net", "time", "signal"] }
 url.workspace = true
 
 [dev-dependencies]

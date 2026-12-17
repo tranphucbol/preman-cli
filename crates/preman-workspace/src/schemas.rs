@@ -288,6 +288,38 @@ pub static KAFKA_REQUEST: Schema = Object(&[
     ),
 ]);
 
+/// Postman's v3 `http-example` file (plan mock-server, decision 2). `request` is what the
+/// example was saved from; `response` is what a mock answers. `statusCode` is the one field a
+/// mock cannot do without.
+pub static HTTP_EXAMPLE: Schema = Object(&[
+    field("$kind", Literal("http-example")),
+    optional("name", Str),
+    optional("description", Str),
+    optional(
+        "request",
+        Object(&[
+            optional("method", Str),
+            optional("url", Str),
+            optional("headers", key_value_source!()),
+            optional("queryParams", key_value_source!()),
+            optional("body", Record(&Unknown)),
+        ]),
+    ),
+    field(
+        "response",
+        Object(&[
+            field("statusCode", Num),
+            optional("statusText", Str),
+            optional("headers", key_value_source!()),
+            optional(
+                "body",
+                Object(&[optional("type", Str), optional("content", Unknown)]),
+            ),
+        ]),
+    ),
+    optional("order", Num),
+]);
+
 pub static OTHER_REQUEST: Schema = Object(&[
     field("$kind", Str),
     optional("name", Str),

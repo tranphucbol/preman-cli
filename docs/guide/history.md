@@ -91,6 +91,13 @@ were not kept. The newest 100 flow runs of a workspace are kept, inside the same
 that look like credentials are masked in what a listening node received. `preman flow runs` lists
 them and `preman flow log` reads one back; see [the CLI](cli.md#flows).
 
+Every call a [mock server](mock.md) receives, from the app or from `preman mock`, is kept in the
+same file with the answer it got: the newest 1000 calls and 64 MB of them per workspace, apart from
+the limits above, each body cut at 1 MB. `preman mock calls` lists them, and clearing a workspace's
+history clears them too. With history off, or `PREMAN_HISTORY=off` for `preman mock`, a running
+mock still holds its last 1000 calls in memory, for its pane and its journal, and nothing reaches
+the file.
+
 Untick **Record history** and nothing new is kept, from the app or the CLI; what is kept stays
 until you clear it.
 

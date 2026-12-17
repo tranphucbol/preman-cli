@@ -1,0 +1,5 @@
+name: Node only
+slug: node-only
+scenarios:
+  - name: default
+    path: ./default.js

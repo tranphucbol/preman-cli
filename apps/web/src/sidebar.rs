@@ -32,7 +32,7 @@ use crate::search_pane::{SearchPane, SearchStore};
 use crate::session::{Ask, FlowDrop, ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::AppearanceStore;
 use crate::sidebar_flows::FlowsSection;
-use crate::sidebar_sections::{AgentsSection, EnvironmentsSection, Section, SectionToggle};
+use crate::sidebar_sections::{AgentsSection, EnvironmentsSection, MockSection, Section, SectionToggle};
 use crate::workspace::{Status, WorkspaceStore};
 
 /// Rows mounted beyond each edge of the viewport, so a fast scroll does not show a gap.
@@ -170,6 +170,7 @@ pub fn Sidebar() -> Element {
         FlowsSection {}
         EnvironmentsSection {}
         AgentsSection {}
+        MockSection {}
     }
 }
 

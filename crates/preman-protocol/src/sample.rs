@@ -1,5 +1,10 @@
 //! Catalogs to show before there is an engine to build one.
 
+use crate::mock::{
+    AmbiguousCandidate, AnswerKind, BodyEncoding, CapturedCall, CapturedHeader, CapturedResponse, MOCK_PREVIEW_BYTES,
+    MockConflict, MockRoute, MockRouteExample, MockRouteTable, MockSettings, MockState, MockStatus, SavedExample,
+    mock_summary,
+};
 use crate::{
     Catalog, CatalogNode, CatalogNodeKind, CatalogProtocol, DocumentKind, EnginePush, FieldKind, FieldShape,
     MessageFields, MessageShape, NodeDocument, ORDER_STEP, SnapshotEnvironment, VariableBinding, VariableLayer,
@@ -490,6 +495,226 @@ pub fn variables(environment: Option<&str>) -> VariableView {
         environment: environment.map(str::to_owned),
         layers,
         bindings,
+    }
+}
+
+/// The port the mock sample says is busy, so the window's banner can be shown without a socket.
+pub const MOCK_BUSY_PORT: u16 = 4010;
+const MOCK_ADDRESS: &str = "127.0.0.1:53412";
+const MOCK_SESSION: &str = "mock-sample";
+const MOCK_AT: u64 = 1_765_634_551_204;
+const ADMIN: &str = "postman/collections/admin";
+
+/// The mock server of the `http-ws` sample, listening with a few calls in: what `MockStatus`
+/// answers before there is an engine.
+pub fn mock_status() -> MockStatus {
+    MockStatus {
+        state: mock_listening(None),
+        calls: mock_calls().into_iter().map(mock_summary).collect(),
+    }
+}
+
+/// What starting the sample's mock ends in: [`MOCK_BUSY_PORT`] is taken, any other port listens.
+pub fn mock_start(settings: &MockSettings) -> MockState {
+    match settings.port {
+        Some(MOCK_BUSY_PORT) => MockState::Failed {
+            message: format!("port {MOCK_BUSY_PORT} is in use"),
+            details: vec!["pick another with --port, or --port auto".to_owned()],
+            busy_port: Some(MOCK_BUSY_PORT),
+        },
+        Some(port) => mock_listening(Some(port)),
+        None => mock_listening(None),
+    }
+}
+
+fn mock_listening(port: Option<u16>) -> MockState {
+    MockState::Listening {
+        address: port.map_or_else(|| MOCK_ADDRESS.to_owned(), |port| format!("127.0.0.1:{port}")),
+        session: MOCK_SESSION.to_owned(),
+        routes: 4,
+        conflicts: 1,
+        moved_from: None,
+    }
+}
+
+/// One of the sample's calls, whole.
+pub fn mock_call(id: u64) -> Option<CapturedCall> {
+    mock_calls().into_iter().find(|call| call.id == id)
+}
+
+/// What Save as example would have written for the sample, which keeps no files.
+pub fn saved_example(node_id: &str, name: &str) -> SavedExample {
+    let stem = node_id
+        .rsplit('/')
+        .next()
+        .unwrap_or(node_id)
+        .trim_end_matches(".request.yaml");
+    let dir = node_id.rsplit_once('/').map_or("", |(dir, _)| dir);
+    SavedExample {
+        file: format!("{dir}/.resources/{stem}.resources/examples/{name}.example.yaml"),
+        name: name.to_owned(),
+        request: format!("admin/{stem}"),
+    }
+}
+
+/// The sample's routes: Login's two examples, Profile's, and Side Login and Callback Login both on
+/// `GET /profile`, which conflict.
+pub fn mock_routes() -> MockRouteTable {
+    let route = |method: &str, path: &str, request: &str, examples: &[(&str, u16)]| MockRoute {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        request: format!("admin/{request} (http-request)"),
+        request_file: format!("{ADMIN}/{request}.request.yaml"),
+        examples: examples
+            .iter()
+            .map(|(name, status)| MockRouteExample {
+                name: (*name).to_owned(),
+                status: *status,
+                file: format!("{ADMIN}/.resources/{request}.resources/examples/{name}.example.yaml"),
+            })
+            .collect(),
+    };
+    let candidate = |request: &str, example: &str| AmbiguousCandidate {
+        request: format!("admin/{request} (http-request)"),
+        example: example.to_owned(),
+    };
+    MockRouteTable {
+        routes: vec![
+            route(
+                "POST",
+                "/login",
+                "Login",
+                &[("Signed in", 200), ("Wrong password", 401)],
+            ),
+            route("GET", "/profile?tab=main", "Profile", &[("Main tab", 200)]),
+            route("GET", "/profile", "Side Login", &[("Side", 200)]),
+            route("GET", "/profile", "Callback Login", &[("Callback", 200)]),
+        ],
+        conflicts: vec![MockConflict {
+            method: "GET".to_owned(),
+            path: "/profile".to_owned(),
+            candidates: vec![candidate("Side Login", "Side"), candidate("Callback Login", "Callback")],
+        }],
+        warnings: Vec::new(),
+        without_examples: 5,
+    }
+}
+
+fn mock_calls() -> Vec<CapturedCall> {
+    let example = |request: &str, name: &str| AnswerKind::Example {
+        request_file: format!("{ADMIN}/{request}.request.yaml"),
+        example_file: format!("{ADMIN}/.resources/{request}.resources/examples/{name}.example.yaml"),
+        name: name.to_owned(),
+    };
+    let json = |text: &str| {
+        CapturedResponse::new(
+            vec![header("content-type", "application/json")],
+            text.as_bytes(),
+            MOCK_PREVIEW_BYTES,
+        )
+    };
+    let call = |id: u64,
+                offset: u64,
+                method: &str,
+                target: &str,
+                body: &str,
+                answer: AnswerKind,
+                status: u16,
+                response: &str| {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let mut headers = vec![header("host", MOCK_ADDRESS), header("user-agent", "curl/8.7.1")];
+        if !body.is_empty() {
+            headers.push(header("content-type", "application/json"));
+            headers.push(header("content-length", &body.len().to_string()));
+        }
+        CapturedCall {
+            id,
+            at: MOCK_AT + offset,
+            method: method.to_owned(),
+            path: path.to_owned(),
+            query: query.to_owned(),
+            headers,
+            body: body.to_owned(),
+            body_encoding: BodyEncoding::Text,
+            body_size: body.len() as u64,
+            clipped: false,
+            remote: format!("127.0.0.1:{}", 61_000 + id),
+            answer,
+            status,
+            duration_ms: 0,
+            response: Some(json(response)),
+        }
+    };
+    let ambiguous = AnswerKind::Ambiguous {
+        candidates: vec![
+            AmbiguousCandidate {
+                request: "admin/Side Login (http-request)".to_owned(),
+                example: "Side".to_owned(),
+            },
+            AmbiguousCandidate {
+                request: "admin/Callback Login (http-request)".to_owned(),
+                example: "Callback".to_owned(),
+            },
+        ],
+    };
+    vec![
+        call(
+            1,
+            0,
+            "POST",
+            "/login",
+            r#"{"user":"ada","password":"secret"}"#,
+            example("Login", "Signed in"),
+            200,
+            r#"{"token":"t-1"}"#,
+        ),
+        call(
+            2,
+            184,
+            "GET",
+            "/profile?tab=main",
+            "",
+            example("Profile", "Main tab"),
+            200,
+            r#"{"name":"Ada"}"#,
+        ),
+        call(
+            3,
+            1_813,
+            "GET",
+            "/profile",
+            "",
+            ambiguous,
+            500,
+            r#"{"error":"2 examples answer GET /profile"}"#,
+        ),
+        call(
+            4,
+            9_348,
+            "POST",
+            "/hooks/payment",
+            r#"{"event":"payment.succeeded","transId":"240613000123","amount":150000}"#,
+            AnswerKind::NoMatch,
+            404,
+            r#"{"error":"no example matches POST /hooks/payment"}"#,
+        ),
+        call(
+            5,
+            9_886,
+            "POST",
+            "/login",
+            r#"{"user":"ada","password":"wrong"}"#,
+            example("Login", "Wrong password"),
+            401,
+            r#"{"error":"wrong password"}"#,
+        ),
+    ]
+}
+
+fn header(key: &str, value: &str) -> CapturedHeader {
+    CapturedHeader {
+        key: key.to_owned(),
+        value: value.to_owned(),
     }
 }
 

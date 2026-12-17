@@ -145,7 +145,7 @@ pub struct Topic {
 pub const WORKSPACE_TOPIC: &str = "Workspace";
 /// Tools whose target is not a request: an environment, a variable, a query or a run id under
 /// its own row would read as a request.
-const WORKSPACE_TOOLS: [&str; 8] = [
+const WORKSPACE_TOOLS: [&str; 9] = [
     "select_environment",
     "set_variable",
     "search",
@@ -154,6 +154,7 @@ const WORKSPACE_TOOLS: [&str; 8] = [
     "read_body",
     "read_history",
     "read_flow_run",
+    "read_mock_call",
 ];
 
 /// An agent's calls by the request they were about, the one touched last first. `place` finds a

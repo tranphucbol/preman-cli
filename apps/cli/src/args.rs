@@ -71,6 +71,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     text("delay-request", None),
     many("var", None),
     flag("no-save", None),
+    text("save-example", None),
     flag("descriptor", None),
     text("proto", None),
     many("import-path", None),
@@ -129,30 +130,53 @@ const FLOW_SHARED: &[&str] = &[
     "version",
 ];
 
-/// The one command with options of its own.
+/// `preman mock`'s own options (record 122), known only to `preman mock` as flow's are to flow.
+const MOCK_ONLY: &[OptionSpec] = &[
+    text("port", None),
+    text("host", None),
+    text("delay", None),
+    text("unmatched", None),
+    text("unmatched-body", None),
+    flag("follow", None),
+    text("limit", None),
+    flag("as-command", None),
+    text("scenario", None),
+    text("seed", None),
+    text("session", None),
+];
+
+/// The options of [`OPTIONS`] a mock command reads.
+const MOCK_SHARED: &[&str] = &["dir", "env", "json", "verbose", "help", "version"];
+
+/// The commands with options of their own.
 pub const FLOW_COMMAND: &str = "flow";
+pub const MOCK_COMMAND: &str = "mock";
 
 /// The options one command line is read against.
 #[derive(Clone, Copy)]
 struct Table {
     /// Only these of [`OPTIONS`], or all of them.
     shared: Option<&'static [&'static str]>,
-    extra: &'static [OptionSpec],
+    extra: &'static [&'static [OptionSpec]],
 }
 
 /// Every option of every command: only to find which command a line names.
 const ANY: Table = Table {
     shared: None,
-    extra: FLOW_ONLY,
+    extra: &[FLOW_ONLY, MOCK_ONLY],
 };
-/// Every command but `flow`: `main.ts`'s table as it was.
+/// Every command but `flow` and `mock`: `main.ts`'s table as it was.
 const COMMANDS: Table = Table {
     shared: None,
     extra: &[],
 };
 const FLOW: Table = Table {
     shared: Some(FLOW_SHARED),
-    extra: FLOW_ONLY,
+    extra: &[FLOW_ONLY],
+};
+const MOCK: Table = Table {
+    shared: Some(MOCK_SHARED),
+    extra: &[MOCK_ONLY],
 };
 
 impl Table {
@@ -161,7 +185,7 @@ impl Table {
         OPTIONS
             .iter()
             .filter(move |o| self.shared.is_none_or(|shared| shared.contains(&o.name)))
-            .chain(self.extra)
+            .chain(self.extra.iter().flat_map(|extra| extra.iter()))
     }
 }
 
@@ -364,19 +388,29 @@ fn check(table: Table, token: &Token) -> Result<&'static OptionSpec, String> {
     Ok(spec)
 }
 
-/// The command a line names: its first positional, read with every option known.
-fn names_flow(args: &[String]) -> bool {
-    tokenize(ANY, args)
-        .into_iter()
-        .find_map(|item| match item {
-            Item::Positional(units) => Some(units),
-            Item::Option(_) => None,
-        })
-        .is_some_and(|units| units.iter().copied().eq(FLOW_COMMAND.encode_utf16()))
+/// The options a line is read against, from the command it names: its first positional, read
+/// with every option known.
+fn table_for(args: &[String]) -> Table {
+    let command = tokenize(ANY, args).into_iter().find_map(|item| match item {
+        Item::Positional(units) => Some(units),
+        Item::Option(_) => None,
+    });
+    let names = |name: &str| {
+        command
+            .as_ref()
+            .is_some_and(|units| units.iter().copied().eq(name.encode_utf16()))
+    };
+    if names(FLOW_COMMAND) {
+        FLOW
+    } else if names(MOCK_COMMAND) {
+        MOCK
+    } else {
+        COMMANDS
+    }
 }
 
 pub fn parse_args(args: &[String]) -> Result<Parsed, String> {
-    let table = if names_flow(args) { FLOW } else { COMMANDS };
+    let table = table_for(args);
     let mut parsed = Parsed::default();
     for item in tokenize(table, args) {
         match item {
@@ -512,6 +546,51 @@ mod tests {
         assert_eq!(parsed.strings("input"), ["a=1"]);
         assert_eq!(parsed.strings("reporter"), ["json"]);
         assert!(parsed.flag("follow"));
+    }
+
+    #[test]
+    fn given_mock_options_on_a_mock_line_when_parsed_then_they_are_read() {
+        let parsed = parse_args(&argv(&[
+            "--port",
+            "4010",
+            "mock",
+            "admin",
+            "--host",
+            "0.0.0.0",
+            "--delay",
+            "50",
+            "--unmatched",
+            "200",
+            "-e",
+            "QC",
+            "--json",
+        ]))
+        .unwrap_or_default();
+        assert_eq!(parsed.positionals, ["mock", "admin"]);
+        assert_eq!(parsed.string("port"), Some("4010"));
+        assert_eq!(parsed.string("host"), Some("0.0.0.0"));
+        assert_eq!(parsed.string("delay"), Some("50"));
+        assert_eq!(parsed.string("unmatched"), Some("200"));
+        assert_eq!(parsed.string("env"), Some("QC"));
+        assert!(parsed.flag("json"));
+    }
+
+    #[test]
+    fn given_a_mock_option_on_another_command_when_parsed_then_it_is_unknown() {
+        for option in [
+            "--port",
+            "--host",
+            "--delay",
+            "--unmatched",
+            "--unmatched-body",
+        ] {
+            assert!(
+                error(&["run", "x", option, "y"])
+                    .starts_with(&format!("Unknown option '{option}'.")),
+                "{option}"
+            );
+        }
+        assert!(error(&["mock", "x", "--insecure"]).starts_with("Unknown option '--insecure'."));
     }
 
     #[test]

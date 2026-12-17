@@ -711,7 +711,10 @@ fn entries_value_of<'a, 'js>(
 }
 
 /// `host.urlParse` / `host.urlSet`: WHATWG URL parts from the `url` crate.
-fn url_parts<'js>(ctx: &Ctx<'js>, url: Option<url::Url>) -> rquickjs::Result<Value<'js>> {
+pub(crate) fn url_parts<'js>(
+    ctx: &Ctx<'js>,
+    url: Option<url::Url>,
+) -> rquickjs::Result<Value<'js>> {
     let Some(url) = url else {
         return Ok(Value::new_undefined(ctx.clone()));
     };
@@ -736,7 +739,7 @@ fn url_parts<'js>(ctx: &Ctx<'js>, url: Option<url::Url>) -> rquickjs::Result<Val
     .map(|o| o.into_value())
 }
 
-fn url_set(href: &str, field: &str, value: &str) -> Option<url::Url> {
+pub(crate) fn url_set(href: &str, field: &str, value: &str) -> Option<url::Url> {
     use url::quirks;
     let mut url = url::Url::parse(href).ok()?;
     match field {
@@ -1120,7 +1123,7 @@ impl Sandbox {
 }
 
 /// Globals QuickJS has and a Node vm context does not, from the realm of `ctx`.
-fn remove_engine_globals(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+pub(crate) fn remove_engine_globals(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let globals = ctx.globals();
     for name in ENGINE_ONLY_GLOBALS {
         globals.remove(name)?;

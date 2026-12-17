@@ -1,5 +1,6 @@
 //! The history file (record 095): one SQLite database in the profile, holding every workspace's
-//! entries, their response bodies, the MCP server's activity, and the settings. The app and the
+//! entries, their response bodies, the MCP server's activity, and the settings; flow runs
+//! (`flow_db`) and mock captures (`mock_db`) beside them. The app and the
 //! command line both write it; SQLite's own locking keeps two writers apart.
 //!
 //! A body is a BLOB read a window at a time with `substr`, so the viewer in front of a 10 MB body
@@ -23,9 +24,13 @@ use crate::model::{
 };
 
 /// Bumped with each change to the tables; `migrate` takes an older file forward.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 4;
 /// The version that added flow runs (record 105).
 const FLOWS_VERSION: i64 = 2;
+/// The version that added a mock listener's captured calls (record 122).
+const MOCKS_VERSION: i64 = 3;
+/// The version that added code mocks' state and which mock answered a call (record 126).
+const STATE_VERSION: i64 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long an open waits before trying a held file again.
 const BUSY_RETRY: Duration = Duration::from_millis(10);
@@ -184,6 +189,12 @@ pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     transaction.execute_batch(SCHEMA)?;
     if version < FLOWS_VERSION {
         transaction.execute_batch(super::flow_db::SCHEMA)?;
+    }
+    if version < MOCKS_VERSION {
+        transaction.execute_batch(super::mock_db::SCHEMA)?;
+    }
+    if version < STATE_VERSION {
+        transaction.execute_batch(super::mock_db::STATE_SCHEMA)?;
     }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()
@@ -683,18 +694,21 @@ pub fn delete(connection: &Connection, id: i64) -> rusqlite::Result<usize> {
     Ok(removed)
 }
 
-/// One workspace's entries and activity, or everything when `root` is `None`.
+/// One workspace's entries, activity, flow runs and mock calls, or everything when `root` is
+/// `None`.
 pub fn clear(connection: &Connection, root: Option<&str>) -> rusqlite::Result<()> {
     match root {
         Some(root) => {
             connection.execute("DELETE FROM entries WHERE root = ?1", params![root])?;
             connection.execute("DELETE FROM activity WHERE root = ?1", params![root])?;
             connection.execute("DELETE FROM flow_runs WHERE root = ?1", params![root])?;
+            connection.execute("DELETE FROM mock_calls WHERE root = ?1", params![root])?;
         }
         None => {
             connection.execute("DELETE FROM entries", [])?;
             connection.execute("DELETE FROM activity", [])?;
             connection.execute("DELETE FROM flow_runs", [])?;
+            connection.execute("DELETE FROM mock_calls", [])?;
         }
     }
     vacuum(connection)

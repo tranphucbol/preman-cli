@@ -10,7 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use preman_errors::PremanError;
 use preman_flow::wire::FlowEnvelope;
-use preman_history::{History, HistoryAgent, HistoryVia, Origin, Ports};
+use preman_history::{History, HistoryAgent, HistoryVia, MockStateChange, Origin, Ports};
+use preman_mock::CapturedCall;
+use preman_mock_js::state::{KeptValue, StateChange, StateKeeper};
 use preman_runner::wire::BodyWindow;
 use preman_runner::{BodyStore, RunEvent, RunEventSink};
 
@@ -45,8 +47,12 @@ const AGENT_NAMES: [(&str, &str); 7] = [
 const RUN_TOOL: &str = "run";
 /// The tool an agent's `preman flow run` is recorded under.
 const FLOW_RUN_TOOL: &str = "flow run";
+/// The tool an agent's `preman mock` captures are recorded under.
+const MOCK_TOOL: &str = "mock";
 const RUN_ID_PREFIX: &str = "cli-";
 const FLOW_RUN_ID_PREFIX: &str = "flow-cli-";
+/// One listener start's session, as a run's id is one `preman run`'s.
+const MOCK_SESSION_PREFIX: &str = "mock-cli-";
 
 /// The agent running this process, when one says so or its marker is set; `None` for a person.
 pub fn caller(var: impl Fn(&str) -> Option<String>) -> Option<HistoryAgent> {
@@ -159,35 +165,12 @@ impl Recording {
         tool: &str,
         prefix: &str,
     ) -> Option<Self> {
-        if env(HISTORY_ENV).is_some_and(|value| value.eq_ignore_ascii_case(HISTORY_OFF)) {
-            return None;
-        }
         let bodies = Arc::new(Mutex::new(BodyStore::new()));
-        let ports = CliPorts {
-            bodies: Arc::clone(&bodies),
-            environment,
-            verbose,
-        };
-        let origin = Origin {
-            via: HistoryVia::Cli,
-            agent: caller(env).map(|agent| HistoryAgent {
-                tool: tool.to_owned(),
-                ..agent
-            }),
-        };
-        let (profile, _) = preman_history::profile_dir();
-        let history = History::open(&profile, origin, Arc::new(ports));
-        if !history.enabled() {
-            history.close();
-            return None;
-        }
-        let started = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis());
+        let history = writer(Arc::clone(&bodies), environment, verbose, tool)?;
         Some(Self {
             history: Arc::new(history),
             root: root.to_owned(),
-            run_id: format!("{prefix}{started}"),
+            run_id: format!("{prefix}{}", now_ms()),
             bodies,
         })
     }
@@ -228,9 +211,134 @@ impl Recording {
     }
 }
 
+/// The app's history, opened to write as `tool`; `None` when it is turned off, here or in the
+/// app's Settings → History.
+fn writer(
+    bodies: Arc<Mutex<BodyStore>>,
+    environment: Option<String>,
+    verbose: bool,
+    tool: &str,
+) -> Option<History> {
+    if env(HISTORY_ENV).is_some_and(|value| value.eq_ignore_ascii_case(HISTORY_OFF)) {
+        return None;
+    }
+    let ports = CliPorts {
+        bodies,
+        environment,
+        verbose,
+    };
+    let origin = Origin {
+        via: HistoryVia::Cli,
+        agent: caller(env).map(|agent| HistoryAgent {
+            tool: tool.to_owned(),
+            ..agent
+        }),
+    };
+    let (profile, _) = preman_history::profile_dir();
+    let history = History::open(&profile, origin, Arc::new(ports));
+    if history.enabled() {
+        Some(history)
+    } else {
+        history.close();
+        None
+    }
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis())
+}
+
+/// One `preman mock` listener's recording (record 122): every call it captures, kept in the
+/// workspace's history under one session. Off, the calls live only in the listener's journal.
+pub struct MockRecording {
+    history: Arc<History>,
+    root: String,
+    session: String,
+}
+
+impl MockRecording {
+    pub fn open(root: &str, verbose: bool) -> Option<Self> {
+        let bodies = Arc::new(Mutex::new(BodyStore::new()));
+        let history = writer(bodies, None, verbose, MOCK_TOOL)?;
+        Some(Self {
+            history: Arc::new(history),
+            root: root.to_owned(),
+            session: format!("{MOCK_SESSION_PREFIX}{}", now_ms()),
+        })
+    }
+
+    /// Where the code mock keyed `mock` keeps its `pm.state` (record 126): read as it starts,
+    /// written behind each change.
+    pub fn keeper(&self, mock: &str) -> Arc<dyn StateKeeper> {
+        Arc::new(StateKeeping {
+            history: Arc::clone(&self.history),
+            root: self.root.clone(),
+            mock: mock.to_owned(),
+        })
+    }
+
+    pub fn keep(&self, call: &CapturedCall) {
+        self.history.observe_mock(&self.root, &self.session, call);
+    }
+
+    /// Waits until every call is written, so the process can exit.
+    pub fn finish(&self) {
+        self.history.close();
+    }
+}
+
+/// A code mock's state in the history file.
+struct StateKeeping {
+    history: Arc<History>,
+    root: String,
+    mock: String,
+}
+
+impl StateKeeper for StateKeeping {
+    fn kept(&self) -> Vec<KeptValue> {
+        self.history
+            .mock_state(&self.root, &self.mock, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| {
+                let value = serde_json::from_str(&row.value).ok()?;
+                Some(KeptValue {
+                    session: row.session,
+                    key: row.key,
+                    value,
+                })
+            })
+            .collect()
+    }
+
+    fn changed(&self, change: &StateChange) {
+        self.history.observe_mock_state(
+            &self.root,
+            &MockStateChange {
+                mock: self.mock.clone(),
+                session: change.session.clone(),
+                key: change.key.clone(),
+                value: change.value.as_ref().map(ToString::to_string),
+                at: u64::try_from(now_ms()).unwrap_or(u64::MAX),
+                caused_by: change.caused_by.clone(),
+            },
+        );
+    }
+}
+
+/// What a person sees when the history a command reads is turned off.
+const FLOW_RUNS_KEPT: &str = "turn it on in the app's Settings → History; flow runs are kept there";
+
 /// The app's history, opened to read: what `preman flow runs` and `preman flow log` print.
 /// Reading ignores `PREMAN_HISTORY`, which only keeps a run from being written.
 pub fn reader(verbose: bool) -> Result<History, PremanError> {
+    reader_for(verbose, FLOW_RUNS_KEPT)
+}
+
+/// The same, saying in `detail` what the reader looks for there.
+pub fn reader_for(verbose: bool, detail: &str) -> Result<History, PremanError> {
     let ports = CliPorts {
         bodies: Arc::new(Mutex::new(BodyStore::new())),
         environment: None,
@@ -244,9 +352,7 @@ pub fn reader(verbose: bool) -> Result<History, PremanError> {
     let history = History::open(&profile, origin, Arc::new(ports));
     if !history.enabled() {
         history.close();
-        return Err(PremanError::new("history is turned off").with_details([
-            "turn it on in the app's Settings → History; flow runs are kept there",
-        ]));
+        return Err(PremanError::new("history is turned off").with_details([detail]));
     }
     Ok(history)
 }

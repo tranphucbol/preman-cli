@@ -17,6 +17,7 @@ use protocol::history::{
     HistoryStatus,
 };
 use protocol::mcp::{McpLive, McpSettings, McpStatus, McpUiAnswer};
+use protocol::mock::MockSettings;
 use protocol::scratch::ScratchList;
 use protocol::session::{CreateWorkspaceResult, DiagnosticsInfo, SessionSnapshot, SharedProtoRoot, WorkspaceHandle};
 use protocol::update::UpdateView;
@@ -635,6 +636,24 @@ pub async fn history_clear(root: Option<&str>) -> Result<HistoryStatus, EngineEr
 
 pub async fn history_status() -> Result<HistoryStatus, EngineError> {
     invoke_json("history_status", JsValue::UNDEFINED).await
+}
+
+/// The attached workspace's mock settings, and whether they were stored rather than defaulted:
+/// a stored port is asked for again and moves when it is busy.
+pub async fn mock_settings() -> Result<(MockSettings, bool), EngineError> {
+    invoke_json("mock_settings", JsValue::UNDEFINED).await
+}
+
+#[derive(Serialize)]
+struct MockCallId {
+    id: u64,
+    mock: Option<String>,
+}
+
+/// Keeps a received call as a new request's draft; the draft's node id, for its tab.
+pub async fn mock_open_call(id: u64, mock: Option<String>) -> Result<String, EngineError> {
+    let args = to_js(&MockCallId { id, mock }).map_err(unreachable)?;
+    invoke_json("mock_open_call", args).await
 }
 
 #[derive(Serialize)]

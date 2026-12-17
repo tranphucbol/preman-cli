@@ -21,6 +21,29 @@ pub const SANDBOX_PACKAGES: [&str; 12] = [
     "xml2js",
 ];
 
+/// Node's modules a code mock may `require` (record 126), as preman's own facades of them; the
+/// `node:` prefix is accepted too. Anything else a mock asks for needs Node.
+pub const MOCK_NODE_MODULES: [&str; 10] = [
+    "assert",
+    "buffer",
+    "crypto",
+    "events",
+    "http",
+    "path",
+    "querystring",
+    "timers",
+    "url",
+    "util",
+];
+
+pub const NODE_PREFIX: &str = "node:";
+
+/// Whether a code mock's `require(name)` resolves in preman: a Node facade or a bundled package.
+pub fn mock_can_require(name: &str) -> bool {
+    let bare = name.strip_prefix(NODE_PREFIX).unwrap_or(name);
+    MOCK_NODE_MODULES.contains(&bare) || SANDBOX_PACKAGES.contains(&name)
+}
+
 /// One bundled module: the name `require` takes and the factory source.
 pub struct Bundle {
     pub name: &'static str,
@@ -82,6 +105,18 @@ pub const BUNDLES: [Bundle; 12] = [
 
 /// The pm shim (`js/pm.ts`).
 pub const PM_SOURCE: &str = include_str!("js/pm.js");
+
+/// The Node facade a code mock runs on (`js/mock.ts`, record 126).
+pub const MOCK_SOURCE: &str = include_str!("js/mock.js");
+
+/// What a code mock's `require` says about a module it cannot load.
+pub fn mock_cannot_require(name: &str) -> String {
+    format!(
+        "require(\"{name}\") needs Node: preman's code mocks load {} and {}",
+        MOCK_NODE_MODULES.join(", "),
+        SANDBOX_PACKAGES.join(", ")
+    )
+}
 
 /// `vars/dynamic/index.ts` with faker inside, for [`crate::faker::FakerSource`].
 pub const DYNAMIC_SOURCE: &str = include_str!("js/dynamic.js");

@@ -1,0 +1,19 @@
+name: Cart API
+id: 0b6f2a8e-5d3c-4f7a-9a51-2e8c1d4b7f60
+slug: cart-api
+version: 1
+enableSession: true
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true
+  - name: slow
+    path: ./slow.js
+    conditions:
+      latency:
+        delay_ms: 300
+  - name: flaky
+    path: ./flaky.js
+    conditions:
+      error:
+        status_code: 503

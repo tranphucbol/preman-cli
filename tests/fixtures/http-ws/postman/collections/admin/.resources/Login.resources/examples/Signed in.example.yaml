@@ -1,0 +1,13 @@
+$kind: http-example
+name: Signed in
+request:
+  method: POST
+  url: "{{http_url}}/login"
+response:
+  statusCode: 200
+  headers:
+    content-type: application/json
+  body:
+    type: json
+    content: '{"token":"t-1"}'
+order: 1000

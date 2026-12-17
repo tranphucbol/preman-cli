@@ -549,3 +549,154 @@ fn given_runs_allowed_when_tools_are_listed_then_the_flow_tools_are_there() {
         assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
     }
 }
+
+/// Sends one raw HTTP/1.1 call and answers its status line.
+fn send(address: &str, raw: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.write_all(raw.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn given_an_agent_when_it_starts_the_mock_and_a_call_arrives_then_it_lists_reads_and_stops_it() {
+    let serving = serving_in(false, http_fixture());
+
+    let (started, error) = serving.tool("start_mock", json!({}));
+    assert!(!error, "{started}");
+    assert_eq!(started["state"], "listening", "{started}");
+    // The fixture's examples: Login twice on one route, Profile, Side Login, Callback Login.
+    assert_eq!(started["routes"], 4, "{started}");
+    let address = started["address"].as_str().unwrap().to_owned();
+    let status = send(
+        &address,
+        "POST /login HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer s-1\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"user\":\"a\"}",
+    );
+    assert_eq!(status, "HTTP/1.1 200 OK");
+
+    let (listed, error) = serving.tool("list_mock_calls", json!({}));
+    assert!(!error, "{listed}");
+    let calls = listed["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1, "{listed}");
+    assert_eq!(calls[0]["path"], "/login");
+    assert_eq!(calls[0]["answer"]["kind"], "example");
+    let id = calls[0]["id"].as_u64().unwrap();
+    let (read, error) = serving.tool("read_mock_call", json!({ "id": id }));
+    assert!(!error, "{read}");
+    assert_eq!(read["body"], "{\"user\":\"a\"}");
+    assert_eq!(read["response"]["body"], "{\"token\":\"t-1\"}");
+    let authorization = read["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|header| header["key"] == "authorization")
+        .unwrap();
+    assert_eq!(authorization["value"], protocol::history::MASK);
+    let (stopped, error) = serving.tool("stop_mock", json!({}));
+    assert!(!error, "{stopped}");
+    assert_eq!(stopped["state"], "stopped", "{stopped}");
+    assert_eq!(stopped["calls"], 1, "{stopped}");
+    let (missing, error) = serving.tool("read_mock_call", json!({ "id": id + 1 }));
+    assert!(error, "{missing}");
+}
+
+#[test]
+fn given_runs_turned_off_when_tools_are_listed_then_the_mock_can_be_read_but_not_started() {
+    let serving = serving(false);
+    let mut settings = serving.mcp.settings();
+    settings.allow_run = false;
+    serving.mcp.apply(settings);
+
+    let tools = serving.tools();
+
+    for tool in ["mock_status", "list_mock_calls", "read_mock_call"] {
+        assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
+    for tool in ["start_mock", "stop_mock", "clear_mock_state"] {
+        assert!(!tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
+    for tool in ["list_mocks", "read_mock_state"] {
+        assert!(tools.contains(&tool.to_owned()), "{tool} in {tools:?}");
+    }
+}
+
+#[test]
+fn given_an_agent_when_it_runs_a_code_mock_then_it_reads_its_calls_and_state_and_clears_it() {
+    let serving = serving_in(false, http_fixture());
+
+    let (listed, error) = serving.tool("list_mocks", json!({}));
+    assert!(!error, "{listed}");
+    assert_eq!(listed["example"]["state"], "stopped", "{listed}");
+    let cart = &listed["codeMocks"][0];
+    assert_eq!(cart["mock"], "cart-api", "{listed}");
+    assert_eq!(cart["state"], "stopped", "{listed}");
+    assert_eq!(cart["endpoints"].as_array().unwrap().len(), 3, "{listed}");
+    let (started, error) = serving.tool("start_mock", json!({ "mock": "Cart API", "port": 0 }));
+    assert!(!error, "{started}");
+    assert_eq!(started["state"], "listening", "{started}");
+    assert_eq!(started["scenario"], "default", "{started}");
+    assert_eq!(started["scenarioHeader"], "x-mock-scenario", "{started}");
+    let address = started["address"].as_str().unwrap().to_owned();
+    let status = send(
+        &address,
+        "POST /cart/items HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"sku\":\"a1\"}",
+    );
+    assert_eq!(status, "HTTP/1.1 201 Created");
+
+    let (calls, error) = serving.tool("list_mock_calls", json!({ "mock": "cart-api" }));
+    assert!(!error, "{calls}");
+    let calls = calls["calls"].as_array().unwrap().clone();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["answer"]["kind"], "script");
+    assert_eq!(calls[0]["answer"]["scenario"], "default");
+    let id = calls[0]["id"].as_u64().unwrap();
+    let (read, error) = serving.tool("read_mock_call", json!({ "mock": "cart-api", "id": id }));
+    assert!(!error, "{read}");
+    let notes: Vec<&str> = read["answer"]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|note| note["text"].as_str())
+        .collect();
+    assert!(notes.contains(&"added a1"), "{read}");
+    let (example_calls, error) = serving.tool("list_mock_calls", json!({}));
+    assert!(!error, "{example_calls}");
+    assert_eq!(
+        example_calls["calls"],
+        json!([]),
+        "the example mock's calls stay its own"
+    );
+    let (state, error) = serving.tool("read_mock_state", json!({ "mock": "cart-api" }));
+    assert!(!error, "{state}");
+    assert_eq!(state["values"][0]["key"], "cart", "{state}");
+    assert_eq!(
+        state["values"][0]["value"],
+        json!([{ "sku": "a1", "qty": 1 }]),
+        "{state}"
+    );
+    assert_eq!(state["values"][0]["causedBy"], "POST /cart/items", "{state}");
+    let (cleared, error) = serving.tool("clear_mock_state", json!({ "mock": "cart-api", "key": "cart" }));
+    assert!(!error, "{cleared}");
+    assert_eq!(cleared["deleted"], 1, "{cleared}");
+    let (state, _) = serving.tool("read_mock_state", json!({ "mock": "cart-api" }));
+    assert_eq!(state["values"], json!([]), "{state}");
+    let (stopped, error) = serving.tool("stop_mock", json!({ "mock": "cart-api" }));
+    assert!(!error, "{stopped}");
+    assert_eq!(stopped["state"], "stopped", "{stopped}");
+    let (status, _) = serving.tool("mock_status", json!({}));
+    assert_eq!(status["codeMocks"][0]["mock"], "cart-api", "{status}");
+    assert_eq!(status["codeMocks"][0]["state"], "stopped", "{status}");
+}
+
+#[test]
+fn given_a_name_no_code_mock_has_when_an_agent_starts_it_then_the_answer_lists_the_mocks() {
+    let serving = serving_in(false, http_fixture());
+
+    let (refused, error) = serving.tool("start_mock", json!({ "mock": "billing" }));
+
+    assert!(error, "{refused}");
+    let text = refused.as_str().unwrap_or_default();
+    assert_eq!(text, "no code mock named \"billing\"\ncode mocks: cart-api");
+}

@@ -7,18 +7,26 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use protocol::MutateOp;
 use protocol::mcp::{McpCall, McpState};
+use protocol::mock::CodeMock;
 
 use crate::agent_window::AgentsStore;
+use crate::code_mock_pane::{CodeMockStore, ask_new_mock};
+use crate::controls::{CopyButton, CopyRead};
 use crate::dom;
 use crate::fold::use_fold;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::mcp_chip::AGENTS_SECTION_ID;
 use crate::menu::{ContextMenu, Entry};
+use crate::method::method_class;
+use crate::mock_pane::{MockStore, sidebar_state};
 use crate::model::agents::{self, Agent, RECENT_MS, Topic};
+use crate::model::code_mock::code_sidebar_words;
+use crate::model::mock::{address_url, state_tag};
 use crate::popover::{Align, Anchor};
 use crate::session::{Ask, Overlay, SessionStore, open_node};
 use crate::workspace::WorkspaceStore;
+use futures_util::FutureExt;
 
 pub(crate) const HEADER: &str = "flex h-tab shrink-0 items-center gap-1 px-2";
 const TOGGLE: &str = "flex min-w-0 items-center gap-1 rounded-sm text-xs font-medium text-ink-dim hover:text-ink";
@@ -73,6 +81,7 @@ pub enum Section {
     Flows,
     Environments,
     Agents,
+    Mock,
 }
 
 impl Section {
@@ -82,6 +91,7 @@ impl Section {
             Section::Flows => "flows",
             Section::Environments => "environments",
             Section::Agents => "agents",
+            Section::Mock => "mock",
         }
     }
 
@@ -92,6 +102,7 @@ impl Section {
             Section::Flows => sections.flows,
             Section::Environments => sections.environments,
             Section::Agents => sections.agents,
+            Section::Mock => sections.mock,
         }
     }
 
@@ -103,6 +114,7 @@ impl Section {
             Section::Flows => &mut sections.flows,
             Section::Environments => &mut sections.environments,
             Section::Agents => &mut sections.agents,
+            Section::Mock => &mut sections.mock,
         };
         *open = !*open;
     }
@@ -412,6 +424,161 @@ pub fn AgentsSection() -> Element {
                         for agent in list {
                             AgentRows { key: "{agent.name}", agent, now }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The mocks: the example mock's one row (its state and, while it listens, its address to copy),
+/// then each code mock under `postman/mocks/` with the endpoints its script names (record 126).
+/// A row opens its pane, where Start and Stop live.
+#[component]
+pub fn MockSection() -> Element {
+    let layout = use_context::<LayoutStore>();
+    let session = use_context::<SessionStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let mock = use_context::<MockStore>();
+    let code = use_context::<CodeMockStore>();
+    let fold = use_fold(Section::Mock.open(layout));
+    let state = mock.state.read().clone();
+    let (dot, words) = sidebar_state(&state, mock.host_failure.read().is_some());
+    let address = state.address().map(address_url);
+    let overlay_now = session.overlay.read().clone();
+    let viewed = matches!(overlay_now, Some(Overlay::Mock { .. }));
+    let open_key = match &overlay_now {
+        Some(Overlay::CodeMock { key }) => Some(key.clone()),
+        _ => None,
+    };
+    let closed = workspace.root.read().is_none();
+    let mocks = code
+        .list
+        .read()
+        .as_ref()
+        .map(|list| list.mocks.clone())
+        .unwrap_or_default();
+    let listed = !mocks.is_empty();
+    let read: CopyRead = {
+        let address = address.clone();
+        Callback::new(move |()| {
+            let address = address.clone();
+            async move { address }.boxed_local()
+        })
+    };
+    let open_code = move |key: String| {
+        let mut overlay = session.overlay;
+        overlay.set(Some(Overlay::CodeMock { key }));
+    };
+    rsx! {
+        section { id: "sidebar-mock", class: if fold.present() && listed { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Mocks",
+            div { class: HEADER,
+                SectionToggle { section: Section::Mock, label: "Mocks" }
+                div { class: "flex-1" }
+                button {
+                    r#type: "button",
+                    id: "sidebar-new-mock",
+                    class: NEW_FLOW_BUTTON,
+                    aria_label: NEW_MOCK,
+                    title: NEW_MOCK,
+                    disabled: closed,
+                    onclick: move |_| ask_new_mock(session, open_code),
+                    {glyph(icons::ADD, ICON_SIZE, "")}
+                }
+            }
+            if fold.present() {
+                div {
+                    class: if fold.moving() { LIST_MOVING } else { LIST },
+                    onmounted: move |event| fold.mounted(&event),
+                    if closed {
+                        p { class: EMPTY, "No workspace is open." }
+                    } else {
+                        div { class: if viewed { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
+                            button {
+                                r#type: "button",
+                                id: "sidebar-mock-row",
+                                class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
+                                aria_current: viewed.then_some("true"),
+                                "data-mock-state": "{state_tag(&state).0}",
+                                onclick: move |_| {
+                                    let mut overlay = session.overlay;
+                                    overlay.set(Some(Overlay::Mock { focus: None }));
+                                },
+                                aria_label: "{EXAMPLES}: {words}",
+                                title: "{words}",
+                                span { class: LEAD, style: LEAD_WIDTH,
+                                    {glyph(icons::BROADCAST, ICON_SIZE, "text-glyph")}
+                                }
+                                span { class: NAME, "{EXAMPLES}" }
+                                span { class: "{STATUS_DOT} {dot}", aria_hidden: "true" }
+                            }
+                            if address.is_some() {
+                                CopyButton { label: "Copy address", read }
+                            }
+                        }
+                        for each in mocks {
+                            CodeMockRows {
+                                key: "{each.key}",
+                                open: open_key.as_deref() == Some(each.key.as_str()),
+                                mock: each,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+const NEW_MOCK: &str = "New mock";
+const EXAMPLES: &str = "Examples";
+const STATUS_DOT: &str = "size-1.5 shrink-0 rounded-full";
+
+/// One code mock's row, then a row per `// @endpoint` its default script names.
+#[component]
+fn CodeMockRows(mock: CodeMock, open: bool) -> Element {
+    let session = use_context::<SessionStore>();
+    let (dot, words) = code_sidebar_words(&mock);
+    let key = mock.key.clone();
+    let opened = move |_| {
+        let mut overlay = session.overlay;
+        overlay.set(Some(Overlay::CodeMock { key: key.clone() }));
+    };
+    rsx! {
+        div {
+            id: "sidebar-code-mock-{mock.name}",
+            class: if open { "{ROW} bg-selected" } else { "{ROW} hover:bg-hover" },
+            button {
+                r#type: "button",
+                class: "flex h-full min-w-0 flex-1 items-center gap-1.5 text-left",
+                aria_current: open.then_some("true"),
+                aria_label: "{mock.name}: {words}",
+                title: "{words}",
+                "data-code-mock": "{mock.name}",
+                onclick: opened.clone(),
+                span { class: LEAD, style: LEAD_WIDTH,
+                    {glyph(icons::CODE, ICON_SIZE, "text-glyph")}
+                }
+                span { class: NAME, "{mock.name}" }
+                span { class: "{STATUS_DOT} {dot}", aria_hidden: "true" }
+            }
+        }
+        for endpoint in mock.endpoints.iter() {
+            {
+                let shown = format!("{} {}", endpoint.method, endpoint.path);
+                let method = endpoint.method.clone();
+                let path = endpoint.path.clone();
+                rsx! {
+                    button {
+                        key: "{shown}",
+                        r#type: "button",
+                        class: "{ROW} hover:bg-hover",
+                        style: TOPIC_INDENT,
+                        title: "{shown}",
+                        "data-endpoint": "{shown}",
+                        onclick: opened.clone(),
+                        span { class: "{LEAD} {method_class(Some(&method))}", style: LEAD_WIDTH, "{method}" }
+                        span { class: "min-w-0 flex-1 truncate font-mono text-2xs text-ink-dim", "data-path": "", "{path}" }
                     }
                 }
             }

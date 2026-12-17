@@ -270,10 +270,16 @@ describe("the app's lifecycle and the data it keeps", () => {
 
     // The picker lists both, newest first, and switching reads the other's session.
     await browser.$("#workspace-picker").click();
-    const names = await browser.execute(() =>
-      [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent ?? ""),
-    );
-    expect(names.slice(0, 2).map((name) => name.trim())).toEqual([basename(payments), basename(other)]);
+    // The menu renders a frame after the click; reading it at once can find it empty.
+    const menuNames = () =>
+      browser.execute(() =>
+        [...document.querySelectorAll("[role=menuitem]")].map((item) => (item.textContent ?? "").trim()),
+      );
+    await browser.waitUntil(async () => (await menuNames()).length >= 2, {
+      timeoutMsg: "the workspace menu never listed both workspaces",
+    });
+    const names = await menuNames();
+    expect(names.slice(0, 2)).toEqual([basename(payments), basename(other)]);
     for (const item of await browser.$$("[role=menuitem]")) {
       if ((await item.getText()).startsWith(basename(other))) {
         await item.click();

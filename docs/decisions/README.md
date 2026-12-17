@@ -135,7 +135,12 @@ code, each naming the ADRs it came from.
 | [119](119-readme-gifs-are-painted-in-catppuccin.md)                        | The README GIFs are painted in Catppuccin                                                  |
 | [120](120-the-website-is-built-from-the-guide.md)                          | The website is built from the guide                                                        |
 | [121](121-the-editors-suggest-what-the-engine-knows.md)                    | The editors suggest what the engine knows                                                  |
+| [122](122-one-local-listener-mocks-and-captures.md)                        | One local listener mocks examples and captures calls                                       |
 | [123](123-lint-checks-what-the-runner-parses-and-the-editor-asks.md)       | Lint checks what the runner parses, and the editor asks the engine                         |
+| [124](124-kafka-on-rskafka-without-a-consumer-group.md)                    | Kafka on rskafka, read without a consumer group, in bounded memory                         |
+| [125](125-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
+| [126](126-code-mocks-run-postmans-scripts-in-the-sandbox.md)               | Code mocks run Postman's scripts in preman's sandbox                                       |
+| [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The page budgets take the code mock pane                                                   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -725,6 +730,13 @@ pinned to the sandbox's real surface. No variable's value is shown. It also rais
 budgets to 4.5 MiB of wasm and 5.25 MiB in all: the suggestions put the wasm 114 KB over 4 MiB,
 spread over the page's own code with no cheap cut.
 
+122 gives preman a local HTTP listener that answers from the workspace's saved Postman
+examples and captures every call it receives, so one port is both a mock and a webhook receiver.
+Matching is exact and a tie between requests is an error answer listing them; captures are kept in
+`history.sqlite`; the desktop runs the listener in the workspace's engine host. Tests read the
+calls back from `/__preman/calls` on the same port, answers take Postman's template forms, and a
+captured call opens as a draft request to replay. gRPC is left out.
+
 123 makes `preman lint` parse a gRPC message, GraphQL variables, a `json` body and a request's
 own scripts with the parsers the run uses, `{{tokens}}` standing in for values, and has the desktop
 editors ask the engine for the same findings as you type: an underline, the line number in the
@@ -741,5 +753,18 @@ headers in a sorted map, so a repeated header key keeps only its last value. Com
 against an in-process fake broker; live checks are ignored tests that read a remote cluster from
 the environment or an untracked `.env.local`, and no real cluster's names, addresses or
 credentials, nor the company's, enter the repository.
+
+125 raises 121's whole-page budget to 5.5 MiB for the mock server's pane, which on top of the
+lint work put the page 9 KB over 5.25 MiB. The wasm line holds and stays at 4.5 MiB.
+
+126 reads Postman 12's code mocks (`postman/mocks/<slug>/config.yaml` and a script per
+scenario) unchanged and runs them in preman's QuickJS sandbox behind a Node `http` facade rather
+than in a Node process. preman's listener owns each mock's port, so its calls are captured like
+example calls; scenarios, conditions, sessions and `pm.state` follow Postman, with the state in
+`history.sqlite`. Scripts that need `fs`, outgoing requests or npm packages are named before they
+start and do not run. Calls into one code mock run one at a time, which Postman's Node does not.
+
+127 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
+4.5 MiB, and the whole page to 5.75 MiB, which the Kafka merge put 1.4 KB over 5.5 MiB.
 
 `TEMPLATE.md` is the shape of a new one.

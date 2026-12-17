@@ -11,6 +11,7 @@ mod bridge;
 mod end_to_end;
 mod flows;
 pub mod live;
+mod mock;
 pub mod runs;
 mod tools;
 pub mod ui;
@@ -34,6 +35,7 @@ use protocol::mcp::{
     MCP_CLIENT_HEADER, MCP_LIVE_EVENT, MCP_PATH, McpActivity, McpLive, McpOutcome, McpSettings, McpState, McpUiAnswer,
     McpUiRequest,
 };
+use protocol::mock::{CodeMockSettings, MockSettings};
 use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -102,6 +104,14 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// A workspace's drafts changed: the tree and the open tabs follow.
     fn scratch_changed(&self, _root: &str) {}
+    /// The mock server settings the window keeps for `root`, which `start_mock` starts from.
+    fn mock_settings(&self, _root: &str) -> Option<MockSettings> {
+        None
+    }
+    /// The settings the window keeps for one code mock (record 126), which `start_mock` starts from.
+    fn code_mock_settings(&self, _root: &str, _mock: &str) -> Option<CodeMockSettings> {
+        None
+    }
 }
 
 fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -432,7 +442,14 @@ impl Backend for AppBackend {
     fn call(&self, root: &str, call: HostCall) -> Option<Reply> {
         let shell = self.0.try_state::<Shell>()?;
         shell.hosts.lend(root);
-        shell.hosts.call(root, call)
+        match call {
+            // An agent's code mock calls get what the window's get: settings kept, state from history.
+            HostCall::Engine { request } => {
+                let history = self.0.try_state::<Arc<History>>();
+                crate::code_mock_call(&shell, history.as_deref().map(|history| &**history), root, request)
+            }
+            call => shell.hosts.call(root, call),
+        }
     }
 
     fn workspaces(&self) -> Vec<Known> {
@@ -530,6 +547,14 @@ impl Backend for AppBackend {
 
     fn scratch_changed(&self, root: &str) {
         crate::scratch::changed(&self.0, root);
+    }
+
+    fn mock_settings(&self, root: &str) -> Option<MockSettings> {
+        self.0.try_state::<Shell>()?.store.mock_settings(root)
+    }
+
+    fn code_mock_settings(&self, root: &str, mock: &str) -> Option<CodeMockSettings> {
+        self.0.try_state::<Shell>()?.store.code_mock_settings(root, mock)
     }
 }
 

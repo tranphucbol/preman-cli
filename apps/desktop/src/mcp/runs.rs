@@ -341,7 +341,7 @@ fn push(entry: &mut Map<String, Value>, key: &str, value: Value) {
 }
 
 /// `text` cut to at most `limit` bytes on a character boundary, and whether it was cut.
-fn clip(text: &str, limit: usize) -> (&str, bool) {
+pub(super) fn clip(text: &str, limit: usize) -> (&str, bool) {
     if text.len() <= limit {
         return (text, false);
     }

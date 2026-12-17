@@ -15,6 +15,7 @@ use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, Wor
 use protocol::{Catalog, DocumentKind, EnginePush, MethodChoice, MutateOp, RequestKind};
 
 use crate::bridge;
+use crate::code_mock_pane::{CodeMockPane, CodeMockStore, use_code_mocks};
 use crate::command_pane::CommandPane;
 use crate::console_drawer::ConsoleDrawer;
 use crate::controls::{
@@ -30,6 +31,7 @@ use crate::import_pane::ImportPane;
 use crate::layout::{LayoutStore, sidebar_share as sidebar_share_within, use_layout_persistence};
 use crate::menu::{ContextMenu, Entry};
 use crate::migrate_pane::{MigratePane, MigrationFeed};
+use crate::mock_pane::{MockPane, MockStore, use_mock};
 use crate::model::destination::{ROOT_DESTINATION_ID, default_destination, group_destinations};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_widths};
 use crate::motion;
@@ -179,6 +181,10 @@ pub fn App() -> Element {
     use_diagnostics_listeners(log, resources);
     let history = use_context_provider(HistoryFeed::new);
     use_history_listener(history, workspace);
+    let mock = use_context_provider(MockStore::new);
+    use_mock(mock, workspace, session);
+    let mut code_mocks = use_context_provider(CodeMockStore::new);
+    use_code_mocks(code_mocks, workspace);
     let mut overlay = session.overlay;
     let layout = use_context_provider(|| LayoutStore::new(&boot.layout));
     use_hook(move || {
@@ -292,7 +298,15 @@ pub fn App() -> Element {
             return;
         }
         while let Some(push) = pushed.next().await {
-            session.receive(workspace, push);
+            match push {
+                EnginePush::MockState { .. } | EnginePush::MockCalls { .. } => mock.receive(push),
+                EnginePush::CodeMocks { .. }
+                | EnginePush::CodeMockState { .. }
+                | EnginePush::CodeMockCalls { .. }
+                | EnginePush::CodeMockLogs { .. }
+                | EnginePush::CodeMockStateChanged { .. } => code_mocks.receive(push),
+                push => session.receive(workspace, push),
+            }
         }
     });
 
@@ -321,6 +335,10 @@ pub fn App() -> Element {
                 Shortcut::Sidebar => sidebar_open.toggle(),
                 Shortcut::Settings => overlay.set(Some(Overlay::Settings)),
                 Shortcut::History => overlay.set(Some(Overlay::History { focus: None })),
+                // An open code mock saves its script; its overlay covers the tabs.
+                Shortcut::Save if matches!(*overlay.peek(), Some(Overlay::CodeMock { .. })) => {
+                    code_mocks.save_requests += 1;
+                }
                 Shortcut::Save => save_active(workspace, session),
                 Shortcut::Send => send_active(workspace, session),
                 Shortcut::NextTab(step) => {
@@ -1180,6 +1198,8 @@ fn overlay_kind(overlay: &Overlay) -> &'static str {
         Overlay::Runner { .. } => "runner",
         Overlay::Settings => "settings",
         Overlay::History { .. } => "history",
+        Overlay::Mock { .. } => "mock",
+        Overlay::CodeMock { .. } => "code-mock",
     }
 }
 
@@ -1244,6 +1264,15 @@ fn OverlayStage(wanted: Overlay) -> Element {
                     },
                     Overlay::History { focus } => rsx! {
                         HistoryPane { focus, on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::Mock { focus } => rsx! {
+                        MockPane { focus, on_dismiss: move |_| overlay.set(None) }
+                    },
+                    Overlay::CodeMock { key } => rsx! {
+                        // Keyed: another mock's pane reads its own script, calls and state.
+                        for key in std::iter::once(key) {
+                            CodeMockPane { key: "{key}", mock: key.clone(), on_dismiss: move |_| overlay.set(None) }
+                        }
                     },
                     Overlay::Protos { declare, focus } => rsx! {
                         ProtosPane { declare, focus, on_dismiss: move |_| overlay.set(None) }

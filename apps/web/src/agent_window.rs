@@ -130,7 +130,7 @@ pub fn use_agents(workspace: WorkspaceStore, session: SessionStore, layout: Layo
 /// Lays the drafts into the tree, and into the open tabs they stand in for. A tab the reader has
 /// typed into is not overwritten: the conflict banner asks which to keep, as it does when someone
 /// else writes the file.
-fn take_drafts(workspace: WorkspaceStore, list: ScratchList) {
+pub(crate) fn take_drafts(workspace: WorkspaceStore, list: ScratchList) {
     workspace.apply_scratch(list);
     let drafts = workspace.scratch.peek().clone();
     let mut tabs = workspace.tabs;

@@ -1,6 +1,7 @@
 # 121: The editors suggest what the engine knows
 
-Status: Accepted; amends 014, 025, 072 and 111 (the two size budgets only)
+Status: Accepted; amends 014, 025, 072 and 111 (the two size budgets only); its whole-page budget
+is raised by [125](125-the-page-budget-takes-the-mock-pane.md)
 
 ## Decision
 

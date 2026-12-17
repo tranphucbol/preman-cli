@@ -42,6 +42,11 @@ pub enum CreateTarget {
 /// A name's refusal, decided by the shell: `None` accepts it.
 pub type NameCheck = Rc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>>>>>;
 
+/// `Save as example` with the request, the name and the status the form holds: `Some(message)`
+/// is the engine's refusal, shown in the form.
+pub type ExampleSave =
+    Rc<dyn Fn(String, String, Option<u16>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>>>>>;
+
 /// `Ask` in `ui/Dialog.tsx`: a question the window waits on.
 pub enum Ask {
     Name {
@@ -74,6 +79,17 @@ pub enum Ask {
         title: String,
         on_confirm: Rc<dyn Fn(String, Option<MethodChoice>)>,
     },
+    /// `Save as example`: which request keeps it, under what name, answering with what status.
+    /// One request shows as a fact; `status: None` keeps the response's own and hides the field.
+    Example {
+        title: String,
+        /// Node id and the path the reader knows it by, in tree order.
+        requests: Vec<(String, String)>,
+        request: String,
+        name: String,
+        status: Option<u16>,
+        on_save: ExampleSave,
+    },
 }
 
 /// A question is the same question only when it is the same ask: its callbacks cannot compare.
@@ -89,7 +105,8 @@ impl Ask {
             Self::Name { title, .. }
             | Self::Confirm { title, .. }
             | Self::Create { title, .. }
-            | Self::GrpcRequest { title, .. } => title,
+            | Self::GrpcRequest { title, .. }
+            | Self::Example { title, .. } => title,
         }
     }
 }
@@ -234,6 +251,14 @@ pub enum Overlay {
     History {
         focus: Option<i64>,
     },
+    /// `focus` is the received call to select on opening.
+    Mock {
+        focus: Option<u64>,
+    },
+    /// A code mock under `postman/mocks/`, by its key (record 126).
+    CodeMock {
+        key: String,
+    },
 }
 
 impl SessionStore {
@@ -370,7 +395,15 @@ impl SessionStore {
             EnginePush::FlowDone { run_id, error } => {
                 self.flow_runs.write().done(&run_id, error.map(|error| error.message))
             }
-            EnginePush::Catalog { .. } => {}
+            // The shell's own: the mock store takes them before they come here.
+            EnginePush::Catalog { .. }
+            | EnginePush::MockState { .. }
+            | EnginePush::MockCalls { .. }
+            | EnginePush::CodeMocks { .. }
+            | EnginePush::CodeMockState { .. }
+            | EnginePush::CodeMockCalls { .. }
+            | EnginePush::CodeMockLogs { .. }
+            | EnginePush::CodeMockStateChanged { .. } => {}
         }
     }
 

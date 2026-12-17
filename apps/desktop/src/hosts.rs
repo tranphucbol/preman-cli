@@ -6,7 +6,7 @@
 //! a [`HostFailure`] the window shows. Its stderr is the engine's log: each line is written to the
 //! one log at the level the engine tagged it with, and the last lines are kept for the failure.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -23,6 +23,8 @@ use crate::engine_host::{ANSWER, CATALOG, CATALOG_ERROR, CATALOG_PUSH, ENGINE_HO
 
 pub const HOST_IDLE: Duration = Duration::from_secs(5 * 60);
 pub const HOST_RESPAWN_LIMIT: u32 = 3;
+/// What the example mock pins its host as; a code mock pins it by its key, never empty.
+pub const EXAMPLE_MOCK: &str = "";
 const SERVICE_NAME_PREFIX: &str = "preman-engine-";
 const OUTPUT_PREFIX_SEPARATOR: &str = ": ";
 const SPAWN_LABEL: &str = "engine host started for ";
@@ -128,6 +130,9 @@ struct Host {
     respawns: AtomicU32,
     /// The window has this workspace open: a loan to the MCP server must not reap it.
     held: AtomicBool,
+    /// The mocks running in it, keeping it past [`HOST_IDLE`] (decision 16): the example mock's
+    /// [`EXAMPLE_MOCK`] and each code mock's key (record 126).
+    pins: Mutex<BTreeSet<String>>,
 }
 
 struct Shared {
@@ -175,6 +180,7 @@ impl Hosts {
             generation: AtomicU64::new(0),
             respawns: AtomicU32::new(0),
             held: AtomicBool::new(false),
+            pins: Mutex::new(BTreeSet::new()),
         });
         hosts.insert(root.to_owned(), Arc::clone(&host));
         drop(hosts);
@@ -342,6 +348,8 @@ impl Hosts {
             self.say(host, Level::Info, &format!("{EXIT_LABEL}{}", host.root));
             return;
         }
+        // Its mock server went with it, and nothing restarts that (decision 16).
+        lock(&host.pins).clear();
         (self.0.sink)(HostEvent::Stopped {
             root: host.root.clone(),
         });
@@ -408,6 +416,37 @@ impl Hosts {
         }
     }
 
+    /// `root`'s engine runs the mock `mock`: it is not reaped while it does.
+    pub fn pin(&self, root: &str, mock: &str) {
+        if let Some(host) = lock(&self.0.hosts).get(root) {
+            lock(&host.pins).insert(mock.to_owned());
+            host.generation.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// That mock stopped: a host the window does not hold and that runs no other mock is reaped
+    /// like a released one.
+    pub fn unpin(&self, root: &str, mock: &str) {
+        let Some(host) = lock(&self.0.hosts).get(root).cloned() else {
+            return;
+        };
+        let emptied = {
+            let mut pins = lock(&host.pins);
+            pins.remove(mock) && pins.is_empty()
+        };
+        if emptied && !host.held.load(Ordering::SeqCst) {
+            self.reap_later(&host);
+        }
+    }
+
+    /// The mocks `root`'s engine runs, as far as their last state pushes said.
+    pub fn pins(&self, root: &str) -> Vec<String> {
+        lock(&self.0.hosts)
+            .get(root)
+            .map(|host| lock(&host.pins).iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
     fn reap_later(&self, host: &Arc<Host>) {
         let generation = host.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let hosts = self.clone();
@@ -416,6 +455,7 @@ impl Hosts {
             std::thread::sleep(HOST_IDLE);
             if let Some(host) = host.upgrade()
                 && host.generation.load(Ordering::SeqCst) == generation
+                && lock(&host.pins).is_empty()
             {
                 hosts.close(&host);
             }

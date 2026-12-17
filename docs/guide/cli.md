@@ -19,6 +19,8 @@ preman migrate --list               list the Postman cloud workspaces in reach
 preman migrate --workspace <id|name> --out <dir>
 preman open [<dir>]                 open the workspace in the desktop app (macOS)
 preman flow run <flow>              run a Postman flow; see Flows below
+preman mock [<request or folder>]   answer calls with saved examples (mock.md)
+preman mock calls [<id>]            the calls the mock server kept
 preman --version                    print the version
 ```
 
@@ -27,46 +29,47 @@ preman --version                    print the version
 
 ## Common options
 
-| Option                           | Purpose                                                                             |
-| -------------------------------- | ----------------------------------------------------------------------------------- |
-| `-d, --dir <path>`               | Select a workspace                                                                  |
-| `-e, --env <name>`               | Select an environment                                                               |
-| `--url <target>`                 | Override the gRPC target or HTTP origin                                             |
-| `--var <key=value>`              | Override a variable; repeatable                                                     |
-| `--tls` / `--plaintext`          | Force TLS or cleartext                                                              |
-| `--ssl-extra-ca-certs <path>`    | Trust an extra CA on top of the public roots                                        |
-| `--ssl-client-cert <path>`       | Client certificate for mutual TLS                                                   |
-| `--ssl-client-key <path>`        | Private key for that certificate                                                    |
-| `--ssl-client-passphrase <text>` | Passphrase for an encrypted key                                                     |
-| `-k, --insecure`                 | Skip server certificate verification                                                |
-| `--working-dir <path>`           | Resolve request file paths from this directory; defaults to the workspace root      |
-| `--insecure-file-read`           | Allow request files outside the working directory                                   |
-| `-n, --iteration-count <n>`      | Run a collection or folder multiple times                                           |
-| `--iteration-data <path>`        | Load iteration rows from a JSON or CSV file                                         |
-| `--delay-request <ms>`           | Wait between collection requests                                                    |
-| `--timeout <ms>`                 | Set the whole-run budget when used with `--timeout-request`; `0` is unbounded       |
-| `--timeout-request <ms>`         | Set each request deadline; defaults to `600000`                                     |
-| `--timeout-script <ms>`          | Set each script deadline; defaults to `5000`                                        |
-| `--no-save`                      | Do not write script changes back to the environment                                 |
-| `--safe-eval`                    | Let scripts call `eval`; also `safeEval: true` in `.postman/preman.yaml`            |
-| `--bail`                         | Stop a collection run after the first failure                                       |
-| `-r, --reporter <name>`          | Select `cli`, `json`, or `junit`; repeat or comma-separate                          |
-| `--reporter-json-export <path>`  | Write the JSON report to a file                                                     |
-| `--reporter-junit-export <path>` | Write the JUnit report to a file                                                    |
-| `--json`                         | Alias for `--reporter json`                                                         |
-| `--proto <file>`                 | gRPC only: send with this `.proto` for one run; nothing is written                  |
-| `--descriptor`                   | gRPC only: send with the request's embedded descriptor instead of its `.proto`      |
-| `--import-path <dir>`            | gRPC only: where `--proto` and its imports are looked up; repeatable                |
-| `--repoint`                      | `protos link` only: move a link that already points elsewhere                       |
-| `--check`                        | `protos` only: compile each declared proto; exit `1` if any fails                   |
-| `--into <group>`                 | `import` only: the collection or folder to write into; optional with one collection |
-| `--format <name>`                | `import` only: `curl` or `grpcurl`, when the paste does not say                     |
-| `--dry-run`                      | `import` and `migrate` only: print what would be written, write nothing             |
-| `--name <name>`                  | `import` only: name the request instead of taking the proposed one                  |
-| `--from <path>`                  | `import` only: read the pasted command from a file instead of the fence             |
-| `-v, --verbose`                  | Show request, response, script, and transport details                               |
-| `-h, --help`                     | Show the help                                                                       |
-| `--version`                      | Print the version                                                                   |
+| Option                           | Purpose                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `-d, --dir <path>`               | Select a workspace                                                                                      |
+| `-e, --env <name>`               | Select an environment                                                                                   |
+| `--url <target>`                 | Override the gRPC target or HTTP origin                                                                 |
+| `--var <key=value>`              | Override a variable; repeatable                                                                         |
+| `--tls` / `--plaintext`          | Force TLS or cleartext                                                                                  |
+| `--ssl-extra-ca-certs <path>`    | Trust an extra CA on top of the public roots                                                            |
+| `--ssl-client-cert <path>`       | Client certificate for mutual TLS                                                                       |
+| `--ssl-client-key <path>`        | Private key for that certificate                                                                        |
+| `--ssl-client-passphrase <text>` | Passphrase for an encrypted key                                                                         |
+| `-k, --insecure`                 | Skip server certificate verification                                                                    |
+| `--working-dir <path>`           | Resolve request file paths from this directory; defaults to the workspace root                          |
+| `--insecure-file-read`           | Allow request files outside the working directory                                                       |
+| `-n, --iteration-count <n>`      | Run a collection or folder multiple times                                                               |
+| `--iteration-data <path>`        | Load iteration rows from a JSON or CSV file                                                             |
+| `--delay-request <ms>`           | Wait between collection requests                                                                        |
+| `--timeout <ms>`                 | Set the whole-run budget when used with `--timeout-request`; `0` is unbounded                           |
+| `--timeout-request <ms>`         | Set each request deadline; defaults to `600000`                                                         |
+| `--timeout-script <ms>`          | Set each script deadline; defaults to `5000`                                                            |
+| `--no-save`                      | Do not write script changes back to the environment                                                     |
+| `--save-example <name>`          | Keep the response of one HTTP request as a new example of it ([Mock server](mock.md#saving-an-example)) |
+| `--safe-eval`                    | Let scripts call `eval`; also `safeEval: true` in `.postman/preman.yaml`                                |
+| `--bail`                         | Stop a collection run after the first failure                                                           |
+| `-r, --reporter <name>`          | Select `cli`, `json`, or `junit`; repeat or comma-separate                                              |
+| `--reporter-json-export <path>`  | Write the JSON report to a file                                                                         |
+| `--reporter-junit-export <path>` | Write the JUnit report to a file                                                                        |
+| `--json`                         | Alias for `--reporter json`                                                                             |
+| `--proto <file>`                 | gRPC only: send with this `.proto` for one run; nothing is written                                      |
+| `--descriptor`                   | gRPC only: send with the request's embedded descriptor instead of its `.proto`                          |
+| `--import-path <dir>`            | gRPC only: where `--proto` and its imports are looked up; repeatable                                    |
+| `--repoint`                      | `protos link` only: move a link that already points elsewhere                                           |
+| `--check`                        | `protos` only: compile each declared proto; exit `1` if any fails                                       |
+| `--into <group>`                 | `import` only: the collection or folder to write into; optional with one collection                     |
+| `--format <name>`                | `import` only: `curl` or `grpcurl`, when the paste does not say                                         |
+| `--dry-run`                      | `import` and `migrate` only: print what would be written, write nothing                                 |
+| `--name <name>`                  | `import` only: name the request instead of taking the proposed one                                      |
+| `--from <path>`                  | `import` only: read the pasted command from a file instead of the fence                                 |
+| `-v, --verbose`                  | Show request, response, script, and transport details                                                   |
+| `-h, --help`                     | Show the help                                                                                           |
+| `--version`                      | Print the version                                                                                       |
 
 Run `preman --help` for every option.
 

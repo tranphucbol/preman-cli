@@ -16,16 +16,23 @@
 use std::io::{self, BufRead, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use preman_api::mock::{ExampleAnswer, ExampleCall, received_answer, save_example};
 use preman_runner::BodyStore;
-use protocol::{EngineCall, EnginePush, EngineRequest, EngineResponse, Intent, RunAcknowledgement, RunArgs};
+use protocol::mock::{ExampleSource, SavedExample};
+use protocol::{
+    EngineCall, EngineError, EnginePush, EngineRequest, EngineResponse, Intent, RunAcknowledgement, RunArgs,
+};
 use serde::{Deserialize, Serialize};
 
+use crate::code_mock::CodeMockHost;
 use crate::diagnostics::{Level, tag_line};
 use crate::engine::Engine;
 use crate::flows::FlowRuns;
-use crate::live::{Live, Outgoing};
+use crate::live::{Live, Outgoing, engine_error};
+use crate::mock::MockHost;
 use crate::run_live::LiveRunner;
 use crate::runs::{Post, Runs};
+use crate::workspace::lock;
 
 /// The flag that starts the binary as an engine rather than as the app.
 pub const ENGINE_HOST_FLAG: &str = "--engine-host";
@@ -88,10 +95,14 @@ impl Out {
 }
 
 struct Served {
+    root: String,
     live: Live,
     engine: Arc<Engine>,
     runs: Arc<Runs>,
     flows: Arc<FlowRuns>,
+    bodies: Arc<Mutex<BodyStore>>,
+    mock: Arc<MockHost>,
+    code_mocks: Arc<CodeMockHost>,
 }
 
 /// An answer line's kind and body.
@@ -110,16 +121,35 @@ fn json_line<T: Serialize>(kind: char, value: &T) -> Option<Line> {
 impl Served {
     /// `root` served in this process: the workspace's pushes to `outgoing`, the runs' to `post`.
     fn new(root: &str, outgoing: impl Fn(Outgoing) + Send + Sync + 'static, post: Post) -> Option<Self> {
-        let live = Live::for_root(root, outgoing);
+        let mock = MockHost::new(root, Arc::clone(&post));
+        let code_mocks = CodeMockHost::new(root, Arc::clone(&post));
+        let reloads = Arc::downgrade(&mock);
+        let code_reloads = Arc::downgrade(&code_mocks);
+        // Every catalog the watcher publishes is a change the mock's routes may need (decision 18),
+        // and a code mock's manifest or scripts may be what changed (record 126, decision 19).
+        let live = Live::for_root(root, move |message| {
+            let changed = matches!(message, Outgoing::Catalog(_));
+            outgoing(message);
+            if changed && let Some(mock) = reloads.upgrade() {
+                mock.reload();
+            }
+            if changed && let Some(code_mocks) = code_reloads.upgrade() {
+                code_mocks.reload();
+            }
+        });
         let bodies = Arc::new(Mutex::new(BodyStore::default()));
         let engine = Arc::new(Engine::new(Arc::clone(&bodies)));
         let host = live.host()?;
         let runner = Arc::new(LiveRunner::new(host, live.reports()));
         Some(Self {
+            root: root.to_owned(),
             live,
             engine,
             flows: Arc::new(FlowRuns::new(root, Arc::clone(&bodies), Arc::clone(&post))),
-            runs: Arc::new(Runs::new(runner, bodies, post)),
+            runs: Arc::new(Runs::new(runner, Arc::clone(&bodies), post)),
+            bodies,
+            mock,
+            code_mocks,
         })
     }
 
@@ -177,13 +207,74 @@ impl Served {
                 self.flows.cancel(run_id);
                 return EngineResponse::ok(request.id, &serde_json::Value::Null);
             }
+            EngineCall::SaveExample { node_id, name, from } => {
+                return match self.save_example(node_id, name, from) {
+                    Ok(saved) => EngineResponse::ok(request.id, &saved),
+                    Err(error) => EngineResponse::err(request.id, error),
+                };
+            }
             _ => {}
+        }
+        if let Some(answer) = self
+            .mock
+            .answer(&request.call)
+            .or_else(|| self.code_mocks.answer(&request.call))
+        {
+            return match answer {
+                Ok(data) => EngineResponse::ok(request.id, &data),
+                Err(error) => EngineResponse::err(request.id, error),
+            };
         }
         match self.live.answer(&request) {
             Some(response) => response,
             // The body store's windows: only runs fill it, and it lives here with them.
             None => self.engine.answer(None, None, request),
         }
+    }
+
+    /// Save as example: the kept call or the stored response body is here, beside the listener,
+    /// which answers with the new example at once rather than after the watcher's next batch.
+    fn save_example(&self, node_id: &str, name: &str, from: &ExampleSource) -> Result<SavedExample, EngineError> {
+        let saved = match from {
+            ExampleSource::MockCall { call_id, status } => {
+                let call = self.mock.whole_call(*call_id)?;
+                let mut answer = received_answer(&call);
+                if let Some(status) = status {
+                    answer.status = *status;
+                }
+                save_example(&self.root, node_id, name, ExampleCall::Received(&call), &answer)
+            }
+            ExampleSource::Response {
+                status,
+                status_text,
+                headers,
+                body,
+            } => {
+                let body = match body {
+                    Some(handle) => Some(
+                        lock(&self.bodies)
+                            .window(handle, 0, u64::MAX)
+                            .map_err(engine_error)?
+                            .text,
+                    ),
+                    None => None,
+                };
+                let answer = ExampleAnswer {
+                    status: *status,
+                    status_text: status_text.clone(),
+                    headers: headers.clone(),
+                    body,
+                };
+                save_example(&self.root, node_id, name, ExampleCall::Sent, &answer)
+            }
+        }
+        .map_err(engine_error)?;
+        self.mock.reload();
+        Ok(SavedExample {
+            file: saved.example.file,
+            name: saved.example.name,
+            request: saved.request,
+        })
     }
 }
 
@@ -253,6 +344,8 @@ pub fn serve(args: &[String]) -> i32 {
             Err(error) => eprintln!("{}", tag_line(Level::Warn, &format!("unreadable request: {error}"))),
         }
     }
+    served.mock.stop();
+    served.code_mocks.stop_all();
     served.live.dispose();
     CLEAN_EXIT
 }

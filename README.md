@@ -62,6 +62,9 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
   through one shared link per repository, and `preman protos --check` compiles them all.
 - [Flows](#flows): Postman's `.flow` files, run from the terminal or drawn and run on a canvas,
   with every run kept as an event log to read again.
+- [A mock server from saved examples](docs/guide/mock.md): `preman mock` answers calls with the
+  examples beside your requests and keeps every call it receives, so one port mocks an API and
+  catches its webhooks; a test reads what arrived from the listener's journal.
 - [Paste a curl or grpcurl](docs/guide/import-and-copy.md#importing-a-pasted-command): it becomes a
   request file, and every flag that could not be kept is named.
 - [Copy a request as a command](docs/guide/import-and-copy.md#copying-a-request-as-a-command): the
@@ -200,6 +203,8 @@ the record of the port.
 - [Migrating from Postman cloud](docs/guide/migrate.md): a cloud workspace onto disk.
 - [Flows](docs/guide/flows.md): building, running and reading back Postman flows, on the canvas and
   from the terminal.
+- [Mock server](docs/guide/mock.md): answering calls with saved examples, receiving webhooks,
+  asserting a call arrived, and saving a response as an example.
 
 **The desktop app**
 

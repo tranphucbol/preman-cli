@@ -71,7 +71,7 @@ const CHARACTER_SCORE: i64 = 1;
 const GAP_PENALTY: i64 = 1;
 
 /// `PALETTE_COMMANDS` in `App.tsx`, in the order ties break.
-pub const COMMANDS: [(&str, &str, &str); 16] = [
+pub const COMMANDS: [(&str, &str, &str); 18] = [
     ("search", "Search the workspace", "⌘⇧F"),
     ("variables", "Variables", "command"),
     ("protos", "Protos", "command"),
@@ -88,6 +88,8 @@ pub const COMMANDS: [(&str, &str, &str); 16] = [
     ("create-personal-environment", "New personal environment…", "command"),
     ("settings", "Settings", "⌘,"),
     ("history", "History", "⌘Y"),
+    ("mock", "Mock server", "command"),
+    ("mock-start", "Start mock server", "command"),
 ];
 
 pub fn commands() -> Vec<PaletteItem> {

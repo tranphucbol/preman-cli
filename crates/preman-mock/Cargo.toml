@@ -1,0 +1,46 @@
+[package]
+name = "preman-mock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A workspace's saved examples as mock routes: the route table, matching a call, the answers, and the listener that serves them (record 122)"
+
+[features]
+default = ["server"]
+# The route table, the matcher and the answers: everything that reads a workspace. Without it the
+# crate is its capture types alone, which is what `preman-history` (and through it the wasm page)
+# builds.
+engine = [
+    "dep:preman-errors",
+    "dep:preman-json",
+    "dep:preman-vars",
+    "dep:preman-workspace",
+    "dep:serde_json",
+]
+# The listener. A front end that only reads routes and captures (the page) builds without it, so
+# hyper and tokio's `net` never reach its wasm.
+server = ["engine", "dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:tokio"]
+
+[dependencies]
+base64.workspace = true
+preman-errors = { workspace = true, optional = true }
+preman-json = { workspace = true, optional = true }
+preman-vars = { workspace = true, optional = true }
+preman-workspace = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"], optional = true }
+
+bytes = { workspace = true, optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"], optional = true }
+tokio = { workspace = true, features = ["rt", "net", "time", "sync", "macros"], optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

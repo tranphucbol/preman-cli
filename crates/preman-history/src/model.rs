@@ -1,9 +1,10 @@
-//! What history holds, as a front end reads it: entries, the lists of them, the settings, and the
-//! MCP server's activity.
+//! What history holds, as a front end reads it: entries, the lists of them, the settings, the
+//! MCP server's activity, and the calls a mock listener captured.
 
 use serde::{Deserialize, Serialize};
 
 use preman_flow::wire::{FlowEnvelope, PacketId, StopReason};
+use preman_mock::CapturedCall;
 use preman_runner::wire::{
     ConsoleLine, ExitCode, ResponseFailure, ResponseHead, SentRequest, SseFrame, Status, TestResult,
 };
@@ -360,6 +361,112 @@ pub struct McpActivity {
     /// The request, folder or variable the call named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+}
+
+/// A mock listener's captures kept per workspace; the oldest go first (record 122).
+pub const KEPT_MOCK_CALLS: usize = 1000;
+/// Everything one workspace's captures keep, bodies included; past it the oldest go first.
+pub const MOCK_BYTES_PER_WORKSPACE: u64 = 64 * 1024 * 1024;
+
+/// Which kept mock calls a list wants: one workspace's, one listener run's when `session` names
+/// it. Oldest first either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MockCallQuery {
+    pub root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Only calls kept after this one: what a follower has not read yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<i64>,
+    /// With `after`, the first this many after it; without, the newest this many. Every kept
+    /// one when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Only one code mock's calls, by its key; the example mock's calls have none (record 126).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mock: Option<String>,
+}
+
+/// One `pm.state` value a code mock keeps (record 126): per workspace, mock and session, never in
+/// the workspace's files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateRow {
+    pub session: String,
+    pub key: String,
+    /// JSON.
+    pub value: String,
+    /// The value's length as JSON.
+    pub size: u64,
+    /// Unix milliseconds.
+    pub changed_at: u64,
+    /// The call that wrote it last: `POST /cart/items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
+}
+
+/// One change a running code mock made to its state, written behind the call that made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockStateChange {
+    /// The mock's key: its `id`, else its folder.
+    pub mock: String,
+    pub session: String,
+    /// `None` empties the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The value after the change, as JSON; `None` when the key is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caused_by: Option<String>,
+}
+
+/// One kept mock call as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockCallRow {
+    /// The history's number for it: `preman mock calls <id>`.
+    pub id: i64,
+    /// The listener run that received it.
+    pub session: String,
+    /// Unix milliseconds.
+    pub at: u64,
+    pub method: String,
+    /// Raw, before percent-decoding.
+    pub path: String,
+    /// Raw, without the `?`; empty when the call had none.
+    pub query: String,
+    pub status: u16,
+    /// Who answered: `example`, `ambiguous`, `noMatch`, `unmatched`, `refused`, `preflight` or
+    /// `script`.
+    pub answer: String,
+    /// The code mock that answered, by its key; `None` for the example mock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mock: Option<String>,
+    /// The request whose example answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_file: Option<String>,
+    /// That example's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
+    pub duration_ms: u64,
+    /// The body's whole size, also when it was clipped or not read.
+    pub size: u64,
+    pub clipped: bool,
+    pub via: HistoryVia,
+}
+
+/// One kept mock call whole: its row, and the call as the listener captured it with the body
+/// as kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MockCallRecord {
+    pub row: MockCallRow,
+    pub root: String,
+    pub call: CapturedCall,
 }
 
 #[cfg(test)]

@@ -15,6 +15,8 @@ engine and page functions it leans on hardest.
 cargo test --release -p preman-api --test perf     # build_catalog and the warm switch
 cargo test --release -p preman-web perf            # the console merge and the sidebar filter
 cargo test --release -p preman-flow --test perf    # a 10000-item loop
+cargo test --release -p preman-mock --test perf    # the mock's route table and matcher
+cargo test --release -p preman-mock-js --test perf # a code mock's start, call and pm.state
 cargo xtask e2e sample                             # the in-page rows, with the default suite
 cargo xtask perf                                   # launch, the 5000-request open, memory, weight
 ```
@@ -40,43 +42,50 @@ gate is therefore yours to run. CI will not catch a regression in it.
 
 Measured on an M4, release builds.
 
-| Row                                        | Budget          | Measured                     | Asserted in                          |
-| ------------------------------------------ | --------------- | ---------------------------- | ------------------------------------ |
-| spawn to first row, committed fixture      | ≤ 1200ms\*      | best 867-879ms, worst 1250ms | `tests/e2e/perf/launch.e2e.ts`       |
-| the page's share of that                   | ≤ 800ms         | 629-696ms                    | `tests/e2e/perf/launch.e2e.ts`       |
-| spawn to first row, 5000 requests          | ≤ 4000ms        | 1480-1810ms                  | `tests/e2e/perf/launch.e2e.ts`       |
-| 5600-node catalog arriving to first row    | ≤ 4000ms        | 24ms                         | `tests/e2e/specs/perf.e2e.ts`        |
-| `build_catalog`, 43 requests               | ≤ 50ms          | 2.7ms                        | `crates/preman-api/tests/perf.rs`    |
-| a For over 10000 items through Evaluate    | < 5s            | 1.36-1.59s                   | `crates/preman-flow/tests/perf.rs`   |
-| `build_catalog`, 1000 requests             | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
-| workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`    |
-| proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`    |
-| proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`    |
-| a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`    |
-| an editor's check, 256KiB json body        | ≤ 50ms          | 2.1ms                        | `crates/preman-api/tests/perf.rs`    |
-| an editor's check, 64KiB script            | ≤ 50ms          | 4.5ms                        | `crates/preman-api/tests/perf.rs`    |
-| console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`         |
-| sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`         |
-| a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`         |
-| a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`         |
-| a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`         |
-| a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`         |
-| a 200-node flow laid out, one drag step    | ≤ 8ms           | 3ms                          | `apps/web/src/model/perf.rs`         |
-| sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`        |
-| sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`        |
-| tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| keystroke in the message editor, p50       | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| keystroke with the variable list open, p50 | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts` |
-| total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`       |
-| the embedded page's wasm                   | ≤ 4.5MiB†       | 4,308,299B (1.63MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| the whole embedded page                    | ≤ 5.25MiB†      | 5,247,536B (1.94MB gzip)     | `tests/e2e/perf/launch.e2e.ts`       |
-| theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                      |
-| density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                      |
-| resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                      |
-| send to first response paint, above net    | ≤ 30ms          | not asserted\*\*\*           |                                      |
-| a 200-node flow panned, frames             | 60 fps          | not asserted\*\*\*           |                                      |
+| Row                                        | Budget          | Measured                     | Asserted in                           |
+| ------------------------------------------ | --------------- | ---------------------------- | ------------------------------------- |
+| spawn to first row, committed fixture      | ≤ 1200ms\*      | best 867-879ms, worst 1250ms | `tests/e2e/perf/launch.e2e.ts`        |
+| the page's share of that                   | ≤ 800ms         | 629-696ms                    | `tests/e2e/perf/launch.e2e.ts`        |
+| spawn to first row, 5000 requests          | ≤ 4000ms        | 1480-1810ms                  | `tests/e2e/perf/launch.e2e.ts`        |
+| 5600-node catalog arriving to first row    | ≤ 4000ms        | 24ms                         | `tests/e2e/specs/perf.e2e.ts`         |
+| `build_catalog`, 43 requests               | ≤ 50ms          | 2.7ms                        | `crates/preman-api/tests/perf.rs`     |
+| a For over 10000 items through Evaluate    | < 5s            | 1.36-1.59s                   | `crates/preman-flow/tests/perf.rs`    |
+| `build_catalog`, 1000 requests             | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`     |
+| workspace switch, engine already warm      | ≤ 100ms         | 0.3ms                        | `crates/preman-api/tests/perf.rs`     |
+| proto health, cold, 1000 requests          | ≤ 400ms         | 84ms                         | `crates/preman-api/tests/perf.rs`     |
+| proto health, cache already warm           | ≤ 50ms          | 1.2ms                        | `crates/preman-api/tests/perf.rs`     |
+| a message editor's field list, Echo        | ≤ 50ms          | 0.16ms                       | `crates/preman-api/tests/perf.rs`     |
+| an editor's check, 256KiB json body        | ≤ 50ms          | 2.1ms                        | `crates/preman-api/tests/perf.rs`     |
+| an editor's check, 64KiB script            | ≤ 50ms          | 4.5ms                        | `crates/preman-api/tests/perf.rs`     |
+| mock routes built, 1000 saved examples     | ≤ 100ms         | 79-88ms                      | `crates/preman-mock/tests/perf.rs`    |
+| a call matched against 1000 routes, p50    | ≤ 50µs          | 4.5µs                        | `crates/preman-mock/tests/perf.rs`    |
+| console merge, 5000 rows in each of three  | ≤ 10ms          | 2.5ms                        | `apps/web/src/model/perf.rs`          |
+| a code mock started, 64KiB script          | ≤ 50ms          | 6.2ms                        | `crates/preman-mock-js/tests/perf.rs` |
+| a code mock's trivial call, p50            | ≤ 1ms           | 0.12ms                       | `crates/preman-mock-js/tests/perf.rs` |
+| a code mock's `pm.state` operation, p50    | ≤ 50µs          | 1.1µs                        | `crates/preman-mock-js/tests/perf.rs` |
+| 5000 code mock log lines merged            | ≤ 10ms          | 0.6ms                        | `apps/web/src/model/perf.rs`          |
+| 5000 mock calls merged into the pane       | ≤ 10ms          | 3.3ms                        | `apps/web/src/model/perf.rs`          |
+| sidebar name filter, 1000 requests         | ≤ 4ms           | 0.2ms                        | `apps/web/src/model/perf.rs`          |
+| a field's suggestions, 1000 names ranked   | ≤ 4ms           | 0.05ms                       | `apps/web/src/model/perf.rs`          |
+| a 20000-event flow run opened and replayed | ≤ 100ms         | 12ms                         | `apps/web/src/model/perf.rs`          |
+| a 200000-event flow run opened             | ≤ 250ms         | 59ms                         | `apps/web/src/model/perf.rs`          |
+| a 200000-event flow run scrubbed halfway   | ≤ 25ms          | 3ms                          | `apps/web/src/model/perf.rs`          |
+| a 200-node flow laid out, one drag step    | ≤ 8ms           | 3ms                          | `apps/web/src/model/perf.rs`          |
+| sidebar filter in the page, 5600 nodes     | < 64ms, best    | within                       | `tests/e2e/specs/perf.e2e.ts`         |
+| sidebar scroll, 5600 nodes                 | no frame > 32ms | median 17, worst 26ms        | `tests/e2e/specs/perf.e2e.ts`         |
+| tab switch, p50                            | ≤ 16ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
+| keystroke in the message editor, p50       | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
+| keystroke with the variable list open, p50 | ≤ 8ms           | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
+| longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
+| a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
+| total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`        |
+| the embedded page's wasm                   | ≤ 5MiB†         | 4,822,183B (1.80MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| the whole embedded page                    | ≤ 5.75MiB†      | 5,768,606B (2.11MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                       |
+| density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                       |
+| resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                       |
+| send to first response paint, above net    | ≤ 30ms          | not asserted\*\*\*           |                                       |
+| a 200-node flow panned, frames             | 60 fps          | not asserted\*\*\*           |                                       |
 
 \* The app runs no code of its own before its page, so the clock starts at spawn and also pays for
 the process, the webview and the engine coming up: about 270ms before the page's `timeOrigin`. The
@@ -87,7 +96,9 @@ and the page's own share is held to the 800.
 \*\* Resident pages per process: the shell, the engine it spawns, and on macOS the WKWebView helpers
 launchd starts for it (WebContent 55-79, GPU 22-30, Networking 9-14MB), told from other apps' by
 being new since the spawn. Linux's WebKitGTK helpers are the shell's children. Windows is not
-measured: WebView2's processes are not visible to `ps`.
+measured: WebView2's processes are not visible to `ps`. The row is read with the mock server
+stopped: no listener and no thread exist until one starts, and a running mock adds one thread and
+keeps its workspace's engine from being reaped ([record 122](decisions/122-one-local-listener-mocks-and-captures.md)).
 
 \*\*\* Rows of the budget with no test behind them yet, said so as decision 016 requires. The
 theme and density switches write every token in one frame (`apps/web/src/style.rs`). The resource
@@ -110,7 +121,22 @@ Raised a third time with the editors' suggestions, 2026-12-12
 ([decision 121](decisions/121-the-editors-suggest-what-the-engine-knows.md)), from 4MiB and 5MiB:
 the page before them, at `871f8ed`, weighed 4,215,342B of wasm, already over 4MiB, and 5,133,807B
 in all, and they add 92,957B of wasm (+2.2%) and 113,729B in all. The wasm line moves half a MiB,
-because 4.25MiB would sit less than 4% over the page.
+because 4.25MiB would sit less than 4% over the page. The whole page raised a fourth time with
+the mock server's pane, 2026-12-14
+([decision 125](decisions/125-the-page-budget-takes-the-mock-pane.md)), from 5.25MiB: the page
+before it, at `5085764`, weighed 4,342,722B of wasm and 5,288,561B in all, and the pane adds
+225,515B of wasm (+5.2%) and 225,702B in all, 9,239B over 5.25MiB. The wasm line holds, with
+150,355B left, and stays. The wasm line raised a fifth time with the code mock pane, 2026-12-17
+([decision 127](decisions/127-the-wasm-budget-takes-the-code-mock-pane.md)), from 4.5MiB: the
+page before it, at `7ff6c612`, weighed 4,568,237B of wasm, and the pane adds 231,155B of wasm
+(+5.1%), 80,800B over 4.5MiB. The wasm line moves half a MiB, because 4.75MiB would sit less than
+4% over the page. The whole page held, with 21,353B left, until the Kafka merge (`41f530df`) added
+22,791B of wasm and put it 1,438B over 5.5MiB; it raised a fifth time in the same decision, to
+5.75MiB, the first quarter MiB at least 4% over 5,768,606B.
+
+The mock's route table has no row for a workspace with no examples, which is the common case: a
+request without a `.resources` folder of examples costs one `stat`. The 1000-example row reads a
+folder and a file per request, on up to eight threads as the catalog does.
 
 The method picker's scan for protos a workspace has not declared has no row on purpose: it runs
 only when the workspace declares none, once per proto cache (a write to the specs drops it), and
