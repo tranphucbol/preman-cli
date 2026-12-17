@@ -29,8 +29,16 @@ const ABSENT: u32 = u32::MAX;
 
 static NEXT_READ: AtomicU64 = AtomicU64::new(1);
 /// The process directories in use, so two runs in one process share one and neither deletes it
-/// under the other.
-static PROCESS_DIRS: Mutex<Vec<Weak<DirGuard>>> = Mutex::new(Vec::new());
+/// under the other. Each keeps its path beside it, so finding one never upgrades another: an Arc
+/// upgraded under this lock can become the last handle when its run ends on another thread, and
+/// dropping it here would run its guard, which takes this lock again and deadlocks.
+static PROCESS_DIRS: Mutex<Vec<ProcessDir>> = Mutex::new(Vec::new());
+
+#[derive(Debug)]
+struct ProcessDir {
+    path: PathBuf,
+    guard: Weak<DirGuard>,
+}
 
 /// A record as Kafka gave it: what the spill keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -91,15 +99,14 @@ impl Drop for DirGuard {
         let dirs = process_dirs();
         let taken = dirs
             .iter()
-            .filter_map(Weak::upgrade)
-            .any(|guard| guard.path == self.path);
+            .any(|dir| dir.path == self.path && dir.guard.strong_count() > 0);
         if !taken {
             let _ = fs::remove_dir_all(&self.path);
         }
     }
 }
 
-fn process_dirs() -> std::sync::MutexGuard<'static, Vec<Weak<DirGuard>>> {
+fn process_dirs() -> std::sync::MutexGuard<'static, Vec<ProcessDir>> {
     PROCESS_DIRS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -121,21 +128,25 @@ impl SpillDir {
         Self::for_process_in(&mut process_dirs(), base)
     }
 
-    fn for_process_in(dirs: &mut Vec<Weak<DirGuard>>, base: &Path) -> Self {
+    fn for_process_in(dirs: &mut Vec<ProcessDir>, base: &Path) -> Self {
         let path = base
             .join(SPILL_ROOT)
             .join(format!("{PROCESS_PREFIX}{}", std::process::id()));
-        dirs.retain(|dir| dir.strong_count() > 0);
+        dirs.retain(|dir| dir.guard.strong_count() > 0);
+        // Only this path's guard is upgraded, and it is returned, never dropped under the lock.
         if let Some(guard) = dirs
             .iter()
-            .filter_map(Weak::upgrade)
-            .find(|guard| guard.path == path)
+            .filter(|dir| dir.path == path)
+            .find_map(|dir| dir.guard.upgrade())
         {
             return Self { guard };
         }
         let _ = fs::remove_dir_all(&path);
-        let guard = Arc::new(DirGuard { path });
-        dirs.push(Arc::downgrade(&guard));
+        let guard = Arc::new(DirGuard { path: path.clone() });
+        dirs.push(ProcessDir {
+            path,
+            guard: Arc::downgrade(&guard),
+        });
         Self { guard }
     }
 
@@ -633,6 +644,56 @@ mod tests {
         assert!(spill.path().exists());
         let at = spill.write(&record(10)).unwrap();
         assert_eq!(spill.read(at).unwrap(), Some(record(10)));
+    }
+
+    const RACE_TEST: &str = "spill::tests::race_runs_starting_and_ending_on_their_own_dirs";
+    const RACE_THREADS: usize = 8;
+    const RACE_ROUNDS: usize = 20_000;
+    const RACE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+    const RACE_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+    /// Runs alone in a child process: a deadlock here leaves the process lock held, so in this
+    /// process it would hang every other test that takes it.
+    #[test]
+    #[ignore = "run in a child process by the deadlock test"]
+    fn race_runs_starting_and_ending_on_their_own_dirs() {
+        let bases: Vec<_> = (0..RACE_THREADS)
+            .map(|_| tempfile::tempdir().unwrap())
+            .collect();
+        std::thread::scope(|scope| {
+            for base in &bases {
+                scope.spawn(|| {
+                    for _ in 0..RACE_ROUNDS {
+                        drop(SpillDir::for_process(base.path()));
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn given_runs_ending_while_others_start_when_raced_then_none_deadlocks() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([RACE_TEST, "--exact", "--ignored", "--test-threads=1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + RACE_TIMEOUT;
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "runs starting and ending spill dirs deadlocked: no end in {RACE_TIMEOUT:?}"
+                );
+            }
+            std::thread::sleep(RACE_POLL);
+        };
+        assert!(status.success(), "the race exited with {status}");
     }
 
     #[test]
