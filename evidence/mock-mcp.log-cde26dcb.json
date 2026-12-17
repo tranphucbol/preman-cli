@@ -1,0 +1,169 @@
+[
+  {
+    "tool": "list_workspaces",
+    "arguments": {},
+    "answer": [
+      {
+        "name": "preman-live-7WYfqR",
+        "root": "/tmp/preman-live-7WYfqR",
+        "open": true
+      }
+    ]
+  },
+  {
+    "tool": "mock_status",
+    "arguments": {
+      "workspace": "/tmp/preman-live-7WYfqR"
+    },
+    "answer": {
+      "state": "stopped",
+      "calls": 7,
+      "codeMocks": []
+    }
+  },
+  {
+    "tool": "start_mock",
+    "arguments": {
+      "workspace": "/tmp/preman-live-7WYfqR"
+    },
+    "answer": {
+      "state": "listening",
+      "address": "127.0.0.1:37629",
+      "session": "mock-app-1797483451685-2",
+      "routes": 5,
+      "conflicts": 1,
+      "url": "http://127.0.0.1:37629",
+      "journal": "http://127.0.0.1:37629/__preman/calls",
+      "calls": 0
+    }
+  },
+  {
+    "tool": "list_mock_calls",
+    "arguments": {
+      "workspace": "/tmp/preman-live-7WYfqR"
+    },
+    "answer": {
+      "calls": [
+        {
+          "id": 1,
+          "at": 1797483451699,
+          "method": "POST",
+          "path": "/login",
+          "query": "",
+          "status": 200,
+          "answer": {
+            "kind": "example",
+            "requestFile": "postman/collections/admin/Login.request.yaml",
+            "exampleFile": "postman/collections/admin/.resources/Login.resources/examples/Signed in.example.yaml",
+            "name": "Signed in"
+          },
+          "durationMs": 0,
+          "bodySize": 16
+        }
+      ]
+    }
+  },
+  {
+    "tool": "read_mock_call",
+    "arguments": {
+      "workspace": "/tmp/preman-live-7WYfqR",
+      "id": 1
+    },
+    "answer": {
+      "id": 1,
+      "at": 1797483451699,
+      "method": "POST",
+      "path": "/login",
+      "query": "",
+      "headers": [
+        {
+          "key": "host",
+          "value": "127.0.0.1:37629"
+        },
+        {
+          "key": "connection",
+          "value": "keep-alive"
+        },
+        {
+          "key": "content-type",
+          "value": "application/json"
+        },
+        {
+          "key": "authorization",
+          "value": "••••••"
+        },
+        {
+          "key": "accept",
+          "value": "*/*"
+        },
+        {
+          "key": "accept-language",
+          "value": "*"
+        },
+        {
+          "key": "sec-fetch-mode",
+          "value": "cors"
+        },
+        {
+          "key": "user-agent",
+          "value": "node"
+        },
+        {
+          "key": "accept-encoding",
+          "value": "gzip, deflate"
+        },
+        {
+          "key": "content-length",
+          "value": "16"
+        }
+      ],
+      "body": "{\"user\":\"agent\"}",
+      "bodyEncoding": "text",
+      "bodySize": 16,
+      "clipped": false,
+      "remote": "127.0.0.1:37504",
+      "answer": {
+        "kind": "example",
+        "requestFile": "postman/collections/admin/Login.request.yaml",
+        "exampleFile": "postman/collections/admin/.resources/Login.resources/examples/Signed in.example.yaml",
+        "name": "Signed in"
+      },
+      "status": 200,
+      "durationMs": 0,
+      "response": {
+        "headers": [
+          {
+            "key": "content-type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-preman-mock-route",
+            "value": "postman/collections/admin/.resources/Login.resources/examples/Signed%20in.example.yaml"
+          },
+          {
+            "key": "content-length",
+            "value": "15"
+          },
+          {
+            "key": "x-preman-mock",
+            "value": "example"
+          }
+        ],
+        "body": "{\"token\":\"t-1\"}",
+        "bodyEncoding": "text",
+        "bodySize": 15,
+        "clipped": false
+      }
+    }
+  },
+  {
+    "tool": "stop_mock",
+    "arguments": {
+      "workspace": "/tmp/preman-live-7WYfqR"
+    },
+    "answer": {
+      "state": "stopped",
+      "calls": 1
+    }
+  }
+]
