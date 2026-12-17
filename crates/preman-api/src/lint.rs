@@ -17,6 +17,7 @@ use preman_http::body::{
 };
 use preman_workspace::collections::{RequestEntry, list_requests};
 use preman_workspace::discover::require_workspace;
+use preman_workspace::files::resolve_auth;
 use preman_workspace::links::{repo_root_for, shared_proto_root};
 use preman_workspace::path;
 use preman_workspace::paths::node_id_for;
@@ -66,6 +67,7 @@ pub mod rules {
     pub const KAFKA_READ_NO_TOPIC: &str = "kafka-read-no-topic";
     pub const KAFKA_PREMAN_FIELDS: &str = "kafka-preman-fields";
     pub const KAFKA_HEADER_REPEATED: &str = "kafka-header-repeated";
+    pub const KAFKA_TOPIC_PATTERN: &str = "kafka-topic-pattern";
 }
 
 /// `error` means the request cannot do what it says; `warning` means it will, but something the
@@ -127,6 +129,8 @@ const NO_AUTH: &str = "noauth";
 const INHERIT_AUTH: &str = "inherit";
 const KAFKA_CONSUMER_MODE: &str = "consumer";
 const KAFKA_NEVER_STOP: &str = "never";
+/// What starts a Postman topic name that is a regular expression.
+const KAFKA_TOPIC_PATTERN_PREFIX: char = '^';
 const KAFKA_JSON_CONTENT: &str = "json";
 const KAFKA_PARTS: [&str; 2] = ["key", "value"];
 /// How many of a proto's methods a `grpc-method-unknown` remedy names before it stops.
@@ -849,7 +853,7 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
             findings
         }
         Protocol::Kafka => {
-            let mut findings = lint_kafka(request);
+            let mut findings = lint_kafka(entry, request);
             findings.extend(lint_scripts(request, chain::Protocol::Kafka));
             findings
         }
@@ -857,22 +861,41 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
 }
 
 /// A Kafka request: what preman cannot run, and what Postman will refuse in it.
-fn lint_kafka(request: &Value) -> Vec<LintFinding> {
+fn lint_kafka(entry: &RequestEntry, request: &Value) -> Vec<LintFinding> {
     let mut findings = Vec::new();
-    if let Some(authored) = request
-        .get("auth")
-        .and_then(|auth| auth.get("type"))
-        .and_then(Value::as_str)
+    // The runner takes a folder's or the collection's block when the request has none of its
+    // own, so lint judges that block too: an HTTP collection's bearer stops a Kafka request.
+    let own_auth = request.get("auth").filter(|auth| {
+        auth.get("type")
+            .and_then(Value::as_str)
+            .is_none_or(|kind| trim(kind).to_lowercase() != INHERIT_AUTH)
+    });
+    if let Some(resolved) = resolve_auth(entry, own_auth)
+        && let Some(authored) = resolved.auth.get("type").and_then(Value::as_str)
     {
         let kind = trim(authored).to_lowercase();
         if !kind.is_empty() && kind != INHERIT_AUTH && !KAFKA_AUTH_TYPES.contains(&kind.as_str()) {
-            findings.push(finding(
-                rules::KAFKA_AUTH_UNSUPPORTED,
-                LintSeverity::Error,
-                Some("auth.type"),
-                format!("auth type \"{authored}\" is not supported for a Kafka request; it throws before it connects"),
-                format!("use one of: {}", KAFKA_AUTH_TYPES.join(", ")),
-            ));
+            let supported = KAFKA_AUTH_TYPES.join(", ");
+            findings.push(if resolved.origin.inherited() {
+                finding(
+                    rules::KAFKA_AUTH_UNSUPPORTED,
+                    LintSeverity::Error,
+                    None,
+                    format!(
+                        "auth type \"{authored}\", inherited from {}, is not supported for a Kafka request; it throws before it connects",
+                        resolved.origin.label
+                    ),
+                    format!("give the request its own auth, one of: {supported}"),
+                )
+            } else {
+                finding(
+                    rules::KAFKA_AUTH_UNSUPPORTED,
+                    LintSeverity::Error,
+                    Some("auth.type"),
+                    format!("auth type \"{authored}\" is not supported for a Kafka request; it throws before it connects"),
+                    format!("use one of: {supported}"),
+                )
+            });
         }
     }
     if request.get("mode").and_then(Value::as_str) == Some(KAFKA_CONSUMER_MODE) {
@@ -937,17 +960,34 @@ fn lint_kafka(request: &Value) -> Vec<LintFinding> {
     findings
 }
 
-/// A consumer: a read that never stops, a read of no topic, and preman's own key.
+/// A consumer: a read that never stops, a read of no topic, a topic pattern, and preman's own key.
 fn lint_kafka_consumer(request: &Value) -> Vec<LintFinding> {
     let mut findings = Vec::new();
-    let enabled = match request.get("topics") {
+    let topics: Vec<(usize, &Value)> = match request.get("topics") {
         Some(Value::Seq(topics)) => topics
             .iter()
-            .filter(|topic| !matches!(topic.get("disabled"), Some(Value::Bool(true))))
-            .count(),
-        _ => 0,
+            .enumerate()
+            .filter(|(_, topic)| !matches!(topic.get("disabled"), Some(Value::Bool(true))))
+            .collect(),
+        _ => Vec::new(),
     };
-    if enabled == 0 {
+    // Postman reads a name that starts with `^` as a regular expression over the cluster's
+    // topics; preman reads named topics only, and the runner refuses a pattern.
+    for (index, topic) in &topics {
+        let Some(name) = topic.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        if name.starts_with(KAFKA_TOPIC_PATTERN_PREFIX) {
+            findings.push(finding(
+                rules::KAFKA_TOPIC_PATTERN,
+                LintSeverity::Error,
+                Some(&format!("topics[{index}].name")),
+                format!("topic \"{name}\" is a pattern; preman reads named topics only, so running it fails"),
+                "name each topic to read under topics",
+            ));
+        }
+    }
+    if topics.is_empty() {
         findings.push(finding(
             rules::KAFKA_READ_NO_TOPIC,
             LintSeverity::Error,

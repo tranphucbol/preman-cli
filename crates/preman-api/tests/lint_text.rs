@@ -280,7 +280,7 @@ fn given_a_kafka_request_when_linted_then_its_auth_preman_key_headers_and_values
 fn given_a_consumer_that_never_stops_and_reads_no_topic_when_linted_then_both_are_errors() {
     let ws = http_with(
         "Kafka Read Lint",
-        "$kind: kafka-request\nname: Kafka Read Lint\nurl:\n  - localhost:9092\nmode: consumer\ntopics:\n  - name: orders\n    disabled: true\nstartPosition:\n  type: end\npreman:\n  stopAfter: never\norder: 2002\n",
+        "$kind: kafka-request\nname: Kafka Read Lint\nurl:\n  - localhost:9092\nmode: consumer\nauth:\n  type: noauth\ntopics:\n  - name: orders\n    disabled: true\nstartPosition:\n  type: end\npreman:\n  stopAfter: never\norder: 2002\n",
     );
 
     let findings = findings_of(&ws.root, "Kafka Read Lint");
@@ -305,7 +305,7 @@ fn given_a_consumer_that_never_stops_and_reads_no_topic_when_linted_then_both_ar
 fn given_a_consumer_that_never_stops_within_a_time_when_linted_then_only_the_preman_key_is_noted() {
     let ws = http_with(
         "Kafka Tail Lint",
-        "$kind: kafka-request\nname: Kafka Tail Lint\nurl:\n  - localhost:9092\nmode: consumer\ntopics:\n  - name: orders\nstartPosition:\n  type: end\nstopAfter:\n  maxDurationMs: 60000\npreman:\n  stopAfter: never\n  filter:\n    valueContains: paid\norder: 2003\n",
+        "$kind: kafka-request\nname: Kafka Tail Lint\nurl:\n  - localhost:9092\nmode: consumer\nauth:\n  type: noauth\ntopics:\n  - name: orders\nstartPosition:\n  type: end\nstopAfter:\n  maxDurationMs: 60000\npreman:\n  stopAfter: never\n  filter:\n    valueContains: paid\norder: 2003\n",
     );
 
     let findings = findings_of(&ws.root, "Kafka Tail Lint");
@@ -313,5 +313,58 @@ fn given_a_consumer_that_never_stops_within_a_time_when_linted_then_only_the_pre
     assert_eq!(
         rules_of(&findings),
         [("kafka-preman-fields", Some("preman"))]
+    );
+}
+
+#[test]
+fn given_a_kafka_request_without_auth_under_a_bearer_collection_when_linted_then_the_inherited_auth_is_an_error()
+ {
+    let ws = http_with(
+        "Kafka Inherit Lint",
+        "$kind: kafka-request\nname: Kafka Inherit Lint\nurl:\n  - localhost:9092\nmode: producer\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\n    value:\n      contentType: text\n      content: hello\norder: 2004\n",
+    );
+
+    let findings = findings_of(&ws.root, "Kafka Inherit Lint");
+
+    assert_eq!(rules_of(&findings), [("kafka-auth-unsupported", None)]);
+    assert_eq!(findings[0].severity, LintSeverity::Error);
+    assert_eq!(
+        findings[0].message,
+        "auth type \"bearer\", inherited from collection admin, is not supported for a Kafka request; it throws before it connects"
+    );
+    assert_eq!(
+        findings[0].remedy,
+        "give the request its own auth, one of: noauth, sasl"
+    );
+}
+
+#[test]
+fn given_a_kafka_request_with_its_own_noauth_under_a_bearer_collection_when_linted_then_nothing_is_reported()
+ {
+    let ws = http_with(
+        "Kafka Own Auth Lint",
+        "$kind: kafka-request\nname: Kafka Own Auth Lint\nurl:\n  - localhost:9092\nmode: producer\nauth:\n  type: noauth\nmessages:\n  - $kind: kafka-message\n    name: one\n    topic: orders\n    value:\n      contentType: text\n      content: hello\norder: 2005\n",
+    );
+
+    assert_eq!(findings_of(&ws.root, "Kafka Own Auth Lint"), Vec::new());
+}
+
+#[test]
+fn given_a_consumer_topic_that_is_a_pattern_when_linted_then_it_is_an_error() {
+    let ws = http_with(
+        "Kafka Pattern Lint",
+        "$kind: kafka-request\nname: Kafka Pattern Lint\nurl:\n  - localhost:9092\nmode: consumer\nauth:\n  type: noauth\ntopics:\n  - name: payments\n  - name: ^orders-.*\nstartPosition:\n  type: end\nstopAfter:\n  maxDurationMs: 1000\norder: 2006\n",
+    );
+
+    let findings = findings_of(&ws.root, "Kafka Pattern Lint");
+
+    assert_eq!(
+        rules_of(&findings),
+        [("kafka-topic-pattern", Some("topics[1].name"))]
+    );
+    assert_eq!(findings[0].severity, LintSeverity::Error);
+    assert_eq!(
+        findings[0].message,
+        "topic \"^orders-.*\" is a pattern; preman reads named topics only, so running it fails"
     );
 }
