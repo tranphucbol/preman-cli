@@ -22,12 +22,12 @@ on Windows), never in the workspace, so `git status` stays clean while the app i
 ## Requests, folders and collections
 
 A new request comes from either end of the window. The sidebar's context menu on a collection or a
-folder offers **New HTTP request**, **New gRPC request** and **New folder**, which put one inside it;
-the `+` in the tab row, beside the environment picker, asks the same three as one form — the
-protocol, a name, and which collection or folder it goes in, with **New folder** beside its
-**Create**. That form's destination list starts at the workspace root, which is where a collection
-lives, so the first one can be made from there too. Its protocol list also has **Kafka producer**
-and **Kafka consumer**.
+folder offers **New request**, whose submenu lists **HTTP**, **gRPC**, **Kafka producer** and **Kafka
+consumer**, and **New folder**; each puts one inside it. The `+` in the tab row, beside the
+environment picker, asks the same as one form — the protocol, a name, and which collection or folder
+it goes in, with **New folder** beside its **Create**. That form's destination list starts at the
+workspace root, which is where a collection lives, so the first one can be made from there too. Both
+lists mark each protocol with the icon its requests carry on a flow's canvas.
 
 Both ends ask a new gRPC request for its **Method** as well: the methods of the protos the workspace
 declares, or _None yet_. The request is written naming the method and its proto, so it sends as
@@ -61,7 +61,7 @@ Right-click a tab, or focus it and press the menu key, for its menu:
 
 ## A gRPC request, end to end
 
-1. **Create it.** **New gRPC request** on a collection or folder, or the `+` form with gRPC chosen,
+1. **Create it.** **New request › gRPC** on a collection or folder, or the `+` form with gRPC chosen,
    asks for a **Name** and a **Method**. The method is optional: leave it at _None yet_ to pick one
    in the request.
 2. **Point it at a server.** The URL field takes a host and port; its placeholder is

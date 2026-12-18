@@ -22,7 +22,7 @@ use crate::flow_editor::CANVAS_SELECTOR as FLOW_CANVAS;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_LABEL, KAFKA_CLASS, UNSUPPORTED_LABEL, Verb, verb};
+use crate::method::{GRPC_LABEL, KAFKA_CLASS, UNSUPPORTED_LABEL, Verb, kind_glyph, verb};
 use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
@@ -344,8 +344,7 @@ enum Action {
     CopyAsCommand,
     Edit,
     Run,
-    NewHttp,
-    NewGrpc,
+    NewRequest(RequestKind),
     NewFolder,
     Import,
     Duplicate,
@@ -372,6 +371,24 @@ fn draft_of(store: WorkspaceStore, node_id: &str) -> Option<Draft> {
         .iter()
         .find(|item| item.node_id == node_id)
         .map(|item| if item.is_new() { Draft::New } else { Draft::Edited })
+}
+
+/// The kinds a group's New request submenu makes, in the `+` form's order.
+const NEW_REQUEST_KINDS: [(RequestKind, &str); 4] = [
+    (RequestKind::HttpRequest, "HTTP"),
+    (RequestKind::GrpcRequest, "gRPC"),
+    (RequestKind::KafkaProducer, "Kafka producer"),
+    (RequestKind::KafkaConsumer, "Kafka consumer"),
+];
+
+/// The title of the dialog that names a request the submenu makes.
+fn new_request_title(kind: RequestKind) -> &'static str {
+    match kind {
+        RequestKind::HttpRequest => "New HTTP request",
+        RequestKind::GrpcRequest => "New gRPC request",
+        RequestKind::KafkaProducer => "New Kafka producer",
+        RequestKind::KafkaConsumer => "New Kafka consumer",
+    }
 }
 
 /// `SidebarContextMenu`: what a right-click on `node` offers, in Electron's order. A draft adds
@@ -419,15 +436,16 @@ fn entries(node: &CatalogNode, draft: Option<Draft>) -> Vec<Entry<Action>> {
             Entry::Separator,
             Entry::item("Run…", icons::run_all(), Action::Run),
             Entry::Separator,
-            Entry::item(
-                "New HTTP request",
+            Entry::submenu(
+                "New request",
                 glyph(icons::NEW_REQUEST, ICON_SIZE, ""),
-                Action::NewHttp,
-            ),
-            Entry::item(
-                "New gRPC request",
-                glyph(icons::NEW_REQUEST, ICON_SIZE, ""),
-                Action::NewGrpc,
+                NEW_REQUEST_KINDS
+                    .iter()
+                    .map(|&(kind, label)| {
+                        let (path, tint) = kind_glyph(kind);
+                        Entry::item(label, glyph(path, ICON_SIZE, tint), Action::NewRequest(kind))
+                    })
+                    .collect(),
             ),
             Entry::item("New folder", glyph(icons::NEW_FOLDER, ICON_SIZE, ""), Action::NewFolder),
             Entry::item(
@@ -475,28 +493,10 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
             let mut overlay = session.overlay;
             overlay.set(Some(Overlay::Runner { node_id }));
         }
-        Action::NewHttp => {
-            session.ask_name(
-                "New HTTP request".to_owned(),
-                CREATE_SUBMIT,
-                String::new(),
-                move |name| {
-                    session.mutate_and_open(
-                        store,
-                        MutateOp::CreateRequest {
-                            parent_id: node_id.clone(),
-                            name,
-                            kind: RequestKind::HttpRequest,
-                            order: None,
-                        },
-                    );
-                },
-            );
-        }
         // The `+` form's Method field too, so a request made here is sendable as made.
-        Action::NewGrpc => {
+        Action::NewRequest(RequestKind::GrpcRequest) => {
             session.ask(Ask::GrpcRequest {
-                title: "New gRPC request".to_owned(),
+                title: new_request_title(RequestKind::GrpcRequest).to_owned(),
                 on_confirm: Rc::new(move |name, method| {
                     let op = MutateOp::CreateRequest {
                         parent_id: node_id.clone(),
@@ -507,6 +507,24 @@ fn perform(store: WorkspaceStore, session: SessionStore, action: Action, node: &
                     session.create_and_open(store, op, method);
                 }),
             });
+        }
+        Action::NewRequest(kind) => {
+            session.ask_name(
+                new_request_title(kind).to_owned(),
+                CREATE_SUBMIT,
+                String::new(),
+                move |name| {
+                    session.mutate_and_open(
+                        store,
+                        MutateOp::CreateRequest {
+                            parent_id: node_id.clone(),
+                            name,
+                            kind,
+                            order: None,
+                        },
+                    );
+                },
+            );
         }
         Action::NewFolder => {
             session.ask_name("New folder".to_owned(), CREATE_SUBMIT, String::new(), move |name| {
@@ -1258,7 +1276,7 @@ mod tests {
     fn labels(all: &[Entry<Action>]) -> Vec<&str> {
         all.iter()
             .map(|entry| match entry {
-                Entry::Item { label, .. } => label.as_ref(),
+                Entry::Item { label, .. } | Entry::Submenu { label, .. } => label.as_ref(),
                 Entry::Separator => "-",
                 Entry::Label(text) => text.as_ref(),
             })

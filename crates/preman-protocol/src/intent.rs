@@ -30,7 +30,7 @@ pub enum Intent {
     Run { node_id: String },
     /// "Copy as cURL or grpcurl".
     CopyAsCommand { node_id: String },
-    /// "New HTTP request" / "New gRPC request": asks for a name, then `create-request`.
+    /// "New request" and a kind: asks for a name, then `create-request`.
     CreateRequest { parent_id: String, kind: RequestKind },
     /// "New folder": asks for a name, then `create-folder`.
     CreateFolder { parent_id: String },

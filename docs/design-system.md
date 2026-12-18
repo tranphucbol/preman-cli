@@ -207,8 +207,8 @@ A vertical list with one current entry takes the **row** tier and the sidebar's 
 `bg-selected` for the current one, `bg-hover` under the pointer — and not the horizontal sub-tab's
 accent underline. The Scripts phase rail (`ScriptsPane` in `request_editor.rs`) is a tab list and
 still follows this rule, because it is read as a list. The create dialog's type list
-(`dialog.rs`) is three native radios and follows it too, and adds the one glyph the rule does not
-name: the select list's tick, on the right, in the accent. Two visual languages for "this is the
+(`dialog.rs`) is four native radios, each led by its kind's glyph, and follows it too, and adds the
+one glyph the rule does not name: the select list's tick, on the right, in the accent. Two visual languages for "this is the
 current one" inside one pane is the confusion; picking by orientation rather than by widget is what
 stops it.
 
@@ -336,6 +336,15 @@ is why. The page's glyphs are Phosphor's paths, copied into `icons.rs` at the na
 pick a size unless the glyph is a mark (the 24px failure mark) or a caret (12px). Leave the weight
 alone too: a glyph is the regular weight, and the one filled path, `WARNING_FILL`, is
 `STATUS_WEIGHT` on a warning that marks one row or notice — not on a heading that names a kind.
+
+**A request kind has one glyph, and `kind_glyph()` in `method.rs` hands it out with its tint.**
+Phosphor has no mark per protocol, so `HTTP_REQUEST` (a request out, a response back),
+`GRPC_REQUEST` (one plug) and `KAFKA_REQUEST` (a broker and its topics) are drawn for preman on
+Phosphor's grid: 256 units, a 16-unit stroke with round ends, one filled path. A new kind glyph is
+drawn the same way and checked at 16px beside its Phosphor neighbours. The tint is the kind's method
+token: HTTP takes `GET`'s, since a new HTTP request starts as one. The sidebar's **New request**
+submenu, the `+` form's Type and a flow's request card all read it, so a kind looks the same
+wherever it is picked or shown.
 
 `--color-accent` has no dimmed variant, deliberately: the one that used to exist read at 2.5:1.
 The accent is a fill exactly once per pane — the thing you came there to press.
@@ -567,7 +576,7 @@ the density row, never measured:
 
 - the header band on `node-head` over a `line` hairline, rounded at the top inside the card's one
   border: an 18px glyph, the title, and on the right the status or, for a sink with a choice, its
-  mode (`Auto ⌄`). A request block's glyph is a globe for HTTP or a plug for gRPC in its method's
+  mode (`Auto ⌄`). A request block's glyph is its kind's (`kind_glyph()`) in its method's
   colour; any other block has its palette group's glyph in `glyph`. The band is a tone, never the
   kind's hue, and steps to `node-head-hover` only while editing. Start (an entry kind: no inputs)
   has no band: a 12px `accent` trigger stripe on its left edge, then its title row and a row per

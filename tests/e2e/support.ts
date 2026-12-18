@@ -199,14 +199,23 @@ export async function rightClick(name: string): Promise<void> {
   );
 }
 
+/** Waits for the item, because a submenu mounts a moment after its row is picked. */
 export async function pickItem(label: string): Promise<void> {
-  for (const item of await $$("[role=menuitem]")) {
-    if ((await item.getText()) === label) {
-      await item.click();
-      return;
-    }
-  }
-  throw new Error(`no menu item ${label}`);
+  let found: WebdriverIO.Element | undefined;
+  await browser.waitUntil(
+    async () => {
+      for (const item of await $$("[role=menuitem]")) {
+        if ((await item.getText()) === label) {
+          found = item;
+          return true;
+        }
+      }
+      return false;
+    },
+    { timeoutMsg: `no menu item ${label}` },
+  );
+  if (!found) throw new Error(`no menu item ${label}`);
+  await found.click();
 }
 
 /**
