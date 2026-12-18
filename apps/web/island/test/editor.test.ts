@@ -88,6 +88,12 @@ describe("the editor theme", () => {
     expect(RULES[selector ?? ""]?.background).not.toContain(ROW_TINT);
   });
 
+  it("givenTheEditorRoot_whenRead_thenItIsolatesCodeMirrorsOwnLayers", () => {
+    // The base theme's panels sit at `z-index: 300`; outside a stacking context of the editor's
+    // own they cover any page surface on the `--z-index-*` ladder, the token box included.
+    expect(RULES["&.cm-editor"]?.isolation).toBe("isolate");
+  });
+
   it("givenTheCompletionRules_whenRead_thenEveryColourIsAToken", () => {
     const completionRules = Object.entries(RULES).filter(([selector]) => COMPLETION_SELECTOR.test(selector));
     const colours = completionRules.flatMap(([, rule]) =>
