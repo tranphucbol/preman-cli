@@ -83,8 +83,12 @@ pub enum ScriptResponse {
         code_name: String,
         message: String,
         duration_ms: u64,
-        /// The decoded message; `None` when the call returned none.
+        /// The decoded message; `None` when the call returned none. An `onMessage` run of a
+        /// stream gets the one message it runs for.
         response: Option<serde_json::Value>,
+        /// A stream's kept messages, for its `afterResponse`; `None` for a unary call, whose
+        /// one message is `response`.
+        messages: Option<Vec<serde_json::Value>>,
         metadata: IndexMap<String, HeaderValue>,
         trailers: IndexMap<String, HeaderValue>,
     },
@@ -1179,6 +1183,8 @@ struct ResponseConfig<'a> {
     read: Option<&'a ReadCounts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     response_size: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages: Option<&'a [serde_json::Value]>,
 }
 
 /// A produce's records, or a read's body spliced into the config as the JSON it already is.
@@ -1198,6 +1204,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 message,
                 duration_ms,
                 response,
+                messages,
                 metadata,
                 trailers,
             } => Self {
@@ -1214,6 +1221,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 records: None,
                 read: None,
                 response_size: None,
+                messages: messages.as_deref(),
             },
             ScriptResponse::Http {
                 code,
@@ -1236,6 +1244,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 records: None,
                 read: None,
                 response_size: None,
+                messages: None,
             },
             ScriptResponse::Kafka {
                 code,
@@ -1257,6 +1266,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 records: Some(Records::Values(records)),
                 read: None,
                 response_size: None,
+                messages: None,
             },
             ScriptResponse::KafkaRead {
                 code,
@@ -1283,6 +1293,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                     .map(Records::Body),
                 read: Some(read),
                 response_size: Some(body.len()),
+                messages: None,
             },
         }
     }

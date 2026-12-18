@@ -25,6 +25,8 @@ use crate::text::{js_sorted, pad_end, slice_utf16, utf16_len};
 const REDACTED_HEADERS: [&str; 4] = ["authorization", "cookie", "set-cookie", "x-csrf-token"];
 const REDACT_KEEP: usize = 8;
 const NO_RESPONSE_LABEL: &str = "no response";
+const MESSAGE_NOUN: &str = "message";
+const MESSAGES_NOUN: &str = "messages";
 const JSON_INDENT: usize = 2;
 const BAIL_FLAG_LINE: &str = "stopped early: --bail";
 const ABORT_FALLBACK: &str = "an inherited script failed";
@@ -112,17 +114,38 @@ fn ms_label(duration_ms: f64) -> String {
     format!("{}ms", to_fixed(duration_ms, 0))
 }
 
+/// ` · N messages` after a stream's status; nothing for a unary call.
+fn message_count(outcome: &GrpcRunOutcome) -> String {
+    outcome.stream.as_ref().map_or_else(String::new, |stream| {
+        let noun = if stream.received == 1 {
+            MESSAGE_NOUN
+        } else {
+            MESSAGES_NOUN
+        };
+        format!(" · {} {noun}", stream.received)
+    })
+}
+
 fn grpc_status_label(outcome: &GrpcRunOutcome, exit: Exit, ms: &str) -> String {
+    let count = message_count(outcome);
+    if outcome
+        .stream
+        .as_ref()
+        .is_some_and(|stream| stream.cancelled)
+    {
+        let label = format!("■ {}{count}", outcome.invoke.code_name);
+        return format!("{} {}", yellow(&label), dim(ms));
+    }
     if !outcome.invoke.ok {
         return format!(
             "{} {}",
-            red(&format!("✗ {}", outcome.invoke.code_name)),
+            red(&format!("✗ {}{count}", outcome.invoke.code_name)),
             dim(ms)
         );
     }
     let label = match &outcome.return_code {
-        None => "OK".to_string(),
-        Some(code) => format!("OK / {code}"),
+        None => format!("OK{count}"),
+        Some(code) => format!("OK / {code}{count}"),
     };
     if exit == Exit::Ok {
         format!("{} {}", green(&format!("✓ {label}")), dim(ms))
@@ -395,11 +418,16 @@ fn kafka_message_lines(message: &Value, out: &mut Vec<String>) {
 }
 
 fn grpc_response_lines(outcome: &GrpcRunOutcome, verbose: bool, out: &mut Vec<String>) {
-    if !outcome.invoke.ok {
+    let cancelled = outcome
+        .stream
+        .as_ref()
+        .is_some_and(|stream| stream.cancelled);
+    if !outcome.invoke.ok && !cancelled {
         if !outcome.invoke.message.is_empty() {
             out.push(red(&outcome.invoke.message));
         }
-    } else {
+    } else if outcome.stream.is_none() {
+        // A stream's messages were printed as they arrived.
         out.push(colorize_json(outcome.invoke.response.as_ref()));
     }
     if !verbose {
@@ -578,6 +606,9 @@ fn item_status_text(outcome: &RunOutcome, status: ItemStatus) -> String {
     };
     match outcome {
         RunOutcome::Grpc(grpc) => {
+            if grpc.stream.as_ref().is_some_and(|stream| stream.cancelled) {
+                return yellow(&grpc.invoke.code_name);
+            }
             if !grpc.invoke.ok {
                 return red(&grpc.invoke.code_name);
             }

@@ -53,13 +53,15 @@ pub trait GrpcStreamSink: Send {
     fn received(&mut self, seq: u64, message: Value) -> BoxFuture<'_, ()>;
 }
 
-/// What `timeout_ms` bounds (decision 8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What `timeout_ms` bounds (decision 8). The window's reading is the default; the CLI asks for
+/// a ceiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StreamDeadline {
     /// The whole call, sent as `grpc-timeout`, as the CLI runs it.
     WholeCall,
     /// Only the wait for the response headers; no `grpc-timeout` is sent, so an open stream
     /// lives until it ends or is cancelled.
+    #[default]
     UntilHeaders,
 }
 

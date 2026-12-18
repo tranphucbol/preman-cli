@@ -173,6 +173,7 @@ impl Context {
                 message: String::new(),
                 duration_ms: 1,
                 response: Some(json!({ "text": "hello" })),
+                messages: None,
                 metadata: headers.clone(),
                 trailers: headers,
             }

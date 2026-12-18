@@ -20,6 +20,8 @@ mod faker;
 #[cfg(feature = "engine")]
 mod grpc;
 #[cfg(feature = "engine")]
+mod grpc_stream;
+#[cfg(feature = "engine")]
 mod http;
 #[cfg(feature = "engine")]
 mod kafka;
@@ -45,13 +47,15 @@ pub use events::{RunEvent, RunEventSink};
 pub use faker::SharedFaker;
 #[cfg(feature = "engine")]
 pub use outcome::{
-    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome,
-    ItemStatus, RunOutcome, RunReport,
+    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, GrpcStreamOutcome,
+    HttpRunOutcome, ItemStatus, RunOutcome, RunReport,
 };
 #[cfg(feature = "engine")]
 pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
 #[cfg(feature = "engine")]
 pub use preman_api::selection::EnvironmentChoice;
+#[cfg(feature = "engine")]
+pub use preman_grpc::client::StreamDeadline;
 #[cfg(feature = "engine")]
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]

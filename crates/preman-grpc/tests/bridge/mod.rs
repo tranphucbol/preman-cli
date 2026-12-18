@@ -151,8 +151,6 @@ pub fn resolve_method(options: Value) -> Result<Value, String> {
         prefer_descriptor: options["preferDescriptor"] == Value::Bool(true),
     })
     .map_err(message)?;
-    // The TypeScript refused a streaming method inside resolveMethod.
-    schema::refuse_streaming(&resolved, &method_path).map_err(message)?;
     Ok(method_json(&resolved, &options))
 }
 

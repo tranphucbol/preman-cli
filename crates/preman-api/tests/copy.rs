@@ -80,3 +80,55 @@ fn given_a_kafka_request_when_copied_then_it_says_there_is_no_command_for_it() {
     );
     assert_eq!(error.details, ["run it with preman run instead"]);
 }
+
+fn copy_words(root: &str, name: &str, method: &str, content: &str) -> Vec<String> {
+    let file =
+        std::path::Path::new(root).join(format!("postman/collections/payment/{name}.request.yaml"));
+    std::fs::write(
+        file,
+        format!(
+            "$kind: grpc-request\nname: {name}\nurl: \"{{{{grpc_url}}}}\"\nmethodPath: test.echo.StreamService.{method}\nmessage:\n  content: '{content}'\nschema:\n  source: file\n  location: ../../../src/main/proto/echo/streaming.proto\norder: 9000\n"
+        ),
+    )
+    .unwrap();
+    let args = CopySelectionArgs {
+        dir: root.to_owned(),
+        selector: Some(format!("payment/{name}")),
+        env: EnvironmentChoice::NoEnvironment,
+        vars: [("grpc_url".to_owned(), "localhost:50051".to_owned())]
+            .into_iter()
+            .collect(),
+        ..CopySelectionArgs::default()
+    };
+    copy_selection(&args, None, &mut NoGenerators)
+        .unwrap()
+        .plan
+        .words
+}
+
+#[test]
+fn given_a_bidi_stream_with_an_array_message_when_copied_then_d_carries_one_object_per_message() {
+    let ws = clone_ws();
+
+    let words = copy_words(
+        &ws.root,
+        "Talk",
+        "Chat",
+        "[{\"text\": \"a\"}, {\"text\": \"b\"}]",
+    );
+
+    assert_eq!(
+        words[..3],
+        ["grpcurl", "-d", "{\"text\":\"a\"} {\"text\":\"b\"}"]
+    );
+    assert_eq!(words.last().unwrap(), "test.echo.StreamService/Chat");
+}
+
+#[test]
+fn given_a_server_stream_when_copied_then_d_carries_its_one_message() {
+    let ws = clone_ws();
+
+    let words = copy_words(&ws.root, "Down", "Download", "{\"text\": \"a\"}");
+
+    assert_eq!(words[..3], ["grpcurl", "-d", "{\"text\":\"a\"}"]);
+}

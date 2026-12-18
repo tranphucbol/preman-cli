@@ -16,7 +16,10 @@ use preman_api::specs::{describe_specs, link_checkout, unlink_specs};
 use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::{js_trim, number_to_string};
 use preman_report::RunReport;
-use preman_runner::{RunPorts, RunSelectionArgs, SharedFaker, run_selection};
+use preman_runner::{
+    AbortSignal, RunEventSink, RunPorts, RunSelectionArgs, SharedFaker, StreamDeadline,
+    run_selection,
+};
 use preman_tls::certs::TlsCertInput;
 use preman_workspace::discover::find_workspace;
 use preman_workspace::paths::node_id_for;
@@ -41,6 +44,7 @@ use crate::render::protos::{render_check, render_link_write, render_specs, rende
 use crate::reporters::{
     Reporter, has_human_reporter, render_reports, reporter_names, resolve_reporter_targets,
 };
+use crate::stream::{StreamPrinter, cancel_on_interrupt};
 
 pub const VERSION: &str = env!("PREMAN_CLI_VERSION");
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 600_000;
@@ -559,6 +563,8 @@ fn run_command(
         insecure_file_read: values.flag("insecure-file-read"),
         safe_eval: values.flag("safe-eval"),
         draft: None,
+        // A stream that never ends still ends a command-line run (decision 8 of plan 037).
+        stream_deadline: StreamDeadline::WholeCall,
     };
     // The app's history hears the run as the window would; the run itself is unchanged.
     let recording = find_workspace(dir).and_then(|ws| {
@@ -568,13 +574,22 @@ fn run_command(
         };
         Recording::open(&ws.root, environment, verbose)
     });
+    let history = recording.as_ref().map(Recording::sink);
+    // Only a reader of the terminal is shown a stream's messages as they come.
+    let sink = if has_human_reporter(&reporters) {
+        Some(Arc::new(StreamPrinter::new(history, verbose)) as Arc<dyn RunEventSink>)
+    } else {
+        history
+    };
+    let signal = AbortSignal::new();
+    cancel_on_interrupt(signal.clone());
     let ports = RunPorts {
         select: Some(&InteractiveSelection),
-        sink: recording.as_ref().map(Recording::sink),
+        sink,
         bodies: recording
             .as_ref()
             .map(|recording| Arc::clone(&recording.bodies)),
-        ..RunPorts::default()
+        signal: Some(signal),
     };
     let run = run_selection(&args, ports);
     if let Some(recording) = recording {

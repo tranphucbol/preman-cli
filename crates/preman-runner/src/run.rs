@@ -11,6 +11,7 @@ use preman_api::selection::{
     select_environment, select_target,
 };
 use preman_errors::{Exit, PremanError};
+use preman_grpc::client::StreamDeadline;
 use preman_http::transport::AbortSignal;
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_workspace::collections::{RunTarget, entry_at, list_requests};
@@ -75,6 +76,8 @@ pub struct RunSelectionArgs {
     pub safe_eval: bool,
     /// Run this document instead of the request's file, which is neither read nor written.
     pub draft: Option<RunDraft>,
+    /// What `timeout_ms` bounds on a streaming gRPC call (decision 8 of plan 037).
+    pub stream_deadline: StreamDeadline,
 }
 
 /// A request's document held outside its file: an agent's draft the app keeps until the user
@@ -184,6 +187,7 @@ struct Prepared {
     tls: Option<bool>,
     tls_certs: Arc<TlsCertOptions>,
     timeout_ms: u64,
+    stream_deadline: StreamDeadline,
     script_timeout_ms: u64,
     safe_eval: bool,
     prefer_descriptor: bool,
@@ -215,6 +219,7 @@ impl Prepared {
             tls_certs: Arc::clone(&self.tls_certs),
             files: &self.files,
             timeout_ms: self.timeout_ms,
+            stream_deadline: self.stream_deadline,
             script_timeout_ms: self.script_timeout_ms,
             safe_eval: self.safe_eval,
             prefer_descriptor: self.prefer_descriptor,
@@ -315,6 +320,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         tls: args.tls,
         tls_certs: Arc::new(tls_certs),
         timeout_ms: args.timeout_ms,
+        stream_deadline: args.stream_deadline,
         script_timeout_ms: args.script_timeout_ms,
         prefer_descriptor: args.prefer_descriptor,
         schema_override,

@@ -46,9 +46,25 @@ pub struct GrpcRunOutcome {
     /// The payload actually sent, after interpolation.
     pub sent_message: Value,
     pub metadata: IndexMap<String, HeaderValue>,
+    /// A stream's `response` is `None`: its messages are in `stream`.
     pub invoke: InvokeResult,
-    /// `return_code` from the response, when the message has one.
+    /// `return_code` from the response, when the message has one; a stream's last message.
     pub return_code: Option<String>,
+    /// What a streaming method sent and received; `None` for a unary call.
+    pub stream: Option<GrpcStreamOutcome>,
+}
+
+/// A streaming call's messages (decision 5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GrpcStreamOutcome {
+    pub sent: u64,
+    pub received: u64,
+    /// The newest received messages, what the response body holds.
+    pub kept: Vec<Value>,
+    /// Received messages older than `kept`, counted and dropped.
+    pub left_out: u64,
+    /// Ended by the client's cancel, which a stream reports as finished (decision 9).
+    pub cancelled: bool,
 }
 
 /// `HttpRunOutcome`.

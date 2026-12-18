@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::wire::RunEvent;
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_grpc::client::SharedChannels;
+use preman_grpc::client::{SharedChannels, StreamDeadline};
 use preman_grpc::engine::GrpcEngine;
 use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
@@ -69,6 +69,8 @@ pub struct RunOptions<'a> {
     pub tls_certs: Arc<TlsCertOptions>,
     pub files: &'a FileReader,
     pub timeout_ms: u64,
+    /// Whether `timeout_ms` bounds a whole gRPC stream or only the wait for its headers.
+    pub stream_deadline: StreamDeadline,
     /// Wall-clock budget for each pre-request or post-response script.
     pub script_timeout_ms: u64,
     /// Expose `eval` to scripts so they can rehydrate a shared library.

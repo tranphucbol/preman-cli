@@ -295,22 +295,6 @@ pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMeth
     })
 }
 
-/// The refusal of a streaming method, where a caller cannot send one yet; `method_path` is the
-/// request's own, as the message has always quoted it.
-pub fn refuse_streaming(method: &ResolvedMethod, method_path: &str) -> Result<(), PremanError> {
-    let definition = &method.definition;
-    if definition.request_stream || definition.response_stream {
-        return Err(PremanError::new(format!(
-            "{method_path} is a streaming method, which preman does not support yet"
-        ))
-        .with_details([format!(
-            "requestStream={} responseStream={}",
-            definition.request_stream, definition.response_stream
-        )]));
-    }
-    Ok(())
-}
-
 /// The schema [`resolve_method`] reads from, with the same fallback and the same errors. Send and
 /// Generate both start here, so a request that sends is a request whose message can be generated.
 pub fn resolve_schema(options: &ResolveMethodOptions<'_>) -> Result<ResolvedSchema, PremanError> {

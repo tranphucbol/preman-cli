@@ -4,9 +4,9 @@ use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::auth::apply_grpc_auth;
-use preman_grpc::client::InvokeOptions;
+use preman_grpc::client::{InvokeOptions, InvokeResult};
 use preman_grpc::message::parse_message_body;
-use preman_grpc::schema::{ResolveMethodOptions, refuse_streaming, resolve_method};
+use preman_grpc::schema::{ResolveMethodOptions, ResolvedMethod, resolve_method};
 use preman_grpc::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
 use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
@@ -23,6 +23,7 @@ use preman_yaml::Value as Yaml;
 use crate::emit::{RequestEvents, timings};
 use crate::events::flatten_metadata;
 use crate::faker::SharedFaker;
+use crate::grpc_stream::{StreamCall, StreamScripts, Streamed, run_grpc_stream, stream_warnings};
 use crate::outcome::{GrpcRunOutcome, RunOutcome, RunReport};
 use crate::runner::{
     Machine, RequestRun, RunOptions, ancestor_scripts, extract_return_code, field,
@@ -289,7 +290,7 @@ pub(crate) fn run_grpc_request(
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: options.prefer_descriptor,
     })?;
-    refuse_streaming(&method, live.method())?;
+    let streaming = method.definition.request_stream || method.definition.response_stream;
 
     let method_path = live.method().to_owned();
 
@@ -308,65 +309,66 @@ pub(crate) fn run_grpc_request(
             },
         );
     }
-    let invoke = machine
-        .runtime
-        .block_on(machine.grpc.invoke_unary(InvokeOptions {
-            authority: &target.authority,
-            tls: target.tls,
-            method: &method.definition,
-            message: &sent_message,
-            metadata: &sent_metadata,
-            timeout_ms: options.timeout_ms,
-            tls_certs: &options.tls_certs,
-            signal: options.signal.as_ref(),
-        }))
-        .map_err(PremanError::new)?;
+    // What is sent is settled; an `onMessage` of a stream reads it as `afterResponse` does.
     live.freeze();
-    if let Some(events) = events {
-        // Metadata only: trailers arrive after the message, and on a success the batch outcome
-        // is the only thing that carries them.
-        events.head(
-            Status::Name(invoke.code_name.clone()),
-            flatten_metadata(&invoke.metadata),
-            timings(DURATION_TIMING, invoke.duration_ms),
-            false,
-        );
-        if invoke.ok {
-            events.body(|| {
-                let json = preman_protobuf::json::stringify(
-                    invoke.response.as_ref().unwrap_or(&serde_json::Value::Null),
-                    GRPC_BODY_INDENT,
-                );
-                (json.into_bytes(), Some(GRPC_CONTENT_TYPE.to_owned()))
-            });
-        } else {
-            // A rejection is where servers attach structured detail, so this path does put
-            // the trailers on the wire.
-            events.failure(
-                FailureStage::Transport,
-                &invoke.message,
-                &invoke.warnings,
-                flatten_metadata(&invoke.trailers),
-            );
-        }
-    }
-
+    let (invoke, stream) = if streaming {
+        let Streamed { invoke, stream } = run_grpc_stream(
+            machine,
+            options,
+            &StreamCall {
+                target: &target,
+                method: &method,
+                metadata: &sent_metadata,
+                message: &sent_message,
+            },
+            StreamScripts {
+                sink: &sink,
+                store,
+                live: &mut live,
+            },
+            events,
+        )?;
+        (invoke, Some(stream))
+    } else {
+        (
+            invoke_unary(
+                machine,
+                options,
+                &target,
+                &method,
+                &sent_metadata,
+                &sent_message,
+                events,
+            )?,
+            None,
+        )
+    };
     // 4. Post-response scripts, where the `pm.test` assertions live.
     let mut warnings = chain.warnings.clone();
     warnings.extend(auth_warnings);
     warnings.extend(method.warnings.iter().cloned());
     warnings.extend(invoke.warnings.iter().cloned());
-    if invoke.ok {
+    warnings.extend(stream.iter().flat_map(stream_warnings));
+    // A cancelled stream is a finished one: its scripts run on what arrived (decision 9).
+    let finished = invoke.ok || stream.as_ref().is_some_and(|stream| stream.cancelled);
+    if finished {
         let response = ScriptResponse::Grpc {
             code: invoke.code as i64,
             code_name: invoke.code_name.clone(),
             message: invoke.message.clone(),
             duration_ms: whole_ms(invoke.duration_ms),
             response: invoke.response.clone(),
+            messages: stream.as_ref().map(|stream| stream.kept.clone()),
             metadata: header_values(&invoke.metadata),
             trailers: header_values(&invoke.trailers),
         };
-        for types in [&MESSAGE_SCRIPT_TYPES[..], &POST_SCRIPT_TYPES[..]] {
+        // A stream ran `onMessage` once per message as it came.
+        let chains: &[&[&str]] = if stream.is_some() {
+            &[&POST_SCRIPT_TYPES]
+        } else {
+            &[&MESSAGE_SCRIPT_TYPES, &POST_SCRIPT_TYPES]
+        };
+        for types in chains {
             sink.run(
                 machine,
                 store,
@@ -383,8 +385,12 @@ pub(crate) fn run_grpc_request(
     // 5. Persist variables the scripts changed, post-response ones included.
     let persisted = persist(save, options.environment, store)?;
 
-    let return_code = extract_return_code(invoke.response.as_ref());
-    let exit_code = if !invoke.ok {
+    let last = match &stream {
+        Some(stream) => stream.kept.last(),
+        None => invoke.response.as_ref(),
+    };
+    let return_code = extract_return_code(last);
+    let exit_code = if !finished {
         Exit::Transport
     } else if return_code.is_some() && !is_business_success(return_code.as_deref()) {
         Exit::Business
@@ -415,5 +421,61 @@ pub(crate) fn run_grpc_request(
         metadata,
         invoke,
         return_code,
+        stream,
     })))
+}
+
+/// The unary call, and the events of its one answer.
+fn invoke_unary(
+    machine: &mut Machine,
+    options: &RunOptions<'_>,
+    target: &GrpcTarget,
+    method: &ResolvedMethod,
+    sent_metadata: &[KeyValue],
+    sent_message: &serde_json::Value,
+    events: &RequestEvents,
+) -> Result<InvokeResult, PremanError> {
+    let invoke = machine
+        .runtime
+        .block_on(machine.grpc.invoke_unary(InvokeOptions {
+            authority: &target.authority,
+            tls: target.tls,
+            method: &method.definition,
+            message: sent_message,
+            metadata: sent_metadata,
+            timeout_ms: options.timeout_ms,
+            tls_certs: &options.tls_certs,
+            signal: options.signal.as_ref(),
+        }))
+        .map_err(PremanError::new)?;
+    if let Some(events) = events {
+        // Metadata only: trailers arrive after the message, and on a success the batch outcome
+        // is the only thing that carries them.
+        events.head(
+            Status::Name(invoke.code_name.clone()),
+            flatten_metadata(&invoke.metadata),
+            timings(DURATION_TIMING, invoke.duration_ms),
+            false,
+        );
+        if invoke.ok {
+            events.body(|| {
+                let json = preman_protobuf::json::stringify(
+                    invoke.response.as_ref().unwrap_or(&serde_json::Value::Null),
+                    GRPC_BODY_INDENT,
+                );
+                (json.into_bytes(), Some(GRPC_CONTENT_TYPE.to_owned()))
+            });
+        } else {
+            // A rejection is where servers attach structured detail, so this path does put
+            // the trailers on the wire.
+            events.failure(
+                FailureStage::Transport,
+                &invoke.message,
+                &invoke.warnings,
+                flatten_metadata(&invoke.trailers),
+            );
+        }
+    }
+
+    Ok(invoke)
 }

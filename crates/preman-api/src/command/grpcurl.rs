@@ -3,6 +3,7 @@
 use preman_grpc::call::ResolvedGrpcCall;
 use preman_grpc::schema::SchemaSource;
 use preman_protobuf::json::stringify;
+use serde_json::Value;
 
 use super::plan::{CommandCerts, CommandWords, Unexpressed};
 
@@ -21,6 +22,8 @@ const WIRE_SEPARATOR: &str = "/";
 const SCHEMA_FIELD: &str = "schema";
 /// `JSON.stringify` without an indent: the message goes on one line.
 const MESSAGE_INDENT: usize = 0;
+/// grpcurl reads a client stream's messages from one `-d`, JSON objects one after another.
+const STREAM_SEPARATOR: &str = " ";
 
 pub const DESCRIPTOR_REASON: &str = "preman resolved this method from the request's embedded descriptor, and grpcurl needs a .proto file";
 pub const DESCRIPTOR_WARNING: &str =
@@ -47,6 +50,18 @@ fn cert_words(certs: &CommandCerts, tls: bool, words: &mut Vec<String>) {
     }
 }
 
+/// The `-d` value: a client- or bidi-streaming request's array is its messages in order.
+fn data(call: &ResolvedGrpcCall) -> String {
+    match &call.message {
+        Value::Array(messages) if call.method.definition.request_stream => messages
+            .iter()
+            .map(|message| stringify(message, MESSAGE_INDENT))
+            .collect::<Vec<_>>()
+            .join(STREAM_SEPARATOR),
+        message => stringify(message, MESSAGE_INDENT),
+    }
+}
+
 /// `renderGrpcurl`; `include_dirs_for` is `Resources.includeDirsFor`, asked only when there is
 /// a `.proto` to ask about.
 pub fn render_grpcurl(
@@ -56,11 +71,7 @@ pub fn render_grpcurl(
 ) -> CommandWords {
     let mut unexpressed = Vec::new();
     let mut warnings = Vec::new();
-    let mut words = vec![
-        GRPCURL_COMMAND.to_owned(),
-        DATA_FLAG.to_owned(),
-        stringify(&call.message, MESSAGE_INDENT),
-    ];
+    let mut words = vec![GRPCURL_COMMAND.to_owned(), DATA_FLAG.to_owned(), data(call)];
     for entry in &call.metadata {
         words.push(HEADER_FLAG.to_owned());
         words.push(format!("{}{HEADER_SEPARATOR}{}", entry.key, entry.value));

@@ -48,7 +48,8 @@
                         delay between collection requests (default: 0)
       --timeout <ms>    whole-run budget; 0 means unbounded (default: 0)
       --timeout-request <ms>
-                        per-call deadline (default: 600000)
+                        per-call deadline (default: 600000); a gRPC
+                        stream's covers the whole call, and Ctrl-C ends it early
       --timeout-script <ms>
                         per-script deadline (default: 5000)
       --var <k=v>       set a variable, highest precedence; repeatable
