@@ -585,13 +585,10 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
         .sent
         .as_ref()
         .map(|sent| {
-            let (method, line) = sent_line(sent);
+            let (method, line) = sent_line(sent, entry.row.target.as_deref());
             (method.to_owned(), line.to_owned())
         })
         .unwrap_or_else(|| (entry.row.method.clone().unwrap_or_default(), String::new()));
-    let grpc_target = matches!(entry.sent, Some(SentRequest::Grpc { .. }))
-        .then(|| entry.row.target.clone())
-        .flatten();
     let sent = entry.sent.clone();
     let target = entry.row.target.clone();
     let read: CopyRead = Callback::new(move |()| {
@@ -642,9 +639,6 @@ fn Entry(entry: HistoryEntry, on_dismiss: EventHandler<()>) -> Element {
         div { id: "history-entry", class: "flex min-h-0 flex-1 flex-col",
             div { class: "flex h-bar shrink-0 items-center gap-2 border-b border-line px-gutter",
                 span { class: "{METHOD_COLUMN} {method_tone(&method)}", style: METHOD_WIDTH, "{method}" }
-                if let Some(host) = grpc_target {
-                    span { class: "shrink-0 font-mono text-xs text-ink-dim", "{host}" }
-                }
                 span {
                     id: "history-url",
                     class: "min-w-0 flex-1 truncate font-mono text-xs text-ink select-text",
