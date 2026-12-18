@@ -369,11 +369,12 @@ pub fn entry_run(entry: &HistoryEntry) -> RequestRun {
     }
 }
 
-/// The method label and the line a read-only request bar shows for what was sent.
-pub fn sent_line(sent: &SentRequest) -> (&str, &str) {
+/// The method label and the line a read-only request bar shows for what was sent. A gRPC row's
+/// target is already `scheme://authority/method`, so it is the whole line, never a prefix to it.
+pub fn sent_line<'a>(sent: &'a SentRequest, target: Option<&'a str>) -> (&'a str, &'a str) {
     match sent {
         SentRequest::Http { method, url, .. } => (method, url),
-        SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, method_path),
+        SentRequest::Grpc { method_path, .. } => (crate::method::GRPC_LABEL, target.unwrap_or(method_path)),
         SentRequest::Kafka { brokers, read, .. } => (
             if read.is_some() {
                 crate::method::CONSUME_LABEL
@@ -495,6 +496,8 @@ fn grpcurl_command(target: &str, method_path: &str, metadata: &HeaderPairs, mess
         words.push("-plaintext".to_owned());
         target.strip_prefix(PLAINTEXT_SCHEME).unwrap_or(target)
     };
+    // The recorded target ends in `/method`; grpcurl takes the authority alone, which has no `/`.
+    let host = host.split('/').next().unwrap_or(host);
     for (name, value) in metadata {
         words.push(format!("-H {}", shell_quote(&format!("{name}: {value}"))));
     }
@@ -813,6 +816,19 @@ mod tests {
     }
 
     #[test]
+    fn given_a_recorded_grpc_target_when_copied_then_grpcurl_gets_the_authority_alone() {
+        let sent = SentRequest::Grpc {
+            method_path: "demo.Users/Get".to_owned(),
+            metadata: Vec::new(),
+            message: serde_json::json!({}),
+        };
+        assert_eq!(
+            sent_command(&sent, Some("grpcs://api.test:443/demo.Users/Get")),
+            "grpcurl \\\n  -d '{}' \\\n  api.test:443 \\\n  demo.Users/Get"
+        );
+    }
+
+    #[test]
     fn given_a_url_with_a_query_when_taken_apart_then_params_are_as_sent() {
         let sent = SentRequest::Http {
             method: "GET".to_owned(),
@@ -829,7 +845,20 @@ mod tests {
                 ("c".to_owned(), "%20".to_owned())
             ]
         );
-        assert_eq!(sent_line(&sent), ("GET", "https://x.test/p?a=1&b&c=%20#top"));
+        assert_eq!(sent_line(&sent, None), ("GET", "https://x.test/p?a=1&b&c=%20#top"));
+    }
+
+    #[test]
+    fn given_a_grpc_call_when_shown_then_the_line_is_its_target_once() {
+        let sent = SentRequest::Grpc {
+            method_path: "echo.v1.Echo/Say".to_owned(),
+            metadata: Vec::new(),
+            message: serde_json::json!({}),
+        };
+        let target = "grpcs://echo.test:443/echo.v1.Echo/Say";
+
+        assert_eq!(sent_line(&sent, Some(target)), ("gRPC", target));
+        assert_eq!(sent_line(&sent, None), ("gRPC", "echo.v1.Echo/Say"));
     }
 
     #[test]
@@ -846,8 +875,8 @@ mod tests {
             read: None,
         };
 
-        assert_eq!(sent_line(&consumer), ("CONSUME", "localhost:9092"));
-        assert_eq!(sent_line(&producer), ("PRODUCE", "localhost:9092"));
+        assert_eq!(sent_line(&consumer, None), ("CONSUME", "localhost:9092"));
+        assert_eq!(sent_line(&producer, None), ("PRODUCE", "localhost:9092"));
         assert_eq!(sent_parts(&consumer).body, stringify_pretty(&read));
         assert_eq!(sent_command(&consumer, None), stringify_pretty(&read));
         assert_eq!(
