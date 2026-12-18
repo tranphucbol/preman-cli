@@ -1,12 +1,14 @@
 // The same app against a real workspace: a throwaway copy of tests/fixtures/ws, opened by the app's
 // engine host through PREMAN_WORKSPACE. A `kafka-` spec gets tests/fixtures/kafka-ws instead, its
-// brokers pointed at a fake broker started for it (kafka.ts). Every spec under `live/` writes to that copy and reads the
+// brokers pointed at a fake broker started for it (kafka.ts); a `grpc-` spec gets a copy with
+// requests on a fake gRPC server (grpc.ts). Every spec under `live/` writes to that copy and reads the
 // bytes back from disk, so each spec file gets its own copy, with its own app and profile.
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { GRPC_AUTHORITY_ENV, grpcWorkspace, wantsGrpc } from "./grpc.js";
 import { BROKERS_ENV, kafkaWorkspace, wantsKafka } from "./kafka.js";
 import { configFor } from "./wdio.conf.js";
 
@@ -39,6 +41,10 @@ export const config = configFor(["./live/**/*.e2e.ts"], async (specs) => {
   if (wantsKafka(specs)) {
     const { workspace, brokers } = await kafkaWorkspace();
     return { ...shared, [WORKSPACE_ENV]: workspace, [BROKERS_ENV]: brokers };
+  }
+  if (wantsGrpc(specs)) {
+    const { workspace, authority } = await grpcWorkspace();
+    return { ...shared, [WORKSPACE_ENV]: workspace, [GRPC_AUTHORITY_ENV]: authority };
   }
   return { ...shared, [WORKSPACE_ENV]: GIVEN_WORKSPACE ?? workspaceCopy() };
 });
