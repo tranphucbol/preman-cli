@@ -20,7 +20,7 @@ use crate::controls::{
 use crate::dom;
 use crate::editor::CodeEditor;
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::method::{GRPC_LABEL, method_class};
+use crate::method::{GRPC_CLASS, GRPC_LABEL, method_class};
 use crate::model::body::language_for;
 use crate::model::history::{
     FAILED_TAG, ListItem, Sender, agent_lead, cut_note, day_stamp, entry_run, facts_via, failed_without_status,
@@ -38,7 +38,6 @@ use crate::workspace::WorkspaceStore;
 const OVERSCAN: usize = 12;
 const FALLBACK_VIEWPORT_PX: f64 = 1200.0;
 const MS_PER_DAY: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
-const GRPC_CLASS: &str = "text-method-grpc";
 /// The method column of a tool row: what an agent called that was not a request.
 const TOOL_LABEL: &str = "mcp";
 const FILTER_PLACEHOLDER: &str = "Filter by name, URL or status";

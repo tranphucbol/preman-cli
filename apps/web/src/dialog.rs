@@ -11,6 +11,7 @@ use protocol::{EngineCall, MethodChoice, MethodChoices, RequestKind};
 use crate::bridge;
 use crate::controls::{Choice, Labelled, Select, Tier, Variant, button_class};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::method::kind_glyph;
 use crate::model::method_field::{self, NO_METHOD};
 use crate::model::mock::parse_status;
 use crate::session::{Ask, CreateTarget, SessionStore};
@@ -257,6 +258,10 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
                                     checked: target() == kind,
                                     onchange: move |_| target.set(kind),
                                 }
+                                {
+                                    let (path, tint) = kind_glyph(kind);
+                                    glyph(path, ICON_SIZE, tint)
+                                }
                                 "{text}"
                                 if target() == kind {
                                     {glyph(icons::CHECK, ICON_SIZE, "ml-auto text-accent")}
@@ -325,7 +330,7 @@ fn CreateForm(ask: Rc<Ask>) -> Element {
     }
 }
 
-/// The sidebar's "New gRPC request": the `+` form's Name and Method, without the Type and the
+/// The sidebar's New request › gRPC: the `+` form's Name and Method, without the Type and the
 /// destination the row it was asked from already decided.
 #[component]
 fn GrpcRequestForm(ask: Rc<Ask>) -> Element {

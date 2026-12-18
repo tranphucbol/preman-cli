@@ -1,9 +1,14 @@
 //! The verb in the one colour the whole app agrees on: `ui/method.ts`, read by the sidebar and the
 //! tab strip both.
 
-use protocol::{CatalogNode, CatalogProtocol};
+use protocol::{CatalogNode, CatalogProtocol, RequestKind};
+
+use crate::icons;
 
 pub const GRPC_LABEL: &str = "gRPC";
+pub const GRPC_CLASS: &str = "text-method-grpc";
+/// A new HTTP request is a GET, so where a kind is picked HTTP wears GET's colour.
+const NEW_HTTP_VERB: &str = "GET";
 /// What a Kafka producer and a consumer show where a request shows its verb.
 pub const PRODUCE_LABEL: &str = "PRODUCE";
 pub const CONSUME_LABEL: &str = "CONSUME";
@@ -21,6 +26,16 @@ pub fn method_class(verb: Option<&str>) -> &'static str {
         Some("DELETE") => "text-method-delete",
         Some(PRODUCE_LABEL | CONSUME_LABEL) => KAFKA_CLASS,
         _ => UNKEYED_CLASS,
+    }
+}
+
+/// A request kind's mark and colour where a kind is picked before there is a request: the
+/// sidebar's Add request menu and the `+` form's Type. A flow card draws the same marks.
+pub fn kind_glyph(kind: RequestKind) -> (&'static str, &'static str) {
+    match kind {
+        RequestKind::HttpRequest => (icons::HTTP_REQUEST, method_class(Some(NEW_HTTP_VERB))),
+        RequestKind::GrpcRequest => (icons::GRPC_REQUEST, GRPC_CLASS),
+        RequestKind::KafkaProducer | RequestKind::KafkaConsumer => (icons::KAFKA_REQUEST, KAFKA_CLASS),
     }
 }
 

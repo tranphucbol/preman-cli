@@ -651,7 +651,8 @@ describe("protos, the command and the runner in a real workspace", () => {
 
   it("givenTheSidebarsNewGrpcRequest_whenMadeWithAMethod_thenItsFileNamesTheMethodAndItsProto", async () => {
     await rightClick("payment");
-    await pickItem("New gRPC request");
+    await pickItem("New request");
+    await pickItem("gRPC");
     await expect($("#ask-method")).toBeDisplayed();
     await $("#ask-method").click();
     await expect($("#ask-method-list")).toBeDisplayed();

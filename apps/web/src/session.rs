@@ -74,7 +74,7 @@ pub enum Ask {
         /// chose, if any.
         on_confirm: Rc<dyn Fn(String, String, CreateTarget, Option<MethodChoice>)>,
     },
-    /// The sidebar's "New gRPC request": the name, and the `+` form's Method field.
+    /// The sidebar's New request › gRPC: the name, and the `+` form's Method field.
     GrpcRequest {
         title: String,
         on_confirm: Rc<dyn Fn(String, Option<MethodChoice>)>,

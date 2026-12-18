@@ -24,7 +24,7 @@ use crate::flow_packet::{PacketValue, packet_shown};
 use crate::flow_pick::{self, PathPicker, UseMenu};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_LABEL, KAFKA_CLASS, Verb, method_class, verb};
+use crate::method::{GRPC_CLASS, GRPC_LABEL, KAFKA_CLASS, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, GLOBAL_PREFIX, configurations, named_nodes, node_position};
 use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
@@ -308,7 +308,7 @@ pub fn provide_scene(state: FlowState, session: SessionStore) -> Memo<Scene> {
 }
 
 /// A node's glyph and its colour, the data's own: a request node shows its request's protocol
-/// (a globe for HTTP in the method's colour, plugs for gRPC in gRPC's) and every other kind its
+/// in the mark `method::kind_glyph` gives that kind (HTTP's in the method's colour) and every other kind its
 /// palette group's glyph in `glyph`. Nothing here names a kind: a new one draws without a change.
 pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) -> (&'static str, &'static str) {
     let Some(kind) = kind else {
@@ -321,8 +321,8 @@ pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) ->
     let path = element.and_then(|element| element.get("path")).and_then(Value::as_str);
     if let Some(node) = path.and_then(|path| tree.get(path)) {
         return match verb(node) {
-            Verb::Grpc => (icons::GRPC_REQUEST, "text-method-grpc"),
-            Verb::Kafka { .. } => (icons::MESSAGING, KAFKA_CLASS),
+            Verb::Grpc => (icons::GRPC_REQUEST, GRPC_CLASS),
+            Verb::Kafka { .. } => (icons::KAFKA_REQUEST, KAFKA_CLASS),
             Verb::Http { class, .. } => (icons::HTTP_REQUEST, class),
             Verb::Unsupported => (icons::HTTP_REQUEST, GLYPH_TINT),
         };
@@ -348,7 +348,7 @@ pub fn request_verb(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) 
         .and_then(|path| tree.get(path))
     {
         return match verb(node) {
-            Verb::Grpc => Some((GRPC_LABEL.to_owned(), "text-method-grpc")),
+            Verb::Grpc => Some((GRPC_LABEL.to_owned(), GRPC_CLASS)),
             Verb::Kafka { label } => Some((label.to_owned(), KAFKA_CLASS)),
             Verb::Http { label, class } if !label.is_empty() => Some((label.to_uppercase(), class)),
             Verb::Http { .. } | Verb::Unsupported => None,
