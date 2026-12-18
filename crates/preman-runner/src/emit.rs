@@ -18,6 +18,7 @@ use preman_workspace::paths::node_id_for;
 
 use crate::bodies::BodyStore;
 use crate::events::{self, RunEventSink};
+use crate::outcome::GrpcCallHeading;
 
 /// The parser hands over every frame it dispatches; only a coalescer downstream ever drops one.
 const NOTHING_DROPPED: u64 = 0;
@@ -89,6 +90,10 @@ impl Emitter {
             target,
             sent,
         });
+    }
+
+    pub(crate) fn grpc_stream_opening(&self, call: &GrpcCallHeading) {
+        self.sink.grpc_stream_opening(&self.node_id, call);
     }
 
     pub(crate) fn head(

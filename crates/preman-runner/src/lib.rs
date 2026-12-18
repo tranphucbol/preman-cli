@@ -49,8 +49,8 @@ pub use faker::SharedFaker;
 pub use grpc_stream::{StreamMessage, StreamPort};
 #[cfg(feature = "engine")]
 pub use outcome::{
-    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, GrpcStreamOutcome,
-    HttpRunOutcome, ItemStatus, RunOutcome, RunReport,
+    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcCallHeading, GrpcRunOutcome,
+    GrpcStreamOutcome, HttpRunOutcome, ItemStatus, RunOutcome, RunReport,
 };
 #[cfg(feature = "engine")]
 pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};

@@ -54,6 +54,15 @@ pub struct GrpcRunOutcome {
     pub stream: Option<GrpcStreamOutcome>,
 }
 
+/// What a gRPC call is, as a terminal names it above a stream's messages.
+#[derive(Debug, Clone)]
+pub struct GrpcCallHeading {
+    pub path: String,
+    pub method_path: String,
+    pub target: GrpcTarget,
+    pub schema_source: SchemaSource,
+}
+
 /// A streaming call's messages (decision 5).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GrpcStreamOutcome {

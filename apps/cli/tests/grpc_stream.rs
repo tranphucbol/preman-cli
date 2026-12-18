@@ -126,6 +126,28 @@ fn given_preman_run_on_download_then_each_message_prints_before_the_status_line(
 }
 
 #[test]
+fn given_preman_run_on_download_then_the_call_is_named_once_above_its_messages() {
+    let ws = Ws::new("Down", DOWNLOAD);
+
+    let output = ws.run(&["run", "payment/Down"]);
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let heading = "payment/Down  →  test.echo.StreamService.Download";
+    assert_eq!(stdout.matches(heading).count(), 1, "{stdout}");
+    assert_eq!(
+        stdout.matches(" · schema proto-file").count(),
+        1,
+        "{stdout}"
+    );
+    let named = stdout.find(heading).expect(&stdout);
+    let target = stdout.find("target ").expect(&stdout);
+    let first_message = stdout.find("\"text\": \"hello\"").expect(&stdout);
+    assert!(named < target && target < first_message, "{stdout}");
+    assert!(stdout.starts_with(heading), "{stdout}");
+}
+
+#[test]
 fn given_a_stream_and_the_json_reporter_then_the_report_has_its_messages_and_counts() {
     let ws = Ws::new("Down", DOWNLOAD);
     let report = ws.report();

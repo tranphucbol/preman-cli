@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use preman_errors::Exit;
 use preman_runner::wire::SentRequest;
-use preman_runner::{AbortSignal, RunEvent, RunEventSink};
+use preman_runner::{AbortSignal, GrpcCallHeading, RunEvent, RunEventSink};
 use serde_json::Value;
 
 use crate::cli::{err, out};
 use crate::color::dim;
-use crate::render::outcome::colorize_json;
+use crate::render::outcome::{colorize_json, grpc_header_lines};
 
 /// The run id when no history is listening: nothing outside this process reads it.
 const LOCAL_RUN_ID: &str = "cli";
@@ -106,6 +106,14 @@ impl RunEventSink for StreamPrinter {
     /// the run had no sink, and `--timeout` stays the hard ceiling record 052 promises scripts.
     fn streams_http(&self) -> bool {
         self.next.as_ref().is_some_and(|next| next.streams_http())
+    }
+
+    /// The call is named before its first message, so what follows reads as its answer.
+    fn grpc_stream_opening(&self, node_id: &str, call: &GrpcCallHeading) {
+        out(&format!("{}\n", grpc_header_lines(call).join("\n")));
+        if let Some(next) = &self.next {
+            next.grpc_stream_opening(node_id, call);
+        }
     }
 }
 

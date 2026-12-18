@@ -10,8 +10,8 @@ use preman_protobuf::jsval::js_trim;
 use preman_report::{origin_tag, to_fixed};
 use preman_runner::outcome::KafkaRunOutcome;
 use preman_runner::{
-    BailReason, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, ItemStatus,
-    RunOutcome,
+    BailReason, GroupRunItem, GroupRunOutcome, GrpcCallHeading, GrpcRunOutcome, HttpRunOutcome,
+    ItemStatus, RunOutcome,
 };
 use preman_scripts::send::HeaderValue;
 use preman_scripts::tests::{TestResult, TestStatus, count_tests};
@@ -487,21 +487,34 @@ fn path_and_search(raw: &str) -> String {
     }
 }
 
+/// The two lines naming a gRPC call: path and method, then target and schema.
+pub fn grpc_header_lines(call: &GrpcCallHeading) -> Vec<String> {
+    let tls = if call.target.tls { "tls" } else { "plaintext" };
+    vec![
+        format!(
+            "{}  {}  {}",
+            bold(&call.path),
+            dim("→"),
+            cyan(&call.method_path)
+        ),
+        dim(&format!(
+            "target {} [{tls}] ({}) · schema {}",
+            call.target.authority,
+            call.target.source,
+            call.schema_source.name()
+        )),
+    ]
+}
+
 fn header_lines(outcome: &RunOutcome) -> Vec<String> {
     let path = &outcome.report().entry.path;
     match outcome {
-        RunOutcome::Grpc(grpc) => {
-            let tls = if grpc.target.tls { "tls" } else { "plaintext" };
-            vec![
-                format!("{}  {}  {}", bold(path), dim("→"), cyan(&grpc.method_path)),
-                dim(&format!(
-                    "target {} [{tls}] ({}) · schema {}",
-                    grpc.target.authority,
-                    grpc.target.source,
-                    grpc.schema_source.name()
-                )),
-            ]
-        }
+        RunOutcome::Grpc(grpc) => grpc_header_lines(&GrpcCallHeading {
+            path: path.clone(),
+            method_path: grpc.method_path.clone(),
+            target: grpc.target.clone(),
+            schema_source: grpc.schema_source,
+        }),
         RunOutcome::Kafka(kafka) => {
             let tls = if kafka.tls { "tls" } else { "plaintext" };
             let method = if kafka.consumer {
@@ -548,8 +561,25 @@ fn saved_line(saved: &IndexMap<String, String>, saved_to: Option<&str>) -> Optio
 
 /// The human-facing report for a completed run.
 pub fn render_outcome(outcome: &RunOutcome, verbose: bool) -> String {
+    render_outcome_lines(outcome, verbose, header_lines(outcome))
+}
+
+/// `preman run`'s report of one request. A stream's heading was printed when it opened, above
+/// its messages (`StreamPrinter`, which stands in front of every human reporter), so it is not
+/// printed again below them.
+pub fn render_run_outcome(outcome: &RunOutcome, verbose: bool) -> String {
+    let headed = matches!(outcome, RunOutcome::Grpc(grpc) if grpc.stream.is_some());
+    let header = if headed {
+        Vec::new()
+    } else {
+        header_lines(outcome)
+    };
+    render_outcome_lines(outcome, verbose, header)
+}
+
+fn render_outcome_lines(outcome: &RunOutcome, verbose: bool, header: Vec<String>) -> String {
     let report = outcome.report();
-    let mut lines = header_lines(outcome);
+    let mut lines = header;
     if verbose {
         for (field, source) in &report.tls_sources {
             lines.push(dim(&format!("cert {field} ← {source}")));

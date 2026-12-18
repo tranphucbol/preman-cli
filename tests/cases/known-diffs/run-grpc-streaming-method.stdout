@@ -1,3 +1,5 @@
+payment/Stream  →  test.echo.StreamService.Download
+target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
 {
   "text": "one"
 }
@@ -7,7 +9,5 @@
 {
   "text": "three"
 }
-payment/Stream  →  test.echo.StreamService.Download
-target localhost:47101 [plaintext] (config/application-local.yml grpc.port) · schema proto-file
 
 ✓ OK · 3 messages [..]

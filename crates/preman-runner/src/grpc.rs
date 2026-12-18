@@ -24,7 +24,7 @@ use crate::emit::{RequestEvents, timings};
 use crate::events::flatten_metadata;
 use crate::faker::SharedFaker;
 use crate::grpc_stream::{StreamCall, StreamScripts, Streamed, run_grpc_stream, stream_warnings};
-use crate::outcome::{GrpcRunOutcome, RunOutcome, RunReport};
+use crate::outcome::{GrpcCallHeading, GrpcRunOutcome, RunOutcome, RunReport};
 use crate::runner::{
     Machine, RequestRun, RunOptions, ancestor_scripts, extract_return_code, field,
     group_properties, is_business_success, persist, request_scripts,
@@ -312,6 +312,14 @@ pub(crate) fn run_grpc_request(
     // What is sent is settled; an `onMessage` of a stream reads it as `afterResponse` does.
     live.freeze();
     let (invoke, stream) = if streaming {
+        if let Some(events) = events {
+            events.grpc_stream_opening(&GrpcCallHeading {
+                path: entry.path.clone(),
+                method_path: method_path.clone(),
+                target: target.clone(),
+                schema_source: method.source,
+            });
+        }
         let Streamed { invoke, stream } = run_grpc_stream(
             machine,
             options,
