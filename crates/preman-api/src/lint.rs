@@ -15,6 +15,7 @@ use preman_grpc::schema::{find_method, split_method_path};
 use preman_http::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
+use preman_json::mask_comments;
 use preman_workspace::collections::{RequestEntry, list_requests};
 use preman_workspace::discover::require_workspace;
 use preman_workspace::files::resolve_auth;
@@ -54,6 +55,7 @@ pub mod rules {
     pub const GRPC_SCHEMA_DESCRIPTOR_ONLY: &str = "grpc-schema-descriptor-only";
     pub const GRPC_SCHEMA_UNDECLARED: &str = "grpc-schema-undeclared";
     pub const GRPC_METHOD_UNKNOWN: &str = "grpc-method-unknown";
+    pub const GRPC_MESSAGE_ARRAY: &str = "grpc-message-array";
     pub const SPEC_ABSENT: &str = "spec-absent";
     pub const SPEC_LINKED_IN_WORKSPACE: &str = "spec-linked-in-workspace";
     pub const INCLUDE_DIR_ABSENT: &str = "include-dir-absent";
@@ -469,6 +471,8 @@ fn lint_form_data_body(body: &Value) -> Vec<LintFinding> {
 }
 
 const CONTENT_FIELD: &str = "content";
+const MESSAGE_CONTENT_FIELD: &str = "message.content";
+const ARRAY_OPEN: char = '[';
 /// The one raw type whose content is meant to be JSON.
 const JSON_MODE: &str = "json";
 
@@ -779,11 +783,24 @@ fn lint_grpc_method(
         return None;
     }
     let (service, method) = split_method_path(method_path).ok()?;
-    let (error, methods) = specs.compiled.with(proto, |schema| {
-        find_method(schema, &service, &method)
-            .err()
-            .map(|error| (error, schema.list_methods()))
-    })??;
+    let found = specs.compiled.with(proto, |schema| {
+        find_method(schema, &service, &method).map_err(|error| (error, schema.list_methods()))
+    })?;
+    let (error, methods) = match found {
+        Ok(method) if !method.request_stream && is_array_message(request) => {
+            return Some(finding(
+                rules::GRPC_MESSAGE_ARRAY,
+                LintSeverity::Error,
+                Some(MESSAGE_CONTENT_FIELD),
+                format!(
+                    "message.content is an array, but \"{method_path}\" takes one message, not a stream"
+                ),
+                "send one object; an array is a sequence of messages only for a client or bidi stream",
+            ));
+        }
+        Ok(_) => return None,
+        Err(failed) => failed,
+    };
     Some(finding(
         rules::GRPC_METHOD_UNKNOWN,
         LintSeverity::Error,
@@ -794,6 +811,18 @@ fn lint_grpc_method(
         ),
         method_remedy(&methods),
     ))
+}
+
+/// A message that is a JSON array: a sequence for a client or bidi stream (plan 037, decision 2),
+/// and a serialisation failure anywhere else. Only its first token is read, so a templated
+/// element does not hide it.
+fn is_array_message(request: &Value) -> bool {
+    request
+        .get("message")
+        .and_then(|m| m.get(CONTENT_FIELD))
+        .and_then(Value::as_str)
+        .and_then(|text| mask_comments(text.to_owned()).ok())
+        .is_some_and(|text| text.trim_start().starts_with(ARRAY_OPEN))
 }
 
 /// The methods a proto does define, as many as fit on a line, then the picker.
