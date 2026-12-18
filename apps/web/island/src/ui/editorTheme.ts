@@ -133,7 +133,11 @@ export const THEME_SPEC = {
   // Not on `&`: CodeMirror gives the theme classes to the tooltip wrapper it mounts on
   // `document.body` too, and at 100% each one added a window's height below the app, which a
   // `scrollIntoView` or a WebDriver click then scrolled the whole page into.
-  "&.cm-editor": { height: "100%" },
+  // `isolate`, so CodeMirror's own layers stay inside the editor: its base theme puts the panels
+  // (the check row, the find bar) at `z-index: 300` and the gutters at 200, and without a stacking
+  // context of its own those numbers compete with the page's ladder and the check row painted over
+  // the token box, a `z-menu` surface the page opens below a clicked `{{token}}`.
+  "&.cm-editor": { height: "100%", isolation: "isolate" },
   ".cm-scroller": {
     fontFamily: "var(--font-mono)",
     lineHeight: LINE_HEIGHT,

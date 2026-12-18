@@ -14,8 +14,9 @@ const WORKSPACE = process.env.PREMAN_WORKSPACE ?? "";
 const COLLECTION = join(WORKSPACE, "postman", "collections", "payment");
 const JSON_BODY_FILE = join(COLLECTION, "Json Body.request.yaml");
 const XML_BODY_FILE = join(COLLECTION, "Xml Body.request.yaml");
+const LONG_BODY_FILE = join(COLLECTION, "Long Body.request.yaml");
 const FIXTURE_ROW_COUNT = 7;
-const WRITTEN_ROW_COUNT = 2;
+const WRITTEN_ROW_COUNT = 3;
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 const MESSAGE = "#request-editor [data-editor='json-template']";
 const SCRIPT = "#request-editor [data-editor='javascript']";
@@ -50,6 +51,22 @@ body:
       <name>{{name}}</name>
     </order>
 order: 41
+`;
+// Long enough to scroll, so the last line, and the token box it opens, sit on the check row.
+const LONG_BODY_PADDING_LINES = 40;
+const LONG_BODY_TOKEN = "{{name}}";
+const LONG_BODY = `$kind: http-request
+name: Long Body
+url: "{{http_url}}/orders"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+${Array.from({ length: LONG_BODY_PADDING_LINES }, (_, i) => `      "field_${i}": ${i},`).join("\n")}
+      "name": "${LONG_BODY_TOKEN}"
+    }
+order: 42
 `;
 
 async function shoot(name: string): Promise<void> {
@@ -106,6 +123,7 @@ describe("the editor's check", () => {
   before(async () => {
     writeFileSync(JSON_BODY_FILE, JSON_BODY);
     writeFileSync(XML_BODY_FILE, XML_BODY);
+    writeFileSync(LONG_BODY_FILE, LONG_BODY);
     await waitForTree(FIXTURE_ROW_COUNT + WRITTEN_ROW_COUNT);
   });
 
@@ -211,4 +229,59 @@ describe("the editor's check", () => {
     await expect($(`${MESSAGE} ${ROW}`)).not.toBeExisting();
     expect(await $$(`${MESSAGE} ${ERROR_RANGE}, ${MESSAGE} ${WARNING_RANGE}`).length).toBe(0);
   });
+
+  it("givenATokenOnTheLastLine_whenClicked_thenTheTokenBoxPaintsOverTheCheckRow", async () => {
+    await open("Long Body");
+    await $("#request-tab-body").click();
+    await nextAnswer(MESSAGE, 0);
+    await $(`${MESSAGE} .cm-content`).click();
+    await browser.keys([MOD, Key.End]);
+
+    const at = await tokenPoint(MESSAGE, LONG_BODY_TOKEN);
+    await browser.action("pointer").move(at).down().up().perform();
+    await expect($("#token-box")).toBeDisplayed();
+
+    // CodeMirror puts its panels at `z-index: 300`; the box is a `z-menu` surface and only wins
+    // while the editor keeps those layers to itself.
+    const hit = await browser.execute((scope: string) => {
+      const box = document.querySelector("#token-box")?.getBoundingClientRect();
+      const row = document.querySelector(`${scope} .cm-checkRow`)?.getBoundingClientRect();
+      if (!box || !row) return { overlaps: false, inBox: false };
+      const overlaps = box.top < row.top && box.bottom > row.bottom;
+      const top = document.elementFromPoint(box.left + box.width / 2, row.top + row.height / 2);
+      return { overlaps, inBox: top?.closest("#token-box") !== null };
+    }, MESSAGE);
+    expect(hit).toEqual({ overlaps: true, inBox: true });
+    await shoot("check-token-box-over-row");
+  });
 });
+
+/** The viewport point of a character inside `token`'s first occurrence in `editor`'s text. */
+async function tokenPoint(editor: string, token: string): Promise<{ x: number; y: number }> {
+  const point = await browser.execute(
+    (scope: string, text: string) => {
+      const line = [...document.querySelectorAll(`${scope} .cm-line`)].find((l) => l.textContent?.includes(text));
+      if (!line) return null;
+      // A character inside the name: the braces' edges resolve to the text beside the token.
+      const target = (line.textContent ?? "").indexOf(text) + 3;
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      let seen = 0;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0;
+        if (seen + length > target) {
+          const range = document.createRange();
+          range.setStart(node, target - seen);
+          range.setEnd(node, target - seen + 1);
+          const rect = range.getBoundingClientRect();
+          return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+        }
+        seen += length;
+      }
+      return null;
+    },
+    editor,
+    token,
+  );
+  if (!point) throw new Error(`${token} is not on screen in ${editor}`);
+  return point;
+}
