@@ -59,10 +59,13 @@ pub use preman_api::selection::EnvironmentChoice;
 #[cfg(feature = "engine")]
 pub use preman_grpc::client::StreamDeadline;
 #[cfg(feature = "engine")]
+pub use preman_grpc::reflection::ReflectionCache;
+#[cfg(feature = "engine")]
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
 pub use run::{
-    RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, kafka_topics,
+    RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, ServerReflection,
+    kafka_topics, reflect_methods, reflected_message_shape, reflected_message_skeleton,
     run_selection,
 };
 #[cfg(feature = "engine")]

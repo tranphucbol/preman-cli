@@ -11,7 +11,8 @@ use preman_grpc::schema::SchemaSource;
 use preman_grpc_fake::{FakeGrpc, FakeOptions, Reflection};
 use preman_runner::outcome::{GrpcRunOutcome, RunOutcome};
 use preman_runner::{
-    BodyStore, EnvironmentChoice, RunPorts, RunSelectionArgs, RunSelectionResult, run_selection,
+    BodyStore, EnvironmentChoice, ReflectionCache, RunPorts, RunSelectionArgs, RunSelectionResult,
+    reflect_methods, reflected_message_shape, reflected_message_skeleton, run_selection,
 };
 use serde_json::{Value, json};
 use support::{Clone, Collect, Failure, fixture_ws};
@@ -114,6 +115,22 @@ impl Workspace {
                 ..RunPorts::default()
             },
         )
+    }
+
+    fn args(&self, selector: &str) -> RunSelectionArgs {
+        let root = self.ws.root();
+        RunSelectionArgs {
+            dir: root.clone(),
+            selector: Some(format!("payment/{selector}")),
+            env: EnvironmentChoice::NoEnvironment,
+            cert_base_dir: root,
+            timeout_ms: TIMEOUT_MS,
+            script_timeout_ms: SCRIPT_TIMEOUT_MS,
+            vars: [("grpc_url".to_owned(), self.server.authority.clone())]
+                .into_iter()
+                .collect(),
+            ..RunSelectionArgs::default()
+        }
     }
 
     fn calls_to(&self, prefix: &str) -> Vec<preman_grpc_fake::Call> {
@@ -317,6 +334,109 @@ fn given_reflection_off_then_exit_2_server_reflection_failed_with_the_hint() -> 
         ["the server may not serve reflection; declare a .proto instead"]
     );
     assert!(ws.calls_to(ECHO_PATH).is_empty());
+    Ok(())
+}
+
+#[test]
+fn given_the_window_asks_then_every_reflected_method_comes_with_its_stream_kind()
+-> Result<(), Failure> {
+    let ws = Workspace::new(Reflection::V1)?;
+    ws.write("Reflected", &Request::echo("Reflected"))?;
+    let cache = Arc::new(ReflectionCache::default());
+
+    let answer = reflect_methods(&ws.args("Reflected"), &cache, false, None)?;
+
+    assert_eq!(answer.authority, ws.server.authority);
+    let methods = answer.methods?;
+    let mut kinds: Vec<(String, bool, bool)> = methods
+        .iter()
+        .map(|m| (m.method_path.clone(), m.request_stream, m.response_stream))
+        .collect();
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        [
+            ("test.echo.EchoService.Echo".to_owned(), false, false),
+            ("test.echo.EchoService.Ping".to_owned(), false, false),
+            ("test.echo.StreamService.Chat".to_owned(), true, true),
+            ("test.echo.StreamService.Download".to_owned(), false, true),
+            ("test.echo.StreamService.Upload".to_owned(), true, false),
+        ]
+    );
+    assert!(methods.iter().all(|m| m.spec.is_empty()));
+    Ok(())
+}
+
+#[test]
+fn given_the_window_asked_once_then_again_is_cached_and_fresh_asks_the_server()
+-> Result<(), Failure> {
+    let ws = Workspace::new(Reflection::V1)?;
+    ws.write("Reflected", &Request::echo("Reflected"))?;
+    let cache = Arc::new(ReflectionCache::default());
+    let args = ws.args("Reflected");
+
+    reflect_methods(&args, &cache, false, None)?.methods?;
+    let asked = ws.calls_to(REFLECTION_PREFIX).len();
+    reflect_methods(&args, &cache, false, None)?.methods?;
+    let cached = ws.calls_to(REFLECTION_PREFIX).len();
+    reflect_methods(&args, &cache, true, None)?.methods?;
+
+    assert!(asked > 0);
+    assert_eq!(cached, asked);
+    assert_eq!(ws.calls_to(REFLECTION_PREFIX).len(), 2 * asked);
+    Ok(())
+}
+
+#[test]
+fn given_the_window_asks_a_server_without_reflection_then_the_failure_has_the_hint()
+-> Result<(), Failure> {
+    let ws = Workspace::new(Reflection::Off)?;
+    ws.write("Reflected", &Request::echo("Reflected"))?;
+    let cache = Arc::new(ReflectionCache::default());
+
+    let answer = reflect_methods(&ws.args("Reflected"), &cache, false, None)?;
+
+    assert_eq!(answer.authority, ws.server.authority);
+    let error = answer.methods.expect_err("nothing reflects");
+    assert!(
+        error
+            .message
+            .starts_with("server reflection failed: 12 UNIMPLEMENTED"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        error.details,
+        ["the server may not serve reflection; declare a .proto instead"]
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_reflected_request_then_its_shape_and_skeleton_come_from_the_server()
+-> Result<(), Failure> {
+    let ws = Workspace::new(Reflection::V1)?;
+    ws.write(
+        "Up",
+        &Request {
+            method_path: "test.echo.StreamService.Upload",
+            ..Request::echo("Up")
+        },
+    )?;
+    let cache = Arc::new(ReflectionCache::default());
+    let args = ws.args("Up");
+
+    let shape = reflected_message_shape(&args, &cache, None)?;
+    let skeleton = reflected_message_skeleton(&args, &cache, &["grpc_url"], None)?;
+
+    assert_eq!(shape.root, "test.echo.ChatMessage");
+    assert!(shape.messages.contains_key("test.echo.ChatMessage"));
+    // Upload takes a stream, so the example is an array of one message.
+    assert!(
+        skeleton.text.trim_start().starts_with('['),
+        "{}",
+        skeleton.text
+    );
     Ok(())
 }
 

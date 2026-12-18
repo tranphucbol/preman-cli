@@ -12,6 +12,7 @@ use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::client::{SharedChannels, StreamDeadline};
 use preman_grpc::engine::GrpcEngine;
+use preman_grpc::reflection::ReflectionCache;
 use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
 use preman_http::invoke::ConnectionPool;
@@ -185,6 +186,15 @@ impl Machine {
             started_ms: now_ms(),
             spill: None,
         }
+    }
+
+    /// Keeps reflected schemas in `reflections`, which outlives the run, rather than in the run's
+    /// own cache (decision 19 of plan 037).
+    pub(crate) fn reflecting(mut self, reflections: Option<&Arc<ReflectionCache>>) -> Self {
+        if let Some(reflections) = reflections {
+            self.grpc = self.grpc.with_reflections(Arc::clone(reflections));
+        }
+        self
     }
 
     /// What the next run on this thread may keep.

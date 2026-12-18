@@ -21,6 +21,8 @@ use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
 use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
+use preman_workspace::collections::RequestEntry;
 use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
 
@@ -88,6 +90,76 @@ fn header_values(map: &IndexMap<String, String>) -> IndexMap<String, HeaderValue
 
 fn whole_ms(duration_ms: f64) -> u64 {
     duration_ms.max(0.0).round() as u64
+}
+
+/// Where a reflection question for `request` goes, what it carries and the method it is about:
+/// the target, metadata and auth as Send resolves them, less the scripts, which only Send runs.
+pub(crate) fn reflection_target(
+    options: &RunOptions<'_>,
+    entry: &RequestEntry,
+    request: &Yaml,
+    store: &VariableStore,
+) -> Result<(GrpcTarget, Vec<KeyValue>, String), PremanError> {
+    let dynamic: &mut dyn DynamicSource = &mut SharedFaker;
+    let url = match options.url_override.filter(|url| !url.is_empty()) {
+        Some(url) => url.to_owned(),
+        None => {
+            let raw = text(request, "url").unwrap_or_default();
+            if js_trim(raw).is_empty() {
+                String::new()
+            } else {
+                interpolate_strict(raw, store, URL_LABEL, &mut Vec::new(), dynamic)?
+            }
+        }
+    };
+    let target = resolve_target(&target_options(options, url))?;
+    let method_path = interpolate_strict(
+        text(request, "methodPath").unwrap_or_default(),
+        store,
+        METHOD_PATH_LABEL,
+        &mut Vec::new(),
+        dynamic,
+    )?;
+    let source = field(request, METADATA_LABEL).map(yaml_to_json);
+    let mut metadata = Vec::new();
+    for item in normalize_properties(source.as_ref(), METADATA_LABEL)? {
+        let disabled = item.disabled == Some(true);
+        let value = if disabled {
+            item.value
+        } else {
+            let label = format!("{METADATA_LABEL}.{}", item.key);
+            interpolate_strict(&item.value, store, &label, &mut Vec::new(), dynamic)?
+        };
+        metadata.push(Property {
+            disabled,
+            key: item.key,
+            value,
+            part: None,
+        });
+    }
+    let mut live = LiveRequest::grpc(
+        Url::parse(&scheme_url(&target), Vec::new())?,
+        method_path.clone(),
+        metadata,
+        LiveBody::new(None, "", Vec::new()),
+    );
+    let auth = resolve_auth(entry, field(request, "auth"));
+    apply_grpc_auth(
+        auth.as_ref().map(|auth| &auth.auth),
+        live.headers_mut(),
+        store,
+        dynamic,
+    )?;
+    let sent_metadata = live
+        .headers()
+        .enabled()
+        .map(|item| KeyValue {
+            key: item.key.to_lowercase(),
+            value: item.value.clone(),
+            disabled: None,
+        })
+        .collect();
+    Ok((target, sent_metadata, method_path))
 }
 
 pub(crate) fn run_grpc_request(

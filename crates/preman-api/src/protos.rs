@@ -101,7 +101,50 @@ pub fn request_skeleton<S: AsRef<str>>(
     request: &Yaml,
     tokens: &[S],
 ) -> Result<MessageTemplate, PremanError> {
-    let found = resolve_input(root, request_file_path, request)?;
+    skeleton_of(resolve_input(root, request_file_path, request)?, tokens)
+}
+
+/// [`request_skeleton`] from a schema the server reflected for `method_path`.
+pub fn reflected_skeleton<S: AsRef<str>>(
+    schema: Schema,
+    method_path: &str,
+    tokens: &[S],
+) -> Result<MessageTemplate, PremanError> {
+    skeleton_of(input_of(schema, method_path, Vec::new())?, tokens)
+}
+
+/// [`request_shape`] from a schema the server reflected for `method_path`.
+pub fn reflected_shape(schema: Schema, method_path: &str) -> Result<MessageShape, PremanError> {
+    Ok(shape_of(input_of(schema, method_path, Vec::new())?))
+}
+
+/// The methods of `service_name` in a schema the server reflected. No spec declared them, so
+/// `spec` is empty, and the types are the full names the server gave.
+pub fn reflected_methods(schema: &Schema, service_name: &str) -> Vec<ProtoMethod> {
+    let Some(service) = schema.service(service_name) else {
+        return Vec::new();
+    };
+    service
+        .methods()
+        .map(|method| ProtoMethod {
+            method_path: format!("{service_name}{NAME_SEPARATOR}{}", method.name()),
+            service_name: service_name.to_owned(),
+            method_name: method.name().to_owned(),
+            spec: String::new(),
+            request_type: method.input().full_name().to_owned(),
+            response_type: method.output().full_name().to_owned(),
+            streaming: method.is_client_streaming() || method.is_server_streaming(),
+            request_stream: method.is_client_streaming(),
+            response_stream: method.is_server_streaming(),
+            undeclared: false,
+        })
+        .collect()
+}
+
+fn skeleton_of<S: AsRef<str>>(
+    found: ResolvedInput,
+    tokens: &[S],
+) -> Result<MessageTemplate, PremanError> {
     let package = Package::new(found.schema);
     let mut context = Skeleton {
         package: &package,
@@ -140,7 +183,8 @@ fn resolve_input(
     request: &Yaml,
 ) -> Result<ResolvedInput, PremanError> {
     let method_path = request_text(request, "methodPath").unwrap_or_default();
-    let (service_name, method_name) = split_method_path(method_path)?;
+    // A bad path fails before the workspace is read, as it always did.
+    split_method_path(method_path)?;
     let resources = load_resources(&require_workspace(root)?)?;
     let descriptor = request.get("methodDescriptor").map(yaml_to_json);
     let include_dirs_for = |spec: &str| resources.include_dirs_for(spec);
@@ -152,13 +196,22 @@ fn resolve_input(
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: false,
     })?;
-    let method = find_method(&resolved.schema, &service_name, &method_name)?;
+    input_of(resolved.schema, method_path, resolved.warnings)
+}
+
+fn input_of(
+    schema: Schema,
+    method_path: &str,
+    warnings: Vec<String>,
+) -> Result<ResolvedInput, PremanError> {
+    let (service_name, method_name) = split_method_path(method_path)?;
+    let method = find_method(&schema, &service_name, &method_name)?;
     Ok(ResolvedInput {
-        schema: resolved.schema,
+        schema,
         input: method.input,
         service_name,
         request_stream: method.request_stream,
-        warnings: resolved.warnings,
+        warnings,
     })
 }
 
@@ -216,7 +269,10 @@ pub fn request_shape(
     request_file_path: &str,
     request: &Yaml,
 ) -> Result<MessageShape, PremanError> {
-    let found = resolve_input(root, request_file_path, request)?;
+    Ok(shape_of(resolve_input(root, request_file_path, request)?))
+}
+
+fn shape_of(found: ResolvedInput) -> MessageShape {
     let proto_file = found.schema.is_proto_file();
     let mut messages = BTreeMap::new();
     let mut pending = vec![found.input.clone()];
@@ -237,11 +293,11 @@ pub fn request_shape(
             .collect();
         messages.insert(message.full_name().to_owned(), MessageFields { fields });
     }
-    Ok(MessageShape {
+    MessageShape {
         root: found.input.full_name().to_owned(),
         messages,
         warnings: found.warnings,
-    })
+    }
 }
 
 fn field_shape(field: &FieldDescriptor, proto_file: bool) -> FieldShape {

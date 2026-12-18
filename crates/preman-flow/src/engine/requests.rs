@@ -94,6 +94,7 @@ impl RequestBridge {
                     signal: Some(signal),
                     // A flow's step sends what it was given and half-closes (decision 13).
                     streams: None,
+                    reflections: None,
                 };
                 let _ = reply.send(thread.run_selection(&args, ports));
             })

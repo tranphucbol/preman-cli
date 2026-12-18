@@ -432,7 +432,10 @@ type Key = (String, bool, TlsCertOptions, Vec<(String, Vec<String>)>);
 /// keeps one per run; a long-lived engine keeps one per process and forgets an authority when
 /// asked to look again.
 #[derive(Default)]
-pub struct ReflectionCache(Mutex<Vec<(Key, String, Arc<Schema>)>>);
+pub struct ReflectionCache {
+    schemas: Mutex<Vec<(Key, String, Arc<Schema>)>>,
+    services: Mutex<Vec<(Key, Arc<Vec<String>>)>>,
+}
 
 impl ReflectionCache {
     fn key(options: &ReflectOptions<'_>) -> Option<Key> {
@@ -454,24 +457,49 @@ impl ReflectionCache {
     ) -> Result<Arc<Schema>, ReflectError> {
         let key = Self::key(&options);
         if let Some(key) = &key
-            && let Ok(kept) = self.0.lock()
+            && let Ok(kept) = self.schemas.lock()
             && let Some((_, _, schema)) = kept.iter().find(|(k, s, _)| k == key && s == service)
         {
             return Ok(Arc::clone(schema));
         }
         let schema = Arc::new(reflect_service(options, service, channels).await?);
         if let Some(key) = key
-            && let Ok(mut kept) = self.0.lock()
+            && let Ok(mut kept) = self.schemas.lock()
         {
             kept.push((key, service.to_owned(), Arc::clone(&schema)));
         }
         Ok(schema)
     }
 
+    /// The services the server reflects, from the cache or asked; a failure is not kept.
+    pub async fn services(
+        &self,
+        options: ReflectOptions<'_>,
+        channels: &dyn ChannelCache,
+    ) -> Result<Arc<Vec<String>>, ReflectError> {
+        let key = Self::key(&options);
+        if let Some(key) = &key
+            && let Ok(kept) = self.services.lock()
+            && let Some((_, services)) = kept.iter().find(|(k, _)| k == key)
+        {
+            return Ok(Arc::clone(services));
+        }
+        let services = Arc::new(list_services(options, channels).await?);
+        if let Some(key) = key
+            && let Ok(mut kept) = self.services.lock()
+        {
+            kept.push((key, Arc::clone(&services)));
+        }
+        Ok(services)
+    }
+
     /// Drops what was reflected from `authority`, so the next question asks the server again.
     pub fn forget(&self, authority: &str) {
-        if let Ok(mut kept) = self.0.lock() {
+        if let Ok(mut kept) = self.schemas.lock() {
             kept.retain(|((a, ..), _, _)| a != authority);
+        }
+        if let Ok(mut kept) = self.services.lock() {
+            kept.retain(|((a, ..), _)| a != authority);
         }
     }
 }

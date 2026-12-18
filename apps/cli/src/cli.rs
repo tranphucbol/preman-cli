@@ -593,6 +593,8 @@ fn run_command(
         signal: Some(signal),
         // A terminal has nothing to type more messages into: every stream half-closes.
         streams: None,
+        // One run asks the server once: a cache across runs has nothing to share.
+        reflections: None,
     };
     let run = run_selection(&args, ports);
     if let Some(recording) = recording {

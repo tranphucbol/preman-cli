@@ -238,6 +238,32 @@ async fn given_the_same_target_and_metadata_twice_then_the_cache_asks_once() {
 }
 
 #[tokio::test]
+async fn given_the_services_listed_twice_then_the_cache_asks_once_until_forgotten() {
+    let server = fake(Reflection::V1);
+    let certs = TlsCertOptions::default();
+    let cache = ReflectionCache::default();
+
+    let first = cache
+        .services(options(&server, &[], &certs), &FreshChannels)
+        .await
+        .expect("lists");
+    let asked = reflection_calls(&server).len();
+    let second = cache
+        .services(options(&server, &[], &certs), &FreshChannels)
+        .await
+        .expect("lists");
+
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    assert_eq!(reflection_calls(&server).len(), asked);
+    cache.forget(&server.authority);
+    cache
+        .services(options(&server, &[], &certs), &FreshChannels)
+        .await
+        .expect("lists");
+    assert_eq!(reflection_calls(&server).len(), asked * 2);
+}
+
+#[tokio::test]
 async fn given_other_metadata_then_the_cache_asks_again() {
     let server = fake(Reflection::V1);
     let certs = TlsCertOptions::default();

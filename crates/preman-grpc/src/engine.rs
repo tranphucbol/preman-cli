@@ -62,6 +62,21 @@ impl GrpcEngine {
         list_services(options, self.channels.as_ref()).await
     }
 
+    /// Every service the server reflects, kept with the schemas until the authority is forgotten.
+    pub async fn served(
+        &self,
+        options: ReflectOptions<'_>,
+    ) -> Result<Arc<Vec<String>>, ReflectError> {
+        self.reflections
+            .services(options, self.channels.as_ref())
+            .await
+    }
+
+    /// Forgets what `authority` reflected, so the next question asks it again.
+    pub fn forget_reflection(&self, authority: &str) {
+        self.reflections.forget(authority);
+    }
+
     /// `invokeUnary`.
     pub async fn invoke_unary(&self, options: InvokeOptions<'_>) -> Result<InvokeResult, String> {
         invoke_unary(options, self.channels.as_ref()).await
