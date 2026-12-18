@@ -1007,7 +1007,7 @@ impl Server {
 
     #[tool(
         name = "run",
-        description = "Sends a request, or every request in a folder or collection, with its scripts and tests, as the window's Send does; the run shows in the window. Answers each request's status, headers, timings, body (cut at 32 KiB; read the rest with `read_body`), test results and console.",
+        description = "Sends a request, or every request in a folder or collection, with its scripts and tests, as the window's Send does; the run shows in the window. Answers each request's status, headers, timings, body (cut at 32 KiB; read the rest with `read_body`), test results and console. A gRPC stream's messages are its `frames`, each with event `sent` or `received` and the message as JSON; its body is the array of the messages received. A client or bidi stream sends the request's message, each item of an array as one message, then ends its side.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
     async fn run(

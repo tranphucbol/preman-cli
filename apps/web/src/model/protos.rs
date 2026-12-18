@@ -948,6 +948,7 @@ mod tests {
                 "test.echo.EchoService.Echo".to_owned(),
                 "test.echo.EchoService.Ping".to_owned(),
             ],
+            request_streams: Vec::new(),
             failure: None,
         }
     }

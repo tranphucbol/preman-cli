@@ -160,6 +160,7 @@ fn run_scenario(scenario: &Value, servers: &Servers) -> Result<Value, Failure> {
         sink: Some(sink.clone()),
         bodies: Some(Arc::new(Mutex::new(BodyStore::new()))),
         signal: Some(signal),
+        streams: None,
     };
     let (result, error) = match run_selection(&args, ports) {
         Ok(result) => (digest(&result), Value::Null),

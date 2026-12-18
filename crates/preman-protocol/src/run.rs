@@ -34,6 +34,10 @@ pub struct RunArgs {
     /// Run this instead of the request's file; the node may be a draft no file holds yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<RequestDraft>,
+    /// A client or bidi stream stays open after the authored messages, for `stream-send` and
+    /// `stream-close`. Only the request editor's Send sets it (plan 037, decision 13).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interactive: bool,
 }
 
 impl RunArgs {
@@ -47,6 +51,7 @@ impl RunArgs {
             delay_request_ms: None,
             timeout_ms: None,
             draft: None,
+            interactive: false,
         }
     }
 }

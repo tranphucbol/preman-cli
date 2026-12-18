@@ -25,7 +25,7 @@ use crate::model::destination::Destination;
 use crate::model::flow::packet::Kept;
 use crate::model::flow::run::Runs as FlowRuns;
 use crate::model::order::plan_duplicate;
-use crate::model::request::{edit, field, lacks_method, node_lacks_method, steps};
+use crate::model::request::{edit, field, lacks_method, node_lacks_method, read_text, steps};
 use crate::model::runs::Runs;
 use crate::workspace::WorkspaceStore;
 
@@ -128,6 +128,8 @@ pub struct Failure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureSource {
     Protos,
+    /// A message the reader sent on an open stream: the next one that goes through clears it.
+    StreamMessage,
 }
 
 impl From<EngineError> for Failure {
@@ -434,8 +436,24 @@ impl SessionStore {
     /// files, so sending an unsaved draft would be sending something else), then the run. A tab an
     /// agent drafted is sent as it shows, and nothing is written: the draft reaches the collection
     /// only when the reader saves it (record 100).
-    pub fn send(mut self, workspace: WorkspaceStore, node_id: &str) {
-        self.runs.write().mark_send(node_id, dom::epoch_ms());
+    pub fn send(self, workspace: WorkspaceStore, node_id: &str) {
+        self.send_as(workspace, node_id, false);
+    }
+
+    /// [`SessionStore::send`] from the request editor, which has a Send message button: a client
+    /// or bidi stream stays open for it (plan 037, decision 13).
+    pub fn send_from_editor(self, workspace: WorkspaceStore, node_id: &str) {
+        self.send_as(workspace, node_id, true);
+    }
+
+    fn send_as(mut self, workspace: WorkspaceStore, node_id: &str, interactive: bool) {
+        {
+            let mut runs = self.runs.write();
+            runs.mark_send(node_id, dom::epoch_ms());
+            if interactive {
+                runs.mark_interactive(node_id);
+            }
+        }
         let node_id = node_id.to_owned();
         let environment = self.environment.peek().clone();
         spawn_forever(async move {
@@ -464,6 +482,7 @@ impl SessionStore {
                 node_id: node_id.clone(),
                 environment,
                 draft,
+                interactive,
             })
             .await;
             if let Err(error) = sent {
@@ -476,6 +495,41 @@ impl SessionStore {
     pub fn cancel(self, run_id: &str) {
         bridge::intent(Intent::Cancel {
             run_id: run_id.to_owned(),
+        });
+    }
+
+    /// Send message on an open stream: the message editor's text as it shows, so the editor is
+    /// flushed first. The engine checks it, and a bad message fails this send, not the stream.
+    pub fn stream_send(self, workspace: WorkspaceStore, node_id: &str, run_id: &str) {
+        let node_id = node_id.to_owned();
+        let run_id = run_id.to_owned();
+        spawn_forever(async move {
+            editor::flush();
+            dom::sleep(0).await;
+            let Some(data) = workspace.tabs.peek().get(&node_id).and_then(|tab| tab.data()) else {
+                return;
+            };
+            let message = read_text(&data, field::MESSAGE);
+            match bridge::engine::<Value>(EngineCall::StreamSend { run_id, message }).await {
+                Ok(_) => self.settle(FailureSource::StreamMessage),
+                Err(error) => {
+                    let mut failure = Failure::from(error);
+                    failure.source = Some(FailureSource::StreamMessage);
+                    self.fail_on(&node_id, failure);
+                }
+            }
+        });
+    }
+
+    /// End streaming: half-closes the stream, which then ends when the server does.
+    pub fn stream_close(mut self, node_id: &str, run_id: &str) {
+        self.runs.write().end_stream(run_id);
+        let node_id = node_id.to_owned();
+        let run_id = run_id.to_owned();
+        spawn_forever(async move {
+            if let Err(error) = bridge::engine::<Value>(EngineCall::StreamClose { run_id }).await {
+                self.fail_on(&node_id, error);
+            }
         });
     }
 

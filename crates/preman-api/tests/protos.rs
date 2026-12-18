@@ -63,6 +63,23 @@ fn given_a_descriptor_only_request_when_its_template_is_asked_then_the_descripto
 }
 
 #[test]
+fn given_a_client_streaming_method_when_its_template_is_asked_then_it_is_an_array_of_one() {
+    let ws = clone_ws();
+    let file = collection_path(&ws.root, &["payment", "Ping.request.yaml"]);
+    let text = read(&file)
+        .replace(
+            "test.echo.EchoService.Ping",
+            "test.echo.StreamService.Upload",
+        )
+        .replace("echo/echo.proto", "echo/streaming.proto");
+    let document = parse(&text, Mode::Strict).unwrap();
+
+    let template = request_skeleton(&ws.root, &file, &document, NO_TOKENS).unwrap();
+
+    assert_eq!(template.text, "[\n  {\n    \"text\": \"\"\n  }\n]");
+}
+
+#[test]
 fn given_no_declared_specs_when_a_request_template_is_asked_then_its_own_proto_builds_it() {
     let ws = clone_ws();
     without_declared_specs(&ws.root);

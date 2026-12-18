@@ -58,6 +58,11 @@ pub struct ProtoMethod {
     pub response_type: String,
     /// Offered rather than hidden; the refusal belongs to the send.
     pub streaming: bool,
+    /// Which side streams, for the picker's kind. Not serialized: the recorded answers predate it.
+    #[serde(skip)]
+    pub request_stream: bool,
+    #[serde(skip)]
+    pub response_stream: bool,
     /// From the request's own `schema.location`, which `.postman/resources.yaml` does not
     /// declare: it sends, but no other request is offered it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -104,8 +109,16 @@ pub fn request_skeleton<S: AsRef<str>>(
         visiting: HashSet::new(),
     };
     let name = qualify(&package, &found.input, &found.service_name);
+    let message = context.message(&found.input, &name);
+    // A client or bidi stream sends each item of an array as a message: an example written as an
+    // array of one says so where the reader is about to type.
+    let example = if found.request_stream {
+        Value::Array(vec![message])
+    } else {
+        message
+    };
     Ok(MessageTemplate {
-        text: stringify(&context.message(&found.input, &name), SKELETON_INDENT),
+        text: stringify(&example, SKELETON_INDENT),
         warnings: found.warnings,
     })
 }
@@ -115,6 +128,8 @@ struct ResolvedInput {
     schema: Schema,
     input: MessageDescriptor,
     service_name: String,
+    /// The method takes a stream of messages.
+    request_stream: bool,
     warnings: Vec<String>,
 }
 
@@ -137,11 +152,12 @@ fn resolve_input(
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: false,
     })?;
-    let input = find_method(&resolved.schema, &service_name, &method_name)?.input;
+    let method = find_method(&resolved.schema, &service_name, &method_name)?;
     Ok(ResolvedInput {
         schema: resolved.schema,
-        input,
+        input: method.input,
         service_name,
+        request_stream: method.request_stream,
         warnings: resolved.warnings,
     })
 }
@@ -392,6 +408,8 @@ pub struct SchemaReport {
     pub fallback: bool,
     /// `pkg.Service.Method` of the schema Send would use.
     pub methods: Vec<String>,
+    /// Those of `methods` that take a stream of messages; a descriptor names none.
+    pub request_streams: Vec<String>,
     /// Why `file` cannot be used, as Send would say it.
     pub failure: Option<PremanError>,
 }
@@ -568,23 +586,33 @@ impl ProtoCache {
                 declared: false,
                 fallback: false,
                 methods: descriptor.unwrap_or_default(),
+                request_streams: Vec::new(),
                 failure: None,
             });
         };
         let declared = resources.specs.contains(&file);
+        let mut request_streams = Vec::new();
         let (state, methods, failure) = if std::path::Path::new(&file).is_file() {
             let include_dirs = resources.include_dirs_for(&file);
             let cached = self.load(&file, &include_dirs);
             match (&cached.package, &cached.failure) {
-                (Some(_), _) => (
-                    SchemaState::Loaded,
-                    cached
+                (Some(_), _) => {
+                    request_streams = cached
                         .methods
                         .iter()
+                        .filter(|m| m.request_stream)
                         .map(|m| m.method_path.clone())
-                        .collect(),
-                    None,
-                ),
+                        .collect();
+                    (
+                        SchemaState::Loaded,
+                        cached
+                            .methods
+                            .iter()
+                            .map(|m| m.method_path.clone())
+                            .collect(),
+                        None,
+                    )
+                }
                 (None, Some(cause)) => (
                     SchemaState::Broken,
                     Vec::new(),
@@ -612,6 +640,7 @@ impl ProtoCache {
             } else {
                 methods
             },
+            request_streams,
             failure,
         })
     }
@@ -756,6 +785,8 @@ impl Package {
                     request_type: qualify(self, &method.input(), service_name),
                     response_type: qualify(self, &method.output(), service_name),
                     streaming: method.is_client_streaming() || method.is_server_streaming(),
+                    request_stream: method.is_client_streaming(),
+                    response_stream: method.is_server_streaming(),
                     undeclared: false,
                 });
             }

@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::bodies::BodyStore;
 use crate::emit::wire_exit;
 use crate::events::RunEventSink;
+use crate::grpc_stream::StreamPort;
 use crate::outcome::{GroupRunOutcome, RunOutcome};
 use crate::runner::{
     GroupRun, Machine, RequestRun, RunOptions, SINGLE, Warm, collection_variables, new_store,
@@ -101,6 +102,9 @@ pub struct RunPorts<'a> {
     pub bodies: Option<Arc<Mutex<BodyStore>>>,
     /// Stops the run (decision 051): a window passes the signal of the run it is showing.
     pub signal: Option<AbortSignal>,
+    /// Keeps a client or bidi stream open for messages sent by hand: the window's Send passes
+    /// one, and nothing else does (decision 13).
+    pub streams: Option<Arc<dyn StreamPort>>,
 }
 
 /// `RunSelectionResult`.
@@ -196,6 +200,7 @@ struct Prepared {
     sink: Option<Arc<dyn RunEventSink>>,
     bodies: Option<Arc<Mutex<BodyStore>>>,
     signal: Option<AbortSignal>,
+    streams: Option<Arc<dyn StreamPort>>,
     target: RunTarget,
     rows: Vec<IndexMap<String, String>>,
     iteration_count: Option<u32>,
@@ -229,6 +234,7 @@ impl Prepared {
             bodies: self.bodies.clone(),
             signal: self.signal.clone(),
             draft: self.draft.as_ref(),
+            streams: self.streams.clone(),
         }
     }
 }
@@ -328,6 +334,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         sink: ports.sink,
         bodies: ports.bodies,
         signal: ports.signal,
+        streams: ports.streams,
         target,
         rows,
         iteration_count: args.iteration_count,

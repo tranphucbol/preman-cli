@@ -590,6 +590,8 @@ fn run_command(
             .as_ref()
             .map(|recording| Arc::clone(&recording.bodies)),
         signal: Some(signal),
+        // A terminal has nothing to type more messages into: every stream half-closes.
+        streams: None,
     };
     let run = run_selection(&args, ports);
     if let Some(recording) = recording {

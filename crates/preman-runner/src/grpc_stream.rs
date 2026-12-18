@@ -10,18 +10,21 @@ use preman_grpc::client::stream::BoxFuture;
 use preman_grpc::client::{
     GrpcStreamSink, InvokeOptions, InvokeResult, Outgoing, StreamDeadline, StreamOptions,
 };
+use preman_grpc::message::parse_message_body;
 use preman_grpc::schema::ResolvedMethod;
 use preman_grpc::target::GrpcTarget;
 use preman_http::headers::KeyValue;
 use preman_scripts::chain::MESSAGE_SCRIPT_TYPES;
 use preman_scripts::live::LiveRequest;
 use preman_scripts::sandbox::ScriptResponse;
+use preman_vars::interpolate::interpolate_strict;
 use preman_vars::store::VariableStore;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::emit::{Emitter, RequestEvents, timings};
 use crate::events::flatten_metadata;
+use crate::faker::SharedFaker;
 use crate::outcome::GrpcStreamOutcome;
 use crate::runner::{Machine, RunOptions};
 use crate::scripts::{ScriptSink, ThrowPolicy};
@@ -48,6 +51,31 @@ const BODY_INDENT: usize = 2;
 const NO_FRAME_ID: &str = "";
 /// A frame's `at` when the clock is before 1970, which no frame list sorts on.
 const NO_TIME: f64 = 0.0;
+/// Messages sent by hand that may wait for the socket; past it a send is refused, not queued.
+const OPEN_STREAM_BACKLOG: usize = 256;
+const TYPED_LABEL: &str = "message";
+const TYPED_BODY_LABEL: &str = "the message is not valid JSON";
+const BACKLOG_FULL: &str =
+    "the stream is not taking messages yet; send again once it has caught up";
+const STREAM_CLOSED: &str = "the stream no longer takes messages";
+const SERIALIZE_FAILURE: &str = "Request message serialization failure: ";
+
+/// A message sent by hand into an open stream, and where the run says whether it went.
+pub struct StreamMessage {
+    /// One message, or an array of them, written as the message editor holds it: variables
+    /// resolve against the run's store, as the authored message's did.
+    pub text: String,
+    /// Answered once the message is checked and queued, or refused; the stream goes on either way.
+    pub done: std::sync::mpsc::Sender<Result<(), PremanError>>,
+}
+
+/// Where a run hands a client or bidi stream it keeps open after the authored messages
+/// (decision 13). Only the window's Send passes one: everywhere else a stream half-closes.
+pub trait StreamPort: Send + Sync {
+    /// The stream is open. `inbox` takes messages until the stream ends; dropping every sender of
+    /// it half-closes the stream, which is End streaming.
+    fn opened(&self, inbox: mpsc::UnboundedSender<StreamMessage>);
+}
 
 /// What a stream needs that the unary path also resolved.
 pub(crate) struct StreamCall<'a> {
@@ -263,7 +291,45 @@ impl Receiver<'_> {
 
 enum Step {
     Happened(Happened),
+    /// A message sent by hand, or `None` once the port let go of the inbox.
+    Typed(Option<StreamMessage>),
     Ended(Box<Result<preman_grpc::client::StreamResult, String>>),
+}
+
+/// The stream's side of an open inbox: the next message, or never once it closed.
+async fn next_typed(
+    inbox: &mut Option<mpsc::UnboundedReceiver<StreamMessage>>,
+) -> Option<StreamMessage> {
+    match inbox {
+        Some(inbox) => inbox.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Checks a message sent by hand as Send checks the authored one, then queues each of its
+/// messages; a refused message leaves the stream as it was.
+fn queue_typed(
+    text: &str,
+    store: &mut VariableStore,
+    method: &ResolvedMethod,
+    more: &mpsc::Sender<Value>,
+) -> Result<(), PremanError> {
+    let raw = interpolate_strict(text, store, TYPED_LABEL, &mut Vec::new(), &mut SharedFaker)?;
+    let messages = outgoing(method, &parse_message_body(&raw, TYPED_BODY_LABEL)?);
+    for message in &messages {
+        method
+            .definition
+            .serialize(message)
+            .map_err(|cause| PremanError::new(format!("{SERIALIZE_FAILURE}{cause}")))?;
+    }
+    if more.capacity() < messages.len() {
+        return Err(PremanError::new(BACKLOG_FULL));
+    }
+    for message in messages {
+        more.try_send(message)
+            .map_err(|_| PremanError::new(BACKLOG_FULL))?;
+    }
+    Ok(())
 }
 
 /// Runs the call to its end. Scripts never run inside `block_on`: a `pm.sendRequest` blocks on
@@ -289,6 +355,27 @@ pub(crate) fn run_grpc_stream(
         left_out: 0,
     };
     let deadline: StreamDeadline = options.stream_deadline;
+    let first = outgoing(call.method, call.message);
+    let port = options
+        .streams
+        .as_ref()
+        .filter(|_| call.method.definition.request_stream);
+    let (mut more, mut inbox, sending) = match port {
+        Some(port) => {
+            let (more, waiting) = mpsc::channel(OPEN_STREAM_BACKLOG);
+            let (inbox, typed) = mpsc::unbounded_channel();
+            port.opened(inbox);
+            (
+                Some(more),
+                Some(typed),
+                Outgoing::Open {
+                    first,
+                    more: waiting,
+                },
+            )
+        }
+        None => (None, None, Outgoing::Fixed(first)),
+    };
     let ended = {
         let mut stream = Box::pin(engine.invoke_stream(
             StreamOptions {
@@ -302,7 +389,7 @@ pub(crate) fn run_grpc_stream(
                     tls_certs: &options.tls_certs,
                     signal: options.signal.as_ref(),
                 },
-                outgoing: Outgoing::Fixed(outgoing(call.method, call.message)),
+                outgoing: sending,
                 deadline,
             },
             &mut relay,
@@ -312,11 +399,25 @@ pub(crate) fn run_grpc_stream(
                 tokio::select! {
                     biased;
                     Some(happened) = happenings.recv() => Step::Happened(happened),
+                    typed = next_typed(&mut inbox) => Step::Typed(typed),
                     ended = &mut stream => Step::Ended(Box::new(ended)),
                 }
             });
             match step {
                 Step::Happened(happened) => receiver.handle(machine, &mut scripts, happened)?,
+                Step::Typed(Some(typed)) => {
+                    let queued = match &more {
+                        Some(more) => queue_typed(&typed.text, scripts.store, call.method, more),
+                        None => Err(PremanError::new(STREAM_CLOSED)),
+                    };
+                    // The caller may have stopped waiting; the stream does not care.
+                    let _ = typed.done.send(queued);
+                }
+                // End streaming: what is queued still goes, then the request half-closes.
+                Step::Typed(None) => {
+                    inbox = None;
+                    more = None;
+                }
                 Step::Ended(ended) => break *ended,
             }
         }

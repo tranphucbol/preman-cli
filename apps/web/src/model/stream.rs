@@ -99,14 +99,35 @@ pub fn frame_tally(total: u64) -> String {
     format!("{total} {}", if total == ONE_EVENT { "event" } else { "events" })
 }
 
+/// How many messages a gRPC stream carried, both directions counted.
+pub fn message_tally(total: u64) -> String {
+    format!("{total} {}", if total == ONE_EVENT { "message" } else { "messages" })
+}
+
 /// What the frame list says about itself, naming the hidden part rather than implying it.
 pub fn frame_count_label(shown: u64, total: u64) -> String {
-    let hidden = hidden_frames(shown, total);
+    count_label(frame_tally(total), hidden_frames(shown, total))
+}
+
+/// `frame_count_label` for a gRPC stream, whose frames are messages.
+pub fn message_count_label(shown: u64, total: u64) -> String {
+    count_label(message_tally(total), hidden_frames(shown, total))
+}
+
+fn count_label(tally: String, hidden: u64) -> String {
     if hidden == NOTHING_HIDDEN {
-        frame_tally(total)
+        tally
     } else {
-        format!("{} · first {hidden} not kept", frame_tally(total))
+        format!("{tally} · first {hidden} not kept")
     }
+}
+
+/// The event a gRPC stream gives a message this side sent; every other frame was received.
+pub const SENT_EVENT: &str = "sent";
+
+/// Whether a gRPC stream's frame went out rather than came in.
+pub fn is_sent(event: &str) -> bool {
+    event == SENT_EVENT
 }
 
 /// How many lines tall the expanded frame's editor is, stated before layout so a virtualized row
@@ -221,6 +242,15 @@ mod tests {
         assert_eq!(hidden_frames(1000, 1240), 240);
         assert_eq!(frame_count_label(1000, 1240), "1240 events · first 240 not kept");
         assert_eq!(frame_count_label(12, 12), "12 events");
+    }
+
+    #[test]
+    fn given_a_grpc_stream_when_labelled_then_its_frames_are_messages() {
+        assert_eq!(message_count_label(1, 1), "1 message");
+        assert_eq!(message_count_label(5, 5), "5 messages");
+        assert_eq!(message_count_label(1000, 1003), "1003 messages · first 3 not kept");
+        assert!(is_sent("sent"));
+        assert!(!is_sent("received"));
     }
 
     #[test]

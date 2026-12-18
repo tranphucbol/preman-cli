@@ -38,6 +38,7 @@ use crate::bodies::BodyStore;
 use crate::emit::{request_events, wire_exit};
 use crate::events::RunEventSink;
 use crate::faker::SharedFaker;
+use crate::grpc_stream::StreamPort;
 use crate::outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, ItemStatus, RunOutcome, aggregate_exit,
     aggregate_tests,
@@ -88,6 +89,8 @@ pub struct RunOptions<'a> {
     pub signal: Option<AbortSignal>,
     /// The document a single-request run sends in place of the request's file.
     pub draft: Option<&'a Yaml>,
+    /// Set, a client or bidi stream stays open for messages sent by hand (decision 13).
+    pub streams: Option<Arc<dyn StreamPort>>,
 }
 
 /// What a run owns for as long as it runs: the sandbox its scripts share (so a library one

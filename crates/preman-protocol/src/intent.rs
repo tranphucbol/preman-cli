@@ -21,6 +21,10 @@ pub enum Intent {
         /// draft is sent without being saved (record 100).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+        /// From the request editor, which can send more messages: a client or bidi stream stays
+        /// open (`RunArgs::interactive`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        interactive: bool,
     },
     /// The editor's Cancel button, while that run is in flight.
     Cancel { run_id: String },
@@ -92,6 +96,7 @@ mod tests {
             node_id: "n".to_owned(),
             environment,
             draft: None,
+            interactive: false,
         };
         let shapes = [
             (send(None), r#"{"intent":"send","nodeId":"n"}"#),

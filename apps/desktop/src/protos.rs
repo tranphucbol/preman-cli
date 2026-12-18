@@ -122,6 +122,8 @@ impl Protos {
                 request_type: method.request_type,
                 response_type: method.response_type,
                 streaming: method.streaming,
+                request_stream: method.request_stream,
+                response_stream: method.response_stream,
                 undeclared: method.undeclared,
             })
             .collect();
@@ -173,6 +175,7 @@ impl Protos {
             declared: report.declared,
             fallback: report.fallback,
             methods: report.methods,
+            request_streams: report.request_streams,
             failure: report.failure.map(schema_failure).transpose()?,
         })
     }

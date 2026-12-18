@@ -612,6 +612,32 @@ mod tests {
     }
 
     #[test]
+    fn given_an_open_stream_when_a_message_is_sent_or_the_stream_closed_then_the_calls_name_the_run() {
+        let send = EngineCall::StreamSend {
+            run_id: "run-3".to_owned(),
+            message: "{}".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&send).unwrap(),
+            r#"{"kind":"stream-send","runId":"run-3","message":"{}"}"#
+        );
+        let close = EngineCall::StreamClose {
+            run_id: "run-3".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&close).unwrap(),
+            r#"{"kind":"stream-close","runId":"run-3"}"#
+        );
+        let mut args = RunArgs::new("a");
+        assert_eq!(serde_json::to_string(&args).unwrap(), r#"{"nodeId":"a"}"#);
+        args.interactive = true;
+        assert_eq!(
+            serde_json::to_string(&args).unwrap(),
+            r#"{"nodeId":"a","interactive":true}"#
+        );
+    }
+
+    #[test]
     fn given_a_schema_description_when_round_tripped_then_absent_parts_stay_out() {
         let call = EngineRequest {
             id: 5,
@@ -633,6 +659,7 @@ mod tests {
             declared: true,
             fallback: false,
             methods: Vec::new(),
+            request_streams: Vec::new(),
             failure: Some(SchemaFailure {
                 message: "failed to load /w/echo.proto: 4:9: expected a name".to_owned(),
                 details: Vec::new(),

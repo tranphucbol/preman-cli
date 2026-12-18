@@ -9,8 +9,8 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::{
-    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, SpecHealth,
-    TextKind,
+    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin,
+    SchemaDescription, SpecHealth, TextKind,
 };
 use serde_json::Value;
 
@@ -160,6 +160,7 @@ const COPY_MESSAGE_LABEL: &str = "Copy message";
 const MESSAGE_HINT: &str = "The request message, as JSON. {{tokens}} interpolate before the call.";
 const GENERATE_LABEL: &str = "Generate example";
 const METHOD_PATH_HINT: &str = "Set a method path first. The example comes from its proto.";
+const STREAM_MESSAGE_HINT: &str = "An array sends each item as a message.";
 const REPLACE_MESSAGE_WARNING: &str = "The example is generated from the proto, so whatever is in the message now is replaced. Nothing is written to disk until you save.";
 const FILE_PLACEHOLDER: &str = "upload/receipt.txt";
 const SECTION_LABEL: &str = "shrink-0 border-y border-line bg-panel px-gutter py-1 font-mono text-2xs text-ink-dim";
@@ -742,7 +743,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                     variant: Variant::Primary,
                     onclick: {
                         let node_id = node_id.clone();
-                        move |_| session.send(workspace, &node_id)
+                        move |_| session.send_from_editor(workspace, &node_id)
                     },
                     {icons::send()}
                     "Send"
@@ -1609,7 +1610,7 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     // The node is part of the question: the effect keeps its first closure, so whatever it asks
     // about must come in through the question rather than be captured. The old shape goes at once:
     // until the new answer lands, another method's fields would be offered and could be accepted.
-    let question = (node_id.clone(), method_path.clone(), schema_location);
+    let question = (node_id.clone(), method_path.clone(), schema_location.clone());
     use_effect(use_reactive!(|question| {
         if *asked.peek() {
             shape.set(None);
@@ -1649,11 +1650,24 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
             ask_shape(node_id.clone());
         }
     };
-    rsx! {
-        div { class: "flex min-h-0 flex-1 flex-col",
-            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
-                ViewSwitch { node_id: node_id.clone(), view }
-                div { class: ACTION_GROUP,
+    let streams = use_request_streams(node_id.clone(), schema_location);
+    let takes_stream = streams.read().contains(&method_path);
+    let open_stream = session
+        .runs
+        .read()
+        .open_stream_for(&node_id)
+        .filter(|_| takes_stream)
+        .map(str::to_owned);
+    // The editor stays one element across the switch, so the text and the caret survive it.
+    let toolbar = match open_stream {
+        Some(run_id) => rsx! {
+            StreamActions { node_id: node_id.clone(), run_id }
+        },
+        None => rsx! {
+            if takes_stream {
+                span { id: "stream-message-hint", class: "min-w-0 truncate text-2xs text-ink-faint", "{STREAM_MESSAGE_HINT}" }
+            }
+            div { class: ACTION_GROUP,
                     if method_path.is_empty() {
                         span { class: "text-2xs text-ink-faint", "{METHOD_PATH_HINT}" }
                     }
@@ -1681,6 +1695,13 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                     }
                     CopyBodyButton { node_id: node_id.clone(), path: field::MESSAGE, label: COPY_MESSAGE_LABEL }
                 }
+        },
+    };
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                ViewSwitch { node_id: node_id.clone(), view }
+                {toolbar}
             }
             TemplateEditor {
                 node_id,
@@ -1694,6 +1715,57 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
             }
         }
     }
+}
+
+/// A client or bidi stream the editor's Send left open (plan 037, decision 13): the message in the
+/// editor goes as the next message, and End streaming half-closes. The request bar's Send is
+/// Cancel meanwhile, so Send message is the pane's one accent.
+#[component]
+fn StreamActions(node_id: String, run_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let end = (node_id.clone(), run_id.clone());
+    rsx! {
+        div { class: ACTION_GROUP,
+            Button {
+                id: "stream-end",
+                variant: Variant::Neutral,
+                tier: Tier::Chrome,
+                onclick: move |_| session.stream_close(&end.0, &end.1),
+                "End streaming"
+            }
+            Button {
+                id: "stream-send",
+                variant: Variant::Primary,
+                tier: Tier::Chrome,
+                onclick: move |_| session.stream_send(workspace, &node_id, &run_id),
+                {icons::send()}
+                "Send message"
+            }
+        }
+    }
+}
+
+/// The methods of the request's schema whose request is a stream, asked again when the request's
+/// schema changes. A schema that will not load has none: the proto chip is where that is said.
+fn use_request_streams(node_id: String, schema_location: String) -> Signal<Vec<String>> {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut streams = use_signal(Vec::<String>::new);
+    let question = (node_id, schema_location);
+    use_effect(use_reactive!(|question| {
+        let (node_id, _) = question;
+        let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+        spawn(async move {
+            let call = EngineCall::DescribeSchema {
+                node_id,
+                draft,
+                proto: None,
+            };
+            let answer = bridge::engine::<SchemaDescription>(call).await;
+            streams.set(answer.map(|described| described.request_streams).unwrap_or_default());
+        });
+    }));
+    streams
 }
 
 #[component]

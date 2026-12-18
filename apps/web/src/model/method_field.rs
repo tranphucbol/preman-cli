@@ -3,7 +3,7 @@
 
 use protocol::MethodChoice;
 
-use super::palette::method_choice_id;
+use super::palette::{method_choice_id, stream_kind};
 
 /// The field is optional: a request made without one says "Pick a method first" on Send and
 /// offers the picker there.
@@ -16,15 +16,16 @@ pub fn declared(methods: Vec<MethodChoice>) -> Vec<MethodChoice> {
     methods.into_iter().filter(|method| !method.undeclared).collect()
 }
 
-/// The field's rows as `(value, label)`: "None yet" first, then each unary method with its proto.
-/// Streaming is left out because a request made with it could never be sent.
+/// The field's rows as `(value, label)`: "None yet" first, then each method with its proto, and
+/// the kind of stream when it is one, as the picker says it.
 pub fn offered(methods: &[MethodChoice]) -> Vec<(String, String)> {
     std::iter::once((NO_METHOD.to_owned(), NO_METHOD_LABEL.to_owned()))
-        .chain(methods.iter().filter(|choice| !choice.streaming).map(|choice| {
-            (
-                method_choice_id(choice),
-                format!("{} · {}", choice.method_path, choice.spec_label),
-            )
+        .chain(methods.iter().map(|choice| {
+            let label = match stream_kind(choice) {
+                Some(kind) => format!("{} · {} · {kind}", choice.method_path, choice.spec_label),
+                None => format!("{} · {}", choice.method_path, choice.spec_label),
+            };
+            (method_choice_id(choice), label)
         }))
         .collect()
 }
@@ -54,6 +55,8 @@ mod tests {
             request_type: "test.Req".to_owned(),
             response_type: "test.Res".to_owned(),
             streaming,
+            request_stream: false,
+            response_stream: streaming,
             schema_location: None,
             undeclared,
         }
@@ -69,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn given_methods_when_offered_then_none_comes_first_and_streaming_is_left_out() {
+    fn given_methods_when_offered_then_none_comes_first_and_a_stream_says_its_kind() {
         let rows = offered(&[
             choice("test.Echo.Ping", false, false),
             choice("test.Echo.Watch", true, false),
@@ -81,6 +84,10 @@ mod tests {
                 (
                     format!("{SPEC}#test.Echo.Ping"),
                     "test.Echo.Ping · echo.proto".to_owned()
+                ),
+                (
+                    format!("{SPEC}#test.Echo.Watch"),
+                    "test.Echo.Watch · echo.proto · server stream".to_owned()
                 ),
             ]
         );

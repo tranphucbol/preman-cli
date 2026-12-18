@@ -27,7 +27,7 @@ use crate::model::response::{
     test_totals, tone_class, tone_tag_class, waited_ms, warning_headline,
 };
 use crate::model::runs::{RequestRun, RequestStatus};
-use crate::model::stream::{frame_tally, stream_content_type};
+use crate::model::stream::{frame_tally, message_tally, stream_content_type};
 use crate::open_file::OpenFileButton;
 use crate::past_responses::{PastPicker, use_past_responses};
 use crate::session::SessionStore;
@@ -344,7 +344,8 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
             .as_ref()
             .and_then(|head| stream_content_type(&head.headers))
             .map(str::to_owned);
-        return rsx! { StreamViewer { stream: stream.clone(), content_type } };
+        let grpc = is_grpc(run);
+        return rsx! { StreamViewer { stream: stream.clone(), content_type, grpc } };
     }
     if let (Some(body), Some(head)) = (&run.body, &run.head)
         && head.status == Status::Name(KAFKA_WRITTEN.to_owned())
@@ -389,7 +390,10 @@ fn Summary(run: RequestRun, note: Option<String>) -> Element {
                 span { id: "response-elapsed", class: "text-ink-dim tabular-nums", "{format_duration(ms)}" }
             }
             if let Some(stream) = &run.stream {
-                span { class: "text-ink-dim", "{frame_tally(stream.total)}" }
+                // A gRPC stream's count heads its viewer; the summary reads as a unary call's.
+                if !is_grpc(&run) {
+                    span { class: "text-ink-dim", "{frame_tally(stream.total)}" }
+                }
                 span { class: "text-ink-dim tabular-nums", "{format_bytes(stream.byte_length)}" }
             } else if let Some(body) = &run.body {
                 span { id: "response-size", class: "text-ink-dim", "{format_bytes(body.byte_length)}" }
@@ -568,7 +572,7 @@ fn Timeline(run: RequestRun) -> Element {
                     {entry("waited", format_duration(ms))}
                 }
                 if let Some(stream) = &run.stream {
-                    {entry("events", frame_tally(stream.total))}
+                    {entry(if is_grpc(&run) { "messages" } else { "events" }, stream_tally(&run, stream.total))}
                     if let Some(cut) = &stream.cut_short {
                         {entry("stream ended", cut.clone())}
                     }
@@ -596,6 +600,19 @@ fn Timeline(run: RequestRun) -> Element {
 
 /// `JSON.stringify` of what was sent: the message for gRPC, the request line and headers for HTTP,
 /// with an absent body left out as `undefined` is.
+fn is_grpc(run: &RequestRun) -> bool {
+    matches!(run.sent, Some(SentRequest::Grpc { .. }))
+}
+
+/// A gRPC stream counts messages; an HTTP one, its events.
+fn stream_tally(run: &RequestRun, total: u64) -> String {
+    if is_grpc(run) {
+        message_tally(total)
+    } else {
+        frame_tally(total)
+    }
+}
+
 fn sent_text(sent: Option<&SentRequest>) -> String {
     let Some(sent) = sent else {
         return String::new();

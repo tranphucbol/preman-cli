@@ -13,10 +13,11 @@ use preman_runner::outcome::{GrpcRunOutcome, RunOutcome};
 use preman_runner::wire::SseFrame;
 use preman_runner::{
     AbortSignal, BodyStore, EnvironmentChoice, RunEvent, RunEventSink, RunPorts, RunSelectionArgs,
-    RunSelectionResult, StreamDeadline, run_selection,
+    RunSelectionResult, StreamDeadline, StreamMessage, StreamPort, run_selection,
 };
 use serde_json::{Value, json};
 use support::{Clone, Collect, Failure, fixture_ws};
+use tokio::sync::mpsc::UnboundedSender;
 
 const TIMEOUT_MS: u64 = 10_000;
 const SCRIPT_TIMEOUT_MS: u64 = 5_000;
@@ -88,6 +89,18 @@ impl Workspace {
         deadline: StreamDeadline,
         timeout_ms: u64,
     ) -> RunSelectionResult {
+        self.run_with(name, sink, signal, deadline, timeout_ms, None)
+    }
+
+    fn run_with(
+        &self,
+        name: &str,
+        sink: Arc<dyn RunEventSink>,
+        signal: Option<AbortSignal>,
+        deadline: StreamDeadline,
+        timeout_ms: u64,
+        streams: Option<Arc<dyn StreamPort>>,
+    ) -> RunSelectionResult {
         let root = self.ws.root();
         let args = RunSelectionArgs {
             dir: root.clone(),
@@ -108,6 +121,7 @@ impl Workspace {
                 sink: Some(sink),
                 bodies: Some(Arc::new(Mutex::new(BodyStore::new()))),
                 signal,
+                streams,
                 ..RunPorts::default()
             },
         )
@@ -549,5 +563,103 @@ fn given_the_cli_deadline_then_whole_call_and_the_window_deadline_then_until_hea
     // Past the 300 ms budget the stream was still open; only the stop ended it.
     assert_eq!(grpc(&until_headers).invoke.code_name, "CANCELLED");
     assert_eq!(until_headers.exit_code, Exit::Ok);
+    Ok(())
+}
+
+/// The window's side of an open stream: the inbox, handed over once the stream opens.
+struct Hand(std::sync::mpsc::Sender<UnboundedSender<StreamMessage>>);
+
+impl StreamPort for Hand {
+    fn opened(&self, inbox: UnboundedSender<StreamMessage>) {
+        let _ = self.0.send(inbox);
+    }
+}
+
+fn type_into(inbox: &UnboundedSender<StreamMessage>, text: &str) -> Result<(), String> {
+    let (done, answer) = std::sync::mpsc::channel();
+    inbox
+        .send(StreamMessage {
+            text: text.to_owned(),
+            done,
+        })
+        .map_err(|_| "the stream closed".to_owned())?;
+    answer
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.message)
+}
+
+#[test]
+fn given_an_open_chat_when_messages_are_typed_then_each_echoes_and_closing_ends_it_ok()
+-> Result<(), Failure> {
+    let ws = Workspace::new()?;
+    ws.request("Talk", "Chat", r#"{"text": "first"}"#, &[], "")?;
+    let (opened, inbox) = std::sync::mpsc::channel();
+    let sink = Collect::new(RUN_ID);
+    let result = std::thread::scope(|scope| {
+        let running = scope.spawn(|| {
+            ws.run_with(
+                "Talk",
+                sink.clone(),
+                None,
+                StreamDeadline::UntilHeaders,
+                TIMEOUT_MS,
+                Some(Arc::new(Hand(opened))),
+            )
+        });
+        let inbox = inbox
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stream opens");
+        assert_eq!(type_into(&inbox, r#"{"text": "{{grpc_url}}"}"#), Ok(()));
+        let refused = type_into(&inbox, r#"{"text": "#).expect_err("not JSON");
+        assert!(
+            refused.starts_with("the message is not valid JSON"),
+            "{refused}"
+        );
+        assert_eq!(
+            type_into(&inbox, r#"[{"text": "x"}, {"text": "y"}]"#),
+            Ok(())
+        );
+        // End streaming: the stream half-closes and the server ends it.
+        drop(inbox);
+        running.join().expect("the run thread")
+    });
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    let received: Vec<Value> = frame_summary(&sink)
+        .into_iter()
+        .filter(|(event, _)| event == "received")
+        .map(|(_, data)| data)
+        .collect();
+    assert_eq!(
+        received,
+        [
+            json!({ "text": "first" }),
+            json!({ "text": ws.server.authority }),
+            json!({ "text": "x" }),
+            json!({ "text": "y" }),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_port_when_a_server_stream_runs_then_it_is_never_opened_for_more() -> Result<(), Failure>
+{
+    let ws = Workspace::new()?;
+    ws.request("Fetch", "Download", r#"{"text": "f"}"#, &[], "")?;
+    let (opened, inbox) = std::sync::mpsc::channel();
+
+    let result = ws.run_with(
+        "Fetch",
+        Collect::new(RUN_ID),
+        None,
+        StreamDeadline::UntilHeaders,
+        TIMEOUT_MS,
+        Some(Arc::new(Hand(opened))),
+    );
+
+    assert_eq!(result.exit_code, Exit::Ok);
+    assert!(inbox.try_recv().is_err());
     Ok(())
 }

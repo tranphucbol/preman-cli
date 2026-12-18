@@ -46,6 +46,8 @@ pub use events::{RunEvent, RunEventSink};
 #[cfg(feature = "engine")]
 pub use faker::SharedFaker;
 #[cfg(feature = "engine")]
+pub use grpc_stream::{StreamMessage, StreamPort};
+#[cfg(feature = "engine")]
 pub use outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, GrpcStreamOutcome,
     HttpRunOutcome, ItemStatus, RunOutcome, RunReport,

@@ -217,6 +217,11 @@ pub struct MethodChoice {
     pub request_type: String,
     pub response_type: String,
     pub streaming: bool,
+    /// The client sends a stream: `client stream`, or `bidi stream` with `response_stream`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_stream: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub response_stream: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_location: Option<String>,
     /// From a `.proto` that `.postman/resources.yaml` does not declare: the request's own
@@ -307,6 +312,10 @@ pub struct SchemaDescription {
     pub fallback: bool,
     /// `pkg.Service.Method` of the schema Send would use.
     pub methods: Vec<String>,
+    /// Those of `methods` that take a stream of messages, client or bidi: the message editor
+    /// says an array sends each item, and Send keeps such a stream open for more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub request_streams: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<SchemaFailure>,
 }
@@ -343,6 +352,16 @@ pub enum EngineCall {
         args: RunArgs,
     },
     Cancel {
+        run_id: String,
+    },
+    /// Sends `message`, the message editor's text, into the open stream of an interactive run:
+    /// one message, or each item of an array. A bad message fails this call, not the stream.
+    StreamSend {
+        run_id: String,
+        message: String,
+    },
+    /// Half-closes the open stream of an interactive run: End streaming.
+    StreamClose {
         run_id: String,
     },
     /// The declared methods; with a node, also those of its own `schema.location` when it is

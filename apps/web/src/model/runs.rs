@@ -167,6 +167,11 @@ pub struct Runs {
     /// Node id to the epoch ms of a Send click that has not reached `request-start` yet. Removed
     /// by whoever proves it spent or void, never by age.
     pending_sends: HashMap<String, f64>,
+    /// Node ids among `pending_sends` sent from the editor, whose client or bidi stream stays
+    /// open for Send message (plan 037, decision 13).
+    interactive_sends: HashSet<String>,
+    /// Runs started from `interactive_sends` whose stream the reader has not ended.
+    open_streams: HashSet<String>,
 }
 
 impl Runs {
@@ -189,6 +194,9 @@ impl Runs {
                 // The click if there was one, now otherwise: a collection run's wait began when
                 // it reached the request, not when anybody pressed anything.
                 let clicked = self.pending_sends.remove(node_id);
+                if self.interactive_sends.remove(node_id) {
+                    self.open_streams.insert(run_id.clone());
+                }
                 let item = RequestRun {
                     run_id: run_id.clone(),
                     node_id: node_id.clone(),
@@ -374,6 +382,7 @@ impl Runs {
         run.cancelled = cancelled;
         run.warnings = warnings.to_vec();
         run.error = error.cloned();
+        self.open_streams.remove(run_id);
         let items = run.items.clone();
         // Nothing may be left spinning, nor its clock counting up; a cancelled stream never gets
         // its `stream-end`, so it is closed here.
@@ -410,11 +419,31 @@ impl Runs {
     /// The click came to nothing: the save failed, or the engine refused the run.
     pub fn drop_send(&mut self, node_id: &str) {
         self.pending_sends.remove(node_id);
+        self.interactive_sends.remove(node_id);
     }
 
     /// A collection run is starting, so no click is owed to any request it enters.
     pub fn drop_all_sends(&mut self) {
         self.pending_sends.clear();
+        self.interactive_sends.clear();
+    }
+
+    /// The pending send of `node_id` came from the editor and may keep its stream open.
+    pub fn mark_interactive(&mut self, node_id: &str) {
+        self.interactive_sends.insert(node_id.to_owned());
+    }
+
+    /// The run of `node_id` whose stream takes messages by hand: running, sent from the editor,
+    /// and not ended by the reader. Whether the method streams its request is the caller's to say.
+    pub fn open_stream_for(&self, node_id: &str) -> Option<&str> {
+        self.running_for(node_id)
+            .filter(|run| self.open_streams.contains(&run.run_id))
+            .map(|run| run.run_id.as_str())
+    }
+
+    /// End streaming: the run goes on to its end, but takes no more messages.
+    pub fn end_stream(&mut self, run_id: &str) {
+        self.open_streams.remove(run_id);
     }
 
     pub fn pending_send(&self, node_id: &str) -> Option<f64> {
@@ -988,6 +1017,53 @@ mod tests {
         assert!(runs.calls.is_empty());
         assert!(!runs.is_expanded(&item_key_for(RUN_ID, PING_ID, FIRST_ITERATION)));
         assert_eq!(runs.console_len(), 0);
+    }
+
+    #[test]
+    fn given_a_send_from_the_editor_when_its_run_starts_then_its_stream_is_open_until_ended() {
+        let mut runs = Runs::default();
+        runs.mark_send(PING_ID, CLICKED_AT);
+        runs.mark_interactive(PING_ID);
+
+        single(&mut runs);
+
+        assert_eq!(runs.open_stream_for(PING_ID), Some(RUN_ID));
+        runs.end_stream(RUN_ID);
+        assert_eq!(runs.open_stream_for(PING_ID), None);
+    }
+
+    #[test]
+    fn given_an_open_stream_when_its_run_finishes_then_it_is_no_longer_open() {
+        let mut runs = Runs::default();
+        runs.mark_send(PING_ID, CLICKED_AT);
+        runs.mark_interactive(PING_ID);
+        single(&mut runs);
+
+        runs.finish(RUN_ID, &[], true, None, NOW);
+
+        assert_eq!(runs.open_stream_for(PING_ID), None);
+    }
+
+    #[test]
+    fn given_a_send_not_from_the_editor_when_its_run_starts_then_no_stream_is_open() {
+        let mut runs = Runs::default();
+        runs.mark_send(PING_ID, CLICKED_AT);
+
+        single(&mut runs);
+
+        assert_eq!(runs.open_stream_for(PING_ID), None);
+    }
+
+    #[test]
+    fn given_an_editor_send_that_came_to_nothing_when_a_later_run_starts_then_no_stream_is_open() {
+        let mut runs = Runs::default();
+        runs.mark_send(PING_ID, CLICKED_AT);
+        runs.mark_interactive(PING_ID);
+        runs.drop_send(PING_ID);
+
+        single(&mut runs);
+
+        assert_eq!(runs.open_stream_for(PING_ID), None);
     }
 
     // ---- what the response pane reads off a run (response.test.ts) ----

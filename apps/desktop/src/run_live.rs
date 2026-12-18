@@ -107,6 +107,7 @@ impl Runner for LiveRunner {
             sink: Some(run.sink()),
             bodies: Some(run.bodies()),
             signal: Some(run.signal()),
+            streams: run.streams(),
         };
         let result = self.thread.run_selection(&selection, ports).map_err(engine_error)?;
         let warnings = run_warnings(&result);
