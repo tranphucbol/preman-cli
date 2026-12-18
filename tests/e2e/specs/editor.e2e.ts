@@ -157,8 +157,11 @@ describe("the request editor", () => {
     const before = (await intents()).length;
     await $("#request-send").click();
     await expect($("#response-pane[data-status='done']")).toBeDisplayed();
-    // QC is the workspace's only environment, so it is adopted the way core would run it.
-    expect(await intentsSince(before)).toEqual([{ intent: "send", nodeId: LOGIN_ID, environment: "QC" }]);
+    // QC is the workspace's only environment, so it is adopted the way core would run it. A send
+    // from the editor is interactive: a client or bidi stream it opens stays open for more.
+    expect(await intentsSince(before)).toEqual([
+      { intent: "send", nodeId: LOGIN_ID, environment: "QC", interactive: true },
+    ]);
 
     await expect($("#response-summary")).toHaveText(expect.stringContaining("200"));
     await expect($("#response-size")).toBeDisplayed();
@@ -209,6 +212,7 @@ describe("the request editor", () => {
       intent: "send",
       nodeId: `${COLLECTION_ID}/Profile.request.yaml`,
       environment: null,
+      interactive: true,
     });
     await expect($("#response-pane[data-status='done']")).toBeDisplayed();
     await pick("#environment-select", "QC");
