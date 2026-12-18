@@ -4,15 +4,16 @@
 use preman_errors::{Exit, PremanError};
 use preman_yaml::check::Default::EmptyArray;
 use preman_yaml::check::Schema::{Array, Bool, Null, Num, Object, Str, Union};
-use preman_yaml::check::{Schema, default, field, optional, safe_parse};
+use preman_yaml::check::{Field, Presence, Schema, default, field, optional, safe_parse};
 use preman_yaml::value::{Map, Value};
 
 const ROOT_PATH: &str = "<root>";
 const UNDOCUMENTED: &str = "this is an undocumented Postman API; it may have changed";
 
-/// `parseResponse`: the parsed value, or a transport failure listing zod's issues.
+/// `parseResponse`: the parsed value, or a transport failure listing zod's issues. The value's
+/// `null` optional fields are read as absent first ([`absent_nulls`]).
 pub fn parse_response(schema: &Schema, value: &Value, source: &str) -> Result<Value, PremanError> {
-    safe_parse(schema, value).map_err(|issues| {
+    safe_parse(schema, &absent_nulls(schema, value)).map_err(|issues| {
         PremanError::new(format!("Postman returned an unexpected shape for {source}"))
             .with_exit_code(Exit::Transport)
             .with_details(
@@ -22,6 +23,66 @@ pub fn parse_response(schema: &Schema, value: &Value, source: &str) -> Result<Va
                     .chain([UNDOCUMENTED.to_owned()]),
             )
     })
+}
+
+/// `value` without the `null` of each optional field `schema` gives no `null` to, at any depth.
+///
+/// Postman's v3 services answer an unset optional field with `null` rather than leaving it out:
+/// a collection without auth comes back as `auth: null`, which `.optional()` rejects as
+/// `Expected array, received null` and failed the whole migration, as the TypeScript did. A
+/// `null` is dropped only where absence is already allowed, so it means exactly what absence
+/// means; a required field's `null`, and a `null` the schema accepts (an environment value),
+/// still reach the check.
+pub fn absent_nulls(schema: &Schema, value: &Value) -> Value {
+    match (schema, value) {
+        (Schema::Object(fields), Value::Map(map)) => {
+            let mut out = Map::new();
+            for (key, item) in map.iter() {
+                match fields.iter().find(|f| f.key == key) {
+                    Some(f) if item == &Value::Null && dropped_when_null(f) => {}
+                    Some(f) => out.insert(key.clone(), absent_nulls(&f.schema, item)),
+                    None => out.insert(key.clone(), item.clone()),
+                }
+            }
+            Value::Map(out)
+        }
+        (Schema::Record(item_schema), Value::Map(map)) => Value::Map(
+            map.iter()
+                .map(|(k, v)| (k.clone(), absent_nulls(item_schema, v)))
+                .collect(),
+        ),
+        (Schema::Array(item_schema), Value::Seq(items)) => Value::Seq(
+            items
+                .iter()
+                .map(|item| absent_nulls(item_schema, item))
+                .collect(),
+        ),
+        (Schema::Union(options), _) => options
+            .iter()
+            .find(|option| same_container(option, value))
+            .map_or_else(|| value.clone(), |option| absent_nulls(option, value)),
+        _ => value.clone(),
+    }
+}
+
+fn dropped_when_null(field: &Field) -> bool {
+    !matches!(field.presence, Presence::Required) && !accepts_null(&field.schema)
+}
+
+fn accepts_null(schema: &Schema) -> bool {
+    match schema {
+        Schema::Null | Schema::Unknown => true,
+        Schema::Union(options) => options.iter().any(accepts_null),
+        _ => false,
+    }
+}
+
+/// The union option a value is walked with: the first whose kind of container it is.
+fn same_container(schema: &Schema, value: &Value) -> bool {
+    matches!(
+        (schema, value),
+        (Schema::Object(_) | Schema::Record(_), Value::Map(_)) | (Schema::Array(_), Value::Seq(_))
+    )
 }
 
 /// `parseResponse` of a value that may be `undefined` (`None`), which zod reports as `Required`.
@@ -114,7 +175,7 @@ pub static ITEM_DETAIL: Schema = Object(&[
 /// `parseResponse(workspaceSchema, value, source)`: zod applies `dependencies`' `{}` default
 /// before parsing it, so its own defaults fill an absent object.
 pub fn parse_workspace(value: &Value, source: &str) -> Result<Value, PremanError> {
-    let mut input = value.clone();
+    let mut input = absent_nulls(&WORKSPACE, value);
     if let Value::Map(map) = &mut input
         && !map.contains_key("dependencies")
     {
@@ -177,5 +238,78 @@ pub(crate) fn items_of<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     match value.get(key) {
         Some(Value::Seq(items)) => items,
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn value(json: serde_json::Value) -> Value {
+        Value::from_json(&json)
+    }
+
+    #[test]
+    fn given_a_workspace_with_null_dependencies_when_parsed_then_every_list_is_empty() {
+        let parsed = parse_workspace(
+            &value(serde_json::json!({"id": "w", "name": "W", "dependencies": null})),
+            "workspace",
+        );
+        let lists = parsed.ok().and_then(|w| w.get("dependencies").cloned());
+        assert_eq!(
+            lists,
+            Some(value(serde_json::json!({
+                "collections": [], "extensibleCollections": [], "environments": []
+            })))
+        );
+        let parsed = parse_workspace(
+            &value(
+                serde_json::json!({"id": "w", "name": "W", "dependencies": {"collections": null}}),
+            ),
+            "workspace",
+        );
+        assert!(parsed.is_ok());
+    }
+
+    #[test]
+    fn given_an_environment_with_nulls_when_parsed_then_only_a_null_value_survives() {
+        let parsed = parse_response(
+            &CLOUD_ENVIRONMENT,
+            &value(serde_json::json!({
+                "name": "staging",
+                "values": [{"key": "k", "value": null, "enabled": null, "type": null}],
+            })),
+            "an environment",
+        );
+        assert_eq!(
+            parsed.ok(),
+            Some(value(
+                serde_json::json!({"name": "staging", "values": [{"key": "k", "value": null}]})
+            ))
+        );
+        let parsed = parse_response(
+            &CLOUD_ENVIRONMENT,
+            &value(serde_json::json!({"name": "staging", "values": null})),
+            "an environment",
+        );
+        assert_eq!(
+            parsed.ok(),
+            Some(value(serde_json::json!({"name": "staging", "values": []})))
+        );
+    }
+
+    #[test]
+    fn given_a_workspace_list_with_a_null_type_when_parsed_then_it_reads_as_absent() {
+        let parsed = parse_response(
+            &WORKSPACE_LIST,
+            &value(serde_json::json!([{"id": "w", "name": "W", "type": null, "team": null}])),
+            "/workspaces",
+        );
+        assert_eq!(
+            parsed.ok(),
+            Some(value(
+                serde_json::json!([{"id": "w", "name": "W", "team": null}])
+            ))
+        );
     }
 }

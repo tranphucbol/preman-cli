@@ -9,6 +9,7 @@ use preman_errors::Exit;
 use preman_postman::convert::{FilePlan, SkippedItem, plan_workspace};
 use preman_postman::progress::NoProgress;
 use preman_postman::write::apply_plan;
+use preman_workspace::environments::load_environment;
 use preman_workspace::paths::ORDER_STEP;
 use serde_json::{Value, json};
 use support::{TempDir, WORKSPACE_ID, detail_of, yaml};
@@ -228,6 +229,47 @@ fn given_an_environment_when_planned_then_its_values_survive() {
         keys,
         vec![json!("base_url"), json!("grpc_url"), json!("token")]
     );
+}
+
+#[test]
+fn given_an_environment_with_null_fields_when_applied_and_loaded_then_unset_rows_stay_enabled() {
+    let mut environment = detail_of("environment-staging");
+    environment["values"] = json!([
+        {"key": "base_url", "value": "https://adapter.example.test", "enabled": null, "type": null},
+        {"key": "empty", "value": null, "enabled": true, "type": "default"},
+        {"key": "off", "value": "x", "enabled": false, "type": null},
+    ]);
+    let planned = plan(&source(vec![], vec![environment]));
+    let relative = "postman/environments/staging.environment.yaml";
+    assert_eq!(
+        file_at(&planned, relative)["values"],
+        json!([
+            {"key": "base_url", "value": "https://adapter.example.test"},
+            {"key": "empty", "value": null, "enabled": true, "type": "default"},
+            {"key": "off", "value": "x", "enabled": false},
+        ])
+    );
+
+    let temporary = TempDir::new("environment-nulls");
+    let target = temporary.join("work");
+    apply_plan(&target, &planned, &NoProgress).unwrap_or_else(|e| panic!("{e:?}"));
+    let loaded =
+        load_environment(&format!("{target}/{relative}")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.name, "staging");
+    let values: Vec<(&str, &str)> = loaded
+        .values
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(
+        values,
+        [("base_url", "https://adapter.example.test"), ("empty", "")]
+    );
+
+    let mut environment = detail_of("environment-staging");
+    environment["values"] = Value::Null;
+    let empty = plan(&source(vec![], vec![environment]));
+    assert_eq!(file_at(&empty, relative)["values"], json!([]));
 }
 
 #[test]

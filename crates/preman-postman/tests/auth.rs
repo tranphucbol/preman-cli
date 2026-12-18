@@ -1,5 +1,6 @@
 //! `test/postman.auth.test.ts`: collection and folder auth arrive as arrays and are written as
-//! their first entry; request auth stays an object; no diagnostic quotes a secret.
+//! their first entry; request auth stays an object; no diagnostic quotes a secret. Postman's
+//! `null` for an unset optional field, at any level, is read as the field's absence.
 
 mod bridge;
 mod support;
@@ -202,6 +203,107 @@ fn given_request_auth_when_planned_then_objects_are_preserved_and_arrays_are_rej
                 panic!("request auth must remain an object");
             };
             assert_secret_free(&failure, "Collection/Outer/Inner/Request");
+        }
+    }
+}
+
+#[test]
+fn given_null_auth_at_any_level_when_planned_then_it_is_written_as_no_auth() {
+    for level in ["collection", "folder", "request"] {
+        for kind in ["grpc-request", "http-request"] {
+            let plan =
+                plan(&source(Some(Value::Null), level, kind)).unwrap_or_else(|e| panic!("{e:?}"));
+            for path in [COLLECTION_DEFINITION, FOLDER_DEFINITION] {
+                assert_eq!(written(&plan, |p| p == path).get("auth"), None, "{level}");
+            }
+            assert_eq!(request_auth(&plan), None, "{level} {kind}");
+        }
+    }
+}
+
+#[test]
+fn given_a_collection_with_null_optional_fields_when_parsed_then_they_read_as_absent() {
+    let detail = Yaml::from_json(&json!({
+        "name": "Collection",
+        "description": null,
+        "auth": null,
+        "scripts": null,
+        "variables": null,
+        "items": null,
+        "unmodelled": null,
+    }));
+    let parsed = parse_response(&CLOUD_COLLECTION, &detail, "collection-id")
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(
+        js(&parsed),
+        json!({"name": "Collection", "items": [], "unmodelled": null})
+    );
+}
+
+#[test]
+fn given_a_required_field_that_is_null_when_parsed_then_it_still_fails() {
+    let detail = Yaml::from_json(&json!({"name": null, "auth": null}));
+    let Err(failure) = parse_response(&CLOUD_COLLECTION, &detail, "collection-id") else {
+        panic!("a collection needs a name");
+    };
+    assert_eq!(
+        failure.details,
+        [
+            "name: Expected string, received null",
+            "this is an undocumented Postman API; it may have changed"
+        ]
+    );
+}
+
+#[test]
+fn given_nulls_at_every_level_when_applied_and_loaded_then_the_workspace_loads() {
+    for kind in ["grpc-request", "http-request"] {
+        let mut tree = source(Some(Value::Null), "collection", kind);
+        tree["collections"][0]["detail"] = json!({"name": "Collection", "description": null, "auth": null, "scripts": null, "variables": null});
+        let outer = &mut tree["collections"][0]["items"][0];
+        let null_credentials = json!({"type": "bearer", "credentials": null});
+        outer["detail"] = json!({
+            "name": "Outer",
+            "auth": [null_credentials],
+            "scripts": [{"type": "beforeInvoke", "language": null, "code": "pm.test('ok');"}],
+            "variables": [{"key": "empty", "value": null, "enabled": null}],
+        });
+        let request = &mut outer["children"][0]["children"][0]["detail"];
+        for key in ["description", "auth", "settings", "scripts"] {
+            request[key] = Value::Null;
+        }
+        if kind == "grpc-request" {
+            request["message"] = json!({"content": null});
+        } else {
+            request["body"] = json!({"type": null, "content": null});
+        }
+        let plan = plan(&tree).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let temporary = TempDir::new("nulls");
+        let target = temporary.join("workspace");
+        apply_plan(&target, &plan, &NoProgress).unwrap_or_else(|e| panic!("{e:?}"));
+
+        let workspace = require_workspace(&target).unwrap_or_else(|e| panic!("{e}"));
+        let entries = list_requests(&workspace).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        let folder_auth = entry.ancestors[1]
+            .auth
+            .as_ref()
+            .map(|a| a.to_json(&js::number));
+        assert_eq!(folder_auth, Some(json!({"type": "bearer"})));
+        let folder = written(&plan, |p| p == FOLDER_DEFINITION);
+        assert_eq!(
+            folder["scripts"],
+            json!([{"type": "beforeInvoke", "code": "pm.test('ok');"}])
+        );
+        assert_eq!(
+            folder["variables"],
+            json!([{"key": "empty", "value": null}])
+        );
+        let loaded = parse_request_file(entry).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        let request = loaded.request.to_json(&js::number);
+        for key in ["description", "auth", "settings", "scripts"] {
+            assert_eq!(request.get(key), None, "{kind} {key}");
         }
     }
 }

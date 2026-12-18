@@ -291,3 +291,16 @@ absence. This policy does not establish Postman's runtime semantics for multiple
 auth remains an object and is not normalized. Nested gRPC plan/write/load tests cover auth, message,
 metadata, scripts, and folders. Live read-only checks confirmed single-entry collection conversion;
 they do not establish compatibility with 11.58.3 or a complete migration of a real workspace.
+
+The v3 collection service also answers an unset optional field with `null` instead of leaving it
+out: a collection without auth came back as `auth: null`, and the migration stopped at the first such
+collection with `auth: Expected array, received null`. The auth fix above had made absence and `[]`
+mean no auth but not `null`, and the recordings pinned a request's `auth: null` as a failure, because
+the TypeScript treated it as one. Every Postman payload is now read with `null` as absence wherever
+the field is optional and its schema gives no `null` a meaning, at any depth, before it is checked
+(`absent_nulls` in `crates/preman-postman/src/model.rs`); a collection or folder definition is
+cleaned the same way against the group schema it is loaded with, so `credentials: null` inside an
+auth entry is not written. A required field's `null` still fails, and a `null` that means something
+(an environment or variable value) is kept. The two recorded cases this changes are listed in
+`crates/preman-postman/known-diffs.jsonl`. The cost is that a `null` Postman might one day use to
+mean something other than "unset" would be dropped silently on an optional field.
