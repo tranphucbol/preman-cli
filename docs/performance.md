@@ -79,8 +79,8 @@ Measured on an M4, release builds.
 | longest task in any of those               | ≤ 50ms          | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
 | a 5MiB response, click to its first window | < 1000ms        | within                       | `tests/e2e/specs/editor-perf.e2e.ts`  |
 | total idle RSS, every process of the app   | ≤ 350MB\*\*     | 188-267MB in five processes  | `tests/e2e/perf/launch.e2e.ts`        |
-| the embedded page's wasm                   | ≤ 5MiB†         | 4,989,005B (1.87MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
-| the whole embedded page                    | ≤ 5.75MiB†      | 5,936,241B (2.17MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| the embedded page's wasm                   | ≤ 5MiB†         | 5,113,260B (1.91MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
+| the whole embedded page                    | ≤ 6.25MiB†      | 6,060,490B (2.22MB gzip)     | `tests/e2e/perf/launch.e2e.ts`        |
 | theme switch                               | ≤ 16ms          | not asserted\*\*\*           |                                       |
 | density switch                             | ≤ 50ms          | not asserted\*\*\*           |                                       |
 | resource sampling, Resources tab shut      | zero reads      | not asserted\*\*\*           |                                       |
@@ -134,7 +134,12 @@ page before it, at `7ff6c612`, weighed 4,568,237B of wasm, and the pane adds 231
 22,791B of wasm and put it 1,438B over 5.5MiB; it raised a fifth time in the same decision, to
 5.75MiB, the first quarter MiB at least 4% over 5,768,606B. Kafka's producer and consumer panes
 then added 166,822B of wasm and 167,635B in all, 2026-12-17, and both lines held: 253,875B left
-under the wasm line and 93,071B under the whole page.
+under the wasm line and 93,071B under the whole page. The whole page raised a sixth time with gRPC
+streams in the window, 2026-12-19
+([decision 130](decisions/130-the-page-budget-takes-grpc-streams.md)), from 5.75MiB: `main` at
+`445656aa` already weighed 5,101,200B of wasm and 6,048,429B in all, 19,117B over the line, and the
+streams add 12,060B of wasm (+0.24%) and 12,061B in all. The line moves half a MiB, because 6MiB
+would sit less than 4% over the page. The wasm line holds, with 129,620B left, and stays.
 
 The mock's route table has no row for a workspace with no examples, which is the common case: a
 request without a `.resources` folder of examples costs one `stat`. The 1000-example row reads a

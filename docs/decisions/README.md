@@ -141,6 +141,7 @@ code, each naming the ADRs it came from.
 | [125](125-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
 | [126](126-code-mocks-run-postmans-scripts-in-the-sandbox.md)               | Code mocks run Postman's scripts in preman's sandbox                                       |
 | [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The page budgets take the code mock pane                                                   |
+| [130](130-the-page-budget-takes-grpc-streams.md)                           | The page budget takes gRPC streams                                                         |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -766,5 +767,8 @@ start and do not run. Calls into one code mock run one at a time, which Postman'
 
 127 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
 4.5 MiB, and the whole page to 5.75 MiB, which the Kafka merge put 1.4 KB over 5.5 MiB.
+
+130 raises the whole page to 6.25 MiB. `main` was already 19 KB over 5.75 MiB before gRPC streams
+reached the window, and they add 12 KB of wasm. The wasm line holds at 5 MiB.
 
 `TEMPLATE.md` is the shape of a new one.
