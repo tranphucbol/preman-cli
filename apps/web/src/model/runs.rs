@@ -1353,7 +1353,13 @@ mod tests {
         let mut runs = Runs::default();
         single(&mut runs);
         runs.apply(&grpc_sent(), NOW);
-        let streaming = head(RUN_ID, PING_ID, Status::Name("OK".to_owned()), &[("headersMs", HEADERS_MS)], true);
+        let streaming = head(
+            RUN_ID,
+            PING_ID,
+            Status::Name("OK".to_owned()),
+            &[("headersMs", HEADERS_MS)],
+            true,
+        );
         runs.apply(&streaming, NOW);
         runs
     }
@@ -1367,7 +1373,10 @@ mod tests {
 
         runs.apply(&stream_end(1, None), NOW);
 
-        assert_eq!(current_stream(&runs).settled_status(), Some(&Status::Name("OK".to_owned())));
+        assert_eq!(
+            current_stream(&runs).settled_status(),
+            Some(&Status::Name("OK".to_owned()))
+        );
     }
 
     #[test]
@@ -1380,7 +1389,10 @@ mod tests {
 
         runs.apply(&stream_end(0, Some("boom")), NOW);
 
-        assert_eq!(current_stream(&runs).settled_status(), Some(&Status::Name("INTERNAL".to_owned())));
+        assert_eq!(
+            current_stream(&runs).settled_status(),
+            Some(&Status::Name("INTERNAL".to_owned()))
+        );
     }
 
     #[test]

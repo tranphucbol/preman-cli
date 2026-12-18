@@ -111,7 +111,8 @@ impl FakeGrpc {
         let echo = echo::EchoServer::new(&echo_schema, Arc::clone(&shared))?;
         let stream = stream::StreamServer::new(&stream_schema, Arc::clone(&shared))?;
         let descriptors = reflection::descriptor_set(&[&echo_schema, &stream_schema])?;
-        let (v1, v1alpha) = reflection::services(options.reflection, &descriptors)?;
+        let reflection::Services { v1, v1alpha } =
+            reflection::services(options.reflection, &descriptors, &shared)?;
 
         let listener = std::net::TcpListener::bind(("127.0.0.1", options.port))?;
         listener.set_nonblocking(true)?;

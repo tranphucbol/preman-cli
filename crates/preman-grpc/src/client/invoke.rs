@@ -272,12 +272,20 @@ pub(crate) async fn channel(
     options: &InvokeOptions<'_>,
     channels: &dyn ChannelCache,
 ) -> Result<Sender, Status> {
-    let (authority, tls) = (options.authority, options.tls);
-    if let Some(sender) = channels.checkout(authority, tls, options.tls_certs) {
+    channel_to(options.authority, options.tls, options.tls_certs, channels).await
+}
+
+pub(crate) async fn channel_to(
+    authority: &str,
+    tls: bool,
+    certs: &TlsCertOptions,
+    channels: &dyn ChannelCache,
+) -> Result<Sender, Status> {
+    if let Some(sender) = channels.checkout(authority, tls, certs) {
         return Ok(sender);
     }
-    let sender = connect(authority, tls, options.tls_certs).await?;
-    channels.checkin(authority, tls, options.tls_certs, sender.clone());
+    let sender = connect(authority, tls, certs).await?;
+    channels.checkin(authority, tls, certs, sender.clone());
     Ok(sender)
 }
 

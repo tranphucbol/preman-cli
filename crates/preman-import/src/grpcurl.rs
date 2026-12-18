@@ -60,7 +60,6 @@ const TLS_REASON: &str =
     "preman infers TLS from the target and layers certificates through --ssl-*";
 const RUN_OPTION_REASON: &str = "a preman run option, not a request field";
 const OUTPUT_REASON: &str = "output only";
-const REFLECTION_REASON: &str = "preman reads .proto files rather than server reflection";
 const PROTOSET_REASON: &str = "preman declares .proto sources; pass -proto instead";
 const INCLUDE_REASON: &str =
     "preman derives include dirs by climbing from the .proto to its checkout";
@@ -78,7 +77,6 @@ fn drop_reason(name: &str) -> Option<&'static str> {
         "v" | "vv" | "verbose" | "emit-defaults" | "format-error" | "msg-template" | "format" => {
             OUTPUT_REASON
         }
-        "reflect-header" | "use-reflection" => REFLECTION_REASON,
         "protoset" | "protoset-out" => PROTOSET_REASON,
         "import-path" => INCLUDE_REASON,
         "unix" | "user-agent" | "max-msg-sz" | "allow-unknown-fields" | "expand-headers" => {
@@ -182,7 +180,11 @@ fn apply_flag(state: &mut GrpcurlState, flag: &Flag) -> Result<(), PremanError> 
             state.message = Some(value);
             return Ok(());
         }
-        "header" | "rpc-header" => return apply_header(state, flag),
+        // One metadata serves the call and its reflection (plan 037, decision 17), so a
+        // reflection header joins the rest, and asking for reflection is what a paste with no
+        // -proto already does (decision 21).
+        "header" | "rpc-header" | "reflect-header" => return apply_header(state, flag),
+        "use-reflection" => return Ok(()),
         "proto" => {
             state.protos.push(require_value(flag)?);
             return Ok(());

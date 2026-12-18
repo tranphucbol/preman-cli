@@ -5072,6 +5072,8 @@ dependencies = [
  "preman-vars",
  "preman-workspace",
  "preman-yaml",
+ "prost",
+ "prost-reflect",
  "rustls",
  "rustls-pki-types",
  "serde",

@@ -27,6 +27,8 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 indexmap.workspace = true
+prost = "0.14"
+prost-reflect.workspace = true
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 rustls-pki-types.workspace = true
 serde.workspace = true

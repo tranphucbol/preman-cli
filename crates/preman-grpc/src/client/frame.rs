@@ -64,6 +64,22 @@ pub(crate) fn next_message(
     Ok(Some((compressed, buffer.split_to(size).freeze())))
 }
 
+/// One message through the compression filter.
+pub(crate) fn inflate(encoding: &str, compressed: bool, payload: &[u8]) -> Result<Vec<u8>, Status> {
+    let undefined = || Status {
+        code: None,
+        details: None,
+        metadata: Metadata::default(),
+    };
+    if compressed && encoding != IDENTITY {
+        decompress(encoding, payload).map_err(|s| s.unwrap_or_else(undefined))
+    } else if compressed {
+        Err(undefined())
+    } else {
+        Ok(payload.to_vec())
+    }
+}
+
 /// One message through the compression filter and the deserializer.
 pub(crate) fn decode(
     method: &Method,
@@ -71,18 +87,7 @@ pub(crate) fn decode(
     compressed: bool,
     payload: &[u8],
 ) -> Result<Value, Status> {
-    let undefined = || Status {
-        code: None,
-        details: None,
-        metadata: Metadata::default(),
-    };
-    let bytes = if compressed && encoding != IDENTITY {
-        decompress(encoding, payload).map_err(|s| s.unwrap_or_else(undefined))?
-    } else if compressed {
-        return Err(undefined());
-    } else {
-        payload.to_vec()
-    };
+    let bytes = inflate(encoding, compressed, payload)?;
     method.deserialize(&bytes).map_err(|message| {
         Status::new(
             INTERNAL,

@@ -263,3 +263,33 @@ fn given_an_array_message_on_a_client_or_bidi_stream_when_linted_then_it_is_quie
         assert!(found.is_empty(), "{request}: {found:?}");
     }
 }
+
+const REFLECTION_RULE: &str = "grpc-schema-reflection";
+
+#[test]
+fn given_source_reflection_when_linted_then_it_warns_and_the_method_is_not_checked() {
+    let ws = clone_ws();
+    let (_shared, shared_root) = shared_root();
+    let text = "$kind: grpc-request\nname: Asked\nurl: \"{{grpc_url}}\"\nmethodPath: test.echo.EchoService.Nowhere\nmessage:\n  content: '{\"text\": \"a\"}'\nschema:\n  source: reflection\n";
+    std::fs::write(
+        collection_path(&ws.root, &["payment", "Asked.request.yaml"]),
+        text,
+    )
+    .unwrap();
+
+    let report = lint_workspace_in(&ws.root, &shared_root).unwrap();
+
+    let found = findings_of(&report, "payment/Asked", &[REFLECTION_RULE]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("methodPath is not checked"),
+        "{}",
+        found[0]
+    );
+    let checked = findings_of(
+        &report,
+        "payment/Asked",
+        &[METHOD_RULE, SCHEMA_RULES[0], SCHEMA_RULES[1]],
+    );
+    assert!(checked.is_empty(), "{checked:?}");
+}

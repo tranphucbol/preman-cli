@@ -10,6 +10,7 @@ pub const OK: f64 = 0.0;
 pub const CANCELLED: f64 = 1.0;
 pub const UNKNOWN: f64 = 2.0;
 pub const DEADLINE_EXCEEDED: f64 = 4.0;
+pub const NOT_FOUND: f64 = 5.0;
 pub const PERMISSION_DENIED: f64 = 7.0;
 pub const RESOURCE_EXHAUSTED: f64 = 8.0;
 pub const UNIMPLEMENTED: f64 = 12.0;

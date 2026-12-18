@@ -8,14 +8,17 @@ use crate::client::{
     StreamResult, invoke_stream, invoke_unary,
 };
 use preman_http::transport::AbortSignal;
+use preman_protobuf::Schema;
 use preman_tls::certs::TlsCertOptions;
 
 use super::call::ResolvedGrpcCall;
+use super::reflection::{ReflectError, ReflectOptions, ReflectionCache, list_services};
 
-/// Sends resolved calls; clones share the cache.
+/// Sends resolved calls; clones share the caches.
 #[derive(Clone)]
 pub struct GrpcEngine {
     channels: Arc<dyn ChannelCache>,
+    reflections: Arc<ReflectionCache>,
 }
 
 impl Default for GrpcEngine {
@@ -26,7 +29,37 @@ impl Default for GrpcEngine {
 
 impl GrpcEngine {
     pub fn new(channels: Arc<dyn ChannelCache>) -> Self {
-        Self { channels }
+        Self {
+            channels,
+            reflections: Arc::default(),
+        }
+    }
+
+    /// The same engine keeping reflected schemas in `reflections`, shared with whoever else
+    /// holds it.
+    #[must_use]
+    pub fn with_reflections(mut self, reflections: Arc<ReflectionCache>) -> Self {
+        self.reflections = reflections;
+        self
+    }
+
+    /// The schema of `service` as the server reflects it, asked once per target and metadata.
+    pub async fn reflect(
+        &self,
+        options: ReflectOptions<'_>,
+        service: &str,
+    ) -> Result<Arc<Schema>, ReflectError> {
+        self.reflections
+            .reflect(options, service, self.channels.as_ref())
+            .await
+    }
+
+    /// Every service the server reflects; always asked, never cached.
+    pub async fn list_services(
+        &self,
+        options: ReflectOptions<'_>,
+    ) -> Result<Vec<String>, ReflectError> {
+        list_services(options, self.channels.as_ref()).await
     }
 
     /// `invokeUnary`.

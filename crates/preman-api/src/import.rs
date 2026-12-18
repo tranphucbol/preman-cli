@@ -5,6 +5,7 @@
 //! dry run show exactly what [`apply_import_plan`] writes. The parsers are `preman-import`.
 
 use preman_errors::PremanError;
+use preman_grpc::schema::REFLECTION_SOURCE;
 use preman_import::curl::{ParsedBody, ParsedCurl, name_for_url, parse_curl};
 use preman_import::grpcurl::{IMPORT_PATH_FLAG, ParsedGrpcurl, name_for_method, parse_grpcurl};
 use preman_import::plan::DroppedFlag;
@@ -33,7 +34,7 @@ const EXE_SUFFIX: &str = ".exe";
 const ROOT_PATH: &str = "<root>";
 const BODY_CONTENT_KEY: &str = "content";
 const LEGACY_FORM_KEYS: [&str; 2] = ["urlencoded", "formdata"];
-/// The only `schema.source` preman reads; the other one addresses Postman's servers (ADR 033).
+/// The `schema.source` of a named .proto; `api` addresses Postman's servers (ADR 033).
 const FILE_SOURCE: &str = "file";
 const SCHEMA_KEY: &str = "schema";
 const LOCATION_KEY: &str = "location";
@@ -366,16 +367,8 @@ fn schema_for(
     shared_root: &str,
 ) -> Result<GrpcSchema, PremanError> {
     if parsed.protos.is_empty() {
-        // The runner's own words when a request has neither a location nor a descriptor (record
-        // 086): the TypeScript predicted a message that only the Protos pane says.
-        warnings.push(format!(
-            "no .proto was named, so sending this will fail with \"no usable schema for {}\"",
-            parsed.method_path
-        ));
-        warnings.push(
-            "declare one in the Protos pane, or with `preman protos link <name> <checkout>`"
-                .to_owned(),
-        );
+        // grpcurl asks the server when no -proto is named, and so does the request (plan 037,
+        // decision 21): nothing to declare and nothing to warn of.
         return Ok(GrpcSchema {
             plan: None,
             location: None,
@@ -460,8 +453,10 @@ fn locate_proto(
 }
 
 fn grpc_document(parsed: &ParsedGrpcurl, name: &str, location: Option<&str>) -> Value {
-    let schema = location
-        .map(|location| json(serde_json::json!({ "source": FILE_SOURCE, "location": location })));
+    let schema = Some(location.map_or_else(
+        || json(serde_json::json!({ "source": REFLECTION_SOURCE })),
+        |location| json(serde_json::json!({ "source": FILE_SOURCE, "location": location })),
+    ));
     let message = parsed
         .message
         .as_ref()

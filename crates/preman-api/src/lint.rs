@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use preman_auth::credentials::{KAFKA_AUTH_TYPES, SUPPORTED_AUTH_TYPES};
 use preman_errors::PremanError;
-use preman_grpc::schema::{find_method, split_method_path};
+use preman_grpc::schema::{find_method, is_reflection_schema, split_method_path};
 use preman_http::body::{
     FILE_MODE, FORM_DATA_MODE, GRAPHQL_MODE, RAW_MODE, URLENCODED_MODE, body_content_type,
 };
@@ -54,6 +54,7 @@ pub mod rules {
     pub const GRPC_SCHEMA_ABSENT: &str = "grpc-schema-absent";
     pub const GRPC_SCHEMA_DESCRIPTOR_ONLY: &str = "grpc-schema-descriptor-only";
     pub const GRPC_SCHEMA_UNDECLARED: &str = "grpc-schema-undeclared";
+    pub const GRPC_SCHEMA_REFLECTION: &str = "grpc-schema-reflection";
     pub const GRPC_METHOD_UNKNOWN: &str = "grpc-method-unknown";
     pub const GRPC_MESSAGE_ARRAY: &str = "grpc-message-array";
     pub const SPEC_ABSENT: &str = "spec-absent";
@@ -714,6 +715,9 @@ fn lint_grpc_schema(
     request_file: &str,
     specs: &DeclaredSpecs,
 ) -> Vec<LintFinding> {
+    if is_reflection_schema(request.get("schema")) {
+        return vec![lint_grpc_schema_reflection()];
+    }
     let location = request
         .get("schema")
         .and_then(|s| s.get("location"))
@@ -764,6 +768,20 @@ fn lint_grpc_schema(
             "correct the path, or run `preman protos` to see which links are missing",
         )
     }]
+}
+
+/// A request that asks the server for its schema (plan 037, decision 14). `source: reflection`
+/// is preman's spelling, so Postman may not read it; and lint does not call servers, so the
+/// `grpc-method-unknown` check is skipped, which the message says so nobody reads silence as a
+/// pass. LintSeverity has no note level, so the one warning carries both.
+fn lint_grpc_schema_reflection() -> LintFinding {
+    finding(
+        rules::GRPC_SCHEMA_REFLECTION,
+        LintSeverity::Warning,
+        Some("schema.source"),
+        "schema.source is reflection: the schema is asked of the server when the request runs, so methodPath is not checked here, and Postman may not read it",
+        "declare a .proto in schema.location to have the method checked offline and the request read by Postman",
+    )
 }
 
 /// A method its compiled proto does not define: Send would fail before it dialled (record

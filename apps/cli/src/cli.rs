@@ -558,6 +558,7 @@ fn run_command(
         prefer_descriptor: values.flag("descriptor"),
         proto: owned(values.string("proto")),
         import_paths: values.strings("import-path").to_vec(),
+        reflect: values.flag("reflect"),
         bail: values.flag("bail"),
         working_dir: owned(values.string("working-dir")),
         insecure_file_read: values.flag("insecure-file-read"),

@@ -61,10 +61,56 @@ fn text<'a>(value: &'a Yaml, name: &str) -> Option<&'a str> {
     field(value, name).and_then(Yaml::as_str)
 }
 
+/// Everything a call is but its method: all a request that asks the server for its schema
+/// (plan 037, decision 14) resolves to without the network.
+#[derive(Debug, Clone)]
+pub struct GrpcCallParts {
+    pub target: GrpcTarget,
+    /// The resolved `methodPath`, in whichever form the file wrote it.
+    pub method_path: String,
+    /// Enabled entries only, keys lowercased as they go on the wire.
+    pub metadata: Vec<KeyValue>,
+    pub message: Value,
+    pub auth: Option<ResolvedAuth>,
+    pub warnings: Vec<String>,
+}
+
 /// `resolveGrpcCall`: one pass, since there are no scripts to resolve around.
 pub fn resolve_grpc_call(
     options: ResolveGrpcCallOptions<'_>,
 ) -> Result<ResolvedGrpcCall, PremanError> {
+    let (entry, request) = (options.entry, options.request);
+    let (include_dirs_for, prefer_descriptor) =
+        (options.include_dirs_for, options.prefer_descriptor);
+    let parts = resolve_grpc_call_parts(options)?;
+
+    let descriptor = field(request, "methodDescriptor").map(yaml_to_json);
+    let method = resolve_method(&ResolveMethodOptions {
+        request_file_path: &entry.file_path,
+        schema_location: field(request, "schema").and_then(|s| text(s, "location")),
+        method_descriptor: descriptor.as_ref(),
+        method_path: &parts.method_path,
+        include_dirs_for,
+        prefer_descriptor,
+    })?;
+    let mut warnings = parts.warnings;
+    warnings.extend(method.warnings.iter().cloned());
+    Ok(ResolvedGrpcCall {
+        target: parts.target,
+        method,
+        method_path: parts.method_path,
+        metadata: parts.metadata,
+        message: parts.message,
+        auth: parts.auth,
+        warnings,
+    })
+}
+
+/// [`resolve_grpc_call`] short of the method, in the same order, so a failure is the one a full
+/// resolve would raise first.
+pub fn resolve_grpc_call_parts(
+    options: ResolveGrpcCallOptions<'_>,
+) -> Result<GrpcCallParts, PremanError> {
     let ResolveGrpcCallOptions {
         entry,
         request,
@@ -139,17 +185,6 @@ pub fn resolve_grpc_call(
     )?;
     let message = parse_message_body(raw.resolved(), BODY_ERROR_LABEL)?;
 
-    let descriptor = field(request, "methodDescriptor").map(yaml_to_json);
-    let method = resolve_method(&ResolveMethodOptions {
-        request_file_path: &entry.file_path,
-        schema_location: field(request, "schema").and_then(|s| text(s, "location")),
-        method_descriptor: descriptor.as_ref(),
-        method_path: &method_path,
-        include_dirs_for: options.include_dirs_for,
-        prefer_descriptor: options.prefer_descriptor,
-    })?;
-    warnings.extend(method.warnings.iter().cloned());
-
     let metadata = metadata
         .enabled()
         .map(|e| KeyValue {
@@ -158,9 +193,8 @@ pub fn resolve_grpc_call(
             disabled: None,
         })
         .collect();
-    Ok(ResolvedGrpcCall {
+    Ok(GrpcCallParts {
         target,
-        method,
         method_path,
         metadata,
         message,

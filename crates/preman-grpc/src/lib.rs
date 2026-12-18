@@ -12,5 +12,6 @@ pub mod call;
 pub mod client;
 pub mod engine;
 pub mod message;
+pub mod reflection;
 pub mod schema;
 pub mod target;

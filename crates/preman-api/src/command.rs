@@ -19,7 +19,10 @@ pub mod shell;
 use indexmap::{IndexMap, IndexSet};
 use preman_auth::credentials::{RenderedAuth, render_auth};
 use preman_errors::{Exit, PremanError};
-use preman_grpc::call::{ResolveGrpcCallOptions, resolve_grpc_call};
+use preman_grpc::call::{
+    GrpcCallParts, ResolveGrpcCallOptions, resolve_grpc_call, resolve_grpc_call_parts,
+};
+use preman_grpc::schema::{is_reflection_schema, split_method_path};
 use preman_http::body::{BodyBytes, FILE_MODE, FORM_DATA_MODE};
 use preman_http::headers::{normalize_properties, yaml_to_json};
 use preman_http::request::{BuildHttpRequestOptions, BuiltHttpRequest, build_http_request};
@@ -42,7 +45,7 @@ use preman_yaml::Value as Yaml;
 
 use self::curl::{CurlBody, CurlFormEntry, render_curl};
 use self::format::CommandFormat;
-use self::grpcurl::render_grpcurl;
+use self::grpcurl::{GrpcurlCall, render_grpcurl};
 use self::plan::{AUTH_SCOPE, CommandCerts, CommandPlan, Revealed, Unexpressed};
 use self::shell::quote_words;
 use crate::mutate::RequestKind;
@@ -534,7 +537,7 @@ pub fn plan_command(args: PlanCommandArgs<'_>) -> Result<CommandPlan, PremanErro
     let workspace = require_workspace(args.root)?;
     let resources = load_resources(&workspace)?;
     let include_dirs_for = |spec: &str| resources.include_dirs_for(spec);
-    let call = resolve_grpc_call(ResolveGrpcCallOptions {
+    let options = ResolveGrpcCallOptions {
         entry: args.entry,
         request,
         store: args.store,
@@ -544,8 +547,31 @@ pub fn plan_command(args: PlanCommandArgs<'_>) -> Result<CommandPlan, PremanErro
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: false,
         dynamic: &mut *args.dynamic,
-    })?;
-    let rendered = render_grpcurl(&call, &certs, &include_dirs_for);
+    };
+    // A request that asks the server for its schema is copied without asking: grpcurl reflects
+    // on its own when it is given no -proto (plan 037, decision 21).
+    let (call, rendered) = if is_reflection_schema(request.get("schema")) {
+        let parts = resolve_grpc_call_parts(options)?;
+        let (service, method) = split_method_path(&parts.method_path)?;
+        let rendered = render_grpcurl(
+            &GrpcurlCall::reflected(&parts, &service, &method),
+            &certs,
+            &include_dirs_for,
+        );
+        (parts, rendered)
+    } else {
+        let call = resolve_grpc_call(options)?;
+        let rendered = render_grpcurl(&GrpcurlCall::from(&call), &certs, &include_dirs_for);
+        let parts = GrpcCallParts {
+            target: call.target,
+            method_path: call.method_path,
+            metadata: call.metadata,
+            message: call.message,
+            auth: call.auth,
+            warnings: call.warnings,
+        };
+        (parts, rendered)
+    };
     let scripts = scripts_unexpressed(args.entry, request, Protocol::Grpc);
     let unexpressed = unexpressed_for(rendered.unexpressed, scripts, &certs);
 

@@ -3,7 +3,7 @@
 //! proxy and TLS connection). [`crate::call`] resolves a request and [`crate::engine`] calls this.
 
 pub mod cache;
-mod frame;
+pub(crate) mod frame;
 pub mod invoke;
 pub mod status;
 pub mod stream;

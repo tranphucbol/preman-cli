@@ -69,6 +69,9 @@ pub struct RunSelectionArgs {
     /// `--import-path`: searched for imports before the derived roots. Relative to
     /// `cert_base_dir`.
     pub import_paths: Vec<String>,
+    /// `--reflect`: ask each gRPC call's server for its schema instead of reading the request's.
+    /// Nothing is written back (decision 18 of plan 037; record 006).
+    pub reflect: bool,
     /// Stop a collection run at the first request that does not fully succeed.
     pub bail: bool,
     pub working_dir: Option<String>,
@@ -247,6 +250,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         args.proto.as_deref(),
         &args.import_paths,
         args.prefer_descriptor,
+        args.reflect,
         &args.cert_base_dir,
     )?;
     let ws = require_workspace(&args.dir)?;

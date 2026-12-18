@@ -6,7 +6,11 @@ use preman_errors::{Exit, PremanError};
 use preman_grpc::auth::apply_grpc_auth;
 use preman_grpc::client::{InvokeOptions, InvokeResult};
 use preman_grpc::message::parse_message_body;
-use preman_grpc::schema::{ResolveMethodOptions, ResolvedMethod, resolve_method};
+use preman_grpc::reflection::ReflectOptions;
+use preman_grpc::schema::{
+    ResolveMethodOptions, ResolvedMethod, is_reflection_schema, resolve_method,
+    resolve_reflected_method, split_method_path,
+};
 use preman_grpc::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
 use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
@@ -273,23 +277,29 @@ pub(crate) fn run_grpc_request(
     // `--proto` replaces the request's schema outright: falling back to its descriptor would send
     // with a schema the user just said not to use.
     let overridden = options.schema_override;
-    let descriptor = match overridden.proto {
-        Some(_) => None,
-        None => field(request, "methodDescriptor").map(yaml_to_json),
+    let reflect = overridden.reflect
+        || (overridden.proto.is_none() && is_reflection_schema(field(request, "schema")));
+    let method = if reflect {
+        reflect_method(machine, options, &target, &sent_metadata, live.method())?
+    } else {
+        let descriptor = match overridden.proto {
+            Some(_) => None,
+            None => field(request, "methodDescriptor").map(yaml_to_json),
+        };
+        let include_dirs_for =
+            |spec: &str| overridden.include_dirs(options.resources.include_dirs_for(spec));
+        resolve_method(&ResolveMethodOptions {
+            request_file_path: &entry.file_path,
+            schema_location: overridden
+                .proto
+                .as_deref()
+                .or_else(|| field(request, "schema").and_then(|schema| text(schema, "location"))),
+            method_descriptor: descriptor.as_ref(),
+            method_path: live.method(),
+            include_dirs_for: &include_dirs_for,
+            prefer_descriptor: options.prefer_descriptor,
+        })?
     };
-    let include_dirs_for =
-        |spec: &str| overridden.include_dirs(options.resources.include_dirs_for(spec));
-    let method = resolve_method(&ResolveMethodOptions {
-        request_file_path: &entry.file_path,
-        schema_location: overridden
-            .proto
-            .as_deref()
-            .or_else(|| field(request, "schema").and_then(|schema| text(schema, "location"))),
-        method_descriptor: descriptor.as_ref(),
-        method_path: live.method(),
-        include_dirs_for: &include_dirs_for,
-        prefer_descriptor: options.prefer_descriptor,
-    })?;
     let streaming = method.definition.request_stream || method.definition.response_stream;
 
     let method_path = live.method().to_owned();
@@ -431,6 +441,33 @@ pub(crate) fn run_grpc_request(
         return_code,
         stream,
     })))
+}
+
+/// The method as the server describes it (decision 16), asked with the metadata the call itself
+/// carries, auth included (decision 17). The schema lives in the run's cache and nowhere else.
+fn reflect_method(
+    machine: &mut Machine,
+    options: &RunOptions<'_>,
+    target: &GrpcTarget,
+    sent_metadata: &[KeyValue],
+    method_path: &str,
+) -> Result<ResolvedMethod, PremanError> {
+    let (service, _) = split_method_path(method_path)?;
+    let schema = machine
+        .runtime
+        .block_on(machine.grpc.reflect(
+            ReflectOptions {
+                authority: &target.authority,
+                tls: target.tls,
+                metadata: sent_metadata,
+                timeout_ms: options.timeout_ms,
+                tls_certs: &options.tls_certs,
+                signal: options.signal.as_ref(),
+            },
+            &service,
+        ))
+        .map_err(PremanError::from)?;
+    resolve_reflected_method(&schema, method_path)
 }
 
 /// The unary call, and the events of its one answer.
