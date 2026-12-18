@@ -12,7 +12,7 @@ use crate::model::response::{ConsoleRow, DURATION_KEY, NO_TESTS, Stamped, TestTo
 use protocol::run::ExitCode;
 use protocol::{
     ConsoleLine, EngineError, ResponseBody, ResponseFailure, ResponseHead, RunEvent, SentRequest, SideRequestRecord,
-    SseFrame, TestResult,
+    SseFrame, Status, TestResult,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -86,6 +86,19 @@ pub struct RequestRun {
     pub started_at: f64,
     /// Set by `request-end` (or `finish`), in the same clock. `None` while running.
     pub finished_at: Option<f64>,
+}
+
+impl RequestRun {
+    /// The status to show, `None` while a gRPC stream is open: its head carries the headers, and
+    /// the call has no status until its trailers do.
+    pub fn settled_status(&self) -> Option<&Status> {
+        let grpc = matches!(self.sent, Some(SentRequest::Grpc { .. }));
+        let open = self.stream.as_ref().is_some_and(|stream| stream.open);
+        if grpc && open {
+            return None;
+        }
+        self.head.as_ref().map(|head| &head.status)
+    }
 }
 
 /// A whole run: one request, or a collection.
@@ -1334,6 +1347,47 @@ mod tests {
         let item = runs.request(&item_key_for(RUN_ID, PING_ID, SECOND_ITERATION));
         assert!(item.is_some(), "the request is not in the store");
         only_request(runs)
+    }
+
+    fn open_grpc_stream() -> Runs {
+        let mut runs = Runs::default();
+        single(&mut runs);
+        runs.apply(&grpc_sent(), NOW);
+        let streaming = head(RUN_ID, PING_ID, Status::Name("OK".to_owned()), &[("headersMs", HEADERS_MS)], true);
+        runs.apply(&streaming, NOW);
+        runs
+    }
+
+    #[test]
+    fn given_an_open_grpc_stream_then_it_shows_no_status_until_its_trailers() {
+        let mut runs = open_grpc_stream();
+        runs.apply(&frames(vec![frame(1, "one")], SOME_BYTES, NOTHING_DROPPED), NOW);
+
+        assert_eq!(current_stream(&runs).settled_status(), None);
+
+        runs.apply(&stream_end(1, None), NOW);
+
+        assert_eq!(current_stream(&runs).settled_status(), Some(&Status::Name("OK".to_owned())));
+    }
+
+    #[test]
+    fn given_a_grpc_stream_that_failed_then_the_failing_status_shows_once_it_ends() {
+        let mut runs = open_grpc_stream();
+        let failed = head(RUN_ID, PING_ID, Status::Name("INTERNAL".to_owned()), &[], true);
+        runs.apply(&failed, NOW);
+
+        assert_eq!(current_stream(&runs).settled_status(), None);
+
+        runs.apply(&stream_end(0, Some("boom")), NOW);
+
+        assert_eq!(current_stream(&runs).settled_status(), Some(&Status::Name("INTERNAL".to_owned())));
+    }
+
+    #[test]
+    fn given_an_open_http_stream_then_its_status_shows_from_the_head() {
+        let runs = open_stream();
+
+        assert_eq!(current_stream(&runs).settled_status(), Some(&Status::Code(200)));
     }
 
     #[test]

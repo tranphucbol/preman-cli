@@ -352,7 +352,7 @@ fn ItemRow(item_key: String, iterated: bool, top: f64) -> Element {
     };
     let focused = runs.active_item_key.as_deref() == Some(item_key.as_str());
     drop(runs);
-    let status = item.head.as_ref().map(|head| head.status.clone());
+    let status = item.settled_status().cloned();
     let ms = duration_of(item.head.as_ref());
     let failed = test_totals(&item.tests).failed;
     let surface = if focused { "bg-selected" } else { "hover:bg-hover" };

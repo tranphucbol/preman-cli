@@ -375,8 +375,8 @@ fn Summary(run: RequestRun, note: Option<String>) -> Element {
             if running {
                 span { class: "text-ink-faint", "{RUNNING_HINT}" }
             }
-            if let Some(head) = &run.head {
-                {status_tag(&head.status)}
+            if let Some(status) = run.settled_status() {
+                {status_tag(status)}
             }
             if let Some(code) = &run.return_code {
                 span { class: "font-mono text-ink-dim",

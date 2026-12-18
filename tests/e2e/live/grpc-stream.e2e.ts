@@ -127,6 +127,9 @@ describe("a streaming gRPC call in the window", () => {
     await waitForCount(RECEIVED, 3);
     await expect($$(SENT)).toBeElementsArrayOfSize(3);
     await expect($(MESSAGE)).toHaveText(expect.stringContaining("hello"));
+    // An open stream has no status: it comes with the trailers.
+    await expect($("#response-summary")).toHaveText(expect.stringContaining("Running"));
+    await expect($("#response-summary")).not.toHaveText(expect.stringContaining("OK"));
     await shoot("grpc-stream-bidi-open");
 
     await $("#stream-end").click();
