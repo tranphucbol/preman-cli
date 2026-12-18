@@ -67,6 +67,10 @@ impl Emitter {
         (self.run_id.clone(), self.node_id.clone())
     }
 
+    pub(crate) fn streams_http(&self) -> bool {
+        self.sink.streams_http()
+    }
+
     pub(crate) fn start(&self, name: &str, iteration: u32) {
         let (run_id, node_id) = self.ids();
         self.emit(RunEvent::RequestStart {

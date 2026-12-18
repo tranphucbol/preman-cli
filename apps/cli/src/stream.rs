@@ -101,6 +101,12 @@ impl RunEventSink for StreamPrinter {
             next.emit(event);
         }
     }
+
+    /// Printing gRPC messages must not change how an HTTP response is read: without a history
+    /// the run had no sink, and `--timeout` stays the hard ceiling record 052 promises scripts.
+    fn streams_http(&self) -> bool {
+        self.next.as_ref().is_some_and(|next| next.streams_http())
+    }
 }
 
 /// The first Ctrl-C trips `signal`, which a stream reports as finished (decision 9); the second
@@ -124,4 +130,29 @@ pub fn cancel_on_interrupt(signal: AbortSignal) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct History;
+
+    impl RunEventSink for History {
+        fn run_id(&self) -> &str {
+            "history"
+        }
+
+        fn emit(&self, _event: RunEvent) {}
+    }
+
+    #[test]
+    fn given_no_history_when_the_printer_is_the_sink_then_http_is_read_whole() {
+        assert!(!StreamPrinter::new(None, false).streams_http());
+    }
+
+    #[test]
+    fn given_a_history_when_the_printer_wraps_it_then_http_streams_as_it_did_without_the_printer() {
+        assert!(StreamPrinter::new(Some(Arc::new(History)), false).streams_http());
+    }
 }

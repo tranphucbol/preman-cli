@@ -222,11 +222,14 @@ pub(crate) fn run_http_request(
     }
     // Only something watching closely enough to be shown a response in parts gets a stream
     // sink, which is what turns off the exchange timeout (decision 052).
-    let mut stream = events.as_ref().map(|events| Stream {
-        events,
-        streamed: false,
-        frame_total: 0,
-    });
+    let mut stream = events
+        .as_ref()
+        .filter(|events| events.streams_http())
+        .map(|events| Stream {
+            events,
+            streamed: false,
+            frame_total: 0,
+        });
     let invoke = machine.runtime.block_on(invoke_http(HttpInvokeOptions {
         url: built.url,
         method: built.method,

@@ -19,6 +19,13 @@ pub use crate::wire::{
 pub trait RunEventSink: Send + Sync {
     fn run_id(&self) -> &str;
     fn emit(&self, event: RunEvent);
+
+    /// Whether an HTTP response may reach this sink in parts, which lifts the exchange timeout
+    /// once the head is read (record 052). A sink that only watches for gRPC messages says no, so
+    /// a caller that had no sink before keeps its timeout as a hard ceiling.
+    fn streams_http(&self) -> bool {
+        true
+    }
 }
 
 /// `flattenHeaders`: a header map as ordered pairs, a repeated header once per value.

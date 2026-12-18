@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use preman_errors::{Exit, PremanError};
 use preman_runner::{
-    AbortSignal, BodyStore, EnvironmentChoice, RunDraft, RunPorts, RunSelectionArgs,
-    RunSelectionResult, RunThread, SelectionPort, run_selection,
+    AbortSignal, BodyStore, EnvironmentChoice, RunDraft, RunEvent, RunEventSink, RunPorts,
+    RunSelectionArgs, RunSelectionResult, RunThread, SelectionPort, run_selection,
 };
 use preman_workspace::collections::{RunTarget, target_label};
 use preman_workspace::environments::EnvironmentEntry;
@@ -692,6 +692,76 @@ fn givenCliRun_whenNoSinkPassed_thenOutcomeIsByteIdenticalToBefore() {
         preman_runner::RunOutcome::Grpc(_) | preman_runner::RunOutcome::Kafka(_) => None,
     };
     assert_eq!(body(&plain), body(seen));
+}
+
+/// A sink that hears every event but takes no HTTP response in parts, as the CLI's message
+/// printer is when no history listens.
+struct Whole(Arc<Collect>);
+
+impl RunEventSink for Whole {
+    fn run_id(&self) -> &str {
+        self.0.run_id()
+    }
+
+    fn emit(&self, event: RunEvent) {
+        self.0.emit(event);
+    }
+
+    fn streams_http(&self) -> bool {
+        false
+    }
+}
+
+fn stream_events(
+    sink: impl FnOnce(Arc<Collect>) -> Arc<dyn RunEventSink>,
+) -> Result<Vec<Value>, Failure> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let origin = runtime.block_on(servers::start_stream())?;
+    let ws = Clone::of(&support::fixture_http_ws())?;
+    std::fs::write(
+        ws.path("postman/collections/admin/Stream.request.yaml"),
+        format!("$kind: http-request\nurl: \"{origin}/events\"\nmethod: GET\n"),
+    )?;
+    let collect = Collect::new(RUN_ID);
+    let args = RunSelectionArgs {
+        dir: ws.root(),
+        cert_base_dir: ws.root(),
+        ..selection_args("admin/Stream")
+    };
+    run_selection(
+        &args,
+        RunPorts {
+            sink: Some(sink(collect.clone())),
+            ..RunPorts::default()
+        },
+    )?;
+    Ok(collect.json().as_array().cloned().unwrap_or_default())
+}
+
+#[test]
+fn given_a_sink_that_streams_http_when_an_event_stream_runs_then_its_frames_arrive_before_the_end()
+-> Result<(), Failure> {
+    let events = stream_events(|collect| collect)?;
+
+    assert!(!all_of(&events, "response-frames").is_empty());
+    assert!(first_of(&events, "stream-end").is_some());
+    Ok(())
+}
+
+#[test]
+fn given_a_sink_that_takes_http_whole_when_an_event_stream_runs_then_it_is_read_as_one_response()
+-> Result<(), Failure> {
+    let events = stream_events(|collect| Arc::new(Whole(collect)))?;
+
+    assert!(all_of(&events, "response-frames").is_empty());
+    assert!(first_of(&events, "stream-end").is_none());
+    let heads = all_of(&events, "response-head");
+    assert_eq!(heads.len(), 1);
+    assert_ne!(heads[0]["streaming"], true);
+    Ok(())
 }
 
 #[test]
