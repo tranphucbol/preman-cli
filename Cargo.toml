@@ -22,6 +22,7 @@ preman-errors = { path = "crates/preman-errors" }
 preman-flow = { path = "crates/preman-flow" }
 preman-golden = { path = "crates/preman-golden" }
 preman-grpc = { path = "crates/preman-grpc" }
+preman-grpc-fake = { path = "crates/preman-grpc-fake" }
 preman-http = { path = "crates/preman-http" }
 preman-import = { path = "crates/preman-import" }
 preman-json = { path = "crates/preman-json" }

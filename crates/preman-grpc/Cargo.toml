@@ -37,6 +37,7 @@ url.workspace = true
 
 [dev-dependencies]
 preman-golden.workspace = true
+preman-grpc-fake.workspace = true
 tonic = { workspace = true, features = ["server", "router", "codegen"] }
 tokio-stream = { workspace = true, features = ["net"] }
 

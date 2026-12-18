@@ -153,3 +153,33 @@ fn given_the_code_mock_crate_when_its_dependencies_are_read_then_it_reaches_only
     engine.sort_unstable();
     assert_eq!(engine, MOCK_JS_DEPENDENCIES);
 }
+
+/// The fake servers are test support: they answer what a test scripted, so a shipped binary or
+/// an engine crate that reached one would carry a server nobody asked for.
+const FAKES: [&str; 2] = ["preman-grpc-fake", "preman-kafka-fake"];
+
+#[test]
+fn given_the_fake_servers_when_dependencies_are_read_then_only_tests_depend_on_them() {
+    let metadata = metadata();
+    let packages = metadata["packages"].as_array().expect("packages");
+    for fake in FAKES {
+        assert!(
+            packages.iter().any(|package| package["name"] == fake),
+            "{fake} is a workspace member"
+        );
+    }
+    let shipped: Vec<String> = packages
+        .iter()
+        .flat_map(|package| {
+            package["dependencies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|dependency| dependency["kind"] != "dev")
+                .filter_map(|dependency| dependency["name"].as_str())
+                .filter(|name| FAKES.contains(name))
+                .map(move |name| format!("{} -> {name}", package["name"]))
+        })
+        .collect();
+    assert_eq!(shipped, Vec::<String>::new());
+}
