@@ -7,6 +7,7 @@
     "name": "Profile",
     "method": "GET",
     "url": "{{base_url}}/profile",
+    "auth": null,
     "queryParams": [
       {
         "key": "verbose",

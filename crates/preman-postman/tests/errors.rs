@@ -14,6 +14,7 @@ use bridge::source_from_js;
 use preman_postman::{convert, session};
 
 const ERRORS: &str = include_str!("errors.jsonl");
+const KNOWN_DIFFS: &str = include_str!("../known-diffs.jsonl");
 
 fn checkout(text: &str) -> String {
     let crate_dir = env!("CARGO_MANIFEST_DIR");
@@ -51,13 +52,40 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
     }
 }
 
+/// `(fn, args)` of each accepted difference in `known-diffs.jsonl`; `golden.rs` proves its
+/// result, so here it only has to stop failing.
+fn known_differences() -> Vec<(String, Value)> {
+    KNOWN_DIFFS
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let row: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            let name = row["fn"].as_str().unwrap_or_default().to_owned();
+            (name, row["args"].clone())
+        })
+        .collect()
+}
+
 #[test]
 fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_match() {
+    let known = known_differences();
     let mut checked = 0;
+    let mut superseded = 0;
     for line in ERRORS.lines().filter(|line| !line.trim().is_empty()) {
         let row = located(&serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")));
         let name = row["fn"].as_str().unwrap_or_default();
         let args = row["args"].as_array().cloned().unwrap_or_default();
+        if known
+            .iter()
+            .any(|(n, a)| n == name && a == &Value::Array(args.clone()))
+        {
+            assert!(
+                run(name, &args).is_ok(),
+                "known difference still fails: {line}"
+            );
+            superseded += 1;
+            continue;
+        }
         let expected = &row["error"];
         let Err(error) = run(name, &args) else {
             panic!("{name} did not fail: {line}");
@@ -79,5 +107,5 @@ fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_
         }
         checked += 1;
     }
-    assert_eq!(checked, 52);
+    assert_eq!((checked, superseded), (50, 2));
 }

@@ -9,13 +9,13 @@ use preman_workspace::paths::{
     ORDER_STEP, POSTMAN_DIR, REQUEST_SUFFIX, RESOURCES_DIR, RESOURCES_FILE, resolve_collision_with,
     sanitise_segment,
 };
-use preman_workspace::schemas::{GRPC_REQUEST, HTTP_REQUEST};
+use preman_workspace::schemas::{GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST};
 use preman_yaml::emit::stringify;
 use preman_yaml::value::{Map, Value};
 
 use crate::model::{
-    CLOUD_COLLECTION, CLOUD_ENVIRONMENT, PostmanSourceItem, PostmanWorkspaceSource, items_of,
-    parse_maybe, parse_response, text_of,
+    CLOUD_COLLECTION, CLOUD_ENVIRONMENT, PostmanSourceItem, PostmanWorkspaceSource, absent_nulls,
+    items_of, parse_maybe, parse_response, text_of,
 };
 
 const GRPC_KIND: &str = "grpc-request";
@@ -267,7 +267,14 @@ fn request_contents(
     } else {
         &HTTP_KEY_ORDER
     };
-    let shaped = shape(&spread(&parsed, extra), order_keys, &[]);
+    let mut shaped = shape(&spread(&parsed, extra), order_keys, &[]);
+    // A field the request schema does not model (a gRPC `description`) kept Postman's `null`
+    // through the check; none of preman's own request fields means anything by one.
+    for key in order_keys {
+        if shaped.get(key) == Some(&Value::Null) {
+            shaped.remove(key);
+        }
+    }
     Ok((
         with_order(shaped, order),
         proto.map(|(_, location)| location),
@@ -289,10 +296,14 @@ fn definition_contents(
         (KIND_KEY, Some(Value::Str(COLLECTION_KIND.to_owned()))),
         (NAME_KEY, Some(Value::Str(name.to_owned()))),
     ];
-    Ok(with_order(
-        shape(&spread(&parsed, extra), &DEFINITION_KEY_ORDER, &[]),
-        order,
-    ))
+    let shaped = shape(&spread(&parsed, extra), &DEFINITION_KEY_ORDER, &[]);
+    // CLOUD_COLLECTION checks only an auth entry's `type`; the file is loaded with the group
+    // schema, which reads a `null` such as `credentials: null` as a wrong type.
+    let loadable = match absent_nulls(&GROUP_DEFINITION, &Value::Map(shaped)) {
+        Value::Map(map) => map,
+        _ => Map::new(),
+    };
+    Ok(with_order(loadable, order))
 }
 
 fn environment_contents(detail: &Value, source: &str) -> Result<String, PremanError> {
