@@ -2,10 +2,9 @@
 //! status is a result; `Err` is only what rejects the TypeScript's promise (metadata grpc-js
 //! refuses to build).
 
-use std::io::Read;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use bytes::{Buf, Bytes, BytesMut};
+use bytes::BytesMut;
 use http::{HeaderMap, HeaderName, HeaderValue, Request};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
@@ -17,6 +16,7 @@ use preman_tls::certs::TlsCertOptions;
 use serde_json::Value;
 
 use crate::client::cache::ChannelCache;
+use crate::client::frame::{decode, encode, next_message};
 use crate::client::status::{
     CANCELLED, DEADLINE_EXCEEDED, INTERNAL, Metadata, OK, PERMISSION_DENIED, RESOURCE_EXHAUSTED,
     Status, UNAVAILABLE, UNIMPLEMENTED, UNKNOWN, code_name, from_trailers, http_status,
@@ -25,7 +25,6 @@ use crate::client::transport::{Message, Sender, connect};
 
 pub const USER_AGENT: &str = "grpc-node-js/1.14.4";
 const ACCEPT_ENCODINGS: &str = "identity,deflate,gzip";
-const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 const TIMEOUT_UNITS: [(char, f64); 4] = [
     ('m', 1.0),
     ('S', 1_000.0),
@@ -33,7 +32,7 @@ const TIMEOUT_UNITS: [(char, f64); 4] = [
     ('H', 3_600_000.0),
 ];
 const TIMEOUT_LIMIT: f64 = 1e8;
-const CANCELLED_ON_CLIENT: &str = "Cancelled on client";
+pub(crate) const CANCELLED_ON_CLIENT: &str = "Cancelled on client";
 const REFUSED_STREAM: &str = "Stream refused by server";
 const BINARY_SUFFIX: &str = "-bin";
 
@@ -84,7 +83,9 @@ fn legal_key(key: &str) -> bool {
 }
 
 /// `buildMetadata` and `Metadata.add`'s validation, in grpc-js's words.
-fn build_metadata(entries: &[KeyValue]) -> Result<IndexMap<String, Vec<String>>, String> {
+pub(crate) fn build_metadata(
+    entries: &[KeyValue],
+) -> Result<IndexMap<String, Vec<String>>, String> {
     let mut out: IndexMap<String, Vec<String>> = IndexMap::new();
     for entry in entries.iter().filter(|e| !e.key.is_empty()) {
         let key = entry.key.to_lowercase();
@@ -120,22 +121,26 @@ fn timeout_header(remaining_ms: f64) -> String {
 }
 
 /// The header block grpc-js writes: metadata, then what its filters and transport set over it.
-fn request_headers(
+/// Without a `remaining` time no `grpc-timeout` is sent, so the server sets no deadline.
+pub(crate) fn request_headers(
     metadata: IndexMap<String, Vec<String>>,
-    remaining_ms: f64,
+    remaining: Option<Duration>,
 ) -> Result<HeaderMap, String> {
     let mut ordered = metadata;
     ordered.retain(|key, _| !key.starts_with(':'));
+    let timeout = remaining.map(|r| timeout_header(r.as_secs_f64() * 1000.0));
     let fixed = [
-        ("grpc-accept-encoding", ACCEPT_ENCODINGS.to_owned()),
-        ("accept-encoding", "identity".to_owned()),
-        ("grpc-timeout", timeout_header(remaining_ms)),
-        ("user-agent", USER_AGENT.to_owned()),
-        ("content-type", "application/grpc".to_owned()),
-        ("te", "trailers".to_owned()),
+        ("grpc-accept-encoding", Some(ACCEPT_ENCODINGS.to_owned())),
+        ("accept-encoding", Some("identity".to_owned())),
+        ("grpc-timeout", timeout),
+        ("user-agent", Some(USER_AGENT.to_owned())),
+        ("content-type", Some("application/grpc".to_owned())),
+        ("te", Some("trailers".to_owned())),
     ];
     for (key, value) in fixed {
-        ordered.insert(key.to_owned(), vec![value]);
+        if let Some(value) = value {
+            ordered.insert(key.to_owned(), vec![value]);
+        }
     }
     let mut headers = HeaderMap::new();
     for (key, values) in ordered {
@@ -149,7 +154,7 @@ fn request_headers(
 }
 
 /// `subchannel-call.js`'s close handler: a stream reset before any status arrived.
-fn reset_status(error: &hyper::Error, http_status_code: u16) -> Status {
+pub(crate) fn reset_status(error: &hyper::Error, http_status_code: u16) -> Status {
     let h2 = std::error::Error::source(error).and_then(|e| e.downcast_ref::<h2::Error>());
     let Some(reason) = h2.filter(|e| e.is_reset()).and_then(h2::Error::reason) else {
         return Status::new(UNAVAILABLE, "Connection dropped");
@@ -180,57 +185,6 @@ fn reset_status(error: &hyper::Error, http_status_code: u16) -> Status {
     }
 }
 
-/// The compression filter's `readMessage`; `None` is grpc-js's undefined status.
-fn decompress(encoding: &str, payload: &[u8]) -> Result<Vec<u8>, Option<Status>> {
-    let mut out = Vec::new();
-    let read = match encoding {
-        "deflate" => flate2::read::ZlibDecoder::new(payload)
-            .take(MAX_MESSAGE as u64 + 1)
-            .read_to_end(&mut out),
-        "gzip" => flate2::read::MultiGzDecoder::new(payload)
-            .take(MAX_MESSAGE as u64 + 1)
-            .read_to_end(&mut out),
-        _ => return Err(None),
-    };
-    match read {
-        Err(_) => Err(Some(Status::new(
-            INTERNAL,
-            format!("Failed to decompress {encoding}-encoded message"),
-        ))),
-        Ok(_) if out.len() > MAX_MESSAGE => Err(Some(Status::new(
-            RESOURCE_EXHAUSTED,
-            format!("Received message that decompresses to a size larger than {MAX_MESSAGE}"),
-        ))),
-        Ok(_) => Ok(out),
-    }
-}
-
-/// grpc-js's `StreamDecoder`: complete length-prefixed messages out of the data so far.
-fn next_message(
-    buffer: &mut BytesMut,
-    http_status_code: u16,
-) -> Result<Option<(bool, Bytes)>, Status> {
-    if buffer.len() < 5 {
-        return Ok(None);
-    }
-    let size = u32::from_be_bytes([buffer[1], buffer[2], buffer[3], buffer[4]]) as usize;
-    if size > MAX_MESSAGE {
-        if http_status_code != 200 {
-            return Err(http_status(http_status_code));
-        }
-        return Err(Status::new(
-            RESOURCE_EXHAUSTED,
-            format!("Received message larger than max ({size} vs {MAX_MESSAGE})"),
-        ));
-    }
-    if buffer.len() < 5 + size {
-        return Ok(None);
-    }
-    let compressed = buffer[0] == 1;
-    buffer.advance(5);
-    Ok(Some((compressed, buffer.split_to(size).freeze())))
-}
-
 /// One message through the compression filter, the deserializer and the unary listener.
 fn receive(
     method: &Method,
@@ -239,25 +193,7 @@ fn receive(
     payload: &[u8],
     received: &mut Received,
 ) -> Result<(), Status> {
-    let undefined = || Status {
-        code: None,
-        details: None,
-        metadata: Metadata::default(),
-    };
-    let bytes = if compressed && encoding != "identity" {
-        decompress(encoding, payload).map_err(|s| s.unwrap_or_else(undefined))?
-    } else if compressed {
-        return Err(undefined());
-    } else {
-        payload.to_vec()
-    };
-    let response = method.deserialize(&bytes).map_err(|message| {
-        Status::new(
-            INTERNAL,
-            format!("Response message parsing error: {message}"),
-        )
-    })?;
-    received.response = Some(response);
+    received.response = Some(decode(method, encoding, compressed, payload)?);
     Ok(())
 }
 
@@ -331,13 +267,50 @@ async fn exchange(
     }
 }
 
+/// The cached connection to the call's target, or a new one the cache keeps.
+pub(crate) async fn channel(
+    options: &InvokeOptions<'_>,
+    channels: &dyn ChannelCache,
+) -> Result<Sender, Status> {
+    let (authority, tls) = (options.authority, options.tls);
+    if let Some(sender) = channels.checkout(authority, tls, options.tls_certs) {
+        return Ok(sender);
+    }
+    let sender = connect(authority, tls, options.tls_certs).await?;
+    channels.checkin(authority, tls, options.tls_certs, sender.clone());
+    Ok(sender)
+}
+
+pub(crate) fn uri(options: &InvokeOptions<'_>) -> String {
+    let scheme = if options.tls { "https" } else { "http" };
+    format!("{scheme}://{}{}", options.authority, options.method.path)
+}
+
+/// Resolves when the signal fires; never without one.
+pub(crate) async fn cancelled(signal: Option<&AbortSignal>) {
+    match signal {
+        Some(signal) => signal.cancelled().await,
+        None => std::future::pending().await,
+    }
+}
+
+pub(crate) fn deadline_exceeded(started: Instant) -> Status {
+    Status::new(
+        DEADLINE_EXCEEDED,
+        format!(
+            "Deadline exceeded after {:.3}s",
+            started.elapsed().as_secs_f64()
+        ),
+    )
+}
+
 /// `invokeUnary` over a channel cache: `FreshChannels` dials per call, as `invoke.ts` does.
 pub async fn invoke_unary(
     options: InvokeOptions<'_>,
     channels: &dyn ChannelCache,
 ) -> Result<InvokeResult, String> {
     let started = Instant::now();
-    let deadline = started + std::time::Duration::from_millis(options.timeout_ms);
+    let deadline = started + Duration::from_millis(options.timeout_ms);
     let metadata = build_metadata(options.metadata)?;
     let mut received = Received::default();
 
@@ -349,30 +322,17 @@ pub async fn invoke_unary(
                 return Status::new(INTERNAL, details);
             }
         };
-        let (authority, tls) = (options.authority, options.tls);
-        let mut sender = match channels.checkout(authority, tls, options.tls_certs) {
-            Some(sender) => sender,
-            None => match connect(authority, tls, options.tls_certs).await {
-                Ok(sender) => {
-                    channels.checkin(authority, tls, options.tls_certs, sender.clone());
-                    sender
-                }
-                Err(status) => return status,
-            },
+        let mut sender = match channel(&options, channels).await {
+            Ok(sender) => sender,
+            Err(status) => return status,
         };
-        let scheme = if tls { "https" } else { "http" };
-        let uri = format!("{scheme}://{}{}", authority, options.method.path);
-        let mut body = BytesMut::with_capacity(frame.len() + 5);
-        body.extend_from_slice(&[0]);
-        body.extend_from_slice(&u32::try_from(frame.len()).unwrap_or(u32::MAX).to_be_bytes());
-        body.extend_from_slice(&frame);
-        let body = body.freeze();
+        let uri = uri(&options);
+        let body = encode(&frame);
         // grpc-js retries a refused stream once, transparently, as a new attempt.
         let mut retried = false;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let headers = match request_headers(metadata.clone(), remaining.as_secs_f64() * 1000.0)
-            {
+            let headers = match request_headers(metadata.clone(), Some(remaining)) {
                 Ok(headers) => headers,
                 Err(error) => return Status::new(INTERNAL, error),
             };
@@ -388,19 +348,10 @@ pub async fn invoke_unary(
             retried = true;
         }
     };
-    let cancelled = async {
-        match options.signal {
-            Some(signal) => signal.cancelled().await,
-            None => std::future::pending().await,
-        }
-    };
     let status = tokio::select! {
         biased;
-        () = cancelled => Status::new(CANCELLED, CANCELLED_ON_CLIENT),
-        () = tokio::time::sleep_until(deadline.into()) => Status::new(
-            DEADLINE_EXCEEDED,
-            format!("Deadline exceeded after {:.3}s", started.elapsed().as_secs_f64()),
-        ),
+        () = cancelled(options.signal) => Status::new(CANCELLED, CANCELLED_ON_CLIENT),
+        () = tokio::time::sleep_until(deadline.into()) => deadline_exceeded(started),
         status = call => status,
     };
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -433,6 +384,15 @@ pub async fn invoke_unary(
         },
         _ => status,
     };
+    Ok(failure(status, metadata, duration_ms))
+}
+
+/// A call that ended without its result, in grpc-js's words.
+pub(crate) fn failure(
+    status: Status,
+    metadata: IndexMap<String, String>,
+    duration_ms: f64,
+) -> InvokeResult {
     let error_message = status.error_message();
     let code = status.code.unwrap_or(UNKNOWN);
     let message = status
@@ -440,7 +400,7 @@ pub async fn invoke_unary(
         .clone()
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| error_message.clone());
-    Ok(InvokeResult {
+    InvokeResult {
         ok: false,
         code,
         code_name: code_name(code),
@@ -450,7 +410,7 @@ pub async fn invoke_unary(
         metadata,
         trailers: status.metadata.flatten(),
         warnings: preman_tls::certs::failure_hints(None, &error_message, None),
-    })
+    }
 }
 
 #[cfg(test)]

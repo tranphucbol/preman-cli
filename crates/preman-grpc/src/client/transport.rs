@@ -13,6 +13,7 @@ use preman_tls::certs::TlsCertOptions;
 use preman_tls::config::{NodeTlsError, client_config};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc::Receiver;
 
 use crate::client::status::{Status, UNAVAILABLE};
 
@@ -21,11 +22,24 @@ pub type Sender = SendRequest<Message>;
 
 /// A request body of unknown length: hyper writes `content-length` for a body whose size it
 /// knows, and grpc-js never sends one.
-pub struct Message(Option<Bytes>);
+pub struct Message(Source);
+
+enum Source {
+    /// A unary call's one framed message.
+    Once(Option<Bytes>),
+    /// A stream's framed messages as they are queued; the request half-closes when the sending
+    /// side drops, and `None` once it has.
+    Channel(Option<Receiver<Bytes>>),
+}
 
 impl Message {
     pub fn new(bytes: Bytes) -> Self {
-        Self(Some(bytes))
+        Self(Source::Once(Some(bytes)))
+    }
+
+    /// One data frame per framed message the receiver yields, then end of stream.
+    pub fn channel(frames: Receiver<Bytes>) -> Self {
+        Self(Source::Channel(Some(frames)))
     }
 }
 
@@ -35,17 +49,30 @@ impl hyper::body::Body for Message {
 
     fn poll_frame(
         mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
+        cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
-        std::task::Poll::Ready(
-            self.0
-                .take()
-                .map(|bytes| Ok(hyper::body::Frame::data(bytes))),
-        )
+        use std::task::Poll;
+        match &mut self.0 {
+            Source::Once(bytes) => {
+                Poll::Ready(bytes.take().map(|b| Ok(hyper::body::Frame::data(b))))
+            }
+            Source::Channel(None) => Poll::Ready(None),
+            Source::Channel(Some(frames)) => match frames.poll_recv(cx) {
+                Poll::Ready(Some(b)) => Poll::Ready(Some(Ok(hyper::body::Frame::data(b)))),
+                Poll::Ready(None) => {
+                    self.0 = Source::Channel(None);
+                    Poll::Ready(None)
+                }
+                Poll::Pending => Poll::Pending,
+            },
+        }
     }
 
     fn is_end_stream(&self) -> bool {
-        self.0.is_none()
+        match &self.0 {
+            Source::Once(bytes) => bytes.is_none(),
+            Source::Channel(frames) => frames.is_none(),
+        }
     }
 }
 

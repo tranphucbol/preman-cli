@@ -58,15 +58,17 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
         "resolveMethod" => {
             let dirs = super::include_dirs(&options["includeDirs"]);
             let location = super::optional_string(&options["schemaLocation"]);
+            let method_path = js_string(&options["methodPath"]);
             schema::resolve_method(&schema::ResolveMethodOptions {
                 request_file_path: &js_string(&options["requestFilePath"]),
                 schema_location: location.as_deref(),
                 method_descriptor: super::optional(&options["methodDescriptor"]),
-                method_path: &js_string(&options["methodPath"]),
+                method_path: &method_path,
                 include_dirs_for: &|_| dirs.clone(),
                 prefer_descriptor: flag(options, "preferDescriptor"),
             })
-            .map(drop)
+            // The TypeScript refused a streaming method inside resolveMethod.
+            .and_then(|resolved| schema::refuse_streaming(&resolved, &method_path))
         }
         "resolveGrpcCall" => {
             let entry = super::entry_of(&options["entry"]);

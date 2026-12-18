@@ -141,15 +141,18 @@ pub fn is_service_definition(entry: Value) -> Result<bool, String> {
 pub fn resolve_method(options: Value) -> Result<Value, String> {
     let dirs = include_dirs(&options["includeDirs"]);
     let location = optional_string(&options["schemaLocation"]);
+    let method_path = js_string(&options["methodPath"]);
     let resolved = schema::resolve_method(&schema::ResolveMethodOptions {
         request_file_path: &js_string(&options["requestFilePath"]),
         schema_location: location.as_deref(),
         method_descriptor: optional(&options["methodDescriptor"]),
-        method_path: &js_string(&options["methodPath"]),
+        method_path: &method_path,
         include_dirs_for: &|_| dirs.clone(),
         prefer_descriptor: options["preferDescriptor"] == Value::Bool(true),
     })
     .map_err(message)?;
+    // The TypeScript refused a streaming method inside resolveMethod.
+    schema::refuse_streaming(&resolved, &method_path).map_err(message)?;
     Ok(method_json(&resolved, &options))
 }
 

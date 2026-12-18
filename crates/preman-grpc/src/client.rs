@@ -3,9 +3,14 @@
 //! proxy and TLS connection). [`crate::call`] resolves a request and [`crate::engine`] calls this.
 
 pub mod cache;
+mod frame;
 pub mod invoke;
 pub mod status;
+pub mod stream;
 pub mod transport;
 
 pub use cache::{ChannelCache, FreshChannels, SharedChannels};
 pub use invoke::{InvokeOptions, InvokeResult, invoke_unary};
+pub use stream::{
+    BoxFuture, GrpcStreamSink, Outgoing, StreamDeadline, StreamOptions, StreamResult, invoke_stream,
+};

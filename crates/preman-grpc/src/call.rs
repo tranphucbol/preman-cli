@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::auth::apply_grpc_auth;
 use super::message::parse_message_body;
-use super::schema::{ResolveMethodOptions, ResolvedMethod, resolve_method};
+use super::schema::{ResolveMethodOptions, ResolvedMethod, refuse_streaming, resolve_method};
 use super::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
 
 const METADATA_LABEL: &str = "metadata";
@@ -148,6 +148,7 @@ pub fn resolve_grpc_call(
         include_dirs_for: options.include_dirs_for,
         prefer_descriptor: options.prefer_descriptor,
     })?;
+    refuse_streaming(&method, &method_path)?;
     warnings.extend(method.warnings.iter().cloned());
 
     let metadata = metadata

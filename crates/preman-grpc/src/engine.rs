@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use crate::client::{ChannelCache, FreshChannels, InvokeOptions, InvokeResult, invoke_unary};
+use crate::client::{
+    ChannelCache, FreshChannels, GrpcStreamSink, InvokeOptions, InvokeResult, StreamOptions,
+    StreamResult, invoke_stream, invoke_unary,
+};
 use preman_http::transport::AbortSignal;
 use preman_tls::certs::TlsCertOptions;
 
@@ -29,6 +32,15 @@ impl GrpcEngine {
     /// `invokeUnary`.
     pub async fn invoke_unary(&self, options: InvokeOptions<'_>) -> Result<InvokeResult, String> {
         invoke_unary(options, self.channels.as_ref()).await
+    }
+
+    /// A streaming call over the same channels.
+    pub async fn invoke_stream(
+        &self,
+        options: StreamOptions<'_>,
+        sink: &mut dyn GrpcStreamSink,
+    ) -> Result<StreamResult, String> {
+        invoke_stream(options, sink, self.channels.as_ref()).await
     }
 
     /// A call `resolve_grpc_call` resolved, sent as the runner sends it.

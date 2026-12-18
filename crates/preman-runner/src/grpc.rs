@@ -6,7 +6,7 @@ use preman_errors::{Exit, PremanError};
 use preman_grpc::auth::apply_grpc_auth;
 use preman_grpc::client::InvokeOptions;
 use preman_grpc::message::parse_message_body;
-use preman_grpc::schema::{ResolveMethodOptions, resolve_method};
+use preman_grpc::schema::{ResolveMethodOptions, refuse_streaming, resolve_method};
 use preman_grpc::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
 use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
@@ -289,6 +289,7 @@ pub(crate) fn run_grpc_request(
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: options.prefer_descriptor,
     })?;
+    refuse_streaming(&method, live.method())?;
 
     let method_path = live.method().to_owned();
 
