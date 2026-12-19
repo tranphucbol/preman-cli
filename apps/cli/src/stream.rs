@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::cli::{err, out};
 use crate::color::dim;
+use crate::interrupt::Interrupts;
 use crate::render::outcome::{colorize_json, grpc_header_lines};
 
 /// The run id when no history is listening: nothing outside this process reads it.
@@ -118,25 +119,18 @@ impl RunEventSink for StreamPrinter {
 }
 
 /// The first Ctrl-C trips `signal`, which a stream reports as finished (decision 9); the second
-/// quits without waiting for the run to report.
+/// quits without waiting for the run to report. The handler is installed before this returns, so a
+/// Ctrl-C at any point of the run cancels it.
 pub fn cancel_on_interrupt(signal: AbortSignal) {
+    let Ok(mut interrupts) = Interrupts::listen() else {
+        return;
+    };
     std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            return;
-        };
-        runtime.block_on(async {
-            if tokio::signal::ctrl_c().await.is_err() {
-                return;
-            }
-            err(&format!("{}\n", dim(CANCELLING_LINE)));
-            signal.abort();
-            if tokio::signal::ctrl_c().await.is_ok() {
-                std::process::exit(Exit::Transport.code());
-            }
-        });
+        interrupts.next();
+        err(&format!("{}\n", dim(CANCELLING_LINE)));
+        signal.abort();
+        interrupts.next();
+        std::process::exit(Exit::Transport.code());
     });
 }
 
