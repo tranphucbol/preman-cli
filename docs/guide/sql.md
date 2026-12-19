@@ -118,8 +118,9 @@ The bar names the product the request reaches, with its logo: MySQL, MariaDB, Ti
 SQLite. It is read in the active environment, so a connection named `{{db}}` shows the database
 `db` points at there, and changes when you switch environments. The url's scheme names the product
 until a run; after one, the server's own answer wins for that connection and environment until the
-window reloads, so a TiDB reached through `mysql://` shows TiDB once it has run. Hover or focus the
-chip to see each variable it went through and the url with its password hidden. A variable the
+window reloads, so a TiDB reached through `mysql://` shows TiDB once it has run.
+
+Hover or focus the chip to see each variable it went through and the url with its password hidden. A variable the
 environment does not set shows **Not set**, and the card says which, for example
 `{{db}} is not set in Staging`. The connection picker names each connection's product the same way.
 
