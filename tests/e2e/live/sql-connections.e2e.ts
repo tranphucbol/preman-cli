@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { closeAll, closeSettings, pick, pickItem, waitForTree } from "../support.js";
 
-// Connections made, edited, tested, traced and deleted from the window (record 133), on a copy of
+// Connections made, edited, tested, traced and deleted from the window (record 134), on a copy of
 // tests/fixtures/sql-ws (sql.ts). The servers are the ones crates/preman-sql/tests/live.rs uses,
 // named by PREMAN_SQL_MYSQL_URL, PREMAN_SQL_TIDB_URL and PREMAN_SQL_POSTGRES_URL; a test whose
 // server is not named is skipped.
