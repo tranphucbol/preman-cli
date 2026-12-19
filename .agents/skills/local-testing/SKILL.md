@@ -1,6 +1,6 @@
 ---
 name: local-testing
-description: Run and verify preman locally - the Rust CLI, the Tauri desktop app, the cargo tests, the recorded CLI cases and the WebdriverIO suites - including driving a built app to prove a page change by eye. Use when the user says "local testing" or "e2e testing", asks how to run or debug this app, asks to verify a change before opening a PR, or asks for a screenshot of the running app.
+description: Run and verify preman locally - the Rust CLI, the Tauri desktop app, the cargo tests, the recorded CLI cases and the WebdriverIO suites - including driving a built app to prove a page change by eye and building a subtitled evidence video (MP4 and GIF) of a UI/UX change for a pull request. Use when the user says "local testing" or "e2e testing", asks how to run or debug this app, asks to verify a change before opening a PR, asks for a screenshot of the running app, or asks for evidence, a video or a GIF of a UI change.
 ---
 
 # Local testing
@@ -37,6 +37,7 @@ root `bun install`, because its fixture servers import `@grpc/grpc-js` from ther
 | `apps/cli/`                         | `cargo xtask cases`: the recorded cases assert exact output, so a rendering change fails there first.                                               |
 | `apps/desktop/src/`                 | `cargo test -p preman-desktop`, then launch the app and read the log. See [diagnostics.md](references/diagnostics.md).                              |
 | `apps/web/` or `apps/web/island/`   | The page's cargo tests and the island's bun tests prove the logic, not the pixels. Finish with [ui-verification.md](references/ui-verification.md). |
+| A UI/UX change a reviewer must see  | Look first, then build the subtitled evidence video. See [ui-evidence.md](references/ui-evidence.md).                                               |
 | A flow a user clicks through        | `cargo xtask e2e`. See the e2e section of [automated-tests.md](references/automated-tests.md).                                                      |
 | Anything on a hot path              | `cargo xtask perf`, and the clock budgets of `cargo xtask test` without `PREMAN_SKIP_PERF`.                                                         |
 | Something a README GIF shows        | `cargo xtask media` and commit the GIFs.                                                                                                            |
@@ -69,6 +70,8 @@ and looking at it. [ui-verification.md](references/ui-verification.md) is how.
 - Never re-record a golden (`cases*.jsonl`, `tests/cases/*.toml`) from Rust output; they are the
   TypeScript's frozen behaviour (ADR-076).
 - Screenshots, logs and scratch workspaces go in a temp directory, never in the repo.
+- Evidence shows only what the app produced: never draw a screen you did not capture, and never
+  show a chain of actions as a row of screenshots when a clip can show it.
 
 ## References
 
@@ -78,5 +81,8 @@ and looking at it. [ui-verification.md](references/ui-verification.md) is how.
   cases, the island's bun tests, the WebdriverIO suites, perf and README media
 - [ui-verification.md](references/ui-verification.md) - seeing and screenshotting a page change in
   the built app
+- [ui-evidence.md](references/ui-evidence.md) - the subtitled video (MP4 and GIF) that shows a
+  reviewer a UI change: stills for a state, a recorded clip for a chain of actions, and
+  `scripts/evidence_video.mjs` to render and check it
 - [diagnostics.md](references/diagnostics.md) - `preman.log`, the engine host output, the
   inspector, and what a crash leaves behind
