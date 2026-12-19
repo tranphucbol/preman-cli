@@ -2,9 +2,10 @@
 //! `tests/fixtures/ws` and the in-process fake server (plan 037, decisions 9 to 11), so the live
 //! print, the status line and what a Ctrl-C does are the ones a user sees.
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use preman_grpc_fake::{FakeGrpc, FakeOptions};
@@ -12,10 +13,10 @@ use serde_json::Value;
 
 const FOREVER: &str = "$kind: grpc-request\nname: Forever\nurl: \"{{grpc_url}}\"\nmethodPath: test.echo.StreamService.Download\nmessage:\n  content: '{\"text\": \"tick\"}'\nmetadata:\n  - key: x-count\n    value: \"2\"\n  - key: x-never-end\n    value: \"1\"\nschema:\n  source: file\n  location: ../../../src/main/proto/echo/streaming.proto\norder: 500\n";
 const DOWNLOAD: &str = "$kind: grpc-request\nname: Down\nurl: \"{{grpc_url}}\"\nmethodPath: test.echo.StreamService.Download\nmessage:\n  content: '{\"text\": \"hello\"}'\nschema:\n  source: file\n  location: ../../../src/main/proto/echo/streaming.proto\norder: 500\n";
-/// Long enough for the two messages to print on a slow machine.
-const SETTLE: Duration = Duration::from_millis(1500);
-const GAP: Duration = Duration::from_millis(300);
 const EXIT_WAIT: Duration = Duration::from_secs(10);
+/// How the run prints each message of `FOREVER`.
+const TICK: &str = "\"text\": \"tick\"";
+const CANCELLING: &str = "cancelling the request";
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("a target dir");
@@ -102,12 +103,55 @@ fn wait(child: &mut Child) -> Option<i32> {
     None
 }
 
-fn read_all(pipe: Option<impl Read>) -> String {
-    let mut text = String::new();
-    if let Some(mut pipe) = pipe {
-        pipe.read_to_string(&mut text).ok();
+/// A pipe read on its own thread, so a test waits for what the run printed rather than for a
+/// time that a slow machine overruns.
+struct Printed {
+    lines: Receiver<String>,
+    text: String,
+}
+
+impl Printed {
+    fn of(pipe: Option<impl Read + Send + 'static>) -> Self {
+        let (send, lines) = channel();
+        if let Some(pipe) = pipe {
+            std::thread::spawn(move || {
+                for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                    if send.send(line).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        Self {
+            lines,
+            text: String::new(),
+        }
     }
-    text
+
+    /// Waits until `needle` has been printed `count` times.
+    fn until(&mut self, needle: &str, count: usize) {
+        let deadline = Instant::now() + EXIT_WAIT;
+        while self.text.matches(needle).count() < count {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(line) => self.push(&line),
+                Err(_) => panic!("{needle:?} was not printed {count} times:\n{}", self.text),
+            }
+        }
+    }
+
+    /// Everything printed, once the process has ended.
+    fn all(mut self) -> String {
+        while let Ok(line) = self.lines.recv_timeout(EXIT_WAIT) {
+            self.push(&line);
+        }
+        self.text
+    }
+
+    fn push(&mut self, line: &str) {
+        self.text.push_str(line);
+        self.text.push('\n');
+    }
 }
 
 #[test]
@@ -187,12 +231,13 @@ fn given_ctrl_c_once_then_the_report_is_written_and_exit_is_0() {
         "--reporter-json-export",
         &report,
     ]);
-    std::thread::sleep(SETTLE);
+    let mut stdout = Printed::of(child.stdout.take());
+    stdout.until(TICK, 2);
 
     interrupt(&child);
     let code = wait(&mut child);
 
-    let stdout = read_all(child.stdout.take());
+    let stdout = stdout.all();
     assert_eq!(code, Some(0), "{stdout}");
     assert!(stdout.contains("■ CANCELLED · 2 messages"), "{stdout}");
     assert!(
@@ -222,13 +267,15 @@ fn given_ctrl_c_twice_then_the_process_quits() {
     )
     .expect("the request");
     let mut child = ws.spawn(&["run", "payment/Forever", "--timeout-script", "60000"]);
-    std::thread::sleep(SETTLE);
+    let mut stdout = Printed::of(child.stdout.take());
+    let mut stderr = Printed::of(child.stderr.take());
+    stdout.until(TICK, 2);
 
     interrupt(&child);
-    std::thread::sleep(GAP);
+    stderr.until(CANCELLING, 1);
     interrupt(&child);
     let code = wait(&mut child);
 
-    let stderr = read_all(child.stderr.take());
+    let stderr = stderr.all();
     assert_eq!(code, Some(2), "{stderr}");
 }
