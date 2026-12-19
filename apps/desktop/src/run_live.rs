@@ -12,15 +12,19 @@ use preman_api::catalog::{Catalog, NodeKind};
 use preman_api::host::EngineHost;
 use preman_api::selection::EnvironmentChoice;
 use preman_runner::{
-    FAIL_ON_AMBIGUITY, RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, SelectionPort,
+    FAIL_ON_AMBIGUITY, ReflectionCache, RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread,
+    SelectionPort, ServerReflection,
 };
 use preman_workspace::collections::RunTarget;
 use preman_workspace::environments::EnvironmentEntry;
 use preman_workspace::path;
-use protocol::{EngineError, KafkaTopic, RunArgs};
+use protocol::{
+    EngineError, KafkaTopic, MessageShape, MethodChoice, MethodChoices, ReflectionSource, RequestDraft, RunArgs,
+    SchemaFailure,
+};
 
 use crate::live::engine_error;
-use crate::protos::draft_document;
+use crate::protos::{convert, draft_document, reflects, skeleton_tokens};
 use crate::reports::Reports;
 use crate::runs::{Run, Runner};
 
@@ -37,6 +41,9 @@ pub struct LiveRunner {
     host: Arc<EngineHost>,
     thread: RunThread,
     reports: Arc<Reports>,
+    /// What the workspace's servers answered reflection, for every send and every picker of this
+    /// engine process (D19): asked once, again only when the window asks it to.
+    reflections: Arc<ReflectionCache>,
 }
 
 impl LiveRunner {
@@ -45,6 +52,7 @@ impl LiveRunner {
             host,
             thread: RunThread::new(),
             reports,
+            reflections: Arc::default(),
         }
     }
 
@@ -97,6 +105,103 @@ impl LiveRunner {
         let selection = self.selection(args).map_err(engine_error)?;
         preman_runner::kafka_topics(&selection, None).map_err(engine_error)
     }
+
+    /// The methods the server of the reflected request `args` names serves, grouped under its
+    /// authority. A server that will not answer is the answer's failure, not this call's: the
+    /// picker shows it in its own row.
+    pub fn reflect_methods(&self, args: &RunArgs, fresh: bool) -> Result<MethodChoices, EngineError> {
+        let selection = self.selection(args).map_err(engine_error)?;
+        let reflection =
+            preman_runner::reflect_methods(&selection, &self.reflections, fresh, None).map_err(engine_error)?;
+        Ok(reflected_choices(reflection))
+    }
+
+    /// The reflected request's input message as the message editor's list walks it.
+    pub fn reflected_shape(
+        &self,
+        node_id: &str,
+        draft: Option<&RequestDraft>,
+        environment: Option<&str>,
+    ) -> Result<MessageShape, EngineError> {
+        let selection = self
+            .selection(&shape_args(node_id, draft, environment))
+            .map_err(engine_error)?;
+        preman_runner::reflected_message_shape(&selection, &self.reflections, None)
+            .and_then(|shape| convert(&shape))
+            .map_err(engine_error)
+    }
+
+    /// Generate's example for the reflected request, from the schema its server answered.
+    pub fn reflected_skeleton(
+        &self,
+        node_id: &str,
+        draft: Option<&RequestDraft>,
+        environment: Option<&str>,
+    ) -> Result<String, EngineError> {
+        let tokens = skeleton_tokens(&self.host, environment, Some(node_id)).map_err(engine_error)?;
+        let selection = self
+            .selection(&shape_args(node_id, draft, environment))
+            .map_err(engine_error)?;
+        let template = preman_runner::reflected_message_skeleton(&selection, &self.reflections, &tokens, None)
+            .map_err(engine_error)?;
+        for warning in &template.warnings {
+            eprintln!("{RUN_WARNING_LABEL}{warning}");
+        }
+        Ok(template.text)
+    }
+
+    /// The request the editor has uses server reflection.
+    pub fn reflects(&self, node_id: &str, draft: Option<&RequestDraft>) -> bool {
+        reflects(&self.host, node_id, draft)
+    }
+}
+
+/// A shape or a skeleton asks with the toolbar's environment, flattened: none chosen lets the
+/// selection pick the workspace's only one, as Send would.
+fn shape_args(node_id: &str, draft: Option<&RequestDraft>, environment: Option<&str>) -> RunArgs {
+    let mut args = RunArgs::new(node_id);
+    args.draft = draft.cloned();
+    args.environment = environment.map(|name| Some(name.to_owned()));
+    args
+}
+
+/// The server's methods as the picker lists a proto's, the authority standing for the proto.
+fn reflected_choices(reflection: ServerReflection) -> MethodChoices {
+    let ServerReflection { authority, methods } = reflection;
+    let (methods, failure) = match methods {
+        Ok(methods) => (methods, None),
+        Err(error) => (
+            Vec::new(),
+            Some(SchemaFailure {
+                message: error.message,
+                details: error.details,
+                location: None,
+                suggestion: None,
+            }),
+        ),
+    };
+    MethodChoices {
+        methods: methods
+            .into_iter()
+            .map(|method| MethodChoice {
+                method_path: method.method_path,
+                service_name: method.service_name,
+                method_name: method.method_name,
+                spec: String::new(),
+                spec_label: authority.clone(),
+                request_type: method.request_type,
+                response_type: method.response_type,
+                streaming: method.streaming,
+                request_stream: method.request_stream,
+                response_stream: method.response_stream,
+                schema_location: None,
+                undeclared: false,
+            })
+            .collect(),
+        warnings: Vec::new(),
+        protos: Vec::new(),
+        reflection: Some(ReflectionSource { authority, failure }),
+    }
 }
 
 impl Runner for LiveRunner {
@@ -108,6 +213,7 @@ impl Runner for LiveRunner {
             bodies: Some(run.bodies()),
             signal: Some(run.signal()),
             streams: run.streams(),
+            reflections: Some(Arc::clone(&self.reflections)),
         };
         let result = self.thread.run_selection(&selection, ports).map_err(engine_error)?;
         let warnings = run_warnings(&result);
@@ -196,6 +302,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
+    use preman_grpc_fake::{FakeGrpc, FakeOptions, Reflection};
     use protocol::{CatalogNode, EnginePush, RunEvent};
 
     use super::*;
@@ -332,6 +439,130 @@ mod tests {
         let edited = text.replacen("    value: ''", &format!("    value: '{url}'"), 1);
         assert_ne!(text, edited, "LOCAL's grpc_url is no longer the first empty value");
         std::fs::write(file, edited).unwrap();
+    }
+
+    const REFLECTED: &str = "postman/collections/payment/Reflected.request.yaml";
+
+    /// A request that reads its schema from the server LOCAL's url names.
+    fn reflected(root: &Path, authority: &str) {
+        sole_url(root, authority);
+        std::fs::write(
+            root.join(REFLECTED),
+            "$kind: grpc-request\nname: Reflected\nurl: \"{{grpc_url}}\"\nmethodPath: test.echo.StreamService.Upload\nmessage:\n  content: '[]'\nschema:\n  source: reflection\norder: 500\n",
+        )
+        .unwrap();
+    }
+
+    fn reflection_calls(server: &FakeGrpc) -> usize {
+        server
+            .calls()
+            .iter()
+            .filter(|call| call.path.starts_with("/grpc.reflection."))
+            .count()
+    }
+
+    #[test]
+    fn given_a_reflected_request_when_its_methods_are_asked_then_its_server_answers_under_its_authority() {
+        let server = FakeGrpc::start(FakeOptions::default()).unwrap();
+        let harness = Harness::new(|root| reflected(root, &server.authority));
+        let runner = LiveRunner::new(Arc::clone(&harness.host), Arc::clone(&harness.reports));
+
+        let choices = runner.reflect_methods(&RunArgs::new(REFLECTED), false).unwrap();
+
+        let reflection = choices.reflection.as_ref().unwrap();
+        assert_eq!(
+            (reflection.authority.as_str(), reflection.failure.as_ref()),
+            (server.authority.as_str(), None)
+        );
+        let kinds: Vec<_> = choices
+            .methods
+            .iter()
+            .map(|method| {
+                (
+                    method.method_path.as_str(),
+                    method.request_stream,
+                    method.response_stream,
+                )
+            })
+            .collect();
+        assert!(
+            kinds.contains(&("test.echo.EchoService.Echo", false, false)),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&("test.echo.StreamService.Chat", true, true)),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&("test.echo.StreamService.Download", false, true)),
+            "{kinds:?}"
+        );
+        assert!(
+            kinds.contains(&("test.echo.StreamService.Upload", true, false)),
+            "{kinds:?}"
+        );
+        assert!(
+            choices
+                .methods
+                .iter()
+                .all(|method| method.spec_label == server.authority)
+        );
+        assert!(choices.protos.is_empty());
+        assert!(runner.reflects(REFLECTED, None));
+        assert!(!runner.reflects(ECHO, None));
+    }
+
+    #[test]
+    fn given_an_answer_when_asked_again_then_the_cache_answers_until_fresh() {
+        let server = FakeGrpc::start(FakeOptions::default()).unwrap();
+        let harness = Harness::new(|root| reflected(root, &server.authority));
+        let runner = LiveRunner::new(Arc::clone(&harness.host), Arc::clone(&harness.reports));
+
+        runner.reflect_methods(&RunArgs::new(REFLECTED), false).unwrap();
+        let first = reflection_calls(&server);
+        runner.reflect_methods(&RunArgs::new(REFLECTED), false).unwrap();
+        assert_eq!(reflection_calls(&server), first);
+        runner.reflect_methods(&RunArgs::new(REFLECTED), true).unwrap();
+        assert!(reflection_calls(&server) > first);
+    }
+
+    #[test]
+    fn given_a_server_without_reflection_when_asked_then_its_failure_is_the_answer() {
+        let server = FakeGrpc::start(FakeOptions {
+            reflection: Reflection::Off,
+            ..FakeOptions::default()
+        })
+        .unwrap();
+        let harness = Harness::new(|root| reflected(root, &server.authority));
+        let runner = LiveRunner::new(Arc::clone(&harness.host), Arc::clone(&harness.reports));
+
+        let choices = runner.reflect_methods(&RunArgs::new(REFLECTED), false).unwrap();
+
+        assert!(choices.methods.is_empty());
+        let failure = choices.reflection.unwrap().failure.unwrap();
+        assert!(
+            failure
+                .message
+                .starts_with("server reflection failed: 12 UNIMPLEMENTED"),
+            "{}",
+            failure.message
+        );
+        assert_eq!(
+            failure.details,
+            ["the server may not serve reflection; declare a .proto instead"]
+        );
+    }
+
+    #[test]
+    fn given_a_reflected_request_when_its_message_is_asked_then_shape_and_example_are_the_servers() {
+        let server = FakeGrpc::start(FakeOptions::default()).unwrap();
+        let harness = Harness::new(|root| reflected(root, &server.authority));
+        let runner = LiveRunner::new(Arc::clone(&harness.host), Arc::clone(&harness.reports));
+
+        let shape = runner.reflected_shape(REFLECTED, None, None).unwrap();
+        assert_eq!(shape.root, "test.echo.ChatMessage");
+        let example = runner.reflected_skeleton(REFLECTED, None, None).unwrap();
+        assert!(example.starts_with('['), "{example}");
     }
 
     #[test]

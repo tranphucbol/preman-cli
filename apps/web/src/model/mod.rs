@@ -29,6 +29,7 @@ pub mod palette;
 #[cfg(test)]
 mod perf;
 pub mod protos;
+pub mod reflection;
 pub mod request;
 pub mod resources;
 pub mod response;

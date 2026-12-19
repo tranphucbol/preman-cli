@@ -37,6 +37,10 @@ export const STREAM_REQUESTS = {
 export const GRPC_ROW_COUNT = 10;
 /** The fake's authority, for a spec that names it in a field. */
 export const GRPC_AUTHORITY_ENV = "PREMAN_GRPC_AUTHORITY";
+/** A second fake's authority, one that serves no reflection, for the reflection spec. */
+export const REFUSING_AUTHORITY_ENV = "PREMAN_GRPC_REFUSING_AUTHORITY";
+const REFLECTION_SPEC_PREFIX = "grpc-reflection";
+const NO_REFLECTION = "--no-reflection";
 
 const running: ChildProcess[] = [];
 process.once("exit", () => {
@@ -46,6 +50,11 @@ process.once("exit", () => {
 /** Whether a worker's spec files are the gRPC streaming ones, which want the fake server. */
 export function wantsGrpc(specs: string[]): boolean {
   return specs.some((spec) => basename(spec).startsWith(SPEC_PREFIX));
+}
+
+/** Whether a worker's spec files ask a server for its reflection, refusal included. */
+export function wantsRefusal(specs: string[]): boolean {
+  return specs.some((spec) => basename(spec).startsWith(REFLECTION_SPEC_PREFIX));
 }
 
 /** A fake gRPC server: its `host:port`. */
@@ -98,16 +107,22 @@ function request(name: string, authority: string, message: string, order: number
   ].join("\n");
 }
 
-/** A copy of the fixture workspace with streaming.proto declared and a request per stream method. */
-export async function grpcWorkspace(): Promise<{ workspace: string; authority: string }> {
+/**
+ * A copy of the fixture workspace with streaming.proto declared and a request per stream method;
+ * `refusing` starts a second server, one that serves no reflection.
+ */
+export async function grpcWorkspace(
+  refusing = false,
+): Promise<{ workspace: string; authority: string; refusingAuthority?: string }> {
   const workspace = mkdtempSync(join(tmpdir(), WORKSPACE_PREFIX));
   cpSync(FIXTURE, workspace, { recursive: true });
   const authority = await fakeGrpc();
+  const refusingAuthority = refusing ? await fakeGrpc([NO_REFLECTION]) : undefined;
   const resources = join(workspace, RESOURCES_FILE);
   writeFileSync(resources, readFileSync(resources, "utf8").replace(LAST_DECLARED, LAST_DECLARED + STREAM_SPEC));
   Object.entries(STREAM_REQUESTS).forEach(([name, message], index) => {
     const file = join(workspace, COLLECTION, `${name}.request.yaml`);
     writeFileSync(file, request(name, authority, message, FIRST_ORDER + index * ORDER_STEP));
   });
-  return { workspace, authority };
+  return { workspace, authority, refusingAuthority };
 }

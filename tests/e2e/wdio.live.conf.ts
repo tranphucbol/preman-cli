@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GRPC_AUTHORITY_ENV, grpcWorkspace, wantsGrpc } from "./grpc.js";
+import { GRPC_AUTHORITY_ENV, REFUSING_AUTHORITY_ENV, grpcWorkspace, wantsGrpc, wantsRefusal } from "./grpc.js";
 import { BROKERS_ENV, kafkaWorkspace, wantsKafka } from "./kafka.js";
 import { configFor } from "./wdio.conf.js";
 
@@ -43,8 +43,9 @@ export const config = configFor(["./live/**/*.e2e.ts"], async (specs) => {
     return { ...shared, [WORKSPACE_ENV]: workspace, [BROKERS_ENV]: brokers };
   }
   if (wantsGrpc(specs)) {
-    const { workspace, authority } = await grpcWorkspace();
-    return { ...shared, [WORKSPACE_ENV]: workspace, [GRPC_AUTHORITY_ENV]: authority };
+    const { workspace, authority, refusingAuthority } = await grpcWorkspace(wantsRefusal(specs));
+    const refusing = refusingAuthority ? { [REFUSING_AUTHORITY_ENV]: refusingAuthority } : {};
+    return { ...shared, [WORKSPACE_ENV]: workspace, [GRPC_AUTHORITY_ENV]: authority, ...refusing };
   }
   return { ...shared, [WORKSPACE_ENV]: GIVEN_WORKSPACE ?? workspaceCopy() };
 });

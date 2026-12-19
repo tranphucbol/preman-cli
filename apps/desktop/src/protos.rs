@@ -12,7 +12,7 @@ use preman_api::command::{CopySelectionArgs, copy_selection};
 use preman_api::host::{EngineHost, resolve_within_root};
 use preman_api::include_dirs;
 use preman_api::proto_health::SpecHealth;
-use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_shape, request_skeleton};
+use preman_api::protos::{ProtoCache, SchemaState, request_proto, request_reflects, request_shape, request_skeleton};
 use preman_api::spec_check::CheckFailure;
 use preman_api::specs::{self, PlanOptions};
 use preman_scripts::faker::FakerSource;
@@ -131,6 +131,7 @@ impl Protos {
             methods,
             warnings: index.warnings,
             protos,
+            reflection: None,
         })
     }
 
@@ -185,11 +186,7 @@ impl Protos {
     /// when the tab has one; without, from the declared specs by `method_path`, as Electron did.
     pub fn message_skeleton(&self, host: &EngineHost, ask: SkeletonAsk<'_>) -> Result<String, PremanError> {
         let root = host.root();
-        let at = ask.node_id.or(ask.at);
-        let view = host.variables(ask.environment, at)?;
-        let mut tokens: Vec<&str> = view.bindings.iter().map(|binding| binding.key.as_str()).collect();
-        tokens.sort_unstable();
-        tokens.dedup();
+        let tokens = skeleton_tokens(host, ask.environment, ask.node_id.or(ask.at))?;
         let Some(node_id) = ask.node_id else {
             let method_path = ask.method_path.ok_or_else(|| PremanError::new(NO_SKELETON_TARGET))?;
             return self.with_cache(root, |cache| cache.skeleton(method_path, &tokens));
@@ -355,6 +352,28 @@ pub(crate) fn draft_document(draft: &RequestDraft) -> Result<Yaml, PremanError> 
             Err(cause) => Err(PremanError::new(BAD_DRAFT).with_details([cause])),
         },
     }
+}
+
+/// The variable names in play for that environment and node, sorted: what a skeleton may use.
+pub(crate) fn skeleton_tokens(
+    host: &EngineHost,
+    environment: Option<&str>,
+    at: Option<&str>,
+) -> Result<Vec<String>, PremanError> {
+    let view = host.variables(environment, at)?;
+    let mut tokens: Vec<String> = view.bindings.into_iter().map(|binding| binding.key).collect();
+    tokens.sort_unstable();
+    tokens.dedup();
+    Ok(tokens)
+}
+
+/// The request as the editor has it uses server reflection, so its schema is the server's and
+/// only the runner, which holds the reflection cache, can answer for it. One that cannot be read
+/// does not: the `.proto` path then says why.
+pub(crate) fn reflects(host: &EngineHost, node_id: &str, draft: Option<&RequestDraft>) -> bool {
+    resolve_within_root(host.root(), node_id)
+        .and_then(|file| request_document(&file, draft))
+        .is_ok_and(|request| request_reflects(&request))
 }
 
 /// The request as the editor has it: the draft when the tab has one, else the saved file.

@@ -239,6 +239,20 @@ pub struct MethodChoices {
     /// picker groups by it and shows a failure in its own row rather than a window banner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protos: Vec<MethodSource>,
+    /// Set when the methods are a reflected request's server's: who was asked, and why it gave
+    /// none when it did not answer (plan 037, D18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<ReflectionSource>,
+}
+
+/// The server a request that uses `schema: {source: reflection}` was asked for its methods.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReflectionSource {
+    /// `host:port`, as the request's url resolves with the active environment.
+    pub authority: String,
+    /// Why the server gave no methods: Send's own failure, with its hint in `details`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<SchemaFailure>,
 }
 
 /// Why a proto is in the picker.
@@ -402,6 +416,17 @@ pub enum EngineCall {
         node_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+        /// Resolves the server's address of a request that uses reflection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// The methods the server of a request that uses reflection serves, as `MethodChoices` with
+    /// `reflection` set: asked through `args` as Send would resolve them, draft included, no
+    /// script run. The answer is the engine process's cache (D19) unless `fresh` asks again.
+    ReflectMethods {
+        args: RunArgs,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
     },
     /// What Send or `preman lint` would find wrong in `text`, read as `check` says: the editor
     /// underlines it while the text is still being typed. `check`, not `kind`: `kind` is the tag.

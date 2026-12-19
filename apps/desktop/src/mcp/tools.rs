@@ -59,6 +59,8 @@ const LIST_WORKSPACES: &str = "list_workspaces";
 const RUN_TOOL: &str = "run";
 const RUN_FLOW_TOOL: &str = "run_flow";
 const DEFAULT_HISTORY_LIMIT: u64 = 20;
+/// `schema.source` of a request that asks its server for the schema.
+const REFLECTION: &str = "reflection";
 const MAX_HISTORY_LIMIT: u64 = 200;
 
 /// Who called a tool and on what, for the activity record.
@@ -628,7 +630,7 @@ impl Server {
 
     #[tool(
         name = "describe_grpc",
-        description = "A gRPC request's services and methods, and its .proto schema.",
+        description = "A gRPC request's services and methods, and its .proto schema; for a request with schema.source reflection, the methods its server answers.",
         annotations(read_only_hint = true)
     )]
     async fn describe_grpc(
@@ -640,6 +642,28 @@ impl Server {
         self.serve("describe_grpc", called, move |shared| {
             let root = workspace(shared, args.workspace.as_deref())?;
             let node = resolve(&catalog(shared, &root)?, &args.request)?;
+            let document = engine(
+                shared,
+                &root,
+                EngineCall::ReadNode {
+                    node_id: node.id.clone(),
+                },
+            )?;
+            // A reflected request's methods are its server's, asked as Send would reach it (D18).
+            if document["data"]["schema"]["source"] == REFLECTION {
+                let mut run = RunArgs::new(node.id.clone());
+                run.draft = draft_of(shared, &root, &node.id).map(|item| RequestDraft::Text { text: item.text });
+                run.environment = shared.backend.environment(&root);
+                let methods = engine(
+                    shared,
+                    &root,
+                    EngineCall::ReflectMethods {
+                        args: run,
+                        fresh: false,
+                    },
+                )?;
+                return Ok(json!({ "methods": methods, "schema": { "source": REFLECTION } }));
+            }
             let methods = engine(
                 shared,
                 &root,

@@ -293,7 +293,7 @@ impl Live {
                     )
                     .map_err(engine_error),
             ),
-            EngineCall::MessageShape { node_id, draft } => respond(
+            EngineCall::MessageShape { node_id, draft, .. } => respond(
                 id,
                 self.protos
                     .message_shape(host, node_id, draft.as_ref())
@@ -816,6 +816,7 @@ pub(crate) mod tests {
             .answer(&request(EngineCall::MessageShape {
                 node_id: ECHO.to_owned(),
                 draft: None,
+                environment: None,
             }))
             .unwrap()
             .into_result()

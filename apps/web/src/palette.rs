@@ -14,6 +14,7 @@ use crate::model::palette::{
     Held, PALETTE_LIMIT, PaletteItem, PaletteKind, PaletteRow, RowAction, commands, palette_items, rank_palette,
     row_action,
 };
+use crate::model::reflection::CHOOSE_PROTO_ID;
 use crate::search_pane::SearchStore;
 use crate::session::{ImportAsk, Overlay, SessionStore, open_node};
 use crate::shell::{ask_create_environment, ask_create_workspace, save_active, send_active};
@@ -40,6 +41,15 @@ fn kind_icon(kind: PaletteKind) -> &'static str {
         PaletteKind::Command => icons::PALETTE,
         PaletteKind::Method => icons::COLLECTION,
         PaletteKind::Proto => icons::WARNING,
+        PaletteKind::Action => icons::REFRESH,
+    }
+}
+
+/// An action row's glyph: what it does, since the kind alone says only that it acts.
+fn row_icon(item: &PaletteItem) -> &'static str {
+    match (item.kind, item.id.as_str()) {
+        (PaletteKind::Action, CHOOSE_PROTO_ID) => icons::PROTOS,
+        (kind, _) => kind_icon(kind),
     }
 }
 
@@ -159,6 +169,7 @@ pub fn PaletteDialog(
     let grouped = query.read().trim().is_empty();
     let headings = if grouped { group_starts(&current) } else { Vec::new() };
     let lines = count + headings.iter().filter(|start| start.is_some()).count();
+    let divided = action_starts(&current);
     let quiet = count == 0 && grouped && notice.is_some();
     let active_footer = footer
         .zip(current.get(active()).map(|row| row.item.clone()))
@@ -239,6 +250,7 @@ pub fn PaletteDialog(
                     style: "height: {lines.min(VISIBLE_ROWS) as f64 * row_height}px",
                     for (index, row) in current.into_iter().enumerate() {
                         RowView {
+                            divided: divided.get(index).copied().unwrap_or(false),
                             key: "{row.item.kind.name()}:{row.item.id}",
                             index,
                             heading: headings.get(index).cloned().flatten(),
@@ -272,9 +284,24 @@ fn group_starts(rows: &[PaletteRow]) -> Vec<Option<String>> {
         .collect()
 }
 
+/// For each row, whether it is the first action after rows that are not: a line sets the ways on
+/// apart from what they act on.
+fn action_starts(rows: &[PaletteRow]) -> Vec<bool> {
+    let mut previous: Option<PaletteKind> = None;
+    rows.iter()
+        .map(|row| {
+            let starts =
+                row.item.kind == PaletteKind::Action && previous.is_some_and(|kind| kind != PaletteKind::Action);
+            previous = Some(row.item.kind);
+            starts
+        })
+        .collect()
+}
+
 #[component]
 fn RowView(
     index: usize,
+    divided: bool,
     heading: Option<String>,
     row: PaletteRow,
     grouped: bool,
@@ -283,6 +310,7 @@ fn RowView(
     on_choose: EventHandler<usize>,
 ) -> Element {
     let state = if active { "bg-selected" } else { "hover:bg-hover" };
+    let divider = if divided { "border-t border-line" } else { "" };
     // Under a heading the detail would repeat it; the note is what is left to say.
     let detail = if grouped {
         row.item.note.clone()
@@ -311,7 +339,7 @@ fn RowView(
             "data-index": "{index}",
             "data-kind": row.item.kind.name(),
             "data-id": "{row.item.id}",
-            class: "{ROW_CLASS} {state}",
+            class: "{ROW_CLASS} {state} {divider}",
             style: "height: {height}px",
             // The input holds focus; a click would blur it before the choice lands.
             onmousedown: move |event| {
@@ -321,7 +349,7 @@ fn RowView(
             // A press the mouse-down already chose unmounts the row first; a click that arrives
             // without one (the keyboard, assistive tech, WebDriver) still chooses.
             onclick: move |_| on_choose.call(index),
-            {glyph(kind_icon(row.item.kind), ICON_SIZE, glyph_tone)}
+            {glyph(row_icon(&row.item), ICON_SIZE, glyph_tone)}
             span { class: "min-w-0 flex-1 truncate text-xs text-ink",
                 Highlighted { label: row.item.label.clone(), hits: row.hits.clone() }
             }
@@ -363,7 +391,7 @@ fn choose_item(
         PaletteKind::Environment => session.choose_environment(Some(item.id)),
         PaletteKind::Request => open_node(workspace, &item.id),
         // The method picker chooses its own items; none reach the Cmd+K palette.
-        PaletteKind::Method | PaletteKind::Proto => {}
+        PaletteKind::Method | PaletteKind::Proto | PaletteKind::Action => {}
     }
 }
 

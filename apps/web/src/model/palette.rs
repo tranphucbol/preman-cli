@@ -21,6 +21,9 @@ pub enum PaletteKind {
     Method,
     /// A `.proto` in the method picker that gave no methods: it is missing or does not load.
     Proto,
+    /// A row of the method picker that does something rather than choose a method: a reflected
+    /// request's "Ask the server again".
+    Action,
 }
 
 impl PaletteKind {
@@ -31,6 +34,7 @@ impl PaletteKind {
             Self::Command => "command",
             Self::Method => "method",
             Self::Proto => "proto",
+            Self::Action => "action",
         }
     }
 }
@@ -296,7 +300,7 @@ pub fn method_items(choices: &MethodChoices) -> Vec<PaletteItem> {
     items
 }
 
-fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
+pub(crate) fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
     // First, because a long path is cut at the end and this is what the row must say.
     let mut detail = if choice.undeclared {
         UNDECLARED_DETAIL.to_string()
@@ -546,7 +550,7 @@ const STREAMING_NOTE: &str = "stream";
 const UNDECLARED_NOTE: &str = "not declared";
 const UNDECLARED_DETAIL: &str = "not declared · ";
 /// The heading the protos that gave no methods sit under, each row saying why.
-const FAILED_GROUP: &str = "Not loaded";
+pub const FAILED_GROUP: &str = "Not loaded";
 
 #[cfg(test)]
 mod tests {
@@ -672,6 +676,7 @@ mod tests {
             methods,
             warnings: Vec::new(),
             protos,
+            reflection: None,
         }
     }
 

@@ -14,8 +14,8 @@ use std::time::SystemTime;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_grpc::schema::{
-    ResolveMethodOptions, find_method, missing_schema_hint, proto_load_failure, resolve_schema,
-    schema_path_for, split_method_path,
+    ResolveMethodOptions, find_method, is_reflection_schema, missing_schema_hint,
+    proto_load_failure, resolve_schema, schema_path_for, split_method_path,
 };
 use preman_http::headers::yaml_to_json;
 use preman_protobuf::ProtoLoadError;
@@ -366,6 +366,11 @@ fn descriptor_methods(request_file_path: &str, request: &Yaml) -> Option<Vec<Str
             .map(|method| method.method_path)
             .collect(),
     )
+}
+
+/// The request asks its server for the schema: `schema: {source: reflection}` (plan 037, D18).
+pub fn request_reflects(request: &Yaml) -> bool {
+    is_reflection_schema(request.get("schema"))
 }
 
 /// The `.proto` a request's `schema.location` reads from, when it names one: the file Send loads.

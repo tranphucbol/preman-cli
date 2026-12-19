@@ -7,7 +7,7 @@
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use protocol::{DialogAsk, EngineCall, SchemaDescription, SchemaHealth};
+use protocol::{DialogAsk, EngineCall, MethodChoices, RunArgs, SchemaDescription, SchemaHealth};
 use serde_json::Value;
 
 use crate::bridge;
@@ -15,7 +15,11 @@ use crate::controls::{Button, Tier, Variant};
 use crate::icons::{self, CARET_SIZE, glyph};
 use crate::model::command::draft_of;
 use crate::model::protos::{ChipTone, OpenAt, chip_face, chip_heading, failure_place, file_name};
-use crate::model::request::{edit, field, has_descriptor, read_text, steps};
+use crate::model::reflection::{
+    ASK_AGAIN_LABEL, REFLECTION_CHIP, REFLECTION_HEADING, Reflected, answered_note, failed_reflection,
+    reflection_authority, reflection_failure, reflection_tone,
+};
+use crate::model::request::{REFLECTION_SOURCE, edit, field, has_descriptor, read_text, steps, uses_reflection};
 use crate::open_file::OpenFileButton;
 use crate::popover;
 use crate::request_editor::apply;
@@ -44,6 +48,112 @@ const CHOOSE_LABEL: &str = "Choose a .proto file…";
 /// Opens the Protos pane on this request's proto, its row unfolded.
 const SHOW_LABEL: &str = "Manage protos";
 const DECLARE_LABEL: &str = "Declare in Protos";
+const REFLECT_LABEL: &str = "Use server reflection";
+const ASKING: &str = "Asking the server…";
+/// `data-health` before the server has been asked: nothing is known about it.
+const UNKNOWN_HEALTH: &str = "unknown";
+const UNKNOWN_DOT: &str = "bg-line-strong";
+
+/// What the request's server answered reflection, shared by the proto chip and the method picker.
+pub type Reflection = Signal<Option<Reflected>>;
+
+/// The answer `reflection` holds for `node_id`, if it holds one for that request.
+pub fn reflected_for(reflection: Reflection, node_id: &str) -> Option<MethodChoices> {
+    reflection
+        .read()
+        .as_ref()
+        .filter(|held| held.node_id == node_id)
+        .map(|held| held.choices.clone())
+}
+
+/// Asks the server of the request `node_id` for its methods, through the engine's cache unless
+/// `fresh`, with the request as the tab has it and the toolbar's environment, as Send would reach
+/// it. A failed call is kept as the server's failure: the picker and the popover say why.
+pub fn ask_reflection(
+    workspace: WorkspaceStore,
+    session: SessionStore,
+    mut reflection: Reflection,
+    node_id: String,
+    fresh: bool,
+) {
+    let mut args = RunArgs::new(node_id.clone());
+    args.environment = session.environment.peek().clone();
+    args.draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+    if fresh && reflection.peek().as_ref().is_some_and(|held| held.node_id == node_id) {
+        reflection.set(None);
+    }
+    // The popover or the picker that asked may be gone by the time the server answers; the
+    // answer is the method bar's, so a dropped bar is the one owner that cannot take it.
+    spawn_forever(async move {
+        let choices = match bridge::engine::<MethodChoices>(EngineCall::ReflectMethods { args, fresh }).await {
+            Ok(choices) => choices,
+            Err(error) => failed_reflection(error),
+        };
+        if let Ok(mut held) = reflection.try_write() {
+            *held = Some(Reflected { node_id, choices });
+        }
+    });
+}
+
+/// Points the request at a `.proto` from a file sheet (record 084): the location to write is
+/// the engine's, an undeclared file is put up for declaring, and a method the new file lacks
+/// opens the picker. A `reflected` request reads the file instead from now on.
+pub fn choose_proto(
+    workspace: WorkspaceStore,
+    session: SessionStore,
+    node_id: String,
+    start_in: Option<String>,
+    method_path: String,
+    reflected: bool,
+    mut picking: Signal<bool>,
+) {
+    // The sheet answers after whatever offered it is gone, so the task cannot be its.
+    spawn_forever(async move {
+        let picked = match bridge::dialog(&DialogAsk::ProtoFile { start_in }).await {
+            Ok(paths) => paths.into_iter().next(),
+            Err(error) => {
+                session.fail_on(&node_id, error);
+                return;
+            }
+        };
+        let Some(proto) = picked else { return };
+        let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+        let call = EngineCall::DescribeSchema {
+            node_id: node_id.clone(),
+            draft,
+            proto: Some(proto),
+        };
+        let chosen = match bridge::engine::<SchemaDescription>(call).await {
+            Ok(chosen) => chosen,
+            Err(error) => {
+                session.fail_on(&node_id, error);
+                return;
+            }
+        };
+        let Some(location) = chosen.location.clone() else {
+            return;
+        };
+        let mut edits = vec![edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location)))];
+        if reflected {
+            edits.push(edit(steps(field::SCHEMA_SOURCE), None));
+        }
+        apply(workspace, &node_id, edits);
+        // Record 084: an undeclared file sends as it is, and declaring it is put up for
+        // review rather than written behind the user's back.
+        if !chosen.declared {
+            if let Some(file) = chosen.file {
+                let mut overlay = session.overlay;
+                overlay.set(Some(Overlay::Protos {
+                    declare: vec![file],
+                    focus: None,
+                }));
+            }
+        } else if chosen.health == SchemaHealth::Ok && !chosen.methods.contains(&method_path) {
+            // The method named is not in the new file: the next thing to do is pick one.
+            picking.set(true);
+        }
+    });
+}
 
 /// The chip's dot, or the glyph that says there is no file to be healthy.
 fn tone_mark(tone: ChipTone) -> Element {
@@ -56,14 +166,28 @@ fn tone_mark(tone: ChipTone) -> Element {
     rsx! { span { class: "{DOT_CLASS} {fill}", "aria-hidden": "true" } }
 }
 
-/// What the chip is asked about: a change to either is a different answer, and nothing else in
-/// the request is.
-fn schema_key(data: &Value) -> (String, bool) {
-    (read_text(data, field::SCHEMA_LOCATION), has_descriptor(data))
+/// What the chip is asked about: a change to any is a different answer, and nothing else in the
+/// request is.
+fn schema_key(data: &Value) -> (String, bool, bool) {
+    (
+        read_text(data, field::SCHEMA_LOCATION),
+        has_descriptor(data),
+        uses_reflection(data),
+    )
+}
+
+/// The folder of the request's `.proto`, where the file sheet starts.
+fn folder_of(described: Option<&SchemaDescription>) -> Option<String> {
+    let file = described?.file.as_deref()?;
+    Some(
+        file.rsplit_once(['/', '\\'])
+            .map_or(file, |(folder, _)| folder)
+            .to_owned(),
+    )
 }
 
 #[component]
-pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element {
+pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>, reflection: Reflection) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let mut described = use_signal(|| None::<SchemaDescription>);
@@ -71,10 +195,16 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
     // Bumped to ask again with nothing in the request changed: the file may have.
     let mut asked = use_signal(|| 0_u32);
     let mut trigger = use_signal(|| None::<web_sys::Element>);
+    let reflects = uses_reflection(&data);
 
     let question = (node_id.clone(), schema_key(&data), asked());
     use_effect(use_reactive!(|question| {
-        let (node_id, _, _) = question;
+        let (node_id, (_, _, reflects), _) = question;
+        // The server is asked only when the popover or the picker is opened: opening a tab does
+        // not reach out to a server, and there is no file to read.
+        if reflects {
+            return;
+        }
         let at = node_id.clone();
         // The draft, so a location typed or picked but not saved is what the chip describes.
         let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
@@ -95,16 +225,42 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
     }));
 
     let shown = described();
-    let face = shown.as_ref().map(chip_face);
-    let fallback = file_name(&read_text(&data, field::SCHEMA_LOCATION)).to_owned();
-    let (text, health) = match &face {
-        Some(face) => (face.text.clone(), face.tone.name()),
-        None => (fallback, "loading"),
+    let answer = reflected_for(reflection, &node_id);
+    let (text, health, mark, loading) = if reflects {
+        let tone = reflection_tone(answer.as_ref());
+        let mark = match tone {
+            Some(tone) => tone_mark(tone),
+            None => rsx! { span { class: "{DOT_CLASS} {UNKNOWN_DOT}", "aria-hidden": "true" } },
+        };
+        (
+            REFLECTION_CHIP.to_owned(),
+            tone.map_or(UNKNOWN_HEALTH, ChipTone::name),
+            mark,
+            false,
+        )
+    } else {
+        match shown.as_ref().map(chip_face) {
+            Some(face) => (face.text, face.tone.name(), tone_mark(face.tone), false),
+            None => (
+                file_name(&read_text(&data, field::SCHEMA_LOCATION)).to_owned(),
+                "loading",
+                rsx! { span { class: "{DOT_CLASS} {UNKNOWN_DOT}", "aria-hidden": "true" } },
+                true,
+            ),
+        }
     };
-    let title = shown
-        .as_ref()
-        .and_then(|description| description.label.clone())
-        .unwrap_or_else(|| CHIP_LABEL.to_owned());
+    let title = if reflects {
+        answer
+            .as_ref()
+            .and_then(reflection_authority)
+            .map_or_else(|| REFLECTION_HEADING.to_owned(), str::to_owned)
+    } else {
+        shown
+            .as_ref()
+            .and_then(|description| description.label.clone())
+            .unwrap_or_else(|| CHIP_LABEL.to_owned())
+    };
+    let ask_id = node_id.clone();
 
     rsx! {
         div { class: "contents",
@@ -121,15 +277,16 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
                 onclick: move |_| {
                     let next = !open();
                     if next {
-                        asked += 1;
+                        if reflects {
+                            ask_reflection(workspace, session, reflection, ask_id.clone(), false);
+                        } else {
+                            asked += 1;
+                        }
                     }
                     open.set(next);
                 },
-                match face {
-                    Some(face) => tone_mark(face.tone),
-                    None => rsx! { span { class: "{DOT_CLASS} bg-line-strong", "aria-hidden": "true" } },
-                }
-                span { class: if shown.is_none() { "truncate {LOADING_CLASS}" } else { "truncate" }, "{text}" }
+                {mark}
+                span { class: if loading { "truncate {LOADING_CLASS}" } else { "truncate" }, "{text}" }
             }
             if open() {
                 ProtoPopover {
@@ -138,6 +295,8 @@ pub fn ProtoChip(node_id: String, data: Value, picking: Signal<bool>) -> Element
                     method_path: read_text(&data, field::METHOD_PATH),
                     trigger: trigger(),
                     picking,
+                    reflects,
+                    reflection,
                     on_dismiss: move |()| open.set(false),
                 }
             }
@@ -152,11 +311,12 @@ fn ProtoPopover(
     method_path: String,
     trigger: Option<web_sys::Element>,
     picking: Signal<bool>,
+    reflects: bool,
+    reflection: Reflection,
     on_dismiss: EventHandler<()>,
 ) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
-    let mut picking = picking;
     let mut content = use_dismiss(on_dismiss);
     let following = use_hook(popover::Following::default);
     let anchor = trigger
@@ -168,77 +328,54 @@ fn ProtoPopover(
 
     let choose = {
         let node_id = node_id.clone();
-        let start_in = described
-            .as_ref()
-            .and_then(|description| description.file.as_deref())
-            .map(|file| {
-                file.rsplit_once(['/', '\\'])
-                    .map_or(file, |(folder, _)| folder)
-                    .to_owned()
-            });
+        let start_in = folder_of(described.as_ref());
         move |_| {
             on_dismiss.call(());
-            let node_id = node_id.clone();
-            let start_in = start_in.clone();
-            let method_path = method_path.clone();
-            // The popover is gone by the time the sheet answers, so the task cannot be its.
-            spawn_forever(async move {
-                let picked = match bridge::dialog(&DialogAsk::ProtoFile { start_in }).await {
-                    Ok(paths) => paths.into_iter().next(),
-                    Err(error) => {
-                        session.fail_on(&node_id, error);
-                        return;
-                    }
-                };
-                let Some(proto) = picked else { return };
-                let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
-                let call = EngineCall::DescribeSchema {
-                    node_id: node_id.clone(),
-                    draft,
-                    proto: Some(proto),
-                };
-                let chosen = match bridge::engine::<SchemaDescription>(call).await {
-                    Ok(chosen) => chosen,
-                    Err(error) => {
-                        session.fail_on(&node_id, error);
-                        return;
-                    }
-                };
-                let Some(location) = chosen.location.clone() else {
-                    return;
-                };
-                apply(
-                    workspace,
-                    &node_id,
-                    vec![edit(steps(field::SCHEMA_LOCATION), Some(Value::String(location)))],
-                );
-                // Record 084: an undeclared file sends as it is, and declaring it is put up for
-                // review rather than written behind the user's back.
-                if !chosen.declared {
-                    if let Some(file) = chosen.file {
-                        let mut overlay = session.overlay;
-                        overlay.set(Some(Overlay::Protos {
-                            declare: vec![file],
-                            focus: None,
-                        }));
-                    }
-                } else if chosen.health == SchemaHealth::Ok && !chosen.methods.contains(&method_path) {
-                    // The method named is not in the new file: the next thing to do is pick one.
-                    picking.set(true);
-                }
-            });
+            choose_proto(
+                workspace,
+                session,
+                node_id.clone(),
+                start_in.clone(),
+                method_path.clone(),
+                reflects,
+                picking,
+            );
         }
     };
-    let undeclared = described.as_ref().is_some_and(|description| {
-        description.file.is_some() && !description.declared && description.health != SchemaHealth::Missing
-    });
+    // D18: the request names where its schema comes from, and nothing of what the server says
+    // is written into it; a location or a descriptor it had stays for the day it goes back.
+    let reflect = {
+        let node_id = node_id.clone();
+        move |_| {
+            on_dismiss.call(());
+            let source = Value::String(REFLECTION_SOURCE.to_owned());
+            apply(
+                workspace,
+                &node_id,
+                vec![edit(steps(field::SCHEMA_SOURCE), Some(source))],
+            );
+            ask_reflection(workspace, session, reflection, node_id.clone(), false);
+        }
+    };
+    let ask_again = {
+        let node_id = node_id.clone();
+        move |_| ask_reflection(workspace, session, reflection, node_id.clone(), true)
+    };
+    let undeclared = !reflects
+        && described.as_ref().is_some_and(|description| {
+            description.file.is_some() && !description.declared && description.health != SchemaHealth::Missing
+        });
     let open_at = described
         .as_ref()
+        .filter(|_| !reflects)
         .and_then(|description| description.failure.as_ref())
         .and_then(|failure| failure.location.as_ref())
         .map(OpenAt::at);
     let show = {
-        let file = described.as_ref().and_then(|description| description.file.clone());
+        let file = described
+            .as_ref()
+            .filter(|_| !reflects)
+            .and_then(|description| description.file.clone());
         move |_| {
             on_dismiss.call(());
             let declare = file.clone().filter(|_| undeclared).into_iter().collect();
@@ -247,6 +384,7 @@ fn ProtoPopover(
             overlay.set(Some(Overlay::Protos { declare, focus }));
         }
     };
+    let answer = reflected_for(reflection, &node_id);
 
     rsx! {
         div { class: popover::PROBE_CLASS, "aria-hidden": "true" }
@@ -264,13 +402,26 @@ fn ProtoPopover(
                 // The chip counts as inside: pressing it again closes rather than reopens.
                 content.set(element.and_then(|element| element.parent_element()));
             },
-            match described {
-                None => rsx! { p { class: NOTE_CLASS, "{LOADING}" } },
-                Some(description) => rsx! { Described { description, undeclared } },
+            if reflects {
+                ServerAnswer { answer }
+            } else {
+                match described {
+                    None => rsx! { p { class: NOTE_CLASS, "{LOADING}" } },
+                    Some(description) => rsx! { Described { description, undeclared } },
+                }
             }
             div { class: ACTIONS_CLASS,
                 if let Some(open) = open_at {
                     OpenFileButton { id: "proto-open-file", open, before: on_dismiss }
+                }
+                if reflects {
+                    Button {
+                        id: "proto-reflect-again",
+                        variant: Variant::Neutral,
+                        tier: Tier::Chrome,
+                        onclick: ask_again,
+                        "{ASK_AGAIN_LABEL}"
+                    }
                 }
                 Button {
                     id: "proto-choose",
@@ -278,6 +429,15 @@ fn ProtoPopover(
                     tier: Tier::Chrome,
                     onclick: choose,
                     "{CHOOSE_LABEL}"
+                }
+                if !reflects {
+                    Button {
+                        id: "proto-reflect",
+                        variant: Variant::Neutral,
+                        tier: Tier::Chrome,
+                        onclick: reflect,
+                        "{REFLECT_LABEL}"
+                    }
                 }
                 Button {
                     id: "proto-show",
@@ -287,6 +447,31 @@ fn ProtoPopover(
                     if undeclared { "{DECLARE_LABEL}" } else { "{SHOW_LABEL}" }
                 }
             }
+        }
+    }
+}
+
+/// The server that was asked and what it answered: the counts, or its failure with the hint.
+#[component]
+fn ServerAnswer(answer: Option<MethodChoices>) -> Element {
+    let authority = answer.as_ref().and_then(reflection_authority).map(str::to_owned);
+    let failure = answer.as_ref().and_then(reflection_failure).cloned();
+    rsx! {
+        p { id: "proto-heading", class: HEADING_CLASS, "{REFLECTION_HEADING}" }
+        if let Some(authority) = authority {
+            p { id: "proto-path", class: PATH_CLASS, "{authority}" }
+        }
+        match (answer.as_ref(), failure) {
+            (None, _) => rsx! { p { id: "proto-health", class: NOTE_CLASS, "{ASKING}" } },
+            (Some(_), Some(failure)) => rsx! {
+                div { id: "proto-health", class: "flex flex-col gap-0.5",
+                    p { class: "text-2xs break-words text-danger", {failure.message.clone()} }
+                    for detail in failure.details.iter() {
+                        p { class: DETAIL_CLASS, "{detail}" }
+                    }
+                }
+            },
+            (Some(answer), None) => rsx! { p { id: "proto-health", class: "text-2xs text-ok", {answered_note(answer)} } },
         }
     }
 }
