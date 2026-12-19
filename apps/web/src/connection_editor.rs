@@ -662,15 +662,14 @@ enum TestBody {
 /// A passed test: the server, where it was reached, and what TLS did.
 #[component]
 fn Reached(test: ConnectionTest) -> Element {
+    // A SQLite file has no TLS to report, so its row is left off.
     let rows = [
-        ("Server", test.server.clone().unwrap_or_default(), false),
-        ("Reached", test.reached.clone().unwrap_or_default(), true),
-        (
-            "TLS",
-            test.tls.clone().unwrap_or_else(|| "None, a file".to_owned()),
-            false,
-        ),
-    ];
+        Some(("Server", test.server.clone().unwrap_or_default(), false)),
+        Some(("Reached", test.reached.clone().unwrap_or_default(), true)),
+        test.tls.clone().map(|tls| ("TLS", tls, false)),
+    ]
+    .into_iter()
+    .flatten();
     rsx! {
         dl { id: "connection-test-result", class: "grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2 p-gutter",
             for (key , value , mono) in rows {

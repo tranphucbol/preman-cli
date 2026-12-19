@@ -112,9 +112,7 @@ describe("connections edited from the window", () => {
     await expect($("#sidebar-connections [data-connection='mysql']")).toHaveText(
       expect.stringContaining(`not set in ${PERSONAL_ENVIRONMENT}`),
     );
-    await expect($("#sidebar-connections [data-connection='shop']")).not.toHaveText(
-      expect.stringContaining("not set"),
-    );
+    await expect($("#sidebar-connections [data-connection='shop']")).not.toHaveText(expect.stringContaining("not set"));
   });
 
   it("givenAPastedMysqlUrl_whenSaved_thenTheFieldsFillAndTheFileOnlyGrows", async function () {
@@ -191,7 +189,9 @@ describe("connections edited from the window", () => {
     await test();
     await expect($("#connection-test-tag")).toHaveText("ERROR");
     await expect($("#connection-test-failure")).toHaveText(
-      expect.stringContaining(`The password is ${MOVED_PASSWORD} from your personal environment for ${PERSONAL_ENVIRONMENT}.`),
+      expect.stringContaining(
+        `The password is ${MOVED_PASSWORD} from your personal environment for ${PERSONAL_ENVIRONMENT}.`,
+      ),
     );
     await expect($("#connection-edit-variable")).toHaveText("Edit ordersPw");
     await shoot("connection-mysql-variable");
