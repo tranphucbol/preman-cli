@@ -2,7 +2,7 @@
 
 preman comes in two forms that read and write the same files: the `preman` CLI, a native binary
 published to npm and attached to every release, and the desktop app, published on the
-[Releases](https://github.com/tranphucbol/preman-cli/releases) page for macOS, Windows and Linux.
+[Releases](https://github.com/tranphucbol/preman/releases) page for macOS, Windows and Linux.
 What each release ships is [record 076](../decisions/076-what-ships-five-cli-targets-and-four-desktop-builds.md).
 
 ## The CLI
@@ -31,12 +31,12 @@ and put the directory on your `PATH`.
 
 ## The desktop app
 
-| Platform              | Download from the [latest release](https://github.com/tranphucbol/preman-cli/releases/latest) |
-| :-------------------- | :-------------------------------------------------------------------------------------------- |
-| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                                           |
-| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                                            |
-| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`                                   |
-| Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb`                        |
+| Platform              | Download from the [latest release](https://github.com/tranphucbol/preman/releases/latest) |
+| :-------------------- | :---------------------------------------------------------------------------------------- |
+| macOS (Apple silicon) | `preman-desktop-<version>-aarch64-apple-darwin.dmg`                                       |
+| macOS (Intel)         | `preman-desktop-<version>-x86_64-apple-darwin.dmg`                                        |
+| Windows (x64)         | `preman-desktop-<version>-x86_64-pc-windows-msvc-setup.exe`                               |
+| Linux (x64)           | `preman-desktop-<version>-x86_64-unknown-linux-gnu.AppImage` or `.deb`                    |
 
 macOS needs 14.5 or later. Linux needs WebKitGTK 2.44 or later, which Ubuntu 24.04 has; the `.deb`
 is built there and declares what it links. There is no Linux or Windows arm64 build yet.
@@ -117,8 +117,8 @@ desktop app also needs WebKitGTK's development packages (`libwebkit2gtk-4.1-dev`
 `.github/workflows/release.yml` installs).
 
 ```sh
-git clone https://github.com/tranphucbol/preman-cli.git
-cd preman-cli
+git clone https://github.com/tranphucbol/preman.git
+cd preman
 rustup target add wasm32-unknown-unknown
 cargo install dioxus-cli --version 0.7.10 --locked
 bun install

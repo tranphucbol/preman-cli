@@ -10,12 +10,12 @@ Send gRPC, HTTP, Kafka and SQL requests from a desktop app or the terminal. Requ
 and tests are plain files in your repository, so you share them with a commit and review them in a
 pull request. It needs no server and no account.
 
-[![Release](https://img.shields.io/github/v/release/tranphucbol/preman-cli?color=orange)](https://github.com/tranphucbol/preman-cli/releases/latest)
+[![Release](https://img.shields.io/github/v/release/tranphucbol/preman?color=orange)](https://github.com/tranphucbol/preman/releases/latest)
 [![npm](https://img.shields.io/npm/v/preman?color=cb3837&logo=npm)](https://www.npmjs.com/package/preman)
-[![License](https://img.shields.io/github/license/tranphucbol/preman-cli?color=blue)](LICENSE)
+[![License](https://img.shields.io/github/license/tranphucbol/preman?color=blue)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Built_with-Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Built with Tauri](https://img.shields.io/badge/Built_with-Tauri-24C8D8?logo=tauri&logoColor=white)](https://tauri.app)
-[![CI](https://github.com/tranphucbol/preman-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tranphucbol/preman-cli/actions/workflows/ci.yml)
+[![CI](https://github.com/tranphucbol/preman/actions/workflows/ci.yml/badge.svg)](https://github.com/tranphucbol/preman/actions/workflows/ci.yml)
 
 [Why](#why) · [Features](#features) · [Install](#install) · [Quick start](#quick-start) ·
 [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [License](#license)
@@ -63,11 +63,11 @@ CLI, for macOS, Linux and Windows:
 npm install -g preman
 ```
 
-Or download an archive from the [latest release](https://github.com/tranphucbol/preman-cli/releases/latest)
+Or download an archive from the [latest release](https://github.com/tranphucbol/preman/releases/latest)
 and put it on your `PATH`, with `vendor/` kept beside the binary.
 
 The desktop app for macOS 14.5+, Windows (x64) and Linux (x64) is on the same
-[release page](https://github.com/tranphucbol/preman-cli/releases/latest). It updates itself and can
+[release page](https://github.com/tranphucbol/preman/releases/latest). It updates itself and can
 put the CLI on your `PATH` for you (Settings → Command line → **Install**). The macOS build is not
 notarized, so clear the quarantine flag once after moving it to `/Applications`:
 

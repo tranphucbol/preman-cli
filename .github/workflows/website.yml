@@ -1,5 +1,5 @@
 # Record 120: publishing a preman release publishes the website at
-# https://tranphucbol.github.io/preman-cli/, built from that release's tag so the docs match the
+# https://tranphucbol.github.io/preman/, built from that release's tag so the docs match the
 # binaries people download. Run it by hand to republish a tag after fixing a guide page. Needs
 # Settings → Pages → Source set to GitHub Actions, and a `v*` tag rule on the `github-pages`
 # environment, which allows only the default branch until then.

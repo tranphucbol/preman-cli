@@ -134,7 +134,7 @@ function publish(version: string, payload: Buffer, key: KeyObject = trusted.priv
         sizeBytes: payload.length,
         sha256: hash(payload),
       },
-      notesUrl: `https://github.com/tranphucbol/preman-cli/releases/tag/v${version}`,
+      notesUrl: `https://github.com/tranphucbol/preman/releases/tag/v${version}`,
     },
     null,
     2,

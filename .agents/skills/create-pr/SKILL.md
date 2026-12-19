@@ -50,7 +50,7 @@ gh repo view --json nameWithOwner,defaultBranchRef,url
 
 Store:
 
-- `{repo}` -- `nameWithOwner` (e.g. `tranphucbol/preman-cli`)
+- `{repo}` -- `nameWithOwner` (e.g. `tranphucbol/preman`)
 - `{default_branch}` -- `defaultBranchRef.name`
 
 If this errors, the remote is not a GitHub repo `gh` can resolve, or `gh` is not authenticated.
@@ -227,10 +227,10 @@ The script returns JSON:
 
 ```json
 {
-  "repo": "tranphucbol/preman-cli",
+  "repo": "tranphucbol/preman",
   "branch": "pr-evidence",
   "path": "evidence/tabstrip-after-f4f90315.png",
-  "url": "https://raw.githubusercontent.com/tranphucbol/preman-cli/pr-evidence/evidence/tabstrip-after-f4f90315.png",
+  "url": "https://raw.githubusercontent.com/tranphucbol/preman/pr-evidence/evidence/tabstrip-after-f4f90315.png",
   "filename": "tabstrip-after.png",
   "reused": false,
   "markdown": "![tabstrip-after.png](https://raw.githubusercontent.com/.../tabstrip-after-f4f90315.png)"
