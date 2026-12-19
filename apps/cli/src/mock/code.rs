@@ -20,6 +20,7 @@ use crate::args::Parsed;
 use crate::cli::{err, out};
 use crate::color::{bold, cyan, dim, red, yellow};
 use crate::history::{MockRecording, reader_for};
+use crate::interrupt::Interrupts;
 use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
@@ -247,6 +248,7 @@ pub fn serve(
     } else {
         ", reachable from the network".to_string()
     };
+    let interrupts = Interrupts::listen()?;
     err(&format!(
         "listening on http://{} (code mock {}, scenario {}, {}){reachable}\n",
         handle.address(),
@@ -254,7 +256,7 @@ pub fn serve(
         handle.default_scenario(),
         counted(mock.endpoints.len(), "endpoint")
     ));
-    let exit = until_interrupted(move |drain| {
+    let exit = until_interrupted(interrupts, move |drain| {
         drop(watch);
         match Arc::try_unwrap(handle) {
             Ok(handle) => handle.stop(drain),

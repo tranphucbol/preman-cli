@@ -11,6 +11,7 @@ pub mod desktop;
 pub mod flow;
 pub mod history;
 pub mod import;
+pub mod interrupt;
 pub mod mock;
 pub mod nodefs;
 pub mod progress;
