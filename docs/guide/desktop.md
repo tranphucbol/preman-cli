@@ -116,6 +116,9 @@ connections a click away, and **Run**. **Query** holds the statement and **Forma
 the row limit, the timeout and **Allow writes**. **Rows** shows the result as a grid; a write that is allowed waits for **Commit** or
 **Roll back**, and rolls back by itself after 60 seconds. See [Querying a database](sql.md).
 
+The sidebar's **Connections** section opens each connection in a tab to edit its fields, **Test**
+it and see the requests that use it ([Editing connections](sql.md#editing-connections)).
+
 ## A Kafka request
 
 A Kafka request shows **PRODUCE** or **CONSUME** where an HTTP request shows its method, in the

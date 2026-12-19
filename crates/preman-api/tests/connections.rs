@@ -34,17 +34,20 @@ fn given_a_resolving_url_when_placed_then_the_host_and_port_come_back() {
     write_connections(&clone.root, &text);
     let places = connections::places(&clone.root, Some("local")).expect("places");
     let names: Vec<&str> = places.iter().map(|place| place.name.as_str()).collect();
-    assert_eq!(names, ["shop", "mysql", "tidb", "postgres", "orders_db"]);
+    assert_eq!(
+        names,
+        ["shop", "mysql", "tidb", "postgres", "perf_db", "orders_db"]
+    );
     assert_eq!(places[0].place.as_deref(), Some("shop.db"));
     assert_eq!(places[0].database, Some("sqlite"));
     assert_eq!(places[1].missing, ["mysqlUrl"]);
     assert_eq!(places[1].place, None);
     assert_eq!(
-        places[4].place.as_deref(),
+        places[5].place.as_deref(),
         Some("orders-qc.db.internal:3306")
     );
     assert_eq!(
-        places[4].url,
+        places[5].url,
         "mysql://app:•••••@orders-qc.db.internal:3306/orders?ssl-mode=VERIFY_IDENTITY"
     );
 }
